@@ -3,15 +3,10 @@
 use super::super::Past;
 use super::super::records::key;
 use super::super::text::head;
+use super::fact::{Fact, FactOpen, Facts, LONG_FACT, report};
 use crate::Spec;
 use crate::archive::Entry;
 
-/// An archived turn's final reply and its earlier reasoning, a worker report's head, and the clip
-/// ceiling for long archived messages, in characters.
-const REPLY: usize = 2_000;
-const REASONING: usize = 800;
-const REPORT: usize = 1_200;
-const LONG_FACT: usize = 5_000;
 /// The most files a turn's fact line, or a run of collapsed steps, names.
 const NAMES: usize = 8;
 /// History's verbatim ceilings per message: user or peer, assistant, worker report.
@@ -21,7 +16,7 @@ const IMAGES: [&str; 9] = [
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".heic", ".tiff",
 ];
 
-fn clean(s: &str) -> String {
+pub(super) fn clean(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -53,8 +48,9 @@ fn rel<'a>(cwd: &str, path: &'a str) -> &'a str {
         .unwrap_or(path)
 }
 
-/// The files these steps read or changed, the newest `NAMES` of them, or nothing.
-fn names(cwd: &str, steps: &[&Entry]) -> String {
+/// The files these steps read or changed, the newest `NAMES` of them not already named in `seen`,
+/// or nothing.
+pub(super) fn names(cwd: &str, steps: &[&Entry], seen: &str) -> String {
     let path = |line: &str| {
         let named = rel(cwd, line);
         let ext = named.rsplit_once('.').map_or("", |(_, e)| e);
@@ -67,6 +63,9 @@ fn names(cwd: &str, steps: &[&Entry]) -> String {
         let read = e.text.lines().next().filter(|l| path(l));
         for f in read.into_iter().chain(e.files.iter().map(String::as_str)) {
             let f = rel(cwd, f);
+            if !seen.is_empty() && seen.contains(f) {
+                continue;
+            }
             all.retain(|x| *x != f);
             all.push(f);
         }
@@ -82,13 +81,14 @@ fn names(cwd: &str, steps: &[&Entry]) -> String {
     }
 }
 
-/// Strips Brigadier's `[From session …]` wrapper from a peer message for compact archiving.
+/// Strips Brigadier's `[From session …]` wrapper and wake instruction from a peer message.
 fn peer_body(who: &str, text: &str) -> String {
     let body = text
         .starts_with(crate::agent::PEER_HEAD)
         .then(|| text.split_once("]\n\n").or_else(|| text.split_once("]\n")))
         .flatten()
         .map_or(text.trim(), |(_, rest)| rest.trim());
+    let body = body.split(crate::fold::WAKE).next().unwrap_or(body).trim();
     if who.is_empty() {
         body.into()
     } else {
@@ -134,7 +134,7 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
     let emit_skipped = |cur: &mut String, skipped: &mut Vec<&Entry>| {
         if skipped.len() >= 3 {
             let (first, last) = (&skipped[0].at, &skipped[skipped.len() - 1].at);
-            let files = match names(&spec.cwd, skipped) {
+            let files = match names(&spec.cwd, skipped, "") {
                 n if n.is_empty() => n,
                 n => format!(" {n};"),
             };
@@ -215,77 +215,13 @@ fn receipt(spec: &Spec, e: &Entry) -> String {
     )
 }
 
-/// A worker's report for the fact bank: how it ended, its checks, branch and merge, then its own
-/// words, with the references that read it whole.
-fn report(id: &str, e: &Entry) -> String {
-    let (top, said) = e.text.split_once("Its words:").unwrap_or((&e.text, ""));
-    let top: Vec<&str> = (top.lines())
-        .filter(|l| !l.trim().is_empty() && !l.starts_with(' '))
-        .collect();
-    let said = clean(said);
-    let words = match said.is_empty() {
-        true => String::new(),
-        false => format!(" | Its words: {}", head(&said, REPLY)),
-    };
-    let who = &e.who;
-    format!(
-        "Worker report: {}{words} [ref: {id}#{}; `brigadier read {who}`]",
-        head(&top.join(" | "), REPORT),
-        e.at
-    )
-}
-
 /// A rendered history chunk tied to its turn number and its archived fact line.
 pub(super) struct TurnBlock {
     pub(super) turn: usize,
     pub(super) text: String,
-    pub(super) fact: Option<String>,
+    pub(super) fact: Option<Fact>,
     /// Opened by the user's own message, not a worker's report or another session's.
     pub(super) user: bool,
-}
-
-/// One turn's facts as they come: what opened it, and the assistant's lines with how many of them
-/// came before its last step.
-#[derive(Default)]
-struct Facts<'a> {
-    opened: Option<String>,
-    said: Vec<(String, String)>,
-    cut: usize,
-    steps: Vec<&'a Entry>,
-}
-
-impl Facts<'_> {
-    fn said(&mut self, e: &Entry) {
-        let line = clean(&e.text);
-        if !line.is_empty() && !self.said.iter().any(|(l, _)| *l == line) {
-            self.said.push((line, e.at.clone()));
-        }
-    }
-
-    /// The turn's fact line: what opened it, the reasoning before its last step, and its final
-    /// reply (the last line before a step when none came after), each reply with its reference, then
-    /// the files its steps read or changed.
-    fn line(self, id: &str, cwd: &str, turn: usize) -> Option<String> {
-        let (before, after) = self.said.split_at(self.cut.min(self.said.len()));
-        let (thought, reply) = match (after.is_empty(), before.split_last()) {
-            (true, Some((last, rest))) => (rest, std::slice::from_ref(last)),
-            _ => (before, after),
-        };
-        let a = reply.last().map(|(_, at)| {
-            let text: Vec<&str> = reply.iter().map(|(l, _)| l.as_str()).collect();
-            let text = text.join(" | ");
-            format!("A: {} [ref: {id}#{at}]", head(&text, REPLY))
-        });
-        let r = (!thought.is_empty()).then(|| {
-            let shown: Vec<String> = (thought.iter().rev().take(4).rev())
-                .map(|(l, _)| head(l, 200))
-                .collect();
-            format!("Reasoning: {}", head(&shown.join(" / "), REASONING))
-        });
-        let files = Some(names(cwd, &self.steps)).filter(|n| !n.is_empty());
-        let parts: Vec<String> = [self.opened, r, a, files].into_iter().flatten().collect();
-        (!parts.is_empty()).then(|| format!("- [T{turn}] {}\n", parts.join(" | ")))
-    }
 }
 
 /// Renders the conversation as per-turn blocks, capturing each turn's opening message (the user's,
@@ -307,7 +243,7 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
     let mut tools: Vec<(usize, &Entry)> = vec![];
     let flush = |out: &mut Vec<TurnBlock>, turn, cur: &mut String, facts: Facts, user| {
         if !cur.is_empty() {
-            let fact = facts.line(id, &spec.cwd, turn);
+            let fact = facts.finish(&spec.cwd, turn);
             let text = std::mem::take(cur);
             out.push(TurnBlock {
                 turn,
@@ -357,18 +293,25 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             _ => e.text.clone(),
         };
         match e.from {
-            "user" => facts.opened = Some(format!("Q: {}", clean(&clip(id, e, &text, LONG_FACT)))),
+            "user" => {
+                facts.opened = Some(FactOpen::Prompt {
+                    text: clean(&clip(id, e, &text, LONG_FACT)),
+                    user: true,
+                    at: e.at.clone(),
+                });
+            }
             "peer" => {
                 let body = peer_body(&e.who, &text);
-                facts.opened = Some(format!("Q: {}", clean(&clip(id, e, &body, LONG_FACT))));
+                facts.opened = Some(FactOpen::Prompt {
+                    text: clean(&clip(id, e, &body, LONG_FACT)),
+                    user: false,
+                    at: e.at.clone(),
+                });
             }
-            "worker" => facts.opened = Some(report(id, e)),
+            "worker" => facts.opened = Some(report(e)),
             // A step splits the turn's lines: those before it are reasoning, not its reply.
             "agent" => facts.said(e),
-            _ => {
-                facts.cut = facts.said.len();
-                facts.steps.push(e);
-            }
+            _ => facts.step(e),
         }
         match e.from {
             "user" | "peer" => cur += &format!("{}\n", clip(id, e, &text, user_max)),

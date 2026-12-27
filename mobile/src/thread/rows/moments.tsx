@@ -4,7 +4,7 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { openLink } from "../../browser/links";
-import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, type PeerRef, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
+import { exchangeWords, peerExchange, peerOf, type PeerRef, SEND_ANYWAY, sessionSendWords, stoppedWhy, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, leftWords, MORNING_WORDS, morningTally } from "../../../../app/shared/thread";
 import { PICTURE_HIGH } from "../../../../app/shared/markdown";
@@ -216,7 +216,7 @@ function Morning({ item }: { item: Report }) {
 
 type Peer = Extract<Item, { kind: "peer" }>;
 
-/** A message a chain's 9th hop or the rate limit held [D2034]: only the user lets it through, Send anyway. */
+/** Under a message the hop or rate limit held [D2034]: why, and Send anyway, as only the user lets it through. */
 function HopStop({ item }: { item: Peer }) {
   const owner = useThreadSession().id;
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
@@ -226,12 +226,11 @@ function HopStop({ item }: { item: Peer }) {
     void forMac().run(["peers", owner, "send", item.mid]).then((reply) => setState(reply.ok ? { busy: true } : { busy: false, error: String(reply.message ?? reply.error) }));
   };
   return (
-    <View>
-      <Line>
-        <Glyph><RowIcon icon={Chat} /></Glyph>
-        <Text style={[s.row, s.shrink]} numberOfLines={1}>{item.why === "rate" ? RATE_STOPPED : HOPS_STOPPED}</Text>
-        <DialogButton title="Send anyway" variant="link-blue" size="inline" disabled={state.busy || !owner} onPress={send} />
-      </Line>
+    <View style={{ paddingLeft: space(7) }}>
+      <View style={s.wrap}>
+        <Text style={s.small}>{stoppedWhy(item.why)}</Text>
+        <DialogButton title={SEND_ANYWAY} variant="link-blue" size="inline" disabled={state.busy || !owner} onPress={send} />
+      </View>
       <ErrorLine error={state.error} />
     </View>
   );
@@ -251,17 +250,17 @@ function PeerName({ peer, open }: { peer: PeerRef; open: (id: string, title: str
 export function PeerRow({ item }: { item: Peer }) {
   const to = peerOf(item.to, useRows());
   const open = useOpenSession();
-  if (item.state === "stopped") return <HopStop item={item} />;
+  const stopped = item.state === "stopped";
   let head: ReactNode;
   let why: string | undefined;
-  if (!item.wait || item.state === "refused") {
+  if (!item.wait || item.state === "refused" || stopped) {
     const state = item.state === "dropped" ? "refused" : item.state;
-    why = item.why ?? (state === "uncertain" ? UNSURE : undefined);
-    const sent = state === "sent" && item.text;
+    why = stopped ? undefined : (item.why ?? (state === "uncertain" ? UNSURE : undefined));
+    const sent = (state === "sent" || stopped) && item.text;
     head = (
       <>
         <Glyph><RowIcon icon={Chat} /></Glyph>
-        <Text style={[s.row, s.shrink]} numberOfLines={1}>
+        <Text style={[s.row, s.shrink]} numberOfLines={stopped ? 2 : 1}>
           <Text style={state === "sending" ? { color: color.liveText } : undefined}>{sessionSendWords(state)}</Text>
           <PeerName peer={to} open={open} />
           {sent ? ": " : null}
@@ -285,7 +284,7 @@ export function PeerRow({ item }: { item: Peer }) {
     );
   }
   // The desktop's tooltip: the phone has no hover, so why it didn't go shows under the line.
-  const reason = why ? <Text style={[s.small, { paddingLeft: space(6) }]}>{why}</Text> : null;
+  const reason = stopped ? <HopStop item={item} /> : why ? <Text style={[s.small, { paddingLeft: space(6) }]}>{why}</Text> : null;
   if (!item.text) return <View><Line>{head}</Line>{reason}</View>;
   return (
     <View>

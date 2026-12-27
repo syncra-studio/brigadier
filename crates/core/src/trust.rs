@@ -21,6 +21,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod cache;
 mod doc;
 mod file;
 mod lock;
@@ -292,6 +293,9 @@ fn synced(
             keep(&mut records, id, entries);
             if records != old {
                 save(data, &records)?;
+                cache::clear(data, None);
+            } else {
+                cache::clear(data, Some(id));
             }
             Ok(failed)
         })?
@@ -315,21 +319,39 @@ pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
         return Ok(());
     };
     let data = data_of(spec);
-    let Some(id) = projects::list(&data)
-        .ok()
-        .and_then(|list| projects::of(spec, &list, &mut projects::Roots::default()))
-    else {
+    let Ok(list) = projects::list(&data) else {
+        return Ok(());
+    };
+    let Some(id) = projects::of(spec, &list, &mut projects::Roots::default()) else {
         return Ok(());
     };
     let home = spec.account.as_ref().map(|(_, h)| h.as_path());
+    let project = list.iter().find(|p| p.id == id);
+    let targets = files(&data, Some((a, home)));
+    let can_cache = home.is_some() || own_login(&data, var);
+    if can_cache
+        && let Some(p) = project
+        && !p.removing
+        && targets.len() == 1
+        && cache::hit(&data, &id, p, &targets[0].2)
+    {
+        return Ok(());
+    }
     let mut failed = sync(&data, &id, Some((a, home)));
     if home.is_none() && !own_login(&data, var) {
         failed.push(json!({"error": format!("this copy runs on its own data folder and writes no trust into the computer's own login; pass {var} or pick an account")}));
     }
+    if failed.is_empty()
+        && can_cache
+        && let Some(p) = project
+        && !p.removing
+        && targets.len() == 1
+    {
+        cache::remember(&data, &id, p, &targets[0].2);
+    }
     match failed.first() {
         Some(f)
-            if trust.untrusted.is_some()
-                && !projects::get(&data, &id).is_ok_and(|p| p.trusted == Some(true)) =>
+            if trust.untrusted.is_some() && !project.is_some_and(|p| p.trusted == Some(true)) =>
         {
             let why = f["error"].as_str().unwrap_or_default();
             Err(format!(
@@ -345,6 +367,7 @@ pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
 /// A failed one keeps its record. One only busy (`busy`) isn't waited for and doesn't hold the
 /// remove up, as Add's isn't: once the project is gone, `settle_later` puts it back. Err says which failed and why, and keeps the project.
 pub fn restore(data: &Path, id: &str) -> io::Result<()> {
+    cache::clear(data, None);
     let busy = locked(data, |list| -> io::Result<bool> {
         let mut records = load(data)?;
         settle(data, list, &mut records);

@@ -233,14 +233,22 @@ pub fn run_fed(
             let _ = w.write_all(text.as_bytes());
         });
     }
+    let done = std::sync::Arc::new((std::sync::Mutex::new(2u8), std::sync::Condvar::new()));
     let pipe = |r: Option<Box<dyn Read + Send>>| {
         let (tx, rx) = std::sync::mpsc::channel();
+        let done = std::sync::Arc::clone(&done);
         std::thread::spawn(move || {
             let mut buf = vec![];
             if let Some(mut r) = r {
                 let _ = r.read_to_end(&mut buf);
             }
             let _ = tx.send(buf);
+            let (lock, cvar) = &*done;
+            let mut left = lock.lock().unwrap_or_else(|e| e.into_inner());
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                cvar.notify_one();
+            }
         });
         rx
     };
@@ -252,8 +260,15 @@ pub fn run_fed(
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline && !stop.load(Ordering::SeqCst) => {
-                std::thread::sleep(wait);
-                wait = (wait * 2).min(Duration::from_millis(15));
+                let (lock, cvar) = &*done;
+                let left = lock.lock().unwrap_or_else(|e| e.into_inner());
+                if *left > 0 {
+                    let _ = cvar.wait_timeout(left, wait);
+                    wait = (wait * 2).min(Duration::from_millis(15));
+                } else {
+                    drop(left);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
             }
             _ => {
                 brigadier_frames::spawn::kill_tree(child.id());

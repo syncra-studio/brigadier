@@ -1,0 +1,10 @@
+[
+  {"id":"c1","name":"Willow Café","email":"hello@willowcafe.example","city":"Bristol"},
+  {"id":"c2","name":"Baker, Sons & Co","email":"orders@bakersons.example","city":"Bath"},
+  {"id":"c3","name":"Harbour Hotel South","email":"south@harbourhotels.example","city":"Bristol"},
+  {"id":"c4","name":"Harbour Hotel North","email":"north@harbourhotels.example","city":"Bristol"},
+  {"id":"c5","name":"The Reading Room","email":"desk@readingroom.example","city":"Cardiff"},
+  {"id":"c6","name":"Oakfield School","email":"kitchen@oakfield.example","city":"Bath"},
+  {"id":"c7","name":"Marlow & Finch","email":"office@marlowfinch.example","city":"Newport"},
+  {"id":"c8","name":"The \"Blue\" Door","email":"info@bluedoor.example","city":"Cardiff"}
+]

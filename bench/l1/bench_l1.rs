@@ -34,6 +34,11 @@ mod routing {
         None
     }
 }
+mod answers {
+    pub fn read(_: &std::path::Path) -> std::io::Result<brigadier_core::thread::Thread> {
+        Err(std::io::ErrorKind::NotFound.into())
+    }
+}
 mod check {
     pub fn recorded(_: &std::path::Path, _: &[String], _: u64, _: u64) -> Option<i64> {
         None

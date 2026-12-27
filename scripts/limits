@@ -139,11 +139,26 @@ s#\["[c]hatgptAccountId"\]##
 }
 
 # Other apps' names stay only as a credit, or where the app needs them to work (browser import,
-# computer use) [D23]. Each kept mention goes once, by its file and words; what's left fails.
+# computer use) [D23]; a bench may name the app it measures. Each kept mention goes once, by its file and
+# words; what's left fails.
 found="$({ git grep --untracked -InE '(^|[^a-zA-Z_])([I]ntent|[D]ia|[R]EA)([^a-zA-Z_]|$)|[T]3 Code|[t]3code'; files; } | sed -E \
   -e '\#^THIRD_PARTY_NOTICES\.md:#{
 s#[T]3 Code##
 s#[t]3code##
+}' \
+  -e '\#^bench/speed/setup\.ps1:#{
+s#t3 = .[T]3 Code \(Beta\)\.exe.##
+s#.orca., .[t]3code., .brigadier.##
+s#https://github\.com/pingdotgg/[t]3code/releases/download/##
+}' \
+  -e '\#^bench/speed/speed\.mjs:#{
+s#name: .[T]3 Code.,##
+s#\\\\apps\\\\t3\\\\[T]3 Code \(Beta\)\.exe##
+}' \
+  -e '\#^BENCHMARKS\.md:#{
+s#in the Orca and [T]3 Code apps##
+s#\#\#\# Orca and [T]3 Code$##
+s#github\.com/pingdotgg/[t]3code/releases/download/##
 }' \
   -e '\#^app/ui/src/settings/browser-import\.tsx:#s#[D]ia##' \
   -e '\#^crates/browser-data/src/chromium\.rs:#s#[D]ia##' \

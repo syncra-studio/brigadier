@@ -324,28 +324,51 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     }
     let own = Path::new(&spec.cwd) == core::worktrees::path(data, id);
     if let Some(project) = project.filter(|_| worktree && own && !warm) {
-        // A base behind its upstream starts fresh; `--carry-changes` brings the checkout's own work.
-        let carry = has(args, "--carry-changes");
-        let all = brigadier_frames::procs::all();
-        let busy = |id: &str| crate::sessions::working(data, id, &all);
-        let folder = Path::new(&project.folder);
-        let base = core::worktrees::update::fresh(data, &busy, folder, flag(args, "--base"), carry);
-        let title = flag(args, "--text").map_or_else(
-            || title::from(&fs::read_to_string(spec.dir.join("title")).unwrap_or_default()),
-            title::from,
-        );
-        let made = core::folder::ensure(&spec, &project, base.as_deref(), &title, carry);
+        let had_host = brigadier_frames::lock_held(&spec.dir.join("owner.lock"));
+        // Start the session host alongside worktree creation: it touches only `spec.dir`, never
+        // the worktree folder, so both finish together instead of serially.
+        let (made, hosted) = std::thread::scope(|s| {
+            let host = s.spawn(|| owner::ensure(data, &spec));
+            // A base behind its upstream starts fresh; `--carry-changes` brings the checkout's own work.
+            let carry = has(args, "--carry-changes");
+            let all = std::cell::OnceCell::new();
+            let busy = |id: &str| {
+                let all = all.get_or_init(brigadier_frames::procs::all);
+                crate::sessions::working(data, id, all)
+            };
+            let folder = Path::new(&project.folder);
+            let base =
+                core::worktrees::update::fresh(data, &busy, folder, flag(args, "--base"), carry);
+            let title = flag(args, "--text").map_or_else(
+                || title::from(&fs::read_to_string(spec.dir.join("title")).unwrap_or_default()),
+                title::from,
+            );
+            let made = core::folder::ensure(&spec, &project, base.as_deref(), &title, carry);
+            let hosted = host
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("host startup panicked")));
+            (made, hosted)
+        });
         // A fresh session it undid goes too, what it took back with its draft; on a retry it
         // keeps its log and first message [D35]. Home's book undoes its own, its chat's draft
         // taken first [C80].
         let undone = fresh && !warmed && !has(args, "--home");
-        if made.is_err() && undone && !spec.dir.join(core::worktrees::RECORD).exists() {
-            attach::back(data, &spec, &parts, has(args, "--carry-tabs"))?;
-            fs::remove_dir_all(&spec.dir)?;
+        if made.is_err() {
+            let released = if !had_host || undone {
+                owner::release(data, id)
+            } else {
+                Ok(())
+            };
+            if undone && released.is_ok() && !spec.dir.join(core::worktrees::RECORD).exists() {
+                attach::back(data, &spec, &parts, has(args, "--carry-tabs"))?;
+                fs::remove_dir_all(&spec.dir)?;
+            }
         }
         made?;
+        hosted?;
+    } else {
+        owner::ensure(data, &spec)?;
     }
-    owner::ensure(data, &spec)?;
     if !warm {
         accounts::tell(data, id, told);
     }

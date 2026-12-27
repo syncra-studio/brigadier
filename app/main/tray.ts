@@ -40,6 +40,7 @@ function icoImage(size: number): Electron.NativeImage {
 
 // Held here: a tray nobody holds is collected, and leaves the menu bar.
 let tray: Tray | null = null;
+let ensureTray: () => void = () => {};
 let quitting = false;
 let icons: { idle: Electron.NativeImage; using: Electron.NativeImage } | null = null;
 let running: { id: string; title: string }[] = [];
@@ -155,30 +156,42 @@ export function serveTray(): void {
   ipcMain.on("badge", (_event, count: number) => ((needs = count), setMenu()));
   // A test copy started behind the user's windows stays there (main.ts).
   ipcMain.on("show-window", () => process.env.BRIGADIER_BEHIND === "1" || showMain());
-  try {
-    const icon = (name: string) => {
-      const png = readFileSync(path.join(__dirname, `../icons/${name}`));
-      const raw = nativeImage.createFromBuffer(png);
-      const image = raw.getSize().height === ICON_POINTS ? raw : nativeImage.createFromBuffer(png, { scaleFactor: raw.getSize().height / ICON_POINTS });
-      image.setTemplateImage(true);
-      return image;
-    };
-    // The black mark is macOS's template image; elsewhere the app's own icon, as the old app had on Windows. Linux's
-    // comes cut for a tray's 24 px, with its @2x, since a desktop shrinking the 512 px one blurs the stripes (scripts/icons).
-    if (process.platform === "darwin") icons = { idle: icon("tray.png"), using: icon("tray-active.png") };
-    else {
-      const own = nativeImage.createFromPath(process.platform === "linux" ? path.join(__dirname, "../icons/tray-linux.png") : OWN_ICON);
-      const active = process.platform === "win32" ? nativeImage.createFromPath(path.join(__dirname, "../icons/tray-win-active.ico")) : own;
-      icons = { idle: own, using: active.isEmpty() ? own : active };
+  // Decoding tray PNG/ICO icons and creating the native status item takes ~40 ms synchronously: defer until after the
+  // first window has loaded so it never delays openWindow() or blocks app:// asset serving, with a fallback if no window loads.
+  let created = false;
+  const createTray = (): void => {
+    if (created || quitting) return;
+    created = true;
+    try {
+      const icon = (name: string) => {
+        const png = readFileSync(path.join(__dirname, `../icons/${name}`));
+        const raw = nativeImage.createFromBuffer(png);
+        const image = raw.getSize().height === ICON_POINTS ? raw : nativeImage.createFromBuffer(png, { scaleFactor: raw.getSize().height / ICON_POINTS });
+        image.setTemplateImage(true);
+        return image;
+      };
+      // The black mark is macOS's template image; elsewhere the app's own icon, as the old app had on Windows. Linux's
+      // comes cut for a tray's 24 px, with its @2x, since a desktop shrinking the 512 px one blurs the stripes (scripts/icons).
+      if (process.platform === "darwin") icons = { idle: icon("tray.png"), using: icon("tray-active.png") };
+      else {
+        const own = nativeImage.createFromPath(process.platform === "linux" ? path.join(__dirname, "../icons/tray-linux.png") : OWN_ICON);
+        const active = process.platform === "win32" ? nativeImage.createFromPath(path.join(__dirname, "../icons/tray-win-active.ico")) : own;
+        icons = { idle: own, using: active.isEmpty() ? own : active };
+      }
+      tray = new Tray(icons.idle);
+      tray.setToolTip(app.getName());
+      // A click on Windows' item opens the app, as there; its menu is on the right button.
+      if (process.platform === "win32") tray.on("click", showMain);
+      setMenu();
+    } catch (error) {
+      console.warn("menu-bar item unavailable", error);
     }
-    tray = new Tray(icons.idle);
-    tray.setToolTip(app.getName());
-    // A click on Windows' item opens the app, as there; its menu is on the right button.
-    if (process.platform === "win32") tray.on("click", showMain);
-    setMenu();
-  } catch (error) {
-    console.warn("menu-bar item unavailable", error);
-  }
+  };
+  ensureTray = createTray;
+  app.once("browser-window-created", (_event, made) => {
+    made.webContents.once("did-finish-load", () => setImmediate(createTray));
+  });
+  setTimeout(createTray, 500).unref();
 }
 
 /** Lets the windows close and the app quit, for the update's restart, which closes them before `before-quit` (update.ts). */
@@ -242,6 +255,7 @@ export async function askQuit(): Promise<void> {
     return quit();
   }
   // Hidden off Linux only, where closing quits (keepOnClose).
+  if (process.platform !== "linux") ensureTray();
   const keep = tray !== null && process.platform !== "linux";
   const where = process.platform === "darwin" ? "the menu bar" : "the notification area";
   const buttons = [...(keep ? [`Keep running in ${where}`] : []), "Stop and quit", "Cancel"];
@@ -269,6 +283,7 @@ export function keepOnClose(window: BrowserWindow): void {
   window.on("close", (event) => {
     if (quitting || mainCount() > 1) return;
     event.preventDefault();
+    if (process.platform !== "linux") ensureTray();
     if (tray && process.platform !== "linux") hideToTray(window);
     else void askQuit();
   });

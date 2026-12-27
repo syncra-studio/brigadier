@@ -30,16 +30,16 @@ function usePeer(session: string | null): PeerRef | null {
 const Opens = ({ children }: { children: ReactNode }) => <PeerOpen.Provider value={open}>{children}</PeerOpen.Provider>;
 
 /** A message the hop or rate limit held: Send anyway, once; refused, why, and it can be tried again. */
-function HopStop({ mid, words }: { mid: string; words: string }) {
+function HopStop({ item, to, why }: { item: PeerItem; to: PeerRef; why: string }) {
   const session = useThreadId() ?? "";
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const send = () => {
     if (state.busy || !session) return;
     setState({ busy: true });
     // Taken, it stays busy till Rust's row moves on.
-    run(["peers", session, "send", mid]).catch((error: Error) => setState({ busy: false, error: error.message || "Refused" }));
+    run(["peers", session, "send", item.mid]).catch((error: Error) => setState({ busy: false, error: error.message || "Refused" }));
   };
-  return <HopStopRow words={words} busy={state.busy || !session} error={state.error} onSend={send} />;
+  return <HopStopRow keep={item.id} to={to} text={item.text} why={why} busy={state.busy || !session} error={state.error} onSend={send} />;
 }
 
 /** A message this session's agent sent another: "Messaged Docs: …", its wait, or the stop row and Send anyway. */
@@ -47,10 +47,9 @@ export function PeerRow({ item }: { item: PeerItem }) {
   const to = usePeer(item.to);
   const ref = to ?? { session: item.to, title: UNKNOWN_SESSION, gone: true };
   const row = peerRowState(item, ref);
-  if (row.kind === "stopped") return <HopStop mid={item.mid} words={row.words} />;
   return (
     <Opens>
-      {row.kind === "send" ? <SessionSentRow keep={item.id} to={to} state={row.state} text={item.text} refused={row.why} /> : <PeerSentRow keep={item.id} text={item.text} exchange={row.exchange} />}
+      {row.kind === "stopped" ? <HopStop item={item} to={ref} why={row.why} /> : row.kind === "send" ? <SessionSentRow keep={item.id} to={to} state={row.state} text={item.text} refused={row.why} /> : <PeerSentRow keep={item.id} text={item.text} exchange={row.exchange} />}
     </Opens>
   );
 }
