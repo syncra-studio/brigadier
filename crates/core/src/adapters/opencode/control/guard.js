@@ -29,9 +29,9 @@ const refusal = (why) => {
 export default {
   id: "brigadier.guard",
   setup: async (ctx) => {
-    // Each call's hint until its result, and how many checked commands haven't started yet.
+    // By call id: each one's hint until its result, and the checked commands not started yet.
     const hints = new Map()
-    const checked = new Map()
+    const waiting = new Map()
     // A folder as OpenCode reads it: `~` the home, else from the session's own.
     const folder = (dir) => resolve(ctx.location.directory, String(dir ?? "").replace(/^~(?=$|[\\/])/, () => homedir()))
     const key = (command, cwd) => `${command}\0${cwd}`
@@ -47,13 +47,14 @@ export default {
       const { why, hint } = skill ? check("Skill", { skill: "computer-use" }, cwd) : check(e.tool, { ...e.input, command }, cwd)
       if (why) throw new Error(why)
       if (hint) hints.set(e.id, hint)
-      if (shell) checked.set(key(command, cwd), (checked.get(key(command, cwd)) ?? 0) + 1)
+      if (shell) waiting.set(e.id, key(command, cwd))
     })
     // The hint goes to the model at the end of the call's result. A throw here would crash the turn.
     await ctx.tool.hook("execute.after", (e) => {
       try {
         const hint = hints.get(e.id)
         hints.delete(e.id)
+        waiting.delete(e.id)
         if (!hint || e.status !== "completed") return
         const given = e.result.content
         const content = typeof given === "string" ? [{ type: "text", text: given }] : [...(given ?? [])]
@@ -67,13 +68,17 @@ export default {
     // here would crash the turn, so a refused one is replaced.
     await ctx.shell.hook("create.before", (e) => {
       const cwd = folder(e.cwd)
-      const left = checked.get(key(e.command, cwd))
-      if (left > 1) checked.set(key(e.command, cwd), left - 1)
-      else if (left) checked.delete(key(e.command, cwd))
-      else {
-        const { why } = check("shell", { command: e.command }, cwd)
-        if (why) e.command = refusal(why)
-      }
+      const calls = [...waiting]
+      const same = calls.find(([, k]) => k === key(e.command, cwd))
+      // The event names no call: a rewritten command is the longest waiting one's, and so is its
+      // hint, in place of the one for the command it replaced.
+      const [id] = same ?? calls[0] ?? []
+      waiting.delete(id)
+      if (same) return
+      const { why, hint } = check("shell", { command: e.command }, cwd)
+      if (why) e.command = refusal(why)
+      if (id && hint) hints.set(id, hint)
+      else hints.delete(id)
     })
   },
 }
