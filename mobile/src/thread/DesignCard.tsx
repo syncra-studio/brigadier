@@ -5,7 +5,7 @@ import { Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text
 import Animated from "react-native-reanimated";
 import { type BuildSays, buildOf, features } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
-import { type Board, type BoardDesign, designOf, roundOf, roundOfDesign } from "../../../app/shared/mockup";
+import { type Board, type BoardDesign, designOf, isDraft, roundOf, roundOfDesign } from "../../../app/shared/mockup";
 import { hasLook, isDone, type RoundDesign } from "../../../app/shared/rounds";
 import { failure } from "../../../app/shared/session/run";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Play as PlayIcon, Plus } from "../../../app/ui/src/icons";
@@ -185,7 +185,7 @@ type DesignsProps = {
 /** A design in its place in the sheet: live once it has a look, else what it's made from, with its state over it. */
 function Place({ design, size, live, again, children }: { design: RoundDesign; size: { width: number; height: number }; live: boolean; again: boolean; /** The live design. */ children: ReactNode }) {
   const { frame, is, from } = design;
-  const page = live && hasLook(frame) && !!frame.url;
+  const page = live && hasLook(frame);
   return (
     <View style={size}>
       {page ? children : <View style={[s.design, s.rounded, s.waits, size]}>{hasLook(frame) || from ? <Still design={design} /> : <Dots />}</View>}
@@ -254,7 +254,7 @@ export function Designs({ board, round, designs, set, onRound }: DesignsProps) {
   const row = Math.min(room, s.row.maxWidth);
   const tight = row - 3 * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
   const tall = { height: Math.max(ROW, Math.ceil(20 * scale) + space(3)) };
-  const build = isDone(designs[at]!) ? <BuildButton key={frame.id} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: frame.id })} /> : null;
+  const build = isDone(designs[at]!) ? <BuildButton key={frame.id} says={buildOf(board, design).says} name={design.name} disabled={off || isDraft(board, frame.id)} onBuild={() => act(mac, id, { verb: "build", frame: frame.id })} /> : null;
   const comment = <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />;
   const copy = <CopyDesign key={frame.id} design={seen ? design : { ...design, shot: "" }} />;
   const play = <Round icon={PlayIcon} label="Play" disabled={!seen || !(design.url || design.shot)} onPress={() => (setCommenting(false), setPlaying(true))} />;
