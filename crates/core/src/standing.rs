@@ -35,8 +35,8 @@ pub struct Told {
     pub browser: bool,
     /// The extensions installed and on: an agent hears nothing of the others.
     pub on: Vec<String>,
-    /// The job a lead hands driving to.
-    pub drive: Option<String>,
+    /// The job a lead hands driving to, by extension id, or `browser`.
+    pub drive: std::collections::BTreeMap<&'static str, String>,
     /// Drawings on (Settings › General): off, an agent hears nothing of them.
     pub drawings: bool,
     /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
@@ -125,14 +125,34 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
 
 /// What a lead may have driven, as Settings has it now, and whose work that is.
 fn driving(t: &Told) -> String {
-    let mut on = extensions::words("drive", &t.on);
-    if t.browser {
-        on.insert(0, "Brigadier's browser");
+    let browser = t.browser.then_some(("browser", "Brigadier's browser"));
+    let extensions = t.on.iter().flat_map(|id| {
+        let words = extensions::words("drive", std::slice::from_ref(id));
+        words.into_iter().map(move |w| (id.as_str(), w))
+    });
+    let (mut on, mut jobs) = (Vec::new(), Vec::<(&String, Vec<&str>)>::new());
+    for (id, what) in browser.into_iter().chain(extensions) {
+        on.push(what);
+        let Some(job) = t.drive.get(id) else { continue };
+        match jobs.iter_mut().find(|(j, _)| *j == job) {
+            Some((_, whats)) => whats.push(what),
+            None => jobs.push((job, vec![what])),
+        }
     }
     if on.is_empty() {
         return String::new();
     }
-    let job = (t.drive.as_ref()).map_or(String::new(), |j| format!(", on the job {j:?}"));
+    let job = match &jobs[..] {
+        [] => String::new(),
+        [(job, _)] => format!(", on the job {job:?}"),
+        several => {
+            let each = |(job, whats): &(&String, Vec<&str>)| {
+                format!("{job:?} for {}", whats.join(" and "))
+            };
+            let each: Vec<String> = several.iter().map(each).collect();
+            format!(", on the job {}", each.join(", "))
+        }
+    };
     let looks = match t.browser {
         true => " Quick page looks: your own tab.",
         false => "",

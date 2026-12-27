@@ -247,7 +247,15 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
         spec.lookups = lookups(data, all);
         spec.told.jobs = jobs::pairs(all);
         spec.told.rule_lines = rules::lines(data);
-        spec.told.drive = job_for(data, &["browser", "simulator", "computer"]);
+        // Each by the words its own command looks its job up with (offer.rs, computer/agent.rs, sim.rs).
+        let drives: [(&str, &[&str]); 3] = [
+            ("browser", &["browser", "computer"]),
+            ("computer-use", &["computer"]),
+            ("simulators", &["simulator", "emulator"]),
+        ];
+        spec.told.drive = (drives.iter())
+            .filter_map(|(id, words)| Some((*id, job_for(data, words)?)))
+            .collect();
         sync::seed_told(data, &spec.id, all);
     } else if let Some(l) = link.as_ref().filter(|l| l.asked["skill"].is_null()) {
         spec.told.job = jobs::instructions_of(data, &l.ran);
