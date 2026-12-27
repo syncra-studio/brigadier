@@ -406,8 +406,9 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           if (id !== undefined) keepHeights(id, measured);
         }}
       >
-        {/* Clipped while the rows slide (slide.ts), so a slide never adds to what scrolls [D130]. */}
-        <div className="data-sliding:overflow-y-clip">
+        {/* Clipped while the rows slide (slide.ts), so a slide never adds to what scrolls [D130]. A hovered steer's row
+            goes over the next one, whose gap its actions lie in: each row is its own layer, so only the row can. */}
+        <div className="data-sliding:overflow-y-clip [&>*>*:hover:has([data-gap])]:z-1">
           <KeptHold value={hold}>
           <Virtualizer
             ref={list}

@@ -204,6 +204,7 @@ export function UserBubble({
             under it, beside the bubble, so that one sits 12 under it [D193, D194]; a steer's fill the 24 gap under it, and
             take no click while hidden. */}
         <div
+          data-gap={gap || undefined}
           className={cx(
             "flex items-center gap-0.5 text-muted-foreground",
             beside ? "absolute end-full bottom-0 me-1 whitespace-nowrap" : gap ? cx("absolute top-full -mt-0.5 whitespace-nowrap", stacked ? "start-0" : "end-0") : "mb-1",
