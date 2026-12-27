@@ -7,8 +7,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// What a tool chip asks of the agent, by its id in app/ui/src/components/composer/tools.tsx.
-pub(super) fn tool(id: &str) -> &'static str {
+pub(super) fn tool(data: &Path, id: &str) -> &'static str {
     match id {
+        id if crate::standing::extensions::off(data, id) => "",
         "computer" => {
             "Use computer use (`brigadier computer`) for this, and have your workers use it too."
         }
@@ -34,14 +35,10 @@ pub(super) fn element(part: &Value, before: &str) -> String {
     }
     if part["kind"] == "design" {
         let at = |k: &str| part[k].as_f64().unwrap_or(0.0).round();
-        // A draft's id is gone once a newer one takes its place: its name stays.
-        let id = match of("frame") {
-            draft if draft.starts_with('d') => String::new(),
-            frame => format!(" ({frame})"),
-        };
         let said = format!(
-            "Comment on \"{}\"{id}, at {},{} on {} by {}: {}",
+            "Comment on \"{}\" ({}), at {},{} on {} by {}: {}",
             of("name"),
+            of("frame"),
             at("x"),
             at("y"),
             at("w"),
@@ -79,16 +76,19 @@ fn quote(part: &Value, before: &str) -> String {
     format!("{gap}From {}:\n\n{}\n\n", of("from"), lines.join("\n"))
 }
 
-/// A message that comments on designs or points at their elements: how the lead passes a change on,
-/// and that a question changes nothing. Hidden from the thread.
-pub(super) fn board(parts: &Value) -> Vec<String> {
+/// A message that comments on designs or points at their elements: a change is a new round of just
+/// those, and a question changes nothing. Hidden from the thread.
+pub(super) fn board(spec: &crate::Spec, parts: &Value) -> Vec<String> {
+    if !crate::mods::mockups_on(&crate::data_of(spec)) {
+        return vec![];
+    }
     let has =
         |kind: &str| (parts["parts"].as_array().into_iter().flatten()).any(|p| p["kind"] == kind);
     let comments = has("design").then(|| {
-        "[The user commented on designs. Don't change a design yourself: pass every comment on one, and what else they say of it, to the worker that draws it, in ONE `brigadier mockup draw <design or set> \"<all of it, in the user's words>\"`: the set's title when they are on several of its designs. Where they can see its designs already, add `--round same`, or `--round new` when they ask for another take. It gets a picture with the spots marked by itself. A comment on a finished build goes to the worker that built it: `brigadier mockup list` names it. Answer a question yourself, without changing any design.]".into()
+        "[The user commented on designs. Run ONE `brigadier mockup draw \"<set>\" --design <id> \"<all of it, in the user's words>\"`, with a --design for each design they commented on: it draws a new round of just those, and its worker gets the comments marked in their pictures. Don't change a design yourself. A comment on a finished build goes to the worker that built it: `brigadier mockup list` names it, and each set. Answer a question yourself, without changing any design.]".into()
     });
     let elements = has("element").then(|| {
-        "[The user pointed at elements of a mockup, shown as [name `selector` in design]. For a change, pass it on with `brigadier mockup draw <design> \"<words>\"` naming those elements, with `--round same` where the user can see its designs already. For a question, answer it yourself without changing any design.]".into()
+        "[The user pointed at elements of a mockup, shown as [name `selector` in design]. For a change, run `brigadier mockup draw \"<set>\" --design <id> \"<words>\"`, naming those elements. For a question, answer it yourself without changing any design.]".into()
     });
     comments.into_iter().chain(elements).collect()
 }

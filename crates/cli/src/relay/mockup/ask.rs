@@ -4,7 +4,7 @@
 //! answer is a page's server up. A comment comes with a message instead (`comments`).
 
 use super::build::{self, By};
-use super::{app, old, pages, plain, stop};
+use super::{app, old, pages, plain, rounds, stop};
 use brigadier_core::board;
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -59,6 +59,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         "build" => frame_of(v)
             .and_then(|f| build::start(data, session, &f, By::Click))
             .map(drop),
+        // The unfinished rest of `frame`'s round is drawn, in that round.
+        "continue" => frame_of(v).and_then(|f| go_on(data, session, f)),
         "stop" => halt(data, session, &dir, v),
         // Its tab came in front.
         "seen" => board::update_on(
@@ -74,6 +76,18 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     };
     done.map_err(io::Error::other)?;
     Ok(json!({"ok": true, "board": app::board(&dir)}))
+}
+
+/// Continue and Try again on a design: answered once the board shows it, or with why not.
+fn go_on(data: &Path, session: &str, frame: String) -> Result<(), String> {
+    let (data, session) = (data.to_path_buf(), session.to_string());
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let on = || drop(tell.send(Ok(())));
+        let done = super::go_on::go_on(&data, &session, &frame, By::Click, on);
+        let _ = tell.send(done.map(drop));
+    });
+    told.recv().map_err(|e| e.to_string())?
 }
 
 /// Stop: a frame's agents, a named or focused feature's, or every one's when none is scoped. A build
@@ -93,7 +107,8 @@ fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String>
             dir,
             |b| b.has(fid),
             |b| {
-                stop::mark_frame(b, fid, &mut live);
+                stop::mark_frame(dir, b, fid, &mut live);
+                rounds::clear_looks(dir, b);
                 Ok(())
             },
         )?;
@@ -108,9 +123,10 @@ fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String>
             let one = one.filter(|id| b.all().any(|b| u64::from(b.id) == *id));
             b.each(|b| {
                 if one.is_none_or(|id| id == u64::from(b.id)) {
-                    stop::mark(b, None, &mut live);
+                    stop::mark(dir, b, None, &mut live);
                 }
             });
+            rounds::clear_looks(dir, b);
             Ok(())
         })?;
     }

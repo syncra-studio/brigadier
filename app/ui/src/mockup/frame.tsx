@@ -7,7 +7,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { daemonRun } from "../session/composer";
 import { KeptHold } from "../thread/kept";
-import { heightOf, leavePage, openPage, type Page, pausePage, post, pressed, settle, stateOf } from "./bridge";
+import { heightOf, endPage, openPage, type Page, pausePage, post, pressed, settle } from "./bridge";
 
 type LiveDesignProps = {
   session: string;
@@ -61,12 +61,6 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     // Rust tells its agent, once for a page.
     void daemonRun(["mockup", session, "failed", JSON.stringify({ frame, url, error })]);
   });
-  // Used in its other place since (the chat's card, side by side): it starts again from there as it comes in view.
-  const seen = useEffectEvent((entries: IntersectionObserverEntry[]) => {
-    const { isIntersecting } = entries.at(-1)!;
-    if (page.current) pausePage(page.current, !isIntersecting);
-    if (isIntersecting && stateOf(id) !== page.current?.state) onAgain();
-  });
   const hear = useEffectEvent((message: PageMessage) => {
     const { el } = page.current!;
     if (message.type === "ready") {
@@ -85,26 +79,19 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     if (message.type === "link") return void pressed().then((real) => real && onMessage?.(message));
     onMessage?.(message);
   });
-  // Made outside React, which would end the page as it takes its box away: it's parked just before, and taken back.
+  // Made outside React, so its state is its name before it loads.
   useLayoutEffect(() => {
     if (offline) return;
     const here = (page.current = openPage(id, address, box.current!, (message) => hear(message)));
-    setReady(!!here.ready);
-    setHeight(heightOf(address));
-    const late = here.ready ? undefined : setTimeout(() => fail("The page never started."), START_MS);
-    const view = new IntersectionObserver((entries) => seen(entries));
+    setReady(false);
+    const late = setTimeout(() => fail("The page never started."), START_MS);
+    const view = new IntersectionObserver((entries) => pausePage(here, !entries.at(-1)!.isIntersecting));
     view.observe(here.el);
-    // Parked, it stays as large as it was: another size would lay it out anew. In a hidden pane it has none.
-    const size = new ResizeObserver(([entry]) => {
-      const { width, height } = entry!.contentRect;
-      if (width) Object.assign(here.el.dataset, { w: width, h: height });
-    });
-    size.observe(here.el);
-    return () => (clearTimeout(late), view.disconnect(), size.disconnect(), (page.current = null), leavePage(here));
+    return () => (clearTimeout(late), view.disconnect(), (page.current = null), endPage(here));
   }, [id, address, offline]);
   // Played, its keys are its own.
   useEffect(() => {
-    if (ready && page.current?.canvas) post(page.current.el, { type: "canvas", on: !playing });
+    if (ready && page.current) post(page.current.el, { type: "canvas", on: !playing });
   }, [ready, playing, id, address, offline]);
   // Its page has its own size again: time for it to say so.
   useEffect(() => {
@@ -114,7 +101,6 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   }, [playing]);
   useLayoutEffect(() => {
     if (!page.current) return;
-    // The page's own `ready`: one taken back is as it was from the first.
     const { el, ready } = page.current;
     el.title = name;
     el.className = cx("design-page relative block size-full", !phone && "rounded-surface", !ready && "opacity-0");
@@ -127,7 +113,6 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   return (
     <div className="design-box relative" data-width={phone ? 393 : 1440} data-height={measured ?? (h || viewport)}>
       {(!ready || offline) && shot && <img src={shot} alt={name} className={cx("absolute inset-0 size-full object-contain object-top", !phone && "rounded-surface")} />}
-      {/* Stays while offline, so its page can be parked. */}
       <div ref={box} className="absolute inset-0 overflow-clip" />
       {children}
       {broken && !offline && (

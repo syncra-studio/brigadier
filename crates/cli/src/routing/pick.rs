@@ -133,7 +133,7 @@ pub(crate) fn resolve(
         .filter(|j| review.is_some() || !jobs::is_system(j))
         .cloned();
     if review.is_none() && !images && (job.is_none() && (asked.is_some() || model.is_none())) {
-        return Err(refuse(&jobs::refusal(&all)));
+        return Err(refuse(&jobs::refusal(&jobs::said(data, &all))));
     }
     let name = job.as_ref().map(|j| str_of(j, "name").to_string());
     let job_id = job.as_ref().map(|j| str_of(j, "id").to_string());

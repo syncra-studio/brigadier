@@ -74,7 +74,8 @@ async function cell(name) {
     const seen = new Map()
     let continues = 0
     for (let settled = 0; ; await sleep(DRY ? 300 : 2000)) {
-      const now = Date.now(), open = a.open()
+      // Busy first: what ends between the two is then seen by `open`, never taken for a finished chat.
+      const now = Date.now(), busy = a.busy(), open = a.open()
       for (const i of open) {
         if (!seen.has(i.id)) { const s = { kind: i.kind, at: now - r.sent, text: i.text.slice(0, 500) }; seen.set(i.id, s); r.step_ins.push(s); say(`${name}: ${i.kind}, ${i.text.replace(/\s+/g, ' ').slice(0, 80)}`) }
         const s = seen.get(i.id)
@@ -84,7 +85,7 @@ async function cell(name) {
       const last = Math.max(r.sent, ...convs.map((c) => c.last)), still = now - Math.max(last, settled)
       // By night an app may hide a question from its driver; its record has it.
       if (night) for (const c of convs) if (c.main) for (const [id, q] of c.asks) if (!seen.has(id) && !open.length && ![...seen.values()].some((s) => Math.abs(s.at + r.sent - q.ts) < 10000)) { const s = { kind: 'question', at: q.ts - r.sent, text: q.questions.map((x) => x.question).join(' ').slice(0, 500) }; seen.set(id, s); r.step_ins.push(s); say(`${name}: question, ${s.text.slice(0, 80)}`) }
-      const waits = open.length || (night && convs.some((c) => c.main && c.asks.size)), busy = a.busy()
+      const waits = open.length || (night && convs.some((c) => c.main && c.asks.size))
       if (now - r.sent > cap) { r.ended = 'ran out of time'; break }
       // What waits for the person by night waits till the morning.
       if (waits && night && !convs.some((c) => c.requests.length && now - c.last < quiet)) { r.ended = 'stopped to ask'; break }

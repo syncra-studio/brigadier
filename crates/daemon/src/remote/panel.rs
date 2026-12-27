@@ -75,7 +75,7 @@ pub(super) fn design(frame: &Value) -> bool {
 fn mockup(verb: &str, json: &str) -> Result<(), Fail> {
     let v = json_of(json)?;
     let fields: &[&str] = match verb {
-        "build" => &["frame"],
+        "build" | "continue" => &["frame"],
         "failed" => &["frame", "url", "error"],
         "seen" => &["feature"],
         // Every design's, never only the one in front on the Mac.

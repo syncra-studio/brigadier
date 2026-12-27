@@ -16,6 +16,7 @@ import { prCommands, runPrCommand } from "../panel/create-pr";
 import { openReview } from "../panel/open";
 import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
+import { isModOn, useExtensionNames } from "../settings/plugins";
 import { toggleSide, useSide } from "../shell/right-panel";
 import { toggleSummary } from "../shell/summary-pane";
 import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-store";
@@ -55,6 +56,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const composing = [...document.querySelectorAll("[data-slot=composer]")].some((each) => each.checkVisibility() && !each.closest("[inert]"));
   const moveNote = useMoveNote();
   const boardAreas = features(useWholeBoard(thread ?? ""));
+  const mockupsOn = isModOn(useExtensionNames().mods, "mockups");
   const tab = (kind: "background" | "mockups" | "review" | "workers", title: string, also: string, run: () => void, id = `open:${kind}`): Command => {
     const Icon = TAB_KINDS[kind].icon;
     return { id, title, also, icon: <Icon />, run };
@@ -83,9 +85,11 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
             ? [
                 tab("workers", "Agents", "workers subagents tab", () => openTab(thread, "workers")),
                 tab("background", "Background history", "tab ran", () => openTab(thread, "background")),
-                ...(boardAreas.length
-                  ? boardAreas.map((area) => tab("mockups", area.title || "Mockups", "mockups designs options tab", () => openBoard(thread, featureId(area)), `open:mockups:${featureId(area)}`))
-                  : [tab("mockups", "Mockups", "designs options tab", () => openBoard(thread))]),
+                ...(mockupsOn
+                  ? boardAreas.length
+                    ? boardAreas.map((area) => tab("mockups", area.title || "Mockups", "mockups designs options tab", () => openBoard(thread, featureId(area)), `open:mockups:${featureId(area)}`))
+                    : [tab("mockups", "Mockups", "designs options tab", () => openBoard(thread))]
+                  : []),
               ]
             : []),
           ...(front && front !== CHAT ? [{ id: "close", title: "Close tab", icon: <X />, keys: keysOf("close")[0], run: () => closeTab(owner, front) }] : []),

@@ -425,14 +425,11 @@ fn library_mcp(spec: &Spec) -> Vec<Value> {
                 .flatten()
                 .filter_map(|(k, v)| Some(json!({"name": k, "value": v.as_str()? })))
                 .collect();
-            // Brigadier's stand-in starts the real one on first use; a mod's starts as it is.
-            let mut cmd = json!(cmd);
-            if !s["key"].as_str().is_some_and(|k| k.starts_with("mod:")) {
-                args.insert(0, cmd);
-                args.insert(0, json!(crate::library::lists_file(spec, s)));
-                args.insert(0, "tool-server".into());
-                cmd = json!(brigadier_frames::beside("brigadier"));
-            }
+            // Brigadier's stand-in starts the real one on first use.
+            args.insert(0, json!(cmd));
+            args.insert(0, json!(crate::library::lists_file(spec, s)));
+            args.insert(0, "tool-server".into());
+            let cmd = json!(brigadier_frames::beside("brigadier"));
             out.push(json!({"name": name, "command": cmd, "args": args, "env": env}));
         }
     }

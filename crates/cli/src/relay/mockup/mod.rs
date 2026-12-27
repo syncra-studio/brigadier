@@ -1,5 +1,5 @@
-//! `brigadier mockup`: sets of designs. One worker draws a set as live pages, each show puts it in
-//! the chat as a card, and the user has one built. Kept in `sessions/<owner>/board/`.
+//! `brigadier mockup`: sets of designs. Every draw is a round of live pages, which one worker
+//! draws and the chat has one row of, and the user has one built. Kept in `sessions/<owner>/board/`.
 
 mod app;
 mod ask;
@@ -9,8 +9,8 @@ mod cmd;
 mod comments;
 mod designers;
 mod detect;
-mod drafts;
 mod gate;
+mod go_on;
 mod lines;
 mod old;
 mod pack;
@@ -18,6 +18,7 @@ mod pages;
 mod plain;
 mod rounds;
 mod setup;
+mod step;
 mod stop;
 mod talk;
 mod words;
@@ -28,9 +29,9 @@ use brigadier_core::board::{Agent, Board};
 pub(crate) use cmd::{VALUES, run as agent};
 pub(crate) use comments::pin as comment;
 pub(crate) use designers::{ended, held};
-pub(crate) use drafts::step;
 pub(crate) use lines::pass as lines;
 pub(crate) use plain::{AWAKE, woken};
+pub(crate) use step::step;
 pub(crate) use stop::ending;
 pub use words::HELP;
 

@@ -37,9 +37,9 @@ stops it, waits till it's gone, then starts <command>, else its last, on the sam
 it and deletes its data; with neither and no command, it says how it is. Alone, it lists your
 previews and the ones other sessions run in your worktree (and a worker's lead's running ones):
 name, running or not, URL, owner and log; --all adds every session's running ones.
-Workers share their lead's running test copy in turn instead of starting a second copy (except mockup
-workers). Run `brigadier preview <name>` to take a turn on your lead's running copy, and `--release`
-when done (or it frees when your turn ends); only the lead starts, restarts or stops its copy.
+Workers share their lead's running test copy in turn instead of starting a second copy. Run
+`brigadier preview <name>` to take a turn on your lead's running copy, and `--release` when done (or
+it frees when your turn ends); only the lead starts, restarts or stops its copy.
 It gets a free port of its own in $PORT, and its own BRIGADIER_DATA; quote the command so its
 $PORT is the preview's: brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its
 log. It stops when your task ends, and its BRIGADIER_DATA goes with it.

@@ -242,9 +242,7 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     let mut spec = spec.clone();
     spec.rules = Some(launch);
     spec.told.browser = crate::settings::get(data, "agent_browser") == "brigadier";
-    (spec.told.computer, spec.told.simulators) =
-        (crate::computer::on(data), crate::mods::simulators_on(data));
-    spec.told.mockups = crate::mods::mockups_on(data);
+    spec.told.on = core::standing::extensions::on(data);
     spec.told.drawings = core::answer::enabled(data);
     let link = crate::workers::link(data, &spec.id);
     if !spec.naked {

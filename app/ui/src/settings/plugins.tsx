@@ -14,7 +14,7 @@ import type { Found } from "./plugins-browse";
 import { AddCatalog, CapsList } from "./plugins-list";
 import { setCapsView, useCapsView } from "./plugins-nav";
 import { DetailsPage, type Device } from "./plugins-details";
-import { AddIntegrationDialog, IntegrationDetailsPage, type ModActions } from "./plugins-integrations";
+import { IntegrationDetailsPage, type ModActions } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
 import { type Shown, ViewDialog } from "./plugins-view";
 import type { App } from "./plugins-app";
@@ -212,7 +212,7 @@ export function ExtensionsPage({
     />
   );
   if (modDetail) {
-    page = <IntegrationDetailsPage mod={modDetail} projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onBack={() => onDetail(null)} onChange={onMods} />;
+    page = <IntegrationDetailsPage mod={modDetail} actions={modActions} onBack={() => onDetail(null)} onChange={onMods} />;
   } else if (shown && (item || asked)) {
     page = (
       <DetailsPage
@@ -271,7 +271,6 @@ export function ExtensionsPage({
         {page}
       </div>
       <ErrorLine error={failed} className="absolute inset-x-5 bottom-4 bg-background" />
-      {add === "extension" && <AddIntegrationDialog projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onAdded={(next) => (onMods(next), setCapsView({ show: "extension" }))} onClose={unadd} />}
       {signing && shown && (
         <InstallDialog
           name={signing.name}
@@ -354,16 +353,22 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
+/** Whether extension `id` is installed and turned on. */
+export const isModOn = (mods: readonly ModItem[], id: string): boolean => mods.some((each) => each.id === id && each.installed && each.on);
+
 /** Every extension, server and skill by name, for ⌘K: as last read, and read again as it opens. */
 export function useExtensionNames(): { mods: ModItem[]; items: Item[] } {
   const online = useOnline();
   const [, reread] = useState(0);
   useEffect(() => {
-    if (!online) return;
     const again = () => reread((count) => count + 1);
-    // What can't be read keeps its last names; Extensions' page says why.
-    send().then(again, () => {});
-    run(["mods"]).then((page) => ((lastMods = page as ModsPageData), again()), () => {});
+    window.addEventListener("brigadier:voice-changed", again);
+    if (online) {
+      // What can't be read keeps its last names; Extensions' page says why.
+      send().then(again, () => {});
+      run(["mods"]).then((page) => ((lastMods = page as ModsPageData), again()), () => {});
+    }
+    return () => window.removeEventListener("brigadier:voice-changed", again);
   }, [online]);
   const mods = lastMods ? [...lastMods.installed, ...lastMods.catalog] : [];
   return { mods: [...new Map(mods.map((each) => [each.id, each])).values()], items: last?.items ?? [] };
@@ -421,16 +426,15 @@ export function usePlugins() {
     browse: async (kind, query) => (await run(["plugins", "browse", kind, query])).found as Found[],
   };
   const modActions: ModActions = {
-    install: (id, scope) => (scope ? sendMods("install", id, JSON.stringify(scope)) : sendMods("install", id)),
-    add: (draft) => sendMods("add", JSON.stringify(draft)),
+    install: (id) => sendMods("install", id),
     set: (id, change) => sendMods("set", id, JSON.stringify(change)),
     remove: (id) => sendMods("remove", id).then((page) => (dropExtensionPin(`mod:${id}`), page)),
     reveal: (id) => run(["mods", "reveal", id]),
-    pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
   };
   const onMods = (next: ModsPageData) => {
     lastMods = next;
     setMods(next);
+    notifyVoice();
   };
   return { value, mods, onMods, error, offline: !online, marks, actions, modActions, remote: true };
 }

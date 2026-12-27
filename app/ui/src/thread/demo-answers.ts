@@ -38,7 +38,7 @@ onRun("chips", () => ({ chips: [], draft: null }));
 onRun("commands", () => ({ commands: [], picks: [] }));
 onRun("mention", () => ({ groups: [] }));
 onRun("note", () => ({ notes: [] }));
-onRun("mods", () => ({ catalog: [], installed: [], projects: [] }));
+onRun("mods", () => ({ catalog: [], installed: [] }));
 
 const login = (id: string, name: string, email: string, used: number) => ({
   id, name, check: { installed: true, signed_in: true, email, plan: "pro", kept_apart: true, how: "subscription", usage: [{ name: "5-hour", used, resets: Date.now() + 2 * HOUR }, { name: "Weekly", used: Math.round(used / 2), resets: Date.now() + 70 * HOUR }] }, limited_until: null, sign_in: null,

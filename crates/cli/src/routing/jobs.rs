@@ -4,6 +4,7 @@
 //! the models is `held`'s.
 
 use super::*;
+use brigadier_core::standing::extensions::{self, QUICK_FOR};
 use std::collections::BTreeSet;
 
 pub(super) mod held;
@@ -34,7 +35,6 @@ const IMAGES_FOR: &str = "Making or editing images, when your agent has no image
 pub(super) const DEBUG_NAME: &str = "Investigate & solve";
 pub(super) const DEBUG_FOR: &str = "Root-cause debugging, tracing, audits, codebase analysis, and deep web research with sourced solutions.";
 pub(super) const QUICK_NAME: &str = "Quick actions";
-pub(super) const QUICK_FOR: &str = "Driving the browser, simulators, and computer use, plus fast lookups, small edits, and simple checks.";
 pub(super) const ORCHESTRATE_NAME: &str = "Plan & orchestrate";
 pub(super) const ORCHESTRATE_FOR: &str =
     "Lead backup on usage limits, plus delegated planning, architecture, and complex coordination.";
@@ -302,6 +302,16 @@ pub(super) fn startable(jobs: &[Value]) -> impl Iterator<Item = &Value> {
 pub(super) fn custom_first(jobs: &[Value]) -> Vec<&Value> {
     let (custom, seeded): (Vec<&Value>, Vec<&Value>) = startable(jobs).partition(|j| !is_seeded(j));
     custom.into_iter().chain(seeded).collect()
+}
+
+/// `jobs` as an agent reads them: a shipped line names only the extensions that are on.
+pub(super) fn said(data: &Path, jobs: &[Value]) -> Vec<Value> {
+    let on = extensions::on(data);
+    let mut jobs = jobs.to_vec();
+    for j in &mut jobs {
+        j["for"] = extensions::shipped(str_of(j, "for"), &on).into();
+    }
+    jobs
 }
 
 /// Startable jobs with their "Use this for" descriptions, one per line.

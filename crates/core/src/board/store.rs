@@ -15,6 +15,7 @@ pub fn path(session: &Path) -> PathBuf {
 pub fn read(session: &Path) -> Option<Board> {
     let mut board: Board = serde_json::from_slice(&fs::read(path(session)).ok()?).ok()?;
     board.each(unreviewed);
+    board.each(Board::old_rounds);
     Some(board)
 }
 
@@ -55,6 +56,7 @@ pub fn update<T>(
     let mut board = read(session).ok_or("This chat has no Mockups board.")?;
     let busy: Vec<u32> = (board.all().filter(|b| b.busy()).map(|b| b.id)).collect();
     let out = change(&mut board)?;
+    board.each(Board::list_rounds);
     board.each(|b| b.unseen = !b.busy() && (b.unseen || busy.contains(&b.id)));
     write(session, &board).map_err(|e| format!("Could not save the Mockups board: {e}"))?;
     Ok((board, out))
@@ -87,7 +89,8 @@ pub fn start(
     make: impl FnOnce(Option<Board>) -> Result<Board, String>,
 ) -> Result<Board, String> {
     let _lock = crate::projects::lock(&dir(session), "board.lock").map_err(|e| e.to_string())?;
-    let board = make(read(session))?;
+    let mut board = make(read(session))?;
+    board.each(Board::list_rounds);
     write(session, &board).map_err(|e| format!("Could not save the Mockups board: {e}"))?;
     Ok(board)
 }

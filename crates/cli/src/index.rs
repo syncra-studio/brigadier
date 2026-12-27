@@ -342,6 +342,7 @@ impl Index {
                              "worker": worker,
                              "stalled": f.fold.last.as_ref().filter(|_| core::rebirth::stalled(&f.fold)).map(|l| &l["id"])}); // the turn the loop guard stopped: its line offers Continue [D144]
             row["account_label"] = login.into();
+            row["ask"] = json!(f.fold.users_ask()); // the question or approval its card reads out
             row["quit"] = fold::quit(&f.fold, state.as_str().unwrap_or("")).into(); // that Stop was the app's quit: its rail offers Resume
             // A drag's place, till a later send moves it up.
             row["placed"] = json!(

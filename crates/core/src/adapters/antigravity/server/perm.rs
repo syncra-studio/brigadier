@@ -51,12 +51,8 @@ fn handle_request(st: &mut State, v: Value) {
         .unwrap_or("");
     // A device opened, booted or driven past `brigadier sim`, while Simulators is on and the user
     // didn't ask for it; a kill by name.
-    let sims = || {
-        let data = st.session_dir.parent().and_then(|p| p.parent());
-        data.is_none_or(|d| {
-            crate::mods::load_state(&crate::mods::mod_dir(d, "simulators")).is_none_or(|s| s.on)
-        })
-    };
+    let data = st.session_dir.parent().and_then(|p| p.parent());
+    let sims = || data.is_none_or(crate::mods::simulators_on);
     // An MCP tool that runs a device outside Brigadier: by ACP's `name`, else its title's
     // (`boot_sim(simulatorId: …)`). Only an MCP server's: a question's or a file's title is prose.
     let title = s(tc, &["title"]).split('(').next().unwrap_or("");
@@ -70,7 +66,7 @@ fn handle_request(st: &mut State, v: Value) {
         false => guard::device::refused(cmd, Some(&st.session_dir)),
     }
     .filter(|_| sims())
-    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd)).flatten())
+    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd, data)).flatten())
     .or_else(|| {
         // A worker's destructive git, or a change to a worktree not its own: ACP's kind names a
         // file's edit, delete or move.
@@ -202,8 +198,8 @@ pub(super) fn cancel(st: &mut State) {
 
 /// A shell command another guard refuses, with its reason: the user's apps driven in front of
 /// them, an agent's CLI started, a kill by name, a page opened in another browser.
-fn guarded(cmd: &str) -> Option<String> {
-    (claude::hooks::drives(cmd).then(|| claude::hooks::DRIVE.to_string()))
+fn guarded(cmd: &str, data: Option<&Path>) -> Option<String> {
+    (claude::hooks::drives(cmd).then(|| claude::hooks::refusal(data.unwrap_or(Path::new("")))))
         .or_else(|| guard::starts_agent(cmd).map(|cli| guard::refusal(&cli)))
         .or_else(|| guard::steer::kills(cmd))
         .or_else(|| guard::browser::opens(cmd))

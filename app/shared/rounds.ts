@@ -1,0 +1,75 @@
+// A round of designs as it stands, for both apps: what is done to each design now, and what there is of it to look at.
+// All of it is read off the board, so a chat's cards, the Mockups tab and their marks never differ.
+import { buildOf } from "./board";
+import { type Board, type BoardAgent, type BoardFrame, designOf, directionsOf, isDrawn, lastRound, roundOf } from "./mockup";
+import type { DrawingStep } from "./rows";
+
+/** `next`: its name is still being thought of. `passed`: another of its round is the one built. */
+export type DesignIs = "next" | "queued" | "drawing" | "changing" | "improving" | "ready" | "stopped" | "failed" | "building" | "built" | "passed";
+/** `at`: since when it is worked on. `held`: why that stands still. `from`: the design whose look stands in till its own is there. `later`: the round that took it further. */
+export type RoundDesign = { frame: BoardFrame; is: DesignIs; at?: number; held?: string; from?: BoardFrame; later?: number };
+
+/** Whether a design has its own look to show, its first draft too. */
+export const hasLook = (frame: BoardFrame) => frame.state === "ready" || !!frame.good;
+/** Whether it is done, to use and to build. */
+export const isDone = ({ is }: RoundDesign) => is === "ready" || is === "building" || is === "built" || is === "passed";
+/** Its picture for a card in the chat: the whole one where it has no small one. */
+export const stillOf = (frame: BoardFrame) => frame.small || frame.shot || "";
+/** Who draws the board's designs now. */
+export const drawerOf = (board: Board | null | undefined): BoardAgent | undefined => board?.agents.find((agent) => agent.role === "designer" && (agent.state === "working" || agent.state === "waiting"));
+
+/** The designs of a round. `step` is what their worker is at: with none, it's at the first still to come. `held`: why it stands still. */
+export function roundDesigns(board: Board, round: number, step?: DrawingStep | null, held?: string): RoundDesign[] {
+  const frames = directionsOf(board, round);
+  const named = frames.some(({ name }) => name);
+  const open = frames.filter(({ state }) => state === "drawing");
+  const now = open.find(({ name }) => name && name === step?.name) ?? open.find((frame) => !hasLook(frame));
+  // One starts as the one before it is there.
+  const at = Math.max(board.rounds?.find((each) => each.round === round)?.at ?? 0, ...frames.filter((frame) => frame !== now && hasLook(frame)).map((frame) => frame.at));
+  const picked = frames.find(({ id }) => id === board.picked);
+  const build = picked && buildOf(board, designOf(picked));
+  const built = build?.says === "Built" ? "built" : build?.says === "Building" || build?.says === "Waiting" ? "building" : undefined;
+  return frames.map((frame): RoundDesign => {
+    const from = board.frames.find(({ id }) => id === frame.from);
+    const later = board.frames.find((each) => each.from === frame.id && each.kind === "direction" && roundOf(each) > round)?.round;
+    const its = { frame, from, later };
+    if (frame.state === "stopped" || frame.state === "failed") return { ...its, is: frame.state };
+    if (frame.state === "drawing" && !named) return { ...its, is: "next" };
+    if (frame === now) return { ...its, is: hasLook(frame) ? "improving" : from ? "changing" : "drawing", at, held };
+    if (!hasLook(frame)) return { ...its, is: "queued" };
+    if (!built) return { ...its, is: "ready" };
+    return frame === picked ? { ...its, is: built, at: build?.frame?.at, held: build?.words } : { ...its, is: "passed" };
+  });
+}
+
+/** What there is to say of a board where its cards are out of view: what is made now, or what came of it, till that was looked at. */
+export type News = { round: number; now: "building" | "drawing" | "ready" | "stopped" | "failed" };
+export function newsOf(board: Board): News | null {
+  const picked = board.frames.find(({ id }) => id === board.picked);
+  const says = picked && buildOf(board, designOf(picked)).says;
+  if (picked && (says === "Building" || says === "Waiting")) return { round: roundOf(picked), now: "building" };
+  const round = lastRound(board);
+  if (isDrawn(board, round)) return { round, now: "drawing" };
+  // What ended last is a build, also one stopped before it showed anything: its designs were seen.
+  const built = board.frames.findLast(({ kind }) => kind === "built");
+  const chosen = built ? directionsOf(board, round).every(({ at }) => at <= built.at) : !!picked && roundOf(picked) === round;
+  if (!board.unseen || chosen) return null;
+  const state = board.rounds?.find((each) => each.round === round)?.state;
+  return { round, now: state === "stopped" || state === "failed" ? state : "ready" };
+}
+/** News in words. */
+export function newsWords({ round, now }: News, designs: readonly RoundDesign[]): string {
+  const one = designs.length === 1 ? designs[0]!.frame.name : "";
+  switch (now) {
+    case "building":
+      return `Building ${designs.find(({ is }) => is === "building")?.frame.name ?? ""}`;
+    case "drawing":
+      return `Drawing ${one || `round ${round}`}`;
+    case "ready":
+      return one ? `${one} is ready` : `${designs.length} designs ready`;
+    case "stopped":
+      return `Round ${round} was stopped`;
+    case "failed":
+      return `${designs.find(({ is }) => is === "failed")?.frame.name || `Round ${round}`} couldn’t be drawn`;
+  }
+}

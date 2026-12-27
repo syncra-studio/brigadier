@@ -2,6 +2,7 @@
 //! and routing table validation.
 
 use super::*;
+use brigadier_core::standing::extensions::QUICK_DOES;
 use std::collections::BTreeSet;
 
 const NAME: usize = 40;
@@ -17,9 +18,7 @@ pub(super) fn default_instructions(id: &str) -> &'static str {
         DEBUG_ID => {
             "Trace the problem in the codebase, logs, and runtime state first to confirm the real root cause before proposing fixes; verify every claim directly in files or command output instead of guessing. When external APIs, libraries, platform behavior, or architectural solutions matter, research the web broadly across multiple angles and compare real options. Use your provider's native read-only subagents in parallel for independent codebase audits and web research when available, and check their evidence yourself before relying on it. Cite exact file paths, line numbers, and reliable primary sources with links. Return concrete, actionable fixes with tradeoffs, and state clearly what is still uncertain or unverified. Make no unasked edits."
         }
-        QUICK_ID => {
-            "Keep actions fast, focused, and minimal. For browser, simulator, or desktop driving, inspect the live UI state before acting, follow the exact steps requested, and report what you actually observed with evidence. For lookups, small edits, or simple checks, answer directly without broad exploration or unasked changes."
-        }
+        QUICK_ID => QUICK_DOES,
         ORCHESTRATE_ID => {
             "Verify assumptions against the actual codebase and constraints before designing. Use your provider's native read-only subagents in parallel for independent codebase audits or research when available, and verify their findings yourself. Produce a clear, concrete plan with exact file ownership, shared interfaces, risks, and verification steps. Surface genuine product or architecture tradeoffs and unknowns plainly, and make no unasked code edits."
         }

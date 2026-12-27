@@ -1,259 +1,277 @@
-// Reusable floating minichat overlay (Mockups tab and Note tab): composer at the bottom centre till it's dragged elsewhere
-// or folded into a ball (minichat-place.ts), the latest reply over it while closed, the whole thread over it when opened,
-// Escape stepping back. Its bar hides and shows all of it; Expand and Collapse on its top edge, the thread.
-import { createContext, type MouseEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useRef, useSyncExternalStore } from "react";
+// The minichat: the chat as one piece at the foot of a tab, over the designs, a note or a web page. Pulled up it's more:
+// a line, the message box, the whole chat; pushed down it's less, till only its edge is left. Sideways it slides along.
+import { createContext, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { tidy } from "../../../shared/markdown";
-import { liveLine } from "../../../shared/session/turn";
-import { statusLineOf } from "../../../shared/thread-rows";
-import { ComposerPill } from "../components/composer/composer";
 import { inField } from "../components/composer/decision-parts";
-import { RailItem } from "../components/composer/rail";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { LiveLine, WorkingMark } from "../components/thread/message";
-import { WorkingLine } from "../components/thread/work";
-import { useRow } from "../daemon";
-import { X } from "../icons";
-import { Chat, ChevronUp } from "../icons/thread";
-import { Markdown } from "../thread/markdown";
-import { AnswerRefs } from "../thread/refs";
+import { ChevronDown, SidebarSpinner } from "../icons";
+import { ChevronUp } from "../icons/thread";
+import { keepFocus } from "../mockup/over";
 import type { Source } from "../thread/thread";
-import { useMinichatPlace } from "./minichat-place";
+import { answeringSource } from "./decisions";
+import { type Over, type Size, SIZES, sizeMinichat, slideMinichat, useMinichatPlace } from "./minichat-place";
+import { useMinichatWords } from "./minichat-words";
 
-/** State shared between MiniChat and SessionComposer's LatestReply strip. */
-export type MiniChatState = {
-  open: boolean;
-  reading: string | null;
-  dismissed: string | null;
-  onRead: (id: string | null) => void;
-  onDismiss: (id: string) => void;
-};
-
-export const MiniChatContext = createContext<MiniChatState | null>(null);
+/** Whether a composer is in a note's minichat, which has room for less. */
+export const MiniChatContext = createContext(false);
 
 // An empty listbox is Lexical's closed typeahead anchor on a note page, never an open menu.
 const MINI_OVERLAYS = "[role=dialog], [role=menu], [role=listbox]:not(:empty), [data-slot=composer-menu]";
+const FIELD = "[data-slot=composer-field] [contenteditable]";
 
-/** The empty part of the strips over the field, which drags the chat: never a button, a row, a card to answer or selected text. */
-function onStrip({ target }: MouseEvent) {
-  const strip = target instanceof Element && target.closest("[data-slot=composer-rail-item]:not([data-variant=decision])");
-  if (!strip || target.closest("button, a, input, textarea, label, li, [contenteditable], [role=button], .minichat-reply")) return false;
-  const picked = getSelection();
-  return !picked || picked.isCollapsed || !picked.containsNode(target, true);
-}
+const LINE = 48;
+const GAP = 12;
+const WIDE = 672;
+/** The whole chat's height till it's pulled to another. */
+const TALL = 560;
+const SLOP = 4;
+/** How far a pull goes aside before it slides too, and a slide up before it grows. */
+const STRAY = 40;
+/** This near the middle or an end, it goes there. */
+const NEAR = 36;
+/** As --duration-fold, and a frame. */
+const MOVE_MS = 320;
+const clamp = (value: number, least: number, most: number) => Math.max(least, Math.min(value, most));
+const past = (by: number, free: number) => Math.sign(by) * Math.max(0, Math.abs(by) - free);
+const sizeBy = (from: Size, by: number, least = 0) => SIZES[clamp(SIZES.indexOf(from) + by, least, 3)]!;
 
-/**
- * Floating minichat shell: `.minichat` body above a bottom pill bar with optional `tools` and Hide chat / Show chat, which
- * folds all of it into its ball and back. Its own Expand / Collapse opens the thread or leaves the composer. Handles
- * Escape step-back while `active`. Its body stays mounted, folded or moved.
- */
-export function MiniChat({
-  session,
-  active,
-  open,
-  onOpenChange,
-  shown = true,
-  bodyRef,
-  tools,
-  attached = false,
-  ignoreOutsideField = true,
-  onEscapeBefore,
-  onEscapeAfter,
-  onFoldReply,
-  onToggle,
-  children,
-}: {
-  /** The chat's session, whose state its ball shows. */
+type Props = {
+  over: Over;
   session?: string;
+  source?: Source;
   active: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  shown?: boolean;
   bodyRef?: Ref<HTMLDivElement>;
+  /** On its strip, before what's new and after it. */
   tools?: ReactNode;
-  /** The bar is the chat's own, moving and folding with it; else it stays at the tab's foot. */
-  attached?: boolean;
+  end?: ReactNode;
+  /** Kept free at its end, for the canvas's zoom. */
+  keep?: number;
+  /** What the tab itself has to say on the strip. */
+  news?: string;
+  /** On the strip before any reply. */
+  empty?: string;
   ignoreOutsideField?: boolean;
-  onEscapeBefore?: (outside: boolean) => boolean;
-  onEscapeAfter?: (outside: boolean) => boolean;
-  onFoldReply?: () => void;
-  onToggle?: () => void;
+  /** Escape with nothing left to step back from: whether it was taken. */
+  onEscape?: () => boolean;
   children?: ReactNode;
-}) {
-  const { tab, card, ball, folded, home, dragCard, dragBall, fold, unfold, dragged } = useMinichatPlace(open, active, shown, Boolean(tools) || shown);
-  const away = folded !== null;
-  const latest = useRef({ open, away, onOpenChange, ignoreOutsideField, onEscapeBefore, onEscapeAfter, onFoldReply });
-  latest.current = { open, away, onOpenChange, ignoreOutsideField, onEscapeBefore, onEscapeAfter, onFoldReply };
+};
 
+export function MiniChat({ over, session, source = answeringSource, active, bodyRef, tools, end, keep: kept = 0, news, empty = "Do anything", ignoreOutsideField = true, onEscape, children }: Props) {
+  const { at, sizes } = useMinichatPlace();
+  const size = sizes[over];
+  const { words, sign } = useMinichatWords({ session, source, size, active, news, empty });
+  const tab = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  const [box, setBox] = useState(96);
+  const [tall, setTall] = useState(TALL);
+  const [held, setHeld] = useState<{ h: number; x: number } | null>(null);
+  const dragged = useRef(false);
+
+  useLayoutEffect(() => {
+    let field: HTMLElement | null = null;
+    const look = () => {
+      // A tab out of sight has no size: it keeps the one it had.
+      if (tab.current?.clientWidth) setRoom({ w: tab.current.clientWidth, h: tab.current.clientHeight });
+      if (field?.offsetHeight) setBox(field.offsetHeight);
+    };
+    const sizes = new ResizeObserver(look);
+    // The chat comes in after this, and can be another one later.
+    const find = () => {
+      const now = body.current?.querySelector<HTMLElement>("[data-slot=composer]")?.parentElement ?? null;
+      if (now === field) return;
+      if (field) sizes.unobserve(field);
+      field = now;
+      if (field) sizes.observe(field);
+    };
+    const comes = new MutationObserver(find);
+    comes.observe(body.current!, { childList: true, subtree: true });
+    sizes.observe(tab.current!);
+    find();
+    look();
+    return () => (sizes.disconnect(), comes.disconnect());
+  }, []);
+
+  // On a narrow tab there's no zoom to keep clear of.
+  const keep = room.w < 640 ? 0 : kept;
+  const top = Math.max(0, room.h - GAP * 2);
+  const write = Math.min(LINE + box, top);
+  const heightOf = { away: 0, line: LINE, write, chat: clamp(tall, Math.min(write + 140, top), top) };
+  const wide = clamp(room.w - GAP * 2 - keep, 0, WIDE);
+  const last = Math.max(GAP, room.w - GAP - keep - wide);
+  const middle = clamp((room.w - wide) / 2, GAP, last);
+  const standing = at < 0 ? middle + (middle - GAP) * at : middle + (last - middle) * at;
+  const h = held?.h ?? heightOf[size];
+  const x = held?.x ?? standing;
+  const drawn = room.w > 0;
+
+  // It eases only as it's pulled, slid or let go, never as its tab or its field changes size.
+  const stand = `${over} ${size} ${at} ${tall} ${held !== null}`;
+  const [stood, setStood] = useState(stand);
+  const [moving, setMoving] = useState(false);
+  if (stood !== stand) {
+    setStood(stand);
+    setMoving(true);
+  }
+  useEffect(() => {
+    if (!moving) return;
+    const timer = setTimeout(() => setMoving(false), MOVE_MS);
+    return () => clearTimeout(timer);
+  }, [moving, stand]);
+
+  const go = (next: Size) => {
+    sizeMinichat(over, next);
+    // The keyboard goes along: to the field once it can take it, else to the tab.
+    if (next === "write" || next === "chat") requestAnimationFrame(() => card.current?.querySelector<HTMLElement>(FIELD)?.focus({ preventScroll: true }));
+    else if (body.current?.contains(document.activeElement) || next === "away") tab.current?.parentElement?.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+  };
+  const step = (by: 1 | -1) => go(sizeBy(size, by));
+
+  const drag = (event: ReactPointerEvent<HTMLElement>) => {
+    dragged.current = false;
+    if (event.button !== 0) return;
+    // Held from the press on, by what was pressed so its click stays: a live design under the pointer never takes it.
+    const el = (event.target as Element).closest<HTMLElement>("button") ?? event.currentTarget;
+    const { clientX, clientY, pointerId } = event;
+    if (!event.currentTarget.contains(el)) return;
+    el.setPointerCapture(pointerId);
+    const from = { h, x };
+    let axis: "x" | "y" | null = null;
+    let now = from;
+    let speed = 0;
+    let lastY = clientY;
+    let lastT = performance.now();
+    const move = (to: PointerEvent) => {
+      if (to.pointerId !== pointerId) return;
+      const dx = to.clientX - clientX;
+      const dy = to.clientY - clientY;
+      if (!axis) {
+        if (Math.hypot(dx, dy) < SLOP) return;
+        axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+        dragged.current = true;
+      }
+      const t = performance.now();
+      if (t > lastT) {
+        speed = speed * 0.5 + ((lastY - to.clientY) / (t - lastT)) * 0.5;
+        lastY = to.clientY;
+        lastT = t;
+      }
+      now = { h: clamp(from.h - (axis === "y" ? dy : past(dy, STRAY)), 0, top), x: clamp(from.x + (axis === "x" ? dx : past(dx, STRAY)), GAP, last) };
+      setHeld(now);
+    };
+    const drop = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("lostpointercapture", drop);
+      setHeld(null);
+      if (!axis) return;
+      const to = Math.abs(now.x - middle) < NEAR ? middle : now.x - GAP < NEAR ? GAP : last - now.x < NEAR ? last : now.x;
+      if (now.x !== from.x) slideMinichat(to < middle ? (to - middle) / (middle - GAP) : to > middle ? (to - middle) / (last - middle) : 0);
+      if (now.h === from.h) return;
+      // Let go on the move, it goes on that way.
+      const aim = now.h + (performance.now() - lastT < 60 ? speed * 140 : 0);
+      const sizeAt = (height: number) => (height < LINE * 0.6 ? 0 : height < (LINE + write) / 2 ? 1 : height < write + 80 ? 2 : 3);
+      // One size on at most, so a quick push never hides it by accident.
+      const near = sizeAt(now.h);
+      const next = SIZES[clamp(sizeAt(aim), near - 1, near + 1)]!;
+      if (next === "chat") setTall(clamp(near === 3 ? now.h : TALL, Math.min(write + 140, top), top));
+      go(next);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("lostpointercapture", drop);
+  };
+
+  const latest = useRef({ size, go, onEscape, ignoreOutsideField });
+  latest.current = { size, go, onEscape, ignoreOutsideField };
   // Heard on the body: after the field's own Escape, before Stop's, which gets it once there's no step back left.
   useEffect(() => {
     if (!active) return;
-    const key = (e: KeyboardEvent) => {
+    const key = (event: globalThis.KeyboardEvent) => {
       const page = tab.current?.closest("[role=tabpanel], [data-slot=browser-chat]");
-      const target = e.target as Element;
-      if (e.key !== "Escape" || e.defaultPrevented || !page || page.closest("[inert]") || document.querySelector(MINI_OVERLAYS)) return;
+      const target = event.target as Element;
+      if (event.key !== "Escape" || event.defaultPrevented || !page || page.closest("[inert]") || document.querySelector(MINI_OVERLAYS)) return;
       if ((target !== document.body && !page.contains(target)) || target.closest("[data-slot=action-card]")) return;
-      const outside = !target.closest("[data-minichat]");
       const now = latest.current;
-      if (outside && now.ignoreOutsideField && inField(target)) return;
-      if (now.onEscapeBefore?.(outside)) {
-        // handled before folding/closing chat
-      } else if (!now.away && page.querySelector(".minichat-reply") && now.onFoldReply) {
-        now.onFoldReply();
-      } else if (!now.away && now.open) {
-        now.onOpenChange(false);
-      } else if (now.onEscapeAfter?.(outside)) {
-        // handled after closing chat
-      } else {
-        return;
-      }
-      e.preventDefault();
-      e.stopImmediatePropagation();
+      if (now.ignoreOutsideField && !target.closest("[data-minichat]") && inField(target)) return;
+      if (now.size === "chat" || now.size === "write") now.go(sizeBy(now.size, -1));
+      else if (!now.onEscape?.()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
     };
     document.body.addEventListener("keydown", key);
     return () => document.body.removeEventListener("keydown", key);
   }, [active]);
 
-  const toggle = onToggle ?? (() => onOpenChange(!open));
-  const foot = (tools || shown) && (
-    <div data-minichat-bar="" className="canvas-chrome pointer-events-auto relative! mb-3 flex shrink-0 items-center gap-1 self-center p-1">
-      {tools}
-      {tools && shown && <span className="mx-0.5 h-4 w-px bg-divider" />}
-      {shown && (
-        <ComposerPill aria-pressed={!away} onClick={(event) => (away ? unfold() : fold(attached && event.detail === 0))} className="h-8 px-3">
-          <Chat />
-          {away ? "Show chat" : "Hide chat"}
-        </ComposerPill>
-      )}
-    </div>
-  );
-
-  return (
-    <div ref={tab} className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end">
-      {shown && (
-        <div
-          ref={card}
-          data-minichat=""
-          data-open={open ? "" : undefined}
-          data-folded={away ? "" : undefined}
-          inert={away}
-          className="minichat-card"
-          onPointerDown={(event) => onStrip(event) && dragCard(event)}
-          onMouseDown={(event) => onStrip(event) && event.preventDefault()}
-        >
-          {/* A press here leaves the keyboard where it is. */}
-          <div className="minichat-grip" onMouseDown={(event) => event.preventDefault()}>
-            <div title="Drag to move" className="minichat-handle" onPointerDown={(event: PointerEvent<HTMLElement>) => dragCard(event)} onDoubleClick={home} />
-            <button type="button" aria-expanded={open} onClick={toggle} className="flex h-5 cursor-pointer items-center gap-1 rounded-capsule ps-1.5 pe-2 text-xs text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring svg:size-3">
-              <ChevronUp className={cx(open && "rotate-180")} />
-              {open ? "Collapse" : "Expand"}
-            </button>
-          </div>
-          <div ref={bodyRef} data-open={open ? "" : undefined} className={cx("minichat home-composer", attached ? "contents" : "flex min-h-0 w-full flex-auto flex-col")}>
-            {children}
-          </div>
-          {attached && foot}
-        </div>
-      )}
-      {!attached && foot}
-      {shown && <Ball ref={ball} session={session} since={folded} onPointerDown={dragBall} onClick={(event) => (event.detail > 0 && dragged.current) || unfold()} />}
-    </div>
-  );
-}
-
-/** The chat folded: its icon, or the working mark, and a dot once a reply came in `since` or something waits for the user. */
-function Ball({ ref, session, since, onPointerDown, onClick }: { ref: Ref<HTMLButtonElement>; session: string | undefined; since: number | null; onPointerDown: (event: PointerEvent<HTMLElement>) => void; onClick: (event: MouseEvent) => void }) {
-  const row = useRow(session);
-  const waits = row?.mark === "needs" || row?.mark === "amber";
-  const news = waits || (since !== null && (row?.finished ?? 0) > since);
-  const working = row?.mark === "working";
-  return (
-    <TooltipIconButton ref={ref} tooltip={waits ? "Open chat, it needs you" : news ? "Open chat, new reply" : working ? "Open chat, working" : "Open chat"} side="top" variant={null} size={null} dot={news ? "bg-link" : undefined} data-folded={since !== null ? "" : undefined} className="minichat-ball" onPointerDown={onPointerDown} onClick={onClick}>
-      {working && since !== null ? <WorkingMark /> : <Chat />}
-    </TooltipIconButton>
-  );
-}
-
-/** A reply as one line: its words, without its marks and code blocks. */
-const plain = (text: string) =>
-  text
-    .replace(/^\s*```[^]*?(^\s*```|(?![^]))/gm, " ")
-    .replace(/^\s*(#+ |> |[-*] |\d+\. )|\*\*|`/gm, "")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim() || "Latest reply";
-
-/** What's new over a minichat's composer while the whole chat is closed: the agent at work, or its latest reply. */
-export function LatestReplyView({
-  id,
-  row,
-  source,
-  working,
-  waits,
-  state,
-}: {
-  id: string;
-  row: { state?: string; reason?: unknown } | undefined;
-  source: Source;
-  working: boolean;
-  waits: boolean;
-  state: MiniChatState;
-}) {
-  // The newest rows only: after a find the thread can hold an older stretch.
-  const newest = () => {
-    const thread = source.get();
-    return thread?.id === id && thread.after == null ? thread : null;
+  const arrows = (event: KeyboardEvent) => {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") sizeMinichat(over, sizeBy(size, event.key === "ArrowUp" ? 1 : -1, 1));
+    else if (event.key === "ArrowLeft" || event.key === "ArrowRight") slideMinichat(clamp(Math.round(at + (event.key === "ArrowRight" ? 1 : -1)), -1, 1));
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
   };
-  const reply = useSyncExternalStore(source.subscribe, () => {
-    const last = newest()?.items.findLast((item) => item.kind === "message" && !item.hidden);
-    return last?.kind === "message" && last.role === "assistant" && !last.streaming ? last : null;
-  });
-  const turn = useSyncExternalStore(source.subscribe, () => {
-    const last = newest()?.turns.at(-1);
-    return last?.status === "running" || last?.held ? last.id : undefined;
-  });
-  if (state.open || waits) return null;
-  if (working) {
-    const status = statusLineOf(row);
-    const line = liveLine(row?.state);
-    if (!status && !line) return null;
-    return (
-      <RailItem label="Working">
-        <div className="flex h-9 items-center px-4">{status ? <WorkingLine state={status.live ? "live" : "stalled"}>{status.words}</WorkingLine> : <LiveLine line={line} turn={turn} />}</div>
-      </RailItem>
-    );
-  }
-  if (!reply?.text.trim() || reply.id === state.dismissed) return null;
-  const text = tidy(reply.text);
-  const expanded = state.reading === reply.id;
-  const toggle = () => state.onRead(expanded ? null : reply.id);
+
+  const away = size === "away" && !held;
+  const less = { chat: "Only the message box", write: "Only a line", line: "Hide", away: "Hide" }[size];
+  const more = { chat: "Whole chat", write: "Whole chat", line: "Write", away: "Write" }[size];
   return (
-    <RailItem key={reply.id} label="Latest reply">
-      <div className="group/reply relative flex items-end">
-        {expanded ? (
-          <div className="minichat-reply scroll-edge-fade edge-fade-group min-w-0 flex-1 overflow-y-auto py-3 ps-4 pe-2">
-            <div data-chat className="text-chat wrap-break-word text-chat-foreground">
-              <AnswerRefs text={text} done>
-                <Markdown text={text} keep={`reply:${reply.id}`} />
-              </AnswerRefs>
-            </div>
-          </div>
-        ) : (
-          <button type="button" aria-expanded={false} onClick={toggle} className="h-9 min-w-0 flex-1 cursor-pointer truncate ps-4 text-start text-sm text-chat-foreground focus-visible:focus-ring">
-            {plain(text)}
+    <div ref={tab} className={cx("absolute inset-0 z-30 overflow-clip", held ? "pointer-events-auto" : "pointer-events-none")}>
+      <div
+        ref={card}
+        data-minichat=""
+        data-size={size}
+        data-held={held ? "" : undefined}
+        data-moving={held || moving ? "" : undefined}
+        data-drawn={drawn ? "" : undefined}
+        data-w={wide}
+        data-h={Math.max(h, LINE)}
+        data-x={x}
+        data-down={(Math.max(0, LINE - h) * (LINE + GAP + 8)) / LINE}
+        inert={away}
+        className="minichat pointer-events-auto text-sm"
+      >
+        <div
+          className="minichat-strip"
+          onPointerDown={drag}
+          onClickCapture={(event) => {
+            if (!dragged.current || event.detail === 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onDoubleClick={(event) => !(event.target as Element).closest("button:not(.minichat-grip)") && slideMinichat(0)}
+        >
+          <button type="button" className="minichat-grip" aria-label="Pull the chat up or down, or slide it. The arrow keys do it too" onKeyDown={arrows} onClick={() => (size === "chat" ? go("line") : step(1))} />
+          {tools}
+          <button type="button" onMouseDown={keepFocus} tabIndex={size === "chat" ? -1 : undefined} onClick={() => size !== "chat" && step(1)} data-short={end ? "" : undefined} className="minichat-words flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-start outline-none focus-visible:focus-ring">
+            {words}
           </button>
-        )}
-        {/* The arrow stays under the pointer as the reply opens and folds. */}
-        <div className={cx("flex shrink-0 items-center gap-0.5 pe-1.5", expanded ? "flex-col pb-1" : "h-9")}>
-          <TooltipIconButton tooltip="Dismiss" size="sm" className={cx("focus-visible:opacity-100 group-hover/reply:opacity-100", !expanded && "opacity-0")} onClick={() => state.onDismiss(reply.id)}>
-            <X />
-          </TooltipIconButton>
-          <TooltipIconButton tooltip={expanded ? "Fold" : "Read it all"} size="sm" onClick={toggle}>
-            <ChevronUp className={cx("transition-transform", expanded && "rotate-180")} />
-          </TooltipIconButton>
+          {end}
+          <span className="flex shrink-0 items-center ps-1">
+            <TooltipIconButton tooltip={less} shortcut={size === "chat" || size === "write" ? "Esc" : undefined} side="top" size="icon-round" className="size-7! text-muted-foreground" onMouseDown={keepFocus} onClick={() => step(-1)}><ChevronDown /></TooltipIconButton>
+            <TooltipIconButton tooltip={more} side="top" size="icon-round" className="size-7! text-muted-foreground" onMouseDown={keepFocus} disabled={size === "chat"} onClick={() => step(1)}><ChevronUp /></TooltipIconButton>
+          </span>
+        </div>
+        <div className="minichat-body" data-box={box} inert={size === "line" && !held}>
+          <div ref={body} className="flex min-h-0 flex-1 flex-col">
+            <div ref={bodyRef} className="contents">{children}</div>
+          </div>
         </div>
       </div>
-    </RailItem>
+      <button
+        type="button"
+        data-minichat=""
+        data-on={drawn && away ? "" : undefined}
+        data-held={size === "away" && held ? "" : undefined}
+        data-sign={sign?.kind}
+        data-x={x + wide / 2}
+        aria-label={sign ? `Bring the chat back: ${sign.words}` : "Bring the chat back"}
+        className="minichat-edge pointer-events-auto"
+        onPointerDown={drag}
+        onClick={(event) => (dragged.current && event.detail > 0) || sizeMinichat(over, "line")}
+      >
+        {sign?.kind === "working" ? <SidebarSpinner className="size-icon-xs motion-safe:animate-row-spin" /> : sign && <span aria-hidden className={cx("size-1.5 rounded-capsule", sign.kind === "needs" ? "bg-warning" : "bg-link")} />}
+        {sign?.words}
+      </button>
+    </div>
   );
 }

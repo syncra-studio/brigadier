@@ -47,7 +47,7 @@ const SAMPLE_SESSION = { id: "samples", offline: true };
 
 // Its designs, one of them being changed for a while. The samples are in no session.
 const { board } = files["../../../shared/samples/board.json"] as unknown as { board: Board };
-setBoard("", { ...board, stage: { ...board.stage!, at: Date.now() - 72_000 } });
+setBoard("", { ...board, rounds: board.rounds!.map((each) => ({ ...each, at: Date.now() - 72_000 })) });
 
 /** The cards, as the composer shows them, their answers going nowhere. */
 function SampleCards() {

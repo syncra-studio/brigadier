@@ -3285,17 +3285,6 @@
     }
   }
 }
-/* Room for its name alone: what a Mockups tab is doing stays in its spinner and its hover title. */
-@container session-tab (width < 250px) {
-  .session-tab > [role="tab"] > [data-slot="mockup-doing"][data-long] {
-    display: none;
-  }
-}
-@container session-tab (width < 180px) {
-  .session-tab > [role="tab"] > [data-slot="mockup-doing"] {
-    display: none;
-  }
-}
 /* Too narrow for its title: its icon alone, centred, and no ×, so a click there only ever picks the tab. The front
    one stays wide and keeps its ×. */
 @container session-tab (width < 100px) {
@@ -3304,7 +3293,7 @@
     &::after {
       min-width: 0;
     }
-    & > :is(.tab-title, [data-slot="browser-your-turn"], [data-slot="mockup-doing"]) {
+    & > :is(.tab-title, [data-slot="browser-your-turn"]) {
       display: none;
     }
   }
@@ -4751,6 +4740,12 @@
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-mockup-control);
 }
+/* Too narrow for it beside the minichat, which then takes its room. */
+@container (width < 40rem) {
+  .canvas-zoom {
+    display: none;
+  }
+}
 .tool-btn {
   display: flex;
   align-items: center;
@@ -4772,10 +4767,111 @@
   color: white;
   background: var(--color-ring);
 }
-/* The minichat: the chat page over the designs or a note (session/minichat.tsx). Only its card, its strips and an open thread take the
-   pointer; the canvas has the rest. Solid, as the canvas's other tools are, so words stay readable on a white frame. */
+/* The minichat: the chat as one piece at the foot of a tab (session/minichat.tsx), its strip and what hangs under it. Solid, as
+   the canvas's other tools are, so words stay readable on a white frame. Placed and sized by its data. */
 .minichat {
+  position: absolute;
+  bottom: calc(var(--spacing) * 3);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: attr(data-w px, 0px);
+  height: attr(data-h px, 0px);
+  translate: attr(data-x px, 0px) attr(data-down px, 0px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-composer);
+  background: var(--color-card);
+  box-shadow: var(--shadow-mockup-control);
+  &[data-moving] {
+    overflow: clip;
+  }
+  &[data-moving]:not([data-held]) {
+    transition:
+      height var(--duration-fold) var(--ease-sidebar),
+      translate var(--duration-fold) var(--ease-sidebar);
+  }
+  /* Not measured yet, but its field can already take the keyboard. */
+  &:not([data-drawn]) {
+    opacity: 0;
+  }
+  &[data-size="away"]:not([data-moving]) {
+    visibility: hidden;
+  }
+}
+.minichat-strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: calc(var(--spacing) * 0.5);
+  box-sizing: border-box;
+  height: calc(var(--spacing) * 11.5);
+  padding-inline: calc(var(--spacing) * 1.5);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  container-type: inline-size;
+  .minichat[data-size="chat"] & {
+    box-shadow: 0 1px 0 var(--color-divider);
+  }
+  [data-held] &,
+  [data-held] & * {
+    cursor: grabbing !important;
+  }
+}
+.minichat-words {
+  cursor: inherit;
+}
+.minichat-grip {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  justify-content: center;
+  width: calc(var(--spacing) * 18);
+  height: calc(var(--spacing) * 3);
+  padding-top: calc(var(--spacing) * 1);
+  outline: none;
+  cursor: grab;
+}
+.minichat-grip::before,
+.minichat-edge::before {
+  content: "";
+  width: calc(var(--spacing) * 8);
+  height: calc(var(--spacing) * 1);
+  border-radius: 999px;
+  background: var(--color-faint-foreground);
+  transition:
+    width 160ms var(--ease-out),
+    background-color 160ms;
+}
+.minichat-strip:hover .minichat-grip::before,
+[data-held] .minichat-grip::before {
+  width: calc(var(--spacing) * 11);
+  background: var(--color-muted-foreground);
+}
+.minichat-grip:focus-visible::before {
+  width: calc(var(--spacing) * 11);
+  background: var(--color-ring);
+}
+.minichat-body {
+  /* The thread's fades end in the card's own ground. */
   --color-material: var(--color-card);
+  --tint-ground: var(--color-card);
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: attr(data-box px, 0px);
+  border-radius: 0 0 var(--radius-composer) var(--radius-composer);
+  .minichat:is([data-moving], [data-size="line"], [data-size="away"]) & {
+    overflow: clip;
+  }
+  .minichat:is([data-size="line"], [data-size="away"]):not([data-moving]) & {
+    visibility: hidden;
+  }
   /* Its own width, whatever Chat layout says. */
   & .reading-full {
     --container-reading: var(--container-card-one-row);
@@ -4783,200 +4879,162 @@
       box-sizing: content-box;
     }
   }
-  /* The composer at the foot. With no room for all of it, what's over its field scrolls. */
+  /* The composer at the foot, part of the piece and not a card in it. With no room for all of it, what's over its field scrolls. */
   & div:has(> [data-slot="composer"]) {
     display: flex;
     flex-direction: column;
-    flex: 0 1 auto;
-    min-height: 0;
+    flex-shrink: 0;
+    max-height: 70vh;
     margin-top: auto;
+    padding: 0;
     background: none;
+  }
+  .minichat[data-size="chat"] & div:has(> [data-slot="composer"]) {
+    box-shadow: 0 -1px 0 var(--color-divider);
   }
   & [data-slot="composer"] {
     box-sizing: border-box;
     width: 100%;
-    max-width: calc(var(--container-card-one-row) + var(--spacing) * 8);
+    max-width: none;
     min-height: 0;
-    & > * {
-      pointer-events: auto;
+    padding-inline: 0;
+  }
+  & [data-slot="composer-card"] {
+    flex-shrink: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    &::before,
+    &::after {
+      display: none;
     }
   }
   & [data-slot="composer-rail"],
   & [data-slot="approval-slot"] {
     flex: 0 1 auto;
     min-height: 0;
+    margin: 0;
     overflow-x: hidden;
     overflow-y: auto;
+    border-radius: 0;
   }
   & [data-slot="composer-rail-item"] {
     flex-shrink: 0;
-  }
-  & [data-slot="composer-card"] {
-    flex-shrink: 0;
-    border: 1px solid var(--color-border);
+    border-width: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    &:not([inert]) {
+      box-shadow: 0 1px 0 var(--color-divider);
+    }
   }
   /* The permission pill stays on the Chat tab; /permissions still opens its menu here. */
   & [data-slot="permission-picker"]:not([aria-expanded="true"]) {
     position: absolute;
     visibility: hidden;
   }
-  /* Closed, only the composer. */
-  &:not([data-open]) :is([data-drop="attach"], div:has(~ div > [data-slot="composer"])) {
-    display: none;
-  }
-  /* Open, the thread alone over it, in a card as wide as the composer's. */
-  & div:has(~ div > [data-slot="composer"]):not(:has(+ div > [data-slot="composer"])) {
-    display: none;
-  }
-  &[data-open] :is([data-drop="attach"], div:has(+ div > [data-slot="composer"])) {
-    /* The thread's fades end in the card's own ground. */
-    --tint-ground: var(--color-card);
-    flex: 1 1 0;
-    box-sizing: border-box;
-    width: min(var(--container-card-one-row), 100% - (var(--spacing-scrollbar) + 1rem) * 2);
-    min-height: min(12rem, 30%);
-    margin: 0 auto calc(var(--spacing) * 2);
-    overflow: clip;
-    pointer-events: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-composer);
-    background: var(--color-card);
-    box-shadow: var(--shadow-mockup-control);
-    @media (prefers-reduced-motion: no-preference) {
-      .minichat-card[data-opening] & {
-        animation: var(--animate-fade-in);
-      }
-    }
-    /* With no messages yet, a short card just over the composer: what's behind stays readable. */
-    &:is([data-slot="thread-empty"], :has(> [data-slot="thread-empty"])) {
-      flex-grow: 0;
-      flex-basis: auto;
-      height: min(12rem, 30vh);
-    }
-  }
-}
-/* The whole chat, moved and folded as one (session/minichat-place.ts): at the tab's foot, or where its data says. Around
-   what shows it keeps the margin it has to the tab's edges. */
-.minichat-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
-  box-sizing: border-box;
-  width: min(100%, var(--container-card-one-row) + var(--spacing) * 8 + var(--spacing-scrollbar) * 2);
-  min-height: 0;
-  max-height: 100%;
-  /* The grip stands clear of the words under it. */
-  padding-top: calc(var(--spacing) * 6);
-  &[data-open]:not(:has([data-slot="thread-empty"])) {
-    flex: 1 1 0;
-    height: attr(data-tall px, auto);
-  }
-  &[data-left] {
-    position: absolute;
-    top: attr(data-top px, auto);
-    bottom: attr(data-bottom px, auto);
-    left: attr(data-left px, 0px);
-  }
-  &[data-folded] {
+  /* Till it's pulled up the thread is out of sight, and of the keyboard's way. */
+  .minichat:not([data-size="chat"], [data-moving]) & :is([data-drop="attach"], div:has(~ div > [data-slot="composer"])) {
     visibility: hidden;
-    /* Gone at once: a button's easing would keep it shown a moment more. */
-    & * {
-      transition: none;
-    }
   }
-  /* Near the tab's top, the composer first and the thread under it. */
-  &[data-down] {
-    & div:has(> [data-slot="composer"]),
-    & > [data-minichat-bar] {
-      order: -1;
-      margin-top: 0;
-    }
-    &[data-open] :is([data-drop="attach"], div:has(+ div > [data-slot="composer"])) {
-      margin-bottom: calc(var(--spacing) * 3);
+  /* Its row stays one row: the message, the model and Send. */
+  @media (width < 23rem) {
+    & [data-slot="composer-footer"] > div:first-child > :nth-child(n + 2) {
+      display: none;
     }
   }
 }
-/* On the card's top edge: where it's dragged by, and Expand or Collapse. */
-.minichat-grip {
+/* What is left of it at the tab's edge, and what it has to say there. */
+.minichat-edge {
   position: absolute;
-  z-index: 30;
-  top: 0;
-  left: 50%;
+  bottom: 0;
+  left: attr(data-x px, 0px);
   translate: -50% 0;
   display: flex;
   align-items: center;
-  height: calc(var(--spacing) * 6);
-  padding-inline: calc(var(--spacing) * 0.5);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-card);
-  box-shadow: var(--shadow-mockup-control);
-  pointer-events: auto;
-  /* Its thread opens under it there. */
-  .minichat-card[data-down] & svg {
-    scale: 1 -1;
-  }
-  /* A composer menu opens where it stands. */
-  .minichat-card:not([data-open]):has([data-menu-over]) & {
-    visibility: hidden;
-  }
-}
-.minichat-handle {
-  display: flex;
-  align-items: center;
-  align-self: stretch;
-  padding-inline: calc(var(--spacing) * 2);
-  cursor: grab;
-  &::before {
-    content: "";
-    width: calc(var(--spacing) * 6);
-    height: calc(var(--spacing) * 1);
-    border-radius: 999px;
-    background: var(--color-faint-foreground);
-  }
-  [data-dragging] & {
-    cursor: grabbing;
-  }
-}
-.minichat-ball {
-  position: absolute;
-  z-index: 30;
-  top: attr(data-top px, 0px);
-  left: attr(data-left px, 0px);
-  display: flex;
-  align-items: center;
   justify-content: center;
-  width: calc(var(--spacing) * 12);
-  height: calc(var(--spacing) * 12);
+  gap: calc(var(--spacing) * 1.5);
+  min-width: calc(var(--spacing) * 18);
+  height: calc(var(--spacing) * 4.5);
+  padding-inline: calc(var(--spacing) * 3.5);
   border: 1px solid var(--color-border);
-  border-radius: 999px;
-  color: var(--color-foreground);
+  border-bottom: 0;
+  border-radius: calc(var(--spacing) * 2.5) calc(var(--spacing) * 2.5) 0 0;
   background: var(--color-card);
   box-shadow: var(--shadow-mockup-control);
-  pointer-events: auto;
-  cursor: pointer;
-  /* A button's own easing and press would trail the pointer. */
-  transition: none;
-  scale: none;
-  & svg {
-    width: calc(var(--spacing) * 5);
-    height: calc(var(--spacing) * 5);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  outline: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition:
+    opacity 160ms,
+    height 160ms var(--ease-out);
+  &:hover {
+    height: calc(var(--spacing) * 6);
+    &::before {
+      background: var(--color-muted-foreground);
+    }
   }
-  &:not([data-folded]) {
-    visibility: hidden;
+  &[data-sign] {
+    height: calc(var(--spacing) * 7.5);
+    &::before {
+      display: none;
+    }
+    &:hover {
+      height: calc(var(--spacing) * 8.5);
+    }
   }
-  &[data-dragging] {
-    cursor: grabbing;
+  &:focus-visible {
+    box-shadow: 0 0 0 2px var(--color-ring);
+  }
+  &:not([data-on]) {
+    opacity: 0;
+    &:not([data-held]) {
+      visibility: hidden;
+      pointer-events: none;
+    }
   }
 }
-/* A live design never takes the pointer from what's dragged over it. */
-[role="tabpanel"]:has(.minichat-card[data-dragging], .minichat-ball[data-dragging]) iframe {
-  pointer-events: none;
+/* On a narrow strip the tools stay, and the words give way. */
+@container (width < 34rem) {
+  .minichat-wide {
+    display: none;
+  }
 }
-/* The latest reply opened whole over the field. */
-.minichat-reply {
-  max-height: min(28rem, 55vh);
+@container (width < 25rem) {
+  .minichat-mid {
+    display: none;
+  }
+  .minichat-words[data-short] {
+    justify-content: flex-end;
+    padding-inline: calc(var(--spacing) * 1);
+    & > :is([role="status"], .truncate) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+}
+@container (width < 18rem) {
+  .minichat-strip > .minichat-comment {
+    display: none;
+  }
+  .minichat-strip > button[aria-haspopup="menu"] {
+    flex-shrink: 1;
+    padding-inline: calc(var(--spacing) * 1.5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .minichat,
+  .minichat-edge {
+    transition: none !important;
+  }
 }
 .design-dots {
   --dots-sides: linear-gradient(to right, rgb(0 0 0 / 50%), black 6%, black 94%, rgb(0 0 0 / 50%));
@@ -4986,10 +5044,6 @@
   background-size: 14px 14px;
   mask-image: var(--dots-sides), var(--dots-ends);
   mask-composite: intersect;
-  /* Only fainter behind the words, which stand above the row's place. */
-  &[data-words] {
-    mask-image: radial-gradient(ellipse 16rem 5rem at 50% calc(50% - var(--spacing) * 4.25), rgb(0 0 0 / 35%), black), var(--dots-sides), var(--dots-ends);
-  }
 }
 /* One design, as tall as its page says or as its picture till then. */
 .design-box {
@@ -5005,9 +5059,11 @@
   position: absolute;
   inset-inline-start: 0;
   top: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 120px;
+  display: grid;
+  grid-template-columns: repeat(attr(data-cols type(<integer>), 1), max-content);
+  align-items: start;
+  /* Between two rows there's room for the lower one's headers. */
+  gap: 300px 120px;
   width: max-content;
   transform-origin: 0 0;
   --zoom: 1;
@@ -5015,17 +5071,18 @@
   --inv: calc(1 / var(--z));
   transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
   /* The build is last in the page, so its own page is never loaded again, and stands beside its design. */
-  reading-flow: flex-visual;
+  reading-flow: grid-order;
   & > .design-place {
     order: attr(data-order type(<integer>), 0);
   }
-  /* What isn't looked at runs on, out of sight, each at its own size. */
-  & > [data-away], &[data-play] > :not([data-playing]) {
+  /* The others run on, out of sight, each at its own size. */
+  &[data-play] > :not([data-playing]) {
     position: absolute;
     visibility: hidden;
   }
-  /* A design played has the whole tab at real size, under its bar, and scrolls in itself. */
+  /* A design played has the whole tab at real size, and scrolls in itself. */
   &[data-play] {
+    display: flex;
     inset: 0;
     width: auto;
     transform: none;
@@ -5063,6 +5120,19 @@
     position: static;
     height: auto;
   }
+  /* Commented on, it scrolls in its place at its whole height, so each comment stays at its spot. */
+  &[data-commenting] {
+    align-items: start;
+    overflow: hidden auto;
+    /* Its bar would take room beside the design. */
+    &::-webkit-scrollbar {
+      display: none;
+    }
+    & > .design-box {
+      height: max(100%, attr(data-height px, 0px));
+      overflow: visible;
+    }
+  }
 }
 /* The canvas's dot grid, moving and scaling with the camera; it steps to every other dot as it zooms out, so they
    stay 20 to 40 screen px apart, never a crowd. */
@@ -5082,6 +5152,13 @@
   &[aria-current] {
     z-index: 1;
   }
+}
+/* An older round's designs, and those another was built over, lie back till they're looked at. */
+.design-place[data-dim]:not([data-playing]) .design-box > :is(img, .overflow-clip) {
+  transition: opacity 300ms;
+}
+.design-place[data-dim]:not([data-playing], :hover, :focus-within) .design-box > :is(img, .overflow-clip) {
+  opacity: var(--opacity-disabled);
 }
 .frame-label {
   position: absolute;
@@ -5188,25 +5265,12 @@
   transform-origin: 0 0;
   &.rounded-surface { border-radius: calc(var(--radius-surface) / var(--zoom)); }
 }
-/* Under another tab the chat stays laid out (shell/tab-views.tsx), so its designs would draw on unseen. Not one still
+/* Under another tab the Mockups tab stays laid out (shell/tab-views.tsx), so its designs would draw on unseen. Not one still
    starting: it has yet to say its height. */
 [data-slot="page-surface"] > [inert] .design-box > :has(> .design-page:not(.opacity-0)) {
   content-visibility: hidden;
 }
-/* Designs' pages run on here while nothing shows them (mockup/bridge.ts): out of sight, each at the size it had. */
-.design-parking {
-  position: fixed;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
-  contain: strict;
-  & > iframe {
-    width: attr(data-w px, 1440px);
-    height: attr(data-h px, 900px);
-  }
-}
-.board-world .design-box, .design-stack > *, .design-row .design-stage:has(> .design-box) {
+.board-world .design-box {
   border-radius: var(--radius-surface);
   background: var(--color-background);
   box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
@@ -5221,107 +5285,28 @@
   /* Its box alone rounds it: a page rounded too is drawn into one picture, which ends 8,192 px down a tall one. */
   & .design-page { border-radius: 0; }
 }
-/* In chat, only the page scales. Its pins and their fields scroll with it at reading size. */
-.design-stack {
+/* A round's cards in the chat: three across, two in a narrow pane; four are two by two. */
+.design-round {
   container-type: inline-size;
-  & > * {
-    position: relative;
-    z-index: 1;
-    margin-inline: auto;
-    align-items: start;
-    overflow: auto;
-    scrollbar-width: none;
-  }
-}
-.design-stack > *, .design-stage {
-  --screen: 900px;
-  --wide: 1440px;
-  &:is([data-width="393"], :has(> [data-width="393"])) {
-    --screen: 852px;
-    --wide: 393px;
-  }
-  --zoom: min(1, 100cqw / var(--wide), var(--tall, 60cqh) / var(--screen));
-  /* One screen, whatever the page's own height: a longer one scrolls in it, a shorter one fills it. */
-  height: calc(var(--screen) * var(--zoom));
-  max-width: calc(var(--wide) * var(--zoom));
-}
-.design-stack .design-box, .design-stage {
-  width: calc(var(--wide) * var(--zoom));
-}
-.design-stack .design-box {
-  flex: none;
-  min-height: 100%;
-}
-.design-row .design-box {
-  min-height: 100%;
-}
-.thread-edge-mask:has(.design-stack, .design-stage) {
-  container-type: size;
-}
-:has(> .design-stage) {
-  container-type: inline-size;
-}
-/* Two designs or more in the chat: cards of one height from the first moment, three across, two by two for four or in a
-   narrower pane, and scrolled sideways in the narrowest. */
-.design-row {
-  --tall: 22rem;
-  container-type: inline-size;
-  &:has(> [data-count="4"]) {
-    --tall: 16rem;
-  }
   & > ul {
-    display: flex;
-    gap: calc(var(--spacing) * 3);
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: none;
-  }
-  & > ul > li {
-    flex: none;
-    width: calc(var(--spacing) * 62);
-    scroll-snap-align: start;
-  }
-  /* One screen of it: the rest is seen side by side. */
-  & .design-stage:has(> .design-box) {
-    overflow: clip;
-    /* What it says when it didn't open is wider than a phone. */
-    &:has(> .design-box > p) {
-      overflow: visible clip;
-    }
-  }
-  & .design-box > p {
-    inset: calc(var(--screen) * var(--zoom) / 2) auto auto 50%;
-    translate: -50% -50%;
-    scale: min(1, 100cqw / 17rem);
-  }
-}
-@container (min-width: 460px) {
-  .design-row > ul {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: calc(var(--spacing) * 4);
-    overflow: visible;
-    & > li {
-      width: auto;
+    gap: calc(var(--spacing) * 3.5) calc(var(--spacing) * 3);
+  }
+}
+@container (min-width: 30rem) {
+  .design-round > ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    &[data-count="4"] > :nth-child(3) {
+      grid-column-start: 1;
     }
   }
 }
-@container (min-width: 580px) {
-  .design-row > ul:not([data-count="2"], [data-count="4"]) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-/* The words over a design while it is changed: they fade in and out. */
-.design-changing {
-  transition: 600ms ease-in-out;
-  transition-property: opacity;
-  @media (prefers-reduced-motion: reduce) {
-    transition-duration: 1ms;
-  }
-  --color-live-text: color-mix(in oklab, var(--color-foreground) 72%, transparent);
-  --color-live-text-highlight: var(--color-foreground);
-  &:not([data-on]) {
-    opacity: 0;
+.design-still {
+  width: 100%;
+  &[data-phone] {
+    width: auto;
+    aspect-ratio: 393 / 852;
   }
 }
 /* A comment on a design, at its part of the way across and down: its tip is the spot. */
@@ -5333,7 +5318,7 @@
 .design-beside {
   left: calc(attr(data-x type(<number>), 0) * 100% + 32px);
   top: clamp(8px, attr(data-y type(<number>), 0) * 100% - 30px, 100% - 60px);
-  &:is([data-inside], .design-stack *) {
+  &[data-inside] {
     max-width: 100%;
     left: clamp(0px, attr(data-x type(<number>), 0) * 100% - 128px, 100% - 256px);
     top: min(attr(data-y type(<number>), 0) * 100% + 8px, 100% - 52px);

@@ -324,15 +324,10 @@ pub fn kit(spec: &Spec, skip: &[String], servers: bool) -> Option<Kit> {
     let dir = spec.dir.join("plugins");
     // Only its own files: the links go, never what they point at [D35].
     let _ = fs::remove_dir_all(dir.join(".claude"));
-    let scope_id = scope(spec);
-    let mut all = on_for(&data, scope_id);
-    if servers {
-        all.extend(crate::mods::mcp_servers(&data, scope_id));
-    }
+    let mut all = on_for(&data, scope(spec));
     all.retain(|i| servers || i["kind"] != "server");
-    let mut mod_skills = crate::mods::skill_dirs(&data, scope_id);
-    mod_skills.extend(project_skills(&data, spec));
-    if all.is_empty() && mod_skills.is_empty() {
+    let own_skills = project_skills(&data, spec);
+    if all.is_empty() && own_skills.is_empty() {
         return None;
     }
     let skills = dir.join(".claude/skills");
@@ -346,7 +341,7 @@ pub fn kit(spec: &Spec, skip: &[String], servers: bool) -> Option<Kit> {
             names.push(name.to_string());
         }
     }
-    for (name, path) in mod_skills {
+    for (name, path) in own_skills {
         if !skip.iter().any(|s| s == &name)
             && !names.contains(&name)
             && link_dir(&path, &skills.join(&name)).is_ok()

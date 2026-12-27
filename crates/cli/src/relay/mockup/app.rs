@@ -33,26 +33,6 @@ pub(crate) fn off(data: &Path) {
     }
 }
 
-/// Closes the tabs of the sets `ids`, gone with their last design.
-pub(super) fn close(data: &Path, owner: &str, ids: &[u32]) {
-    if ids.is_empty() {
-        return;
-    }
-    let of = |t: Option<&str>| t.is_some_and(|t| ids.iter().any(|id| id.to_string() == t));
-    let open = crate::tabs::run(data, &["tabs".into(), owner.into()]).unwrap_or_default();
-    for t in (open["tabs"].as_array().into_iter().flatten()).filter(|t| t["kind"] == "mockups") {
-        if of(t["target"].as_str())
-            && let Some(tid) = t["id"].as_str()
-        {
-            let _ = crate::tabs::run(data, &["tabs", owner, "close", tid].map(String::from));
-        }
-    }
-    let _ = crate::pins::drop_where(data, |pin| {
-        matches!(pin, crate::pins::Pin::Tab { owner: o, tab_kind, target, .. }
-            if o == owner && tab_kind == "mockups" && of(target.as_deref()))
-    });
-}
-
 /// App & mobile RPC:
 /// - `brigadier mockup <session>` -> the session's board, or null
 /// - `brigadier mockup <session> <verb> <json>` -> a `BoardAsk`, answered with the board as it is now
@@ -78,7 +58,8 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
-/// The board as the app shows it: with the comments of messages still waiting in the queue.
+/// The board as the app shows it: with the comments of messages still waiting in the queue, without
+/// what no app reads.
 pub(super) fn board(dir: &Path) -> Option<Board> {
     // The queue first: a message that goes meanwhile has its comments on the board already.
     let waiting = crate::queue::waiting(dir);
@@ -86,6 +67,14 @@ pub(super) fn board(dir: &Path) -> Option<Board> {
     for parts in &waiting {
         b.comment(parts, None);
     }
+    b.each(|b| {
+        (b.brief, b.folder) = (String::new(), String::new());
+        b.rounds.iter_mut().for_each(|r| r.said.clear());
+        for f in &mut b.frames {
+            (f.why, f.path, f.server) = (None, None, None);
+            (f.versions, f.version) = (0, 0);
+        }
+    });
     Some(b)
 }
 

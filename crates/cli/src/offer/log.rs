@@ -84,8 +84,10 @@ impl Card {
                 .is_ok_and(|f| f.fold.turn.is_some())
         };
         let cid = format!("{}.{key}", self.id);
+        // With the command of an extension it turned on.
+        let news = |id: &str| text.clone() + &crate::routing::jobs_updated(&self.data, id, &cid);
         if by == self.chat || !works(by) {
-            return crate::control::tell(&self.data, &self.chat, &cid, &text, true);
+            return crate::control::tell(&self.data, &self.chat, &cid, &news(&self.chat), true);
         }
         let (data, chat, id, words) = (
             self.data.clone(),
@@ -93,7 +95,8 @@ impl Card {
             cid.clone(),
             text.clone(),
         );
-        crate::control::tell_or(&self.data, by, &cid, &text, false, move || {
+        crate::control::tell_or(&self.data, by, &cid, &news(by), false, move || {
+            let words = words + &crate::routing::jobs_updated(&data, &chat, &id);
             crate::control::tell(&data, &chat, &id, &words, true);
         });
     }

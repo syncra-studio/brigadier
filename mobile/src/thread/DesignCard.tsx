@@ -1,11 +1,12 @@
-// Designs, as the desktop's mockup/card.tsx: one live design and one row of controls. In the chat it's one alone, the row
-// under it (two or more are rows/board.tsx's); in the board's sheet (`swipe`) they lie side by side, the row over them.
+// A round's designs in the board's sheet, live and side by side, one row of controls over them. The chat has them as
+// still cards (rows/board.tsx).
 import { type ComponentType, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { type BuildSays, buildOf, features, goneWords } from "../../../app/shared/board";
+import { type BuildSays, buildOf, features } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
-import { type Board, type BoardDesign, type BoardScreen, isDraft, isDrawn, roundOfDesign, shownOf } from "../../../app/shared/mockup";
+import { type Board, type BoardDesign, designOf, isDraft, roundOf, roundOfDesign } from "../../../app/shared/mockup";
+import { hasLook, isDone, type RoundDesign } from "../../../app/shared/rounds";
 import { failure } from "../../../app/shared/session/run";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Play as PlayIcon, Plus } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
@@ -19,7 +20,8 @@ import { color, fontWeight, opacity, radius, shadow, space, text, touch } from "
 import { LiveDesign, pictureOf } from "./LiveDesign";
 import { act, designKey, type Page, show, under, useConnected, useHeights, useShowing } from "./design";
 import { copyImage, imageUri } from "./Image";
-import { canPlay, Play } from "./Play";
+import { Play } from "./Play";
+import { Dots, goesOn, Over, Still } from "./rows/board";
 import { useThreadSession } from "./session-context";
 
 /** A spot on a design, as parts of its page's width and height. */
@@ -107,22 +109,14 @@ function Pins({ pins, next, size, page, commenting, onUnder, onAdd, onRemove }: 
   );
 }
 
-/** Fit one screen in the chat. Longer pages scroll inside that same space. */
-export function chatSize(screen: BoardScreen, room: number, screenHeight: number) {
-  const [w, h] = screen === "phone" ? [393, 852] : [1440, 900];
-  const zoom = Math.min(1, room / w, screenHeight * 0.6 / h);
-  return { width: w * zoom, height: h * zoom, zoom };
-}
-
-type DrawnProps = { zoom: number; board: Board; design: BoardDesign; size: { width: number; height: number }; rounded: boolean; live: boolean; shown: boolean; commenting: boolean; page: RefObject<Page | null> };
+type DrawnProps = { board: Board; design: BoardDesign; size: { width: number; height: number }; rounded: boolean; shown: boolean; commenting: boolean; page: RefObject<Page | null> };
 /** One design in its place, with its comments. */
-function Drawn({ zoom, board, design, size, rounded, live, shown, commenting, page }: DrawnProps) {
+function Drawn({ board, design, size, rounded, shown, commenting, page }: DrawnProps) {
   const { id, mac, session } = useThreadSession();
   const { chips } = forMac(mac);
   const waiting = useSyncExternalStore(chips.chips.subscribe, () => chips.of(id));
   const [side, setSide] = useState({ x: 0, width: 0 });
   const wide = { x: side.x, width: side.width || size.width };
-  const scaled = { width: size.width * zoom, height: size.height * zoom };
   // Numbered on from every set's comments, as Rust does once they're sent and as their chips show.
   const { pins, next } = designPins({ ...board, more: features(session?.board) }, design, waiting);
   const add = async ({ x, y }: Spot, under: string, words: string) => {
@@ -131,19 +125,15 @@ function Drawn({ zoom, board, design, size, rounded, live, shown, commenting, pa
     if (!reply.ok) Alert.alert(failure(reply));
   };
   return (
-    <View style={[s.design, scaled, rounded && s.rounded]}>
-      {live ? (
-        <View style={[size, { transformOrigin: "top left", transform: [{ scale: zoom }] }]}>
-          <LiveDesign key={size.width} width={size.width} zoom={zoom} id={designKey(mac, id, board.id ?? 0, design.name, roundOfDesign(board, design))} design={design} shown={shown} page={page} onSide={setSide} />
-        </View>
-      ) : null}
-      <Pins pins={pins} next={next} size={scaled} page={{ x: wide.x * zoom, width: wide.width * zoom }} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
+    <View style={[s.design, size, rounded && s.rounded]}>
+      <LiveDesign key={size.width} width={size.width} id={designKey(mac, id, board.id ?? 0, design.name, roundOfDesign(board, design))} design={design} shown={shown} page={page} onSide={setSide} />
+      <Pins pins={pins} next={next} size={size} page={wide} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
     </View>
   );
 }
 
 /** The one surface every control in the row sits on. */
-export function Round({ icon: Icon, label, on = false, disabled = false, onPress }: { icon: ComponentType<IconProps>; label: string; on?: boolean; disabled?: boolean; onPress: () => void }) {
+function Round({ icon: Icon, label, on = false, disabled = false, onPress }: { icon: ComponentType<IconProps>; label: string; on?: boolean; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on, disabled }} disabled={disabled} hitSlop={SLOP} onPress={() => (haptic.light(), onPress())} style={({ pressed }) => [s.quiet, s.round, on ? s.on : pressed && s.pressed, disabled && s.off]}>
       <Icon width={16} height={16} color={on ? color.background : color.mutedForeground} />
@@ -165,53 +155,60 @@ function CopyDesign({ design }: { design: BoardDesign }) {
   return <Round icon={copied ? Check : Copy} label={copied ? "Copied" : "Copy as image"} disabled={!picture} onPress={() => void copy()} />;
 }
 
-export function BuildButton({ says: board, name, small = false, disabled, onBuild, onBuilt }: { says: BuildSays; name: string; /** On its own under a small card, not in the row's capsule. */ small?: boolean; disabled: boolean; onBuild: () => Promise<unknown>; onBuilt?: () => void }) {
+function BuildButton({ says: board, name, disabled, onBuild }: { says: BuildSays; name: string; disabled: boolean; onBuild: () => Promise<unknown> }) {
   const [asked, setAsked] = useState(false);
-  const capped = useCapped();
   const says = asked ? "Building" : board;
-  const still = says === "Building" || says === "Waiting" || (says === "Built" && !onBuilt);
+  const still = says === "Building" || says === "Waiting" || says === "Built";
   const press = () => {
-    if (says === "Built") return onBuilt!();
     haptic.medium();
     setAsked(true);
     void onBuild().finally(() => setAsked(false));
   };
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${says} ${name}`} accessibilityState={{ disabled: disabled || still, busy: says === "Building" }} disabled={disabled || still} hitSlop={small ? SMALL_SLOP : UPDOWN} onPress={press} style={({ pressed }) => [s.build, small && [s.quiet, s.small], pressed && s.pressed, disabled && s.off]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${says} ${name}`} accessibilityState={{ disabled: disabled || still, busy: says === "Building" }} disabled={disabled || still} hitSlop={UPDOWN} onPress={press} style={({ pressed }) => [s.build, pressed && s.pressed, disabled && s.off]}>
       {says === "Built" ? <Check width={13} height={13} color={color.foreground} /> : null}
-      {says === "Building" ? <Shimmer style={small ? [s.strong, capped(text.label)] : s.strong}>Building</Shimmer> : <Text style={s.strong} maxFontSizeMultiplier={ROW_TEXT}>{says}</Text>}
+      {says === "Building" ? <Shimmer style={s.strong}>Building</Shimmer> : <Text style={s.strong} maxFontSizeMultiplier={ROW_TEXT}>{says}</Text>}
     </Pressable>
   );
 }
 
-/** Words that shimmer take no limit on how large they get: their own size makes up for what's over ROW_TEXT. */
-export function useCapped() {
-  const by = Math.min(1, ROW_TEXT / useWindowDimensions().fontScale);
-  return ({ fontSize, lineHeight }: { fontSize: number; lineHeight?: number }) => ({ fontSize: fontSize * by, lineHeight: lineHeight && lineHeight * by });
-}
-
 type DesignsProps = {
   board: Board;
-  designs: BoardDesign[];
-  screen: BoardScreen;
-  /** Which set it is: the design shown is one for all that draw it. */
+  round: number;
+  designs: RoundDesign[];
+  /** Which round it is: the design shown is one for all that draw it. */
   set: string;
-  swipe?: boolean;
-  /** Opens them side by side; the sheet that already does has none. */
-  onSide?: () => void;
-  /** Being drawn: all but to build it. */
-  draft?: boolean;
+  /** To another round, at one of its designs. */
+  onRound: (round: number, frame: string) => void;
 };
 
-export function Designs({ board, designs, screen, set, swipe = false, onSide, draft = false }: DesignsProps) {
+/** A design in its place in the sheet: live once it has a look, else what it's made from, with its state over it. */
+function Place({ design, size, live, again, children }: { design: RoundDesign; size: { width: number; height: number }; live: boolean; again: boolean; /** The live design. */ children: ReactNode }) {
+  const { frame, is, from } = design;
+  const page = live && hasLook(frame);
+  return (
+    <View style={size}>
+      {page ? children : <View style={[s.design, s.rounded, s.waits, size]}>{hasLook(frame) || from ? <Still design={design} /> : <Dots />}</View>}
+      {isDone(design) || is === "improving" ? null : (
+        <View pointerEvents="box-none" style={s.over}>{is === "next" ? <Shimmer style={s.finding}>Finding ideas</Shimmer> : <Over design={design} again={again} />}</View>
+      )}
+    </View>
+  );
+}
+
+/** One round's designs, side by side to swipe between, live. */
+export function Designs({ board, round, designs, set, onRound }: DesignsProps) {
   const { id, mac } = useThreadSession();
   const connected = useConnected();
   const still = useStill();
   const heights = useHeights();
   const showing = useShowing(set);
-  const at = shownOf(designs, showing, isDrawn(board, roundOfDesign(board, designs[0]!)));
-  const design = designs[at]!;
-  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
+  const screen = board.screen ?? "desktop";
+  const at = Math.max(0, designs.findIndex(({ frame }) => frame.id === showing));
+  const { frame, is, later } = designs[at]!;
+  const design = designOf(frame);
+  const seen = hasLook(frame);
+  const { width: screenWidth, fontScale } = useWindowDimensions();
   const [room, setRoom] = useState(screenWidth - 2 * space(4));
   const [commenting, setCommenting] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -219,81 +216,76 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const picker = useRef<React.ComponentRef<typeof View>>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const page = useRef<Page | null>(null);
-  const chat = chatSize(screen, room, screenHeight);
-  const zoom = swipe ? 1 : chat.zoom;
-  const natural = screen === "phone" ? 393 : 1440;
-  const width = swipe ? (screen === "phone" ? Math.min(room, natural) : room) : natural;
-  const heightOf = (each: BoardDesign) => heights.get(`${width}:${each.url}`) ?? Math.round(width * (each.w && each.h ? each.h / each.w : screen === "phone" ? 852 / 393 : 0.625));
-  // One drawn again since has its own card further down.
-  const gone = goneWords(board, design);
-  const off = !connected || !!gone;
-  const count = designs.length;
-
-  const go = (next: number) => {
-    setCommenting(false);
-    show(set, designs[(next + count) % count]!.name);
+  const width = screen === "phone" ? Math.min(room, 393) : room;
+  // One with no look yet takes a screen's room, or what it's made from does.
+  const heightOf = ({ frame, from }: RoundDesign) => {
+    const { url, w, h } = hasLook(frame) || !from ? frame : from;
+    return (hasLook(frame) && heights.get(`${width}:${url}`)) || Math.round(width * (w && h ? h / w : screen === "phone" ? 852 / 393 : 0.625));
   };
-  // To the design shown, as another card or an arrow left it; a swipe is there already.
+  const off = !connected || !seen;
+  const count = designs.length;
+  const again = goesOn(board, round, designs);
+  const turn = (frame: string) => {
+    setCommenting(false);
+    show(set, frame);
+  };
+  const go = (next: number) => turn(designs[(next + count) % count]!.frame.id);
+  // To the design shown, as a card or an arrow left it; a swipe is there already.
   useEffect(() => scroll.current?.scrollTo({ x: at * room, animated: !still }), [at, room]);
 
   const other = useRef<Page | null>(null);
   const drawn = designs.map((each, index) => {
     const shown = index === at;
     const away = (index - at + count) % count;
+    const size = { width, height: heightOf(each) };
     // The ones a step away are ready before they're asked for.
-    const live = <Drawn zoom={zoom} board={board} design={each} size={{ width, height: swipe ? heightOf(each) : Math.max(heightOf(each), chat.height / zoom) }} rounded={screen === "desktop"} live={away <= 1 || away === count - 1} shown={shown} commenting={commenting && shown && !off} page={shown ? page : other} />;
-    if (swipe) return <View key={each.name} style={{ width: room, alignItems: "center" }}>{live}</View>;
     return (
-      <View key={each.name} style={s.layer}>
-        <ScrollView bounces={false} keyboardShouldPersistTaps="handled" scrollEnabled={heightOf(each) * zoom > chat.height} style={{ maxHeight: chat.height, width: chat.width }}>
-          {live}
-        </ScrollView>
+      <View key={each.frame.id} style={{ width: room, alignItems: "center" }}>
+        <Place design={each} size={size} live={away <= 1 || away === count - 1} again={each.frame.id === again}>
+          <Drawn board={board} design={designOf(each.frame)} size={size} rounded={screen === "desktop"} shown={shown} commenting={commenting && shown && !off} page={shown ? page : other} />
+        </Place>
       </View>
     );
   });
 
+  const name = design.name || "Finding ideas";
   // The row is one line while a short name fits beside everything else in it, else the capsule has a line of its own.
   const scale = Math.min(fontScale, ROW_TEXT);
   const row = Math.min(room, s.row.maxWidth);
-  const tight = row - (onSide ? 4 : 3) * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
+  const tight = row - 3 * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
   const tall = { height: Math.max(ROW, Math.ceil(20 * scale) + space(3)) };
-  const side = onSide && gone !== "Taken out" ? <Round icon={Grid} label="Open side by side" onPress={onSide} /> : null;
-  const build = <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off || isDraft(board, design.frame)} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />;
-  const comment = gone ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />;
-  const copy = <CopyDesign key={design.name} design={design} />;
-  const play = gone === "Taken out" ? null : <Round icon={PlayIcon} label="Play" disabled={!canPlay(board, design)} onPress={() => (setCommenting(false), setPlaying(true))} />;
-  // One alone has nothing to turn to: its name, and what to do with it.
-  const alone = (
+  const build = isDone(designs[at]!) ? <BuildButton key={frame.id} says={buildOf(board, design).says} name={design.name} disabled={off || isDraft(board, frame.id)} onBuild={() => act(mac, id, { verb: "build", frame: frame.id })} /> : null;
+  const comment = <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />;
+  const copy = <CopyDesign key={frame.id} design={seen ? design : { ...design, shot: "" }} />;
+  const play = <Round icon={PlayIcon} label="Play" disabled={!seen || !(design.url || design.shot)} onPress={() => (setCommenting(false), setPlaying(true))} />;
+  // Over the designs, where a tall one would leave it below the fold.
+  const controls = count < 2 ? (
+    // One alone has nothing to turn to: its name, and what to do with it.
     <View style={[s.alone, tall]}>
-      <Text style={[s.strong, s.fill]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{design.name}</Text>
+      <Text style={[s.strong, s.fill]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text>
       {comment}
       {copy}
       {play}
-      {side}
-      {draft ? null : gone ? <Text style={s.gone} maxFontSizeMultiplier={ROW_TEXT}>{gone}</Text> : <View hitSlop={UPDOWN} style={[s.quiet, s.only, tall]}>{build}</View>}
+      {build ? <View hitSlop={UPDOWN} style={[s.quiet, s.only, tall]}>{build}</View> : null}
     </View>
-  );
-  // Over the designs in the sheet, where a tall one would leave it below the fold.
-  const controls = count < 2 ? alone : (
+  ) : (
     <View style={[s.row, tight && s.wrap]}>
-      {tight ? null : side}
       <View hitSlop={UPDOWN} style={[s.quiet, s.capsule, tall, tight && s.line1]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous design" disabled={count < 2} hitSlop={{ ...UPDOWN, left: SLOP }} onPress={() => (haptic.select(), go(at - 1))} style={({ pressed }) => [s.arrow, s.first, pressed && s.pressed, count < 2 && s.off]}><ChevronLeft width={15} height={15} color={color.mutedForeground} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous design" hitSlop={{ ...UPDOWN, left: SLOP }} onPress={() => (haptic.select(), go(at - 1))} style={({ pressed }) => [s.arrow, s.first, pressed && s.pressed]}><ChevronLeft width={15} height={15} color={color.mutedForeground} /></Pressable>
         <Pressable ref={picker} accessibilityRole="button" accessibilityLabel="Choose a design" hitSlop={UPDOWN} onPress={() => (haptic.soft(), picker.current?.measureInWindow((x, y, w, h) => setMenu({ x, y, w, h })))} style={({ pressed }) => [s.picker, (pressed || menu) && s.pressed]}>
           {/* Laid from the right, so the count is what goes to a second line, out of sight, when there's no room. */}
           <View style={[s.words, { height: Math.ceil(20 * scale) }]}>
             <View style={s.named}>
-              <Text style={[s.strong, s.name]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{design.name}</Text>
+              <Text style={[s.strong, s.name]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text>
               <ChevronDown width={11} height={11} color={color.mutedForeground} />
             </View>
             <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${at + 1} / ${count}`}</Text>
           </View>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Next design" disabled={count < 2} hitSlop={UPDOWN} onPress={() => (haptic.select(), go(at + 1))} style={({ pressed }) => [s.arrow, pressed && s.pressed, count < 2 && s.off]}><ChevronRight width={15} height={15} color={color.mutedForeground} /></Pressable>
-        {draft ? null : <View style={s.line} />}
-        {draft ? null : gone ? <Text style={s.gone} maxFontSizeMultiplier={ROW_TEXT}>{gone}</Text> : build}
+        <Pressable accessibilityRole="button" accessibilityLabel="Next design" hitSlop={UPDOWN} onPress={() => (haptic.select(), go(at + 1))} style={({ pressed }) => [s.arrow, pressed && s.pressed]}><ChevronRight width={15} height={15} color={color.mutedForeground} /></Pressable>
+        {build ? <View style={s.line} /> : null}
+        {build}
       </View>
-      {tight ? side : null}
       {comment}
       {copy}
       {play}
@@ -301,44 +293,49 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   );
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={s.card}>
-      {swipe ? controls : null}
-      {/* One screen in the chat, whatever the page's own height; in the sheet as tall as the design shown. */}
-      <Animated.View style={[s.stack, { height: swipe ? heightOf(design) : chat.height }, !still && GROW]}>
-        {swipe ? (
-          <ScrollView ref={scroll} horizontal pagingEnabled scrollEnabled={!commenting} keyboardShouldPersistTaps="handled" contentOffset={{ x: at * room, y: 0 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => go(Math.min(count - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.x / room))))}>
-            {drawn}
-          </ScrollView>
-        ) : drawn}
+      {controls}
+      {is === "improving" ? <View style={s.aside}><Shimmer style={s.finding}>Improving</Shimmer></View> : null}
+      {later ? (
+        <Pressable accessibilityRole="button" hitSlop={SLOP} onPress={() => (haptic.light(), onRound(later, board.frames.find((each) => each.from === frame.id && roundOf(each) === later)!.id))} style={({ pressed }) => [s.quiet, s.later, pressed && s.pressed]}>
+          <Text style={s.strong} maxFontSizeMultiplier={ROW_TEXT}>Changed in round {later}</Text>
+          <ChevronRight width={13} height={13} color={color.mutedForeground} />
+        </Pressable>
+      ) : null}
+      {/* As tall as the design shown. */}
+      <Animated.View style={[s.stack, { height: heightOf(designs[at]!) }, !still && GROW]}>
+        <ScrollView ref={scroll} horizontal pagingEnabled scrollEnabled={!commenting} keyboardShouldPersistTaps="handled" contentOffset={{ x: at * room, y: 0 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => go(Math.min(count - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.x / room))))}>
+          {drawn}
+        </ScrollView>
       </Animated.View>
-      {swipe ? null : controls}
-      {playing ? <Play board={board} designs={designs} screen={screen} name={design.name} onTurn={(name) => show(set, name)} onClose={() => setPlaying(false)} /> : null}
+      {playing ? <Play board={board} designs={designs.filter(({ frame }) => hasLook(frame) && (frame.url || frame.shot)).map((each) => designOf(each.frame))} screen={screen} playing={frame.id} onTurn={turn} onClose={() => setPlaying(false)} /> : null}
       {menu ? (
         <Menu
           anchor={menu}
-          value={design.name}
-          options={designs.map((each) => {
-            const { says } = buildOf(board, each);
-            return { value: each.name, label: each.name, hint: says === "Built" || says === "Building" || says === "Waiting" ? says : undefined };
-          })}
+          value={frame.id}
+          options={designs.map((each) => ({ value: each.frame.id, label: each.frame.name || "Finding ideas", hint: HINT[each.is] }))}
           onClose={() => setMenu(null)}
-          onPick={(name) => (setMenu(null), haptic.select(), go(designs.findIndex((each) => each.name === name)))}
+          onPick={(frame) => (setMenu(null), haptic.select(), turn(frame))}
         />
       ) : null}
     </View>
   );
 }
 
+/** Beside a design's name in the list of them, where there's more to say of it than that it is there. */
+const HINT: Partial<Record<RoundDesign["is"], string>> = { queued: "Queued", drawing: "Drawing", changing: "Changing", improving: "Improving", stopped: "Stopped", failed: "Failed", building: "Building", built: "Built" };
 const GROW = { transitionProperty: "height" as const, transitionDuration: 180 };
 /** The row's look is slimmer than a finger: what it takes to press is `touch` all the same. */
 const ROW = 36;
 const SLOP = (touch - ROW) / 2;
 const UPDOWN = { top: SLOP, bottom: SLOP };
-/** A small card's button is as tall as its words, 30 at their usual size. */
-const SMALL_SLOP = (touch - 30) / 2;
 const s = StyleSheet.create({
   fill: { flex: 1 },
   card: { marginTop: space(3), gap: space(3) },
-  layer: { position: "absolute", left: 0, right: 0, top: 0, alignItems: "center" },
+  waits: { backgroundColor: color.codeCard },
+  over: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
+  finding: { ...text.label, color: color.mutedForeground },
+  aside: { alignItems: "center" },
+  later: { alignSelf: "center", height: ROW, flexDirection: "row", alignItems: "center", gap: space(1), paddingHorizontal: space(3) },
   design: { overflow: "hidden", backgroundColor: color.background, boxShadow: shadow.raised },
   rounded: { borderRadius: radius.surface },
   stack: { overflow: "hidden" },
@@ -363,8 +360,6 @@ const s = StyleSheet.create({
   strong: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },
   line: { width: 1, height: space(4), backgroundColor: color.border },
   build: { minWidth: 56, paddingHorizontal: space(2.5), height: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(1) },
-  small: { height: undefined, paddingVertical: space(1.25) },
-  gone: { ...text.label, color: color.mutedForeground, paddingHorizontal: space(3) },
   pin: { position: "absolute", width: PIN, height: PIN, alignItems: "center", justifyContent: "center", borderRadius: PIN / 2, borderBottomLeftRadius: 3, backgroundColor: color.mockupPin, boxShadow: shadow.mockupPin },
   // Not sent yet: its outline alone.
   waiting: { backgroundColor: color.popover, borderWidth: 2, borderColor: color.mockupPin },

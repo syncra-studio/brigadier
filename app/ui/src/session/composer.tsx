@@ -39,9 +39,9 @@ import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeO
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
-import { LatestReply } from "../mockup/reply";
+import { MockupNews } from "../mockup/news";
 import { useFeaturesOf, useSession } from "../mockup/board";
-import { LatestReplyView, MiniChatContext } from "./minichat";
+import { MiniChatContext } from "./minichat";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
@@ -93,8 +93,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const toRow = useSteadyRow(to ?? undefined);
   const toWorker = toRow?.worker?.parent === id ? { id: toRow.id, name: toRow.title, kind: toRow.worker.kind, word: toRow.worker.word, startedAt: toRow.worker.started } : null;
   const onBoard = useSession() === id && !worker;
-  const mini = useContext(MiniChatContext);
-  const compact = onBoard || Boolean(mini);
+  const inNote = useContext(MiniChatContext);
+  const compact = onBoard || inNote;
   // The board works for the session: its Stop stops the board too, on the Chat tab and in the minichat alike.
   const boardBusy = useFeaturesOf(id, (all) => !worker && boardsAtWork(all));
   useLayoutEffect(() => () => void (hadKeyboard = document.activeElement?.closest("[data-slot=composer-field]") != null), []);
@@ -372,12 +372,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   return (
     <SharedComposer isolated={isolated} rail={
         <>
-          {onBoard ? (
-            <LatestReply id={id} row={row} source={source} working={turning || sending} waits={approval || waiting.questions.length > 0} />
-          ) : (
-            mini && <LatestReplyView id={id} row={row} source={source} working={turning || sending} waits={approval || waiting.questions.length > 0} state={mini} />
-          )}
           <SessionWorkersStrip id={id} />
+          {!worker && !compact && <MockupNews session={id} />}
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
           <NamedQueue {...card} canEdit={isBlank} onEdit={edit} />

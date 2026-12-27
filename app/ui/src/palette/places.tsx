@@ -15,7 +15,7 @@ import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
 import { openProject, openSpace } from "../settings-panel/store";
 import { SETTINGS_PAGES } from "../settings/pages";
-import { PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
+import { isModOn, PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
 import { modStyle, openExtensions, setCapsView } from "../settings/plugins-nav";
 import { openSettings, openSettingsRoute } from "../settings/shell";
 import { closeSheets } from "../shell/close-sheets";
@@ -66,6 +66,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   const { schedules } = useScheduled();
   const agents = useAgents().list ?? [];
   const { mods, items } = useExtensionNames();
+  const mockupsOn = isModOn(mods, "mockups");
   const notes = useNotes(["", ...projects.map((each) => each.id)], "").rows ?? [];
   useBrowserPages();
   const projectOf = new Map(projects.map((each) => [each.id, each]));
@@ -84,7 +85,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     const home = owner === HOME || owner.startsWith(`${HOME}:`);
     const project = home ? projectOf.get(owner.slice(HOME.length + 1)) : undefined;
     const row = rowOf.get(owner);
-    if (tab.kind === "new" || tab.kind === "notes" || tab.kind === "scheduled" || (home ? owner !== HOME && !project : !row)) return [];
+    if (tab.kind === "new" || tab.kind === "notes" || tab.kind === "scheduled" || ((tab.kind === "mockups" || tab.kind === "mockup") && !mockupsOn) || (home ? owner !== HOME && !project : !row)) return [];
     const run = () => {
       if (!home) return selectTab(owner, tab.id), openChat(owner);
       openHome(project?.id ?? null);
