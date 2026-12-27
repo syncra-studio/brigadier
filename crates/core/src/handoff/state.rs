@@ -147,6 +147,36 @@ pub(super) struct Row {
     pub running: bool,
 }
 
+/// What the worker in `dir` does now that its records don't say: none when it only runs its first
+/// turn or has no turn of the session's open.
+/// shortcut: one whose new message still waits in its queue reads as done; read the queue if seen.
+fn now(dir: &std::path::Path, back: bool) -> Option<&'static str> {
+    let link = std::fs::read(dir.join("worker.json")).ok()?;
+    let link: Value = serde_json::from_slice(&link).ok()?;
+    if link["paused"] == true {
+        return Some("paused");
+    }
+    let turn = crate::fold(dir, true).ok()?.fold.turn?;
+    let told = |id: &str| (link["report"].as_array()).is_some_and(|r| r.iter().any(|t| t == id));
+    if !told(&turn.id) && !turn.retry_of.as_deref().is_some_and(told) {
+        return None;
+    }
+    if !brigadier_frames::lock_held(&dir.join("owner.lock")) {
+        return (!back).then_some("cut off: its agent is gone");
+    }
+    let to = |who: &str| {
+        turn.asks
+            .values()
+            .any(|a| a["to"].as_str().unwrap_or("") == who)
+    };
+    match () {
+        _ if to("") => Some("waiting on the user"),
+        _ if to("parent") => Some("waiting on your answer"),
+        _ if turn.question.is_some() => Some("waiting on the user"),
+        _ => back.then_some("running again"),
+    }
+}
+
 /// The session's own workers, oldest first, and how many reviews reported to their workers.
 pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
     let since = since(spec, p).map(|n| n.1);
@@ -182,7 +212,10 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 running = false;
                 "stopped; no result".into()
             }
-            Standing::Working => "running; its result comes to you by itself".into(),
+            Standing::Working => format!(
+                "{}; its result comes to you by itself",
+                now(&spec.dir.with_file_name(wid), false).unwrap_or("running")
+            ),
             Standing::Reviewed(by) if !back(by) => format!(
                 "finished; its result comes after its review {by} (since {})",
                 at(Some(record(by)), "at")
@@ -197,7 +230,8 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 continue;
             }
             Standing::Back => {
-                running = false;
+                let again = now(&spec.dir.with_file_name(wid), true);
+                running = again.is_some();
                 // Delivered only when the session's log holds the result, given and not held back;
                 // or the lead's own `wait` took it, or its carrier message reached the agent: then
                 // its record was rewritten at that moment.
@@ -225,7 +259,7 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 let how = res.map_or("finished", |x| {
                     open::ended(&spec.dir.with_file_name(wid), x)
                 });
-                match (logged.or(took), res) {
+                let last = match (logged.or(took), res) {
                     (Some(ts), _) => {
                         before = since.is_none_or(|n| ts < n);
                         format!("{how}, result delivered to you at {}", clock(ts, p.end))
@@ -242,6 +276,12 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                     (None, None) => {
                         format!("{}, no result", r["state"].as_str().unwrap_or("ended"))
                     }
+                };
+                match again {
+                    Some(now) => {
+                        format!("{now}; its next result comes to you by itself; before: {last}")
+                    }
+                    None => last,
                 }
             }
         };
@@ -332,10 +372,30 @@ pub(super) fn work(
         work += &format!("Branch: {branch}\n");
         let dirty = git(cwd, &["status", "--porcelain"]);
         if !dirty.is_empty() {
+            // How much each tracked file's edits add and take, by its path.
+            let stat = git(
+                cwd,
+                &[
+                    "diff",
+                    "--numstat",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "HEAD",
+                ],
+            );
+            let edits: std::collections::HashMap<&str, String> = (stat.lines())
+                .filter_map(|l| l.split_once('\t'))
+                .filter_map(|(a, rest)| Some((a, rest.split_once('\t')?)))
+                .map(|(add, (cut, path))| (path, format!(" +{add} -{cut}")))
+                .collect();
+            let edit = |l: &str| {
+                let path = l.get(3..).unwrap_or("").trim_matches('"');
+                edits.get(path).cloned().unwrap_or_default()
+            };
             work += &format!(
                 "Uncommitted:\n{}",
                 fill(
-                    dirty.lines().map(|l| format!("  {l}\n")),
+                    dirty.lines().map(|l| format!("  {l}{}\n", edit(l))),
                     WORK / 2,
                     "`git status`"
                 )

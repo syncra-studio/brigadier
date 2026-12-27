@@ -331,7 +331,7 @@ fn here(
             out += "- Your last steps, the newest last:\n";
         }
         for e in steps {
-            out += &format!("  {}\n", cut(&receipt(spec, e), 220));
+            out += &format!("  {}\n", cut(&receipt(spec, e, false), 220));
         }
     }
     out + &waiting::section(waiting)

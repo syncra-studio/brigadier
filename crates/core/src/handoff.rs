@@ -64,11 +64,13 @@ struct Past {
     asked: std::collections::HashMap<String, String>,
     /// Each tool entry's outcome and `tool_done` ref by its index in `entries`.
     outcomes: std::collections::HashMap<usize, (&'static str, String)>,
+    /// Each failed step's entry by its error's, both indexes in `entries`.
+    failed: std::collections::HashMap<usize, usize>,
     /// The command of the newest step, whose entry may name only the file it changed.
     ran: String,
 }
 
-/// `tails`: a step's output also shows its end, not only its size and reference [D485].
+/// `tails`: a step's output also shows its end, not only its size and reference.
 fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
     let dir = spec.dir.as_path();
     let mut p = Past::default();
@@ -250,6 +252,9 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             }
             e
         }));
+        if let Some(step) = merge.filter(|_| p.entries.len() > before) {
+            p.failed.insert(before, step);
+        }
         if let Some(id) = id.filter(|_| item["kind"] == "tool" && p.entries.len() > before) {
             steps.insert(id.to_string(), before);
             p.ran = item["command"].as_str().unwrap_or("").into();
@@ -346,8 +351,7 @@ pub fn build(
     ahead: bool,
 ) -> io::Result<String> {
     let id = spec.id.as_str();
-    // An output's end goes only to the same agent's fresh conversation [D485].
-    let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
+    let p = past(spec, true)?;
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);

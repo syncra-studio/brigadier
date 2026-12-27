@@ -188,6 +188,50 @@ pub(super) fn tool_out(id: &str, at: &str, o: &str, tails: bool) -> String {
     out
 }
 
+/// What a failed step's output says went wrong, on one line: its first line, or where that only
+/// gives an exit code or a frame around the output, the line that names the error, else the last.
+pub(super) fn failure(text: &str) -> String {
+    let frame = |l: &str| {
+        let low = l.to_lowercase();
+        let code = low.trim_end_matches(|c: char| c == '.' || c.is_ascii_digit());
+        low.ends_with(':')
+            || code.ends_with(" code ")
+            || low.starts_with("duration: ")
+            || low.contains("output was truncated")
+    };
+    let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines().next().unwrap_or("");
+    let names = |l: &&str| {
+        let low = l.to_lowercase();
+        [
+            "error",
+            "fatal",
+            "fail",
+            "denied",
+            "not found",
+            "not recognized",
+            "no such",
+            "cannot",
+            "can't",
+        ]
+        .iter()
+        .any(|w| low.contains(w))
+    };
+    let told = || lines().skip(1).filter(|l| !frame(l));
+    match told()
+        .find(names)
+        .or_else(|| told().last())
+        .filter(|_| frame(first))
+    {
+        Some(why) => format!(
+            "{}: {}",
+            head(first, 60).trim_end_matches(['.', ':']),
+            head(why, 200)
+        ),
+        None => head(first, 200),
+    }
+}
+
 /// One entry as the last exchange shows it: messages whole, steps on one short line, then where
 /// their output is.
 pub(super) fn line(id: &str, e: &Entry) -> String {
@@ -208,10 +252,7 @@ pub(super) fn line(id: &str, e: &Entry) -> String {
         "cut" => "- stopped mid-way by Brigadier, not refused: redo it if still needed\n".into(),
         "stopped" => "- stopped by the user's Stop after any approval it had, not refused: it may have run, so check before redoing it\n".into(),
         "led" => "- stopped by your lead's stop after any approval it had, not refused: it may have run, so check before redoing it\n".into(),
-        "error" => format!(
-            "- failed: {}\n",
-            head(e.text.lines().next().unwrap_or(""), 200)
-        ),
+        "error" => format!("- failed: {}\n", failure(&e.text)),
         _ if e.who.is_empty() => format!("- changed {}\n", e.files.join(", ")),
         _ => format!(
             "- {}: {}\n{}",
