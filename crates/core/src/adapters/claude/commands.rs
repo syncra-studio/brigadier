@@ -178,6 +178,26 @@ pub(super) fn runs_skill(spec: &Spec, name: &str) -> bool {
     own(Path::new(&spec.cwd), name) || !links.exists() || links.join(name).exists()
 }
 
+/// The skill or command a session's Claude starts as `name`: its folder's name, else the one its
+/// file gives it; `skill-kit:` leads a linked one's whose name another has
+/// (code.claude.com/docs/en/skills).
+pub(super) fn started(spec: &Spec, name: &str) -> Option<Value> {
+    let name = name.strip_prefix("skill-kit:").unwrap_or(name);
+    let links = std::fs::read_dir(kit(spec).join(".claude/skills"));
+    let links = links.into_iter().flatten().flatten().map(|l| {
+        json!({"name": l.file_name().to_string_lossy(), "kind": "skill", "path": l.path().join("SKILL.md")})
+    });
+    let mut all: Vec<Value> = links.collect();
+    all.extend(fixed(Some(Path::new(&spec.cwd)), Some(spec)));
+    let called = |k: &&Value| {
+        let text = std::fs::read_to_string(s(k, &["path"])).unwrap_or_default();
+        k["kind"] == "skill" && crate::library::called(&text) == Some(name)
+    };
+    (all.iter().find(|k| k["name"] == name))
+        .or_else(|| all.iter().find(called))
+        .cloned()
+}
+
 /// Whether the project of a session in `cwd` has its own skill `name`.
 pub(super) fn own(cwd: &Path, name: &str) -> bool {
     let mut folders = super::super::files::up_to_repo(cwd);

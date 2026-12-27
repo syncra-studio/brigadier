@@ -294,6 +294,12 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
         }
         ("system", "permission_denied") => vec![control::denied(&v)],
         ("stream_event", _) if parent.is_none() => tools::streamed(&v, state),
+        // A typed `/name` a hook refused: only the hook's own words say why.
+        ("system", "hook_response")
+            if v["hook_event"] == "UserPromptExpansion" && v["exit_code"] == 2 =>
+        {
+            vec![Event::Text(s(&v, &["stderr"]).trim().into())]
+        }
         ("system", "hook_response") => tools::cwd(&v).into_iter().collect(),
         // A running subagent's heartbeat, and a prompt's queued/started/completed, say nothing to show.
         ("system", _) | ("stream_event", _) | ("tool_progress", _) | ("command_lifecycle", _) => {

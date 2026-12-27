@@ -245,14 +245,18 @@ fn skills_held(spec: &Spec, fixed: &[Value], linked: &[Value]) -> Map<String, Va
         }
         let path = Path::new(k["path"].as_str().unwrap_or_default());
         let text = std::fs::read_to_string(path).unwrap_or_default();
+        // By its own name too, as either starts it.
+        let names = [Some(name), library::called(&text)].into_iter().flatten();
         if !off && !held && !library::only_asked(path, &text) {
-            // The user's own replaces a built-in one of its name.
+            // The user's own replaces a built-in one of its name. With no description, Claude would
+            // list its first line, so it goes by name alone.
             all.remove(name);
+            if library::described(&text).is_empty() {
+                all.extend(names.map(|n| (n.to_string(), "name-only".into())));
+            }
             continue;
         }
         let how = if off { "off" } else { "user-invocable-only" };
-        // By its own name too, as either starts it.
-        let names = [Some(name), library::called(&text)].into_iter().flatten();
         asked.extend(names.map(|n| (n.to_string(), how.into())));
     }
     all.extend(asked);
