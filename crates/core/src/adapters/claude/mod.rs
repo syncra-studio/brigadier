@@ -293,8 +293,8 @@ impl Adapter for Claude {
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
         commands::fixed(cwd, run)
     }
-    fn own_skill_wins(&self) -> bool {
-        true
+    fn runs_skill(&self, spec: &Spec, name: &str) -> bool {
+        commands::runs_skill(Path::new(&spec.cwd), name)
     }
     fn relayed(&self) -> &'static [&'static str] {
         &["code-review"]

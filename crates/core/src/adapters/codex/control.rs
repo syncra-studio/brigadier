@@ -96,7 +96,6 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         format!(
             "\n\n{ASK}\nUse {} for every brigadier command.{}",
             json!(executable),
-            // It lists skills by name alone.
             crate::library::listed(spec, &[])
         )
     } else {
@@ -183,19 +182,15 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// The library for every thread [D2043, D62]: its skills' folder as an extra root, which the helper
-/// sets, and the user's own copy of a skill by its file off for this thread [D407]. No MCP server,
-/// its own or the library's, but one only it signs in to: each is reached only through
-/// `brigadier mcp` [D209].
+/// No MCP server for any thread [D2043, D62], its own or the library's, but one only it signs in to:
+/// each is reached only through `brigadier mcp` [D209].
 fn library(spec: &Spec, open: &mut Value) -> Value {
     let mut config = json!({});
     let (home, cwd) = (
         super::super::cli_home(spec, ".codex", ""),
         Path::new(&spec.cwd),
     );
-    let kit = crate::library::kit(spec, &[], false);
-    let names = kit.as_ref().map_or(vec![], |k| k.names.clone());
-    skills_off(spec, open, &names, &home, cwd);
+    skills_off(spec, open, &home, cwd);
     // One only each agent signs in to stays Codex's own: brigadier reaches such a server only
     // through Claude, never with Codex's sign-in [D209, wave4 D2045].
     let data = crate::data_of(spec);
@@ -221,33 +216,22 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
             config[format!("mcp_servers.{name}.url")] = url.into();
         }
     }
-    if let Some(kit) = kit {
-        open["skillRoots"] = json!([kit.skills]);
-    }
     config
 }
 
-/// Its own skills that go off for this thread: a library skill's namesake [D407], and one the
-/// library holds off here. Only by its app-server's own launch flag: a thread's config doesn't
-/// reach its list.
-fn skills_off(spec: &Spec, open: &mut Value, names: &[String], home: &Path, cwd: &Path) {
+/// Its own skills the library holds off here go off for this thread. Only by its app-server's own
+/// launch flag: a thread's config doesn't reach its list.
+fn skills_off(spec: &Spec, open: &mut Value, home: &Path, cwd: &Path) {
     let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     let own = super::super::Adapter::fixed_commands(&super::Codex, Some(cwd), Some(spec));
-    // One found where it's kept is linked there itself: off, the library's would go with it.
-    let links = spec.dir.join("plugins/.claude/skills");
-    let canon = |p: &Path| brigadier_frames::canonical(p).ok();
     let off: Vec<String> = (own.iter())
-        .filter(|k| k["kind"] == "skill")
-        .filter(|k| names.iter().any(|n| k["name"] == **n) || hidden.has(k))
-        // Its namesakes in its other folders too; each but the library's own, unless held off.
+        .filter(|k| k["kind"] == "skill" && hidden.has(k))
+        // Its namesakes in its other folders too.
         .flat_map(|k| {
-            let name = k["name"].as_str().unwrap_or("");
-            let (held, link) = (hidden.has(k), canon(&links.join(name).join("SKILL.md")));
             let also = k["also"].as_array().into_iter().flatten();
-            (std::iter::once(&k["path"]).chain(also))
-                .filter_map(|p| canon(Path::new(p.as_str()?)))
-                .filter(move |p| held || link.as_ref() != Some(p))
+            std::iter::once(&k["path"]).chain(also)
         })
+        .filter_map(|p| brigadier_frames::canonical(Path::new(p.as_str()?)).ok())
         .map(|p| format!("{{path = {}, enabled = false}}", json!(p)))
         .collect();
     if !off.is_empty() {

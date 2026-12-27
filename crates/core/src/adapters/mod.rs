@@ -365,9 +365,9 @@ pub trait Adapter: Sync {
     }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
     fn locate(&self, _run: &Spec, _list: &mut [Value]) {}
-    /// Whether its user's own skill of a library skill's name stays, as no flag turns off only
-    /// that copy: its sessions skip the library's [D415].
-    fn own_skill_wins(&self) -> bool {
+    /// Whether `/name` in `spec`'s session runs a project skill by itself, with what its file asks
+    /// of this agent alone; any other skill is read (`brigadier skill`).
+    fn runs_skill(&self, _spec: &Spec, _name: &str) -> bool {
         false
     }
     fn timing(&self) -> Timing;

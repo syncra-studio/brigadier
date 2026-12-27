@@ -188,7 +188,7 @@ pub fn compose(
     parts: Value,
     backend: Option<&str>,
 ) -> io::Result<Message> {
-    compose_on(spec, text, parts, backend, vec![])
+    compose_on(spec, text, parts, backend, vec![]).map(|m| chips::typed_skill(spec, m, backend))
 }
 
 /// The same, its images numbered on from `images`, which it carries too.
@@ -257,8 +257,8 @@ fn compose_on(
                 agent += label.trim_start_matches('/');
                 notes.push(chips::tool(&data, part["id"].as_str().unwrap_or("")).into());
             }
-            // Another agent's: this one runs it there, a row the thread shows [D54, D60].
-            (Some("command"), _) if let Some(note) = chips::elsewhere(part) => {
+            // Another agent's, run there, a row the thread shows [D54, D60]; or a skill it reads.
+            (Some("command"), _) if let Some(note) = chips::told(spec, part, backend) => {
                 agent += label.trim_start_matches('/');
                 notes.push(note);
             }

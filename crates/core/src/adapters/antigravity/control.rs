@@ -118,8 +118,11 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         // Its own advice is to ask yes/no in plain text, so its question tool is named.
         let ask = include_str!("../../standing/antigravity-ask.txt");
         let extra = format!("{}\n\n{ask}\n\n{UNBOXED}", rule_files(spec));
-        // It loads the ones in its own folders itself.
-        let has = fixed_commands(Some(Path::new(&spec.cwd)), Some(spec));
+        // It loads the ones in the project's folders itself, and no flag stops it.
+        let cwd = Path::new(&spec.cwd);
+        let top = files::up_to_repo(cwd).last().unwrap_or(cwd);
+        let mut has = fixed_commands(Some(cwd), Some(spec));
+        has.retain(|k| (k["path"].as_str()).is_some_and(|p| Path::new(p).starts_with(top)));
         let extra = extra + &crate::library::listed(spec, &has);
         let text = crate::agent::standing(spec, &extra);
         (!text.trim().is_empty()).then_some(text)

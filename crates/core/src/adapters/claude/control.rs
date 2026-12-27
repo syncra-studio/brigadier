@@ -174,7 +174,8 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     // `claude`: the hook may allow a line of `brigadier` commands, which Codex's can't (archived-bench D68).
     let drive = hook("drive claude");
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
-    let allow: Vec<String> = agent_rules().map(|r| format!("Bash({r})")).collect();
+    let own = agent_rules().map(|r| format!("Bash({r})"));
+    let allow: Vec<String> = own.chain(super::mcp::skill_reads(spec)).collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
             {"matcher": format!("^(Bash|Skill|{}mcp__.*)$", if spec.dir.join("worker.json").exists() { "Edit|MultiEdit|Write|NotebookEdit|" } else { "" }), "hooks": [{"type": "command", "command": drive, "timeout": 600}]}]},
@@ -206,7 +207,9 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         // Its own lines go before the lead's or worker's text, whose reply line stays last [D17].
         crate::agent::standing(
             spec,
-            &(super::trust::rules(spec) + if crate::rebirth::todo() { load } else { "" }),
+            &(super::trust::rules(spec)
+                + if crate::rebirth::todo() { load } else { "" }
+                + &crate::library::listed(spec, &super::mcp::plugin_skills(spec))),
         ),
         "--settings".into(),
         settings.to_string(),
