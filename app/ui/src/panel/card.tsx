@@ -10,7 +10,7 @@ import { StateDot } from "../components/state-dot";
 import { openPrDialog } from "./create-pr";
 import { openReview } from "./open";
 import { TooltipIconButton } from "../components/icon-button";
-import { fixBranch, updateBase } from "./git";
+import { updateBase } from "./git";
 import { askAgentText, askAgentWords, behindLine, UNREBASED, type Unrebased } from "../../../shared/update";
 import { daemonRun } from "../session/composer";
 import { sendMessage } from "../session/sent";
@@ -125,24 +125,12 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
   );
 }
 
-/** A warning on the card, as a row: the checkout's truth, the base behind, a read that failed [D149]. */
+/** A warning on the card, as a row: the folder gone, an update or a read that failed [D149]. */
 export const WarnLine = ({ text, end }: { text: string; end?: ReactNode }) => (
   <Line icon={<Warning />} end={end} title={text} className="text-warning">
     {text}
   </Line>
 );
-
-/**
- * The card's one note, every fact it has joined in one line [D1198]: the checkout on another branch than its record's
- * [D1187], the base behind its own upstream [D1193].
- */
-function noteOf(data: SourceData, updating: boolean): { text: string; warn: boolean } | null {
-  const { truth, freshness } = data;
-  const said: [string, boolean][] = [];
-  if (truth?.mismatch && !truth.detached) said.push([`On ${truth.branch}, not ${truth.recordedBranch}`, true]);
-  if (freshness?.behind && freshness.upstream) said.push([behindLine(freshness, updating), false]);
-  return said.length ? { text: said.map(([text]) => text).join(" · "), warn: said.some(([, warn]) => warn) } : null;
-}
 
 /** The card has something whole to show: the checkout's read, or why it can't read. Until then it isn't drawn at all. */
 export const summaryReady = (data: SourceData) => Boolean(data.truth?.missing || data.error || data.source);
@@ -221,8 +209,6 @@ export function ChangesCard({
 }) {
   const { source } = data;
   const offline = data.offline ?? false;
-  const [fixing, setFixing] = useState(false);
-  const [fixError, setFixError] = useState<string | null>(null);
   const branchRow = useRef<HTMLDivElement>(null);
   const { items, pickers, behind, update, updating, updated, setUpdated } = useBranchMenu({ data, ops, nowMs, project, owner, prs, onViewPr, anchor: branchRow });
 
@@ -276,7 +262,8 @@ export function ChangesCard({
   const removed = listed.reduce((sum, file) => sum + file.removed, 0);
   const detached = data.truth?.detached;
   const branch = data.naming ?? source.branch ?? source.rebasing?.branch ?? (detached ? `Detached at ${detached}` : data.truth ? "Unborn" : "…");
-  const note = noteOf(data, updating);
+  // The base behind its own upstream [D1193].
+  const note = data.freshness?.behind && data.freshness.upstream ? behindLine(data.freshness, updating) : null;
   const updateEnd = behind && !updating && (
     <button type="button" onClick={update} className={TRY}>
       Update
@@ -287,24 +274,6 @@ export function ChangesCard({
     setUpdated(null);
     void sendMessage(daemonRun, owner!, askAgentText(base));
   };
-  // On another branch than its record's: record this one, or check that one out again while it's there [D1187].
-  const fix = (verb: "use-branch" | "switch-back") => {
-    setFixing(true);
-    setFixError(null);
-    void fixBranch(verb).then((why) => (setFixing(false), setFixError(why)));
-  };
-  const fixes = data.truth?.mismatch && !detached && !offline && (
-    <>
-      <button type="button" disabled={fixing} onClick={() => fix("use-branch")} className={TRY}>
-        Use this branch
-      </button>
-      {data.truth.recordedExists && (
-        <button type="button" disabled={fixing} onClick={() => fix("switch-back")} className={TRY}>
-          Switch back
-        </button>
-      )}
-    </>
-  );
   const end = offline ? <Offline readAtMs={data.readAtMs ?? null} /> : (added > 0 || removed > 0) && <Counts added={added} removed={removed} />;
   const foldedSummary = offline ? (
     <Offline readAtMs={data.readAtMs ?? null} />
@@ -321,6 +290,7 @@ export function ChangesCard({
         <Line
           icon={<Branch />}
           end={end}
+          title={uncommitted.length > 0 ? `${uncommitted.length} ${uncommitted.length === 1 ? "file" : "files"} not committed yet` : undefined}
           onClick={onReview}
           action={
             <RowMenu label="Branch actions">{items}</RowMenu>
@@ -329,17 +299,14 @@ export function ChangesCard({
           {project ? `${project} · ${branch}` : branch}
         </Line>
       </div>
-      {note &&
-        (note.warn ? (
-          <WarnLine text={note.text} end={updateEnd} />
-        ) : (
-          <Line title={note.text} end={updateEnd} className="text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              {updating && <Spinner aria-hidden className="size-icon-xs shrink-0 animate-spin motion-reduce:animate-none" />}
-              <span className="truncate">{note.text}</span>
-            </span>
-          </Line>
-        ))}
+      {note && (
+        <Line title={note} end={updateEnd} className="text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            {updating && <Spinner aria-hidden className="size-icon-xs shrink-0 animate-spin motion-reduce:animate-none" />}
+            <span className="truncate">{note}</span>
+          </span>
+        </Line>
+      )}
       {updated && "error" in updated && (
         <WarnLine
           text={updated.error}
@@ -365,12 +332,6 @@ export function ChangesCard({
           </button>
         </Line>
       )}
-      {fixes && (
-        <Line icon={<span />}>
-          <span className="flex gap-3">{fixes}</span>
-        </Line>
-      )}
-      {fixes && fixError && <WarnLine text={fixError} />}
       {pickers}
     </CardSection>
   );

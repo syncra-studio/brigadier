@@ -302,7 +302,7 @@ pub(super) fn row(
                 ("file", 4) if target == session && !folder_chat(cx, session) => {
                     inside(a(3)?)?;
                 }
-                ("use-branch" | "switch-back" | "restore-checkout", 3) if target == session => {
+                ("restore-checkout", 3) if target == session => {
                     *need = fresh::signed(args);
                 }
                 ("switch", 4 | 5) if n == 4 || a(4)? == "--remote" => {

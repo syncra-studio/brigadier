@@ -79,6 +79,9 @@ struct Owned {
     freed: Option<freed::Freed>,
     /// Started on a branch that was there before (a PR's, by an older build): delete never takes it [D703].
     on: bool,
+    /// The branches its create made that its folder has moved off since [D1187]: delete takes them too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    left: Vec<String>,
     /// The token its create made `branch` with (`made`): undo takes only that branch [D35].
     made: Option<String>,
     /// The archive's checkpoint, which restore undoes into the folder [D180].
@@ -405,13 +408,14 @@ pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
     };
     hand::drop_maker(dir, &owned)?;
     freed::settle(dir, &mut owned)?;
+    let left = adopt::drop_left(dir, &owned, false);
     let repo = Path::new(&owned.repo);
     let Some(branch) = owned.branch.clone().filter(|b| has_branch(repo, b)) else {
-        return Ok(None);
+        return Ok(left);
     };
     // A PR's or another session's branch stays and isn't this session's to offer deleting [D703].
     if keeps(dir, &owned, &branch).is_some() {
-        return Ok(None);
+        return Ok(left);
     }
     if unlanded(dir)?.is_some() {
         return Ok(Some(branch));

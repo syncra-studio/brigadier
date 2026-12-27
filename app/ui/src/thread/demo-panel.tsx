@@ -35,7 +35,6 @@ const CHECKOUTS: Record<string, [label: string, checkout: Checkout]> = {
   clean: ["Nothing changed", {}],
   behind: ["Behind", { files: true, truth: { base: behind } }],
   conflict: ["Behind, with conflicts", { files: true, truth: { base: behind }, update: "conflict" }],
-  other: ["On another branch", { files: true, truth: { branch: "try-colours", recordedBranch: "tide-chart", mismatch: true, recordedExists: true } }],
   freed: ["Folder freed", { truth: { missing: true, freed: true, restorable: true } }],
   gone: ["Can’t be restored", { truth: { missing: true, freed: true, restorable: true }, restore: "Its branch is gone" }],
   error: ["Couldn’t read", { error: "fatal: index file corrupt" }],
@@ -47,7 +46,7 @@ const FILES = [
 /** The card's Changes over a checkout read, updated and restored through the app's own calls. */
 function Changes({ id, state }: Shown) {
   const { files, truth, error, update, restore } = CHECKOUTS[state]![1];
-  const now = useRef<Truth>({ missing: false, restorable: false, branch: "tide-chart", head: "a1b2c3d", detached: null, recordedBranch: "tide-chart", mismatch: false, recordedExists: true, base: null, ...truth });
+  const now = useRef<Truth>({ missing: false, restorable: false, branch: "tide-chart", head: "a1b2c3d", detached: null, base: null, ...truth });
   const reads = useRef(0);
   const set = (next: Partial<Truth>) => (Object.assign(now.current, next), {});
   useRun("git", () => {
@@ -60,8 +59,7 @@ function Changes({ id, state }: Shown) {
     if (what === "truth") return { truth: { ...now.current } };
     if (what === "review") return { review: { files: files ? FILES : [] } };
     if (what === "update") return { ...set({ base: { ...behind, behind: 0 } }), why: update ?? null };
-    if (what === "restore-checkout") return restore ? { ok: false, error: restore } : set({ missing: false });
-    return set({ mismatch: false, recordedBranch: what === "use-branch" ? now.current.branch : "tide-chart", branch: what === "use-branch" ? now.current.branch : "tide-chart" });
+    return restore ? { ok: false, error: restore } : set({ missing: false });
   });
   useGitWatch(id);
   const { data, ops } = useSource(id);

@@ -78,6 +78,8 @@ pub struct Project {
     /// Its own icon and colour, each picked in its settings on its own; None: as icon.rs says.
     pub icon: Option<String>,
     pub colour: Option<u8>,
+    /// Its folder's own logo as last found, its path from there (logo.rs) [D505].
+    pub logo: Option<String>,
     /// What a newer build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,

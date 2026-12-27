@@ -320,7 +320,7 @@ fn active_session(data: &Path, state: &Shared, id: &str) -> bool {
 }
 
 /// Unarchived sessions currently listing the qualified PR ref `canonical` (`host/owner/name#n`).
-fn sessions_with_pr(state: &Shared, canonical: &str) -> Vec<String> {
+pub(crate) fn sessions_with_pr(state: &Shared, canonical: &str) -> Vec<String> {
     let s = lock(state);
     (s.rows.iter())
         .filter(|(_, row)| row["archived"].is_null())
@@ -409,10 +409,8 @@ fn sync_prs(data: &Path, args: &[String], reply: &Value, state: &Shared) {
         Some("source") if args.get(1).map(String::as_str) != Some("--project") => {
             let id = args.get(1).map(String::as_str).unwrap_or("");
             let verb = args.get(2).map(String::as_str).unwrap_or("");
-            let mutated = matches!(
-                verb,
-                "switch" | "create" | "use-branch" | "switch-back" | "restore-checkout"
-            ) || (verb == "update" && reply["why"].is_null());
+            let mutated = matches!(verb, "switch" | "create" | "restore-checkout")
+                || (verb == "update" && reply["why"].is_null());
             if mutated && active_session(data, state, id) {
                 prs::changed(data, id);
                 git::turned(data, &[id]);
