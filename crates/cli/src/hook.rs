@@ -131,7 +131,9 @@ fn drive(agent: &str) {
     let cwd = (input["cwd"].as_str().map(PathBuf::from))
         .or(env::current_dir().ok())
         .unwrap_or_default();
-    let why = hooks::no_skill(&input, &session_data()).or_else(|| refused(&input, &command, &cwd));
+    let why = hooks::no_skill(&input, &session_data())
+        .or_else(|| hooks::skill_off(&input, &session()?))
+        .or_else(|| refused(&input, &command, &cwd));
     if let Some(why) = why {
         hooks::refuse(&input, &why);
     }

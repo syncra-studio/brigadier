@@ -120,8 +120,9 @@ fn read_plugins(folder: Option<&Path>, home: &Path) -> Vec<Value> {
     all
 }
 
-/// Every launch is naked [D58, D62]: no MCP server and no skill of the user's, as each is reached
-/// only through `brigadier mcp` and `brigadier skill` [D209].
+/// Every launch is naked [D58, D62]: no MCP server of the user's, as each is reached only through
+/// `brigadier mcp` [D209]. Their skills are linked in a folder Claude reads skills from, as only
+/// Claude fills a skill's arguments, runs its commands, forks it and allows its tools.
 pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String)>) {
     let cwd = Path::new(&spec.cwd);
     // A connector call's child keeps the account's claude.ai connectors, that one alone [D60].
@@ -135,6 +136,16 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
     if library::run_skill(spec, &run.join(".claude/skills")).is_some() {
         argv.extend(["--add-dir".into(), run.display().to_string()]);
     }
+    let linked = linked(spec);
+    let kit = super::commands::kit(spec);
+    if library::reaches(spec) && link(&linked, &kit.join(".claude/skills")) {
+        argv.extend(["--add-dir".into(), kit.display().to_string()]);
+    }
+    // Claude's list of skills is held to the size of `library::listed`'s: past the first number it
+    // leaves out what a skill is for, never its name (code.claude.com/docs/en/skills).
+    let most = library::SKILLS + library::NAMES;
+    env.push(("SLASH_COMMAND_TOOL_CHAR_BUDGET".into(), most.to_string()));
+    let width = library::width(library::SKILLS, runs(spec).len());
     // How it signs in stays, though the user's settings don't: their helper commands, never a value.
     let user = read(&cli_home(spec, ".claude", "settings.json"));
     let at = argv.iter().rposition(|a| a == "--settings");
@@ -151,29 +162,105 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
             }
         }
         // Beside the computer-use skill held off at every launch [D28].
-        for (name, off) in skills_held(spec, &fixed) {
+        for (name, off) in skills_held(spec, &fixed, &linked) {
             settings["skillOverrides"][name] = off;
         }
+        settings["skillListingMaxDescChars"] = width.into();
         argv[at + 1] = settings.to_string();
     }
 }
 
-/// `skillOverrides` (code.claude.com/docs/en/skills), which a plugin's skill doesn't take: its own
-/// skills the library holds off here are off, the rest run by the user's `/` alone, as
-/// `library::listed` names them; its built-in ones, which nothing else offers, by name alone.
-fn skills_held(spec: &Spec, fixed: &[Value]) -> Map<String, Value> {
-    let hidden = library::hidden(&crate::data_of(spec), library::scope(spec));
+/// The user's skills it can load by their plain names: no plugin's, no agent's bundled one.
+fn plain(spec: &Spec) -> Vec<Value> {
+    let mut all = library::skills(spec);
+    all.retain(|k| k["bundled"] != true && !k["name"].as_str().is_some_and(|n| n.contains(':')));
+    all
+}
+
+/// `skills` linked into `into` by name; whether the folder is there. Only its last launch's links
+/// go, never what they point at [D35].
+fn link(skills: &[Value], into: &Path) -> bool {
+    let _ = std::fs::remove_dir_all(into);
+    let made = std::fs::create_dir_all(into).is_ok();
+    for k in skills {
+        let folder = k["path"].as_str().and_then(|p| Path::new(p).parent());
+        if let (Some(folder), Some(name)) = (folder, k["name"].as_str()) {
+            // shortcut: one that won't link is left out unsaid; say it if a user ever meets one.
+            let _ = library::link_dir(folder, &into.join(name));
+        }
+    }
+    made
+}
+
+/// The user's skills its launch links: a project's own of the same name wins, and Claude loads that
+/// one itself; a skill run's is linked already.
+fn linked(spec: &Spec) -> Vec<Value> {
+    let run = spec.opts.get("skill").map(|p| Path::new(p).parent());
+    let run = run.flatten().and_then(Path::file_name);
+    let mut all = plain(spec);
+    all.retain(|k| {
+        let name = k["name"].as_str().unwrap_or_default();
+        run.is_none_or(|r| r != name) && !super::commands::own(Path::new(&spec.cwd), name)
+    });
+    all
+}
+
+/// Every skill of the user's Claude runs itself.
+fn runs(spec: &Spec) -> Vec<Value> {
+    let mut all = plain(spec);
+    all.extend(plugin_skills(spec));
+    all
+}
+
+/// What the start text says of the user's skills and servers: how to run those Claude lists itself,
+/// then the rest.
+pub fn listed(spec: &Spec) -> String {
+    let runs = runs(spec);
+    let how = match runs.is_empty() || !library::reaches(spec) {
+        true => "",
+        false => "\n\nRun a skill your Skill tool lists with that tool, not `brigadier skill`.",
+    };
+    how.to_string() + &library::listed(spec, &runs)
+}
+
+/// `skillOverrides` (code.claude.com/docs/en/skills), which a plugin's skill doesn't take: its
+/// built-in skills by name alone; its own the library holds off here off; and for the user's `/`
+/// alone, those that say so, and an untrusted project's.
+fn skills_held(spec: &Spec, fixed: &[Value], linked: &[Value]) -> Map<String, Value> {
+    let data = crate::data_of(spec);
+    let hidden = library::hidden(&data, library::scope(spec));
+    let held = !library::reaches(spec) || crate::projects::held(&data, spec);
     let built_in = super::commands::built_in_skills().into_iter();
-    (built_in.map(|name| (name, "name-only".into())))
-        .chain(fixed.iter().filter_map(|k| {
-            let how = match hidden.has(k) {
-                true => "off",
-                false if k["kind"] == "skill" => "user-invocable-only",
-                false => return None,
-            };
-            Some((k["name"].as_str()?.to_string(), how.into()))
-        }))
-        .collect()
+    let mut all: Map<String, Value> = built_in.map(|n| (n, "name-only".into())).collect();
+    let mut asked = vec![];
+    let own = |k: &&Value| !linked.iter().any(|l| l["name"] == k["name"]);
+    let fixed = fixed.iter().filter(own).map(|k| (k, held));
+    for (k, held) in fixed.chain(linked.iter().map(|k| (k, false))) {
+        let Some(name) = k["name"].as_str() else {
+            continue;
+        };
+        let off = hidden.has(k);
+        if !off && k["kind"] != "skill" {
+            continue;
+        }
+        let path = Path::new(k["path"].as_str().unwrap_or_default());
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        // By its own name too, as either starts it.
+        let names = [Some(name), library::called(&text)].into_iter().flatten();
+        if !off && !held && !library::only_asked(path, &text) {
+            // The user's own replaces a built-in one of its name. With no description, Claude would
+            // list its first line, so it goes by name alone.
+            all.remove(name);
+            if library::described(&text).is_empty() {
+                all.extend(names.map(|n| (n.to_string(), "name-only".into())));
+            }
+            continue;
+        }
+        let how = if off { "off" } else { "user-invocable-only" };
+        asked.extend(names.map(|n| (n.to_string(), how.into())));
+    }
+    all.extend(asked);
+    all
 }
 
 /// Its plugins' skills, which it lists itself: a plugin loads whole, for its hooks (`hooks::add`).
@@ -184,9 +271,11 @@ pub fn plugin_skills(spec: &Spec) -> Vec<Value> {
 }
 
 /// The rules that let it read a skill's other files unasked: `//` starts a full path, its drive
-/// as `/c` on Windows (code.claude.com/docs/en/permissions).
+/// as `/c` on Windows (code.claude.com/docs/en/permissions). Its links too, as Claude checks both.
 pub fn skill_reads(spec: &Spec) -> impl Iterator<Item = String> {
-    library::skill_folders(spec).into_iter().map(|f| {
+    let kit = super::commands::kit(spec).display().to_string();
+    let folders = library::skill_folders(spec).into_iter().chain([kit]);
+    folders.map(|f| {
         let path = f.replace('\\', "/").replacen(":/", "/", 1);
         format!("Read(//{}/**)", path.trim_start_matches('/'))
     })

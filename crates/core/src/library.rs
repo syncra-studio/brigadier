@@ -1,7 +1,7 @@
 //! The library [D2043, D2046]: `library/items.json`, each item with its switch and scope and no
 //! secret, and `library/skills/<name>/` in the Agent Skills format; secrets in the one Keychain
-//! item. No agent loads any: its start text lists those on for its project (`listed`), and
-//! `brigadier skill` and `brigadier mcp` reach them.
+//! item. An agent that runs skills itself gets those on for its project linked; any other's start
+//! text lists them (`listed`), and `brigadier skill` and `brigadier mcp` reach them.
 
 pub mod secrets;
 
@@ -302,8 +302,14 @@ pub fn skill_folders(spec: &Spec) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// The `name:` of a SKILL.md's front matter, which may differ from its folder's.
+pub fn called(text: &str) -> Option<&str> {
+    let name = front(text).lines().find_map(|l| l.strip_prefix("name:"))?;
+    Some(name.trim().trim_matches(['"', '\''])).filter(|n| !n.is_empty())
+}
+
 /// Whether a skill says only the user starts it, in its front matter or beside it.
-fn only_asked(path: &Path, text: &str) -> bool {
+pub fn only_asked(path: &Path, text: &str) -> bool {
     let beside = path.parent().map(|d| d.join("agents"));
     front(text)
         .lines()
@@ -319,18 +325,29 @@ fn only_asked(path: &Path, text: &str) -> bool {
 
 /// The most characters `listed` says of skills and of servers with what each is for, then of the
 /// rest of each by name: some 1,400 tokens in all, however many the user has.
-const SKILLS: usize = 3000;
+pub const SKILLS: usize = 3000;
 const SERVERS: usize = 1000;
-const NAMES: usize = 1200;
+pub const NAMES: usize = 1200;
+
+/// Whether `spec`'s launch gets the user's skills and servers: not the message writer's (not in the
+/// session's own folder), nor a run with no tools.
+pub fn reaches(spec: &Spec) -> bool {
+    spec.dir == crate::session_dir(&crate::data_of(spec), &spec.id)
+        && !spec.opts.contains_key("no_tools")
+}
+
+/// The characters each of `n` skills or servers gets to say what it's for, `most` in all.
+pub fn width(most: usize, n: usize) -> usize {
+    (most / n.max(1)).clamp(110, 240)
+}
 
 /// The user's skills and tool servers on for `spec`'s project, for its start text, less those its
 /// agent `has` in a list of its own. Empty with none on.
 pub fn listed(spec: &Spec, has: &[Value]) -> String {
-    let data = crate::data_of(spec);
-    // The message writer's (not in the session's own folder) and a run with no tools get none.
-    if spec.dir != crate::session_dir(&data, &spec.id) || spec.opts.contains_key("no_tools") {
+    if !reaches(spec) {
         return String::new();
     }
+    let data = crate::data_of(spec);
     let mut skills: Vec<(u8, String, String)> = vec![];
     for k in self::skills(spec) {
         // Another agent's bundled ones run on it alone.
@@ -384,7 +401,7 @@ pub fn listed(spec: &Spec, has: &[Value]) -> String {
 
 /// A line for each of `all` with what it's for while `most` holds them, then the rest by name.
 fn rows(all: &[(String, String)], most: usize, list: &str) -> String {
-    let width = (most / all.len().max(1)).clamp(110, 240);
+    let width = width(most, all.len());
     let (mut lines, mut names, mut left) = (String::new(), vec![], 0);
     for (name, said) in all {
         let mut line = format!("\n- {name}: ");

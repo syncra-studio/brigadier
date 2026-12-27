@@ -133,7 +133,14 @@ pub fn locate(run: &Spec, list: &mut [Value]) {
     let roots = roots(Some(Path::new(&run.cwd)), Some(run));
     for each in list {
         let (kind, name) = (s(each, &["kind"]), s(each, &["name"]));
-        if let Some(path) = file_of(&roots, kind, name) {
+        // A linked one's own file, as the link goes with its session.
+        let link = || std::fs::read_link(kit(run).join(".claude/skills").join(name)).ok();
+        let linked = || {
+            link()
+                .filter(|_| kind == "skill")
+                .map(|d| d.join("SKILL.md"))
+        };
+        if let Some(path) = file_of(&roots, kind, name).or_else(linked) {
             each["path"] = json!(path);
         }
     }
@@ -156,8 +163,43 @@ pub(super) fn built_in_skills() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Whether a session in `cwd` runs the project's own skill `name` itself.
-pub(super) fn runs_skill(cwd: &Path, name: &str) -> bool {
+/// The folder a launch adds for the user's skills, linked in its `.claude/skills`.
+pub(super) fn kit(spec: &Spec) -> PathBuf {
+    spec.dir.join("skill-kit")
+}
+
+/// Whether a session runs `name`, one of `library::skills`, itself: its plugin's, its project's
+/// own, or one its last launch linked, as its next will before a first.
+pub(super) fn runs_skill(spec: &Spec, name: &str) -> bool {
+    if name.contains(':') {
+        return (super::mcp::plugin_skills(spec).iter()).any(|k| k["name"] == name);
+    }
+    let links = kit(spec).join(".claude/skills");
+    own(Path::new(&spec.cwd), name) || !links.exists() || links.join(name).exists()
+}
+
+/// The skill or command a session's Claude starts as `name`: its folder's name, else the one its
+/// file gives it; `skill-kit:` leads a linked one's whose name another has
+/// (code.claude.com/docs/en/skills).
+pub(super) fn started(spec: &Spec, name: &str) -> Option<Value> {
+    let name = name.strip_prefix("skill-kit:").unwrap_or(name);
+    let links = std::fs::read_dir(kit(spec).join(".claude/skills"));
+    let links = links.into_iter().flatten().flatten().map(|l| {
+        json!({"name": l.file_name().to_string_lossy(), "kind": "skill", "path": l.path().join("SKILL.md")})
+    });
+    let mut all: Vec<Value> = links.collect();
+    all.extend(fixed(Some(Path::new(&spec.cwd)), Some(spec)));
+    let called = |k: &&Value| {
+        let text = std::fs::read_to_string(s(k, &["path"])).unwrap_or_default();
+        k["kind"] == "skill" && crate::library::called(&text) == Some(name)
+    };
+    (all.iter().find(|k| k["name"] == name))
+        .or_else(|| all.iter().find(called))
+        .cloned()
+}
+
+/// Whether the project of a session in `cwd` has its own skill `name`.
+pub(super) fn own(cwd: &Path, name: &str) -> bool {
     let mut folders = super::super::files::up_to_repo(cwd);
     folders.any(|d| {
         d.join(".claude/skills")
