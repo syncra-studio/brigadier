@@ -263,7 +263,7 @@ fn walk(
             "input" if origin.starts_with("result:") || origin.starts_with("peer:") => {
                 (s("text").into(), false, false)
             }
-            "text" => (s("text").into(), false, false),
+            "text" | "draw_page" => (s("text").into(), false, false),
             "tool" => match item["input"].as_str() {
                 Some(i) => (i.into(), false, true),
                 None => (item["input"].to_string(), false, true),

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// Bumped whenever the items, or the fold over them, would change for the same frames; old
 /// checkpoints and `index.db` are then rebuilt.
-pub const VERSION: u32 = 57;
+pub const VERSION: u32 = 58;
 const MAX_LINE: usize = 8 << 20;
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -46,6 +46,9 @@ pub struct Norm {
     /// The commands its CLI runs in the foreground that haven't ended yet, by task id.
     #[serde(default)]
     foreground: Vec<String>,
+    /// The drawings its replies hold, taken out of their words.
+    #[serde(default)]
+    blocks: crate::draw::block::Blocks,
     /// Per-adapter stream state carried across lines of one log, owned by the active adapter.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     stream: Value,
@@ -113,6 +116,9 @@ impl Norm {
                         }
                     }
                 }
+                for item in self.blocks.ended() {
+                    emit(self, item);
+                }
                 self.stream = Value::Null;
                 let mut v = control();
                 if frame.kind == log::SPAWNED {
@@ -127,6 +133,9 @@ impl Norm {
             }
             log::STOPPED => {
                 let c = control();
+                for item in self.blocks.stopped() {
+                    emit(self, item);
+                }
                 emit(
                     self,
                     json!({"kind": "stopped", "by": c["by"], "from": c["from"]}),
@@ -137,6 +146,7 @@ impl Norm {
                 if !v.is_object() {
                     v = json!({"raw": String::from_utf8_lossy(&frame.data)});
                 }
+                self.blocks.noted(&v);
                 // Past a rewind a CLI may name the same conversation again: that's news.
                 if (v["event"] == "rewound" || v["event"] == "forked")
                     && let Some(b) = v["backend"].as_str()
@@ -236,13 +246,23 @@ impl Norm {
                 }
                 Event::TurnEnd(ok) => {
                     self.unchecked = false;
+                    items.extend(self.blocks.ended());
                     items.extend(self.counted(adapter));
                     json!({"kind": "turn_end", "ok": ok})
                 }
-                Event::Text(t) => json!({"kind": "text", "text": t}),
-                Event::Commentary(t) => json!({"kind": "text", "text": t, "commentary": true}),
+                Event::Text(t) => {
+                    items.extend(self.blocks.whole(t, false));
+                    continue;
+                }
+                Event::Commentary(t) => {
+                    items.extend(self.blocks.whole(t, true));
+                    continue;
+                }
                 Event::Unanswered => json!({"kind": "unanswered"}),
-                Event::TextDelta(t) => json!({"kind": "text_delta", "text": t}),
+                Event::TextDelta(t) => {
+                    items.extend(self.blocks.delta(t));
+                    continue;
+                }
                 Event::Reasoning(t) => json!({"kind": "reasoning", "text": t}),
                 Event::ReasoningDelta(t) => json!({"kind": "reasoning_delta", "text": t}),
                 Event::Thinking => json!({"kind": "thinking"}),

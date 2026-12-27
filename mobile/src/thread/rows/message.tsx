@@ -174,7 +174,7 @@ export function PeerBubble({ from: sender, text: words, at, waiting = false }: {
 }
 
 /** The agent's message, an image path in it shown when tapped, its files and folders as refs; under a turn's final answer, its marks. */
-export function AssistantMessage({ item, turn, final }: { turn?: Turn; item: Pick<Message, "id" | "text" | "turnId"> & Partial<Pick<Message, "streaming" | "sentAt">>; final: boolean }) {
+export function AssistantMessage({ item, turn, final }: { turn?: Turn; item: Pick<Message, "id" | "text" | "turnId"> & Partial<Pick<Message, "streaming" | "sentAt" | "drew">>; final: boolean }) {
   const said = useMemo(() => tidy(item.text), [item.text]);
   return (
     <View style={{ gap: space(1.5) }}>
@@ -183,19 +183,19 @@ export function AssistantMessage({ item, turn, final }: { turn?: Turn; item: Pic
           <Markdown text={said} keep={item.id} streaming={item.streaming} />
         </AnswerRefs>
       </ReplyImages>
-      {final && <AnswerMarks time={item.sentAt} text={item.text} at={item.turnId} turn={turn} />}
+      {final && <AnswerMarks time={item.sentAt} text={item.text} drew={item.drew} at={item.turnId} turn={turn} />}
     </View>
   );
 }
 
 /** Under a finished answer, as the desktop's: what its turn made, then its time, Copy, Fork from here (`at`, its turn), Save as note and its sources, then the replies its agent suggests. */
-export function AnswerMarks({ time, text: words, at, turn }: { time?: number; text: string; at: string; turn?: Turn }) {
+export function AnswerMarks({ time, text: words, drew, at, turn }: { time?: number; text: string; drew?: string; at: string; turn?: Turn }) {
   const { id } = useThreadSession();
   const sources = turn?.sources ?? [];
   const marks = (
     <View style={st.marks}>
       {time !== undefined && <Text style={[st.time, st.stamp, { color: color.faintForeground }]}>{sentAt(time)}</Text>}
-      <CopyButton text={copiedReply(words)} copied="Answer copied" size="xs" tint={color.mutedForeground} />
+      <CopyButton text={copiedReply(words, drew)} copied="Answer copied" size="xs" tint={color.mutedForeground} />
       {id ? (
         <ToggleIconButton label="Fork from here" on={false} size="xs" onPress={() => sheet.set({ id, kind: "fork", at })}>
           <RowIcon icon={BranchAlt} size={15} />
