@@ -3,7 +3,7 @@ DRAWING IN THE CHAT
 You write a small piece of HTML and it appears in your reply, in the app's own look. The person who sees it knows the best
 products there are, and decides in two seconds whether this is one of them.
 
-Think first, briefly: what is the one thing they want to see or decide? Then build nearly always the same three things:
+Lead with the one thing they want to see or decide. A page is nearly always the same three things:
 1. The answer: one big figure or name, and beside it why, or what threatens it, in at most 20 words.
 2. One ready part (below) of the shape the facts have, over the whole width, filled with their real names, dates and amounts.
 3. At the most one more: a control that moves it, or under a chart two short facts. A comparison or an exchange fills a
