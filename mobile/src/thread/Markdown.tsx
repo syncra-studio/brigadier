@@ -33,7 +33,7 @@ import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
 import { ViewImage } from "./view-image";
 import { type Hit, Mark, useWash, washEach, washHits } from "./Find";
-import { box, boxOf, collapse, Depth, elements, Look, markHits, nodeHits, splitBlocks, tagOf } from "./markdown-tree";
+import { asWhole, box, boxOf, collapse, Depth, elements, Look, markHits, nodeHits, splitBlocks, splitLists, tagOf } from "./markdown-tree";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** Where a fence still being written ends inside the active chunk (-1: none), isolated so finished blocks never re-render on tokens. */
 const OpenEnd = createContext(-1);
@@ -374,14 +374,14 @@ const REHYPE_PLUGINS = [callouts, collapse, box];
 /** A reply's: its pictures that follow each other in a row; `true`, its end while it's written. */
 const [ROWS, OPEN_ROWS] = [false, true].map((open) => [callouts, collapse, pictureRows(open), box]);
 
-const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail, needle, back = -1 }: { source: string; index: number; openEnd: number; tail: boolean; /** Find's, when it finds words here. */ needle?: string; back?: number }) {
+const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail, start, loose, needle, back = -1 }: { source: string; index: number; openEnd: number; tail: boolean; /** The whole list's, for a part of one. */ start?: number; loose?: boolean; /** Find's, when it finds words here. */ needle?: string; back?: number }) {
   const rows = (useContext(Inline) && (tail ? OPEN_ROWS : ROWS)) || REHYPE_PLUGINS;
   const written = useMemo(() => ({ source, tail }), [source, tail]);
   return (
     <ChunkIndex.Provider value={index}>
       <OpenEnd.Provider value={openEnd}>
         <Written.Provider value={written}>
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={needle ? [...rows, markHits(needle, back)] : rows} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
+        <ReactMarkdown remarkPlugins={start !== undefined || loose ? [...REMARK_PLUGINS, [asWhole, { start, loose }]] : REMARK_PLUGINS} rehypePlugins={needle ? [...rows, markHits(needle, back)] : rows} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
           {source}
         </ReactMarkdown>
         </Written.Provider>
@@ -406,23 +406,21 @@ export const Markdown = memo(function Markdown({ text, keep, style, bubble = fal
     const fenced = /(^|\n)[ \t>]*(`{3,}|~{3,})[ \t]*$/.test(split[last]!.trimEnd());
     if (streaming && !open && !fenced) split[last] = settle(split[last]!);
     const definitions = definitionsOf(source);
-    return { blocks: split.map((block) => withDefinitions(block, definitions)), openEnd: open ? split[last]!.replace(/[\s>]+$/, "").length : -1 };
+    const parts = split.flatMap(splitLists);
+    return { blocks: parts.map((part) => ({ ...part, text: withDefinitions(part.text, definitions) })), openEnd: open ? parts.at(-1)!.text.replace(/[\s>]+$/, "").length : -1 };
   }, [source, streaming]);
-  const lastBlock = blocks[blocks.length - 1] ?? "";
   const wash = useWash(keep);
-  const washes = washEach(wash ? blocks.map(unmarked) : [], wash);
+  const washes = washEach(wash ? blocks.map((block) => unmarked(block.text)) : [], wash);
   const look = useMemo(() => ({ base, bubble, keep, onLink, chips }), [base, bubble, keep, onLink, chips]);
   return (
     <Look.Provider value={look}>
-      {blocks.length > 1 ? (
-        <View style={{ gap: space(3.5) }}>
-          {blocks.map((block, i) => (
-            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} tail={streaming && i === blocks.length - 1} needle={washes[i]?.needle} back={washes[i]?.back} />
-          ))}
-        </View>
-      ) : (
-        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} tail={streaming} needle={washes[0]?.needle} back={washes[0]?.back} />
-      )}
+      <View style={{ gap: space(3.5) }}>
+        {blocks.map(({ text: block, joined, start, loose }, i) => {
+          const chunk = <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} tail={streaming && i === blocks.length - 1} start={start} loose={loose} needle={washes[i]?.needle} back={washes[i]?.back} />;
+          // A list's part sits right on the one before it, as its items do.
+          return joined ? <View key={i} style={{ marginTop: -space(3.5) }}>{chunk}</View> : chunk;
+        })}
+      </View>
     </Look.Provider>
   );
 });
