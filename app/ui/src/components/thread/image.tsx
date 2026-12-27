@@ -15,6 +15,7 @@ import type { ToolStep } from "../../../../shared/live-work";
 import { fileName, useSeenWords } from "../../../../shared/thread-rows";
 import { IMAGE_WORDS } from "../../../../shared/words";
 import { Images } from "../../icons/browser";
+import { useKept } from "../../thread/kept";
 import { Chevron, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
 
 export type Size = { width: number; height: number };
@@ -84,10 +85,17 @@ async function smallOf(url: string, size: Size): Promise<string> {
   }
 }
 
-/** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small, the viewer stepping through all. Folded, and none read, until it's opened; one that's gone is said after the rest. */
-export function SeenRow({ members, open, onToggle }: { members: readonly Item[]; open: boolean; onToggle: () => void }) {
+/** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small, the viewer stepping through all. Folded, and none read, until it's opened; one that's gone is said after the rest. `opened`: by find or a jump, which `onFold` takes back. */
+export function SeenRow({ keep, members, opened, onFold }: { keep: string; members: readonly Item[]; opened: boolean; onFold: () => void }) {
   const owner = useContext(SessionOfThread)?.id ?? "";
   const { words, live, seen } = useSeenWords(members);
+  // A click's is its own: the list, which counts no match in an opened group's steps, still counts these by name.
+  const [clicked, setClicked] = useKept(`${keep}:seen`);
+  const open = opened || clicked;
+  const toggle = () => {
+    setClicked(!open);
+    if (opened) onFold();
+  };
   const [, drawn] = useState(0);
   const keyOf = (step: ToolStep) => `${owner}\n${step.id}`;
   useEffect(() => {
@@ -110,7 +118,7 @@ export function SeenRow({ members, open, onToggle }: { members: readonly Item[];
   const strip = live || seen.length > 0;
   return (
     <div className="flex min-w-0 flex-col">
-      <button type="button" disabled={!strip} aria-expanded={strip ? open : undefined} onClick={onToggle} className={cx(ROW, strip && TOGGLE)}>
+      <button type="button" disabled={!strip} aria-expanded={strip ? open : undefined} onClick={toggle} className={cx(ROW, strip && TOGGLE)}>
         <StepIcon icon={Images} />
         <Words verb={words} live={live} />
         {strip && <Chevron />}

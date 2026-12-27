@@ -70,7 +70,7 @@ type StepLine = Pick<Extract<Line, { type: "item" }>, "id" | "item" | "turn" | "
  * changes in place: the running step while they go, what they did after [D755, D762].
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
-  if (item.seen) return <SeenRow members={members} open={open} onToggle={() => onToggle(item.id)} />;
+  if (item.seen) return <SeenRow keep={item.id} members={members} opened={open} onFold={() => onToggle(item.id)} />;
   return <StepsLine item={item} turn={turn} open={open} steps={steps} live={live} members={members} onToggle={onToggle} />;
 }
 
