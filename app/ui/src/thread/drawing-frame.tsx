@@ -5,6 +5,7 @@ import { DRAW_WORDS as D, type DrawTheme, fromPage, type FromPage, type ToPage }
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { X } from "../icons";
+import { keptStates } from "../mockup/bridge";
 import { KeptHold } from "./kept";
 
 /** How long a page has to say it started; one with its own protocol may load its parts from the web first. */
@@ -12,8 +13,8 @@ const START_MS = 10_000;
 const SPOKEN_START_MS = 30_000;
 
 const SIZES = "drawing-sizes";
-/** What a page filled in, and its height, by drawing: a frame that comes back starts from them, the heights also after a restart. */
-const states = new Map<string, string>();
+/** What a page filled in, and its height, by drawing: both come back when its frame does, also after a restart. */
+const states = keptStates("drawing.state:");
 const sizes = new Map<string, { px: number }>(Object.entries(JSON.parse(localStorage.getItem(SIZES) ?? "{}")));
 function keep<T>(map: Map<string, T>, key: string, value: T) {
   map.delete(key);
@@ -87,11 +88,12 @@ export const tell = (frame: HTMLIFrameElement | null, message: ToPage) => frame?
  * `live`: a page still being written, or that was as this began: `written` is all of it so far, drawn as it grows.
  * `speak`: a page with its own protocol (thread/app-page.ts), which hears it and is told the theme; `opening`: said till it starts.
  */
-export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, live, written, speak, opening, onClose, onSaid, onSilent }: {
+export function DrawingFrame({ ref, src, title, keptBy, stateKey, locked, large, foot, live, written, speak, opening, onClose, onSaid, onSilent }: {
   ref: RefObject<HTMLIFrameElement | null>;
   src: string;
   title: string;
   keptBy: string;
+  stateKey?: string;
   locked: boolean;
   large: boolean;
   foot: ReactNode;
@@ -113,7 +115,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, liv
   const over = useOver(large);
   const sheet = useRef<HTMLDialogElement>(null);
   // The page reads its state from its window's name as it starts, and keeps it there itself over a reload.
-  const [name] = useState(() => states.get(keptBy) ?? "");
+  const [name] = useState(() => (stateKey ? states.get(stateKey) : undefined) ?? "");
   const hold = useContext(KeptHold);
   const hear = useEffectEvent((said: FromPage) => {
     // One still written shows once there is something to see.
@@ -130,7 +132,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, liv
       }
       setMeasured(true);
       onSaid(said);
-    } else if (said.type === "state") keep(states, keptBy, said.state);
+    } else if (said.type === "state" && stateKey) states.keep(stateKey, said.state);
     // The thread hears it as over any other row: it scrolls by itself, but its listeners don't hear a frame's wheel.
     else if (said.type === "wheel") over || ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaX: said.x, deltaY: said.y, bubbles: true }));
     else if (said.type === "escape") over && onClose();
@@ -139,7 +141,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, liv
         setMeasured(true);
         setHeight((now) => now ?? USUAL);
       } else if (said.type === "ready") {
-        tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeNow(), pictures: true });
+        tell(ref.current, { type: "init", state: (stateKey ? states.get(stateKey) : undefined) ?? null, theme: themeNow(), pictures: true });
         if (over) tell(ref.current, { type: "full", on: true });
         if (locked) tell(ref.current, { type: "lock" });
         setReady(ready + 1);
