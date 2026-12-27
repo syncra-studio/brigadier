@@ -4,7 +4,7 @@
 
 <h1 align="center">Brigadier</h1>
 
-<p align="center"><strong>The most powerful way to use AI.</strong><br>Describe a job, from a budget to a whole website, and a team of AI agents does it.</p>
+<p align="center"><strong>Run your coding agents as a team.</strong><br>One free desktop app for Claude Code, Codex, OpenCode and Google Antigravity.</p>
 
 <p align="center">
   <a href="#install"><strong>Download</strong></a> ·
@@ -22,7 +22,7 @@
   </a>
 </p>
 
-Brigadier is an app for your computer that puts a team of AIs to work. You talk to one chat. It plans the job, hands the parts to Claude Code, Codex, OpenCode or Google Antigravity, and brings the work back finished, ready for your OK.
+Tell one chat what you want, in plain words. It plans the job, shares it out between your agents and brings back the finished work. By default, a model from another company looks for mistakes in risky changes before you get them. Chats never run out of room, and at a usage limit the work waits for the reset, or moves to your next account or agent if you choose that.
 
 It is free and open source, for Mac, Windows and Linux, with a free native app for iPhone and iPad. The agents are the official ones, unmodified, on the plans, API keys or local models you already have. There is no Brigadier account, no markup and no telemetry.
 
