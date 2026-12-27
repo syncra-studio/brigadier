@@ -105,8 +105,8 @@ pub(crate) fn early(data: &Path, wid: &str, anew: bool, who: &str) -> Value {
     // Asked again while one runs, or after one this turn: that review [native-harness §reviews].
     let by = r["by"].as_str().unwrap_or("its reviewer");
     match r["state"].as_str() {
-        // Let pass or not run is no review: asked for, it runs.
-        None | Some("off" | "skipped") => {}
+        // Let pass, not run or only looked at is no review: asked for, it runs.
+        None | Some("off" | "skipped" | "glancing") => {}
         Some("done") if anew || again(&l, &r, &turn, &f) => {}
         Some("done") => {
             let line = r["line"].as_str().unwrap_or("reviewed");

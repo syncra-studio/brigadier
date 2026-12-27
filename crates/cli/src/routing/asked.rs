@@ -288,7 +288,8 @@ fn names_agent(text: &str, agent: &str) -> bool {
 }
 
 /// `--agent` on a job overrides Settings › Routing, so an agent's own start keeps it only when a
-/// sibling worker was refused by another provider, or the user asked for it via `--asked`. When an
+/// sibling worker was refused by another provider, or the user asked for it via `--asked`, in words
+/// that name it while Routing is off, as nothing else says which agent they meant. When an
 /// unasked `--model` was already routed to a job, drop the unasked `--agent` too so the job runs
 /// in full Routing order.
 pub(super) fn agent(
@@ -307,11 +308,12 @@ pub(super) fn agent(
     if refused {
         return Ok(Some(agent.into()));
     }
+    let on = super::on(data);
     let quoted = quote
         .map(|q| plain(q.trim_matches(|c: char| c == '"' || c.is_whitespace())))
         .filter(|q| {
             let n = q.split(' ').filter(|w| !w.is_empty()).count();
-            n >= 3 || (n >= 2 && names_agent(q, agent))
+            (on && n >= 3) || (n >= 2 && names_agent(q, agent))
         });
     if quoted.is_some_and(|q| user_said(&parent.dir).iter().any(|t| t.contains(&q))) {
         return Ok(Some(agent.into()));
@@ -320,12 +322,13 @@ pub(super) fn agent(
         return Ok(None);
     }
     let tried = match quote.is_some() {
+        true if !on => "Those aren't words the user wrote in this session that name it. ",
         true => "Those aren't words the user wrote in this session. ",
         false => "",
     };
-    if !super::on(data) {
+    if !on {
         return Err(workers::refuse(&format!(
-            "{tried}Drop --agent, and the worker runs on your own; only if the user asked for {agent} in this session, add --asked \"<their words, as they wrote them>\"."
+            "{tried}Drop --agent, and the worker runs on your own; only if the user asked for {agent} in this session, add --asked \"<their words naming it, as they wrote them>\"."
         )));
     }
     let target = job.map_or("the job".into(), |j| format!("{j:?}"));

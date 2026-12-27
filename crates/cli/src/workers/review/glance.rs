@@ -76,6 +76,9 @@ pub(super) fn held(
     if live {
         return None;
     }
+    if called_off(data, l, wid) {
+        return Some(how);
+    }
     if l.review["tries"].as_u64() < Some(2) {
         (l.review["tries"], l.review["pid"]) = (2.into(), me.into());
         let _ = save(data, wid, l);
@@ -89,6 +92,22 @@ pub(super) fn held(
         "a quick look couldn't clear it (cut short twice by a restart)",
     );
     (!matches!(l.review["state"].as_str(), Some("running" | "sent"))).then_some(how)
+}
+
+/// Reviews turned off while it looked, Routing too: none starts by itself, so its result goes on.
+fn called_off(data: &Path, l: &mut Link, wid: &str) -> bool {
+    let off = !routing::review_on(data);
+    if off {
+        let turn = l.review["turn"].as_str().unwrap_or("").to_string();
+        skip(
+            data,
+            l,
+            wid,
+            &turn,
+            "reviews were turned off in Settings › Routing",
+        );
+    }
+    off
 }
 
 /// The full review, saying why.
@@ -135,7 +154,7 @@ fn apply(data: &Path, wid: &str, turn: &str, look: Look, at: &Value) {
     let Some(mut l) = link(data, wid).filter(|l| l.review["state"] == "glancing") else {
         return;
     };
-    if l.review["turn"] != turn {
+    if l.review["turn"] != turn || called_off(data, &mut l, wid) {
         return;
     }
     let now = seen(&task::spans(data, wid, &l.review["since"]));

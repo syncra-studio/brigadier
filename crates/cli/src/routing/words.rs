@@ -153,10 +153,7 @@ pub(super) fn diff_note(data: &Path, was: &Value, now: &Value, all: &[Value]) ->
     if off != (was["off"] == true) {
         parts.push(match off {
             true => "The user turned Routing off: its jobs no longer apply. Start workers without --job; they run on your own model, unless the user names another.".into(),
-            false => format!(
-                "The user turned Routing on: start workers on their jobs again (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`):\n{}",
-                jobs::listed(&jobs::said(data, all))
-            ),
+            false => "The user turned Routing on: start workers with --job again; `brigadier models` lists the jobs.".into(),
         });
     } else if had != jobs {
         parts.push(jobs_note(data, &had, &jobs, all));
