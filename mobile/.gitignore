@@ -1,3 +1,4 @@
 /ios/
 .expo/
 *.xcarchive
+pnpm-lock.yaml

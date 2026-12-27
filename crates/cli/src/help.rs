@@ -34,7 +34,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier read <id> [--follow] [--hash] [--tail N] | audit <id> [--recall] [--json] [--handoff]
        brigadier git <id>|--project P [--watch]
        brigadier source <id> | source --project P [review <scope> | review-file <scope> <path> [<from>] | review-file last <before> <after> <path> [<from>] | file <path> | image <path>]
-       brigadier source <id>|--project P truth | status | source <id> restore-checkout | use-branch | switch-back | update
+       brigadier source <id>|--project P truth | status | source <id> restore-checkout | update
        brigadier source <id> files [<repo>...] | folder <path> | find <query> | reveal [<path>] | since | repos
        brigadier source <id>|--project P branches | switch <branch> [--remote] | create <name> [--from <ref>]
        brigadier browser <session|-|@home> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|site-pick|tab-pick|resolve ... [--json]

@@ -13,11 +13,15 @@ import { ask, useDaemonStatus } from "../daemon";
 
 // A change landed in one window: the others read Rust's again, as localStorage's write reaches them.
 const CHANGED = "pins.changed";
+// The pins last shown, so a start draws them before Rust answers.
+const LAST = "pins.last";
 
-const book = pinBook(DEFAULT_PINS, (args, answer) => ask({ op: "run", args }, answer), {
+const book = pinBook((JSON.parse(localStorage.getItem(LAST) ?? "null") as Pin[] | null) ?? DEFAULT_PINS, (args, answer) => ask({ op: "run", args }, answer), {
   landed: (rev) => localStorage.setItem(CHANGED, String(rev)),
   failed: (reply) => showToast(PIN_WORDS.failed(String(reply.error ?? "it failed")), { tone: "error" }),
 });
+
+book.subscribe(() => localStorage.setItem(LAST, JSON.stringify(book.get())));
 
 /** Reads Rust's pins again: one it changed on its own. */
 export const readPins = book.read;

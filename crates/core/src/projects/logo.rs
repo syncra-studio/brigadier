@@ -4,12 +4,11 @@
 use super::Project;
 use super::icon::IMAGE_BYTES;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
 /// Where a project's own icon is, from each of its tops (its folder, then a monorepo's apps/* and
@@ -88,45 +87,48 @@ const ENTRIES: usize = 2000;
 /// One search at a time, so a daemon's start doesn't walk every project's folder at once.
 static SCAN: Mutex<()> = Mutex::new(());
 
-/// Each project's logo as found, by id: its folder then, and the file's path from it, null while
-/// looked for or when it has none. Looked for once a daemon's run.
+/// The projects looked at since this daemon began, each by its id and folder then.
 // shortcut: an icon added later shows after a restart, as before; look again on a pass if that bites.
-static FOUND: Mutex<BTreeMap<String, (String, Value)>> = Mutex::new(BTreeMap::new());
-static FOUND_STAMP: AtomicU64 = AtomicU64::new(0);
+static LOOKED: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
 
-/// Moves whenever a search ends, so the list builds its projects again only then.
-pub fn stamp() -> u64 {
-    FOUND_STAMP.load(Ordering::Acquire)
-}
-
-/// Project `p`'s logo, its path from its folder, for the list the app gets: null while it's looked
-/// for, in the background on first asking, and when it has none. The list sends it once found.
-pub fn known(p: &Project) -> Value {
+/// Project `p`'s logo, its path from its folder, for the list the app gets: the last one found, so
+/// a start shows it at once, null when it has none. Looked for again behind the first ask of each
+/// daemon's run; another found is saved with the project and `wake` is called to send it.
+pub fn known(data: &Path, p: &Project, wake: fn()) -> Value {
     // An icon picked in its settings shows instead: looked for once it's cleared.
     if p.icon.is_some() {
         return Value::Null;
     }
-    let mut found = FOUND.lock().unwrap();
-    if let Some((folder, logo)) = found.get(&p.id)
-        && *folder == p.folder
-    {
-        return logo.clone();
+    let key = (p.id.clone(), p.folder.clone());
+    if LOOKED.lock().unwrap().insert(key) {
+        let (data, p) = (data.to_path_buf(), p.clone());
+        thread::spawn(move || {
+            let one = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+            let root = brigadier_frames::canonical(&p.folder).ok();
+            // A folder that isn't there now (a drive not mounted yet) keeps the one it had.
+            let Some(root) = root else { return };
+            let logo = find(&root).and_then(|f| {
+                let from = f.strip_prefix(&root).ok()?;
+                Some(from.to_string_lossy().into_owned())
+            });
+            drop(one);
+            if logo == p.logo {
+                return;
+            }
+            let saved = super::change(&data, |list| {
+                let now = super::find(list, &p.id)?;
+                if now.folder == p.folder {
+                    now.logo = logo;
+                }
+                Ok(())
+            });
+            match saved {
+                Ok(_) => wake(),
+                Err(e) => eprintln!("{}'s logo: {e}", p.id),
+            }
+        });
     }
-    found.insert(p.id.clone(), (p.folder.clone(), Value::Null));
-    let (id, folder) = (p.id.clone(), p.folder.clone());
-    thread::spawn(move || {
-        let one = SCAN.lock().unwrap_or_else(|e| e.into_inner());
-        let root = brigadier_frames::canonical(&folder).ok();
-        let logo = (root.zip(find(Path::new(&folder))))
-            .and_then(|(root, f)| Some(f.strip_prefix(root).ok()?.to_string_lossy().into_owned()));
-        drop(one);
-        let mut found = FOUND.lock().unwrap();
-        if found.get(&id).is_some_and(|(f, _)| *f == folder) {
-            found.insert(id, (folder, json!(logo)));
-            FOUND_STAMP.fetch_add(1, Ordering::Release);
-        }
-    });
-    Value::Null
+    json!(p.logo)
 }
 
 /// `folder`'s icon (canonical): the largest image of `PLACES`' kinds, else the largest file named

@@ -109,6 +109,7 @@ pub(super) fn drop_all(dir: &Path) -> io::Result<()> {
     best(checkpoint::forget_all(dir, repo, owned.checkpoint.as_ref()));
     best(owned.freed.as_ref().map_or(Ok(()), |f| f.forget(repo)));
     best(super::hand::drop_maker(dir, &owned));
+    super::adopt::drop_left(dir, &owned, true);
     if let Some(branch) = owned.branch.as_deref().filter(|b| has_branch(repo, b))
         && kept::keeps(dir, &owned, branch).is_none()
     {

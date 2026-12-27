@@ -114,19 +114,6 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
             json!({"ok": true, "truth": git::truth::state(data, &target, &AtomicBool::new(false))?}),
         );
     }
-    // The card's "On <branch>, not <recorded>": Use this branch, Switch back [D1187].
-    if let verb @ ("use-branch" | "switch-back") = arg(args, at)? {
-        let Target::Session(id) = target else {
-            return Err(io::Error::other(super::USAGE));
-        };
-        let all = brigadier_frames::procs::all();
-        let busy = |id: &str| super::sessions::working(data, id, &all);
-        let branch = match verb {
-            "use-branch" => brigadier_core::worktrees::adopt::use_branch(data, id, &busy)?,
-            _ => brigadier_core::worktrees::adopt::switch_back(data, id, &busy)?,
-        };
-        return Ok(json!({"ok": true, "branch": branch}));
-    }
     // The card's Update: the base to its upstream, then the branch onto it [D6, D7].
     if arg(args, at)? == "update" {
         let Target::Session(id) = target else {
