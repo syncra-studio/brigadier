@@ -14,12 +14,15 @@ pub(super) mod wake;
 use super::pace::Pace;
 use super::{Shared, lock};
 use brigadier_core::{host, ids, session_dir};
-use every::{OPEN, RUNNING, has_merged, has_none, pace_of};
+use every::{
+    Next, OPEN, RUNNING, has_merged, has_none, kept_at, kept_dir, no_checkout, pace_of, quicken,
+    reconcile,
+};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use wake::{clear_watch, watch_enabled};
 
 const TICK: Duration = Duration::from_secs(10);
@@ -319,6 +322,31 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                 if !due {
                     continue;
                 }
+                if no_checkout(&data, &id) {
+                    let ok_at =
+                        now_at.and_then(|_| host::kept(&kept_dir(&data, &id))["okAt"].as_u64());
+                    let (wait, errors) = pace_of(None, pace, prev_errors);
+                    let at = now + wait;
+                    let mut q = lock(&QUEUE);
+                    if lock(&busy).contains_key(&id) {
+                        continue;
+                    }
+                    q.shown.remove(&id);
+                    rests = rests.min(at);
+                    lock(&next).insert(
+                        id,
+                        Next {
+                            at,
+                            started: now,
+                            left: now_at,
+                            ok_at,
+                            merged: false,
+                            moved_noop: triggered_by_moved,
+                            errors,
+                        },
+                    );
+                    continue;
+                }
                 let started = Instant::now();
                 {
                     let mut reading = lock(&busy);
@@ -424,76 +452,4 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
             }
         }
     });
-}
-
-/// Schedule and reconciliation metadata for one session or folder-chat claim.
-struct Next {
-    at: Instant,
-    started: Instant,
-    left: Option<SystemTime>,
-    ok_at: Option<u64>,
-    merged: bool,
-    moved_noop: bool,
-    errors: u32,
-}
-
-/// Reconciles an external `prs.json` write: advances the full-session deadline only when a
-/// full-session read (`host list`) succeeded (or first failed); preserves it for one-row writes
-/// (`host view`) and `detach`, only pulling it forward when pace tightens.
-fn reconcile(
-    entry: &mut Next,
-    data: &Path,
-    id: &str,
-    now_at: Option<SystemTime>,
-    now: Instant,
-    pace: Pace,
-) {
-    let kept_val = host::kept(&kept_dir(data, id));
-    let kept_opt = (!kept_val.is_null()).then_some(kept_val);
-    let ok_at = kept_opt.as_ref().and_then(|k| k["okAt"].as_u64());
-    let has_error = kept_opt.as_ref().is_some_and(|k| !k["error"].is_null());
-    let row_created = entry.ok_at.is_none()
-        && kept_opt
-            .as_ref()
-            .and_then(|k| k["prs"].as_array())
-            .is_some_and(|prs| prs.iter().any(|p| p["viewedAtMs"].is_u64()));
-    let full_ok = ok_at.is_some() && ok_at != entry.ok_at && !has_error && !row_created;
-    if full_ok || (has_error && entry.errors == 0) {
-        let age = now_at
-            .and_then(|t| t.elapsed().ok())
-            .unwrap_or(Duration::ZERO);
-        let (wait, errors) = pace_of(kept_opt.as_ref(), pace, 0);
-        entry.at = now + wait.saturating_sub(age);
-        entry.errors = errors;
-    } else if !has_error {
-        let (wait, _) = pace_of(kept_opt.as_ref(), pace, 0);
-        entry.at = entry.at.min(now + wait);
-    }
-    entry.left = now_at;
-    entry.ok_at = ok_at;
-    entry.merged = has_merged(kept_opt.as_ref());
-    entry.moved_noop = false;
-}
-
-/// A window shown again, or back on power: each session is due when it would have been at that pace.
-fn quicken(next: &mut HashMap<String, Next>, data: &Path, pace: Pace) {
-    for (id, entry) in next.iter_mut().filter(|(_, entry)| entry.errors == 0) {
-        let kept = host::kept(&kept_dir(data, id));
-        let (wait, _) = pace_of((!kept.is_null()).then_some(&kept), pace, 0);
-        entry.at = entry.at.min(entry.started + wait);
-    }
-}
-
-fn kept_dir(data: &Path, id: &str) -> PathBuf {
-    // A claimed repo's are beside its claim; a session's own, read without the projects list.
-    match id.contains('@') {
-        true => host::dir(data, id),
-        false => session_dir(data, id),
-    }
-}
-
-fn kept_at(data: &Path, id: &str) -> Option<SystemTime> {
-    std::fs::metadata(kept_dir(data, id).join("prs.json"))
-        .and_then(|m| m.modified())
-        .ok()
 }
