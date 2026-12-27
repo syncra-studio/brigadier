@@ -391,12 +391,15 @@ fn main() -> io::Result<()> {
                     brigadier_core::fold::evict_history(&dir);
                     brigadier::evict_freed(id);
                     brigadier::computer::gone(id);
-                    brigadier::browser::gone(id);
                     brigadier::sim::removed(&data, id);
                     brigadier::rename::auto::gone(id);
                 }
                 let lid = Some(lid.shown(&data));
-                publish(&state, &data, rows, gone, lid, Some(index.behind))
+                publish(&state, &data, rows, gone.clone(), lid, Some(index.behind));
+                // After the list: the app drops a deleted chat's tabs before it's told to close them.
+                for id in &gone {
+                    brigadier::browser::gone(id);
+                }
             }
             Err(e) => eprintln!("brigadierd: {e}"),
         }
