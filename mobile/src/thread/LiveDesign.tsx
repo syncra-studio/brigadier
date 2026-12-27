@@ -43,7 +43,7 @@ function useHtml(url: string, mac: string) {
   return html;
 }
 
-type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void; /** Played: its page has painted as the one shown, or there's only its picture. */ onPainted?: () => void };
+type Props = { width: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void; /** Played: its page has painted as the one shown, or there's only its picture. */ onPainted?: () => void };
 
 /** Said over a design that takes more than a moment to open. */
 export function Opening({ words = "Opening design…" }: { words?: string }) {
@@ -61,7 +61,7 @@ export function LiveDesign(props: Props) {
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onPull, onPainted, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ width, design, id, shown, page, onSide, onPull, onPainted, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
   const html = useHtml(url, mac || macNow());
@@ -82,7 +82,6 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
   }, [own, page]);
 
   const failed = broken || html === null;
-  useEffect(() => onBroken?.(failed ? onAgain : undefined), [failed]);
   const still = failed || !LIVE.test(url);
   useEffect(() => void (still && shown && onPainted?.()), [still, shown]);
 
@@ -102,7 +101,7 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
   };
   // Where the field is, not the whole page: the thread brings that up over the keyboard.
   const onField = ({ top, height }: { top: number; height: number }) =>
-    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top * zoom, width, height * zoom)) });
+    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top, width, height)) });
   const picture = pictureOf(design);
   const image = picture ? <ThreadImage {...picture} still={!!onPull} style={{ width: "100%", aspectRatio: w && h ? w / h : 1.6 }} /> : null;
   const top = useRef(false);
@@ -137,7 +136,7 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
         />
       ) : null}
       {shown && !ready && !failed && url.startsWith("mockup://") && <Opening words={html ? undefined : "Loading design…"} />}
-      {failed && !onBroken ? (
+      {failed ? (
         <View accessibilityRole="alert" style={s.notice}>
           <Text style={s.quiet}>This design didn’t open</Text>
           <Pressable accessibilityRole="button" hitSlop={12} onPress={onAgain}><Text style={s.again}>Try again</Text></Pressable>

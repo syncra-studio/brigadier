@@ -3,7 +3,8 @@
 import { useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { type AppMessage, LIMITS, type PageMessage, pageMessage } from "../../../app/shared/design";
-import type { BoardAsk } from "../../../app/shared/mockup";
+import { featureId } from "../../../app/shared/board";
+import type { Board, BoardAsk } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import type { DrawingHandle } from "../../modules/drawing";
@@ -16,10 +17,8 @@ import { NOT_CONNECTED } from "../powers/powers";
 
 /** Each design's height as its page last said, by its address. */
 const heights = store<ReadonlyMap<string, number>>(new Map());
-/** The design each set shows, by the set: its card and the board's sheet agree. */
+/** The design each round shows, by its frame: its card and the board's sheet agree. */
 const showing = store<ReadonlyMap<string, string>>(new Map());
-/** How far each set's row of cards is scrolled in the chat: the one it's drawn in hands that on to the finished one. */
-export const rowAt = new Map<string, number>();
 /** What a page keeps for itself, given back as its window's name, while the app runs. */
 const states = new Map<string, string>();
 
@@ -29,7 +28,20 @@ export const stateOf = (key: string) => states.get(key) ?? "";
 export const heightKnown = (address: string) => heights.get().has(address);
 export const useHeights = () => useSyncExternalStore(heights.subscribe, heights.get);
 export const useShowing = (set: string) => useSyncExternalStore(showing.subscribe, () => showing.get().get(set));
-export const show = (set: string, name: string) => showing.set(new Map(showing.get()).set(set, name));
+export const show = (set: string, frame: string) => showing.set(new Map(showing.get()).set(set, frame));
+
+/** The rounds whose cards are in view in each open thread, as `feature:round`; none kept for a thread not laid out yet. */
+const sights = store<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+export const useSight = (session: string) => useSyncExternalStore(sights.subscribe, () => sights.get().get(session));
+/** `rounds`: those in view now; none once the thread is closed. */
+export function setSight(session: string, rounds?: readonly string[]): void {
+  const now = sights.get().get(session);
+  if (rounds ? now?.size === rounds.length && rounds.every((each) => now.has(each)) : !now) return;
+  const next = new Map(sights.get());
+  if (rounds) next.set(session, new Set(rounds));
+  else next.delete(session);
+  sights.set(next);
+}
 
 /** One live page of a design, with no `address` while it's played, where its height is the screen's; `at` waits for what lies under a spot. */
 export type Page = { key: string; address: string; view: () => DrawingHandle | null; second: number; count: number; at?: (under: string) => void };
@@ -64,9 +76,22 @@ export const useConnected = () =>
 /** Asks Rust about a session's board, which answers with it as saved, shown at once. Only what the user asked says why it failed. */
 export async function act(mac: string, session: string, { verb, ...rest }: BoardAsk): Promise<boolean> {
   const args = ["mockup", session, verb, JSON.stringify(rest)];
+  const open = () => {
+    const now = thread.get();
+    return now?.id === session && now.status === "ready" ? now : null;
+  };
+  const put = (board: Board) => {
+    const now = open();
+    if (now) thread.set({ ...now, session: { ...now.session, board } });
+  };
+  // Looked at is so at once: nothing says it's new while the computer hears of it.
+  const board = open()?.session?.board;
+  if (verb === "seen" && board) {
+    const seen = (each: Board): Board => (featureId(each) === (rest as { feature: number }).feature ? { ...each, unseen: false } : each);
+    put({ ...seen(board), more: board.more?.map(seen) });
+  }
   const reply = canned.reply?.(args) ?? (await (verb === "seen" ? forMac(mac).run(args) : signed(args, undefined, mac)));
-  const open = thread.get();
-  if (reply.ok && reply.board && open?.status === "ready" && open.id === session) thread.set({ ...open, session: { ...open.session, board: reply.board } });
+  if (reply.ok && reply.board) put(reply.board);
   if (!reply.ok && verb !== "seen" && verb !== "failed") Alert.alert(reply.error === "closed" && !reply.message ? NOT_CONNECTED : failure(reply));
   return !!reply.ok;
 }

@@ -217,6 +217,8 @@ export type Board = {
 export type BoardAsk =
   /** Marks the design and starts its builder, in one step; again while it builds changes nothing. Also Try again and Continue. */
   | { verb: "build"; frame: string }
+  /** The round goes on with the designs it has not drawn, after it stopped or failed. `frame`: one of its designs. */
+  | { verb: "continue"; frame: string }
   /** A design's page threw before `ready`, or never started: its agent is told once per `url`, unless the design has a newer page. */
   | { verb: "failed"; frame: string; url: string; error: string }
   | { verb: "seen"; feature: number }
