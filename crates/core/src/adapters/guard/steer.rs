@@ -256,17 +256,6 @@ fn root_search(command: &str) -> Option<String> {
     ))
 }
 
-/// Whether a line of `brigadier` commands runs a tool through `brigadier mcp call`, which asks as a
-/// direct call of it does.
-pub fn calls_mcp(command: &str) -> bool {
-    let found = |file: &str, words: std::vec::IntoIter<String>| {
-        let mut words = words.filter(|w| !w.starts_with("--"));
-        let mut is = |name: &str| words.next().is_some_and(|w| w == name);
-        (file == "brigadier" && is("mcp") && is("call")).then(String::new)
-    };
-    super::started(command, &found, 0, false).is_some()
-}
-
 const PREVIEW: &str = "Brigadier: a dev server or test app runs as `brigadier preview <name> -- '<cmd>'`: one per worktree, reused, its URL and log shown, ended with `--stop`.";
 const CHECK: &str = "Brigadier: run final tests and builds as `brigadier check \"<cmd>\"`, so the result is recorded and reused, not run again.";
 const SIM: &str = "Brigadier: devices are `brigadier sim`'s, shown in Brigadier's Devices panel: never Apple's Simulator, Device Hub or the emulator's own window unless the user asked for it; `brigadier help sim` says how.";

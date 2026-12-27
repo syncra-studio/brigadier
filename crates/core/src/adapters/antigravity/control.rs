@@ -1,4 +1,4 @@
-//! Antigravity CLI launch config, stdin commands for its ACP helper, MCP discovery, and skills.
+//! Antigravity CLI launch config, stdin commands for its ACP helper, and skills.
 
 use super::super::{Delivery, base_env, cli_home, denied, files, home_path, s, stopped};
 use crate::Spec;
@@ -107,8 +107,8 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
     ]
 }
 
-/// `agy`'s Auto sandbox can't run `brigadier`, and its hook lifts it only for the calls that ask
-/// nobody: not `check`, `preview`, `mcp call` or a line with another program in it.
+/// `agy`'s Auto sandbox can't run `brigadier`, and Brigadier's hook lifts it only for a line of plain
+/// `brigadier` calls: not `check`, `preview`, `mcp call` or a line with another program in it.
 const UNBOXED: &str = "Run each `brigadier` command as its own call with `BypassSandbox` true: it can't run in your sandbox.";
 
 /// First stdin message to `brigadier helper antigravity`: opens or resumes the ACP session.
@@ -132,7 +132,7 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         "level": spec.level.as_deref().unwrap_or("ask"),
         "sealed": spec.opts.contains_key("sealed"),
         "summary": spec.opts.contains_key("summary"),
-        // None: it reaches every one through `brigadier mcp`, as each agent does.
+        // None here: `brigadier mcp` reaches them, and its own folder names the rest (`servers::direct`).
         "mcpServers": [],
     });
     if let Some(id) = resume {
@@ -363,91 +363,6 @@ fn question_result(cli: &Value, msg: &Value) -> Value {
         Some(opt) => json!({"outcome": {"outcome": "selected", "optionId": opt["optionId"]}}),
         None => json!({"outcome": {"outcome": "cancelled"}}),
     }
-}
-
-/// The MCP servers of `<folder>/.agents/mcp_config.json`, the user's
-/// `~/.gemini/config/mcp_config.json` and each of their plugins that's on.
-pub fn mcp_servers(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
-    let read = |p: PathBuf| super::worker::json_file(&p).unwrap_or_default();
-    let config = cli_home(spec, ".gemini", "config");
-    let mut plugins: Vec<PathBuf> = (std::fs::read_dir(config.join("plugins")).into_iter())
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    plugins.sort();
-    let set = read(config.join("config.json"));
-    // The user's own switch wins over what the plugin says of itself.
-    plugins.retain(|p| {
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
-        (set["plugins"][&*name]["enabled"].as_bool())
-            .unwrap_or_else(|| read(p.join("plugin.json"))["disabled"] != true)
-    });
-    let own = folder.map(|dir| (dir.join(".agents"), false));
-    let all = (own.into_iter())
-        .chain([(config, false)])
-        .chain(plugins.into_iter().map(|p| (p, true)));
-    let mut found = vec![];
-    for (dir, plugin) in all {
-        let path = dir.join("mcp_config.json");
-        let src = path.display().to_string();
-        for (name, def) in read(path)["mcpServers"].as_object().into_iter().flatten() {
-            if !def.is_object() || def["disabled"] == true {
-                continue;
-            }
-            let mut d = def.clone();
-            d["name"] = name.as_str().into();
-            d["source"] = src.as_str().into();
-            // agy's older key for the same.
-            if d["url"].is_null() && d["serverUrl"].is_string() {
-                d["url"] = d["serverUrl"].clone();
-            }
-            if plugin && d["command"].is_string() {
-                as_plugin(&mut d, &dir, &plugin_data(spec, &dir));
-            }
-            found.push(d);
-        }
-    }
-    found
-}
-
-/// A plugin's server as agy starts it: told its folder and its `data` one, by variable and by name,
-/// and a relative `cwd` read from the first.
-fn as_plugin(server: &mut Value, dir: &Path, data: &Path) {
-    let [root, data] = [dir, data].map(|p| p.display().to_string());
-    let fill = |v: &mut Value| {
-        if let Some(s) = v.as_str() {
-            *v = (s.replace("${PLUGIN_ROOT}", &root))
-                .replace("${PLUGIN_DATA}", &data)
-                .into();
-        }
-    };
-    (server["args"].as_array_mut().into_iter().flatten()).for_each(fill);
-    fill(&mut server["cwd"]);
-    let cwd = dir.join(server["cwd"].as_str().unwrap_or(""));
-    server["cwd"] = cwd.display().to_string().into();
-    if !server["env"].is_object() {
-        server["env"] = json!({});
-    }
-    (server["env"].as_object_mut().into_iter().flatten()).for_each(|(_, v)| fill(v));
-    server["env"]["PLUGIN_ROOT"] = root.as_str().into();
-    server["env"]["PLUGIN_DATA"] = data.as_str().into();
-}
-
-/// Where agy keeps the data of the plugin in `dir`: in its own app folder, the one that has some
-/// already, else the one it uses for this account, made as agy makes it.
-fn plugin_data(spec: &Spec, dir: &Path) -> PathBuf {
-    let mut apps = ["antigravity-cli", "antigravity-acp"];
-    if spec.account.is_some() {
-        apps.reverse();
-    }
-    let at = apps.map(|app| {
-        let kept = cli_home(spec, ".gemini", app).join("plugin_data");
-        kept.join(dir.file_name().unwrap_or_default())
-    });
-    let data = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]).clone();
-    let _ = std::fs::create_dir_all(&data);
-    data
 }
 
 /// Built-in commands + discovered skills from project and global Antigravity folders.

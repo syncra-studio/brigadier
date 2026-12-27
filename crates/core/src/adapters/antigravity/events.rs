@@ -1,6 +1,8 @@
 //! Parses JSON lines emitted by `brigadier helper antigravity` into Brigadier's neutral `Event`s.
 
 use super::super::{Done, Event, Tool, change, classify, s, shell_step, unwrap_shell};
+use super::hooks::{COMMAND, FOLDER};
+use super::servers::server_tool;
 use serde_json::{Value, json};
 
 pub fn parse(line: &str) -> Vec<Event> {
@@ -174,7 +176,7 @@ fn tool(d: &Value) -> Tool {
     let kind = s(d, &["kind"]);
     let raw = &d["rawInput"];
     let title = s(d, &["title"]);
-    let cmd_str = first_str(raw, CMD).unwrap_or("");
+    let cmd_str = first_str(raw, &COMMAND).unwrap_or("");
     // A path agy gives only in its locations.
     let located = d["locations"][0]["path"].as_str();
     let command = if !cmd_str.is_empty() {
@@ -388,8 +390,8 @@ fn approval(d: &Value) -> Event {
     let raw = &tc["rawInput"];
     let kind = s(tc, &["kind"]);
     let name = s(tc, &["name"]);
-    let cmd = first_str(raw, CMD);
-    let cwd = first_str(raw, CWD);
+    let cmd = first_str(raw, &COMMAND);
+    let cwd = first_str(raw, &FOLDER);
     let path = first_str(
         raw,
         &["Path", "TargetFile", "AbsolutePath", "path", "file_path"],
@@ -412,7 +414,12 @@ fn approval(d: &Value) -> Event {
         let unwrapped = unwrap_shell(c);
         a["command"] = unwrapped.clone().into();
         a["whole"] = c.into();
-        a["grant"] = json!({"scope": "command", "pattern": unwrapped});
+        // A server's tool, whatever its arguments, as every other agent's allow holds it.
+        let pattern = crate::agent::mcp_prefix(&unwrapped).unwrap_or(unwrapped);
+        a["grant"] = json!({"scope": "command", "pattern": pattern});
+    }
+    if let Some(tool) = server_tool(tc).filter(|_| cmd.is_none()) {
+        a["grant"] = json!({"scope": "tool", "pattern": tool});
     }
     if let Some(c) = cwd {
         a["cwd"] = c.into();
@@ -481,16 +488,6 @@ fn ask_question(id: &Value, asked: &[Value]) -> Event {
         .collect();
     Event::Question(json!({"id": id, "title": null, "items": items, "cli": {"ask": true}}))
 }
-
-/// The keys agy's tools name a command line and its folder by.
-const CMD: &[&str] = &["CommandLine", "commandLine", "command", "command_line"];
-const CWD: &[&str] = &[
-    "Cwd",
-    "cwd",
-    "WorkingDirectory",
-    "working_dir",
-    "workingDir",
-];
 
 fn first_str<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()

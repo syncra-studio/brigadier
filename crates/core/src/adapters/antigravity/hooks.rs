@@ -5,6 +5,29 @@ use serde_json::{Map, Value, json};
 use std::io::Write;
 use std::path::Path;
 
+/// The keys agy's tools name a command line and its folder by.
+pub const COMMAND: [&str; 4] = ["CommandLine", "commandLine", "command", "command_line"];
+pub const FOLDER: [&str; 5] = [
+    "Cwd",
+    "cwd",
+    "WorkingDirectory",
+    "working_dir",
+    "workingDir",
+];
+
+/// Whether the MCP tool a `PreToolUse` hook is asked about, by the tool's `name` and its `args`, is
+/// one of a server session `dir`'s own agy folder was given (`servers::direct`).
+pub fn given(dir: &Path, name: &str, args: &Value) -> bool {
+    let at = crate::os::unindexed(dir, "antigravity").join("config/mcp_config.json");
+    let config = super::worker::json_file(&at).unwrap_or_default();
+    (config["mcpServers"].as_object().into_iter().flatten()).any(|(server, _)| {
+        match name == "call_mcp_tool" {
+            true => args["ServerName"] == server.as_str(),
+            false => name.starts_with(&format!("mcp_{server}_")),
+        }
+    })
+}
+
 /// The `hooks.json` of a session whose account's `config` folder is `from`: Brigadier's hooks, then
 /// the user's own unless they're switched off.
 pub(super) fn file(from: &Path) -> Value {
@@ -43,11 +66,16 @@ pub(super) fn file(from: &Path) -> Value {
     all.into()
 }
 
-/// A user's hook run in their own `config` folder: agy runs each where its `hooks.json` is.
+/// A user's hook run in their own `config` folder: agy runs each where its `hooks.json` is. Grouped,
+/// so its own `||` or `;` runs nothing outside that folder.
 fn at_home(handler: &mut Value, from: &Path) {
     if let Some(command) = handler["command"].as_str() {
-        let cd = if cfg!(windows) { "cd /d" } else { "cd" };
-        handler["command"] = format!("{cd} {} && {command}", quote(from)).into();
+        let from = quote(from);
+        handler["command"] = match cfg!(windows) {
+            true => format!("cd /d {from} && ({command})"),
+            false => format!("cd {from} && {{ {command}\n}}"),
+        }
+        .into();
     }
 }
 

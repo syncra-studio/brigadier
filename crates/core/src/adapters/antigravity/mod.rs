@@ -3,9 +3,10 @@
 
 mod control;
 mod events;
-mod hooks;
+pub mod hooks;
 mod models;
 mod server;
+mod servers;
 mod worker;
 
 use super::{
@@ -172,16 +173,15 @@ impl Adapter for Antigravity {
     }
 
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        control::mcp_servers(&Spec::default(), Some(folder))
+        servers::mcp_servers(&Spec::default(), Some(folder))
     }
 
     fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
-        control::mcp_servers(spec, folder)
+        servers::mcp_servers(spec, folder)
     }
 
-    /// None: its own folder names no server.
-    fn launched_servers(&self, _: &Spec) -> Vec<Value> {
-        vec![]
+    fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
+        servers::mcp_servers(spec, Some(Path::new(&spec.cwd)))
     }
 
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {

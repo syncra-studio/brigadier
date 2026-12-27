@@ -42,7 +42,7 @@ export default {
       // An MCP tool (`<server>_<tool>`) that boots, opens or ends a device outside Brigadier; a
       // file a worker's tool changes in a worktree not its own, an MCP server's tool too.
       if (!command && !skill && !/sim|emulator|avd|edit|write|patch|replace|create|delete|move/i.test(e.tool)) return
-      const shell = e.tool === "shell"
+      const shell = e.tool === "shell" || e.tool === "bash"
       const cwd = folder(shell ? e.input?.workdir : undefined)
       const { why, hint } = skill ? check("Skill", { skill: "computer-use" }, cwd) : check(e.tool, { ...e.input, command }, cwd)
       if (why) throw new Error(why)
@@ -68,13 +68,13 @@ export default {
     // here would crash the turn, so a refused one is replaced.
     await ctx.shell.hook("create.before", (e) => {
       const cwd = folder(e.cwd)
-      const calls = [...waiting]
-      const same = calls.find(([, k]) => k === key(e.command, cwd))
-      // The event names no call: a rewritten command is the longest waiting one's, and so is its
-      // hint, in place of the one for the command it replaced.
-      const [id] = same ?? calls[0] ?? []
+      const calls = [...waiting.keys()]
+      const same = calls.find((id) => waiting.get(id) === key(e.command, cwd))
+      if (same) return void waiting.delete(same)
+      // The event names no call: only with one waiting is a rewritten command surely that one's,
+      // and so its hint, in place of the one for the command it replaced.
+      const id = calls.length === 1 ? calls[0] : undefined
       waiting.delete(id)
-      if (same) return
       const { why, hint } = check("shell", { command: e.command }, cwd)
       if (why) e.command = refusal(why)
       if (id && hint) hints.set(id, hint)
