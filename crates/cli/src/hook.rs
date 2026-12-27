@@ -302,6 +302,7 @@ fn shell(command: &str) -> ! {
         .flatten()
         .filter(|_| brigadier::mods::simulators_on(&session_data()))
         .or_else(|| (!hook).then(|| steer::kills(command))?)
+        .or_else(|| (!hook).then(|| steer::attribution(command))?)
         .or_else(|| (!hook).then(|| guard::browser::opens(command))?)
         .or_else(|| {
             let (none, cwd) = (serde_json::Value::Null, env::current_dir().ok());
