@@ -1,6 +1,6 @@
 //! Parses JSON lines emitted by `brigadier helper antigravity` into Brigadier's neutral `Event`s.
 
-use super::super::{Done, Event, Tool, change, classify, s, shell_step, unwrap_shell};
+use super::super::{Done, Event, Tool, asked_line, change, classify, s, shell_step, unwrap_shell};
 use super::hooks::{COMMAND, FOLDER};
 use super::servers::server_tool;
 use serde_json::{Value, json};
@@ -411,7 +411,7 @@ fn approval(d: &Value) -> Event {
         "cli": d["cli"],
     });
     if let Some(c) = cmd {
-        let unwrapped = unwrap_shell(c);
+        let unwrapped = asked_line(c);
         a["command"] = unwrapped.clone().into();
         a["whole"] = c.into();
         // A server's tool, whatever its arguments, as every other agent's allow holds it.

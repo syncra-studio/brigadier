@@ -34,7 +34,7 @@ pub use model::{
 pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
-pub use shell::{relay_call, shell_step, unwrap_shell};
+pub use shell::{asked_line, relay_call, shell_step, unwrap_shell};
 
 use crate::Spec;
 use serde_json::{Value, json};

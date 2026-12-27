@@ -4,7 +4,7 @@
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::{antigravity::hooks, claude, guard, s, unwrap_shell};
+use crate::adapters::{antigravity::hooks, asked_line, claude, guard, s};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -254,7 +254,7 @@ fn grant_covers(grants: &[Value], tc: &Value, cmd: &str) -> bool {
     let unwrapped = if cmd.is_empty() {
         String::new()
     } else {
-        unwrap_shell(cmd)
+        asked_line(cmd)
     };
     let path = tc["rawInput"]["Path"]
         .as_str()
