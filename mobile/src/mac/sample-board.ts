@@ -20,6 +20,7 @@ const SHOTS: Record<string, string> = {
   f4: "iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAADJ0lEQVR42u3dsY2rYBCFUUqiACIqIKY6aiMgIrblCAfIoSMEzAwHnQruP1+yu0+vmZcVSKoxAQgYEDAgYBAwIGBAwLBrp7GY0wPu+iEURyxgAQsYAQtYwAhYwAJGwAJGwAIWMAKuFDAIWMCAP+QABAwCBgQMCBgEDOQJ+PX+AEkJGAQMCBgQMAgYEDAgYEDAIGBAwICAQcCAgAEBAwIGAQMCBgQMCBgEDAgYyBdwtP+yFI4QMAhYwCBgAYOABYyABQwCFjAIWMAgYAEjYAGDgAUMAhYwAhYwCFjAIGDAPycEBAwIGAQMCBgQMAgYEHB0m6/0J2AB+wQsYAH7BCxgAfsELGABC1jAAvYJWMAC9glYwAL2CdgfcoCAAQEDAgYBAwIGBAwIGAQMCBgQMAgYEDD/tdP4KF5cwAIWMAIWsIAFjIAFLGABCxgBC1jACFjAAhYwAhawgAUsYAQsYAELGAELWMAIGAELWMAIWMACFjACFrCABSxgBAwCtgIIGBAwIGAQMCBgQMCAgEHAgIABAYOAAQEDAgYEDAIGBAwIGBAwCBgQMHB3wNvDPvvY58p9BOxA7SNgD+BA7SNgB2of+wjYgdpHwAJ2oPYRsAewj30E7EDtY59IAXf9EEq0A7WPfQTsQO0jYAE7UPsI2APYxz4CdqD2sY+AHah9BOzXAH5NYh+/B3ag9rGPgB2ofQQsYAdqHwF7APvYR8AO1D72EbADtY+ABexA7SPg3zcva2pnH6h97CNgB2ofAQvYgdpHwB7APvapE7AfQtjHPgJ2oPYRsIAdqH0E7AEcqH0E7EDtYx8BO1D7CNivke46UPvYR8AO1D4CFrADtY+APYB97OOHWH5IYx/7CNiB2kfAHsCB2kfADtQ+9hGwA7WPgAXsQO0jYA9gH/sI2IHaxz4CdqD2EbCAHah9BOwB7GMfATtQ+9hHwA7UPgL2AA7UPgJ2oPaxj4AdqH0ELGAHah8BewD72EfADtQ+9hGwA7WPgD2AA7WPgD2AfewjYAdqHwEL2IHaR8BAFAIGAQMCBgQMAgYEDAgYEDAIGBAwIGAQMCBgQMCAgKG8L1D5RF8joxL+AAAAAElFTkSuQmCC",
 };
 
+const HUE = "blue purple".split(" ");
 const PLANS = [["Free", 0, "One project"], ["Team", 12, "Every project, five people"], ["Company", 30, "Everyone, with single sign-on"]] as const;
 const plan = ([name, price, line]: (typeof PLANS)[number]) => `<label class=plan><input type=radio name=plan value="${name}" ${price === 12 ? "checked" : ""}><b>${name}</b><span>$${price}</span><small>${line}</small></label>`;
 const THREE = ["Calm", "Dense", "Split"], PLAIN = "Plain page with no colours of its own", TABLE = "Wide table made for a big screen";
@@ -60,11 +61,11 @@ function boardOf(name: string): Board {
     return { round, at: since, state: its.find((frame) => frame.state !== "ready")?.state ?? ("ready" as const), designs: its.map((frame) => frame.id) };
   });
   const drawn = rounds.at(-1)!.state === "drawing", build = name === "building" || name === "built";
-  const agents: Board["agents"] = [{ id: "d1", role: "designer", frame: frames[0]!.id, name: "Ada", model: "Opus 5.5", color: "blue", state: name === "limit" ? "waiting" : drawn ? "working" : "idle", line: name === "limit" ? "At its limit till 14:20" : drawn ? "Drawing the pricing table" : "7 sections drawn" }];
+  const agents: Board["agents"] = [{ id: "d1", role: "designer", frame: frames[0]!.id, name: "Ada", model: "Opus 5.5", color: HUE[0]!, state: name === "limit" ? "waiting" : drawn ? "working" : "idle", line: name === "limit" ? "At its limit till 14:20" : drawn ? "Drawing the pricing table" : "7 sections drawn" }];
   if (build) {
     const done = name === "built";
     frames.push({ ...frames[0]!, id: "built", name: "Calm, built", kind: "built", state: done ? "ready" : "drawing", url: "", shot: done ? "/attachment/s1/board-f4" : null, drawn: 4, at: done ? now : now - 40_000 });
-    agents.push({ id: "b1", role: "builder", frame: "built", name: "Builder", model: "Opus 5.5", color: "purple", state: done ? "idle" : "working", line: done ? "Built in 4 files" : "Wiring the plan toggle" });
+    agents.push({ id: "b1", role: "builder", frame: "built", name: "Builder", model: "Opus 5.5", color: HUE[1]!, state: done ? "idle" : "working", line: done ? "Built in 4 files" : "Wiring the plan toggle" });
   }
   return { session: "s1", title: "New pricing page", phase: build ? (name as Board["phase"]) : drawn ? "designing" : "designed", level: 1, screen: phone ? "phone" : "desktop", rounds, frames, agents, pins: [{ n: 1, frame: "r1f1", x: 160, y: 94, el: { frame: "r1f1", name: "Start button", selector: "" }, text: "Make this bigger", kind: "comment", state: "done" }], picked: build ? "r1f1" : null, unseen: !drawn && !build && !old, startedAt: rounds[0]!.at };
 }

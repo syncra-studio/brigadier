@@ -28,7 +28,7 @@ import { cameUnder } from "../../../app/shared/arrivals";
 import { useRaised } from "../../../app/shared/offer-state";
 import { type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows, Marking } from "./Find";
-import { setSight } from "./design";
+import { setSight, sightOf } from "./design";
 import { useSeen } from "./seen";
 import { SessionOfThread, ThreadItems, useThreadContext } from "./session-context";
 import { asStopped, stopping } from "../../../app/shared/session/stopping";
@@ -196,14 +196,10 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
     first.current = viewableItems[0]?.item;
     seen.current = Math.max(0, ...viewableItems.map((each) => each.index ?? 0));
   });
-  // What the list says of its rows, for good from its first draw: those in view at all, and the rounds of designs in view whole or over a quarter of it.
+  // What the list says of its rows, for good from its first draw: those in view at all, and the rounds of designs in sight.
   const pairs = useRef([
     { viewabilityConfig: { viewAreaCoveragePercentThreshold: 0 }, onViewableItemsChanged: viewed.current },
-    {
-      viewabilityConfig: { viewAreaCoveragePercentThreshold: 25 },
-      onViewableItemsChanged: ({ viewableItems }: { viewableItems: { item: Line }[] }) =>
-        setSight(current.current.session.id, viewableItems.flatMap(({ item: line }) => (line.type === "item" && line.item.kind === "board" && line.item.card === "round" ? [`${line.item.feature}:${line.item.round}`] : []))),
-    },
+    sightOf(() => current.current.session.id),
   ]);
   useEffect(() => () => setSight(session.id), [session.id]);
   const [away, setAway] = useState(back?.away ?? false);

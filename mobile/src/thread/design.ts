@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { type AppMessage, LIMITS, type PageMessage, pageMessage } from "../../../app/shared/design";
 import { featureId } from "../../../app/shared/board";
+import type { Line } from "../../../app/shared/lines";
 import type { Board, BoardAsk } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
@@ -42,6 +43,12 @@ export function setSight(session: string, rounds?: readonly string[]): void {
   else next.delete(session);
   sights.set(next);
 }
+/** Keeps them, for a chat's list: a round is in sight whole, or over a quarter of the list. */
+export const sightOf = (session: () => string) => ({
+  viewabilityConfig: { viewAreaCoveragePercentThreshold: 25 },
+  onViewableItemsChanged: ({ viewableItems }: { viewableItems: { item: Line }[] }) =>
+    setSight(session(), viewableItems.flatMap(({ item: line }) => (line.type === "item" && line.item.kind === "board" ? [`${line.item.feature}:${line.item.round}`] : []))),
+});
 
 /** One live page of a design, with no `address` while it's played, where its height is the screen's; `at` waits for what lies under a spot. */
 export type Page = { key: string; address: string; view: () => DrawingHandle | null; second: number; count: number; at?: (under: string) => void };
