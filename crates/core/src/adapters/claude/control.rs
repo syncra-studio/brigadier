@@ -243,10 +243,11 @@ fn widen(rule: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// Each agent command's rule; `mcp call` and `tools` follow the level [D3023], browser its card.
+/// Each agent command's rule; what can run something else, the hook judges by its line [D3023].
 fn agent_rules() -> impl Iterator<Item = String> {
-    (crate::agent::COMMANDS.iter()).map(|c| match *c {
+    (crate::agent::COMMANDS.iter().filter(|c| **c != "skill")).map(|c| match *c {
         "mcp" => "brigadier mcp list:*".to_string(),
+        "mockup" => "brigadier mockup draw:*".to_string(),
         c => format!("brigadier {c}:*"),
     })
 }

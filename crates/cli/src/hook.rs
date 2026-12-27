@@ -247,7 +247,7 @@ fn agy_tool(given: &Value) -> Value {
     if let (Some(dir), Some(text)) = (&dir, notes(command, &cwd)) {
         let _ = inject(dir, &text);
     }
-    if !guard::line::calls(command) {
+    if !guard::line::calls(command, true) {
         return json!({});
     }
     // Only `brigadier` commands: they reach the daemon outside the sandbox. Whether one asks is the

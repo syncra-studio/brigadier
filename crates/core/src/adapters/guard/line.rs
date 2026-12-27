@@ -1,14 +1,14 @@
 //! A shell line read as its steps, for the hooks that let a line of `brigadier` commands through
 //! (archived-bench D68).
 
-use crate::agent::{call, filter, piped, plain_words};
+use crate::agent::{Runs, filter, piped, plain_words, runs};
 
 /// Whether a shell line runs only agent commands by the bare name, each perhaps with its output
 /// to `/dev/null` or filters piped after it, and `cd`s, joined by `;`, `&&`, `||` or new lines.
 /// Claude Code's Auto sends any compound past the allow rules to its classifier, which refused a
 /// lead's `brigadier send … 2>&1 | tail -3` (archived-bench D68); plain words only, so nothing else
-/// runs.
-pub fn calls(line: &str) -> bool {
+/// runs. `auto`: the level is past Ask, so what Brigadier starts for a command (`Runs::Ours`) is too.
+pub fn calls(line: &str, auto: bool) -> bool {
     let mut any = false;
     let words = |s: &str| plain_words(s).filter(|w| !w.is_empty());
     fn quiet(mut s: &str) -> &str {
@@ -34,7 +34,12 @@ pub fn calls(line: &str) -> bool {
             .all(|s| words(s).is_some_and(|w| filter(&w)));
         let cd = first[0] == "cd" && first.len() == 2;
         // The bare name, as the allow rules have it, never another program called brigadier.
-        let ours = first[0] == "brigadier" && call(stages[0]);
+        let ours = first[0] == "brigadier"
+            && match runs(stages[0]) {
+                Some(Runs::Nothing) => true,
+                Some(Runs::Ours) => auto,
+                _ => false,
+            };
         if !(filters && (cd || ours)) {
             return false;
         }

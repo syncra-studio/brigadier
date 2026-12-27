@@ -264,7 +264,7 @@ pub(super) fn drawings(spec: &crate::Spec) -> Vec<Value> {
 
 /// Whether a shell ask only the Auto path rules made names nothing outside the project and the
 /// folders it may write: each path, resolved against the project, stays inside one [D130, D152,
-/// C82]. A risky command's own later rule still asks.
+/// C82]. A risky command's own later rule still asks, and so does one `brigadier` runs for it.
 pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -> bool {
     let rules = rules.as_array().map_or(&[][..], Vec::as_slice);
     let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
@@ -282,19 +282,42 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
             ]
         })
         .collect();
+    let paths = |r: &str| {
+        !super::control::PATHS.iter().any(|p| matches(p, r))
+            || (words(r).iter())
+                .flat_map(|w| w.split(['<', '>']))
+                .all(|w| named_inside(&roots, w))
+    };
+    let free = |r: &str, runs: &[&str]| {
+        last(r).is_some_and(|x| {
+            let by = text(x, "resource");
+            let judged =
+                super::control::PATHS.contains(&by.as_str()) || runs.contains(&by.as_str());
+            text(x, "effect") == "allow" || judged && paths(r)
+        })
+    };
+    // Each part of the line `brigadier check` or `preview` runs; one of these inside it asks.
+    let part = |_: &str, w: std::vec::IntoIter<String>| {
+        (!free(&w.collect::<Vec<_>>().join(" "), &[])).then(String::new)
+    };
+    let ran = |file: &str, w: std::vec::IntoIter<String>| {
+        let w: Vec<String> = w.collect();
+        let at = match w.first().map(String::as_str) {
+            Some("check") if file == "brigadier" => 1,
+            Some("preview") if file == "brigadier" => w.iter().position(|w| w == "--")? + 1,
+            _ => return None,
+        };
+        let line = w[at..].join(" ");
+        crate::adapters::guard::scan(&line, &|_, _| None, Some(&part), 0, cfg!(windows))
+    };
     ask["action"] == "shell"
         && !dir.is_empty()
         && !resources.is_empty()
         && resources.iter().all(|r| {
             let r = r.as_str().unwrap_or("");
             // A part of the command the rules already allow (`; lsof …`) doesn't hold it back.
-            last(r).is_some_and(|x| {
-                text(x, "effect") == "allow"
-                    || super::control::PATHS.contains(&text(x, "resource").as_str())
-                        && (words(r).iter())
-                            .flat_map(|w| w.split(['<', '>']))
-                            .all(|w| named_inside(&roots, w))
-            })
+            free(r, super::control::RUNS)
+                && crate::adapters::guard::started(r, &ran, 0, cfg!(windows)).is_none()
         })
 }
 
@@ -310,7 +333,8 @@ fn words(r: &str) -> Vec<String> {
             .map(|w| w.replace('\u{1}', " ").replace('\u{2}', "\\"))
             .collect(),
     };
-    let Some(w) = crate::agent::call(r)
+    use crate::agent::Runs::{Nothing, Ours};
+    let Some(w) = matches!(crate::agent::runs(r), Some(Nothing | Ours))
         .then(|| crate::agent::plain_words(r))
         .flatten()
         .filter(|w| w.first().is_some_and(|p| is_brigadier_exe(p)))

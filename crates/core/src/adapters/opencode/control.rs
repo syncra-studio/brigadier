@@ -193,6 +193,9 @@ pub(super) const PATHS: &[&str] = &["* /*", "* ~*", "*..*"];
 #[cfg(windows)]
 pub(super) const PATHS: &[&str] = &["*/*", "*~*", "*..*", "*:*", "*%*%*", "*$*", "*`*"];
 
+/// Auto's rules for a `brigadier` line that runs another: the helper answers it by that one (`inside`).
+pub(super) const RUNS: &[&str] = &["*brigadier*check*", "*brigadier*preview*--*"];
+
 /// A level as its permission rules, the last match winning [D175]. Ask (proposed): it reads,
 /// searches, asks questions and keeps its to-do list freely [D116], and asks before anything else
 /// and before reading secrets. Auto, on OpenCode's own per-tool rules: it also edits, runs commands,
@@ -255,7 +258,7 @@ pub fn rules(spec: &Spec) -> Value {
         // OpenCode checks only a command's folder (cd), not the paths it names: a command naming
         // one asks, and the helper answers it when each resolves inside the project or a folder
         // it may write (`inside`).
-        all.extend(PATHS.iter().map(|p| rule("shell", p, "ask")));
+        all.extend(PATHS.iter().chain(RUNS).map(|p| rule("shell", p, "ask")));
         all.extend(RISKY.split('|').map(|c| rule("shell", c, "ask")));
     }
     // A skill is read, not changed: only a file outside the project goes by its full path here.

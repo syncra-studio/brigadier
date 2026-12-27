@@ -55,8 +55,11 @@ pub use crate::standing::{COMMITS, HELP, LEAD, lead_only, standing};
 
 pub mod budget;
 mod limits;
+mod runs;
 use limits::bounded;
 pub use limits::{lower, within};
+pub use runs::Runs;
+pub(crate) use runs::verb;
 
 /// The grant for this launch (proposed lifecycle): one token per owner generation, the host that
 /// holds the session. The first launch under a new host replaces the token of the host before it,
@@ -94,20 +97,24 @@ pub fn granted(dir: &Path, token: &str) -> bool {
 }
 
 /// Whether a shell command (or an approval's pattern for one) is one plain `brigadier` agent
-/// command: no other program, no shell syntax, so a grant for one can safely cover them all.
+/// command that runs nothing else, so a grant for one can safely cover them all.
+pub fn call(command: &str) -> bool {
+    runs(command) == Some(Runs::Nothing)
+}
+
+/// What a shell command (or an approval's pattern for one) runs, for every adapter's own rules; None
+/// unless it's one plain `brigadier` agent command: no other program, no shell syntax.
 /// Quotes are words, so a brief can be passed: inside single quotes everything is literal, inside
 /// double quotes nothing that expands. `helper` and the app's commands aren't agent commands, so
 /// no approval ever covers them.
-pub fn call(command: &str) -> bool {
+pub fn runs(command: &str) -> Option<Runs> {
     let c = command.trim().trim_end_matches(":*").trim_end_matches(" *");
     // Windows may run it through PowerShell or cmd, whose escapes, expansions and quotes (curly
     // ones too) differ: there a backslash, `%`, `@`, `^` or anything past ASCII isn't plain.
     if cfg!(windows) && c.chars().any(|ch| !ch.is_ascii() || "\\%@^".contains(ch)) {
-        return false;
+        return None;
     }
-    let Some(mut words) = past_cd(c).and_then(plain_words) else {
-        return false;
-    };
+    let mut words = past_cd(c).and_then(plain_words)?;
     // `zsh -lc '<it>'` or `pwsh -Command '<it>'` with nothing after it: its script is checked the
     // same way.
     let shell = words
@@ -122,23 +129,17 @@ pub fn call(command: &str) -> bool {
         && (matches!(shell, "sh" | "bash" | "zsh") && matches!(words[1].as_str(), "-c" | "-lc")
             || cfg!(windows) && matches!(shell, "powershell" | "pwsh") && words[1] == "-Command")
     {
-        let Some(inner) = past_cd(&words[2]).and_then(plain_words) else {
-            return false;
-        };
-        words = inner;
+        words = past_cd(&words[2]).and_then(plain_words)?;
     }
     let program = words.first().map_or("", String::as_str);
-    // `mcp call` runs a server's tool and `mcp tools` starts the server, so they follow the
-    // session's level, never this grant [D3023].
-    let action = words.iter().skip(2).find(|w| !w.starts_with("--"));
-    let mcp_call = words.get(1).is_some_and(|w| w == "mcp") && !action.is_some_and(|a| a == "list");
     let program = program
         .strip_suffix(".exe")
         .filter(|_| cfg!(windows))
         .unwrap_or(program);
-    (program == "brigadier" || program.ends_with("/brigadier"))
-        && words.get(1).is_some_and(|w| COMMANDS.contains(&w.as_str()))
-        && !mcp_call
+    if program != "brigadier" && !program.ends_with("/brigadier") {
+        return None;
+    }
+    verb(&words[1..])
 }
 
 /// Whether a shell command is one `brigadier computer …` call and nothing else, its text perhaps

@@ -178,7 +178,9 @@ fn host_child() -> bool {
 fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     // Runs here, in the caller's shell and at its level: never the daemon's to run [D3023].
     if args.first().is_some_and(|a| a == "preview") {
-        return Some(brigadier::preview::run(&args[1..]));
+        let starts = args.iter().any(|a| a == "--" || a == "--restart");
+        let refused = starts.then(|| reach::blocked(data)).flatten();
+        return Some(refused.unwrap_or_else(|| brigadier::preview::run(&args[1..])));
     }
     // So are the rule files: its own folder and its own CLI homes, an added account's included [D58].
     if args.first().is_some_and(|a| a == "instructions") {
