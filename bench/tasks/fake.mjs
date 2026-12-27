@@ -28,8 +28,8 @@ export function install(dir) {
 
 // A conversation's record, line for line as its CLI writes it.
 class Record {
-  constructor({ kind, cwd, model, effort, id = uuid(), sub = false }) {
-    Object.assign(this, { kind, cwd: real(cwd), model, effort, id, sub, n: 0, last: null })
+  constructor({ kind, cwd, model, effort, id = uuid(), sub = false, permissionMode = 'default', sandboxPolicy = { type: 'danger-full-access' }, approvalPolicy = 'never' }) {
+    Object.assign(this, { kind, cwd: real(cwd), model, effort, id, sub, permissionMode, sandboxPolicy, approvalPolicy, n: 0, last: null })
     const day = new Date().toISOString()
     const root = process.env.CLAUDE_CONFIG_DIR ?? `${process.env.HOME}/.claude`
     this.file = kind === 'claude' ? `${root}/projects/${this.cwd.replace(/[^a-zA-Z0-9]/g, '-')}/${id}.jsonl` : `${process.env.CODEX_HOME}/sessions/${day.slice(0, 10).replaceAll('-', '/')}/rollout-${day.slice(0, 19).replaceAll(':', '-')}-${id}.jsonl`
@@ -39,9 +39,9 @@ class Record {
   put(type, payload) { fs.appendFileSync(this.file, `${JSON.stringify({ timestamp: new Date().toISOString(), type, payload })}\n`) }
   line(o) { const u = uuid(); fs.appendFileSync(this.file, `${JSON.stringify({ parentUuid: this.last, isSidechain: false, userType: 'external', cwd: this.cwd, sessionId: this.id, version: '2.1.337', ...o, uuid: u, timestamp: new Date().toISOString() })}\n`); this.last = u; return u }
   user(text) {
-    if (this.kind === 'claude') return this.line({ type: 'user', message: { role: 'user', content: text } })
+    if (this.kind === 'claude') return this.line({ type: 'user', permissionMode: this.permissionMode, message: { role: 'user', content: text } })
     this.turn = uuid()
-    this.put('event_msg', { type: 'task_started', turn_id: this.turn, model_context_window: 272000 }); this.put('turn_context', { cwd: this.cwd, model: this.model, effort: this.effort }); this.put('event_msg', { type: 'item_completed', item: { type: 'UserMessage', id: uuid(), content: [{ type: 'text', text }] } })
+    this.put('event_msg', { type: 'task_started', turn_id: this.turn, model_context_window: 272000 }); this.put('turn_context', { cwd: this.cwd, model: this.model, effort: this.effort, approval_policy: this.approvalPolicy, sandbox_policy: this.sandboxPolicy }); this.put('event_msg', { type: 'item_completed', item: { type: 'UserMessage', id: uuid(), content: [{ type: 'text', text }] } })
   }
   // One request: its words, its calls, what it used.
   step(text, calls = []) {
@@ -129,7 +129,7 @@ function claude(args) {
   if (args[0] === 'auth') return console.log(JSON.stringify(!fs.existsSync(`${process.env.HOME}/.claude/.credentials.json`) ? { loggedIn: false, authMethod: 'none', apiProvider: 'firstParty' } : { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', email: 'owner@example.invalid', subscriptionType: 'max', orgId: 'made-up' }))
   const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`), waits = new Map(), mem = {}
   const MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5']].map(([value, displayName]) => ({ value, resolvedModel: value, displayName, description: displayName, supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'], supportsAutoMode: true }))
-  let model = arg(args, '--model') ?? 'claude-opus-5-6', effort = arg(args, '--effort') ?? 'high', rec = null, queue = Promise.resolve()
+  let model = arg(args, '--model') ?? 'claude-opus-5-6', effort = arg(args, '--effort') ?? 'high', permissionMode = arg(args, '--permission-mode') ?? 'default', rec = null, queue = Promise.resolve()
   const base = () => ({ session_id: rec.id, parent_tool_use_id: null })
   const step = (text, calls) => { const { message, uuid: id } = rec.step(text, calls); out({ type: 'assistant', message, ...base(), uuid: id, user_message_uuid: mem.input }) }
   const back = (id, text) => { const u = rec.result(id, text); out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text }] }, ...base(), uuid: u }) }
@@ -144,9 +144,9 @@ function claude(args) {
   }
   const turn = async (m) => {
     const c = m.message.content, text = (Array.isArray(c) ? c.map((b) => b.text ?? '').join('\n') : c)
-    rec ??= new Record({ kind: 'claude', cwd: process.cwd(), model, effort, id: arg(args, '--resume') ?? arg(args, '--session-id') })
-    Object.assign(rec, { model, effort }); mem.input = m.uuid
-    out({ type: 'system', subtype: 'init', cwd: rec.cwd, session_id: rec.id, model, permissionMode: arg(args, '--permission-mode') ?? 'default', tools: ['Bash'], slash_commands: [], uuid: uuid() })
+    rec ??= new Record({ kind: 'claude', cwd: process.cwd(), model, effort, permissionMode, id: arg(args, '--resume') ?? arg(args, '--session-id') })
+    Object.assign(rec, { model, effort, permissionMode }); mem.input = m.uuid
+    out({ type: 'system', subtype: 'init', cwd: rec.cwd, session_id: rec.id, model, permissionMode, tools: ['Bash'], slash_commands: [], uuid: uuid() })
     rec.user(text)
     io.role = role(`${text} ${arg(args, '--append-system-prompt') ?? ''}`)
     const said = await agent(io, mem, text)
@@ -160,6 +160,7 @@ function claude(args) {
     if (m.type !== 'control_request') return
     const q = m.request
     if (q.subtype === 'set_model' && q.model !== 'default') model = q.model
+    if (q.subtype === 'set_permission_mode' && q.mode) permissionMode = q.mode
     if (q.subtype === 'apply_flag_settings') effort = q.settings?.effortLevel ?? effort
     const response = { initialize: { commands: [], models: MODELS, account: { subscriptionType: 'max', email: 'owner@example.invalid' }, output_style: 'default', available_output_styles: ['default'] }, get_settings: { applied: { effort, model } } }[q.subtype] ?? {}
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
@@ -171,7 +172,8 @@ function codex(args) {
   if (args[0] === 'login') { const on = fs.existsSync(`${process.env.CODEX_HOME}/auth.json`); console.error(on ? 'Logged in using an API key' : 'Not logged in'); process.exit(on ? 0 : 1) }
   if (!args.includes('app-server')) return
   const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`), waits = new Map(), mem = {}, cards = args.join(' ').includes('default_mode_request_user_input=true')
-  let rec = null, turn = null, n = 0, model = 'gpt-6.2-sol', effort = 'high'
+  let rec = null, turn = null, n = 0, model = 'gpt-6.2-sol', effort = 'high', approvalPolicy = 'on-request', sandboxPolicy = { type: 'workspace-write' }
+  const normSandbox = (s) => (!s ? sandboxPolicy : typeof s === 'string' ? { type: s === 'dangerFullAccess' ? 'danger-full-access' : s } : { ...s, type: s.type === 'dangerFullAccess' ? 'danger-full-access' : s.type })
   const note = (method, p) => out({ method, params: { threadId: rec.id, turnId: turn, ...p } })
   const item = (o) => { note('item/started', { item: { status: 'inProgress', ...o } }) }, ended = (o) => note('item/completed', { item: { status: 'completed', ...o } })
   const from = (method, p) => new Promise((res) => { const id = 1000 + n++; waits.set(id, res); out({ id, method, params: { threadId: rec.id, turnId: turn, startedAtMs: Date.now(), ...p } }) })
@@ -209,9 +211,9 @@ function codex(args) {
     'model/list': () => ({ data: [{ id: 'gpt-6.2-sol', model: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol', description: '', hidden: false, isDefault: true, supportedReasoningEfforts: LEVELS, defaultReasoningEffort: 'high', inputModalities: ['text', 'image'] }], nextCursor: null }),
     'account/read': () => ({ account: { type: 'apiKey' }, requiresOpenaiAuth: true }),
     'skills/list': () => ({ data: [] }),
-    'thread/start': (p) => { model = p.model ?? model; effort = p.config?.model_reasoning_effort ?? effort; mem.instructions = p.developerInstructions; rec = new Record({ kind: 'codex', cwd: p.cwd ?? process.cwd(), model, effort }); return { thread: { id: rec.id, turns: [] }, model, cwd: rec.cwd } },
-    'thread/settings/update': (p) => { model = p.model ?? model; effort = p.effort ?? effort; Object.assign(rec, { model, effort }); return {} },
-    'turn/start': (p) => { model = p.model ?? model; effort = p.effort ?? effort; Object.assign(rec, { model, effort }); setTimeout(() => run(p.input.map((i) => i.text ?? '').join('\n'), p.clientUserMessageId), 20); return { turn: { id: uuid(), status: 'inProgress', items: [] } } },
+    'thread/start': (p) => { model = p.model ?? model; effort = p.config?.model_reasoning_effort ?? effort; approvalPolicy = p.approvalPolicy ?? approvalPolicy; sandboxPolicy = normSandbox(p.sandbox ?? p.sandboxPolicy); mem.instructions = p.developerInstructions; rec = new Record({ kind: 'codex', cwd: p.cwd ?? process.cwd(), model, effort, approvalPolicy, sandboxPolicy }); return { thread: { id: rec.id, turns: [] }, model, cwd: rec.cwd } },
+    'thread/settings/update': (p) => { model = p.model ?? model; effort = p.effort ?? effort; approvalPolicy = p.approvalPolicy ?? approvalPolicy; sandboxPolicy = normSandbox(p.sandbox ?? p.sandboxPolicy); Object.assign(rec, { model, effort, approvalPolicy, sandboxPolicy }); return {} },
+    'turn/start': (p) => { model = p.model ?? model; effort = p.effort ?? effort; approvalPolicy = p.approvalPolicy ?? approvalPolicy; sandboxPolicy = normSandbox(p.sandbox ?? p.sandboxPolicy); Object.assign(rec, { model, effort, approvalPolicy, sandboxPolicy }); setTimeout(() => run(p.input.map((i) => i.text ?? '').join('\n'), p.clientUserMessageId), 20); return { turn: { id: uuid(), status: 'inProgress', items: [] } } },
     'thread/goal/set': (p) => { setTimeout(() => run(p.objective), 20); return { goal: { status: 'active' } } },
   }
   createInterface({ input: process.stdin }).on('line', (l) => {
@@ -223,7 +225,7 @@ function codex(args) {
 
 // A chat inside an app that shows no more than its record: the question's answer comes from the app.
 function chat(kind, cwd, model, effort) {
-  const rec = new Record({ kind, cwd, model, effort }), mem = {}, c = { rec, question: null, runs: [], said: [] }
+  const rec = new Record({ kind, cwd, model, effort, permissionMode: 'bypassPermissions', approvalPolicy: 'never', sandboxPolicy: { type: 'danger-full-access' } }), mem = {}, c = { rec, question: null, runs: [], said: [] }
   const io = {
     rec, permit: () => {},
     sh: (command) => { const id = `toolu_${uuid()}`; rec.step(null, [{ id, name: 'Bash', input: { command } }]); const said = bash(command, rec.cwd); rec.result(id, said); return said },

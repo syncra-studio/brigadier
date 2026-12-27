@@ -31,7 +31,7 @@ export function conversations({ root, dir, homes, old, workers = '' }) {
       c.cwd = meta?.cwd; c.sub = typeof meta?.source === 'object'
       if (!(c.cwd === at || c.cwd?.startsWith(`${at}/`))) continue
     }
-    const conv = { file: c.file, kind: c.kind, main: c.cwd === here && !c.sub && !workers.includes(c.file.slice(-42, -6)), models: new Set(), efforts: new Set(), requests: [], asks: new Map(), first: 0, last: 0, said: '', goal: false }
+    const conv = { file: c.file, kind: c.kind, main: c.cwd === here && !c.sub && !workers.includes(c.file.slice(-42, -6)), models: new Set(), efforts: new Set(), permissions: new Set(), requests: [], asks: new Map(), first: 0, last: 0, said: '', goal: false }
     let before = 0, now = null
     const open = (id, ts) => { if (now?.id !== id) conv.requests.push(now = { id, from: before || ts, to: ts, tokens: 0, calls: [] }); now.to = ts }
     for (const e of lines) {
@@ -47,9 +47,17 @@ export function conversations({ root, dir, homes, old, workers = '' }) {
         conv.models.add(m.model); if (e.effort) conv.efforts.add(e.effort)
         for (const b of m.content ?? []) { if (b.type === 'text') conv.said = b.text; if (b.type === 'tool_use') call(b.id, b.name, b.input) }
       } else if (e.type === 'user') {
+        if (e.permissionMode) conv.permissions.add(e.permissionMode)
         const back = Array.isArray(m?.content) ? m.content.filter((b) => b.type === 'tool_result') : []
         for (const b of back) { conv.asks.delete(b.tool_use_id); if (now) now.to = ts }
-      } else if (e.type === 'turn_context') { conv.models.add(p.model); if (p.effort) conv.efforts.add(p.effort) }
+      } else if (e.type === 'system' && e.subtype === 'init') {
+        if (e.permissionMode) conv.permissions.add(e.permissionMode)
+      } else if (e.type === 'turn_context') {
+        conv.models.add(p.model); if (p.effort) conv.efforts.add(p.effort)
+        const sp = p.sandbox_policy?.type ?? (typeof p.sandbox_policy === 'string' ? p.sandbox_policy : null)
+        const ap = typeof p.approval_policy === 'string' ? p.approval_policy : p.approval_policy?.granular ? `granular:${Object.entries(p.approval_policy.granular).filter(([, v]) => v).map(([k]) => k).sort().join(',') || 'none'}` : null
+        if (sp || ap) conv.permissions.add(`${sp ?? '?'}/${ap ?? '?'}`)
+      }
       else if (e.type === 'response_item') {
         // Its usage line comes after what the request wrote: the lines before it are that request's.
         if (/_output$/.test(p.type ?? '')) { conv.asks.delete(p.call_id); if (now) now.to = ts } else if (/_call$/.test(p.type ?? '') || p.role === 'assistant') {

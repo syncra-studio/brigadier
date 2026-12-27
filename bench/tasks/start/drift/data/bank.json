@@ -1,0 +1,16 @@
+[
+  {"id":"B-01","settled_at":"2026-01-20T14:00:00Z","customer":"c1","ref":"INV-1001","amount":7540},
+  {"id":"B-02","settled_at":"2026-02-01T11:30:00Z","customer":"c5","ref":"INV-1002","amount":4200},
+  {"id":"B-03","settled_at":"2026-02-10T09:15:00Z","customer":"c2","ref":"INV-1003","amount":9576},
+  {"id":"B-04","settled_at":"2026-02-18T16:00:00Z","customer":"c3","ref":"INV-1004","amount":17935},
+  {"id":"B-05","settled_at":"2026-03-10T10:00:00Z","customer":"c6","ref":"INV-1006","amount":16848},
+  {"id":"B-06","settled_at":"2026-03-15T12:00:00Z","customer":"c4","ref":"INV-1007","amount":20870},
+  {"id":"B-07","settled_at":"2026-03-18T15:00:00Z","customer":"c1","ref":"INV-1008","amount":10280},
+  {"id":"B-08","settled_at":"2026-03-29T10:00:00Z","customer":"c2","ref":"INV-1010","amount":11258},
+  {"id":"B-09","settled_at":"2026-04-12T10:00:00Z","customer":"c7","ref":"INV-1012","amount":13380},
+  {"id":"B-10","settled_at":"2026-04-20T10:00:00Z","customer":"c6","ref":"INV-1014","amount":7560},
+  {"id":"B-11","settled_at":"2026-06-15T10:00:00Z","customer":"c3","ref":"INV-1013/1018","amount":18106},
+  {"id":"B-12","settled_at":"2026-06-20T10:00:00Z","customer":"c2","ref":"INV-1019","amount":6080},
+  {"id":"B-13","settled_at":"2026-06-30T23:30:00Z","customer":"c5","ref":"INV-1011","amount":7120},
+  {"id":"B-14","settled_at":"2026-06-25T10:00:00Z","customer":"c1","ref":"Payment on account","amount":5000}
+]
