@@ -28,11 +28,21 @@ fn pending() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Value>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The app's live focus for the session in `dir`, as `brigadier context` and the tail read it.
+/// The app's live focus for the session in `dir`, as `brigadier context` and the tail read it: no
+/// mockups while they're off.
 pub fn focus(dir: &Path) -> Value {
-    (fs::read(dir.join(FOCUS)).ok())
+    let mut focus: Value = (fs::read(dir.join(FOCUS)).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let mockups = focus["mockup"].is_object() || focus["tab"]["kind"] == "mockups";
+    let data = dir.parent().and_then(Path::parent);
+    if mockups && data.is_some_and(|d| !crate::mods::mockups_on(d)) {
+        focus["mockup"] = Value::Null;
+        if focus["tab"]["kind"] == "mockups" {
+            focus["tab"] = Value::Null;
+        }
+    }
+    focus
 }
 
 /// The app's word on what the user sees in this session now, its long texts capped and no page's

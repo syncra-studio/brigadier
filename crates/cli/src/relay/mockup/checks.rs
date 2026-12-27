@@ -1,9 +1,9 @@
 //! A set's pages before the user has them: each packed into one file and tried, but for those the
 //! set has as they are.
 
-use super::drafts;
 use super::gate::{self, Named};
 use super::pack::{Packed, pack};
+use super::pages;
 use super::setup::FOLDER;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
@@ -111,7 +111,7 @@ pub(super) fn make(data: &Path, owner: &str, page: &Path) -> Result<Page, String
     }
 }
 
-/// The next page's number: one a draft had never comes back with another page.
+/// The next page's number: one that was looked at never comes back with another page.
 fn next(pages: &Path) -> u32 {
     let looks = pages.with_file_name("looks");
     let of = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten();
@@ -222,7 +222,9 @@ fn ready(data: &Path, owner: &str, page: &Path, b: Option<&Board>) -> Result<Che
         }),
         Err(e) => {
             let _ = fs::remove_file(&made.file);
-            Err(format!("{e}\nIt isn't shown. Fix it and run this again."))
+            Err(format!(
+                "{e}\nThe user doesn't see it. Fix it and run this again."
+            ))
         }
     }
 }
@@ -262,12 +264,12 @@ fn kept(dir: &Path, b: &Board, made: &Page) -> Option<Checked> {
     let new = fs::read(&made.file).ok()?;
     let had = |f: &&Frame| {
         f.error.is_none()
-            && drafts::file(dir, &f.url).is_some_and(|p| fs::read(p).is_ok_and(|had| had == new))
+            && pages::file(dir, &f.url).is_some_and(|p| fs::read(p).is_ok_and(|had| had == new))
     };
-    let url = drafts::page(&drafts::all(b).find(had)?.url);
+    let url = pages::page(&b.designs().filter(had).max_by_key(|f| f.nth_round())?.url);
     let n = url.split('/').nth(3)?.strip_prefix('p')?.parse().ok()?;
-    let designs = drafts::all(b)
-        .filter(|f| drafts::page(&f.url) == url)
+    let designs = (b.designs())
+        .filter(|f| pages::page(&f.url) == url)
         .map(|f| {
             let png = fs::read(super::talk::shot(dir, f)?).ok()?;
             Some(Drawn {
@@ -277,9 +279,7 @@ fn kept(dir: &Path, b: &Board, made: &Page) -> Option<Checked> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    // One of its designs is drawn elsewhere since, or was dropped.
-    let whole = fs::read_dir(looks(dir, n)).ok()?.count() == designs.len();
-    whole.then(|| Checked {
+    Some(Checked {
         n,
         file: String::new(),
         url: url.into(),

@@ -16,10 +16,15 @@ fn ended(a: &Agent) -> bool {
 }
 
 /// The daemon's pass over session `id`'s changed row: keeps a working agent's plain status word
-/// ("Drawing" or "Building"). On the board's own chat, a build no builder joined has failed.
+/// ("Drawing" or "Building"). On the board's own chat, a build no builder joined has failed, and a
+/// round nobody draws ends.
 pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     let Some(parent) = row["worker"]["parent"].as_str() else {
-        return super::build::lost(data, id);
+        super::build::lost(data, id);
+        if row["running"] != true {
+            super::rounds::left(data, id);
+        }
+        return;
     };
     let dir = core::session_dir(data, parent);
     if !board::path(&dir).exists() {

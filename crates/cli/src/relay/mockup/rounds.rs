@@ -1,204 +1,347 @@
-//! Which round of its set a draw is for: a new one, beside those before, or one of them, changed in
-//! place. One name can be a design of several rounds, so only an id or a round says which.
+//! A set's rounds: a draw starts one, its worker's looks fill it, and it ends with that turn, a stop
+//! or the next draw. What one that ended shows never changes.
 
-use super::checks::Drawn;
-use super::{drafts, pages, words};
-use brigadier_core::board::{Board, Frame};
+use super::checks::{Checked, address};
+use super::pages::{self, alike};
+use super::step::slug;
+use super::{cmd, designers};
+use brigadier_core::board::{self, Board, Frame, Round};
+use brigadier_core::{self as core};
+use brigadier_frames::log::now_ms;
+use serde_json::json;
 use std::fs;
 use std::path::Path;
 
-/// What one draw is for.
-#[derive(Default)]
-pub(super) struct Take<'a> {
+/// A design a draw asks for.
+#[derive(Clone, PartialEq)]
+pub(super) struct Want {
+    /// Empty: its worker names it.
+    pub name: String,
+    pub why: String,
+    /// The earlier design it's drawn from.
+    from: Option<String>,
+}
+
+/// What a draw did to its set's rounds.
+pub(super) struct Started {
     pub round: u32,
-    /// The designs it names.
-    pub names: Vec<String>,
-    /// What its worker reads of them and the round, after the user's words.
-    pub said: String,
-    /// Those of them that are there, and the one it is on.
-    from: Vec<&'a Frame>,
-    /// None of its round is shown yet, and earlier ones are.
-    fresh: bool,
+    /// Each of its designs' idea, in their order.
+    pub whys: Vec<String>,
+    /// The round it ended, which was still being drawn.
+    pub ended: Option<u32>,
+    /// It's no new round: nothing of the one being drawn could be seen, so that changed.
+    pub same: bool,
 }
 
-impl<'a> Take<'a> {
-    /// A set's first drawing.
-    pub(super) fn first(designs: &[(&str, &str)]) -> Self {
-        Take {
-            round: 1,
-            names: designs.iter().map(|d| d.0.to_string()).collect(),
-            ..Take::default()
-        }
-    }
-
-    /// A draw on set `b`, or its design `on`, that names `designs`, with `--round` as `asked`: never
-    /// guessed for the chat's agent.
-    pub(super) fn of(
-        b: &'a Board,
-        on: Option<&'a Frame>,
-        designs: &[(&str, &str)],
-        asked: Option<&str>,
-    ) -> Result<Self, String> {
-        if asked.is_some_and(|r| !matches!(r, "new" | "same")) {
-            return Err("--round is new or same.".into());
-        }
-        // An id is that very design; a name the one this is on, else that of the round being drawn,
-        // else the newest called so.
-        let going = b.stage.as_ref().map(|_| b.round());
-        let drawn = |q: &str| b.drafts().any(|d| drafts::alike(&d.name, q));
-        let find = |q: &str| {
-            if drawn(q) {
-                return None;
-            }
-            (b.designs().find(|f| f.id == q))
-                .or(on.filter(|f| drafts::alike(&f.name, q)))
-                .or_else(|| going.and_then(|round| b.design(q, round)))
-                .or_else(|| b.design(q, 0))
-        };
-        let (mut about, mut from) = (Vec::new(), Vec::new());
-        for (name, why) in designs.iter().filter(|d| !d.0.is_empty()) {
-            let f = find(name);
-            from.extend(f);
-            about.push((f.map_or(*name, |f| f.name.as_str()), *why));
-        }
-        from.extend(on.filter(|o| from.iter().all(|f| f.id != o.id)));
-        let last = b.last_round();
-        let round = match (going, asked) {
-            (Some(_), Some("new")) => return Err(words::drawing(b)),
-            // The user has seen some of it: only their words say whether this is another take.
-            (Some(_), None) if b.drafts().next().is_some() => return Err(words::which(b)),
-            (Some(round), _) => {
-                // Only a new round takes in one of another round, as a take of its own beside it.
-                let joins = round > last && asked.is_none();
-                match from.iter().find(|f| !joins && f.nth_round() != round) {
-                    Some(f) => return Err(words::elsewhere(b, f, round > last)),
-                    None => round,
-                }
-            }
-            (None, Some("new")) => last + 1,
-            (None, None) if last > 0 => return Err(words::which(b)),
-            (None, _) => {
-                let round = from.first().map_or(last.max(1), |f| f.nth_round());
-                if let Some(f) = from.iter().find(|f| f.nth_round() != round) {
-                    return Err(format!(
-                        "{} is in round {round} and {} in round {}: change those of one round, and the others once they are shown.",
-                        from[0].name,
-                        f.name,
-                        f.nth_round()
-                    ));
-                }
-                round
-            }
-        };
-        let mut said = words::about(b, &about);
-        if let (Some(f), true) = (on, about.is_empty()) {
-            about.push((&f.name, ""));
-        }
-        let mut take = Take {
-            round,
-            names: about.iter().map(|d| d.0.to_string()).collect(),
-            said: String::new(),
-            from,
-            fresh: last > 0 && round > last,
-        };
-        said += &take.sources(b);
-        take.said = said;
-        Ok(take)
-    }
-
-    /// What its worker reads of the round, where there are several: which one, and what its designs
-    /// were drawn from, as its folder has one page for each name.
-    fn sources(&self, b: &Board) -> String {
-        let (round, newest) = (self.round, pages::newest(b));
-        let mut out = match self.fresh {
-            true => format!(
-                "\n\nThis is a new round, round {round}. Every design of the rounds before stays in the chat as it is, whatever you change: the pages in your folder are only your working copies. Draw what is asked for here, under the same name where it is another take of a design, and leave the other pages alone."
-            ),
-            false if b.last_round() > 1 => {
-                format!("\n\nThis changes round {round} in place. No other round changes.")
-            }
-            false => return String::new(),
-        };
-        let named = !self.from.is_empty();
-        let its = b.designs().filter(|f| match (named, self.fresh) {
-            (true, _) => self.from.iter().any(|o| o.id == f.id),
-            (false, true) => is_newest(b, f),
-            (false, false) => f.nth_round() == round,
+/// The designs a draw is about: those named, else the one it's `on`, then new ones up to `count`.
+fn wants(b: &Board, on: Option<&str>, named: &[(&str, &str)], count: Option<u32>) -> Vec<Want> {
+    let mut out: Vec<Want> = Vec::new();
+    let one = on.filter(|_| named.is_empty()).map(|on| (on, ""));
+    for (q, why) in named.iter().copied().chain(one) {
+        // An id is that very design, of another set too; a name the newest called so.
+        let f = (b.all().find_map(|b| b.frame(q)))
+            .filter(|f| f.kind == "direction")
+            .or_else(|| b.design(q, 0));
+        // One still to come is drawn from what it was to be.
+        let from = f.and_then(|f| match f.seen() {
+            false => f.from.clone(),
+            true => Some(f.id.clone()).filter(|id| b.has(id)),
         });
-        let mut any = false;
-        for f in its {
-            let Some(p) = &f.path else { continue };
-            if named || newest.as_deref() != Some(Path::new(p)) {
-                any = true;
-                out += &format!("\n- {} of round {}: {p}", f.name, f.nth_round());
-            }
-        }
-        if any {
-            out += "\nThat is the kept source of each, never to be changed. ";
-            out += match b.stage {
-                Some(_) => {
-                    "Where you are drawing it already, go on from the page in your folder. Else, where that page is another by now, start from the kept one."
-                }
-                None => "Where the page in your folder is another by now, start from the kept one.",
-            };
-        }
-        out
-    }
-
-    /// The designs a new worker finds in the chat, the newest of each name and those this is about,
-    /// with the source of each that isn't in its folder, which is `newest`.
-    pub(super) fn there(&self, b: &Board, newest: Option<&Path>) -> String {
-        let its = |f: &&Frame| {
-            !f.url.is_empty() && (is_newest(b, f) || self.from.iter().any(|o| o.id == f.id))
+        let want = Want {
+            name: f.map_or(q, |f| &f.name).into(),
+            why: why.into(),
+            from,
         };
-        let mut out = String::new();
-        for f in b.designs().filter(its) {
-            out += &format!("\n- {}, round {}", f.name, f.nth_round());
-            if let Some(p) = f.path.as_ref().filter(|p| newest != Some(Path::new(p))) {
-                out += &format!(" (drawn from {p}: read it there)");
+        let twin = |w: &Want| alike(&w.name, &want.name) && w.from == want.from;
+        if want.name.is_empty() || !out.iter().any(twin) {
+            out.push(want);
+        }
+    }
+    let all = match (count, out.is_empty()) {
+        (Some(n), _) => n,
+        (None, true) => b.count.max(1),
+        (None, false) => 0,
+    };
+    while out.len() < all as usize {
+        out.push(Want {
+            name: String::new(),
+            why: String::new(),
+            from: None,
+        });
+    }
+    // Two of one name, from two rounds: a design is known by its name in its round.
+    for i in 1..out.len() {
+        let (name, mut n) = (out[i].name.clone(), 1);
+        while !name.is_empty() && out[..i].iter().any(|w| alike(&w.name, &out[i].name)) {
+            n += 1;
+            out[i].name = format!("{name} {n}");
+        }
+    }
+    out
+}
+
+/// A draw on set `b`: the next round, of the designs it names. While one is drawn of which nothing
+/// can be seen yet, that one changes instead, and keeps its designs when the draw says none.
+pub(super) fn start(
+    dir: &Path,
+    b: &mut Board,
+    on: Option<&str>,
+    named: &[(&str, &str)],
+    count: Option<u32>,
+) -> Started {
+    let wants = wants(b, on, named, count);
+    if let Some(n) = count {
+        b.count = n;
+    }
+    let going = b.going().map(|r| r.round);
+    let seen = |n: u32| b.round_designs(n).any(Frame::seen);
+    let (round, ended, same) = match going {
+        Some(n) if !seen(n) => {
+            if on.is_none() && named.is_empty() && count.is_none() {
+                return Started {
+                    round: n,
+                    whys: vec![],
+                    ended: None,
+                    same: true,
+                };
+            }
+            b.clear(n);
+            if let Some(r) = b.rounds.iter_mut().find(|r| r.round == n) {
+                (r.at, r.free) = (now_ms(), false);
+            }
+            (n, None, true)
+        }
+        _ => {
+            let ended = b.end("ready").map(|r| r.round);
+            sources(dir, b);
+            (b.begin(now_ms(), false), ended, false)
+        }
+    };
+    for w in &wants {
+        b.add_design(round, &w.name, w.from.as_deref());
+    }
+    if b.phase == "designed" {
+        b.phase = "designing".into();
+    }
+    Started {
+        round,
+        whys: wants.into_iter().map(|w| w.why).collect(),
+        ended,
+        same,
+    }
+}
+
+/// A round's one row in the chat. The board says the rest.
+pub(super) fn row(data: &Path, owner: &str, b: &Board, round: u32) {
+    let screen = match b.screen.as_str() {
+        "phone" => "phone",
+        _ => "desktop",
+    };
+    super::note(
+        data,
+        owner,
+        json!({"event": "board", "card": "round", "feature": b.id, "round": round,
+            "title": b.title, "screen": screen}),
+    );
+}
+
+/// The designs of a page `me` just checked join the round being drawn, which began `at`. What to tell
+/// its agent of each that didn't.
+pub(super) fn join(
+    dir: &Path,
+    owner: &str,
+    me: &str,
+    b: &mut Board,
+    c: &Checked,
+    at: Option<u64>,
+) -> Result<Vec<String>, String> {
+    if b.going().map(|r| r.at).filter(|_| at.is_some()) != at {
+        return Ok(vec!["The user has moved on since this look began, so it isn't shown. Read their newest message, then look again.".into()]);
+    }
+    // Asked to its face, its worker draws a round nobody started.
+    let its = |a: &board::Agent| a.id == me && matches!(a.state.as_str(), "working" | "idle");
+    if b.going().is_none() && !c.kept && b.on("", "designer").is_some_and(its) {
+        b.begin(now_ms(), true);
+    }
+    let Some(r) = b.going().cloned() else {
+        return Ok(vec![
+            "No round is being drawn, so the user doesn't see it.".into(),
+        ]);
+    };
+    let plain = |s: &str| slug(s).replace('-', "");
+    let mut out = Vec::new();
+    for d in &c.designs {
+        let its: Vec<Frame> = b.round_designs(r.round).cloned().collect();
+        let mine = |f: &&Frame| alike(&f.name, &d.name);
+        if c.kept {
+            match its.iter().find(mine) {
+                Some(f) if pages::page(&f.url) == c.url => {}
+                Some(_) => out.push(format!("{} looks as it does in an earlier round, so the user doesn't see it here: change it first.", d.name)),
+                None => out.push(format!("{} is as an earlier round shows it.", d.name)),
+            }
+            continue;
+        }
+        let own =
+            c.designs.len() > 1 || alike(&c.file, "index") || plain(&d.name) == plain(&c.file);
+        let old = b.design(&d.name, 0).map(|f| f.id.clone());
+        let fid = match its.iter().find(mine) {
+            Some(f) => f.id.clone(),
+            None if !own => {
+                out.push(format!("{}.html isn't one of the round's designs, so the user never sees it. A design's page is named as the design is.", c.file));
+                continue;
+            }
+            None if r.free => b.add_design(r.round, &d.name, old.as_deref()),
+            None => match (its.iter().find(|f| f.name.is_empty()), old) {
+                (Some(f), None) => f.id.clone(),
+                (Some(_), Some(_)) => {
+                    out.push(format!("{} is a design of an earlier round, so the user doesn't see this one: give a new design a name of its own.", d.name));
+                    continue;
+                }
+                (None, _) => {
+                    out.push(format!(
+                        "{} isn't one of the designs of round {}, so the user doesn't see it.",
+                        d.name, r.round
+                    ));
+                    continue;
+                }
+            },
+        };
+        let att = format!("board-{fid}-p{}", c.n);
+        let (shot, small) = cmd::keep_both(dir, owner, &att, &fid, &d.png)?;
+        let was = b.frame(&fid).cloned().unwrap_or_default();
+        let f = b.frame_mut(&fid).ok_or("That design is gone.")?;
+        (f.name, f.url) = (d.name.clone(), address(&c.url, &d.name));
+        (f.shot, f.small, f.h) = (Some(shot), small, d.h);
+        // Seen, but `drawing` till its round ends: only then can it be built.
+        (f.good, f.drawn, f.error) = (true, 1, None);
+        f.at = now_ms();
+        // Its look before this one was never final: it goes.
+        for old in [was.shot, was.small].into_iter().flatten() {
+            if let Some(a) = old.split('?').next().and_then(|a| a.rsplit('/').next()) {
+                let _ = fs::remove_dir_all(dir.join("attachments").join(a));
             }
         }
-        out
+        pages::unused(dir, b, &was.url);
     }
+    b.reflow();
+    Ok(out)
+}
 
-    /// Whether the comments on design or draft `f` go with it: those of its round, and on what a new
-    /// round starts from. `on`: only that design's.
-    pub(super) fn hears(&self, f: &Frame, on: Option<&Frame>) -> bool {
-        self.from.iter().any(|o| o.id == f.id)
-            || self.fresh && self.names.is_empty()
-            || f.nth_round() == self.round && on.is_none_or(|o| drafts::alike(&o.name, &f.name))
+/// Keeps the source of the designs whose round has ended.
+fn sources(dir: &Path, b: &mut Board) {
+    let going = b.going().map(|r| r.round);
+    let bare = |f: &Frame| {
+        f.kind == "direction"
+            && f.path.is_none()
+            && f.url.starts_with("mockup://")
+            && Some(f.nth_round()) != going
+    };
+    if b.folder.is_empty() || !b.frames.iter().any(bare) {
+        return;
+    }
+    match pages::keep(dir, &[Path::new(&b.folder).join("index.html")]) {
+        Ok(src) => {
+            let src = src.to_string_lossy().into_owned();
+            for f in b.frames.iter_mut().filter(|f| bare(f)) {
+                f.path = Some(src.clone());
+            }
+        }
+        Err(e) => eprintln!("brigadierd: source of \"{}\": {e}", b.title),
     }
 }
 
-/// A new round, as `asked`, ends the one set `b` is still being drawn for: what works of it stays as the
-/// user has tried it. What its worker reads of that; none when nothing ended.
-pub(super) fn close(data: &Path, owner: &str, b: &Board, asked: Option<&str>) -> Option<String> {
-    let seen = b.drafts().next().is_some() || b.round() <= b.last_round();
-    if asked != Some("new") || b.stage.is_none() || !seen {
-        return None;
+/// Once no set is being drawn, the pictures its worker took for itself go.
+fn clear_looks(dir: &Path, b: &Board) {
+    if b.all().any(|b| b.going().is_some()) {
+        return;
     }
-    pages::settle(data, owner, b.id, true);
-    drafts::end(data, owner, b.id);
-    Some(words::closed(b.round()))
+    let looks = board::dir(dir).join("looks");
+    let all = fs::read_dir(&looks).into_iter().flatten().flatten();
+    let name = |e: &fs::DirEntry| e.file_name().to_string_lossy().into_owned();
+    let nth = |e: &fs::DirEntry| name(e).strip_prefix('p')?.parse::<u32>().ok();
+    let all: Vec<_> = all.collect();
+    // The last page's stays, empty: no later page gets its number.
+    let last = all.iter().filter_map(nth).max();
+    for e in &all {
+        if name(e).starts_with("comments-") {
+            let _ = fs::remove_file(e.path());
+        } else if let Some(n) = nth(e) {
+            let _ = fs::remove_dir_all(e.path());
+            if Some(n) == last {
+                let _ = fs::create_dir(e.path());
+            }
+        }
+    }
 }
 
-fn is_newest(b: &Board, f: &Frame) -> bool {
-    b.design(&f.name, 0).is_some_and(|n| n.id == f.id)
+/// The round set `id` is being drawn for ends in `state`: the chat's agent hears it in one line, with
+/// `why` when nothing came of it.
+pub(super) fn close(data: &Path, owner: &str, id: u32, state: &str, tell: bool, why: &str) {
+    let dir = core::session_dir(data, owner);
+    let done = board::update_on(
+        &dir,
+        |b| b.id == id,
+        |b| {
+            let ended = b.end(state);
+            sources(&dir, b);
+            clear_looks(&dir, b);
+            super::designed(b);
+            Ok(ended)
+        },
+    );
+    let (b, r) = match done {
+        Ok((b, Some(r))) => (b, r),
+        Ok(_) => return,
+        Err(e) => return eprintln!("brigadierd: round in {owner}: {e}"),
+    };
+    if !tell || r.state == "stopped" {
+        return;
+    }
+    let text = said(&b, &r, why);
+    let key = format!("round-{}-{}", b.id, r.round);
+    designers::tell_chat(data, owner, "", &key, text);
 }
 
-/// Whether `d` looks as design `f` does.
-pub(super) fn looks(dir: &Path, f: &Frame, d: &Drawn) -> bool {
-    super::talk::shot(dir, f).is_some_and(|p| fs::read(p).is_ok_and(|png| png == d.png))
+/// A round that ended, as the chat's agent hears it.
+fn said(b: &Board, r: &Round, why: &str) -> String {
+    let head = format!("Mockups: round {} of \"{}\"", r.round, b.title);
+    let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+    let why = &why[..why.floor_char_boundary(240)];
+    let names = names(b, r.round);
+    match (r.state.as_str(), names.is_empty()) {
+        ("ready", _) => format!("{head} is ready: {names}."),
+        (_, true) => format!("{head} failed, with nothing to show: {why}"),
+        _ => format!("{head} failed, with only {names} to show: {why}"),
+    }
 }
 
-/// Whether `d` is only another round's page left in the folder: it looks as it does there, not as in
-/// the round being drawn, and this change doesn't name it.
-pub(super) fn left(dir: &Path, b: &Board, d: &Drawn) -> bool {
-    let round = b.round();
-    let named = (b.stage.iter().flat_map(|s| &s.names)).any(|n| drafts::alike(n, &d.name));
-    let mut others =
-        (b.designs()).filter(|f| f.nth_round() != round && drafts::alike(&f.name, &d.name));
-    !named
-        && others.any(|f| looks(dir, f, d))
-        && !b.design(&d.name, round).is_some_and(|f| looks(dir, f, d))
+/// A round's designs that can be seen, each with its id.
+pub(super) fn names(b: &Board, round: u32) -> String {
+    let its = b.round_designs(round).filter(|f| f.seen());
+    let its: Vec<_> = its.map(|f| format!("{} ({})", f.name, f.id)).collect();
+    its.join(", ")
+}
+
+/// Set of the chat `owner` whose round nobody draws any more, now that the chat rests: its own agent
+/// drew it, or its worker is gone.
+pub(super) fn left(data: &Path, owner: &str) {
+    let dir = core::session_dir(data, owner);
+    let Some(b) = board::read(&dir) else { return };
+    let nobody = |b: &&Board| {
+        b.going().is_some()
+            && b.on("", "designer").is_none_or(|a| {
+                matches!(a.state.as_str(), "failed" | "stopped")
+                    || crate::workers::link(data, &a.id).is_none()
+            })
+    };
+    if !b.all().any(|b| nobody(&b)) {
+        return;
+    }
+    // A draw that runs is about to give it one.
+    let Ok(_one) = designers::DRAWING.try_lock() else {
+        return;
+    };
+    for b in board::read(&dir).iter().flat_map(Board::all).filter(nobody) {
+        close(data, owner, b.id, "ready", false, "");
+    }
 }

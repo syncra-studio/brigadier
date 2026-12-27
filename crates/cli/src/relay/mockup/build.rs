@@ -433,7 +433,7 @@ pub(super) fn shown(
         |b| {
             // Again here: the build may have switched or stopped while its screen was taken.
             mine(b, owner, me)?;
-            let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
+            let shot = cmd::keep(&dir, owner, &format!("board-{fid}"), &fid, &png)?;
             let f = b.frame_mut(&fid).ok_or(OVER)?;
             (f.shot, f.step, f.error, f.at) = (Some(shot), None, None, now_ms());
             // Its place takes the screen's own shape, not its design's.

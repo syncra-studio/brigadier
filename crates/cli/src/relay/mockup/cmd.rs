@@ -1,5 +1,5 @@
-//! `brigadier mockup …` as the agents run it: the chat's draw, drop and build, its drawing worker's
-//! look and show, its builder's building and built.
+//! `brigadier mockup …` as the agents run it: the chat's draw and build, its drawing worker's look,
+//! its builder's building and built.
 
 use super::build::By;
 use super::{designers, gate, pages, plain};
@@ -10,12 +10,12 @@ use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Flags that take a value.
 pub(crate) const VALUES: &[&str] = &[
     "--level", "--count", "--design", "--screen", "--dir", "--width", "--click", "--type",
-    "--press", "--round",
+    "--press",
 ];
 pub(super) const NONE: &str = "This chat has no mockups.";
 
@@ -111,14 +111,13 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             (Some(to), Some(said)) => designers::draw(data, &owner, to, said, &a),
             _ => Err("Say what and how: `brigadier mockup draw \"<set or design>\" \"<the user's words, whole>\"`.".into()),
         },
-        "drop" if me == owner => pages::drop_designs(data, &owner, &a.words[1..]),
         "build" if me == owner => match rest {
             Some(design) => super::build::start(data, &owner, design, By::Chat),
             None => Err("Name the design: `brigadier mockup build <design>`.".into()),
         },
-        "draw" | "drop" | "build" => Err("Only the chat the mockups are in runs it.".into()),
-        "look" => page().and_then(|p| look(data, &owner, me, p, &a)),
-        "show" => page().and_then(|p| pages::show(data, &owner, me, p)),
+        "draw" | "build" => Err("Only the chat the mockups are in runs it.".into()),
+        // `show`: a worker briefed before a look did all of it.
+        "look" | "show" => page().and_then(|p| look(data, &owner, me, p, &a)),
         "building" | "built" => super::build::shown(data, &owner, me, rest, verb == "built"),
         "resolve" => resolve(data, &owner, me, rest, more),
         other => Err(format!(
@@ -138,16 +137,18 @@ pub(super) fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
         .ok_or_else(|| "You aren't an agent of this chat's mockups.".into())
 }
 
-/// The id of the frame named by its id or its name; a draft is no frame till its set is shown.
+/// The id of the frame named by its id or its name, once its round has ended: till then it changes.
 pub(super) fn frame_id(b: &Board, named: &str) -> Result<String, String> {
     let f = (b.find_frame(named))
         .ok_or_else(|| format!("No design {named}: `brigadier mockup list` has them."))?;
-    match b.all().flat_map(|b| &b.frames).any(|o| o.id == f.id) {
-        true => Ok(f.id.clone()),
-        false => Err(format!(
-            "{} is still being drawn: run this again once it is shown, or after a draw with --round new, which ends the round being drawn.",
+    let its = |b: &&Board| b.has(&f.id);
+    let round = b.all().find(its).and_then(Board::going).map(|r| r.round);
+    match f.kind == "direction" && round == Some(f.nth_round()) {
+        true => Err(format!(
+            "{} is still being drawn: run this again once its round is ready.",
             f.name
         )),
+        false => Ok(f.id.clone()),
     }
 }
 
@@ -210,32 +211,39 @@ fn look(data: &Path, owner: &str, me: &str, what: &str, a: &Args) -> Result<Stri
     Ok(format!("Its picture: {}. Read it.{warn}", file.display()))
 }
 
-/// A frame's picture kept as the session's attachment, for the phone: its address and file.
+/// A frame's picture kept as the session's attachment `att`: its address.
 pub(super) fn keep(
-    dir: &Path,
-    owner: &str,
-    frame: &str,
-    png: &[u8],
-) -> Result<(String, PathBuf), String> {
-    keep_as(dir, owner, &format!("board-{frame}"), frame, png)
-}
-
-/// The same under a name of its own, so an earlier card's picture stays.
-pub(super) fn keep_as(
     dir: &Path,
     owner: &str,
     att: &str,
     frame: &str,
     png: &[u8],
-) -> Result<(String, PathBuf), String> {
-    let file = dir
-        .join("attachments")
-        .join(att)
-        .join(format!("{frame}.png"));
+) -> Result<String, String> {
+    let file = (dir.join("attachments").join(att)).join(format!("{frame}.png"));
     (file.parent().map_or(Ok(()), fs::create_dir_all))
         .and_then(|_| core::write_atomic(&file, png))
         .map_err(|e| format!("Could not save its picture: {e}"))?;
-    Ok((format!("/attachment/{owner}/{att}?v={}", now_ms()), file))
+    Ok(format!("/attachment/{owner}/{att}?v={}", now_ms()))
+}
+
+/// A design's picture, and its small copy where one could be made: an attachment serves one file.
+pub(super) fn keep_both(
+    dir: &Path,
+    owner: &str,
+    att: &str,
+    frame: &str,
+    png: &[u8],
+) -> Result<(String, Option<String>), String> {
+    let shot = keep(dir, owner, att, frame, png)?;
+    let (all, name) = (dir.join("attachments"), format!("{frame}.png"));
+    let small = format!("{att}-small");
+    let made = fs::create_dir_all(all.join(&small)).and_then(|_| {
+        core::images::small(&all.join(att).join(&name), &all.join(&small).join(&name))
+    });
+    let small = made
+        .is_ok()
+        .then(|| format!("/attachment/{owner}/{small}?v={}", now_ms()));
+    Ok((shot, small))
 }
 
 fn resolve(
@@ -290,7 +298,7 @@ fn resolve(
         .filter(|f| f.kind == "built" && !f.url.is_empty());
     if let Some(f) = built
         && let Ok((png, _)) = gate::capture(&f.url, f.w < 600.0)
-        && let Ok((shot, _)) = keep(&dir, owner, &f.id, &png)
+        && let Ok(shot) = keep(&dir, owner, &format!("board-{}", f.id), &f.id, &png)
     {
         let _ = board::update_on(
             &dir,

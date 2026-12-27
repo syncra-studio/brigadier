@@ -7,9 +7,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-mod stage;
+mod rounds;
 mod store;
-pub use stage::Stage;
+pub use rounds::Round;
 pub use store::{dir, path, read, read_on, start, update, update_on, write};
 
 /// The room between frames, and how wide a design is drawn for a desktop
@@ -55,13 +55,19 @@ pub struct Frame {
     pub url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shot: Option<String>,
+    /// That picture 480 wide, for a card in the thread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub small: Option<String>,
+    /// The earlier design it is drawn from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     pub x: f64,
     pub y: f64,
     pub w: f64,
     pub h: f64,
-    /// `drawing`, `ready`, `failed` or `stopped`.
+    /// `drawing`, `ready`, `failed` or `stopped`: a direction is `drawing` till its round ends.
     pub state: String,
     pub level: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -70,13 +76,9 @@ pub struct Frame {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub of: Option<u32>,
     pub at: u64,
-    /// The round of directions it was drawn in, one row each: a new round goes under the last,
-    /// leaving those before as they are. 0 is the first round, as boards before rounds.
+    /// The round it was drawn in; 0 is the first, as on boards before rounds.
     #[serde(skip_serializing_if = "is_zero")]
     pub round: u32,
-    /// Its round's own brief, when that round came with one: else the board's.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub brief: Option<String>,
     /// Its page was whole once (`done`), and is kept as it was then: a stop mid-change puts it back.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub good: bool,
@@ -152,12 +154,11 @@ pub struct Board {
     /// `desktop` or `phone`; empty on a board from before design cards.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub screen: String,
-    /// How many designs its first drawing is to have.
+    /// How many designs a fresh round has.
     #[serde(skip_serializing_if = "is_zero")]
     pub count: u32,
-    /// Raised by every show and drop; the thread's newest card has it.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub version: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rounds: Vec<Round>,
     pub frames: Vec<Frame>,
     pub agents: Vec<Agent>,
     pub pins: Vec<Pin>,
@@ -167,15 +168,12 @@ pub struct Board {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unseen: bool,
     pub started_at: u64,
-    /// The lead's brief, which each designer starts from and a retry starts from again, but in a
-    /// round with a brief of its own.
+    /// The lead's brief, which each designer starts from.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub brief: String,
     /// Where it's drawn.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub folder: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stage: Option<Stage>,
     /// The session's other features, on the top board only. Frame ids and pin numbers are one count
     /// over them all.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -193,7 +191,8 @@ impl Board {
         let built = self.frames.iter().any(|f| f.kind == "built");
         let builder = self.agents.iter().rfind(|a| a.role == "builder");
         let works = |a: &Agent| matches!(a.state.as_str(), "working" | "waiting");
-        self.frames.iter().any(|f| f.state == "drawing")
+        self.going().is_some()
+            || self.frames.iter().any(|f| f.state == "drawing")
             || (self.agents.iter()).any(|a| a.role == "designer" && works(a))
             || self.picked.is_some() && (!built || builder.is_some_and(works))
     }
@@ -243,31 +242,23 @@ impl Board {
         self.all().find(|b| b.agent(agent).is_some())
     }
 
-    /// The designs tried on the stage before they are shown.
-    pub fn drafts(&self) -> impl Iterator<Item = &Frame> {
-        self.stage.iter().flat_map(|s| &s.drafts)
-    }
-
-    /// A frame, or a draft while its set is drawn.
     pub fn frame(&self, id: &str) -> Option<&Frame> {
-        (self.frames.iter().chain(self.drafts())).find(|f| f.id == id)
+        self.frames.iter().find(|f| f.id == id)
     }
 
-    /// The frame an agent names by its id in any feature, else by its name in any case, this feature's newest first:
-    /// a draft before the design shown that it is to replace.
+    /// The frame an agent names by its id in any feature, else by its name in any case, this
+    /// feature's newest first.
     pub fn find_frame(&self, query: &str) -> Option<&Frame> {
         let (query, name) = (query.trim(), query.trim().to_lowercase());
         (self.all().find_map(|b| b.frame(query))).or_else(|| {
-            (self
-                .all()
-                .flat_map(|b| (b.drafts().chain(b.design(&name, 0))).chain(b.frames.iter().rev())))
-            .find(|f| f.name.to_lowercase() == name)
+            (self.all())
+                .flat_map(|b| b.design(&name, 0).into_iter().chain(b.frames.iter().rev()))
+                .find(|f| f.name.to_lowercase() == name)
         })
     }
 
     pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
-        let drafts = self.stage.iter_mut().flat_map(|s| &mut s.drafts);
-        (self.frames.iter_mut().chain(drafts)).find(|f| f.id == id)
+        self.frames.iter_mut().find(|f| f.id == id)
     }
     pub fn agent(&self, id: &str) -> Option<&Agent> {
         self.agents.iter().find(|a| a.id == id)
@@ -308,20 +299,13 @@ impl Board {
                 continue;
             };
             let has = |b: &Board| b.pins.iter().any(|p| p.id.as_deref() == Some(id));
-            // A draft goes when a newer look or the shown design takes its place: the last one of its
-            // name to change, in whichever round.
-            let on = self.all().find_map(|b| b.frame(frame)).or_else(|| {
-                let name = p["name"].as_str().filter(|_| frame.starts_with('d'))?;
-                let all = self.all().flat_map(|b| b.drafts().chain(b.designs()));
-                (all.filter(|f| f.name.to_lowercase() == name.to_lowercase())).max_by_key(|f| f.at)
-            });
-            let Some(frame) = on.map(|f| f.id.clone()).filter(|_| !self.all().any(has)) else {
+            if !self.all().any(|b| b.has(frame)) || self.all().any(has) {
                 continue;
-            };
+            }
             let size = |k: &str| p[k].as_f64().filter(|n| *n > 0.0);
             let mut pin = Pin {
                 n: self.next_pin(),
-                frame: frame.clone(),
+                frame: frame.into(),
                 x: p["x"].as_f64().unwrap_or(0.0),
                 y: p["y"].as_f64().unwrap_or(0.0),
                 w: size("w"),
@@ -333,7 +317,7 @@ impl Board {
                 state: "open".into(),
             };
             self.with(
-                |b| b.has(&frame),
+                |b| b.has(frame),
                 |b| {
                     if to.is_some() && b.on("", "designer").map(|a| a.id.as_str()) == to {
                         pin.state = "working".into();
@@ -351,19 +335,25 @@ impl Board {
         if self.screen == "phone" { PHONE } else { WIDE }
     }
 
-    /// A new design's empty frame, last in its round; `reflow` gives it its place.
-    pub fn add_design(&mut self, name: &str, why: Option<String>) -> String {
-        let (id, round) = (self.next_frame(), self.round());
+    /// A design still to come, last in `round`: `from` is the earlier one it's drawn from.
+    pub fn add_design(&mut self, round: u32, name: &str, from: Option<&str>) -> String {
+        let id = self.next_frame();
+        let was = from.and_then(|f| self.frame(f)).map(|f| f.h);
+        let tall = if self.screen == "phone" { 852.0 } else { 900.0 };
         self.frames.push(Frame {
             id: id.clone(),
             name: name.into(),
             kind: "direction".into(),
-            why,
+            from: from.map(Into::into),
             y: f64::MAX,
+            w: self.wide(),
+            h: was.filter(|h| *h > 0.0).unwrap_or(tall),
+            state: "drawing".into(),
             level: self.level,
             round,
             ..Frame::default()
         });
+        self.reflow();
         id
     }
 
@@ -458,21 +448,24 @@ impl Board {
 
     /// One set: each design with its source, page and picture, and the comments on it.
     fn list(&self, now: &str) -> String {
-        let mut out = format!(
-            "\"{}\"{now} · {} · version {}",
-            self.title, self.phase, self.version
-        );
+        let mut out = format!("\"{}\"{now} · {}", self.title, self.phase);
+        for r in &self.rounds {
+            out += &format!(" · round {} {}", r.round, r.state);
+        }
         let agent = |a: &Agent| format!("\n  {} {} · {} · {}", a.role, a.id, a.state, a.line);
         // One that draws the whole set is on no design.
         for a in self.agents.iter().filter(|a| a.frame.is_empty()) {
             out += &agent(a);
         }
-        for f in self.frames.iter().chain(self.drafts()) {
+        for f in &self.frames {
             let picked = self.picked.as_deref() == Some(&f.id);
             let picked = if picked { " · picked to build" } else { "" };
-            let draft = self.drafts().any(|d| d.id == f.id);
-            let state = if draft { "not shown yet" } else { &f.state };
-            let (id, name, kind, round) = (&f.id, &f.name, &f.kind, f.nth_round());
+            let (id, kind, round, state) = (&f.id, &f.kind, f.nth_round(), &f.state);
+            let name = if f.name.is_empty() {
+                "not named yet"
+            } else {
+                &f.name
+            };
             out += &format!("\n{id} · {name} ({kind}) · round {round} · {state}{picked}");
             let of = [("source", &f.path), ("error", &f.error)];
             for (what, is) in of.iter().filter_map(|(w, v)| Some((w, v.as_ref()?))) {
