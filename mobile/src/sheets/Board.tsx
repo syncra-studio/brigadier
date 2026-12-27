@@ -1,57 +1,42 @@
-// A session's Mockups board, from its thread's cards or its tab: its designs side by side to swipe between, live, with
-// the card's own controls; then what's built, drawn or failed as pictures, its agents and its pins. Its chat is the
-// thread itself; no canvas or cursors here.
+// A session's Mockups board, from its thread's cards or its tab: one round's designs side by side to swipe between, live,
+// with their controls; then what's built as a picture, its agents and its pins. Its chat is the thread itself; no canvas
+// or cursors here.
 import { type ContextType, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { Keyboard, ScrollView, StyleSheet, Text, View } from "react-native";
-import { agentState, featureId, features, FRAME_STATE, frameName, frameTag, frameWork, frameWords, pinState, statusWords } from "../../../app/shared/board";
-import { boardStatus, type Board, type BoardFrame, designOf, directionsOf, drawingOf, hasPage, isDrawn, lastRound, roundsOf, versionOf } from "../../../app/shared/mockup";
+import { Keyboard, StyleSheet, Text, View } from "react-native";
+import { agentState, featureId, features, FRAME_STATE, frameName, frameWork, frameWords, pinState, statusWords } from "../../../app/shared/board";
+import { boardStatus, type Board, type BoardFrame, isDrawn, lastRound, roundsOf } from "../../../app/shared/mockup";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import { Check } from "../../../app/ui/src/icons";
 import { Reveal, Segmented, Select } from "../kit";
 import { Spinning } from "../Loader";
 import { thread } from "../mac/mac";
 import { color, fontWeight, radius, space, text } from "../theme";
-import { type Picture, ThreadImage } from "../thread/Image";
-import { act, useConnected } from "../thread/design";
+import { ThreadImage } from "../thread/Image";
+import { act, show, useConnected } from "../thread/design";
 import { Designs } from "../thread/DesignCard";
 import { pictureOf } from "../thread/LiveDesign";
-import { groupColor, setKey, useDrawer } from "../thread/rows/board";
+import { groupColor, setKey, useRoundDesigns } from "../thread/rows/board";
 import { useThreadSession } from "../thread/session-context";
 import { Card, group } from "./group";
 import { Line, Sheet, SheetScroll, st } from "./Sheet";
 
 const RECONNECTING = "Reconnecting to your computer…";
 
-function Frames({ board, frames }: { board: Board; frames: BoardFrame[] }) {
-  const [width, setWidth] = useState(0);
-  const [at, setAt] = useState(0);
-  const pictures = frames.map(pictureOf);
-  const set = pictures.filter((p): p is Picture => p !== null);
+/** The app as built from the design picked. */
+function Built({ board, frame }: { board: Board; frame: BoardFrame }) {
+  const picture = pictureOf(frame);
+  const words = frameWords(board, frame) || FRAME_STATE[frame.state];
   return (
-    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      {width > 0 && (
-        <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}>
-          {frames.map((f, i) => {
-            const picture = pictures[i];
-            const count = f.state === "drawing" && f.of ? `${f.drawn} of ${f.of}` : "";
-            const words = frameWords(board, f) || FRAME_STATE[f.state];
-            return (
-              <View key={f.id} style={{ width, gap: space(2) }}>
-                {picture ? (
-                  <ThreadImage {...picture} set={set} style={[s.shot, f.state === "drawing" && s.changing]} />
-                ) : (
-                  <View style={[s.shot, s.stage]}>{frameWork(board, f) === "working" ? <Spinning words={words} /> : <Text style={st.note}>{words}</Text>}</View>
-                )}
-                <View style={s.meta}>
-                  <Text style={st.heading} numberOfLines={1}>{f.name}</Text>
-                  <Text style={st.note} numberOfLines={2}>{[frameTag(f), words, count].filter(Boolean).join(" · ")}</Text>
-                </View>
-              </View>
-            );
-          })}
-        </ScrollView>
+    <View style={s.built}>
+      {picture ? (
+        <ThreadImage {...picture} style={[s.shot, frame.state === "drawing" && s.changing]} />
+      ) : (
+        <View style={[s.shot, s.stage]}>{frameWork(board, frame) === "working" ? <Spinning words={words} /> : <Text style={st.note}>{words}</Text>}</View>
       )}
-      {frames.length > 1 && <Text style={[st.note, s.page]}>{`${Math.min(at, frames.length - 1) + 1} of ${frames.length}`}</Text>}
+      <View style={s.meta}>
+        <Text style={st.heading} numberOfLines={1}>{frame.name}</Text>
+        <Text style={st.note} numberOfLines={2}>{[words, frame.state === "drawing" && frame.of ? `${frame.drawn} of ${frame.of}` : ""].filter(Boolean).join(" · ")}</Text>
+      </View>
     </View>
   );
 }
@@ -79,9 +64,12 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
   const [older, setOlder] = useState(at);
   const all = features(open?.session?.board);
   const board = all.find((each) => featureId(each) === shown) ?? open?.session?.board ?? null;
+  const rounds = roundsOf(board), last = lastRound(board);
+  const round = older && rounds.includes(older) ? older : last;
+  const designs = useRoundDesigns(board, round);
   // Held or paused, its designer draws nothing now.
-  const drawer = board?.agents.find((each) => each.role === "designer" && (each.state === "working" || each.state === "waiting"));
-  const { held } = useDrawer(drawer && { worker: drawer.id }, board ?? undefined);
+  const going = rounds.find((each) => isDrawn(board, each));
+  const held = useRoundDesigns(board, going ?? last).some((each) => each.held);
   // Its work ended since it was last looked at: now it has been.
   const unseen = board?.unseen && connected ? featureId(board) : null;
   useEffect(() => void (unseen !== null && act(mac, id, { verb: "seen", feature: unseen })), [mac, id, unseen]);
@@ -97,18 +85,11 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
     );
   }
 
-  const rounds = roundsOf(board), last = lastRound(board);
-  const round = older && rounds.includes(older) ? older : last;
-  const drawing = held ? undefined : rounds.find((each) => isDrawn(board, each));
-  const pick = { label: "Round", value: String(round), options: rounds.map((each) => ({ value: String(each), label: `Round ${each}`, busy: each === drawing ? "Being drawn" : undefined })), onChange: (next: string) => setOlder(Number(next) === last ? undefined : Number(next)) };
-  const going = isDrawn(board, round);
-  const those = directionsOf(board, round);
-  const drawn = those.filter(hasPage);
-  const rest = board.frames.filter((f) => (f.kind !== "direction" || those.includes(f)) && !drawn.includes(f));
-  const built = rest.some((f) => f.kind === "built");
-  // While they're drawn, those that work already are in it too, to use and comment on.
-  const designs = going ? drawingOf(board, []).filter((each) => each.frame !== undefined) : drawn.map(designOf);
-  const others = rest.length > 0 && <Frames key={`${featureId(board)}-${round}-frames`} board={board} frames={rest} />;
+  const drawing = held ? undefined : going;
+  const toRound = (next: number) => setOlder(next === last ? undefined : next);
+  const pick = { label: "Round", value: String(round), options: rounds.map((each) => ({ value: String(each), label: `Round ${each}`, busy: each === drawing ? "Being drawn" : undefined })), onChange: (next: string) => toRound(Number(next)) };
+  const built = board.frames.findLast((frame) => frame.kind === "built");
+  const set = (each: number) => setKey(id, featureId(board), each);
 
   const agents = (
     <Card>
@@ -154,14 +135,13 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
         </Card>
       )}
       {rounds.length > 4 ? <Select {...pick} /> : rounds.length > 1 ? <Segmented {...pick} /> : null}
-      {built && others}
-      {rounds.length > 1 && going && !designs.length && <Spinning words={`Drawing round ${round}`} />}
+      {built && <Built board={board} frame={built} />}
+      {round === going && !designs.length && <Spinning words={`Drawing round ${round}`} />}
       {designs.length > 0 && (
-        <Revealing key={`${featureId(board)}:${round}`}>
-          <Designs board={board} designs={designs} screen={board.screen ?? "desktop"} set={setKey(id, featureId(board), versionOf(board, round))} swipe />
+        <Revealing key={set(round)}>
+          <Designs board={board} round={round} designs={designs} set={set(round)} onRound={(next, frame) => (show(set(next), frame), toRound(next))} />
         </Revealing>
       )}
-      {!built && others}
       {board.agents.length > 1 && agents}
       {board.pins.length > 0 && <Text style={group.heading}>Pins</Text>}
       {board.pins.length > 0 && (
@@ -185,7 +165,7 @@ const s = StyleSheet.create({
   changing: { opacity: 0.45 },
   stage: { alignItems: "center", justifyContent: "center", backgroundColor: color.card },
   meta: { paddingHorizontal: space(1), gap: 2 },
-  page: { textAlign: "center", marginTop: space(2) },
+  built: { gap: space(2) },
   dot: { width: 8, height: 8, borderRadius: 4 },
   pin: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   pinN: { ...text.xs, fontWeight: fontWeight.semibold, color: color.background },
