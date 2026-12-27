@@ -48,15 +48,19 @@ fn sent(spec: &Spec, p: &Past) -> String {
     )
 }
 
-/// Each `brigadier check` of session `id` with its last verdict and where that is, the newest last.
+/// What each step of session `id` ran with `brigadier check`, by any path to it, with its last
+/// verdict and where that is, the newest last.
 pub(super) fn checks(id: &str, p: &Past) -> Vec<(String, String)> {
     let mut checks = Vec::<(String, String)>::new();
     for (i, e) in p.entries.iter().enumerate() {
-        let Some(at) = e.text.find("brigadier check ").filter(|_| e.from == "tool") else {
+        if e.from != "tool" {
             continue;
-        };
-        let line = e.text[at..].lines().next().unwrap_or("");
-        let cmd = head(line.split("\",").next().unwrap_or(line), 160).replace("\\\"", "\"");
+        }
+        // One step has one verdict, however many it ran.
+        let cmd = head(&crate::adapters::checks(&e.text).join("; "), 160);
+        if cmd.is_empty() {
+            continue;
+        }
         let (verdict, ref_at) = match p.outcomes.get(&i) {
             Some(("error", done_at)) => ("failed", done_at.as_str()),
             Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),

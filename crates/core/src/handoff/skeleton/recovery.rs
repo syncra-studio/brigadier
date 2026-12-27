@@ -23,6 +23,8 @@ const LEFT_OUT: usize = 400;
 /// What the newest messages share, and the user's opening goal gets, however much came since.
 const NEWEST: usize = 800;
 const GOAL: usize = 400;
+/// The most Overnight's line may take: what the user said yes to has no limit of its own.
+const NIGHT: usize = 1_000;
 /// How many of the newest checks and worker reports get a line each.
 const RECENT: usize = 3;
 /// The most one decision may take, and what a long one is cut to before the oldest are left out.
@@ -285,11 +287,11 @@ fn here(
             cut(&body(spec, e), 300)
         );
     }
-    // One message may bring several workers' reports.
+    // One message may bring several workers' reports, the oldest first.
     let reports = (p.entries.iter().rev())
         .filter(|e| e.from == "worker" && !waiting.iter().any(|w| w.0 == e.who))
         .flat_map(|e| match report(e) {
-            FactOpen::Worker { items, .. } => items.into_iter().map(|i| (e, i)).collect(),
+            FactOpen::Worker { items, .. } => items.into_iter().rev().map(|i| (e, i)).collect(),
             _ => vec![],
         });
     let reports: Vec<_> = reports.take(RECENT).collect();
@@ -432,7 +434,14 @@ pub(in super::super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
         // Said once a conversation: between turns the next message says them again itself.
         let reads = spec.opts.get("reads").map(String::as_str);
         let note = (spec.opts.get("note")).map(|n| crate::message::notes::lead(n, reads));
-        for line in [note, crate::overnight::load(&spec.dir).lead()] {
+        let night = crate::overnight::load(&spec.dir).lead().map(|l| match len(&l) > NIGHT {
+            true => format!(
+                "{} (\"…\" marks where it's cut: `brigadier search \"overnight ready\" --in {id}` finds all you may do alone; read it before you do any of it.)",
+                cut(&l, NIGHT)
+            ),
+            false => l,
+        });
+        for line in [note, night] {
             top += &line.map_or(String::new(), |l| format!("{l}\n"));
         }
     }
