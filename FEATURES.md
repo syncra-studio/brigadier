@@ -2,7 +2,7 @@
 
 Everything Brigadier does, on Mac, Windows and Linux, with a free iPhone app on top. Each section links
 to its page in the [docs](https://brigadier.sh/docs); [every feature, per system](https://brigadier.sh/docs/features)
-says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) shows every saved 180-turn run against the plain CLIs.
+says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) shows the same 180-message chat in Brigadier, the plain CLIs and two rival apps.
 
 - [The brigade](#the-brigade)
 - [Proof, not claims](#proof-not-claims)
@@ -119,7 +119,7 @@ or 60% of a smaller window, 85k at a clean lull with at least 60k growth after a
 **silently** on your next message in a fresh conversation built from a **deterministic hand-off** rendered
 straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn and no noisy
 divider on routine renewals. **Your rules, corrections, card answers, recent conversation text with tool
-receipts, and a live workboard snapshot stay verbatim across every hand-off.** In 180-turn runs against the plain CLIs as they ship, Brigadier is **faster and cheaper** on every model—up to 10% faster on Claude Code (31.1 vs 34.8 min), 27% to 69% lower cost at list price (Claude Code 28%, Codex 69%, Antigravity 27%), 66% to 77% fewer tokens (Claude Code 66%, Codex 72%, Antigravity 77%), and 168 of 168 facts recalled from memory with 0 invented across all three models (vs 166 of 168 and 2 invented on the plain CLIs).
+receipts, and a live workboard snapshot stay verbatim across every hand-off.** In one 180-message chat per model against the plain CLIs as they ship, Brigadier **cost 21% to 52% less** at list price (Claude Code 21%, Codex 52%, Antigravity 22%) and used 65% to 76% fewer tokens (Claude Code 65%, Codex 74%, Antigravity 76%). It worked 5% to 50% longer (Claude Code 6%, Codex 50%, Antigravity 5%). Both answered all 168 memory questions right, with none made up.
 [Never-ending sessions](https://brigadier.sh/docs/never-ending) · [Benchmarks](https://brigadier.sh/benchmarks)
 
 - Every session runs in its own process, outside the app. Quitting, updating or a crash leaves your
@@ -303,15 +303,15 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
 ## Mockups
 
-See it before it's built. Ask for mockups, or type `/mockup`, and the agent draws live designs right in the chat,
-from your app's own components where it has them. They are real pages: click, type and scroll in them.
+See it before it's built. Ask for mockups, or type `/mockup`, and the agent draws designs and shows them in the chat,
+from your app's own components where it has them. Open them and they are real pages: click, type and scroll in them.
 [Mockups](https://brigadier.sh/docs/mockups)
 
-- One design shows large in the chat. Two or more show as a row of small cards; click one to open them side by side.
+- Each design is a small picture in the chat; click one to open them live, side by side.
 - **Side by side** is an endless canvas in a tab of its own: move, zoom, fit, and step from one design to the next, with
-  the chat's message box over it.
-- **Comment** on any spot of a design. Each comment is a numbered pin and goes to the agent with your next message; a
-  changed design says so on its card.
+  the chat over it. **Play** fills the tab with one design.
+- **Comment** on any spot of a design. Each comment is a numbered pin and goes to the agent with your next message;
+  what it changes comes as a new round, and the earlier ones are kept.
 - **Build** on the design you like has the agent build it in your app. Then open what it built, beside its design.
 - A design can load fonts and pictures from the web. Opening a link in one asks you first.
 - On iPhone too: use a design, swipe between them, comment and build.

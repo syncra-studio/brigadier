@@ -5,6 +5,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { DRAW_WORDS as D, type DrawTheme, fromPage, type FromPage, type ToPage } from "../../../app/shared/draw";
 import { type DrawingHandle, DrawingView } from "../../modules/drawing";
+import { onForget } from "../cache";
 import { Shimmer } from "../compose/motion";
 import { Reveal } from "../kit";
 import { color, draw, radius, text } from "../theme";
@@ -27,14 +28,26 @@ const themeAt = (scale: number): DrawTheme => ({ scheme: "dark", vars: varsAt(sc
 const pageOf = (fragment: string | undefined, scale: number, full?: boolean) =>
   `<!doctype html><html${full ? " data-full" : ""}><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>${draw.css}${PHONE}:root{${Object.entries(varsAt(scale)).map(([name, size]) => `${name}:${size};`).join("")}}</style><script>${OLDER}${draw.js}${fragment === undefined ? draw.live : ""}</script></head><body${fragment === undefined ? " inert" : ""}>${fragment ?? ""}</body></html>`;
 
-const HEIGHTS = "drawing-heights";
-/** What a page filled in, and its height, by drawing: a page that comes back starts from both, the height also after a restart. */
-const states = new Map<string, string>();
-const heights = new Map<string, number>(Object.entries(JSON.parse(localStorage.getItem(HEIGHTS) ?? "{}")));
-function keep<T>(map: Map<string, T>, key: string, value: T) {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > 200) map.delete(map.keys().next().value!);
+/** What a page filled in, and its height, by drawing: a page that comes back starts from both, also after a restart. */
+const states = keptOn<string>("drawing-states");
+const heights = keptOn<number>("drawing-heights");
+function keptOn<T>(place: string) {
+  const map = new Map<string, T>(Object.entries(JSON.parse(localStorage.getItem(place) ?? "{}")));
+  const save = () => localStorage.setItem(place, JSON.stringify(Object.fromEntries(map)));
+  onForget.add((mac) => {
+    for (const key of map.keys()) if (JSON.parse(key)[0] === mac) map.delete(key);
+    save();
+  });
+  return {
+    get: (key: string) => map.get(key),
+    has: (key: string) => map.has(key),
+    keep: (key: string, value: T) => {
+      map.delete(key);
+      map.set(key, value);
+      if (map.size > 200) map.delete(map.keys().next().value!);
+      save();
+    },
+  };
 }
 
 /** As high as most drawings are, and as one still being written is at the least. */
@@ -89,15 +102,12 @@ export function DrawingPage({ ref, fragment, live, written, keptBy, locked, full
     // One still written shows once there is something to see.
     if (!said || (said.type === "height" && !said.px && live === "writing")) return;
     if (said.type === "height") {
-      if (!full) {
-        keep(heights, keptBy, said.px);
-        localStorage.setItem(HEIGHTS, JSON.stringify(Object.fromEntries(heights)));
-      }
+      if (!full) heights.keep(keptBy, said.px);
       setHeight(Math.max(said.px, 1));
       setMost(Math.max(most, said.px));
       setMeasured(true);
       onSaid(said);
-    } else if (said.type === "state") keep(states, keptBy, said.state);
+    } else if (said.type === "state") states.keep(keptBy, said.state);
     // iOS closes the full view itself.
     else if (said.type !== "escape") {
       if (said.type === "ready") {
