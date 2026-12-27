@@ -63,7 +63,7 @@ That is one 180-turn run per model, against each unmodified CLI as it ships. Eve
 
 **Agents that can use everything you use**
 
-- **A full browser, built for agents.** Bring your daily browser over while it stays open: cookies, history, bookmarks and saved passwords, profile by profile, from Chrome, Arc, Brave, Edge and more. Firefox brings all but its passwords, and Safari brings its cookies, with the rest from its own export file. Chrome on Windows locks its cookies, so few come over from there.
+- **A full browser, built for agents.** Bring your daily browser over while it stays open: cookies, history, bookmarks and saved passwords, profile by profile, from Chrome, Arc, Brave, Edge and more. Google sign-ins and Firefox passwords come too. Safari brings its cookies, history and bookmarks, and its passwords from its own export file. On Windows, close that browser first; Chrome there locks its cookies, so few come over.
 - **Passkeys and a vault.** Sign in with passkeys, autofill and one-time codes. Agents sign in from the encrypted vault without ever seeing a password, and only you can use a passkey.
 - **Fast, quiet computer use.** Agents drive your Mac and Windows apps in the background while your pointer stays yours. Eight clicks and a read of the result take about 1.3 seconds.
 - **Real simulators.** Agents boot iOS Simulators and Android emulators, then tap, type and read the screen while you watch live at up to 60 fps. Take over with a click.
@@ -71,7 +71,7 @@ That is one 180-turn run per model, against each unmodified CLI as it ships. Eve
 **An app you'll want to live in**
 
 - **Spaces.** Give work and side projects a space each, with its own icon and a colour that tints the whole window. Swipe between them, and sort chats into nested folders.
-- **Designs before code.** Ask for mockups and use live designs in the chat, side by side. Comment on one, then press Build.
+- **Designs before code.** Ask for mockups and see them in the chat. Open them live side by side, comment on one, then press Build.
 - **Answers you can use.** Agents build charts, tables, forms and small working tools in the chat, on the spot. When a job needs a sign-in or a setting, a card sets it up there.
 - **Schedules.** Have a chat run every hour, every weekday or once a month, and read what it found.
 - **An Inbox you can clear.** Snooze a chat until tonight, tomorrow or Monday. It comes back sooner if it needs you.
