@@ -262,9 +262,9 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   const hint = adding && current ? `Cloning ${current}…` : where === "new" ? `In ${native(parent)}` : goingRepos.length ? `Clones go into ${native(parent)}` : undefined;
   const go = (next: Where, walked = false) => (setTakes(!walked), setWhere(next), rows.reset(), setError(null));
   const side = (each: Where) => ({ where: each, on: where === each, disabled: busy !== null, onClick: () => (where === each ? enter() : go(each)) });
-  /** ↑ and ↓ walk the sources, each showing as it's reached; → opens GitHub's accounts or goes to the source's field; ← shuts them. */
+  /** ↑ and ↓ walk the sources, each showing as it's reached; → opens GitHub's accounts or goes to the source's field; ← shuts them, out of the walk while they still fold. */
   const walk = (event: KeyboardEvent<HTMLElement>) => {
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled")];
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled:not([data-slot=collapsible-content][data-closed] button)")];
     const at = buttons.indexOf(event.target as HTMLButtonElement);
     const head = at >= 0 && buttons[at]!.dataset.where === undefined;
     const step = event.key === "ArrowDown" || (event.key === "ArrowRight" && head && !folded) ? 1 : event.key === "ArrowUp" ? -1 : 0;
