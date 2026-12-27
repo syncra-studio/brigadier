@@ -7,6 +7,7 @@ use super::super::{Past, board, estimate, note, open, pointers, records, room, s
 use super::blocks::{clean, peer_body, receipt, words};
 use super::live::shares;
 use super::rules::ruling;
+use super::waiting;
 use crate::archive::Entry;
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
@@ -29,7 +30,7 @@ fn len(s: &str) -> usize {
 }
 
 /// `s` on one line, within `max` characters: a long one by its start and its end.
-fn cut(s: &str, max: usize) -> String {
+pub(super) fn cut(s: &str, max: usize) -> String {
     let s = clean(s);
     let n = s.chars().count();
     if n <= max {
@@ -52,6 +53,8 @@ struct Said {
     label: String,
     asked: String,
     text: String,
+    /// What it always gets, as one of the newest messages.
+    sure: Option<usize>,
 }
 
 impl Said {
@@ -68,8 +71,20 @@ impl Said {
     }
 }
 
-/// Every decision, newest first, but the messages in `shown`.
-fn said(spec: &Spec, p: &Past, lead: Option<&str>, shown: &[&Entry]) -> Vec<Said> {
+/// Every decision, newest first, but the message that `brought` the brief; `last`, the newest
+/// messages, always get their room.
+fn said(
+    spec: &Spec,
+    p: &Past,
+    lead: Option<&str>,
+    brought: Option<&Entry>,
+    last: &[&Entry],
+) -> Vec<Said> {
+    // An Overnight decision may be logged late: its time is that of what it was made after.
+    let made = |ord: &(u8, u64)| {
+        let before = p.entries.iter().rfind(|e| records::key(&e.at) <= *ord);
+        before.map_or(0, |e| e.ts)
+    };
     let kept = (crate::keeps::list(&spec.dir).into_iter().enumerate()).map(|(k, l)| Said {
         rank: 0,
         ts: l.ts,
@@ -78,10 +93,11 @@ fn said(spec: &Spec, p: &Past, lead: Option<&str>, shown: &[&Entry]) -> Vec<Said
         label: format!("kept {}", k + 1),
         asked: String::new(),
         text: l.text,
+        sure: None,
     });
-    let answers = p.answers.iter().map(|(at, text, by, _)| Said {
+    let answers = p.answers.iter().map(|(at, text, by, ord)| Said {
         rank: 1,
-        ts: p.answered.get(at).copied().unwrap_or(0),
+        ts: p.answered.get(at).copied().unwrap_or_else(|| made(ord)),
         at: at.clone(),
         user: by.is_empty(),
         label: match by.as_str() {
@@ -90,10 +106,11 @@ fn said(spec: &Spec, p: &Past, lead: Option<&str>, shown: &[&Entry]) -> Vec<Said
         },
         asked: cut(p.asked.get(at).map_or("", |a| a), LONG),
         text: cut(text, LONG),
+        sure: None,
     });
     let messages = (p.entries.iter())
         .filter(|e| by_user(e) || from_lead(e, lead))
-        .filter(|e| !shown.iter().any(|s| s.at == e.at))
+        .filter(|e| brought.is_none_or(|b| b.at != e.at))
         .map(|e| {
             let text = body(spec, e);
             let user = e.from == "user";
@@ -105,6 +122,7 @@ fn said(spec: &Spec, p: &Past, lead: Option<&str>, shown: &[&Entry]) -> Vec<Said
                 label: format!("#{} {}", e.at, if user { "user" } else { "your lead" }),
                 asked: String::new(),
                 text: cut(&text, LONG),
+                sure: (last.iter().any(|l| l.at == e.at)).then(|| 800 / last.len()),
             }
         });
     let mut all: Vec<Said> = kept.chain(answers).chain(messages).collect();
@@ -119,12 +137,12 @@ fn by_user(e: &Entry) -> bool {
     e.from == "user" && e.who.is_empty()
 }
 
-fn from_lead(e: &Entry, lead: Option<&str>) -> bool {
+pub(super) fn from_lead(e: &Entry, lead: Option<&str>) -> bool {
     e.from == "peer" && lead == Some(e.who.as_str())
 }
 
 /// A message's own words, what it pasted among them, or its files' names when it's only files.
-fn body(spec: &Spec, e: &Entry) -> String {
+pub(super) fn body(spec: &Spec, e: &Entry) -> String {
     let text = peer_body("", &words(&spec.dir, e));
     match text.is_empty() {
         true => format!("(only files: {})", e.sent.join(", ")),
@@ -135,13 +153,16 @@ fn body(spec: &Spec, e: &Entry) -> String {
 /// `all` within `max` characters: each rank's newest, long ones cut before any is left out, and
 /// one line saying how many were and what reads them.
 fn decided(id: &str, all: &[Said], end: u64, max: usize) -> String {
-    let mut left = max.saturating_sub(LEFT_OUT);
     let size = |i: usize, most: usize| len(&all[i].line(end, most));
-    let mut most: Vec<Option<usize>> = vec![None; all.len()];
+    let mut most: Vec<Option<usize>> = all.iter().map(|s| s.sure).collect();
+    let sure = (0..all.len()).filter_map(|i| Some(size(i, all[i].sure?)));
+    let mut left = max.saturating_sub(LEFT_OUT + sure.sum::<usize>());
     for rank in 0..4 {
-        let mine: Vec<usize> = (0..all.len()).filter(|&i| all[i].rank == rank).collect();
+        let mine: Vec<usize> = (0..all.len())
+            .filter(|&i| all[i].rank == rank && all[i].sure.is_none())
+            .collect();
         // The ranks after it keep up to a third.
-        let after = (0..all.len()).filter(|&i| all[i].rank > rank);
+        let after = (0..all.len()).filter(|&i| all[i].rank > rank && all[i].sure.is_none());
         let after: usize = after.map(|i| size(i, LONG)).sum();
         let room = left - after.min(left / 3);
         let mut used = 0;
@@ -192,8 +213,16 @@ fn decided(id: &str, all: &[Said], end: u64, max: usize) -> String {
     out
 }
 
-/// The newest messages, where the turn stood, and the last thing that came in from anyone else.
-fn here(spec: &Spec, f: &Fold, p: &Past, last: &[&Entry], lead: Option<&str>) -> String {
+/// The newest messages, where the turn stood, and the last thing that came in from anyone else
+/// but those in `waiting`.
+fn here(
+    spec: &Spec,
+    f: &Fold,
+    p: &Past,
+    last: &[&Entry],
+    lead: Option<&str>,
+    waiting: &[(String, String)],
+) -> String {
     let mut out = String::from("\n## Where you were\n");
     for e in last {
         let who = match e.from {
@@ -214,15 +243,17 @@ fn here(spec: &Spec, f: &Fold, p: &Past, last: &[&Entry], lead: Option<&str>) ->
             ),
         };
         out += &format!(
-            "- {who} last message (#{}, {}; {answered}): {}{files}\n",
-            e.at,
-            clock(e.ts, p.end),
-            cut(&body(spec, e), 800 / last.len())
+            "- {who} last message is #{} above; {answered}{files}\n",
+            e.at
         );
     }
     let after = last.iter().map(|e| records::key(&e.at)).max();
     let since = (p.entries.iter())
-        .rfind(|e| matches!(e.from, "worker" | "peer") && !from_lead(e, lead))
+        .rfind(|e| {
+            matches!(e.from, "worker" | "peer")
+                && !from_lead(e, lead)
+                && !waiting.iter().any(|w| w.0 == e.who)
+        })
         .filter(|e| after.is_none_or(|l| records::key(&e.at) > l));
     if let Some(e) = since {
         let what = match e.from {
@@ -257,7 +288,7 @@ fn here(spec: &Spec, f: &Fold, p: &Past, last: &[&Entry], lead: Option<&str>) ->
             out += &format!("  {}\n", cut(&receipt(spec, e), 220));
         }
     }
-    out
+    out + &waiting::section(waiting)
 }
 
 /// The state now, each part apart, for `shares`.
@@ -323,7 +354,7 @@ fn rest(spec: &Spec, p: &Past) -> String {
         out += "- where your workers and their reviews stand: `brigadier sessions`; a worker's result: `brigadier read <its id>`\n";
     }
     out + &format!(
-        "- the kept lines, whole: `brigadier keep --json`\n- anything said or done here: `brigadier search \"<words>\" --in {id}`; a step's whole output: `brigadier read {id}#<n> --raw` writes it to a file\n- the long note, with more of the to-do list, the files changed and the last turns: `brigadier read {id} --note`\n"
+        "- the kept lines, whole: `brigadier keep --json`\n- anything said or done here: `brigadier search \"<words>\" --in {id}`\n- the long note, with more of the to-do list, the files changed and the last turns: `brigadier read {id} --note`\n"
     )
 }
 
@@ -346,18 +377,17 @@ pub(in super::super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     .flatten()
     .collect();
     last.sort_by_key(|e| std::cmp::Reverse(records::key(&e.at)));
-    let shown: Vec<&Entry> = last.iter().copied().chain(brought).collect();
-    let all = said(spec, p, lead, &shown);
+    let all = said(spec, p, lead, brought, &last);
     let whole: usize = all.iter().map(|s| len(&s.line(p.end, LONG))).sum();
 
     let mut top = format!(
-        "[Brigadier, after this compaction: what was decided in session {id}, where you were, and the state now. `brigadier read {id}#<n> --around 0` opens entry #n whole; \"…\" marks a cut.]\n"
+        "[Brigadier, after this compaction: what was decided in session {id}, where you were, and the state now. `brigadier read {id}#<n> --around 0` opens entry #n alone, and `--raw` in place of `--around 0` writes it whole to a file; \"…\" marks a cut.]\n"
     );
     if f.turn.is_some() {
         top += MID_TURN;
     }
     top += "\n## Decided, the newest first: a newer line wins over an older one\n";
-    let here = here(spec, f, p, &last, lead);
+    let here = here(spec, f, p, &last, lead, &waiting::list(spec, p, lead));
     let (now, rest) = (now(spec, f, p), rest(spec, p));
     let state: usize = now.iter().map(|s| s.len()).sum();
     let draw = |most: usize| {

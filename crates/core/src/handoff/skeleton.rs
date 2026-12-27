@@ -10,6 +10,7 @@ mod fact;
 mod live;
 mod recovery;
 mod rules;
+mod waiting;
 
 use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
