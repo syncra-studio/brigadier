@@ -13,6 +13,7 @@ import { pathOf } from "../../../../shared/markdown";
 import { fileManager } from "../../../../shared/files";
 import type { ToolStep } from "../../../../shared/live-work";
 import { fileName, useSeenWords } from "../../../../shared/thread-rows";
+import { IMAGE_WORDS } from "../../../../shared/words";
 import { Images } from "../../icons/browser";
 import { useKept } from "../../thread/kept";
 import { Chevron, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
@@ -84,33 +85,40 @@ async function smallOf(url: string, size: Size): Promise<string> {
   }
 }
 
-/** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small, the viewer stepping through all. One that's gone is only counted. */
-export function SeenRow({ keep, members }: { keep: string; members: readonly Item[] }) {
+/** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small, the viewer stepping through all. Folded, and none read, until it's opened; one that's gone is said after the rest. `opened`: by find or a jump, which `onFold` takes back. */
+export function SeenRow({ keep, members, opened, onFold }: { keep: string; members: readonly Item[]; opened: boolean; onFold: () => void }) {
   const owner = useContext(SessionOfThread)?.id ?? "";
   const { words, live, seen } = useSeenWords(members);
-  const [open, setOpen] = useKept(`${keep}:seen`, true);
+  // A click's is its own: the list, which counts no match in an opened group's steps, still counts these by name.
+  const [clicked, setClicked] = useKept(`${keep}:seen`);
+  const open = opened || clicked;
+  const toggle = () => {
+    setClicked(!open);
+    if (opened) onFold();
+  };
   const [, drawn] = useState(0);
   const keyOf = (step: ToolStep) => `${owner}\n${step.id}`;
   useEffect(() => {
+    if (!open) return;
     let on = true;
     for (const step of seen) {
-      if (looked.has(keyOf(step))) continue;
+      // One that was gone is looked for again: it may be back.
+      if (looked.get(keyOf(step))) continue;
       void lookAt(owner, step).catch(() => null).then((picture) => {
         looked.set(keyOf(step), picture);
         if (on) drawn((n) => n + 1);
       });
     }
     return () => void (on = false);
-  }, [owner, seen.map((step) => step.id).join("\n")]);
+  }, [open, owner, seen.map((step) => step.id).join("\n")]);
   const shown = seen.flatMap((step) => {
     const picture = looked.get(keyOf(step));
     return picture ? [{ id: step.id, ...picture }] : [];
   });
-  // Its place is held while one is on its way.
-  const strip = live || shown.length > 0 || seen.some((step) => !looked.has(keyOf(step)));
+  const strip = live || seen.length > 0;
   return (
     <div className="flex min-w-0 flex-col">
-      <button type="button" disabled={!strip} aria-expanded={strip ? open : undefined} onClick={() => setOpen(!open)} className={cx(ROW, strip && TOGGLE)}>
+      <button type="button" disabled={!strip} aria-expanded={strip ? open : undefined} onClick={toggle} className={cx(ROW, strip && TOGGLE)}>
         <StepIcon icon={Images} />
         <Words verb={words} live={live} />
         {strip && <Chevron />}
@@ -126,6 +134,7 @@ export function SeenRow({ keep, members }: { keep: string; members: readonly Ite
               </ImageContextMenu>
             </ImagePreview>
           ))}
+          {seen.some((step) => looked.get(keyOf(step)) === null) && <span className="text-sm text-muted-foreground">{IMAGE_WORDS.missing}</span>}
         </div>
       )}
     </div>
