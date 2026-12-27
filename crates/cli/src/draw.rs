@@ -40,7 +40,6 @@ fn wrong<T>(why: impl Into<String>) -> io::Result<T> {
 /// An agent's own. An answer or a skip is only the user's press in the app, so none is taken here.
 pub(super) fn agent(data: &Path, id: &str, args: &[String]) -> Value {
     let done = match args {
-        [] => return json!({"ok": true, "text": GUIDE}),
         [arg] if arg == "help" => return json!({"ok": true, "text": GUIDE}),
         [arg, name] if arg == "help" => {
             let part = PARTS.iter().find(|(part, _)| part == name);
@@ -56,7 +55,7 @@ pub(super) fn agent(data: &Path, id: &str, args: &[String]) -> Value {
             show(data, id, drawing, Some(text))
         }
         _ => wrong(
-            "Use `brigadier draw start \"<title>\" [--ask \"<send label>\"]`, then `brigadier draw show <id> [--text \"<plain summary>\"]`. `brigadier draw help` has the guide.",
+            "Use `brigadier draw start \"<title>\" [--ask \"<send label>\"]`, then `brigadier draw show <id> [--text \"<plain summary>\"]`.",
         ),
     };
     done.unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))

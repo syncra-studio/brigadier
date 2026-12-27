@@ -24,7 +24,7 @@ pub(super) fn verb(
         w.rest
             .get(i)
             .copied()
-            .ok_or(format!("Not sent: give {what}: brigadier sim --help."))
+            .ok_or_else(|| super::wrong(&format!("Not sent: give {what}."), w.verb))
     };
     match w.verb {
         "shutdown" => {

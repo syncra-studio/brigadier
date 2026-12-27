@@ -222,6 +222,9 @@ fn start(data: &Path, id: &str, spec: &Spec, o: &Overnight, first: bool) -> Resu
     Err(why)
 }
 
+/// How the agent that tries it says what it saw of a part.
+pub(super) const TRIED: &str = "brigadier overnight tried <n> works|broken|couldnt \"<what you did and what you saw, in one sentence>\" [--picture <its screenshot's file name>]";
+
 fn brief(spec: &Spec, o: &Overnight) -> String {
     let over = o.over.clone().unwrap_or_default();
     let part = |at: usize| {
@@ -268,7 +271,7 @@ How to open or run it, in its builder's words: {said}{page}
 Use it only where its own users do: a page with `brigadier browser`{extensions}, a command by running it (`brigadier help browser` says how, and so on). Use the last version: what runs or was built may be older than the last change, so unless it follows the files by itself, build it and start your own with `brigadier preview`, under a new name. Go through each part for real, from start to end. Reading code, a build or a passing test isn't using it. Change nothing here: no edit, no commit. Pay, send, publish or delete nothing real{may}. Never ask, not even with `ask-secret`: nobody answers. If the project gives a test card, type it in yourself.
 
 After each part, at once:
-brigadier overnight tried <n> works|broken|couldnt \"<what you did and what you saw, in one sentence>\" [--picture <its screenshot's file name>]
+{TRIED}
 Take a picture of each part that can be seen, with that part in it. `couldnt` is for what can't be tried from here, with why.
 
 Last, once:

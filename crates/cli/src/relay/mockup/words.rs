@@ -9,7 +9,9 @@ pub const HELP: &str = "MOCKUPS: sets of designs the user tries, comments on and
 
 brigadier mockup draw \"<set>\" --level 0|1|2 --count <n> \"<words>\"   a new set
 brigadier mockup draw \"<set>\" --design \"<name>\"… \"<words>\"        its next round
-brigadier mockup build <design>     brigadier mockup list
+brigadier mockup continue \"<set>\"
+brigadier mockup build <design>
+brigadier mockup list
 
 1) Before a new set, ask both on one question card, before any research. Skip one only if the user's words in this chat answer it.
    - How many directions? One, Three, Five (--count)
@@ -24,6 +26,11 @@ brigadier mockup build <design>     brigadier mockup list
 4) After a draw, end your turn: you hear when it's ready. Don't wait, and don't describe the designs.
 A question: answer it, change nothing. \"Build this\": run build, never build it yourself. Until then leave the app's code alone.
 ";
+
+/// The forms a worker of a set can run, for a wrong call of its own.
+pub(super) const WORKER: &str = "brigadier mockup look <page> [--width <pixels>] [--click \"<words>\"] [--type \"<text>\"] [--press <key>]
+brigadier mockup building <local address or picture file>
+brigadier mockup built <local address or picture file>";
 
 /// How a page is written, checked and shown: in the drawing worker's brief alone.
 const GUIDE: &str = include_str!("guide.txt");

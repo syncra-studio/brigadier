@@ -11,6 +11,7 @@ mod reason;
 mod setup;
 mod signs;
 
+use crate::agent::form::taught;
 use crate::agent::refuse;
 use crate::routing::asked;
 use brigadier_core::offer::{self, Feature, Field, find};
@@ -191,16 +192,16 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
             "--asked" => &mut quote,
             "--json" => continue,
             a if a.starts_with("--") => {
-                return Err(format!(
-                    "`brigadier offer` doesn't take {a}. `brigadier offer --help` shows how."
-                ));
+                let why = format!("`brigadier offer` doesn't take `{a}`.");
+                return Err(taught(&why, guide::help(), args));
             }
             a => {
                 words.push(a);
                 continue;
             }
         };
-        *into = each.next().ok_or_else(|| format!("{a} needs a value."))?;
+        let why = format!("{a} needs a value.");
+        *into = (each.next()).ok_or_else(|| taught(&why, guide::help(), args))?;
     }
     let (id, target) = match words[..] {
         [id] => (id, ""),
@@ -286,9 +287,7 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
     if !f.setup
         && let Some(lack) = lacks(f, &values)
     {
-        return Err(format!(
-            "{lack} Give it in --fields; `brigadier offer --help` shows them."
-        ));
+        return Err(format!("{lack} Give it in --fields: {}.", guide::fields(f)));
     }
     put(
         &card,

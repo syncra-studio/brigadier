@@ -37,12 +37,12 @@ The user's notes in your project, pinned first, then the newest: id, name and fi
         ),
         "skill" => (
             "brigadier skill [<name>] [--json]
-brigadier skill run <name> [--on claude|codex|opencode] [--timeout S] [<args>…]
+brigadier skill run <name> [--on <agent>] [--timeout S] [<args>…]
 
 The user's skills and the agents' own commands: Brigadier's library for this project first, then each
 agent's, each marked with the agents it runs on, less those removed or off for it in Settings › Plugins.
 With a name, prints that skill's SKILL.md whole and its folder; read its other files there yourself.
-`run` runs one on the agent that has it (--on picks one), in your folder, and waits for its result,
+`run`, a lead's only, runs one on the agent that has it (--on picks one), in your folder, and waits for its result,
 up to S seconds (600 by default and at most): give your shell call that long. It runs at your level,
 and its prompts and questions come to you: answer with `brigadier send <id>#<request> --allow`, `--deny
 \"<reason>\"` or `\"<answer>\"`, then `brigadier wait <id>`. Your stop stops it.",
@@ -52,8 +52,8 @@ and its prompts and questions come to you: answer with `brigadier send <id>#<req
         "search" => (
             "brigadier search \"<words>\" [--in <id>] [--from F] [--file <path>] [--json]
 
-Every session's past, yours and archived ones too (a worker's: its own session tree only): the messages, tool calls and errors holding every
-word, newest first, each with its local time under a reference like s-abc#123 that `brigadier read s-abc#123` opens.
+Every session's past, archived ones too; for a worker, only its own, its lead's and the lead's
+workers'. Gives the messages, tool calls and errors holding every word, newest first, each with its local time under a reference like s-abc#123 that `brigadier read s-abc#123` opens.
 With none and two words or more, the closest by any of them, best first, under a line saying so.
 --in keeps one session, --from one sender (user, agent, worker, peer, tool, error, brigadier: its own
 lines, as a worker's start and end), --file the steps
@@ -93,7 +93,7 @@ into the folder since this chat started is on the map from its next start.",
         ),
         "mockup" => (mockup::HELP, mockup::VALUES, &[]),
         "instructions" => (
-            "brigadier instructions [--json]\n\nThe user's global rule files (Claude Code's CLAUDE.md, Codex's AGENTS.md, and OpenCode's for an OpenCode agent) and this project's CLAUDE.md and AGENTS.md from its repo root down to your folder, each whole with the files it names by @path. Run it before your first step on a task and follow them as if written in your instructions.",
+            "brigadier instructions [--json]\n\nThe user's global rule files and this project's, from its repo root down to your folder, each whole with the files it names by @path. You start with them; this prints them again.",
             &[],
             &[],
         ),
@@ -198,6 +198,11 @@ pub fn run(
 /// The caller's project's notes: list, read one whole, or (leads only) add one [D913 D921].
 fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
     use crate::attach::note;
+    let wrong = |why: &str| {
+        let guide = spec("notes").map_or("", |s| s.0);
+        let said: Vec<&str> = (["notes"].iter().chain(words)).copied().collect();
+        crate::agent::refuse(&crate::agent::form::taught(why, guide, &said))
+    };
     if words.is_empty() {
         let list = note::listed(data, me, None).unwrap_or_default();
         let text: String = (list.iter())
@@ -242,13 +247,11 @@ fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
                     Err(e) => crate::agent::refuse(&e.to_string()),
                 }
             }
-            _ => crate::agent::refuse(
-                "`brigadier notes add` takes a title and text (or `-` / `--file <path>`). `brigadier notes --help` shows how.",
-            ),
+            _ => wrong("It takes a title and a text."),
         };
     }
     if words.len() > 1 || words[0].starts_with('-') {
-        return crate::agent::refuse("Not a notes option. `brigadier notes --help` shows how.");
+        return wrong("It takes one note's id, or add.");
     }
     let id = words[0];
     match note::text_of(data, me, id) {

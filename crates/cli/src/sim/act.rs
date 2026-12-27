@@ -36,7 +36,7 @@ pub(super) fn act(
         .rest
         .first()
         .copied()
-        .ok_or("Not sent: brigadier sim --help for this verb's words.")?;
+        .ok_or_else(|| super::wrong("Not sent: something is missing.", w.verb))?;
     // Only an element to find needs the screen read: the rest go without it.
     let finds = match w.verb {
         "alert" => true,

@@ -208,10 +208,13 @@ fn checked(
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
     if !VERBS.contains(&w.verb) {
-        return Err(refuse(&format!(
-            "`brigadier computer {}` isn't a command. `brigadier computer --help` lists them.",
-            w.verb
-        )));
+        let why = format!("`brigadier computer` has no `{}`.", w.verb);
+        let why = if w.verb.is_empty() {
+            "Name a command."
+        } else {
+            &why
+        };
+        return Err(refuse(&crate::agent::form::listed(why, HELP, "computer")));
     }
     if !super::on(data) {
         return Err(off_refusal(data));

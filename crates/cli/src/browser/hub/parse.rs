@@ -1,5 +1,6 @@
 //! Command-line parsing for `brigadier browser <action> ...`.
 
+use crate::agent::form::taught;
 use crate::agent::refuse;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -63,19 +64,18 @@ pub(super) fn words(args: &[String]) -> Result<Words<'_>, Value> {
         values: HashMap::new(),
         flags: HashSet::new(),
     };
+    let wrong = |why: &str| refuse(&taught(why, super::HELP, args));
     let mut it = args.iter().skip(2).map(String::as_str);
     while let Some(a) = it.next() {
         if VALUES.contains(&a) {
             let v = it
                 .next()
-                .ok_or_else(|| refuse(&format!("{a} needs a value.")))?;
+                .ok_or_else(|| wrong(&format!("{a} needs a value.")))?;
             w.values.insert(a, v);
         } else if FLAGS.contains(&a) {
             w.flags.insert(a);
         } else if a.starts_with("--") && w.rest.is_empty() {
-            return Err(refuse(&format!(
-                "`{a}` isn't an option of `brigadier browser`. `brigadier browser --help` shows them."
-            )));
+            return Err(wrong(&format!("`brigadier browser` doesn't take `{a}`.")));
         } else {
             w.rest.push(a);
         }
