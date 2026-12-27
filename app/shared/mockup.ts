@@ -65,8 +65,8 @@ export function drawingOf(board: Board | undefined, names: readonly string[], st
 type Drawn = ReturnType<typeof drawingOf>[number];
 /** Whether a design of the set being drawn is still to come, new or changed. */
 export const toCome = (each: Drawn) => !each.frame || !!each.coming;
-/** Whether a design is a draft: one that works, tried before its set is shown, so it can't be built yet. */
-export const isDraft = (board: Board | null | undefined, frame: string | undefined) => !!board?.stage?.drafts.some((each) => each.id === frame);
+/** Whether a design is a draft: one that works while its round is still drawn, so it can't be built yet. */
+export const isDraft = (board: Board | null | undefined, frame: string | undefined) => !!board?.frames.some((each) => each.id === frame && each.state === "drawing");
 /** Those of them the chat shows: only what this change is about, where that is named, and what else was drawn for it. The Mockups tab has the whole set. */
 export const askedOf = (board: Board | undefined, designs: readonly Drawn[]) => designs.filter((each) => !board?.stage?.names.length || toCome(each) || isDraft(board, each.frame));
 /** The version of a set as it's looked at: while it's drawn, already the one it will be shown as, so the design looked at stays when it is. An older round has none: it stays as it was left. */
@@ -117,6 +117,7 @@ export type BoardFrame = {
   y: number;
   w: number;
   h: number;
+  /** A direction is `drawing` till its round ends, also once it can be seen (`good`): `ready` can be built. */
   state: "drawing" | "ready" | "failed" | "stopped";
   level: BoardLevel;
   /** The section being drawn now, then how many are drawn of how many planned. */
@@ -232,8 +233,8 @@ export type BoardStatus =
   | { phase: "stopped"; failed: boolean; count?: string }
   | { phase: "built"; name: string };
 
-/** A stopped direction drawn far enough to play and build. */
-export const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state === "stopped" && f.drawn > 0);
+/** A direction drawn far enough to play, also while its round is still drawn. */
+export const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state !== "failed" && f.drawn > 0);
 
 /** The directions in a line: how many are ready of all of them, and how many stopped or failed. */
 function readyCount(dirs: BoardFrame[]): string {
@@ -253,7 +254,7 @@ export function boardStatus(board: Board): BoardStatus {
   const at = all.find((f) => f.state === "drawing");
   const dirs = directionsOf(board, at ? roundOf(at) : Math.max(1, ...all.map(roundOf)));
   const ready = dirs.filter((f) => f.state === "ready").length;
-  const drawing = () => (dirs.some((f) => f.state === "drawing") ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready, of: dirs.length } as const)) : null);
+  const drawing = () => (dirs.some((f) => f.state === "drawing") ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready: dirs.filter(hasPage).length, of: dirs.length } as const)) : null);
   if (!board.picked) return drawing() ?? (ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(dirs) });
   const name = board.frames.find((f) => f.id === board.picked)?.name ?? "";
   const built = board.frames.findLast((f) => f.kind === "built");

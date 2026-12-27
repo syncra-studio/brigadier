@@ -67,7 +67,7 @@ pub struct Frame {
     pub y: f64,
     pub w: f64,
     pub h: f64,
-    /// `drawing`, `ready`, `failed` or `stopped`.
+    /// `drawing`, `ready`, `failed` or `stopped`: a direction is `drawing` till its round ends.
     pub state: String,
     pub level: u8,
     #[serde(skip_serializing_if = "Option::is_none")]

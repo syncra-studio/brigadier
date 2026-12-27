@@ -43,9 +43,9 @@ fn wants(b: &Board, on: Option<&str>, named: &[(&str, &str)], count: Option<u32>
             .filter(|f| f.kind == "direction")
             .or_else(|| b.design(q, 0));
         // One still to come is drawn from what it was to be.
-        let from = f.and_then(|f| match f.state.as_str() {
-            "drawing" => f.from.clone(),
-            _ => Some(f.id.clone()).filter(|id| b.has(id)),
+        let from = f.and_then(|f| match f.seen() {
+            false => f.from.clone(),
+            true => Some(f.id.clone()).filter(|id| b.has(id)),
         });
         let want = Want {
             name: f.map_or(q, |f| &f.name).into(),
@@ -94,7 +94,7 @@ pub(super) fn start(
         b.count = n;
     }
     let going = b.going().map(|r| r.round);
-    let seen = |n: u32| b.round_designs(n).any(|f| f.state != "drawing");
+    let seen = |n: u32| b.round_designs(n).any(Frame::seen);
     let (round, ended, same) = match going {
         Some(n) if !seen(n) => {
             if on.is_none() && named.is_empty() && count.is_none() {
@@ -212,7 +212,8 @@ pub(super) fn join(
         let f = b.frame_mut(&fid).ok_or("That design is gone.")?;
         (f.name, f.url) = (d.name.clone(), address(&c.url, &d.name));
         (f.shot, f.small, f.h) = (Some(shot), small, d.h);
-        (f.state, f.good, f.drawn, f.error) = ("ready".into(), true, 1, None);
+        // Seen, but `drawing` till its round ends: only then can it be built.
+        (f.good, f.drawn, f.error) = (true, 1, None);
         f.at = now_ms();
         // Its look before this one was never final: it goes.
         for old in [was.shot, was.small].into_iter().flatten() {
@@ -316,7 +317,7 @@ fn said(b: &Board, r: &Round, why: &str) -> String {
 
 /// A round's designs that can be seen, each with its id.
 pub(super) fn names(b: &Board, round: u32) -> String {
-    let its = b.round_designs(round).filter(|f| f.state != "drawing");
+    let its = b.round_designs(round).filter(|f| f.seen());
     let its: Vec<_> = its.map(|f| format!("{} ({})", f.name, f.id)).collect();
     its.join(", ")
 }

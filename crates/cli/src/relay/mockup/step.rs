@@ -37,7 +37,7 @@ pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
             .then_some(said)
     });
     let last = newest(Path::new(&b.folder)).filter(|(at, _)| *at > r.at);
-    let seen = || its().filter(|f| f.state != "drawing");
+    let seen = || its().filter(|f| f.seen());
     let unseen = |n: &&String| !n.is_empty() && !seen().any(|f| alike(&f.name, n));
     let next = its().map(|f| &f.name).find(unseen);
     // Its last file is a design's that no look has passed as it is now.
@@ -48,7 +48,7 @@ pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
     let quiet = (f.turn.as_ref()).is_some_and(|t| {
         t.tools.is_empty() && t.tools_since > 0 && now_ms() > t.tools_since + THOUGHT
     });
-    let left = its().any(|f| f.state == "drawing");
+    let left = its().any(|f| !f.seen());
     let (kind, name) = if let Some(said) = looks {
         let named = known().filter(|n| said.contains(&format!("{}.html", slug(n))));
         let named = named.max_by_key(|n| n.len());

@@ -26,6 +26,11 @@ impl Frame {
         self.round.max(1)
     }
 
+    /// Whether the user can see it: once a look passed, also while its round is drawn on.
+    pub fn seen(&self) -> bool {
+        self.kind == "direction" && (self.state != "drawing" || self.good)
+    }
+
     fn drawn_in(&self, round: u32) -> bool {
         self.kind == "direction" && self.nth_round() == round
     }
@@ -34,7 +39,7 @@ impl Frame {
 impl Board {
     /// The designs that can be seen, of every round.
     pub fn designs(&self) -> impl Iterator<Item = &Frame> + Clone {
-        (self.frames.iter()).filter(|f| f.kind == "direction" && f.state != "drawing")
+        self.frames.iter().filter(|f| f.seen())
     }
 
     /// Every design of `round`, those still to come too.
@@ -74,16 +79,19 @@ impl Board {
         round
     }
 
-    /// Ends the round being drawn with what it has: none is no `ready` one. The comments its worker
-    /// had are done with it, or open again. Which it was.
+    /// Ends the round being drawn with what it has, `ready` to build from now: none is no `ready`
+    /// round. The comments its worker had are done with it, or open again. Which it was.
     pub fn end(&mut self, state: &str) -> Option<Round> {
         let round = self.going()?.round;
         // What wasn't redrawn yet answers no comment.
         let due: Vec<String> = (self.round_designs(round))
-            .filter(|f| f.state == "drawing")
+            .filter(|f| !f.seen())
             .filter_map(|f| f.from.clone())
             .collect();
         self.clear(round);
+        for f in self.frames.iter_mut().filter(|f| f.drawn_in(round)) {
+            f.state = "ready".into();
+        }
         let state = match state {
             "ready" if self.round_designs(round).next().is_none() => "failed",
             state => state,
@@ -104,7 +112,7 @@ impl Board {
 
     /// Takes out what `round` has that can't be seen yet.
     pub fn clear(&mut self, round: u32) {
-        (self.frames).retain(|f| !f.drawn_in(round) || f.state != "drawing");
+        (self.frames).retain(|f| !f.drawn_in(round) || f.seen());
         self.reflow();
     }
 
