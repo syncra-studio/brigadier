@@ -457,8 +457,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     // Why it isn't on its Use pick, before its brief; made again after a restart, drawn once [C38].
     let key = format!("start:{}", r.cid);
     crate::accounts::told(data, &r.wid, ran["fell_back"].as_str(), &key)?;
-    let merge =
-        (branch.as_deref().zip(r.base.as_deref())).map(|(b, base)| (parent.cwd.as_str(), b, base));
+    let merge = branch.as_deref().zip(r.base.as_deref());
     let into = r.project.is_none().then(|| edits(data, &r.root)).flatten();
     let folder = into.as_ref().map(|(dir, of)| (dir.as_str(), of.as_str()));
     let land = land_line(merge, !r.review.is_null(), folder);

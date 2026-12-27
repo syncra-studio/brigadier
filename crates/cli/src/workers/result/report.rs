@@ -180,17 +180,11 @@ pub(in crate::workers) fn write_as(
         let from = start.as_deref().filter(|_| merged).unwrap_or(base);
         let ahead = mine(&cwd, start.as_deref(), &format!("{from}..HEAD")).len();
         commits = if merged { made } else { ahead };
-        let n = match merged {
-            true => format!("{made} commits of its own"),
-            false => format!("{ahead} commits of its own not in {base}"),
+        // How many it made is on its merge line above.
+        text += &match commits {
+            0 => format!("Its branch {branch}, from {base}.\n"),
+            _ => format!("Its commits: `git log --oneline {from}..{branch}`\n"),
         };
-        let extra = match commits {
-            0 => String::new(),
-            _ => format!(
-                " (commit subjects omitted; run `git log --oneline {from}..{branch}` to inspect)"
-            ),
-        };
-        text += &format!("Its branch {branch}, from {base}: {n}{extra}\n");
         // Its own changes: from where it forked, the base's upstream when it rebased onto that [D456].
         // With no commits of its own, none: a merge's diff is others' work [O18 N2].
         let own = match (merged, commits) {
@@ -237,12 +231,11 @@ pub(in crate::workers) fn write_as(
                 .map(|p| p.cwd)
                 .unwrap_or_default();
             let why = if git(&to, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some() {
-                format!("{to} is mid-merge")
+                format!(": {to} is mid-merge")
             } else {
-                crate::workers::merge::why(data, wid)
-                    .unwrap_or_else(|| format!("{ahead} commits of its own {base} doesn't have"))
+                crate::workers::merge::why(data, wid).map_or(String::new(), |w| format!(": {w}"))
             };
-            top += &format!("Merged into {base}: no, {why}.\n");
+            top += &format!("Merged into {base}: no, {ahead} commits of its own{why}.\n");
             merge = format!("unmerged={base}");
         }
     }
@@ -258,13 +251,8 @@ pub(in crate::workers) fn write_as(
         let from = fork(&at, &base);
         let start = (core::worktrees::lands(&rec).ok().flatten()).map(|l| l.base_commit);
         let made = mine(&at, start.as_deref(), &format!("{from}..HEAD")).len();
-        let extra = match made {
-            0 => String::new(),
-            _ => format!(" (commit subjects omitted; git log: `brigadier read {wid}`)"),
-        };
-        text += &format!(
-            "In {name}, its branch {branch}, from {base}: {made} commits of its own{extra}\n"
-        );
+        text +=
+            &format!("In {name}, its branch {branch}, from {base}: {made} commits of its own\n");
         let dirty = git_lines(&at, &["status", "--porcelain"], 20);
         if !dirty.is_empty() {
             text += &format!("Uncommitted in {name}:\n  {}\n", dirty.join("\n  "));

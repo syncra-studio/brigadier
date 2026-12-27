@@ -1,8 +1,8 @@
 //! Whether a worker's new commits need an adversarial review, from the commits [beat-competitors
 //! D35, D46, D56; review-design rev 2 §3 A]. Docs, lockfiles and generated files leave first, for
 //! every trigger alike; a small change that touches no risky file is skipped; what's left is
-//! reviewed when it touches risky files, is large, took many commits, or its last check failed;
-//! its author may ask, never waive. What none of these decide goes to a quick look by a small model
+//! reviewed when it touches risky files, is large, took many commits, or its last check failed.
+//! What none of these decide goes to a quick look by a small model
 //! (`Need::Look`): no list of path words [D52, D59]. The reviewer's effort scales with the size.
 
 use super::listed::listed;
@@ -212,24 +212,13 @@ fn plural(n: u64, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
-/// Whether it needs a review, and why, in the result's words. `asked`: the author's last message;
-/// `run`: the fold's last recognised check.
-pub fn needs(spans: &[Span], run: Option<&Run>, asked: Option<&str>) -> Need {
+/// Whether it needs a review, and why, in the result's words. `run`: the fold's last recognised
+/// check.
+pub fn needs(spans: &[Span], run: Option<&Run>) -> Need {
     let shown = |s: &Span, f: &Value| match s.repo.as_str() {
         "" => format!("`{}`", f["path"].as_str().unwrap_or("")),
         r => format!("`{r}/{}`", f["path"].as_str().unwrap_or("")),
     };
-    // Its author's ask, the last line of its last message: holds even with nothing counted.
-    let last = asked.and_then(|m| m.lines().rev().map(str::trim).find(|l| !l.is_empty()));
-    if let Some(why) = last.and_then(|l| l.strip_prefix("Review: wanted")) {
-        let why = why
-            .trim_start_matches([' ', '—', '–', '-', ':', '.', ','])
-            .trim();
-        return Need::Review(match why {
-            "" => "its author asked for one".into(),
-            why => format!("its author asked: {why}"),
-        });
-    }
     if spans.iter().all(|s| s.commits.is_empty()) {
         return Need::Skip("nothing of its own since its last one".into());
     }
