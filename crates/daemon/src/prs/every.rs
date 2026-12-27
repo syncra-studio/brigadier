@@ -23,6 +23,11 @@ pub(super) fn has_none(kept: Option<&Value>) -> bool {
         .is_some_and(Vec::is_empty)
 }
 
+pub(super) fn has_merged(kept: Option<&Value>) -> bool {
+    kept.and_then(|k| k["prs"].as_array())
+        .is_some_and(|prs| prs.iter().any(|p| p["state"] == "merged"))
+}
+
 pub(super) fn pace_of(kept: Option<&Value>, pace: Pace, prev_errors: u32) -> (Duration, u32) {
     if kept.is_some_and(|k| !k["error"].is_null()) {
         let errors = prev_errors.saturating_add(1);

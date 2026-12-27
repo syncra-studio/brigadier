@@ -13,7 +13,7 @@ mod store;
 pub use bridge::Hooks;
 use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
-use brigadier_frames::{log, procs, take_lock};
+use brigadier_frames::{procs, take_lock};
 pub use find::found;
 use marks::{Marks, Stamp};
 pub use marks::{clear_mark, mtime, touch_marks, touched};
@@ -69,6 +69,8 @@ struct Entry {
     rest: Option<Key>,
     /// True once an archived session is settled at rest: skipped on 5s full passes until touched.
     archived_settled: bool,
+    /// At rest with nothing to move its row but a file: its row is kept on quiet full passes.
+    asleep: bool,
     /// When `sessions.folded` BLOB was last persisted while streaming mid-turn.
     blob_at: Option<Instant>,
 }
@@ -88,6 +90,7 @@ fn row(e: core::archive::Entry) -> Row {
 pub struct Index {
     db: Connection,
     data: PathBuf,
+    passes: marks::Seen,
     entries: BTreeMap<String, Entry>,
     /// Each session folder's repository, asked of git once [D165].
     roots: projects::Roots,
@@ -111,6 +114,7 @@ impl Index {
         Ok(Index {
             db,
             data: data.to_path_buf(),
+            passes: marks::Seen::default(),
             entries,
             roots: projects::Roots::default(),
             projects: ProjectsCache::default(),
@@ -131,8 +135,10 @@ impl Index {
         self.sync_with(full, &mut ())
     }
 
-    /// Looks at these sessions in the next pass, at rest or not: what only the daemon knows changed.
+    /// Looks at these sessions in the next pass, at rest or not, and at the rest in the next full
+    /// one: what only the daemon knows changed.
     pub fn touch(&mut self, ids: &[String]) {
+        self.passes.moved = true;
         for (_, e) in self.entries.iter_mut().filter(|(id, _)| ids.contains(id)) {
             e.rest = None;
         }
@@ -146,9 +152,10 @@ impl Index {
     ) -> io::Result<(Vec<Value>, Vec<String>)> {
         let _scope = procs::scope();
         let mut all = None;
-        let mut ids = core::sessions(&self.data);
         let projects_changed = self.projects.refresh(&self.data);
         let full = full || projects_changed;
+        let mut ids = self.passes.ids(&self.data, full, &self.entries);
+        let quiet = full && !projects_changed && self.passes.quiet(&self.data);
         self.looked.clear();
         let mut gone: Vec<String> = (self.entries.keys())
             .filter(|id| ids.binary_search(id).is_err())
@@ -173,12 +180,21 @@ impl Index {
         let mut known = None;
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
-            let quick = !full && !projects_changed && !poked.contains(id);
-            if quick && self.entries.get(id).is_some_and(|e| marks::still(e, &dir)) {
+            // Settled archived sessions have no live host/processes/PRs: skip even on 5s full passes
+            // until their folder/log/inbox changes or the project list changes.
+            let settled = |e: &Entry| e.archived_settled && !projects_changed;
+            let kept = (self.entries.get(id)).filter(|_| !poked.contains(id));
+            let skips = kept.is_some_and(|e| !full || settled(e) || quiet && e.asleep);
+            // Its row stands, but what its passes do by the clock goes on.
+            if full && !kept.is_some_and(settled) {
+                self.looked.insert(id.clone());
+            }
+            if skips && kept.is_some_and(|e| marks::still(e, &dir, full)) {
                 continue;
             }
+            self.passes.moved |= skips && kept.is_some_and(|e| e.rest.is_some());
             // Being removed: it goes from the list, never reset to a blank "New chat" row.
-            if !dir.join("session.json").exists() {
+            if !marks::listed(&dir) {
                 gone.push(id.clone());
                 continue;
             }
@@ -199,12 +215,7 @@ impl Index {
                 started.get_or_insert_with(Instant::now);
             }
             let e = self.entries.entry(id.clone()).or_default();
-            // Settled archived sessions have no live host/processes/PRs: skip even on 5s full passes
-            // until their folder/log/inbox changes or the project list changes.
-            if !poked.contains(id)
-                && (!full || (e.archived_settled && !projects_changed))
-                && marks::same_rest(e, &key)
-            {
+            if skips && marks::same_rest(e, &key) {
                 continue;
             }
             self.looked.insert(id.clone());
@@ -272,20 +283,7 @@ impl Index {
                 0,
                 !shell_bg.is_empty(),
             );
-            // A dead host's groups the watchdog didn't stop, checked by start time [D60].
-            let now = log::now_ms();
-            if live.owner == Owner::Dead && live.orphans > 0 {
-                let since = *e.orphaned_since.get_or_insert(now);
-                // Holding the session's lock keeps a host from starting and adopting them mid-sweep.
-                if now - since >= SWEEP_AFTER_MS
-                    && let Ok(Some(_lock)) = take_lock(&dir.join("owner.lock"))
-                {
-                    core::sweep(&f.fold, &dir);
-                    e.orphaned_since = None;
-                }
-            } else {
-                e.orphaned_since = None;
-            }
+            marks::sweep(&mut e.orphaned_since, &f.fold, &live, &dir);
             let works = e.error.is_none() && fold::works(&f.fold, &live);
             let shell_none = shell_bg.is_empty();
             e.spec = e.spec.take().or_else(|| core::load(&self.data, id).ok());
@@ -434,6 +432,7 @@ impl Index {
             let mark = bridge::mark(&self.data, e, &f.fold, &mut row, hooks, mark);
             (row["mark"], e.own_mark) = (mark.into(), mark);
             let rests = at_rest(&f.fold, &live, shell_none, mark, &worker);
+            e.asleep = rests && marks::asleep(&e.marks, &f.fold, &live, &worker);
             e.rest = rests.then_some(key);
             e.archived_settled = rests && e.marks.archived.is_some() && e.marks.lifecycle.is_null();
             if !dir.join("session.json").exists() {
@@ -459,6 +458,7 @@ impl Index {
             &gone,
             &mut changed,
         );
+        self.passes.moved |= !changed.is_empty() || !gone.is_empty() || catching || self.behind;
         if self.once {
             self.entries.clear();
         }
