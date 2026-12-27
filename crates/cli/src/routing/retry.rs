@@ -95,8 +95,12 @@ pub(crate) fn plan(
     let refuse = workers::refuse;
     let given = ["--job", "--agent", "--model", "--effort"];
     if let Some(f) = given.into_iter().find(|f| flags(f).is_some()) {
+        let then = match super::on(data) {
+            true => ", then the job's next model",
+            false => "",
+        };
         return Err(refuse(&format!(
-            "--retry takes no {f}: the ladder picks, more effort first, then the job's next model."
+            "--retry takes no {f}: the ladder picks, more effort first{then}."
         )));
     }
     if failed.trim().is_empty() {
@@ -175,12 +179,15 @@ pub(crate) fn plan(
     let moved = job.is_some_and(|j| jobs::moved(j, ran) || jobs::moved(j, &head.ran));
     let after = json!({"agent": agent, "model": model, "moved": moved});
     let held = (entries.iter()).any(|e| e["agent"] == agent && e["model"] == model);
-    let next = (held || moved)
+    // With Routing off, no job has a next model.
+    let on = t["on"] == true;
+    let next = on
+        && (held || moved)
         && (jobs::after_entries(entries, &after).iter()).any(|e| {
             let (a, id) = (str_of(e, "agent"), str_of(e, "model"));
             allowed(data, &groups, &rules, a, id).is_ok()
         });
-    let job = job.map(|j| match images {
+    let job = job.filter(|_| on || images).map(|j| match images {
         true => ("--images", String::new()),
         false => ("--job", str_of(j, "name").to_string()),
     });
@@ -233,7 +240,7 @@ pub(crate) fn plan(
         // The parent's words say how it failed; ours only that the ladder is done.
         let why = format!("No step up is left for {}: {failed}", head.title);
         // Its job's first; one with no job, the model it ran on.
-        let flags = match job.clone() {
+        let flags = match job.clone().filter(|_| on) {
             Some(j) => vec![j],
             None => same(ran["effort"].as_str().map(String::from)),
         };

@@ -65,8 +65,11 @@ pub(super) fn notes(groups: &[Value]) -> Value {
     json!({"review": review, "rules": ""})
 }
 
-/// Jobs formatted for `brigadier models`.
+/// Jobs formatted for `brigadier models`; none while Routing is off.
 pub(crate) fn said(data: &Path, t: &Value) -> String {
+    if t["on"] == false {
+        return String::new();
+    }
     let entries = |j: &Value| {
         let list: Vec<String> = (j["entries"].as_array().into_iter().flatten())
             .map(|e| {
@@ -141,12 +144,18 @@ pub(super) fn one_model(groups: &[Value], a: &Value, e: &Value) -> bool {
     (a.iter()).any(|x| e.iter().any(|y| ends(x, y) || ends(y, x)))
 }
 
-/// What changed since `was`, in words: the jobs, the rules, an extension turned on. One turned off
+/// What changed since `was`, in words: Routing on or off, the jobs, the rules, an extension turned on. One turned off
 /// says nothing: its command refuses.
 pub(super) fn diff_note(data: &Path, was: &Value, now: &Value, all: &[Value]) -> String {
     let (had, jobs) = (list(was, "told"), list(now, "told"));
     let mut parts = vec![];
-    if had != jobs {
+    let off = now["off"] == true;
+    if off != (was["off"] == true) {
+        parts.push(match off {
+            true => "The user turned Routing off: its jobs no longer apply. Start workers without --job; they run on your own model, unless the user names another.".into(),
+            false => "The user turned Routing on: start workers with --job again; `brigadier models` lists the jobs.".into(),
+        });
+    } else if had != jobs {
         parts.push(jobs_note(data, &had, &jobs, all));
     }
     let rules = list(now, "rules");

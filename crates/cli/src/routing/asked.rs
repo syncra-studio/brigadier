@@ -20,11 +20,22 @@ pub(super) fn check(
     groups: &[Value],
     all: &[Value],
     flags: &dyn Fn(&str) -> Option<String>,
-    own: bool,
-    images: bool,
+    (own, images): (bool, bool),
+    mine: &str,
 ) -> Result<Checked, Value> {
-    let (agent, model) = (flags("--agent"), flags("--model"));
+    let on = super::on(data);
+    // With Routing off, the caller's own agent is what runs anyway.
+    let agent = flags("--agent").filter(|a| on || a != mine);
+    let model = flags("--model");
     let routed = match &model {
+        Some(m) if own && !on => match named(parent, groups, agent.as_deref(), m) {
+            true => None,
+            false => {
+                return Err(workers::refuse(&format!(
+                    "The user didn't ask for {m} in this session: leave out --model, and the worker runs on your own."
+                )));
+            }
+        },
         Some(m) if own => unasked(
             parent,
             groups,
@@ -41,7 +52,7 @@ pub(super) fn check(
         Some(a)
             if own
                 && model.is_none()
-                && (flags("--job").is_some() || routed.is_some() || images) =>
+                && (flags("--job").is_some() || routed.is_some() || images || !on) =>
         {
             self::agent(
                 data,
@@ -115,18 +126,9 @@ const VENDOR_PREFIXES: &[&str] = &[
     "google",
 ];
 
-/// The job a worker start's `--model` runs on: none where the user named the model in this
-/// session's own messages (or confirmed a question card naming it), so it runs as named; else the
-/// first job holding it (on `agent` where named), Images for `images`, in that job's order;
-/// refused with the jobs where none holds it.
-fn unasked(
-    parent: &Spec,
-    groups: &[Value],
-    all: &[Value],
-    agent: Option<&str>,
-    model: &str,
-    images: bool,
-) -> Result<Option<String>, Value> {
+/// Whether the user named `model` in this session's own messages, or confirmed a question card
+/// naming it.
+fn named(parent: &Spec, groups: &[Value], agent: Option<&str>, model: &str) -> bool {
     // Exact ids/names, token sets (matching hyphen/space/reordered forms like "gpt-astra-6.3"),
     // and distinctive single-word shorthands ("opus", "astra") that aren't another model's name.
     let mut exact = vec![model.to_lowercase()];
@@ -194,11 +196,24 @@ fn unasked(
                 sets.iter().any(|want| token_window(&mt, want))
             })
     };
-    let said = user_said(&parent.dir)
+    user_said(&parent.dir)
         .iter()
         .chain(confirmed_questions(&parent.dir).iter())
-        .any(|t| matches_model(t));
-    if said {
+        .any(|t| matches_model(t))
+}
+
+/// The job a worker start's `--model` runs on: none where the user `named` it, so it runs as named;
+/// else the first job holding it (on `agent` where named), Images for `images`, in that job's
+/// order; refused with the jobs where none holds it.
+fn unasked(
+    parent: &Spec,
+    groups: &[Value],
+    all: &[Value],
+    agent: Option<&str>,
+    model: &str,
+    images: bool,
+) -> Result<Option<String>, Value> {
+    if named(parent, groups, agent, model) {
         return Ok(None);
     }
     let holds = |j: &&Value| {
@@ -273,7 +288,8 @@ fn names_agent(text: &str, agent: &str) -> bool {
 }
 
 /// `--agent` on a job overrides Settings › Routing, so an agent's own start keeps it only when a
-/// sibling worker was refused by another provider, or the user asked for it via `--asked`. When an
+/// sibling worker was refused by another provider, or the user asked for it via `--asked`, in words
+/// that name it while Routing is off, as nothing else says which agent they meant. When an
 /// unasked `--model` was already routed to a job, drop the unasked `--agent` too so the job runs
 /// in full Routing order.
 pub(super) fn agent(
@@ -292,11 +308,12 @@ pub(super) fn agent(
     if refused {
         return Ok(Some(agent.into()));
     }
+    let on = super::on(data);
     let quoted = quote
         .map(|q| plain(q.trim_matches(|c: char| c == '"' || c.is_whitespace())))
         .filter(|q| {
             let n = q.split(' ').filter(|w| !w.is_empty()).count();
-            n >= 3 || (n >= 2 && names_agent(q, agent))
+            (on && n >= 3) || (n >= 2 && names_agent(q, agent))
         });
     if quoted.is_some_and(|q| user_said(&parent.dir).iter().any(|t| t.contains(&q))) {
         return Ok(Some(agent.into()));
@@ -304,26 +321,32 @@ pub(super) fn agent(
     if from_model {
         return Ok(None);
     }
-    let target = job.map_or("the job".into(), |j| format!("{j:?}"));
     let tried = match quote.is_some() {
+        true if !on => "Those aren't words the user wrote in this session that name it. ",
         true => "Those aren't words the user wrote in this session. ",
         false => "",
     };
+    if !on {
+        return Err(workers::refuse(&format!(
+            "{tried}Drop --agent, and the worker runs on your own; only if the user asked for {agent} in this session, add --asked \"<their words naming it, as they wrote them>\"."
+        )));
+    }
+    let target = job.map_or("the job".into(), |j| format!("{j:?}"));
     Err(workers::refuse(&format!(
         "{tried}--agent overrides Settings › Routing. Drop --agent so {target} runs in the user's Routing order; only if the user asked for {agent} in this session, add --asked \"<their words, as they wrote them>\"."
     )))
 }
 
 /// A lead's computer use, simulator driving or page driving goes to a worker on the job whose line
-/// names the first of `words` that one names [D21, D22]: that job, or None when the lead runs it.
-/// The lead runs it when the user told it to do it itself: `lead_asked`. The default jobs can't be
-/// removed, so `job_for` always has one.
+/// names the first of `words` that one names [D21, D22]: that job as its start's flag (`driver`), or
+/// None when the lead runs it. The lead runs it when the user told it to do it itself:
+/// `lead_asked`. The default jobs can't be removed, so there is always one.
 pub(crate) fn device_job(data: &Path, me: &str, words: &[&str], args: &[String]) -> Option<String> {
     let spec = core::load(data, me).ok().filter(|s| !s.naked)?;
     if lead_asked(&spec.dir, args) {
         return None;
     }
-    super::job_for(data, words)
+    super::driver(data, words)
 }
 
 /// Whether `me` is a chat's lead, not a worker: whatever its device call's `--asked` [D21].
@@ -371,7 +394,7 @@ pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
         false => "",
     };
     format!(
-        "{tried}{what} is a worker's: the user's settings explicitly ask for one, so don't ask them. Start it now: `brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\"`. If their own message told you to do it yourself, run this again with --asked \"<those words, three or more in a row, as they wrote them>\", which must say \"yourself\", \"no worker\", \"without a worker\" or \"don't start a worker\"."
+        "{tried}{what} is a worker's: the user's settings explicitly ask for one, so don't ask them. Start it now: `brigadier start {job}--title \"<name>\" \"<brief>\"`. If their own message told you to do it yourself, run this again with --asked \"<those words, three or more in a row, as they wrote them>\", which must say \"yourself\", \"no worker\", \"without a worker\" or \"don't start a worker\"."
     )
 }
 

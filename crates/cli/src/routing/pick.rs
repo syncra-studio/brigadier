@@ -98,7 +98,8 @@ fn next_in(e: &Value, job: &str) -> String {
 /// its effort, high where it names none; it never holds. None with room, another company's on the
 /// author's agent runs next, then the job's entries of its author's company but not its model,
 /// fresh and told so, labelled same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
-/// that can't be told is never taken for another one.
+/// that can't be told is never taken for another one. With Routing off, all but a review's runs on
+/// `off::entry`, or as the user named it, refused or held with its reason, never replaced.
 /// Where the agent finds the models that make images.
 const DRAWING: &str = "`brigadier models` marks the ones that make images.";
 
@@ -122,22 +123,35 @@ pub(crate) fn resolve(
     let all = t["jobs"].as_array().cloned().unwrap_or_default();
     // An agent's own start names --title; retries, reviews, skill runs and `new` don't [D50].
     let own = flags("--title").is_some() && flags("pinned").is_none() && review.is_none();
+    let mine = models::next_agent(parent, f).to_string();
+    let off = review.is_none() && t["on"] == false;
+    // A board's own start names its job, as the user's list for it when Routing is on.
+    if off && own && flags("--job").is_some() && flags("board").is_none() {
+        return Err(refuse(
+            "The user turned Routing off, so there are no jobs: leave out --job, and the worker runs on your own model.",
+        ));
+    }
     let (agent, model, routed, unasked) =
-        super::asked::check(data, parent, &groups, &all, flags, own, images)?;
+        super::asked::check(data, parent, &groups, &all, flags, (own, images), &mine)?;
     let asked = if review.is_some() {
         Some(jobs::REVIEW.into())
+    } else if off {
+        None
     } else {
         flags("--job").or(routed.clone())
     };
     let job = (asked.as_deref().and_then(|j| jobs::named(&all, j)))
         .filter(|j| review.is_some() || !jobs::is_system(j))
         .cloned();
-    if review.is_none() && !images && (job.is_none() && (asked.is_some() || model.is_none())) {
+    if review.is_none()
+        && !images
+        && !off
+        && (job.is_none() && (asked.is_some() || model.is_none()))
+    {
         return Err(refuse(&jobs::refusal(&jobs::said(data, &all))));
     }
     let name = job.as_ref().map(|j| str_of(j, "name").to_string());
     let job_id = job.as_ref().map(|j| str_of(j, "id").to_string());
-    let mine = models::next_agent(parent, f).to_string();
     // Its authors' companies, else their agents' names, for the why lines.
     let mut by: Vec<String> = vec![];
     for a in review.into_iter().flatten() {
@@ -152,7 +166,9 @@ pub(crate) fn resolve(
     let mut own_why: Vec<(String, &str)> = vec![];
     // The switch's reviewers already tried, for the next one's why line.
     let mut tried: Vec<String> = vec![];
-    let source = if images {
+    let source = if off {
+        None
+    } else if images {
         jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES))
     } else {
         job.as_ref()
@@ -167,6 +183,15 @@ pub(crate) fn resolve(
         Some(m) => {
             let a = agent.clone().unwrap_or(mine.clone());
             vec![json!({"agent": a, "model": m, "effort": null})]
+        }
+        None if off => {
+            let e = super::off::entry(data, me, parent, f, agent.as_deref(), effort.is_some());
+            vec![e.ok_or_else(|| {
+                let a = agent.as_ref().unwrap_or(&mine);
+                refuse(&format!(
+                    "{a:?} has no model you may use. `brigadier models` lists them."
+                ))
+            })?]
         }
         None => {
             let mut list = entries.cloned().unwrap_or_default();
@@ -231,18 +256,20 @@ pub(crate) fn resolve(
     // Every entry passed by, and why: never skipped in silence [D375].
     let mut by_why: Vec<(String, &str)> = own_why;
     by_why.extend(tried.into_iter().map(|m| (m, TRIED_REVIEW)));
+    // Only a job has a next entry: anything else that can't run is refused with why.
+    let alone = model.is_some() || off;
     for e in &list {
         let (a, id) = (str_of(e, "agent"), str_of(e, "model"));
         let m = match allowed(data, &groups, &rules, a, id) {
             Ok(m) => m,
-            Err(why) if model.is_some() => return Err(refuse(&why)),
+            Err(why) if alone => return Err(refuse(&why)),
             Err(_) => {
                 by_why.push(unusable(data, &groups, &rules, a, id));
                 continue;
             }
         };
         if images && !super::jobs::rank::makes_images(m) {
-            if model.is_some() {
+            if alone {
                 return Err(refuse(&format!("{id} doesn't make images. {DRAWING}")));
             }
             continue;
@@ -280,6 +307,12 @@ pub(crate) fn resolve(
         if images {
             pick.ran["images"] = true.into();
         }
+        if e["own"] == true {
+            pick.ran["own"] = true.into();
+            if effort_source == "pinned" {
+                pick.ran["effort_source"] = "lead".into(); // the lead's, no pin of the user's
+            }
+        }
         if automatic && let Some(entries) = entries {
             pick.ran["default_order"] = json!(entries);
         }
@@ -298,7 +331,7 @@ pub(crate) fn resolve(
             Ok((account, kept)) => {
                 // Decided by where it was placed, so a switch onto another account says nothing [C36].
                 match fell_back(data, parent, f, a, &account) {
-                    Err(why) if model.is_some() => return Err(refuse(&why)),
+                    Err(why) if alone => return Err(refuse(&why)),
                     Err(_) => {
                         by_why.push((shown.as_str().unwrap_or(id).into(), NO_LOGIN));
                         continue;
@@ -340,7 +373,7 @@ pub(crate) fn resolve(
                     &base,
                 ) =>
             {
-                if model.is_some() {
+                if alone {
                     return Err(refuse(&accounts::no_account(adapter, "worker")));
                 }
                 by_why.push((shown.as_str().unwrap_or(id).into(), NO_LOGIN));

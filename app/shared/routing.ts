@@ -47,8 +47,8 @@ export type News = {
   offers: { job: string; entry: Entry; on: string }[];
 };
 
-/** Rust's routing table (C5): jobs in user order, rules, the review switch, news and dynamic notes. */
-export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; news: News; notes: { review: string }; now?: Now };
+/** Rust's routing table (C5): whether Routing is on, jobs in user order, rules, the review switch, news and dynamic notes. */
+export type Routing = { on: boolean; jobs: Job[]; rules: Rule[]; review: boolean; news: News; notes: { review: string }; now?: Now };
 
 /** Built-in stable job IDs. */
 export const CODE_ID = "code";
@@ -62,6 +62,7 @@ export const isSystemJob = (job: Pick<Job, "id">) => job.id === REVIEW_ID || job
 
 /** The page's rows, for Settings search; the page draws them under these labels. */
 export const ROUTING_ROWS = {
+  on: { label: "Use Routing", description: "Off, workers run on their chat's own model. Your jobs are kept." },
   jobs: { label: "Jobs", description: "Which model does each kind of work", formerly: ["Work jobs", "Who does what now", "Model order", "Who picks the models", "LMArena votes", "Automatic"] },
   review: { label: "Review", description: "Another company's model checks finished code before you get it", formerly: ["Adversarial review", "System jobs"] },
   images: { label: "Images", description: "Only models that make images", formerly: ["System jobs"] },
@@ -98,8 +99,8 @@ export function ruleTitle(
   return rule.never === "model" ? `Never use ${named(rule.agent, rule.model)}${on}` : `Never go above ${effortLabel(rule.effort)} effort${on}`;
 }
 
-/** What the table's change sends: jobs (with ids), rules and review. */
+/** What the table's change sends: jobs (with ids), rules and both switches. */
 export const routingArgs = (table: Routing, change: Partial<Routing>) => {
-  const { jobs, rules, review } = { ...table, ...change };
-  return ["routing", "set", JSON.stringify({ jobs, rules, review })];
+  const { on, jobs, rules, review } = { ...table, ...change };
+  return ["routing", "set", JSON.stringify({ on, jobs, rules, review })];
 };

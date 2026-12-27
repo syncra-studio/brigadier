@@ -128,7 +128,8 @@ pub(super) fn go(
                 }
                 Err(_) => false,
             };
-            if !room && !switched {
+            // With Routing off, only another account of its own model.
+            if !room && !switched && super::super::on(data) {
                 let flags = |k: &str| match k {
                     "--job" => l.asked["job"].as_str().map(String::from),
                     "--agent" => l.asked["agent"].as_str().map(String::from),

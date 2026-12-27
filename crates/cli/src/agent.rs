@@ -75,7 +75,7 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
             &[],
         ),
         "models" => (
-            "brigadier models [--json]\n\nThe agents, models and efforts the user lets you use; the default effort is marked *. Then the user's jobs and rules, which `start --job` follows.",
+            "brigadier models [--json]\n\nThe agents, models and efforts the user lets you use; the default effort is marked *.\n[on] Then the user's jobs and rules, which `start --job` follows.",
             &[],
             &[],
         ),
@@ -184,7 +184,8 @@ pub fn run(
         Some("preview") if !help => return crate::preview::daemon(data, me, args),
         _ => {}
     }
-    let call = match parse(args) {
+    let on = crate::routing::on(data);
+    let call = match parse(args, on) {
         Ok(c) => c,
         // Every form of `start` is its lead's.
         Err(e) if at(0) == "start" => {
@@ -235,7 +236,8 @@ pub fn run(
         if let Some(k) = call.id {
             crate::relay::guides::mark(data, me, k);
         }
-        let text = extensions::render(text, &extensions::on(data));
+        let text = crate::routing::worded(text, on);
+        let text = extensions::render(&text, &extensions::on(data));
         return json!({"ok": true, "text": text});
     }
     // A plain flag reads as an empty value; a repeated one, as its values one a line (`--ref`).
@@ -247,7 +249,7 @@ pub fn run(
     };
     let wrong = |why: &str| {
         let guide = spec(call.cmd).map_or("", |s| s.0);
-        refuse(&form::taught(why, guide, args))
+        refuse(&form::taught(why, &crate::routing::worded(guide, on), args))
     };
     let without = |flags: &[&str]| call.id.is_none() && flags.iter().all(|f| value(f).is_none());
     match call.cmd {
@@ -460,7 +462,10 @@ fn models(data: &Path, me: &str) -> Value {
     if agents.is_empty() {
         text += "No agents are available.\n";
     }
-    let routing = crate::routing::current_now(data);
+    let routing = match crate::routing::on(data) {
+        true => crate::routing::current_now(data),
+        false => json!({"on": false}),
+    };
     text += &crate::routing::said(data, &routing);
     json!({"ok": true, "agents": agents, "routing": routing, "text": text})
 }

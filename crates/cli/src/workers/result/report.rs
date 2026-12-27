@@ -356,7 +356,13 @@ pub(in crate::workers) fn write_as(
         );
     }
     if how == "refused" {
-        text += "Its provider's safety checks stopped it and it isn't coming back; sent again, it's likely refused again. Ask the user, or give the work to another agent: `brigadier start --job \"<job>\" --agent <another> --title \"<name>\" \"<brief>\"`.\n";
+        let job = match crate::routing::on(data) {
+            true => "--job \"<job>\" ",
+            false => "",
+        };
+        text += &format!(
+            "Its provider's safety checks stopped it and it isn't coming back; sent again, it's likely refused again. Ask the user, or give the work to another agent: `brigadier start {job}--agent <another> --title \"<name>\" \"<brief>\"`.\n"
+        );
     }
     // A review's batch is a pick of its reviewer's words, never the whole.
     let whole = last.as_ref().is_some_and(|s| s.len() <= super::LAST) && review::batch(l).is_none();
