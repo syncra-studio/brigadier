@@ -19,6 +19,7 @@ brigadier mockup build <design>     brigadier mockup list
    - Changes, comments: a --design for each design they are about, by name or id, and no others. Likes one: that one. Two with fixes: those two.
    - A mix or a new idea: --design \"<new short name>|<what it is>\".
    - More, or they like none: no --design. It draws as many new ones as before, or --count.
+   - Stopped or failed, and they only say go on: brigadier mockup continue \"<set>\".
    - Still drawing? Draw again the same way. \"One is enough\": --count 1.
 4) After a draw, end your turn: you hear when it's ready. Don't wait, and don't describe the designs.
 A question: answer it, change nothing. \"Build this\": run build, never build it yourself. Until then leave the app's code alone.
@@ -67,11 +68,15 @@ pub(super) fn round(b: &Board, now: &Started, words: &str) -> String {
         );
     }
     out += &match now.same {
+        _ if now.again => {
+            format!("\n\nRound {n} goes on where it ended. Only this of it is left to draw:")
+        }
         true => format!("\n\nRound {n} changes, before the user saw any of it. It now holds only:"),
         false => format!("\n\nThis is round {n} of the set. It holds only:"),
     };
     let mut new = 0;
-    for (f, why) in b.round_designs(n).zip(&now.whys) {
+    let its = b.round_designs(n).filter(|f| f.state == "drawing");
+    for (f, why) in its.zip(&now.whys) {
         if f.name.is_empty() {
             new += 1;
             continue;
@@ -110,6 +115,7 @@ pub(super) fn round(b: &Board, now: &Started, words: &str) -> String {
 pub(super) fn told(b: &Board, now: &Started) -> String {
     let its: Vec<&str> = b
         .round_designs(now.round)
+        .filter(|f| f.state == "drawing")
         .map(|f| f.name.as_str())
         .collect();
     let mut names: Vec<String> = (its.iter().filter(|n| !n.is_empty()))

@@ -119,7 +119,7 @@ pub(super) fn drawer(data: &Path, b: &Board) -> Option<String> {
     hears.then(|| a.id.clone())
 }
 
-fn heavy(data: &Path, wid: &str) -> bool {
+pub(super) fn heavy(data: &Path, wid: &str) -> bool {
     let f = core::fold(&core::session_dir(data, wid), true);
     let Some(c) = f.ok().and_then(|f| f.fold.context) else {
         return false;
@@ -143,46 +143,85 @@ fn next(
     let (b, now) = board::update_on(
         &dir,
         |b| b.id == id,
-        |b| match b.id == id {
-            true => Ok(rounds::start(&dir, b, on, &names, count)),
-            false => Err("That set is gone.".into()),
+        |b| {
+            if b.id != id {
+                return Err("That set is gone.".into());
+            }
+            let now = rounds::start(&dir, b, on, &names, count);
+            // One that changed in place was asked for in all of these words.
+            if let (Some(said), Some(r)) = (said, b.rounds.last_mut()) {
+                r.said = format!("{}\n{said}", r.said).trim().into();
+            }
+            Ok(now)
         },
     )?;
     // Its row comes right after the ask, whatever its worker's start takes.
     if !now.same {
         rounds::row(data, owner, &b, now.round);
     }
-    let of = words::round(&b, &now, said.unwrap_or(&b.brief));
-    let designs = || b.round_designs(now.round);
-    // A fresh round answers every comment there is.
-    let fresh = designs().all(|f| f.name.is_empty());
-    let its = |f: &Frame| fresh || designs().any(|d| d.from.as_ref() == Some(&f.id));
-    let told = words::told(&b, &now);
     let working = |w: &str| (b.agent(w)).is_some_and(|a| a.state != "idle");
-    if let Some(said) = said
-        && let Some(wid) = drawer(data, &b).filter(|w| working(w) || !heavy(data, w))
-    {
-        let (marked, all) = comments::marked(&dir, &b, its);
-        if heard(data, &wid, &format!("{said}{of}{marked}")) {
-            comments::told(&dir, id, &all);
-            let _ = board::update_on(
-                &dir,
-                |b| b.id == id,
-                |b| {
-                    let a = b.agent_mut(&wid).filter(|a| a.state == "idle").ok_or("")?;
-                    (a.state, a.line) = ("working".into(), "Drawing".into());
-                    Ok(())
-                },
-            );
-            return Ok(told);
-        }
-    }
-    let began = begin(data, owner, id, said, &of, its, a);
+    let to = said.and(drawer(data, &b));
+    let to = to.filter(|w| working(w) || !heavy(data, w));
+    let told = words::told(&b, &now);
+    let dir = a.value("--dir");
+    let began = hand(data, owner, &b, &now, to, said.unwrap_or(""), said, dir);
     // Nobody draws it, and the chat's agent reads why here.
     if let Err(e) = &began {
         rounds::close(data, owner, id, "failed", false, e);
     }
-    began.map(|own| own.unwrap_or(told))
+    began.map(|own| own.map_or(told, |(why, brief)| yourself(&why, &brief)))
+}
+
+/// No worker could start, so the chat's own agent draws from `brief`.
+pub(super) fn yourself(why: &str, brief: &str) -> String {
+    format!("No worker could start ({why}), so draw it yourself this time:\n\n{brief}")
+}
+
+/// Has the round `now` of set `b` drawn: by worker `to`, which hears `say`, else by a new one, which
+/// reads what the user `said`. Some: as `begin`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn hand(
+    data: &Path,
+    owner: &str,
+    b: &Board,
+    now: &rounds::Started,
+    to: Option<String>,
+    say: &str,
+    said: Option<&str>,
+    folder: Option<&str>,
+) -> Result<Option<(String, String)>, String> {
+    let (dir, id) = (core::session_dir(data, owner), b.id);
+    let of = words::round(b, now, said.unwrap_or(&b.brief));
+    let designs = || (b.round_designs(now.round)).filter(|f| f.state == "drawing");
+    // A fresh round answers every comment there is.
+    let fresh = designs().all(|f| f.name.is_empty());
+    let its = |f: &Frame| fresh || designs().any(|d| d.from.as_ref() == Some(&f.id));
+    if let Some(wid) = to {
+        let (marked, all) = comments::marked(&dir, b, its);
+        // Those pictures take a while: a Stop meanwhile holds.
+        rounds::going(&read(data, owner, id)?, id)?;
+        if heard(data, &wid, &format!("{say}{of}{marked}")) {
+            let went = board::update_on(
+                &dir,
+                |b| b.id == id,
+                |b| {
+                    rounds::going(b, id)?;
+                    if let Some(a) = b.agent_mut(&wid).filter(|a| a.state == "idle") {
+                        (a.state, a.line) = ("working".into(), "Drawing".into());
+                    }
+                    Ok(())
+                },
+            );
+            // Stopped just as it heard: the turn that began ends too.
+            if let Err(e) = went {
+                super::stop::stop(data, owner, &[wid]);
+                return Err(e);
+            }
+            comments::told(&dir, id, &all);
+            return Ok(None);
+        }
+    }
+    begin(data, owner, id, said, &of, its, folder)
 }
 
 /// Whether worker `wid` took `said`, as the user's own message: into the turn that runs, else a turn.
@@ -202,7 +241,7 @@ fn heard(data: &Path, wid: &str, said: &str) -> bool {
 }
 
 /// Starts set `id`'s worker, in the set's folder with its newest source, for the round `of`, whose
-/// comments `its` holds for. Some: none could, and what the chat's own agent reads to draw it.
+/// comments `its` holds for. Some: none could, why, and the brief for the chat's own agent.
 fn begin(
     data: &Path,
     owner: &str,
@@ -210,8 +249,8 @@ fn begin(
     said: Option<&str>,
     of: &str,
     its: impl Fn(&Frame) -> bool,
-    a: &Args,
-) -> Result<Option<String>, String> {
+    folder: Option<&str>,
+) -> Result<Option<(String, String)>, String> {
     // Designs from before packed pages get their source kept the same way.
     let before: Vec<String> = (read(data, owner, id)?.frames.iter())
         .map(|f| f.id.clone())
@@ -224,7 +263,12 @@ fn begin(
     let b = read(data, owner, id)?;
     let spec = core::load(data, owner).map_err(|_| "Could not load your session.")?;
     let name = format!("{owner}-{id}");
-    let (folder, app) = setup::folder(Path::new(&spec.cwd), a.value("--dir"), &name)?;
+    let cwd = Path::new(&spec.cwd);
+    // The app it was drawn in, where that is still there.
+    let app = Path::new(&b.folder).ancestors().nth(2);
+    let app = app.filter(|_| folder.is_none()).and_then(Path::to_str);
+    let kept = app.and_then(|a| setup::folder(cwd, Some(a), &name).ok());
+    let (folder, app) = kept.map_or_else(|| setup::folder(cwd, folder, &name), Ok)?;
     let newest = pages::newest(&b);
     if let Some(from) = newest
         .as_ref()
@@ -266,18 +310,14 @@ fn begin(
             },
         );
         let why = reply["error"].as_str().unwrap_or("no reason given");
-        return Ok(Some(format!(
-            "No worker could start ({why}), so draw it yourself this time:\n\n{brief}"
-        )));
+        return Ok(Some((why.into(), brief)));
     };
     let held = held_at_start(data, owner, wid, &reply);
     let added = board::update_on(
         &core::session_dir(data, owner),
         |b| b.id == id,
         |b| {
-            if b.id != id {
-                return Err("That set is gone.".into());
-            }
+            rounds::going(b, id)?;
             let title = b.title.clone();
             b.add_agent(wid, "designer", "", &title, "");
             if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {

@@ -219,8 +219,7 @@ pub(super) fn failed(
         return Ok(());
     };
     // Its worker mends what it still draws; what a round that ended shows takes a new one.
-    let round = b.frame(frame).map_or(0, Frame::nth_round);
-    let going = b.going().is_some_and(|r| r.round == round);
+    let going = b.frame(frame).is_some_and(|f| f.state == "drawing");
     let (to, how) = match super::designers::drawer(data, &b).filter(|_| going) {
         Some(w) => (w, "Fix it and look again.".into()),
         None => (
