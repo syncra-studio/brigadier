@@ -50,6 +50,7 @@ pub struct Frame {
     pub name: String,
     /// `direction` or `built`.
     pub kind: String,
+    /// The idea it's drawn after, as the draw gave it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     pub url: String,
@@ -67,7 +68,8 @@ pub struct Frame {
     pub y: f64,
     pub w: f64,
     pub h: f64,
-    /// `drawing`, `ready`, `failed` or `stopped`: a direction is `drawing` till its round ends.
+    /// `drawing`, `ready`, `failed` or `stopped`: a direction is `drawing` till its round ends, and
+    /// `failed` or `stopped` where that did before it could be seen.
     pub state: String,
     pub level: u8,
     #[serde(skip_serializing_if = "Option::is_none")]

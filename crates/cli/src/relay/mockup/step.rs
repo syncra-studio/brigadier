@@ -28,7 +28,7 @@ pub(super) fn slug(name: &str) -> String {
 pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
     let b = b.having(wid)?;
     let r = b.going()?;
-    let its = || b.round_designs(r.round);
+    let its = || b.round_designs(r.round).filter(|f| f.state == "drawing");
     let looks = f.calls.iter().rev().find_map(|c| {
         let said = format!("{}{}", c["command"], c["input"]);
         ["mockup look", "mockup show"]

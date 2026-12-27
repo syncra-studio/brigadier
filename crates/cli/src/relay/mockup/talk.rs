@@ -19,6 +19,13 @@ pub(super) fn live_on(b: &Board, frame: &str) -> Option<String> {
         .map(|a| a.id.clone())
 }
 
+/// Whether worker `wid` of `owner`'s is there and had its brief, so it can go on.
+pub(super) fn briefed(data: &Path, owner: &str, wid: &str) -> bool {
+    wid != owner
+        && workers::record(data, owner, wid).is_some()
+        && core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| !f.fold.cids.is_empty())
+}
+
 /// What a builder of a `state` frame reads when the user has it go on.
 pub(super) fn go_on(state: &str) -> String {
     let why = match state {
