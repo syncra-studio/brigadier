@@ -95,6 +95,12 @@ pub(crate) fn refuse(message: &str) -> Value {
     json!({"ok": false, "error": message})
 }
 
+fn unknown(cmd: &str) -> Value {
+    refuse(&format!(
+        "`brigadier {cmd}` isn't a command you can run. `brigadier help` lists yours."
+    ))
+}
+
 /// The checked call: the command, its id if it takes one, its flags' values, and its plain flags.
 struct Call<'a> {
     cmd: &'a str,
@@ -131,9 +137,7 @@ impl Call<'_> {
 fn parse(args: &[String]) -> Result<Call<'_>, Value> {
     let cmd = args.first().map_or("help", String::as_str);
     let Some((_, values, plain)) = spec(cmd).filter(|_| COMMANDS.contains(&cmd)) else {
-        return Err(refuse(&format!(
-            "`brigadier {cmd}` isn't a command you can run. `brigadier help` lists yours."
-        )));
+        return Err(unknown(cmd));
     };
     let mut call = Call {
         cmd,
@@ -171,15 +175,11 @@ fn parse(args: &[String]) -> Result<Call<'_>, Value> {
     Ok(call)
 }
 
-/// The help of an extension's command (`sim --help`, `help sim`) while it isn't on: none of its words.
+/// An extension's command, or its help, while it isn't on: refused as one there isn't, in `parse`'s words.
 pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
     let at = |i: usize| args.get(i).map_or("", String::as_str);
-    let asks =
-        args.len() == 1 || at(1) == "help" || args.iter().any(|a| a == "--help" || a == "-h");
     let command = if at(0) == "help" { at(1) } else { at(0) };
-    let text = "That isn't on here. `brigadier help features` says what you can offer the user.";
-    (extensions::off(data, command) && (asks || at(0) == "help"))
-        .then(|| json!({"ok": true, "text": text}))
+    extensions::off(data, command).then(|| unknown(command))
 }
 
 pub fn run(

@@ -97,4 +97,4 @@ pub fn waits(offer: &Value) -> bool {
 }
 
 /// A lead's line in its launch text.
-pub const LINE: &str = "\n\nWhen the talk shows a real need a Brigadier tool fits (one that's off, a sign-in, something to repeat), offer it once with `brigadier offer`, never as an ad: `brigadier help features`. Never send the user to Settings for it.";
+pub const LINE: &str = "\n\nWhen a real need fits one of `brigadier help features`, `brigadier offer` it once, never as an ad. Never send the user to Settings.";
