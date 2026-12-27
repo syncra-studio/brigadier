@@ -14,8 +14,7 @@ pub(super) mod wake;
 use super::pace::Pace;
 use super::{Shared, lock};
 use brigadier_core::{host, ids, session_dir};
-use every::{OPEN, RUNNING, has_none, pace_of};
-use serde_json::Value;
+use every::{OPEN, RUNNING, has_merged, has_none, pace_of};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock};
@@ -24,6 +23,8 @@ use std::time::{Duration, Instant, SystemTime};
 use wake::{clear_watch, watch_enabled};
 
 const TICK: Duration = Duration::from_secs(10);
+/// The most between two looks at every session with nothing due and no window visible.
+const RESTS: Duration = Duration::from_secs(60);
 /// Coalescing window for passive wakes (`shown`, `turned`) after a read just started.
 const COALESCE_PASSIVE: Duration = Duration::from_secs(2);
 /// Coalescing window for duplicate mutation/manual refreshes right after a forced read started.
@@ -265,6 +266,12 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
             let mut waiting: Vec<(String, Wake)> = Vec::new();
             let mut has_backlog = false;
             let now = Instant::now();
+            let mut rests = now
+                + if pace <= Pace::Hidden {
+                    RESTS
+                } else {
+                    Duration::ZERO
+                };
             for id in ids {
                 let owner_id = id.split_once('@').map_or(id.as_str(), |(s, _)| s);
                 let first_kind = first.get(&id).copied();
@@ -280,6 +287,9 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     continue;
                 }
                 let pace = every::of(&data, pace, owner_id);
+                if pace > Pace::Hidden {
+                    rests = now;
+                }
                 let now_at = kept_at(&data, &id);
                 let (mut due, mut triggered_by_moved, prev_errors, check_moved) = {
                     let mut next_map = lock(&next);
@@ -289,6 +299,7 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                             if entry.left != now_at {
                                 reconcile(entry, &data, &id, now_at, now, pace);
                             }
+                            rests = rests.min(entry.at.max(now));
                             if entry.at <= now {
                                 (true, false, entry.errors, false)
                             } else {
@@ -399,11 +410,18 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
             if retry_now {
                 continue;
             }
-            let poked = lock(&POKED);
-            let (mut poked, _) = WAKE
-                .wait_timeout_while(poked, TICK, |poked| !*poked)
-                .unwrap_or_else(|e| e.into_inner());
-            *poked = false;
+            loop {
+                let poked = lock(&POKED);
+                let (mut poked, _) = WAKE
+                    .wait_timeout_while(poked, TICK, |poked| !*poked)
+                    .unwrap_or_else(|e| e.into_inner());
+                let was = std::mem::take(&mut *poked);
+                drop(poked);
+                if was || Instant::now() >= rests || lock(&state).pace() != last {
+                    break;
+                }
+                folders::poll(&data, &state);
+            }
         }
     });
 }
@@ -478,9 +496,4 @@ fn kept_at(data: &Path, id: &str) -> Option<SystemTime> {
     std::fs::metadata(kept_dir(data, id).join("prs.json"))
         .and_then(|m| m.modified())
         .ok()
-}
-
-fn has_merged(kept: Option<&Value>) -> bool {
-    kept.and_then(|k| k["prs"].as_array())
-        .is_some_and(|prs| prs.iter().any(|p| p["state"] == "merged"))
 }
