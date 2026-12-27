@@ -85,6 +85,14 @@ fn said(v: &Value) -> String {
     s.replace("</", "<\\/")
 }
 
+/// What a view they left for the chat adds to its line.
+fn left(view: &Value) -> &'static str {
+    match view["away"] == true {
+        true => ", last on screen",
+        false => "",
+    }
+}
+
 /// The focus as 0 to 8 short lines, none when the app said nothing.
 pub fn lines(f: &Value) -> Vec<String> {
     let mut out = vec![];
@@ -116,6 +124,7 @@ pub fn lines(f: &Value) -> Vec<String> {
         if let Some(top) = file["scrollLine"].as_u64() {
             l += &format!(" (scrolled to line {top})");
         }
+        l += left(file);
         out.push(l);
         if let Some(text) = file["selectedText"].as_str().filter(|t| !t.is_empty()) {
             out.push(format!("- Selection: {:?}", said(&text.into())));
@@ -127,7 +136,11 @@ pub fn lines(f: &Value) -> Vec<String> {
             .as_str()
             .map_or(String::new(), |f| format!(" · {}", said(&f.into())));
         let split = if r["split"] == true { " · split" } else { "" };
-        out.push(format!("- Review diff: {}{file}{split}", s(&r["scope"])));
+        let left = left(r);
+        out.push(format!(
+            "- Review diff: {}{file}{split}{left}",
+            s(&r["scope"])
+        ));
     }
     let b = &f["browser"];
     if b["url"].is_string() {
@@ -142,7 +155,7 @@ pub fn lines(f: &Value) -> Vec<String> {
         };
         let mut l = format!("- Browser: {title}{}{state}", s(&b["url"]));
         if b["away"] == true {
-            l += &format!(" · tab {}, last on screen", s(&b["tabId"]));
+            l += &format!(" · tab {}{}", s(&b["tabId"]), left(b));
         }
         if let Some(e) = b["error"].as_str().filter(|e| !e.is_empty()) {
             l += &format!(" · console error: {}", said(&e.into()));
