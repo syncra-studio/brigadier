@@ -192,7 +192,6 @@ impl Index {
             if skips && kept.is_some_and(|e| marks::still(e, &dir, full)) {
                 continue;
             }
-            self.passes.moved |= skips && kept.is_some_and(|e| e.rest.is_some());
             // Being removed: it goes from the list, never reset to a blank "New chat" row.
             if !marks::listed(&dir) {
                 gone.push(id.clone());
@@ -458,7 +457,7 @@ impl Index {
             &gone,
             &mut changed,
         );
-        self.passes.moved |= !changed.is_empty() || !gone.is_empty() || catching || self.behind;
+        self.passes.moved |= !gone.is_empty() || catching || self.behind;
         if self.once {
             self.entries.clear();
         }
