@@ -5,7 +5,8 @@
 //! gets it as a turn of its own, under the command's id. The session's `commands/` folder names its
 //! commands, so a sweep keeps them while the session does [repo D35].
 //!
-//! `shell <session> stop <command id>`, `output <command id>` (its plain tail and whether it runs),
+//! `shell <session> stop <command id>`, `output <command id> [<at>]` (its plain tail and whether it
+//! runs; with the `at` of an earlier answer, only what changed since),
 //! and `shell settle` at the daemon's start: a command whose end was never noted gets it, or a
 //! waiter again; `shell wait <session> <command id>`, the waiter of one the CLI started.
 
@@ -15,6 +16,7 @@ use brigadier_core::{self as core, Spec, TERM, adapters, session};
 use brigadier_frames::log::{self, Reader};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -51,14 +53,66 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         "output" => {
             let dir = core::session_dir(data, &id);
-            let text = plain(&tail(&dir, LIVE));
-            // One that never started has no end of its own: its mark says it's over.
+            // One that never started has no end of its own: its mark says it's over. Read before the
+            // output, so an answer that says it's over has its last words.
             let marked =
                 fs::read_to_string(mark_of(data, sid, cmd)).is_ok_and(|m| m.starts_with('!'));
-            Ok(json!({"ok": true, "output": text, "running": marked && ended(&dir).is_none()}))
+            let running = marked && ended(&dir).is_none();
+            let mut answer = output(&dir, args.get(4).and_then(|at| at.parse().ok()));
+            (answer["ok"], answer["running"]) = (true.into(), running.into());
+            Ok(answer)
         }
         _ => Err(io::Error::other(format!("unknown shell command {op}"))),
     }
+}
+
+/// The plain text of the newest `LIVE` bytes, and `at`, how many bytes were printed by then. To a
+/// caller that has the text of an earlier `at`, what changed: `head`, then its own text's `kept`
+/// range (UTF-16, as JavaScript slices), then `output`. Both texts are made again from the log and
+/// compared, so an escape, a redrawn line or a character cut at either end comes out as it would whole.
+fn output(dir: &Path, had: Option<u64>) -> Value {
+    let (raw, at) = printed(dir, 2 * LIVE);
+    let from = raw.len().saturating_sub(LIVE);
+    let text = plain(&raw[from..]);
+    let new = had.and_then(|had| at.checked_sub(had));
+    if let Some(new) = new.filter(|new| *new <= LIVE as u64) {
+        let had = raw.len() - new as usize;
+        let old = plain(&raw[had.saturating_sub(LIVE)..had]);
+        // What both tails hold, as the new one starts it: its end is the old text's, its start the new one's.
+        let both = plain(&raw[from.min(had)..had]);
+        let head = both.len() - same(old.chars().rev(), both.chars().rev());
+        let kept = same(both.chars(), text.chars());
+        if kept > head {
+            let start = utf16(&old[..old.len() - (both.len() - head)]);
+            let end = start + utf16(&both[head..kept]);
+            return json!({"head": text[..head], "kept": [start, end], "output": text[kept..], "at": at});
+        }
+    }
+    json!({"output": text, "at": at})
+}
+
+/// The last `most` bytes it printed, as `tail` reads them, and how many it printed in all.
+fn printed(dir: &Path, most: usize) -> (Vec<u8>, u64) {
+    let (mut out, mut all) = (VecDeque::new(), 0);
+    let Ok(mut r) = Reader::open(&dir.join("log"), 0, 0) else {
+        return (vec![], 0);
+    };
+    while let Ok(Some(f)) = r.next_with(|k| matches!(k, log::PTY | log::OUT | log::ERR)) {
+        all += f.data.len() as u64;
+        out.extend(f.data);
+        out.drain(..out.len().saturating_sub(most));
+    }
+    (out.into(), all)
+}
+
+/// The bytes two texts share from where they're read.
+fn same(a: impl Iterator<Item = char>, b: impl Iterator<Item = char>) -> usize {
+    let both = a.zip(b).take_while(|(a, b)| a == b);
+    both.map(|(c, _)| c.len_utf8()).sum()
+}
+
+fn utf16(text: &str) -> usize {
+    text.encode_utf16().count()
 }
 
 /// Its file in the session's `commands/`: `!` and its line while it runs, its end's note (JSON) till
