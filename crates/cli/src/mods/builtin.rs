@@ -1,4 +1,4 @@
-//! First-party optional integrations surfaced in Extensions:
+//! Brigadier's own optional integrations surfaced in Extensions:
 //! Mockups, Voice, Computer Use (macOS/Windows), and Simulators (iOS & Android).
 
 use brigadier_core::mods::{self, State, mockups_on, simulators_on};
@@ -34,23 +34,18 @@ fn mockups_entry(data: &Path) -> Value {
         "id": "mockups",
         "name": "Mockups",
         "version": env!("CARGO_PKG_VERSION"),
-        "tier": "first_party",
         "line": "Agents draw live designs to try before building.",
         "about": "Ask for mockups and get a set of live designs in the chat, drawn from your app's own components where it has them. Try them, see them side by side, comment on one, and have one built.",
         "maker": "Brigadier",
         "installed": true,
         "on": on,
-        "scope": {"all": true},
-        "global": true,
         "status": if on { "ready" } else { "off" },
         "done": Value::Null,
         "size": Value::Null,
         "error": Value::Null,
         "disk_bytes": 0,
         "path": Value::Null,
-        "skills": [],
         "verb": "mockup",
-        "mcp": Value::Null,
     })
 }
 
@@ -64,23 +59,18 @@ fn voice_entry(data: &Path) -> Value {
         "id": m.id,
         "name": m.name,
         "version": m.version,
-        "tier": "first_party",
         "line": m.line,
         "about": m.about,
         "maker": m.maker,
         "installed": installed,
         "on": on,
-        "scope": {"all": true},
-        "global": true,
         "status": st["state"],
         "done": st["done"],
         "size": st["size"],
         "error": st["error"],
         "disk_bytes": disk.unwrap_or(0),
         "path": installed.then(|| crate::voice::dir(data)),
-        "skills": [],
         "verb": Value::Null,
-        "mcp": Value::Null,
     })
 }
 
@@ -108,23 +98,18 @@ fn computer_use_entry(data: &Path) -> Value {
         "id": "computer-use",
         "name": "Computer Use",
         "version": env!("CARGO_PKG_VERSION"),
-        "tier": "first_party",
         "line": "Drive desktop apps with permissions and a live cursor.",
         "about": "Lets agents see and drive native desktop apps through a separate, permission-gated helper process, with one-at-a-time locking, pause controls and an optional agent cursor.",
         "maker": "Brigadier",
         "installed": installed,
         "on": on,
-        "scope": {"all": true},
-        "global": true,
         "status": status,
         "done": st.as_ref().and_then(|v| v["done"].as_u64()),
         "size": st.as_ref().and_then(|v| v["size"].as_u64()),
         "error": st.as_ref().and_then(|v| v["error"].as_str()),
         "disk_bytes": disk,
         "path": path,
-        "skills": [],
         "verb": "computer",
-        "mcp": Value::Null,
     })
 }
 
@@ -150,23 +135,18 @@ fn simulators_entry(data: &Path) -> Value {
         "id": "simulators",
         "name": "Simulators",
         "version": env!("CARGO_PKG_VERSION"),
-        "tier": "first_party",
         "line": format!("Drive {what} live."),
         "about": format!("Streams {what} inside Brigadier and lets agents tap, type, inspect accessibility trees and install builds."),
         "maker": "Brigadier",
         "installed": installed,
         "on": on,
-        "scope": {"all": true},
-        "global": true,
         "status": if on { "ready" } else { "off" },
         "done": Value::Null,
         "size": Value::Null,
         "error": Value::Null,
         "disk_bytes": disk,
         "path": path,
-        "skills": [],
         "verb": "sim",
-        "mcp": Value::Null,
     })
 }
 
@@ -184,23 +164,18 @@ fn connections_entry(data: &Path) -> Value {
         "id": "connections",
         "name": "Phone Connections",
         "version": env!("CARGO_PKG_VERSION"),
-        "tier": "first_party",
         "line": "Pair your phone to monitor and drive chats from anywhere.",
         "about": "Connect an iPhone on your Wi-Fi, Tailscale tailnet or Brigadier relay to review approvals, send prompts and receive push notifications while away from your desk.",
         "maker": "Brigadier",
         "installed": installed,
         "on": on,
-        "scope": {"all": true},
-        "global": true,
         "status": if on { "ready" } else { "off" },
         "done": Value::Null,
         "size": Value::Null,
         "error": Value::Null,
         "disk_bytes": disk,
         "path": path,
-        "skills": [],
         "verb": Value::Null,
-        "mcp": Value::Null,
     })
 }
 
@@ -232,17 +207,17 @@ pub(super) fn install(data: &Path, id: &str) -> io::Result<String> {
             crate::queue::wake::now();
             Ok("connections".into())
         }
-        _ => Err(refuse("Brigadier doesn't offer that extension.")),
+        _ => Err(refuse(super::GONE)),
     }
 }
 
-pub(super) fn set(data: &Path, id: &str, v: &Value) -> io::Result<bool> {
+pub(super) fn set(data: &Path, id: &str, v: &Value) -> io::Result<()> {
     match id {
         "voice" => {
             if let Some(on) = v["on"].as_bool() {
                 crate::voice::set_on(data, on)?;
             }
-            Ok(true)
+            Ok(())
         }
         #[cfg(not(target_os = "linux"))]
         "computer-use" => {
@@ -257,7 +232,7 @@ pub(super) fn set(data: &Path, id: &str, v: &Value) -> io::Result<bool> {
                 let verb = if on { "on" } else { "off" };
                 crate::computer::run(data, &["computer".into(), verb.into()])?;
             }
-            Ok(true)
+            Ok(())
         }
         "simulators" | "mockups" => {
             if let Some(on) = v["on"].as_bool() {
@@ -272,7 +247,7 @@ pub(super) fn set(data: &Path, id: &str, v: &Value) -> io::Result<bool> {
                     crate::relay::mockup::off(data);
                 }
             }
-            Ok(true)
+            Ok(())
         }
         "connections" => {
             if let Some(on) = v["on"].as_bool() {
@@ -294,13 +269,13 @@ pub(super) fn set(data: &Path, id: &str, v: &Value) -> io::Result<bool> {
                 }
                 crate::queue::wake::now();
             }
-            Ok(true)
+            Ok(())
         }
-        _ => Ok(false),
+        _ => Err(refuse(super::GONE)),
     }
 }
 
-pub(super) fn remove(data: &Path, id: &str) -> io::Result<bool> {
+pub(super) fn remove(data: &Path, id: &str) -> io::Result<()> {
     match id {
         // Built into the app: removing it turns it off.
         "mockups" => {
@@ -310,11 +285,11 @@ pub(super) fn remove(data: &Path, id: &str) -> io::Result<bool> {
             };
             mods::save_state(&mods::mod_dir(data, "mockups"), &off)?;
             crate::relay::mockup::off(data);
-            Ok(true)
+            Ok(())
         }
         "voice" => {
             crate::voice::remove(data)?;
-            Ok(true)
+            Ok(())
         }
         #[cfg(not(target_os = "linux"))]
         "computer-use" => {
@@ -325,7 +300,7 @@ pub(super) fn remove(data: &Path, id: &str) -> io::Result<bool> {
                     _ => {}
                 }
             }
-            Ok(true)
+            Ok(())
         }
         "simulators" => {
             let res = crate::sim::run(data, &["sim".into(), "remove".into()])?;
@@ -340,7 +315,7 @@ pub(super) fn remove(data: &Path, id: &str) -> io::Result<bool> {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => {}
             }
-            Ok(true)
+            Ok(())
         }
         "connections" => {
             let _ = fs::remove_file(data.join("remote/on"));
@@ -352,8 +327,8 @@ pub(super) fn remove(data: &Path, id: &str) -> io::Result<bool> {
                     _ => {}
                 }
             }
-            Ok(true)
+            Ok(())
         }
-        _ => Ok(false),
+        _ => Err(refuse(super::GONE)),
     }
 }

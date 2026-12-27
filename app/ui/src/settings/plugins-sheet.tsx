@@ -51,7 +51,7 @@ function ExtensionsInside({ detail, onDetail }: { detail: string | null; onDetai
   const value = shown ?? plugins.value;
   const { mods } = plugins;
 
-  // The catalog's first-party mods first, installed or not; then the user's own.
+  // Installed or not.
   const installed = mods?.installed ?? [];
   const every = [...installed, ...(mods?.catalog ?? []).filter((each) => !installed.some((mine) => mine.id === each.id))];
   const modRow = (mod: ModItem): Row => ({
@@ -67,13 +67,12 @@ function ExtensionsInside({ detail, onDetail }: { detail: string | null; onDetai
   const count = (kinds: string[]) => (value ? rows.filter((row) => kinds.includes(row.kind)).length : undefined);
   const list = (to: "skill" | "mcp") => () => (setCapsView({ show: to, add: null }), onDetail(null));
   const sections: { title: string; rows: Row[] }[] = [
-    { title: "Built in", rows: every.filter((each) => each.tier === "first_party").map(modRow) },
+    { title: "Built in", rows: every.map(modRow) },
     {
       title: "Yours",
       rows: [
         { id: "skill", name: PLUGINS_ROWS.skill.label, icon: ToolsSkills, tone: "bg-group-orange", word: count(["skill"]), warn: needs(["skill"]), pick: list("skill") },
         { id: "mcp", name: PLUGINS_ROWS.server.label, icon: Mcp, tone: "bg-group-purple", word: count(["server", "service"]), warn: needs(["server", "service"]), pick: list("mcp") },
-        ...installed.filter((each) => each.tier !== "first_party").map(modRow),
       ],
     },
     { title: "Add more", rows: [{ id: "browse", name: "Browse", icon: Globe, tone: "bg-group-teal", pick: () => (setCapsView({ add: "catalog" }), onDetail(null)) }] },

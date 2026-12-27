@@ -382,7 +382,7 @@ favorites tile or ⌘K: **Built in** (**Voice**, **Computer Use**, **Simulators*
 Connections**), **Yours** (your shared library of **Skills** and **MCPs**, grouped under All projects and
 per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 
-- First-party **Extensions** install on demand into Brigadier's own `mods/` folder and remove cleanly with
+- Brigadier's own **Extensions** install on demand into Brigadier's own `mods/` folder and remove cleanly with
   zero leftover files or CLI config edits. If an agent tries Computer Use or Simulators while it's off,
   the chat row offers **Install** or **Turn on** right in place.
 - Every agent shares one library of skills and MCP servers; workers start lean and pull in a skill or MCP

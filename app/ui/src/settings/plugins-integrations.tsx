@@ -8,8 +8,7 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { ProgressLine } from "../components/progress-line";
-import { Radio, RadioGroup } from "../components/radio";
-import { RowText, SettingsCard } from "../components/settings-card";
+import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
 import { Copy, DotsHorizontal, Download, Folder, Pin, PinFilled, Spinner, Trash } from "../icons";
 import { TooltipIconButton } from "../components/icon-button";
@@ -17,26 +16,21 @@ import { togglePin, usePins } from "../sidebar/pin-store";
 import { findPin, PIN_WORDS, type Place } from "../../../shared/pins";
 import { errorText } from "../onboarding/api";
 import { type ModItem, type ModsPageData, modSizeText } from "../../../shared/mods";
-import type { Scope } from "../../../shared/plugins";
 import { ComputerUsePage } from "./computer-use";
 import { ConnectionsPage } from "./connections";
-import { SettingsPage, SettingsSection } from "./parts";
+import { SettingsPage } from "./parts";
 import { Information } from "./plugins-details";
 import { modStyle } from "./plugins-nav";
 import { SimulatorsPage } from "./simulators";
 
-export { AddIntegrationDialog } from "./plugins-add-mod";
-
 export type ModActions = {
-  install: (id: string, scope?: Scope) => Promise<ModsPageData>;
-  add: (draft: { folder?: string; source?: string; scope: Scope }) => Promise<ModsPageData>;
-  set: (id: string, change: { on?: boolean; scope?: Scope }) => Promise<ModsPageData>;
+  install: (id: string) => Promise<ModsPageData>;
+  set: (id: string, change: { on: boolean }) => Promise<ModsPageData>;
   remove: (id: string) => Promise<ModsPageData>;
   reveal: (id: string) => Promise<unknown>;
-  pickFolder: () => Promise<string | null>;
 };
 
-export function ModMark({ mod, large = false }: { mod: Pick<ModItem, "id" | "tier">; large?: boolean }) {
+export function ModMark({ mod, large = false }: { mod: Pick<ModItem, "id">; large?: boolean }) {
   const size = large ? "size-14 rounded-settings" : "size-9 rounded-control";
   const glyph = large ? "size-7" : "size-4.5";
   const style = modStyle(mod.id);
@@ -77,19 +71,17 @@ function removeCopy(mod: ModItem): string {
       ? "Stops running devices and removes Brigadier's simulator helper, Android CLI and JDK. Xcode, its iOS versions and your Android SDK stay."
       : "Stops running devices and removes Brigadier's Android CLI and JDK. Your Android SDK stays.";
   if (mod.id === "connections") return "Turns Phone Connections off and removes paired phones and relay settings from this computer. You can install and pair again any time.";
-  return `Removes ${mod.name} and all files inside its extension folder. Chats already running keep it until they end.`;
+  return `Removes ${mod.name} from this computer. You can install it again any time.`;
 }
 
-/** Detail page for one integration (`mod:<id>`): status, download progress, native setup sections, scope, remove. */
+/** Detail page for one integration (`mod:<id>`): status, download progress, native setup sections, remove. */
 export function IntegrationDetailsPage({
   mod,
-  projects,
   actions,
   onBack,
   onChange,
 }: {
   mod: ModItem;
-  projects: { id: string; name: string }[];
   actions: ModActions;
   onBack: () => void;
   onChange: (next: ModsPageData) => void;
@@ -97,7 +89,6 @@ export function IntegrationDetailsPage({
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const some = !mod.global && "projects" in mod.scope ? mod.scope.projects : null;
   const runOp = (work: () => Promise<ModsPageData>, closeAfter = false) => {
     setBusy(true);
     setError(null);
@@ -111,14 +102,12 @@ export function IntegrationDetailsPage({
   };
   const pinPlace = { kind: "settings", route: `plugins/${encodeURIComponent(`mod:${mod.id}`)}`, label: mod.name } as const;
   const info: [string, ReactNode][] = [
-    ["Developer", mod.maker || (mod.tier === "first_party" ? "Brigadier" : "External")],
+    ["Developer", mod.maker || "Brigadier"],
     ["Version", mod.version],
   ];
   const disk = modSizeText(mod.disk_bytes || (mod.id === "voice" ? mod.size : 0));
   if (disk) info.push([mod.installed ? "Disk usage" : "Download size", disk]);
   if (mod.verb) info.push(["Command", <span className="font-mono text-xs">brigadier {mod.verb}</span>]);
-  if (mod.skills && mod.skills.length > 0) info.push(["Skills", mod.skills.join(", ")]);
-  if (mod.mcp) info.push(["MCP server", `${mod.mcp.name} (${mod.mcp.detail})`]);
   if (mod.path) {
     info.push([
       "Folder",
@@ -207,57 +196,6 @@ export function IntegrationDetailsPage({
         {mod.installed && mod.id === "computer-use" && <ComputerUsePage embedded on={mod.on} />}
         {mod.id === "simulators" && <SimulatorsPage embedded before={!mod.installed} />}
         {mod.installed && mod.id === "connections" && <ConnectionsPage embedded enabled={mod.on} />}
-        {mod.installed && !mod.global && (
-          <SettingsSection title="Projects" description="Where it's on. New chats pick up changes." setting="Projects">
-            <RadioGroup
-              aria-label="Where it's on"
-              value={some ? "some" : "all"}
-              onValueChange={(next) =>
-                runOp(() =>
-                  actions.set(mod.id, {
-                    scope: next === "all" ? { all: true } : { projects: projects.map((project) => project.id) },
-                  }),
-                )
-              }
-            >
-              <SettingsCard>
-                <label className="flex cursor-pointer items-start gap-3 px-4 py-3">
-                  <Radio value="all" className="mt-0.5" />
-                  <RowText title="All projects" line="On in every project, and in new ones you add." />
-                </label>
-                <label className="flex cursor-pointer items-start gap-3 px-4 py-3">
-                  <Radio value="some" disabled={projects.length === 0} className="mt-0.5" />
-                  <RowText title="Only some projects" line="On only in the projects you pick." />
-                </label>
-              </SettingsCard>
-            </RadioGroup>
-            {some && projects.length > 0 && (
-              <SettingsCard>
-                {projects.map((project) => {
-                  const on = some.includes(project.id);
-                  return (
-                    <div key={project.id} className="flex items-center gap-3 px-4 py-3">
-                      <Folder aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
-                      <RowText title={project.name} />
-                      <Switch
-                        aria-label={project.name}
-                        checked={on}
-                        disabled={busy || (on && some.length === 1)}
-                        onCheckedChange={(next) =>
-                          runOp(() =>
-                            actions.set(mod.id, {
-                              scope: { projects: next ? [...some, project.id] : some.filter((id) => id !== project.id) },
-                            }),
-                          )
-                        }
-                      />
-                    </div>
-                  );
-                })}
-              </SettingsCard>
-            )}
-          </SettingsSection>
-        )}
         <Information rows={info} title={window.brigadier?.platform === "darwin" ? "On this Mac" : "On this computer"} card />
       </SettingsPage>
       <ConfirmDialog

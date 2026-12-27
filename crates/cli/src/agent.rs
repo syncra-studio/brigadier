@@ -206,11 +206,6 @@ pub fn run(
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         Some("preview") if !help => return crate::preview::daemon(data, me, args),
-        Some(verb) if !COMMANDS.contains(&verb) => {
-            if let Some(reply) = crate::mods::exec::run_agent(data, me, args, here) {
-                return reply;
-            }
-        }
         _ => {}
     }
     let call = match parse(args) {
@@ -230,11 +225,8 @@ pub fn run(
             })
         });
         let mine = workers::lead::help(data, me, call.id, call.cmd);
-        let mod_help = call
-            .id
-            .and_then(|c| crate::mods::exec::help_for(data, me, c));
-        let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none())
-            .then(|| list::text(data, me));
+        let full_help =
+            (call.id.is_none() && call.cmd == "help" && mine.is_none()).then(|| list::text(data));
         let features = (call.id == Some("features")).then(|| crate::offer::features(data, me));
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),
@@ -254,7 +246,6 @@ pub fn run(
             Some("draw") => crate::draw::GUIDE,
             Some(c) => match spec(c) {
                 Some((h, ..)) => h,
-                None if mod_help.is_some() => mod_help.as_deref().unwrap_or(""),
                 None => return refuse(&format!("No command `{c}`. `brigadier help` lists yours.")),
             },
             None if call.cmd == "help" => full_help.as_deref().unwrap_or(HELP),

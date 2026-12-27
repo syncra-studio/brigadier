@@ -130,8 +130,7 @@ function ItemsRow({ row, projects, onOpen, onSwitch }: { row: Row; projects: { i
   );
 }
 
-function ModRow({ mod, projects, onOpen, onSwitch }: { mod: ModItem; projects: { id: string; name: string }[]; onOpen: () => void; onSwitch: (on: boolean) => void }) {
-  const scope = mod.global ? "All projects" : scopeOf(mod.scope, projects);
+function ModRow({ mod, onOpen, onSwitch }: { mod: ModItem; onOpen: () => void; onSwitch: (on: boolean) => void }) {
   const downloading = mod.status === "downloading" && (
     <Badge variant="secondary" className="-my-px">
       Downloading {mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0}%
@@ -146,8 +145,8 @@ function ModRow({ mod, projects, onOpen, onSwitch }: { mod: ModItem; projects: {
       onOpen={onOpen}
       end={
         <span className="flex items-center gap-2">
-          <ScopeLine>{scope}</ScopeLine>
-          <Switch aria-label={`${mod.name}, ${scope}`} checked={mod.on} onCheckedChange={onSwitch} />
+          <ScopeLine>All projects</ScopeLine>
+          <Switch aria-label={`${mod.name}, All projects`} checked={mod.on} onCheckedChange={onSwitch} />
         </span>
       }
     />
@@ -313,7 +312,7 @@ export function CapsList({ value, mods, show, query, installingMod, actions }: {
         <Category title="Brigadier extensions">
           <PickGrid>
             {ours.map((mod) => (
-              <ModRow key={mod.id} mod={mod} projects={mods?.projects ?? projects} onOpen={() => actions.onOpenMod(mod.id)} onSwitch={(on) => actions.onSwitchMod(mod.id, on)} />
+              <ModRow key={mod.id} mod={mod} onOpen={() => actions.onOpenMod(mod.id)} onSwitch={(on) => actions.onSwitchMod(mod.id, on)} />
             ))}
           </PickGrid>
         </Category>
@@ -350,7 +349,7 @@ export function AddCatalog({
   onOpenMod: (id: string) => void;
   onInstallMod: (mod: ModItem) => void;
   installingMod?: string | null;
-  onWay: (way: Exclude<Way, "catalog" | "extension">) => void;
+  onWay: (way: Exclude<Way, "catalog">) => void;
 }) {
   const [query, setQuery] = useState("");
   const categories = value.catalog?.categories ?? [];
