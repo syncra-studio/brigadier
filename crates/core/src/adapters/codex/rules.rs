@@ -79,9 +79,7 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
     // Only a link still to its build: never a file someone else put there, nor the link another
     // Brigadier under this home retargeted to its own build and still uses. Not this binary's
     // path: Linux's uninstall runs another copy of the same build.
-    if fs::symlink_metadata(&link).is_ok_and(|m| m.is_symlink())
-        && fs::read_link(&link).is_ok_and(|to| to == ours)
-    {
+    if points(&link, &ours) {
         fs::remove_file(&link)?;
     }
     // Its folders go only once empty.
@@ -110,7 +108,37 @@ fn name(data: &Path) -> String {
 }
 
 fn link_path(data: &Path) -> Option<PathBuf> {
-    Some(std::env::home_dir()?.join(format!(".{}/bin/brigadier", name(data))))
+    let bin = std::env::home_dir()?.join(format!(".{}", name(data)));
+    let exe = format!("brigadier{}", std::env::consts::EXE_SUFFIX);
+    Some(bin.join("bin").join(exe))
+}
+
+/// Whether `link` leads to the build at `to`.
+#[cfg(unix)]
+fn points(link: &Path, to: &Path) -> bool {
+    fs::read_link(link).is_ok_and(|at| at == to)
+}
+
+/// Windows' symlinks need Developer Mode, so its link is a hard one: the build's own file by
+/// another name. Once an update has removed that build, only the record can say so.
+#[cfg(windows)]
+fn points(link: &Path, to: &Path) -> bool {
+    let at = crate::os::file_id(link);
+    at.is_some() && (at == crate::os::file_id(to) || !to.exists())
+}
+
+/// Whether what is at `link` is a link Brigadier made, to any build.
+#[cfg(unix)]
+fn linked(link: &Path) -> bool {
+    fs::symlink_metadata(link).is_ok_and(|m| m.is_symlink())
+}
+
+/// A hard link looks like any file: the record says which one is Brigadier's.
+#[cfg(windows)]
+fn linked(link: &Path) -> bool {
+    let record = fs::read(crate::data_dir().join("codex-link")).ok();
+    let named = record.and_then(|b| serde_json::from_slice::<(PathBuf, PathBuf)>(&b).ok());
+    named.is_some_and(|(at, to)| at == link && points(link, &to))
 }
 
 /// The path Codex agents run Brigadier by, and its rule allows: the link while it leads to a build
@@ -118,15 +146,16 @@ fn link_path(data: &Path) -> Option<PathBuf> {
 /// update, a busy host's old build still sends its agents' calls to the new one (standing.md).
 pub fn exe() -> io::Result<PathBuf> {
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
-    let linked = |l: &PathBuf| fs::symlink_metadata(l).is_ok_and(|m| m.is_symlink()) && l.exists();
     Ok(link_path(&crate::data_dir())
-        .filter(|l| linked(l) && plain(l))
+        .filter(|l| linked(l) && l.exists() && plain(l))
         .unwrap_or(me))
 }
 
-/// A path Codex's rule can match as the command's name: plain characters only.
+/// A path Codex's rule can match as the command's name: plain characters only, a drive's colon and
+/// backslashes among them on Windows.
 fn plain(path: &Path) -> bool {
-    let ok = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+    let marks = if cfg!(windows) { r"/\:._-+" } else { "/._-+" };
+    let ok = |c: char| c.is_ascii_alphanumeric() || marks.contains(c);
     path.to_str().is_some_and(|p| p.chars().all(ok))
 }
 
@@ -134,39 +163,51 @@ fn plain(path: &Path) -> bool {
 pub(super) fn relink() -> io::Result<()> {
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
     let link = link_path(&crate::data_dir()).ok_or_else(|| io::Error::other("No home folder."))?;
-    if fs::symlink_metadata(&link).is_ok_and(|m| !m.is_symlink()) {
+    if fs::symlink_metadata(&link).is_ok() && !linked(&link) {
         return Err(io::Error::other("Not Brigadier's link."));
     }
-    fs::write(
-        crate::data_dir().join("codex-link"),
-        serde_json::to_vec(&(&link, &me))?,
-    )?;
-    if fs::read_link(&link).is_ok_and(|to| to == me) {
+    let record = crate::data_dir().join("codex-link");
+    let old = fs::read(&record).ok();
+    fs::write(&record, serde_json::to_vec(&(&link, &me))?)?;
+    if points(&link, &me) {
         return Ok(());
     }
     fs::create_dir_all(link.parent().unwrap_or(&link))?;
     let tmp = link.with_extension(format!("{}-tmp", crate::adapters::uuid()));
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(&me, &tmp);
-    // shortcut: no link on Windows, whose paths stay as they were; add one if its rule needs it.
-    #[cfg(not(unix))]
-    let made: io::Result<()> = Err(io::Error::other("No link on this system."));
+    // Fails across drives, where agents run this build by its own path.
+    #[cfg(windows)]
+    let made = fs::hard_link(&me, &tmp);
     let done = made.and_then(|_| fs::rename(&tmp, &link));
     let _ = fs::remove_file(tmp);
+    // Windows won't replace a link an agent is running: the record stays with the build it is to.
+    if let (Err(_), Some(old)) = (&done, old) {
+        fs::write(&record, old)?;
+    }
     done
 }
 
 /// Codex's exec policy matches the rule's path as written, never a bare name found on PATH, and runs
 /// a line of more than one command in its sandbox, where `brigadier` can't reach Brigadier and a
 /// pipe hides that it failed (archived-bench D68). One plain call by the bare name is rewritten to
-/// the rule's path; a line running it beside anything else gets a hint, and still runs.
+/// the rule's path; a sandboxed line running it beside anything else is refused before it runs.
 pub fn drive(input: &Value) -> Option<Value> {
     // Codex's shell, never an MCP tool whose arguments merely have a `command`.
     if input["tool_name"] != "Bash" {
         return None;
     }
     let line = input["tool_input"]["command"].as_str()?;
-    let one = crate::adapters::guard::line::one(line);
+    let call = line.trim_start();
+    // PowerShell runs a quoted path by `&`, and its backslash escapes nothing: read as a slash.
+    let (call, seen) = if cfg!(windows) {
+        let call = call.strip_prefix('&').map_or(call, str::trim_start);
+        let seen = call.replace('\\', "/");
+        (call, seen.replace("brigadier.exe", "brigadier"))
+    } else {
+        (call, call.to_string())
+    };
+    let one = crate::adapters::guard::line::one(&seen);
     // One plain call of it, by the bare name or a quoted path to it (the line quotes the rule's),
     // runs by the rule's path: the rule allows the whole executable [D82].
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier")).ok()?;
@@ -177,23 +218,26 @@ pub fn drive(input: &Value) -> Option<Value> {
         .iter()
         .flat_map(|p| [format!("'{p}'"), format!("\"{p}\"")]);
     // Unquoted, this build's path is a plain one the rule no longer names.
-    let bare = ["brigadier".to_string(), me.to_str()?.to_string()];
+    let mut bare = vec!["brigadier".to_string(), me.to_str()?.to_string()];
+    if cfg!(windows) {
+        bare.extend(["brigadier.exe".to_string(), exe.to_string()]);
+    }
     let named: Vec<String> = bare.into_iter().chain(quoted).collect();
     let rest = (one.is_some())
         .then(|| {
             named
                 .iter()
-                .find_map(|n| line.trim_start().strip_prefix(n.as_str()))
+                .filter_map(|n| call.strip_prefix(n.as_str()))
+                .find(|r| r.starts_with(' '))
         })
-        .flatten()
-        .filter(|r| r.starts_with(' '));
+        .flatten();
     if let Some(rest) = rest {
         // One a rule can't match runs as asked.
         if !plain(Path::new(exe)) {
             return None;
         }
         let words = (cfg!(unix) && rest.contains('\\'))
-            .then(|| crate::agent::plain_words(line.trim_start()))
+            .then(|| crate::agent::plain_words(call))
             .flatten();
         let command = match words {
             Some(w) => {
@@ -216,8 +260,9 @@ pub fn drive(input: &Value) -> Option<Value> {
     }
     // Full runs unsandboxed, so it works there.
     let sandboxed = input["permission_mode"] != "bypassPermissions";
-    (sandboxed && one.is_none() && crate::adapters::guard::line::runs_brigadier(line))
-        .then(|| json!({"hookEventName": "PreToolUse", "additionalContext": CHAINED}))
+    (sandboxed && one.is_none() && crate::adapters::guard::line::runs_brigadier(&seen)).then(|| {
+        json!({"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": CHAINED})
+    })
 }
 
-const CHAINED: &str = "Brigadier: beside anything else (a pipe, `2>&1`, `cd`, `;`, a `$`), `brigadier` runs in Codex's sandbox, where it can't reach Brigadier, and a pipe hides that it failed. Run each `brigadier` command as its own call, alone.";
+const CHAINED: &str = "Brigadier: beside anything else (a pipe, `2>&1`, `cd`, `;`, a `$`), `brigadier` runs in Codex's sandbox, where it can't reach Brigadier, and a pipe hides that it failed, so this line didn't run. Run each `brigadier` command as its own call, alone, with any text that has a `$`, a backtick or a `!` in single quotes.";
