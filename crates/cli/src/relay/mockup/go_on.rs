@@ -53,12 +53,17 @@ pub(super) fn go_on(
         },
     )?;
     marked();
-    let said = (b.rounds.last()).map(|r| r.said.as_str());
-    let said = said.filter(|s| !s.is_empty());
+    let said = (b.rounds.last())
+        .map(|r| r.said.as_str())
+        .filter(|s| !s.is_empty());
+    let asked = said.or_else(|| {
+        (b.rounds.last().is_some_and(|r| r.round == 1) && !b.brief.is_empty())
+            .then_some(b.brief.as_str())
+    });
     let mut say = "This round ended before it was done, and now the user asks you to go on.".into();
     // Its worker may never have heard them: a Stop can come first.
-    if let Some(said) = said {
-        say = format!("{say} What they asked of it:\n{said}");
+    if let Some(asked) = asked {
+        say = format!("{say} What they asked of it:\n{asked}");
     }
     let began = hand(data, owner, &b, &now, had, &say, said, None);
     let click = by == By::Click;
