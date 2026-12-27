@@ -402,12 +402,11 @@
   };
   /** A chart's scales, axes, size and tip; what is drawn between them is the page's own (guide-charts.txt). */
   const charts = [];
-  const chart = (where, { x, y, height, left, right = 12, words = (value) => value.toLocaleString(), draw, tip: told, label }) => {
+  const chart = (where, { x, y, height, left, right = 12, top: above = 10, words = (value) => value.toLocaleString(), across = (value) => value.toLocaleString(), draw, tip: told, label }) => {
     let svg = typeof where === "string" ? document.querySelector(where) : where;
     if (!svg) throw new Error(`brigadier.chart: nothing in the page matches ${where}`);
     if (!(svg instanceof SVGSVGElement)) svg = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
     const low = height ?? (Number(svg.getAttribute("height")) || 160);
-    const top = 10;
     let at = null;
     let c = null;
     const render = () => {
@@ -415,6 +414,7 @@
       // In a part that is hidden; drawn once it shows.
       if (!width) return;
       const high = root.hasAttribute("data-full") ? low * 2 : low;
+      const top = typeof above === "function" ? above() : above;
       const bottom = high - 26;
       const names = typeof x === "function" ? x() : x;
       const values = [typeof y === "function" ? y() : y].flat(Infinity);
@@ -422,8 +422,8 @@
       const rows = ticksOf(range.from, range.to, range.ticks ?? 5);
       /** Where bars and areas stand: 0, or the end of the axis nearest to it. */
       const zero = clamp(rows[0], 0, rows.at(-1));
-      const from = left ?? Math.max(...rows.map((row) => String(words(row)).length)) * 7 + 12;
-      const to = width - right;
+      const from = left ?? Math.max(...rows.map((row) => String(words(row)).length)) * 7 + 14;
+      const to = width - (typeof right === "function" ? right(width) : right);
       const scaled = names.every((name) => typeof name === "number");
       const [least, most] = scaled ? [Math.min(...names), Math.max(...names)] : [0, names.length];
       const along = (value) => from + ((value - least) / (most - least || 1)) * (to - from);
@@ -442,13 +442,13 @@
           points(list).forEach((point, i) => (point && under[i] ? runs.at(-1).push([point, under[i]]) : runs.push([])));
           return runs.filter((run) => run.length).map((run) => `M${[...run.map(([point]) => point), ...run.map(([, low]) => low).reverse()].join("L")}Z`).join("");
         },
-        bar(i, value, { from: start = zero, part = 0, parts = 1 } = {}) {
+        bar(i, value, { from: start = zero, part = 0, parts = 1, flat = false } = {}) {
           bars = true;
           const room = Math.min(slot * 0.72, 56 * parts);
           const wide = room / parts - (parts > 1 ? 2 : 0);
           const x0 = xOf(i) - room / 2 + part * (room / parts) + (parts > 1 ? 1 : 0);
           const [y0, y1] = [yOf(start), yOf(value)];
-          const round = Math.min(4, wide / 2, Math.abs(y0 - y1)) * Math.sign(y0 - y1);
+          const round = flat ? 0 : Math.min(4, wide / 2, Math.abs(y0 - y1)) * Math.sign(y0 - y1);
           const turn = Math.abs(round);
           return `M${x0},${y0}V${y1 + round}q0,${-round} ${turn},${-round}H${x0 + wide - turn}q${turn},0 ${turn},${round}V${y0}Z`;
         },
@@ -467,7 +467,7 @@
       const longest = Math.max(...names.map((name) => String(name).length)) * 6.8 + 12;
       const every = Math.ceil(longest / slot);
       const under = scaled
-        ? ticksOf(least, most, Math.floor((to - from) / 90)).filter((tick) => tick >= least && tick <= most).map((tick) => [along(tick), tick.toLocaleString()])
+        ? ticksOf(least, most, Math.floor((to - from) / 90)).filter((tick) => tick >= least && tick <= most).map((tick) => [along(tick), across(tick)])
         : names.map((name, i) => [xOf(i), name]).filter((_, i) => i % every === 0);
       const pointed = at === null ? "" : bars ? `<rect class="pointed" x="${xOf(at) - slot / 2}" y="${top}" width="${slot}" height="${bottom - top}"/>` : `<path class="pointer" d="M${xOf(at)},${top}V${bottom}"/>`;
       svg.setAttribute("width", width);
@@ -475,7 +475,7 @@
       svg.innerHTML =
         rows.map((row) => `<path class="${row === zero ? "axis" : "rule"}" d="M${from},${yOf(row)}H${to}"/><text x="${from - 10}" y="${yOf(row) + 4}" text-anchor="end">${escaped(words(row))}</text>`).join("") +
         pointed + marks +
-        under.map(([place, name]) => `<text x="${place}" y="${high - 6}" text-anchor="middle">${escaped(name)}</text>`).join("");
+        under.map(([place, name]) => `<text x="${Math.min(place, width - String(name).length * 3.4)}" y="${high - 6}" text-anchor="middle">${escaped(name)}</text>`).join("");
       fade(svg);
     };
     const point = (i) => {
@@ -489,7 +489,7 @@
       tip.innerHTML = text;
       const box = svg.getBoundingClientRect();
       const place = box.left + c.x(at);
-      showTip((width) => [place + 12 + width > root.clientWidth ? place - 12 - width : place + 12, box.top + top]);
+      showTip((width) => [place + 12 + width > root.clientWidth ? place - 12 - width : place + 12, box.top + c.top]);
     };
     const near = ({ clientX }) => {
       const place = clientX - svg.getBoundingClientRect().left;
@@ -526,6 +526,291 @@
     return { draw: render };
   };
 
+  /** Ready charts: `data-chart` names the kind, the element's other attributes hold its numbers as plain words (guide.txt). */
+  const WHOLE = ["stacked", "layers"];
+  const LINES = ["line", "area", "layers"];
+  const DAY = 864e5;
+  const pieces = (value, by = value.includes(";") ? ";" : ",") => value.split(by).map((each) => each.trim()).filter(Boolean);
+  /** The number in some words; none is a gap. */
+  const read = (value) => {
+    const digits = value.replace("−", "-").replace(/[^\d.-]/g, "");
+    return digits ? Number(digits) : null;
+  };
+  const seriesOf = ({ x = "", y = "" }) => {
+    const names = pieces(x);
+    const series = pieces(y, ";").map((each) => {
+      const at = each.lastIndexOf(":");
+      return { name: each.slice(0, Math.max(0, at)).trim(), values: each.slice(at + 1).split(",").map(read) };
+    });
+    const wrong = series.find(({ values }) => values.length !== names.length || values.some(Number.isNaN));
+    if (!series.length || wrong) throw new Error(`data-x has ${names.length} names and data-y ${wrong ? `${wrong.values.length} numbers${wrong.name && ` in "${wrong.name}"`}` : "no numbers"}. Write one number for each name, without commas inside a number`);
+    return { names, series };
+  };
+  /** Writes a value as `pattern` shows it, such as "$0.00" or "0 ms"; on an axis only as exact as it must be. */
+  const writer = (pattern = "") => {
+    const [, before, , part = "", after] = /^([^0#]*)([0#,]*0)(?:\.(0+))?(.*)$/.exec(pattern) ?? ["", pattern, "", "", ""];
+    const digits = pattern ? { minimumFractionDigits: part.length, maximumFractionDigits: part.length } : {};
+    return (value, axis) => {
+      const size = Math.abs(value);
+      const short = axis && size >= 1e4 && !/^\s?[kKmMbB]/.test(after);
+      return `${value < 0 ? "−" : ""}${before}${size.toLocaleString(undefined, short ? { notation: "compact", maximumFractionDigits: 2 } : axis ? {} : digits)}${after}`;
+    };
+  };
+  const share = (value, more) => value.toLocaleString(undefined, { style: "percent", ...more });
+  const keys = (list) => list.map(([look, name, value = ""]) => `<li><i class="bg-${look}"></i><span>${escaped(name)}</span>${value && ` <b>${escaped(value)}</b>`}</li>`).join("");
+  /** Steps of one colour for the parts of a whole, the leading one first. */
+  const steps = (count, lead) => Array.from({ length: count }, (_, i) => `1 part-${Math.min(5, lead < 0 || i > lead ? i + 1 : i === lead ? 1 : i + 2)}`);
+  /** Writes `html` into `el`: into what is there where its shape is the same, so a new number glides. */
+  const put = (el, html) => {
+    const next = document.createElement("template");
+    next.innerHTML = html;
+    const [old, now] = [el, next.content].map((each) => [...each.querySelectorAll("*")]);
+    if (old.length !== now.length || old.some((each, i) => each.localName !== now[i].localName)) el.replaceChildren(next.content);
+    else {
+      old.forEach((each, i) => {
+        for (const { name, value } of now[i].attributes) if (each.getAttribute(name) !== value) each.setAttribute(name, value);
+        if (!each.childElementCount && each.textContent !== now[i].textContent) each.textContent = now[i].textContent;
+      });
+    }
+    for (const each of el.querySelectorAll("[data-lay]")) {
+      for (const rule of each.dataset.lay.split(";")) each.attributeStyleMap.set(...rule.split("="));
+    }
+  };
+  /** A path through all points that never swings past them; a gap ends it. */
+  const curve = (points) => {
+    const runs = [[]];
+    for (const point of points) point ? runs.at(-1).push(point) : runs.push([]);
+    return runs.filter((run) => run.length).map((run) => {
+      const slope = run.slice(1).map(([x, y], i) => (y - run[i][1]) / (x - run[i][0]));
+      const lean = run.map((_, i) => {
+        const [a, b] = [slope[i - 1] ?? slope[i] ?? 0, slope[i] ?? slope[i - 1] ?? 0];
+        return a * b > 0 ? (2 * a * b) / (a + b) : 0;
+      });
+      return run.map(([x, y], i) => {
+        if (!i) return `M${x},${y}`;
+        const [fromX, fromY] = run[i - 1];
+        const third = (x - fromX) / 3;
+        return `C${fromX + third},${fromY + lean[i - 1] * third} ${x - third},${y - lean[i] * third} ${x},${y}`;
+      }).join("");
+    });
+  };
+
+  /** Lines, an area, layers, bars and stacked bars, on the scales of `chart`. */
+  const plot = (el) => {
+    let now;
+    let shown;
+    let made;
+    const legend = Object.assign(document.createElement("ul"), { className: "legend" });
+    const isWhole = () => WHOLE.includes(now.kind);
+    const atEnds = (width) => LINES.includes(now.kind) && now.series.length > 1 && width >= NARROW;
+    /** Each series on the ones under it. */
+    const piled = (lists) => lists.map((_, n) => lists[0].map((_, i) => lists.slice(0, n + 1).reduce((sum, list) => sum + (list[i] ?? 0), 0)));
+    const solid = (look, d) => `<path class="under" d="${d}"/><path class="fill-${look}" d="${d}"/>`;
+    const lines = (c) => {
+      const { kind, series, looks, lead } = now;
+      const [first, last] = [c.left, c.right];
+      const layers = kind === "layers" && piled(shown);
+      const place = (list) => list.map((value, i) => (value === null ? null : [c.x(i), c.y(value)]));
+      const under = (list, base) => {
+        const [tops, feet] = [place(list), place(base).map((point, i) => (list[i] === null ? null : point))];
+        const back = curve(feet.reverse()).reverse();
+        return curve(tops).map((path, i) => `${path}L${back[i].slice(1)}Z`).join("");
+      };
+      const ends = (layers || shown).map((list) => list.findLastIndex((value) => value !== null));
+      const order = series.map((_, n) => n).sort((a, b) => (a === lead) - (b === lead));
+      const path = order.map((n) => {
+        if (layers) return solid(looks[n], under(layers[n], layers[n - 1] ?? layers[0].map(() => 0)));
+        const list = shown[n];
+        const ground = kind === "area" && n === Math.max(0, lead) ? `<path class="area-1" d="${under(list, list.map(() => 0))}"/>` : "";
+        return `${ground}<path class="line-${looks[n]}" d="${curve(place(list)).join("")}"/>`;
+      });
+      const dots = layers ? [] : order.flatMap((n) => [...new Set([ends[n], c.at ?? ends[n]])].filter((i) => (shown[n][i] ?? null) !== null).map((i) => c.dot(i, shown[n][i], looks[n])));
+      const middle = (n) => (layers ? (layers[n].at(-1) + (layers[n - 1]?.at(-1) ?? 0)) / 2 : shown[n][ends[n]]);
+      const names = atEnds(c.width) ? c.spread(series.map((_, n) => c.y(middle(n)))).map((y, n) => `<text x="${last === first ? last : c.x(ends[n]) + 10}" y="${y + 4}"${n === Math.max(0, lead) ? ' class="strong"' : ""}>${escaped(series[n].name)}</text>`) : [];
+      return [path, dots, names];
+    };
+    const bars = (c) => {
+      const { kind, names, series, looks, lead, words } = now;
+      if (kind === "stacked") {
+        const tops = piled(shown);
+        return tops.map((list, n) => list.map((value, i) => shown[n][i] && solid(looks[n], c.bar(i, value, { from: value - shown[n][i], flat: shown.slice(n + 1).some((more) => more[i]) }))));
+      }
+      return shown.map((list, n) => list.map((value, i) => {
+        if (value === null) return "";
+        const leads = series.length === 1 && names[i] === el.dataset.lead;
+        const look = series.length > 1 || lead !== -1 || !names.includes(el.dataset.lead) ? looks[n] : leads ? 1 : "rest";
+        return `${solid(look, c.bar(i, value, { part: n, parts: series.length }))}${leads ? `<text class="strong" x="${c.x(i)}" y="${c.y(value) - 6}" text-anchor="middle">${escaped(words(now.series[n].values[i]))}</text>` : ""}`;
+      }));
+    };
+    const draw = (c) => {
+      const inLegend = now.series.length < 2 || atEnds(c.width);
+      if (legend.hidden !== inLegend) legend.hidden = inLegend;
+      const marks = now.marks.map(([name, said], n) => {
+        const at = now.names.indexOf(name);
+        if (at < 0) throw new Error(`data-mark names "${name}", which is not in data-x`);
+        const [x, y] = [c.x(at), 8 + n * 16];
+        const left = x + said.length * 6.6 > c.width;
+        return `<path class="mark" d="M${x},${y - 6}V${c.bottom}"/><text x="${x + (left ? -6 : 6)}" y="${y + 4}"${left ? ' text-anchor="end"' : ""}>${escaped(said)}</text>`;
+      });
+      return `${marks.join("")}<g class="drawn">${(LINES.includes(now.kind) ? lines(c) : bars(c)).flat(Infinity).join("")}</g>`;
+    };
+    const show = (flat) => {
+      const { length } = now.names;
+      shown = now.series.map(({ values }, n) => values.map((value, i) => (value === null ? null : flat[n * length + i])));
+      made?.draw();
+    };
+    const range = () => {
+      const all = isWhole() ? piled(now.series.map(({ values }) => values)).at(-1) : now.series.flatMap(({ values }) => values).filter((value) => value !== null);
+      const [least, most] = [Math.min(...all), Math.max(...all)];
+      // A line may start over 0 where from 0 it would lie flat; what is filled may not.
+      const [from, to] = [now.kind === "line" && least > most * 0.6 ? least : Math.min(0, least), Math.max(0, most)];
+      // Smaller steps where three large ones would leave much of the height empty.
+      return { from, to, ticks: (to - from) / (ticksOf(from, to, 3).at(-1) - from) < 0.72 ? 5 : 3 };
+    };
+    return () => {
+      const { kind, names, series } = { kind: el.dataset.chart, ...seriesOf(el.dataset) };
+      const lead = series.findIndex(({ name }) => name && name === el.dataset.lead);
+      const looks = WHOLE.includes(kind) ? steps(series.length, lead) : series.map((_, i) => (lead < 0 ? (i < 4 ? i + 1 : "rest") : i === lead ? 1 : "rest"));
+      const numbers = LINES.includes(kind) && names.every((name) => /^-?\d+(\.\d+)?$/.test(name));
+      const marks = pieces(el.dataset.mark ?? "", ";").map((each) => [each.slice(0, each.indexOf(":")).trim(), each.slice(each.indexOf(":") + 1).trim()]);
+      const across = el.dataset.xFormat ? writer(el.dataset.xFormat) : (value) => value.toLocaleString(undefined, { useGrouping: Math.abs(value) >= 1e4 });
+      now = { kind, names, series, lead, looks, marks, places: numbers ? names.map(Number) : names, across, words: writer(el.dataset.format) };
+      put(legend, keys(series.map(({ name }, n) => [looks[n], name])));
+      glide(show, series.flatMap(({ values }) => values.map((value) => value ?? 0)));
+      if (made) return;
+      el.replaceChildren(legend, document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+      made = chart(el.lastChild, {
+        x: () => now.places,
+        y: range,
+        words: (value) => now.words(value, true),
+        across: (value) => now.across(value),
+        height: 180,
+        top: () => (now.marks.length ? 10 + now.marks.length * 16 : kind === "bars" && el.dataset.lead ? 22 : 10),
+        right: (width) => (atEnds(width) ? Math.max(...now.series.map(({ name }) => name.length)) * 7 + 14 : 12),
+        label: el.getAttribute("aria-label"),
+        draw,
+        tip(i) {
+          const rows = now.series.map(({ name, values }, n) => [now.looks[n], name, values[i] === null ? "–" : now.words(values[i])]);
+          const sum = isWhole() ? ` <b>${escaped(now.words(now.series.reduce((all, { values }) => all + (values[i] ?? 0), 0)))}</b>` : "";
+          return `<b>${escaped(typeof now.places[i] === "number" ? now.across(now.places[i]) : now.names[i])}</b>${sum}<ul class="legend">${keys(rows)}</ul>`;
+        },
+      });
+    };
+  };
+
+  /** A bar for each name; a second series is what it was before. */
+  const rows = (el) => () => {
+    const { names, series: [now, before] } = seriesOf(el.dataset);
+    const words = writer(el.dataset.format);
+    const lead = names.indexOf(el.dataset.lead);
+    const most = Math.max(...now.values, ...(before?.values ?? []), Number.MIN_VALUE);
+    const wide = (value) => `width=${(Math.max(0, value) / most) * 100}%`;
+    const legend = before?.name && now.name ? `<ul class="legend">${keys([["1 part-3", before.name], ["1", `${before.name} → ${now.name}`]])}</ul>` : "";
+    put(el, legend + names.map((name, i) => {
+      const [value, was] = [now.values[i] ?? 0, before?.values[i] ?? null];
+      const on = i === lead ? "lead" : "";
+      const bar = before
+        ? `<i class="bg-1 part-3" data-ease data-lay="${wide(Math.min(value, was ?? 0))}"></i><i class="${value < was ? "gone" : "bg-1"}" data-ease data-lay="${wide(Math.abs(value - (was ?? 0)))}"></i>`
+        : `<i class="bg-1${lead < 0 || on ? "" : " part-3"}" data-ease data-lay="${wide(value)}"></i>`;
+      const change = was ? share(value / was - 1, { signDisplay: "exceptZero", maximumFractionDigits: 0 }) : "";
+      return `<div><span class="${on}">${escaped(name)}</span><div class="bar">${bar}</div><b data-ease>${escaped(words(value))}</b>${before ? `<small class="${on}">${change}</small>` : ""}</div>`;
+    }).join(""));
+  };
+
+  /** The parts of one sum. */
+  const donut = (el) => () => {
+    const { names, series: [{ values }] } = seriesOf(el.dataset);
+    const words = writer(el.dataset.format);
+    const sum = values.reduce((all, value) => all + value, 0) || 1;
+    const looks = steps(names.length, names.indexOf(el.dataset.lead));
+    let from = 0;
+    const slices = values.map((value, i) => {
+      const part = (value / sum) * 100;
+      const slice = `<circle class="slice part-${looks[i].at(-1)}" data-ease cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="${Math.max(0, part - 0.7)} 100" stroke-dashoffset="${-from}"/>`;
+      from += part;
+      return slice;
+    });
+    const list = names.map((name, i) => `<li><i class="bg-${looks[i]}"></i><span class="${name === el.dataset.lead ? "lead" : ""}">${escaped(name)}</span><b data-ease>${escaped(words(values[i]))}</b><small>${share(values[i] / sum)}</small></li>`);
+    put(el, `<div><svg viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(-90 50 50)">${slices.join("")}</g></svg><b data-ease>${escaped(words(sum))}</b></div><ul>${list.join("")}</ul>`);
+  };
+
+  /** Things that overlap in time, each on its lane, on one scale of days. */
+  const plan = (el) => () => {
+    const day = (value) => Date.parse(`${value}T00:00Z`) / DAY;
+    const items = pieces(el.dataset.items ?? "", ";").map((each) => {
+      const [, name, start, end = start, more = ""] = /^(.+?):\s*(\d{4}-\d\d-\d\d)(?:\s*(?:to|–|-)\s*(\d{4}-\d\d-\d\d))?\s*(?:,\s*(.*))?$/.exec(each) ?? [];
+      if (!name || !(day(end) >= day(start))) throw new Error(`data-items can't be read at "${each}". Write "Name: 2026-01-12 to 2026-01-23", then ", lead", ", late" or ", done" and a note if you want`);
+      const said = more.split(/,\s*/);
+      const flags = said.filter((word) => ["lead", "late", "done"].includes(word));
+      return { name, start: day(start), end: day(end) + 1, flags, note: said.filter((word) => !flags.includes(word)).join(", ") };
+    });
+    if (!items.length) throw new Error("data-items is empty");
+    const narrow = innerWidth < NARROW;
+    const today = el.dataset.today ? day(el.dataset.today) : null;
+    const to = Math.max(...items.map(({ end }) => end), (today ?? 0) + 1);
+    let from = Math.min(...items.map(({ start }) => start), today ?? Infinity);
+    const step = [1, 2, 7, 14, 28, 91, 182, 364].find((days) => (to - from) / days <= (narrow ? 4 : 8)) ?? 364;
+    // Weeks start on a Monday, as day 4 since 1970 did.
+    if (step >= 7) from -= (((from - 4) % 7) + 7) % 7;
+    const at = (value) => ((value - from) / (to - from)) * 100;
+    const format = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+    const dates = ({ start, end }) => (end - start > 1 ? format.formatRange(start * DAY, (end - 1) * DAY) : format.format(start * DAY));
+    const write = (width) => {
+      /** Percent that so many letters take. */
+      const room = (words) => ((words.length * 6.4 + 18) / width) * 100;
+      const now = today === null ? null : new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(0, "day").replace(/^./, (letter) => letter.toUpperCase());
+      const nowAt = now && Math.min(at(today), 100 - room(now) + (18 / width) * 100);
+      const heads = Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step)
+        .map((value) => [at(value), format.format(value * DAY)])
+        .filter(([place, words]) => place + room(words) <= 104 && !(now && place < nowAt + room(now) && nowAt < place + room(words)))
+        .map(([place, words]) => `<small data-lay="--start=${place}%">${escaped(words)}</small>`);
+      if (now) heads.push(`<small class="now" data-lay="--start=${nowAt}%">${escaped(now)}</small>`);
+      const lanes = items.map((item) => {
+        const [start, end, words] = [at(item.start), at(item.end), dates(item)];
+        const one = item.end - item.start === 1;
+        const place = end + room(words) <= 101 ? "" : start >= room(words) ? "ahead" : "inside";
+        const line = today === null ? "" : `<u data-lay="--start=${at(today)}%"></u>`;
+        return `<div class="${[...item.flags, one ? "day" : "", place].join(" ")}"><span class="${item.flags.includes("lead") ? "lead" : ""}">${escaped(item.name)}${item.note && `<small>${escaped(item.note)}</small>`}</span><div data-lay="--step=${(step / (to - from)) * 100}%">${line}<i data-ease data-lay="--start=${one ? Math.min(start, 100 - 1200 / width) : start}%;--rest=${100 - end}%"></i><time data-lay="--end=${end}%;--before=${100 - start}%;--start=${start}%">${escaped(words)}</time></div></div>`;
+      });
+      put(el, `<div><span></span><div>${heads.join("")}</div></div>${lanes.join("")}`);
+    };
+    write(el.clientWidth || 600);
+    // The names' column is as wide as it needs: the scale has the rest.
+    write(el.firstChild.lastChild.clientWidth || 600);
+  };
+
+  const KINDS = { line: plot, area: plot, layers: plot, bars: plot, stacked: plot, rows, donut, plan };
+  /** What each ready chart shows, and what draws it. */
+  const ready = new WeakMap();
+  const charted = () => {
+    for (const el of document.querySelectorAll("[data-chart]")) {
+      const make = KINDS[el.dataset.chart];
+      const key = JSON.stringify([{ ...el.dataset }, make === plan && el.clientWidth]);
+      const was = ready.get(el);
+      if (was?.key === key && (was.failed || el.childElementCount)) continue;
+      const next = was?.make === make && el.childElementCount ? { ...was, key } : { key, make };
+      ready.set(el, next);
+      try {
+        if (!make) throw new Error(`there is no such kind: use ${Object.keys(KINDS).join(", ")}`);
+        const first = !next.set;
+        next.set ??= make(el);
+        next.set();
+        if (first) enter(el);
+      } catch (error) {
+        next.failed = true;
+        console.error(`data-chart="${el.dataset.chart}": ${error.message}`);
+      }
+    }
+  };
+  /** A chart's marks come in once, from its start. */
+  const enter = (el) => {
+    if (looked || still.matches) return;
+    for (const each of el.querySelectorAll(".drawn, i, .slice")) {
+      const frames = each.matches(".slice") ? { opacity: [0, getComputedStyle(each).opacity] } : { clipPath: ["inset(-20% 100% -20% -20%)", "inset(-20%)"] };
+      each.animate(frames, { duration: 420, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+    }
+  };
+
   /** In the full view, the chosen one of a question's pictures is also shown large, beside them all (`.picked`). */
   const enlarge = () => {
     const on = root.hasAttribute("data-full") && !root.hasAttribute("data-narrow");
@@ -548,7 +833,7 @@
     for (const el of document.querySelectorAll(".grid, .columns, fieldset:has(> .choice)")) {
       const count = [...el.children].filter((each) => each.localName !== "legend" && !each.matches(".error") && each.checkVisibility()).length;
       const { columnGap, width } = getComputedStyle(el);
-      const [least, gap] = [(el.matches(".columns") ? 55 : el.matches(".grid:has(> .stat)") ? 34 : el.matches(".grid") ? 28 : 38) * 4, parseFloat(columnGap) || 0];
+      const [least, gap] = [(el.matches(".grid:has(> .stat), .columns:has(> .stat):not(:has(> :not(.stat)))") ? 34 : el.matches(".columns") ? 55 : el.matches(".grid") ? 28 : 38) * 4, parseFloat(columnGap) || 0];
       const fit = Math.min(8, count, Math.floor((parseFloat(width) + gap) / (least + gap)));
       if (!(fit > 0)) continue;
       const hole = (columns) => (columns - (count % columns)) % columns;
@@ -567,6 +852,7 @@
   /** Makes the page's attributes work, also on parts a script builds later. */
   const wired = new WeakSet();
   const wire = () => {
+    charted();
     // A row several lines high: its parts stand in columns of that many.
     for (const row of document.querySelectorAll("[data-snap][data-rows]")) {
       const parts = [...row.children];
@@ -652,7 +938,8 @@
     };
     const out = [...document.body.querySelectorAll("*")].filter((el) => {
       const { left, right, width } = el.getBoundingClientRect();
-      return width && el.checkVisibility({ opacityProperty: true }) && (right > edge.right + 1 || left < edge.left - 1) && !scrolled(el);
+      // A finger's slider is wider than what shows of it.
+      return width && !el.matches("[type=range]") && el.checkVisibility({ opacityProperty: true }) && (right > edge.right + 1 || left < edge.left - 1) && !scrolled(el);
     });
     // The innermost says what to fix.
     for (const el of out.filter((each) => !out.some((other) => other !== each && each.contains(other))).slice(0, 5)) {
@@ -662,6 +949,7 @@
     const labels = [...document.querySelectorAll("svg text")].slice(0, 200).map((el) => [el, el.getBoundingClientRect()]).filter(([, box]) => box.width);
     const hits = labels.flatMap(([a, one], i) => labels.slice(i + 1).filter(([, two]) => one.left + 1 < two.right && two.left + 1 < one.right && one.top + 3 < two.bottom && two.top + 3 < one.bottom).map(([b]) => `The words "${text(a)}" and "${text(b)}" lie on each other`));
     for (const hit of hits.slice(0, 5)) console.error(hit);
+    for (const el of document.querySelectorAll("[data-icon]")) if (!getComputedStyle(el).getPropertyValue("--icon")) console.error(`There is no icon "${el.dataset.icon}"`);
     if (root.hasAttribute("data-touch")) {
       const pressed = [...document.querySelectorAll("button, summary, select, textarea, input:not(.segmented *)")].filter((el) => el.checkVisibility()).map((el) => (tick(el) && el.closest("label")) || el).map((el) => [el, el.getBoundingClientRect()]);
       const small = pressed.filter(([, { width, height }]) => Math.min(width, height) < FINGER - 0.5);
@@ -860,7 +1148,11 @@
   });
 
   addEventListener("DOMContentLoaded", () => {
-    new MutationObserver(later).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "style", "open", "required", "data-tip"] });
+    new MutationObserver(() => {
+      // Before the next paint, so a chart never shows empty.
+      charted();
+      later();
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "style", "open", "required", "data-tip", "data-chart", "data-x", "data-y", "data-format", "data-x-format", "data-lead", "data-mark", "data-items", "data-today"] });
     // Also as the app puts the page back in view: what it couldn't read there is read now.
     new ResizeObserver(() => {
       size();

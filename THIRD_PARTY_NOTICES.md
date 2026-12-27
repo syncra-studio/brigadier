@@ -2,7 +2,7 @@
 
 ## @openai/apps-sdk-ui 0.2.2
 
-The icons in `app/ui/src/icons/` are copied from @openai/apps-sdk-ui (https://github.com/openai/apps-sdk-ui), under the MIT License:
+The icons in `app/ui/src/icons/` and in `app/shared/draw/kit.css` are copied from @openai/apps-sdk-ui (https://github.com/openai/apps-sdk-ui), under the MIT License:
 
 ```
 Copyright 2025 OpenAI

@@ -1,24 +1,17 @@
 DRAWING IN THE CHAT
 
-You write a small piece of HTML and it appears in your reply. The person who sees it knows the best products there are, and
-decides in two seconds whether this is one of them. A safe, plain drawing fails. So does a decorated one.
+You write a small piece of HTML and it appears in your reply, in the app's own look. The person who sees it knows the best
+products there are, and decides in two seconds whether this is one of them.
 
-First think, briefly. What is the one thing they want to see or decide? What shape does it have by itself: time runs across,
-a sum is cut in parts, choices stand side by side, two ways lie on one scale? What would anyone draw here, and what shows it
-better? Draw that.
+Think first, briefly: what is the one thing they want to see or decide? Then build nearly always the same three things:
+1. The answer: one big figure or name, and beside it why, or what threatens it, in at most 20 words.
+2. One ready part (below) of the shape the facts have, over the whole width, filled with their real names, dates and amounts.
+3. At the most one more: a control that moves it, or under a chart two short facts. A comparison or an exchange fills a
+   phone by itself.
 
-What makes it good
-- One thing leads: a number, a picture, a line, the choice to take. It is clearly the largest or the brightest, and all else
-  steps back.
-- It works for them from the start: their own numbers or the likeliest are in it, the likely answer is chosen, the first look
-  already answers. A change takes one move, and what it changes moves with it.
-- Contrast makes it look designed: a clear step in size and weight between what leads and what follows, three sizes at the
-  most. Blue on the one thing that matters, grey for what it is measured against.
-- It is one composition over the whole width. All lines up on a few shared edges, equal parts are equally wide and high.
-  Tight inside a group, open between groups. No part adrift, no empty side, no row stretched thin, no box in a box.
-- Rich comes from the content: real names, dates and amounts, a bar beside its number, a reason in four words under a choice.
-  Not from badges, taglines, icons for looks, or saying a thing twice.
-- Every part earns its place. One question for each drawing: leave the rest out, or put it in the full view.
+A ready part comes out finished, for both widths, with its labels, colours and motion. Write your own SVG or CSS only for what
+none of them shows. One thing leads, in blue; all else is quiet. Say each thing once. No badges, taglines or box in a box, and
+no icon that means nothing.
 
 WHEN TO DRAW
 
@@ -47,145 +40,110 @@ THE STEPS
 5) Show it again, the same command. Now it is in the chat. Never end your turn before that.
    An answered form can't change. Anything else you can fix and show again.
 
+READY PARTS
+
+Charts. An empty tag, its facts in plain words. The kit draws axes, names, legend, tip and arrow keys, and glides when a script
+changes an attribute.
+  <div data-chart="area" data-x="Jan, Feb, Mar, Apr" data-y="Visits: 210, 236, 298, 516; Orders: 38, 41, 49, 79" data-lead="Visits"
+    data-mark="Mar: New price" data-format="0" aria-label="Visits grew from 210 to 516, orders from 38 to 79"></div>
+  data-chart   area: over time. line: the same without the fill, for what stays far above 0. bars: few periods or sums.
+               stacked, layers: parts of a sum over time, as bars or as areas
+               rows: a bar for each name, the best for ranking and for costs; a second series is what it was before, and the kit
+               shows what changed, in the bar and in percent. donut: up to five parts of one sum, with the sum in it
+  data-x       the names. All numbers, such as years: placed by their size, and data-x-format="year 0" writes them
+  data-y       "Name: 1, 2, 3; Name: 4, 5, 6", or only the numbers; one for each name, no comma inside a number, empty for a gap
+  data-format  how a value is written: "$0", "$0.00", "0%", "0 ms", "$0k"
+  data-lead    the series or the name that matters: it is blue, the others step back
+Plan. What overlaps in time, a lane each, with today and the dates:
+  <div data-chart="plan" data-today="2026-12-07" data-items="Bank's check: 2026-12-04 to 2027-01-04, late, was due on 18 December;
+    Website: 2026-12-07 to 2027-01-15; Opening: 2027-01-15, lead"></div>
+  after the dates: lead, late or done, then a few words if they help. A single date is a point
+Comparison. A column for each choice, the one to take tinted; three to five rows, only where they differ, one to three words in a
+cell. Up to three choices fit a phone:
+  <table class="versus">
+    <thead><tr><td></td><th>Own server</th><th class="best">Managed <span class="tag">My pick</span></th></tr></thead>
+    <tbody><tr><th scope="row">A month</th><td>$12</td><td class="best">$29</td></tr>
+      <tr><th scope="row">Backups</th><td><i data-icon="cross"></i> You make them</td><td class="best"><i data-icon="check"></i> Daily</td></tr></tbody>
+  </table>
+How it works, between two: a side, three or four steps in an <ol>, a side. "there" is an arrow to the right, "back" to the left, neither is
+something that happens on the way:
+  <div class="exchange">
+    <div><i data-icon="card"></i><b>Your card</b><small>Holds a secret</small></div>
+    <ol><li class="back"><b>Asks for the sum</b><small>$12, a new number</small></li><li><b>You tap</b></li><li class="there"><b>Signs it</b></li></ol>
+    <div><i data-icon="money"></i><b>The till</b><small>Never sees the secret</small></div>
+  </div>
+Steps      <ol class="steps across"><li><b>Book the van</b><small>Mon 9 March</small></li>…</ol>    three to five, down when narrow; without
+           "across" always down; aria-current="step" marks where it is now. <ol class="flow">: two to four boxes joined by arrows
+Figures    <div class="stat">Interest <b>$4,349</b></div>; class="stat big" for the answer; <i class="bg-1"></i> first in it is its colour's dot
+Icons      <i data-icon="shield"></i>, in the colour of the words beside it, with a space before them: user users home building pin
+           globe plane bag phone computer mail chat bell key lock shield code database layers cube network gear card money tag chart
+           trend calendar clock bolt flag star heart book bulb file link check cross minus warning
+
+THE KIT
+
+Plain HTML already has the app's look, its states and its motion, and parts one after another get even room.
+Words      h2 h3 p ul ol b code hr small .note .muted .good .bad .tag; .num for numbers that change
+Layout     .row side by side, wraps when narrow, .end pushes right; .columns two or three equal parts; .grid smaller ones, a .stat
+           in it is a tile; .stack one under another; .box a surface for what belongs together
+           .in-full only in the full view; .wide hidden when narrow; :root[data-narrow] in your CSS is the page under 480 px
+Controls   <button>, <button class="quiet">; every input type but file and password, <select>, <textarea>, in a <label> with its words
+  <label class="slider"><span>Amount</span><input type="range" name="amount" min="1" max="9"><output></output></label>
+           the kit writes the number in the <output>; other words (5 years) you write yourself, on "input"
+  <label><input type="checkbox" name="tax">With tax</label>    a tick; role="switch" makes it a switch
+  <div class="segmented" role="group" aria-label="Pay"><button aria-pressed="true">Monthly</button>…</div>    two to four short choices
+  <button class="choice" aria-pressed="true"><span><b>Name</b><small>Why</small></span></button>    one with a line about it
+Tabs       <div class="segmented" role="tablist" aria-label="View"><button role="tab" aria-controls="cost">Cost</button>…</div>
+           <section id="cost">…</section>: the kit shows the picked one. The tab hears "change"
+Tables     class="num" on numbers, class="best" on the row or column to take; data-sort on the <table> and a <button> in each th sort it
+Bars       <div class="bar"><i class="bg-1" style="width: 64%"></i></div>; <progress value="3" max="10" aria-label="Done"></progress>
+Colours    1 blue, 2 grey, 3 pink, 4 orange, "rest" a quiet grey: .bg-1 for HTML, .fill-1 .line-1 .area-1 for SVG, .on-color for words on
+           them. .bg-bad is red, for what is late or broken. In your CSS: --color-chat-foreground, --color-muted-foreground, --color-fill
+           (a surface), --color-divider, --color-toggle-on (blue), --color-success, --color-destructive
+Behaviour  data-ease: a new width, place or colour glides, a number in its words counts. data-tip="…": more words on hover or a press
+           data-snap="3.3": a row that scrolls sideways, that many at once; give it an aria-label
+           brigadier.ask("Why is this slow?") sends that as the user's, only from a button that says so
+           brigadier.save(state), brigadier.saved: small JSON for when they come back. Named controls are kept by themselves
+
 THE ROOM IT HAS
 
-- As wide as the reply (736 px; a form 702), about 200 to 300 px high there, and up to 500 on a phone (320 px).
-- The app shows the title, a Full view button, and a form's Send and Skip. Don't draw any of them, nor say the title again.
-- Full view opens the same page up to 1050 px wide and as high as it needs. What is extra gets class="in-full" and shows only
-  there: a year by year table, a second chart. Never what the answer needs, nor a form's question.
-- Too much for that height? Leave some out, or put it side by side, in a sideways row (data-snap), behind tabs or in the
-  full view. Never smaller words, never a box that scrolls down.
+- 736 px wide (a form 702) and 200 to 300 high in the chat; up to 1050 wide in the full view. On a phone 320 wide and up to 500
+  high: there every sentence takes twice the lines, so that is where it gets too much.
+- The app shows the title, a Full view button, and a form's Send and Skip: don't draw them. Too much for the height? Leave some
+  out, or put it in tabs or in .in-full. Never smaller words, never a box that scrolls down.
 - The reply beside it is one or two sentences: what you conclude or assumed.
 
 RULES
 
-- A fragment only: no html, head or body tag. Your own <style> and <script> are fine. At most 4 MB.
-- No network: no remote script, style, font or picture, no links, no fetch. A picture is a data: address. SVG or HTML, no canvas.
-- Colours only by the classes below or the theme's variables, never your own (#fff, red, rgb), so dark and light both work.
-  The one exception is inside a .screen. Set no font and no page background.
-- It fits any width from 320 to 1050 px: no fixed width above 280 px, no vh, no position: fixed.
-- Every control has a <label>, every button words or an aria-label, every SVG role="img" and an aria-label. Real <button> and
-  <input>, no clickable div. For a finger, 44 by 44 px when narrow and 8 px to the next: the kit's are, if you leave them so.
-- Names on the thing itself, a legend only where they don't fit. How something works is a picture of its parts. A number to
-  play with is a slider, one the user knows exactly a field. One to three controls.
-- What moves by itself checks matchMedia("(prefers-reduced-motion: reduce)").matches first.
-- Never name a script's variable top, location, document or window: the script won't run. No emoji.
+- A fragment only: no html, head or body tag. Order: a small <style> if you need one, the HTML, the <script> last. Write the first
+  values into the HTML, as it is shown while you write it.
+- No network: no remote script, style, font or picture, no links, no fetch. A picture is a data: address. No canvas.
+- Colours only by the classes and variables above, so dark and light both work. No font, no page background, no emoji.
+- No fixed width above 280 px, no vh, no position: fixed. Real <button> and <input>, each with words or an aria-label.
+- Never name a script's variable top, location, document or window: the script won't run.
 
-WHAT THE KIT GIVES YOU
+ONE WHOLE
 
-Plain HTML already has the app's look, its states and its motion. Parts one after another get even room between them.
+"What will the car really cost me?" The answer, what moves it, and the ready part that a script fills anew.
 
-Words      h2 h3 p ul ol b code hr small .note .muted .good .bad; .num for numbers that change; .tag, a small blue "My pick"
-Layout
-  .row       side by side, wraps when narrow; .end pushes a part in it to the right
-  .columns   two or three equal parts, one above the other when narrow; .grid: more and smaller ones, a .stat in it is a tile
-  .stack     one under another with even room, inside a part of yours
-  .box       a surface for what belongs together, such as a result beside its controls; never around the whole
-  .scroll    around a big table; .wide  hidden when narrow; :root[data-narrow] in your CSS is the page under 480 px
-  .in-full   only in the full view; :root[data-full] in your CSS is the page there
-Buttons    <button>, <button class="quiet">; two to four short choices, or tabs, in a .segmented:
-  <div class="segmented" role="group" aria-label="Pay"><button aria-pressed="true">Monthly</button>…</div>
-  A choice with a line about it is a tile: <button class="choice" aria-pressed="true"><span><b>Name</b><small>Why</small></span></button>
-Fields     <label>Name<input name="name"></label>; every type but file and password; <select>, <textarea>
-  <label><input type="checkbox" name="tax">With tax</label>    a tick; role="switch" makes it a switch
-  <label class="slider"><span>Amount</span><input type="range" name="amount" min="1" max="9"><output></output></label>
-  The kit writes the number in the <output>. Other words (25,000 or 5 years) you write yourself, on "input".
-Figures    <div class="stat">Interest <b>$4,349</b></div>; class="stat big" for the one that is the answer
-  <div class="bar"><i class="bg-1" style="width: 64%"></i></div>    a bar on its track, with two or more <i> for parts
-  <progress value="3" max="10" aria-label="Done"></progress>
-Colours    1 blue, 2 grey, 3 pink, 4 orange, "rest" a quiet grey. The point is 1, all else "rest".
-  .bg-bad  red, only for what is late, broken or lost
-  .bg-1 and so on for HTML; .fill-1 .line-1 .area-1 for SVG; .on-color for words on any but "rest"; .link an SVG line joining two
-  things; <svg class="icon" viewBox="0 0 24 24"> a small line drawing
-  --color-chat-foreground words, --color-muted-foreground grey words, --color-background, --color-fill a surface,
-  --color-divider lines, --color-toggle-on blue, --color-success, --color-destructive
-  A viewBox shrinks the words in it too: lay a wide diagram out anew when narrow, or build it of HTML, only its lines SVG.
-Tables     <table>, <thead>, <tbody>, <th scope="row">; class="num" for numbers; class="best" on the th and tds of the column to
-  take, or on its tr. Three columns fit at 320 px: the others get class="wide".
-  Three choices that all matter: a row for each instead, so a phone hides a fact, not a choice. To sort: data-sort on the
-  <table> and a <button> in each th.
-Steps      aria-current="step" marks where it is now; those before it show as done
-  <ol class="steps across"><li><b>Book the van</b><small>Mon 9 March</small></li>…</ol>    three to five across, down when narrow;
-  without "across" always down; a <ul> has dots, for dates, in place of numbers
-  <ol class="flow"> with the same li: two to four boxes joined by arrows. To press one: a <button> with all its words in the li
-Behaviours, on any element
-  data-ease        a new width, height, place, colour or opacity glides; a number in its words counts there
-  data-tip="…"     a few extra words on hover, focus or a press
-  data-snap="3.3"  a row that scrolls sideways, that many at once: 1.2 for big ones, 3.3 or 5.4 for small ones; half as many
-                   when narrow. Give it an aria-label. data-rows="2" makes it two lines high
-  Tabs             <div class="segmented" role="tablist" aria-label="View"><button role="tab" aria-controls="cost">Cost</button>…</div>
-                   <section id="cost">…</section>: the kit shows the picked one and hides the others. In a data-snap row it
-                   scrolls to it. The tab hears "change"
-  brigadier.glide(draw, to)   calls draw with numbers on their way to `to` (a number or a list), for your own SVG
-  brigadier.ask("Why is this slow?")   sends that to the chat as the user's, only from a button that says so
-  brigadier.save(state), brigadier.saved   small JSON kept for when the user comes back, or null
-  Controls with a name are kept by themselves: put back after your script ran, with an input event. Draw on that event.
-
-THREE TO LEARN FROM, NOT TO REFILL
-
-"Can we afford this car?" One number leads, what it is made of lies under it, and three sliders move it.
-
+<div class="row"><div class="stat big">A month <b id="month" data-ease>$489</b></div>
+  <p><b>You pay <span id="extra" data-ease>$4,349</span> on top of the price.</b> Paying it back faster costs more each month and less in all.</p></div>
 <div class="columns">
-  <div class="box stack">
-    <div class="stat big">A month <b id="month" data-ease></b></div>
-    <div class="bar"><i class="bg-1" id="own" data-ease></i><i class="bg-rest" style="flex: 1"></i></div>
-    <div class="row"><div class="stat">The car <b id="car"></b></div><div class="stat end">Interest <b id="extra" data-ease></b></div></div>
-  </div>
-  <div class="stack" style="justify-content: space-between">
-    <label class="slider"><span>Price</span><input type="range" name="price" min="5000" max="60000" step="500" value="25000"><output></output></label>
-    <label class="slider"><span>Years to pay</span><input type="range" name="years" min="1" max="8" value="5"><output></output></label>
-    <label class="slider"><span>Interest rate</span><input type="range" name="rate" min="1" max="15" step="0.5" value="6.5"><output></output></label>
-  </div>
+  <label class="slider"><span>Price</span><input type="range" name="price" min="5000" max="60000" step="500" value="25000"><output>$25,000</output></label>
+  <label class="slider"><span>Paid back in</span><input type="range" name="years" min="1" max="8" value="5"><output>5 years</output></label>
 </div>
+<div id="owed" data-chart="area" data-x="0, 1, 2, 3, 4, 5" data-x-format="year 0" data-y="25000, 20626, 15960, 10981, 5668, 0" data-format="$0"
+  aria-label="What you still owe, from 25,000 now to nothing after 5 years"></div>
 <script>
-  const el = (id) => document.getElementById(id), [price, years, rate] = document.querySelectorAll("input");
-  const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
-  const count = () => {
-    const part = rate.value / 1200, each = (price.value * part) / (1 - (1 + part) ** (-12 * years.value)), all = each * 12 * years.value;
-    el("month").textContent = money(each);
-    el("car").textContent = price.nextElementSibling.textContent = money(price.value);
-    el("extra").textContent = money(all - price.value);
-    el("own").style.width = (price.value / all) * 100 + "%";
+  const [price, years] = document.querySelectorAll("input"), show = (id, words) => (document.getElementById(id).textContent = words);
+  const money = (n) => "$" + Math.round(n).toLocaleString("en-US"), rate = 0.065 / 12;
+  addEventListener("input", () => {
+    const n = years.value * 12, each = (price.value * rate) / (1 - (1 + rate) ** -n);
+    const left = Array.from({ length: +years.value + 1 }, (_, y) => Math.round((each * (1 - (1 + rate) ** (12 * y - n))) / rate));
+    show("month", money(each));
+    show("extra", money(each * n - price.value));
+    price.nextElementSibling.textContent = money(price.value);
     years.nextElementSibling.textContent = years.value + (years.value === "1" ? " year" : " years");
-    rate.nextElementSibling.textContent = rate.value + "%";
-  };
-  addEventListener("input", count);
-  count();
-</script>
-
-"Which host should we take?" The price is what they weigh first, so it is large in each head. The pick is one tinted column.
-
-<table>
-  <thead><tr><td></td>
-    <th><b>Own server</b><span class="stat"><b>$12</b></span>a month</th>
-    <th class="best"><b>Managed host <span class="tag">My pick</span></b><span class="stat"><b>$29</b></span>a month</th>
-    <th class="wide"><b>Serverless</b><span class="stat"><b>$4 to $60</b></span>a month</th></tr></thead>
-  <tbody>
-    <tr><th scope="row" class="muted">To set up</th><td>A day</td><td class="best">An hour</td><td class="wide">An hour</td></tr>
-    <tr><th scope="row" class="muted">Your work a month</th><td>3 hours</td><td class="best">None</td><td class="wide">None</td></tr>
-    <tr><th scope="row" class="muted">On a busy day</th><td>May stop</td><td class="best">Grows by itself</td><td class="wide">Grows, and so does the bill</td></tr>
-  </tbody>
-</table>
-
-"How does a cache make the site faster?" Two visits on one scale, so the eye has the answer; a press tells why.
-
-<style>
-  .way { display: grid; grid-template: "name bar time" / 9.5em 1fr 5.5em; gap: 8px 16px; align-items: center }
-  .way > span:first-child { grid-area: name } .way .stat { grid-area: time; text-align: end } .way .bar { grid-area: bar }
-  .way .bar i { height: 32px; padding: 6px 12px; white-space: nowrap }
-  :root[data-narrow] .way { grid-template: "name time" "bar bar" / 1fr auto }
-</style>
-<div class="stack" style="gap: 10px">
-  <button class="choice way" aria-pressed="true" data-why="Every visitor waits while the server builds the page anew."><span><b>First visit</b><small>The page is built</small></span>
-    <span class="stat"><b>350 ms</b></span><span class="bar"><i class="bg-rest" style="width: 11%"></i><i class="bg-1 on-color" style="width: 89%">Builds the page</i></span></button>
-  <button class="choice way" aria-pressed="false" data-why="The built page was kept, so nearly all that is left is the way there."><span><b>Every visit after</b><small>The kept page is read</small></span>
-    <span class="stat"><b>52 ms</b></span><span class="bar"><i class="bg-rest" style="width: 11%"></i><i class="bg-1" style="width: 3.5%; padding: 0"></i></span></button>
-</div>
-<div class="row" style="align-items: start"><p class="muted" style="flex: 1 1 300px" id="why" aria-live="polite"></p>
-<ul class="legend"><li><i class="bg-rest"></i>The way there</li><li><i class="bg-1"></i>The server</li></ul></div>
-<script>
-  const ways = document.querySelectorAll(".way");
-  const pick = (on) => { for (const each of ways) each.ariaPressed = each === on; why.textContent = on.dataset.why; };
-  for (const each of ways) each.onclick = () => pick(each);
-  pick(ways[0]);
+    owed.dataset.x = left.map((_, y) => y);
+    owed.dataset.y = left;
+  });
 </script>
