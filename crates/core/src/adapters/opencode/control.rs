@@ -67,15 +67,16 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
     // Every launch is naked, a lead's too [D58]: none of the user's own servers, the library
     // alone, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
-    // Its servers are reached through `brigadier mcp`, as on Claude and Codex [D209].
+    // Most servers are reached through `brigadier mcp`, as on Claude and Codex [D209].
     library(spec, &mut config);
     naked::guard(spec, &mut config);
     config
 }
 
 /// The library [D2043]: its skills' folder, which outranks the user's own of a name
-/// (opencode.ai/docs/skills#precedence), and of its servers only one each agent signs in to
-/// itself, which OpenCode reaches at its url with its own sign-in [D209, wave4 D2045].
+/// (opencode.ai/docs/skills#precedence), and of its remote servers one each agent signs in to
+/// itself, and the user's own copy of a found one, whose legacy SSE, `${VAR}` and sign-in only
+/// OpenCode reaches [D209, D721, wave4 D2045].
 fn library(spec: &Spec, config: &mut Value) {
     if let Some(kit) = crate::library::kit(spec, &[], false) {
         // After a skill run's own folder, which the library mustn't replace [D60].
@@ -91,10 +92,15 @@ fn library(spec: &Spec, config: &mut Value) {
     let own = super::commands::mcp_servers(&super::super::home_path(".config/opencode"));
     let mut mcp = serde_json::Map::new();
     let on = crate::library::on_for(&crate::data_of(spec), crate::library::scope(spec));
-    for s in (on.iter()).filter(|i| i["kind"] == "server" && i["sign_in"] == "cli") {
+    for s in on.iter().filter(|i| i["kind"] == "server") {
+        let cli = s["sign_in"] == "cli";
         // The user's own copy keeps its name, which its sign-in is saved by, and its headers.
-        let mine = (own.iter()).find(|o| o["url"].is_string() && crate::library::same(o, s));
-        let at = mine.unwrap_or(s);
+        let mine = (own.iter()).find(|o| {
+            (cli || s["found"].is_array()) && o["url"].is_string() && crate::library::same(o, s)
+        });
+        let Some(at) = mine.or(cli.then_some(s)) else {
+            continue;
+        };
         if at["url"].is_string() && crate::adapters::guard::browser::competes(at).is_none() {
             let name = at["name"].as_str().unwrap_or("");
             let name = mine.map_or_else(|| crate::library::named(name), |_| name.into());
@@ -218,6 +224,18 @@ pub fn rules(spec: &Spec) -> Value {
         .map(|k| rule("skill", k["name"].as_str().unwrap_or(""), "deny"))
         .collect();
     let folder = folder.chain(off);
+    // osascript to System Events or an app, and cliclick, drive the user's apps in front of them;
+    // `brigadier computer` stays behind (proposed) [D929]. OpenCode checks each part of a pipe:
+    // a bare osascript reads its script from a pipe or a heredoc, unseen.
+    let drive = [
+        "*osascript*System Events*",
+        "*osascript*tell app*",
+        "*osascript*Application(*",
+        "*osascript*Application (*",
+        "osascript",
+        "*cliclick*",
+    ];
+    let folder = folder.chain(drive.map(|c| rule("shell", c, "deny")));
     if spec.level.as_deref() == Some("full") {
         return [rule("*", "*", "allow")]
             .into_iter()

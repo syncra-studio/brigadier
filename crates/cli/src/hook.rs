@@ -217,18 +217,24 @@ fn agy_tool(given: &Value) -> Value {
         .iter()
         .find_map(|k| args[*k].as_str().filter(|_| name == "call_mcp_tool"))
         .unwrap_or(name);
-    let command = (args["CommandLine"].as_str())
+    let first = |keys: &[&str]| keys.iter().find_map(|k| args[*k].as_str());
+    let command = first(&adapters::agy::COMMAND)
         .filter(|_| name == "run_command")
         .unwrap_or_default();
     // A command's own folder, from the agent's.
     let cwd = Path::new(given["cwd"].as_str().unwrap_or("/"))
-        .join(args["Cwd"].as_str().unwrap_or_default());
+        .join(first(&adapters::agy::FOLDER).unwrap_or_default());
     let call = json!({"tool_name": tool, "tool_input": args});
     if let Some(why) = refused(&call, command, &cwd) {
         return deny(&why);
     }
-    // Every agent runs without MCP servers of its own; one the workspace's files add is left out.
-    if mcp {
+    // It's given only the servers `brigadier mcp` can't reach; one the workspace's files or a plugin
+    // add is left out.
+    if mcp
+        && !dir
+            .as_deref()
+            .is_some_and(|d| adapters::agy::given(d, name, args))
+    {
         return deny(
             "Refused: MCP tools run through `brigadier mcp` here: `brigadier mcp list` names the servers, `brigadier mcp call <server> <tool> '<json>'` runs one.",
         );
@@ -242,20 +248,9 @@ fn agy_tool(given: &Value) -> Value {
     if !guard::line::calls(command) {
         return json!({});
     }
-    // Only `brigadier` commands: they reach the daemon outside the sandbox, and ask nobody where
-    // the level lets them.
-    let level = (dir.as_deref())
-        .and_then(|d| brigadier_core::load(d.parent()?.parent()?, d.file_name()?.to_str()?).ok())
-        .and_then(|spec| spec.level);
-    let mut out = json!({"overwrite": {"BypassSandbox": true}});
-    if match level.as_deref() {
-        Some("full") => true,
-        Some("auto") => !steer::calls_mcp(command),
-        _ => false,
-    } {
-        out["decision"] = "auto_approve".into();
-    }
-    out
+    // Only `brigadier` commands: they reach the daemon outside the sandbox. Whether one asks is the
+    // helper's to say, by the level the turn runs on (`antigravity/server/perm.rs`).
+    json!({"overwrite": {"BypassSandbox": true}})
 }
 
 /// Leaves `text` for the agent's next model call.

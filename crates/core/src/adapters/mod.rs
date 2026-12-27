@@ -19,6 +19,7 @@ mod rewind;
 pub mod setup;
 mod shell;
 
+pub use antigravity::hooks as agy;
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
