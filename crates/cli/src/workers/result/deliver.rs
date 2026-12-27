@@ -9,11 +9,9 @@ use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
@@ -25,12 +23,6 @@ const TAKES: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 /// How long a finished result waits, from the first one, for the lead's other workers'.
 const GROUP_MS: u64 = 60_000;
 
-/// The most the results of one message come to together, and the least of its words a cut one
-/// keeps: under that only the command that reads them stays.
-const BATCH: usize = 8 << 10;
-const LEAST: usize = 40;
-const WORDS: &str = "\nIts words:\n";
-
 /// The start and the end of `s` in `max` bytes, as a message ends with its checks, its caveats and
 /// what it left undone.
 pub(super) fn ends(s: &str, max: usize) -> String {
@@ -40,53 +32,6 @@ pub(super) fn ends(s: &str, max: usize) -> String {
     let start = &s[..s.floor_char_boundary(max / 2)];
     let end = &s[s.ceil_char_boundary(s.len() - max / 2)..];
     format!("{start}\n[cut here]\n{end}")
-}
-
-/// The texts of `rs` for one message, which has `beside` more bytes of Brigadier's own: past
-/// `BATCH` the longest worker's own words are cut first, the oldest of equals, each with the
-/// command that reads the rest. Nothing else of a result goes.
-pub(super) fn capped(rs: &[&Res], beside: usize) -> Vec<String> {
-    let said: Vec<Range<usize>> = (rs.iter())
-        .map(|r| words(&r.text, &r.wid).unwrap_or(0..0))
-        .collect();
-    let mut keep: Vec<usize> = said.iter().map(Range::len).collect();
-    loop {
-        let texts: Vec<String> = (rs.iter().zip(&said).zip(&keep))
-            .map(|((r, w), &keep)| {
-                let t = &r.text;
-                if keep == w.len() {
-                    return t.clone();
-                }
-                let rest = |whole| super::standing::rest(&r.wid, whole);
-                let tail = t[w.end..].replacen(&rest(true), &rest(false), 1);
-                match keep {
-                    0 => format!("{}{tail}", &t[..w.start - WORDS.len()]),
-                    _ => format!("{}{}{tail}", &t[..w.start], ends(&t[w.clone()], keep)),
-                }
-            })
-            .collect();
-        // Each with the blank line that joins it to the next.
-        let over = beside + texts.iter().map(|t| t.len() + 2).sum::<usize>();
-        let over = over.saturating_sub(BATCH);
-        let longest = (0..rs.len())
-            .filter(|&i| over > 0 && keep[i] > 0)
-            .max_by_key(|&i| (keep[i], Reverse(rs[i].at)));
-        let Some(i) = longest else {
-            return texts;
-        };
-        // Half at most each time, so results of one length are cut alike.
-        let left = (keep[i] / 2).max(keep[i].saturating_sub(over + 64));
-        keep[i] = if left < LEAST { 0 } else { left };
-    }
-}
-
-/// Where a result's text holds its worker's own words, before its recordings and its last lines.
-fn words(text: &str, wid: &str) -> Option<Range<usize>> {
-    let start = text.find(WORDS)? + WORDS.len();
-    let last = |whole| text[start..].rfind(&format!("\n{}", super::standing::rest(wid, whole)));
-    let end = start + last(true).max(last(false))?;
-    let played = text[start..end].rfind("\nIts screen recordings: ");
-    Some(start..played.map_or(end, |at| start + at))
 }
 
 /// Whether what's due waits for more: only finished ones, the first under `GROUP_MS` old, and
@@ -433,10 +378,9 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         .chain(rest.iter().map(|(_, r)| r))
         .collect();
     let others = super::standing::others(data, pid, &sent);
-    let capped = capped(&sent, others.len() + fold::WAKE.len());
     let texts: Vec<&str> = [notes.trim_start()]
         .into_iter()
-        .chain(capped.iter().map(String::as_str))
+        .chain(sent.iter().map(|r| r.text.as_str()))
         .chain([others.as_str(), fold::WAKE])
         .filter(|t| !t.is_empty())
         .collect();

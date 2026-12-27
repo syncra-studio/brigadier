@@ -48,23 +48,10 @@ fn sent(spec: &Spec, p: &Past) -> String {
     )
 }
 
-/// The File & Git Delta Index: each check's last verdict, then every file the session's steps
-/// changed, newest change first, each with that change's reference; within `max` characters.
-fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
-    let id = spec.id.as_str();
-    let rel = |f: &str| {
-        let base = [Some(spec.cwd.as_str()), was].into_iter().flatten();
-        let rel = base
-            .into_iter()
-            .find_map(|b| f.strip_prefix(b)?.strip_prefix('/'));
-        rel.unwrap_or(f).to_string()
-    };
-    let (mut files, mut checks) = (Vec::<(String, &str)>::new(), Vec::<(String, String)>::new());
+/// Each `brigadier check` of session `id` with its last verdict and where that is, the newest last.
+pub(super) fn checks(id: &str, p: &Past) -> Vec<(String, String)> {
+    let mut checks = Vec::<(String, String)>::new();
     for (i, e) in p.entries.iter().enumerate() {
-        for f in e.files.iter().map(|f| rel(f)) {
-            files.retain(|(x, _)| *x != f);
-            files.push((f, &e.at));
-        }
         let Some(at) = e.text.find("brigadier check ").filter(|_| e.from == "tool") else {
             continue;
         };
@@ -80,6 +67,28 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
         checks.retain(|(c, _)| *c != cmd);
         checks.push((cmd, format!("{verdict} [ref: {id}#{ref_at}]")));
     }
+    checks
+}
+
+/// The File & Git Delta Index: each check's last verdict, then every file the session's steps
+/// changed, newest change first, each with that change's reference; within `max` characters.
+fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
+    let id = spec.id.as_str();
+    let rel = |f: &str| {
+        let base = [Some(spec.cwd.as_str()), was].into_iter().flatten();
+        let rel = base
+            .into_iter()
+            .find_map(|b| f.strip_prefix(b)?.strip_prefix('/'));
+        rel.unwrap_or(f).to_string()
+    };
+    let mut files = Vec::<(String, &str)>::new();
+    for e in &p.entries {
+        for f in e.files.iter().map(|f| rel(f)) {
+            files.retain(|(x, _)| *x != f);
+            files.push((f, &e.at));
+        }
+    }
+    let checks = checks(id, p);
     if files.is_empty() && checks.is_empty() {
         return String::new();
     }

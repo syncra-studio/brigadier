@@ -173,7 +173,12 @@ pub(super) fn follow(
     let more = !r["ended"].is_object()
         || task::spans(data, wid, &r["reviewed"]).iter().any(after)
         || !task::outside(data, wid, f, since).is_empty();
-    if !more {
+    // Reviews off starts none by itself: the later work counts as decided, as below the size floor.
+    let off = more && !routing::review_on(data);
+    if off && r["verdict"] == "nothing" {
+        l.review["verdict"] = "skipped".into();
+    }
+    if !more || off {
         (l.review["early"], l.review["ended"]) = (false.into(), Value::Null);
         let _ = save(data, wid, l);
         return Some(how);
@@ -205,18 +210,19 @@ pub(crate) fn asked(
     if link(data, me).is_some() {
         // Its own ask goes with the switch; in a turn of the user's own, theirs through it runs
         // either way, as through its lead below [D48, D53].
-        let direct = || {
-            core::fold(&core::session_dir(data, me), true)
-                .is_ok_and(|f| result::told::asking(&f.fold))
-        };
-        return (of == "session").then(|| match routing::review_on(data) || direct() {
-            true => early(
-                data,
-                me,
-                flags("--again").is_some(),
-                "its author asked for one",
-            ),
-            false => refuse("Reviews are off in Settings › Routing: one runs only when the user asks you for it."),
+        return (of == "session").then(|| {
+            let direct = core::fold(&core::session_dir(data, me), true)
+                .is_ok_and(|f| result::told::asking(&f.fold));
+            if !direct && !routing::review_on(data) {
+                return refuse(
+                    "Reviews are off in Settings › Routing: one runs only when the user asks you for it.",
+                );
+            }
+            let who = match direct {
+                true => "the user asked for one",
+                false => "its author asked for one",
+            };
+            early(data, me, flags("--again").is_some(), who)
         });
     }
     (of != "session").then(|| match link(data, &of).filter(|w| w.parent == me) {

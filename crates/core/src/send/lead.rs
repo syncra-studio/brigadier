@@ -1,19 +1,31 @@
 //! What a turn's message starts with, for its agent only: the record keeps what the user wrote
 //! [D109, D127].
 
+use super::recover::{CONTINUE, DIED, RECONNECT};
 use crate::{
     Spec,
     fold::{Fold, WAKE},
-    message::context::command,
+    message::{Message, context::command},
+    reset::LIMIT_RESET,
+    switch::STRICTER,
 };
+
+/// Whether this input carries on a turn cut off or stopped, whose own message says what it owes.
+fn carries_on(msg: &Message, retry_of: Option<&str>) -> bool {
+    retry_of.is_some()
+        || !msg.parts.is_null()
+        || ["", CONTINUE, RECONNECT, DIED, LIMIT_RESET, STRICTER].contains(&msg.text.as_str())
+}
 
 /// The message as led, if it is, and Overnight's line alone, for a fresh conversation's hand-off.
 pub(super) fn led(
     spec: &Spec,
     f: &Fold,
     origin: &str,
-    text: &str,
+    msg: &Message,
+    retry_of: Option<&str>,
 ) -> (Option<String>, Option<String>) {
+    let text = msg.agent.as_str();
     // A command stays its message's first words, the lead after it, or the agent never runs it [D54].
     let join = |lead: &str, text: &str| match command(text) {
         true => format!("{text}\n\n{lead}"),
@@ -39,9 +51,8 @@ pub(super) fn led(
     };
     // Another session's message, or Brigadier's own notice, may leave a lead nothing to tell its
     // user, as a worker's result does; the first one is its task.
-    let wakes = (origin.starts_with("peer:") && f.last.is_some())
-        || (origin == "system" && text.starts_with("[Brigadier]"));
-    let led = match wakes && !spec.naked && f.turn.is_none() {
+    let wakes = origin.starts_with("peer:") || (origin == "system" && !carries_on(msg, retry_of));
+    let led = match wakes && f.last.is_some() && !spec.naked && f.turn.is_none() {
         true => Some(format!("{}\n\n{WAKE}", led.as_deref().unwrap_or(text))),
         false => led,
     };

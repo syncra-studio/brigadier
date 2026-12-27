@@ -98,27 +98,22 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
         r.going = cid.unwrap_or_default().into();
         let _ = write_json(path, r);
     }
-    let sent: Vec<&Res> = due.iter().map(|(_, r)| r).collect();
-    msg.took |= sent.iter().any(|r| !r.ended);
-    let others = match msg.took {
-        true => super::standing::others(data, pid, &sent),
-        false => String::new(),
-    };
-    let ended = "\n\nThese workers were ended; each one's first line says by whom. Mention them only if something matters (say, a file one left uncommitted), in one short line of your reply:";
-    let ends = sent.iter().any(|r| r.ended);
-    let beside = others.len() + if ends { ended.len() } else { 0 };
-    let texts = super::deliver::capped(&sent, beside);
-    for (_, text) in sent.iter().zip(&texts).filter(|(r, _)| !r.ended) {
-        *agent += &format!("\n\n{text}");
+    for (_, r) in due.iter().filter(|(_, r)| !r.ended) {
+        *agent += &format!("\n\n{}", r.text);
+        msg.took = true;
     }
-    if ends {
-        *agent += ended;
-        for (_, text) in sent.iter().zip(&texts).filter(|(r, _)| r.ended) {
-            *agent += &format!("\n\n{text}");
+    if due.iter().any(|(_, r)| r.ended) {
+        *agent += "\n\nThese workers were ended; each one's first line says by whom. Mention them only if something matters (say, a file one left uncommitted), in one short line of your reply:";
+        for (_, r) in due.iter().filter(|(_, r)| r.ended) {
+            *agent += &format!("\n\n{}", r.text);
         }
     }
-    if !others.is_empty() {
-        *agent += &format!("\n\n{others}");
+    if msg.took {
+        let sent: Vec<&Res> = due.iter().map(|(_, r)| r).collect();
+        let others = super::standing::others(data, pid, &sent);
+        if !others.is_empty() {
+            *agent += &format!("\n\n{others}");
+        }
     }
     due.into_iter().map(|(path, _)| path).collect()
 }
