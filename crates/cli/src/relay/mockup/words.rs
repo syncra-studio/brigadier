@@ -1,50 +1,27 @@
 //! What an agent reads about `brigadier mockup`: the chat's few lines, and the whole guide in the
 //! brief of the worker that draws.
 
+use super::rounds::Started;
+use brigadier_core::board::{Board, Frame};
+
 /// `brigadier help mockup`: all the chat's own agent has to know.
-pub const HELP: &str = "MOCKUPS: a set of designs, live in a card in the chat, that the user tries, compares, comments on and has built.
+pub const HELP: &str = "MOCKUPS: sets of designs the user tries, comments on and has built. Each draw is a new round, with its own card in the chat. A worker draws them: never draw, or open its files or pictures, yourself.
 
-brigadier mockup draw \"<set>\" --level 0|1|2 --count <n> \"<the user's words, whole>\"   start a new set
-brigadier mockup draw \"<set or design>\" --round new|same --design \"<name>\" \"<the user's words, whole>\"   a new round, or a change in place
-brigadier mockup drop <design>…                                          take designs out; their card stays, marked so
-brigadier mockup build <design>                                          build it
-brigadier mockup list                                                    every set, its designs, their rounds and comments
+brigadier mockup draw \"<set>\" --level 0|1|2 --count <n> \"<words>\"   a new set
+brigadier mockup draw \"<set>\" --design \"<name>\"… \"<words>\"        its next round
+brigadier mockup build <design>     brigadier mockup list
 
-One worker draws a set and makes each later change to it. You never draw, and never open its files, pictures or pages.
-
-1) Before a new set, always ask both of these on one question card. Leave one out only when the user's own words in this
-   chat answer it. What they chose in another chat, your notes or a guess never does: each new chat asks again.
-   - How many directions? One, Three, Five (--count 1, 3, 5).
-   - How should they look? My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2).
-   Put nothing before these two, and ask before you research. Never ask these two for a set that is there.
-2) draw, with the user's words as they wrote them, then the facts: which screen, its files, what it
-   has to do, what must stay, the path of any picture they gave. Leave the ideas, their names and the layout to the
-   worker, which sees the screen and you don't: no invented rules, sizes, states or styles. Only a direction the user
-   described in their own words goes along, as --design \"<name>|<their idea>\", each. Also: --screen phone for a phone
-   app, --dir <folder> when the project has several apps. Then end your turn: you hear when the designs are in the chat.
-   Don't wait, and don't describe them.
-3) What the user says about a design:
-   - A change, a comment, another idea: pass it on with draw, word for word, with the path of any picture they gave.
-     Name each design it touches or adds, --design \"<name>\" each: only those are touched, the chat shows only those, and
-     the Mockups tab its whole round. Give one it adds, a mix or a new idea, a short name of its own.
-   - Say each time which it is. Every earlier round stays as it was.
-     --round new: they ask for a round, more options, another or a bolder take, the set redone on their feedback, or a mix
-     of designs.
-     --round same: a small fix, a comment, a correction such as \"that's not what I meant\", one color or one word. It changes
-     the design in place, and its old look is gone.
-     Unclear: a design is to look or feel different, and they don't say whether the old one stays. Never pick for them:
-     ask on one question card before you draw, \"New round\" or \"Replace in place\".
-     The same while a set is being drawn. --round new then ends the round being drawn: its designs stay as the user sees
-     them. --round same joins it. Before any of its designs can be seen, leave --round out: it joins.
-     A name means the newest design called so. One of an earlier round goes by its id, as list and a comment on it say.
-   - They don't like the set: draw a new round of it at once, with all they said and the names of what they turned down.
-     Ask no card again. Stay with designs however often this happens: never change the
-     app's own code for it till the user picks one or says so.
-   - A question: answer it, and change nothing.
-   - \"Build this\": run build. It starts the builder; never build it yourself.
-
-A design keeps its name through changes and rounds. Older cards stay as they were.
-The worker's own: `brigadier mockup look <folder | file.html>` checks what it drew, `show` puts it in the chat.
+1) Before a new set, ask both on one question card, before any research. Skip one only if the user's words in this chat answer it.
+   - How many directions? One, Three, Five (--count)
+   - How should they look? My app's own components (--level 0), A mix of mine and new pieces (1), Surprise me (2)
+2) <words>: the user's own, whole, then facts: the screen, its files, what must stay, paths of pictures they gave. No ideas of yours. A direction they described: --design \"<name>|<their idea>\". Phone app: --screen phone. Several apps: --dir <folder>.
+3) All they want next is the set's next round. Don't ask which kind; draw at once:
+   - Changes, comments: a --design for each design they are about, by name or id, and no others. Likes one: that one. Two with fixes: those two.
+   - A mix or a new idea: --design \"<new short name>|<what it is>\".
+   - More, or they like none: no --design. It draws as many new ones as before, or --count.
+   - Still drawing? Draw again the same way. \"One is enough\": --count 1.
+4) After a draw, end your turn: you hear when it's ready. Don't wait, and don't describe the designs.
+A question: answer it, change nothing. \"Build this\": run build, never build it yourself. Until then leave the app's code alone.
 ";
 
 /// How a page is written, checked and shown: in the drawing worker's brief alone.
@@ -52,50 +29,6 @@ const GUIDE: &str = include_str!("guide.txt");
 
 /// Before a new set, unless the user said.
 pub(super) const ASK: &str = "This would be a new set. Ask the user first, on one question card, unless their own words in this chat say it (what they chose in another chat never counts): how many directions (One, Three, Five), and how they should look: My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2). Then run this again with --level and --count.";
-
-/// A draw on set `b`, which is there, that doesn't say which round it is for.
-pub(super) fn which(b: &brigadier_core::board::Board) -> String {
-    format!(
-        "\"{}\" has designs already, in round {}: say which this is, and run it again. --round new, beside them: the user asks for a round, more options, another or a bolder take, the set redone on their feedback, or a mix of designs. --round same, in place: a small fix, a comment, a correction such as \"that's not what I meant\", one color or one word. Name with --design only the designs they talk about. Unclear, when a design is to look or feel different and they don't say whether the old one stays: never pick for them, ask first, on one question card, \"New round\" or \"Replace in place\".",
-        b.title,
-        b.last_round()
-            .max(b.stage.as_ref().map_or(0, |_| b.round()))
-    )
-}
-
-/// What its worker reads as a new round ends `round`, which it was still drawing.
-pub(super) fn closed(round: u32) -> String {
-    format!(
-        "\n\nThe user wants a new round now, so round {round} has ended: its designs are in the chat as your last looks left them. Stop work on it, and don't look at or show its pages again."
-    )
-}
-
-/// A new round asked for while one is being drawn.
-pub(super) fn drawing(b: &brigadier_core::board::Board) -> String {
-    format!(
-        "Round {} of \"{}\" is being drawn, and none of its designs can be seen yet. Run this again without --round: it joins that round.",
-        b.round(),
-        b.title
-    )
-}
-
-/// A change in place to design `f` while another round of its set is being drawn, a `fresh` one or not.
-pub(super) fn elsewhere(
-    b: &brigadier_core::board::Board,
-    f: &brigadier_core::board::Frame,
-    fresh: bool,
-) -> String {
-    let (name, title, round) = (&f.name, &b.title, b.round());
-    let mut out = format!(
-        "{name} ({}) is in round {}, and round {round} of \"{title}\" is still being drawn. To change that one in place, run this again once round {round} is shown.",
-        f.id,
-        f.nth_round()
-    );
-    if fresh && b.drafts().next().is_none() {
-        out += &format!(" Without --round, this joins round {round} instead.");
-    }
-    out
-}
 
 /// How far from the app's own look a set goes.
 fn level(level: u8) -> &'static str {
@@ -112,45 +45,119 @@ fn level(level: u8) -> &'static str {
     }
 }
 
-/// Which designs a change to set `b` is about, by name, with the idea of each that has one.
-pub(super) fn about(b: &brigadier_core::board::Board, designs: &[(&str, &str)]) -> String {
+/// "Calm of round 1 (f1), its source kept in …".
+fn source(f: &Frame) -> String {
+    let kept = f.path.as_ref().map(|p| format!(", its source kept in {p}"));
+    let kept = kept.unwrap_or_default();
+    format!("{} of round {} ({}){kept}", f.name, f.nth_round(), f.id)
+}
+
+/// What the worker reads of the round a draw started, or changed, with the user's `words`.
+pub(super) fn round(b: &Board, now: &Started, words: &str) -> String {
+    let n = now.round;
     let mut out = String::new();
-    for (name, why) in designs {
-        out += if out.is_empty() {
-            "\n\nThe designs this is about:"
-        } else {
-            ""
-        };
-        out += &format!("\n- {name}");
-        if !super::drafts::all(b).any(|f| super::drafts::alike(&f.name, name)) {
-            out += " (new: draw it under this name)";
+    if let Some(ended) = now.ended {
+        out += &format!(
+            "\n\nRound {ended} has ended with what the user could see of it. Don't work on it any more."
+        );
+    }
+    if now.same && now.whys.is_empty() {
+        return format!(
+            "{out}\n\nThis is for round {n}, which you draw now. Its designs stay the same."
+        );
+    }
+    out += &match now.same {
+        true => format!("\n\nRound {n} changes, before the user saw any of it. It now holds only:"),
+        false => format!("\n\nThis is round {n} of the set. It holds only:"),
+    };
+    let mut new = 0;
+    for (f, why) in b.round_designs(n).zip(&now.whys) {
+        if f.name.is_empty() {
+            new += 1;
+            continue;
         }
+        out += &format!("\n- {}", f.name);
+        out += &match f.from.as_deref().and_then(|id| b.frame(id)) {
+            Some(from) => format!(", drawn from {}", source(from)),
+            None => ", a new one".into(),
+        };
         if !why.is_empty() {
             out += &format!(": {why}");
         }
     }
+    if new > 0 {
+        let one = if new == 1 { "design" } else { "designs" };
+        out += &format!(
+            "\n- {new} new {one}, each under a short name of its own that no design of this set has yet"
+        );
+    }
+    let said = format!("{words} {}", now.whys.join(" "));
+    let ids: Vec<&str> = said.split(|c: char| !c.is_alphanumeric()).collect();
+    let from = |f: &Frame| b.round_designs(n).any(|d| d.from.as_ref() == Some(&f.id));
+    for f in b
+        .designs()
+        .filter(|f| ids.contains(&f.id.as_str()) && !from(f))
+    {
+        out += &format!("\n{} is {}.", f.id, source(f));
+    }
+    if b.designs().next().is_some() {
+        out += "\nEvery other design and round stays as it is. Start from a kept source where the page in your folder is a different look by now, and never change the kept one.";
+    }
     out
 }
 
-/// The brief of the worker that draws a set: `there`, its designs already in the chat and where
-/// each was drawn, with the `change` the user wants now.
+/// What the chat's agent reads of a draw.
+pub(super) fn told(b: &Board, now: &Started) -> String {
+    let its: Vec<&str> = b
+        .round_designs(now.round)
+        .map(|f| f.name.as_str())
+        .collect();
+    let mut names: Vec<String> = (its.iter().filter(|n| !n.is_empty()))
+        .map(|n| n.to_string())
+        .collect();
+    match its.len() - names.len() {
+        0 => {}
+        1 => names.push("1 new design".into()),
+        new => names.push(format!("{new} new designs")),
+    }
+    let ended = now.ended.map(|n| {
+        let had = super::rounds::names(b, n);
+        format!("Round {n} ended with {had}. ")
+    });
+    format!(
+        "{}Round {} of \"{}\" is being drawn: {}. End your turn: you hear when it is ready.",
+        ended.unwrap_or_default(),
+        now.round,
+        b.title,
+        names.join(", ")
+    )
+}
+
+/// The brief of the worker that draws a set, for the round `of`: with the `change` the user wants
+/// now where designs of it are there.
 pub(super) fn designer(
-    b: &brigadier_core::board::Board,
+    b: &Board,
     folder: &str,
     app: &str,
-    there: &str,
     change: Option<&str>,
+    of: &str,
 ) -> String {
     let screen = match b.screen.as_str() {
         "phone" => "a phone",
         _ => "a desktop",
     };
-    let now = match change {
-        Some(change) => format!(
-            "\n\nThese designs of it are in the chat already:{there}\n\nThe user now wants this, and nothing else changed:\n{change}"
-        ),
-        None => String::new(),
-    };
+    let newest = |f: &&Frame| b.design(&f.name, 0).is_some_and(|n| n.id == f.id);
+    let there: String = (b.designs().filter(newest))
+        .map(|f| format!("\n- {}", source(f)))
+        .collect();
+    let now = change.map(|change| {
+        let there = match there.is_empty() {
+            true => String::new(),
+            false => format!("\n\nThe user has these designs of it already:{there}"),
+        };
+        format!("{there}\n\nThe user now wants this, and nothing else changed:\n{change}")
+    });
+    let now = format!("{}{of}", now.unwrap_or_default());
     format!(
         "Draw the set of designs \"{}\" for {screen}. The user asked for it in another chat, where your designs show.
 
@@ -171,10 +178,10 @@ They watch an empty card in the chat till the first design is in it, then see ea
 4) Draw one at a time, each in a page of its own, named as the design is: \"Waiting for you\" is waiting-for-you.html. Files already in that folder are this set's own: go on from them. A first version is the screen at rest, with its real content. The first look at it is `brigadier mockup look \"{folder}/<its file>.html\"`, with nothing after it: it gives you its picture and puts it in front of the user, who has only an empty card till then. Put right only what is broken in it, then draw the next, till every design is there. What opens, narrow widths and polish come after.
 5) Now make each one great. Open its picture and the real app's, one after the other, and judge it as the most demanding designer you know would, who didn't draw it. Is the idea clear in two seconds, with no words to explain it? Does one thing lead? Is every part worth its place? Is the space composed, or only left over? Do the type, spacing and edges have a rhythm? Would it be taken for the real app? Is there one moment in it that people would show a friend? You are too close to your own work to see it fresh: if you can start a helper agent of your own, give it only the pictures of all the designs and of the real app and what the user asked for, none of your reasons, and ask it which one it would turn down first, why, and what is weakest in each. Write down what is weakest, the biggest first, and redraw that: the layout before the details, and the whole design where its idea doesn't land. Look and judge again, at least twice for each design, till that designer would have nothing left to say. The user's copy changes in place, so leave it working each time.
 6) Then use it. Go through what the user came to do from start to end, with real clicks and keys, such as `--click \"Project\" --type \"web\"`, and at a narrow width. Whatever opens is as much the design as the rest, often more: look at every menu, list and dialog, with real content in it, and judge it the same way.
-7) When you would be proud of any of them, `brigadier mockup show \"{folder}\"` puts the whole set in the chat.
+7) When you would be proud of any of them, look at each page as it is now and end your turn. That ends the round: what the user sees of it then never changes.
 
-A design is known by its name. Draw it again under that name and it is replaced in the round you are drawing; in a new round it stands beside the earlier one, which stays as it was. A new name joins the round; one with no page there stays as it is.
-Later messages bring the user's changes and comments: change only what they ask, in the page that design is in, look, judge the picture as before, and show again. For a question, answer and change nothing.
+The user sees only the designs of the round you draw, each in the page named as it is.
+Later messages bring the next round, with what the user said and the designs it holds: change only what they ask, look, judge the picture as before, and end your turn. For a question, answer and change nothing.
 End with one short plain sentence on what you drew.
 
 {GUIDE}",

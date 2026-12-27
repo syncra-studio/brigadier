@@ -315,7 +315,6 @@ impl Thread {
                 self.open_turn(&t, ts);
             }
             self.turn_ended(&t, item, &outcome, ts);
-            self.stage_over(|r| r["worker"].is_null(), false); // this chat's own agent was to draw it
             if outcome == "done" && t.tells() {
                 self.told();
             }

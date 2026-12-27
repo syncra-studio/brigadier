@@ -4,7 +4,7 @@
 //! answer is a page's server up. A comment comes with a message instead (`comments`).
 
 use super::build::{self, By};
-use super::{app, old, pages, plain, stop};
+use super::{app, old, pages, plain, rounds, stop};
 use brigadier_core::board;
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -93,7 +93,8 @@ fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String>
             dir,
             |b| b.has(fid),
             |b| {
-                stop::mark_frame(b, fid, &mut live);
+                stop::mark_frame(dir, b, fid, &mut live);
+                rounds::clear_looks(dir, b);
                 Ok(())
             },
         )?;
@@ -108,9 +109,10 @@ fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String>
             let one = one.filter(|id| b.all().any(|b| u64::from(b.id) == *id));
             b.each(|b| {
                 if one.is_none_or(|id| id == u64::from(b.id)) {
-                    stop::mark(b, None, &mut live);
+                    stop::mark(dir, b, None, &mut live);
                 }
             });
+            rounds::clear_looks(dir, b);
             Ok(())
         })?;
     }
