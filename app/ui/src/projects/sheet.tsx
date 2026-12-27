@@ -1,21 +1,27 @@
+import { flushSync } from "react-dom";
+
 import { Sheet } from "../components/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
-import { useDaemon, view } from "../daemon";
+import { useDaemon } from "../daemon";
 import { ChevronDown } from "../icons";
 import { newSession } from "../home/start";
 import { ProjectSources } from "../onboarding/projects";
-import { setSpaceHere } from "../sidebar/here";
-import { draftSpace, keepDraft, putProject, useSpaces } from "../sidebar/spaces";
-import { landing } from "./adding";
+import { draftSpace, useSpaces } from "../sidebar/spaces";
+import { addPicks, type Picked } from "./adding";
 import { addSheet, daemonSource, showProject } from "./store";
 
 /*
  * Add project (owner, 13 Dec): a sheet over the window with onboarding's sources in it, This Mac, the GitHub accounts and
- * New. What's added lands in the space it was opened from (its title's menu changes it), a new space kept by it, and
- * Home's composer opens on the first.
+ * New. It shuts at once and each pick adds by itself (adding.ts) in the space it was opened from (its title's menu
+ * changes it), a new space kept by it; Home's composer opens on the first with the keyboard in it.
  */
 
-const close = () => addSheet.set({ ...addSheet.get(), open: false });
+const close = (landed = false) => addSheet.set({ ...addSheet.get(), open: false, landed });
+const FOCUS = {
+  initialFocus: () => document.querySelector<HTMLElement>("[data-source-field]:enabled") ?? true,
+  // Escaped, back where it was; after an add it's in Home's composer already.
+  finalFocus: () => !addSheet.get().landed,
+};
 
 export function AddProjectSheet() {
   const { open, path, space } = addSheet.use();
@@ -23,7 +29,7 @@ export function AddProjectSheet() {
   const draft = draftSpace.use();
   const into = draft?.id === space ? draft : (seen.list.find((each) => each.id === space) ?? seen.list[0]!);
   return (
-    <Sheet open={open} onClose={close} title={`Add to ${into.name}`}>
+    <Sheet open={open} onClose={() => close()} title={`Add to ${into.name}`} focus={FOCUS}>
       <Inside space={into.id} name={into.name} path={path} />
     </Sheet>
   );
@@ -55,15 +61,12 @@ function SpacePick({ space, name }: { space: string; name: string }) {
 /** The sheet's inside, mounted only while it's open: the sources are read then, and each opening starts over. */
 function Inside({ space, name, path }: { space: string; name: string; path: string }) {
   const { daemon } = useDaemon();
-  const done = async (ids: string[]) => {
-    if (draftSpace.get()?.id === space && !(await keepDraft())) return;
-    // Rust puts a new project in the first space; each goes where the sheet was opened.
-    for (const id of ids) void putProject({ id, name: view.projects?.find((each) => each.id === id)?.name ?? "the project" }, space);
-    close();
-    setSpaceHere(space);
-    if (!ids[0]) return;
-    landing.set({ id: ids[0] });
-    newSession(ids[0]);
+  const add = (picks: Picked[]) => {
+    // Enter again while it fades out adds nothing twice.
+    if (!addSheet.get().open) return;
+    // Shut first: while it's open it takes back any focus put behind it.
+    flushSync(() => close(true));
+    addPicks(picks, space);
   };
   return (
     <ProjectSources
@@ -71,8 +74,8 @@ function Inside({ space, name, path }: { space: string; name: string; path: stri
       offline={!daemon}
       initialPath={path}
       // One added already opens, in its own space.
-      onExisting={(id) => (close(), showProject(id), newSession(id))}
-      onDone={done}
+      onExisting={(id) => (flushSync(() => close(true)), showProject(id), newSession(id))}
+      onPicks={add}
       header={
         <header className="flex shrink-0 items-center gap-1 px-6 pt-6 font-display text-base leading-none font-medium">
           Add to <SpacePick space={space} name={name} />

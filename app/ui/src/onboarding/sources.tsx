@@ -1,74 +1,32 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { CheckboxMark } from "../components/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { Input } from "../components/input";
-import { TooltipIconButton } from "../components/icon-button";
 import { useOnline } from "../daemon";
-import { Branch, ChevronRight, Desktop, Folder, FolderOpen, FolderPlus, MagnifyingGlassSearch, Spinner } from "../icons";
+import { Branch, ChevronRight, Desktop, FolderPlus } from "../icons";
 import { Avatar } from "../landing/pr-parts";
-import { BOX, BOX_INPUT, cloneUrl, folderFromUrl, folderProblem } from "../projects/clone";
+import type { Picked } from "../projects/adding";
+import { cloneUrl, folderFromUrl, folderProblem } from "../projects/clone";
 import { baseName, newProjectId, useProjects } from "../projects/projects";
-import type { FolderCheck, GitHub, GitHubRepo, GitIdentity, Source } from "../projects/store";
+import type { FolderCheck, GitHub, GitIdentity, Source } from "../projects/store";
 import { BrandMark } from "../settings/plugins-marks";
 import { errorText } from "./api";
-import { HERE, MAC } from "./parts";
+import { MAC } from "./parts";
+import { Account, AskIdentity, native, NewProject, shortPath, ThisMac, useRows } from "./source-panes";
+
+export { shortPath };
 
 /*
  * Where a project comes from, for onboarding's Projects step and Add project both: one file [D676]. A column of sources
  * (This Mac, each signed-in GitHub account, New project) and the chosen one's list beside it. Picks are kept across
- * sources, each source counts its own, and the caller's one button adds them all [D636, D668, D672].
+ * sources, each source counts its own, and the caller's one button adds them all [D636, D668, D672]. By keyboard: ↑ and ↓
+ * walk the column, → goes to its field, which keeps the keyboard over its list (source-panes.tsx).
  */
-
-/** A home-relative path for display (`~/Development/app`), as the old app showed it. */
-export const shortPath = (path: string) => path.replace(/^(\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/]+(?=[\\/]|$)/, "~");
-/** A folder as this computer writes it: `~/Development/` is `~\Development\` on Windows. */
-const native = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
 
 /** "mac", "new", or a GitHub account as `@login` (`@` alone: gh's own, missing or signed out). */
 type Where = string;
 const SHORTHAND = /^[\w.-]+\/[\w.-]+$/;
-const ROW = cx(
-  "flex h-10.5 w-full shrink-0 cursor-pointer items-center gap-3 rounded-surface px-3 text-start text-sm outline-none focus-visible:focus-ring",
-  "hover:bg-fill-subtle data-highlighted:bg-fill-hover disabled:cursor-not-allowed",
-);
-
-/**
- * The field keeps the keyboard over its list [D636]: ↓ highlights the first row then the next, ↑ the one before (above the
- * first, none), Space or Enter ticks the highlighted one, ⌘↵ presses the button. A click ticks without taking focus.
- */
-function useRows(count: number, toggle: (at: number) => void, submit: () => void) {
-  const [at, setAt] = useState(-1);
-  const id = useId();
-  const here = Math.min(at, count - 1);
-  useEffect(() => {
-    if (here >= 0) document.getElementById(`${id}-${here}`)?.scrollIntoView({ block: "nearest" });
-  }, [id, here]);
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ArrowDown") setAt(Math.min(here + 1, count - 1));
-    else if (event.key === "ArrowUp") setAt(Math.max(here - 1, -1));
-    else if (here >= 0 && event.key === "Enter" && (MAC ? event.metaKey : event.ctrlKey)) submit();
-    else if (here >= 0 && (event.key === " " || event.key === "Enter")) toggle(here);
-    else return;
-    event.preventDefault();
-  };
-  return {
-    // Highlighted, Enter is the list's; else the button's.
-    field: { onKeyDown, "data-own-enter": here >= 0 || undefined, "aria-activedescendant": here >= 0 ? `${id}-${here}` : undefined },
-    row: (index: number) => ({
-      id: `${id}-${index}`,
-      "data-highlighted": index === here || undefined,
-      onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault(),
-      onClick: () => toggle(index),
-    }),
-    reset: () => setAt(-1),
-  };
-}
-
-const Note = ({ children }: { children: ReactNode }) => <p className="px-3 py-2 text-sm text-muted-foreground">{children}</p>;
-const List = ({ children }: { children: ReactNode }) => <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1 pb-1">{children}</div>;
 const Count = ({ n }: { n: number }) => (n ? <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-fg">{n}</span> : null);
 
 // The column is a tree, Git › GitHub › accounts, every row in one type and colour [D679].
@@ -83,11 +41,13 @@ const Group = ({ icon, label, depth = 0 }: { icon: ReactNode; label: string; dep
   </div>
 );
 
-function Side({ on, icon, label, count, disabled, onClick, depth = 0 }: { on: boolean; icon: ReactNode; label: string; count: number; disabled: boolean; onClick: () => void; depth?: number }) {
+function Side({ on, where, icon, label, count, disabled, onClick, depth = 0 }: { on: boolean; where: Where; icon: ReactNode; label: string; count: number; disabled: boolean; onClick: () => void; depth?: number }) {
   return (
     <button
       type="button"
       aria-current={on || undefined}
+      data-where={where}
+      tabIndex={on ? 0 : -1}
       disabled={disabled}
       onClick={onClick}
       className={cx(SIDE, DEPTH[depth], "cursor-pointer outline-none hover:bg-fill-subtle focus-visible:focus-ring disabled:cursor-not-allowed", on && "bg-fill-hover font-medium")}
@@ -99,37 +59,28 @@ function Side({ on, icon, label, count, disabled, onClick, depth = 0 }: { on: bo
   );
 }
 
-/** A repository, ticked, with its owner; cloning shows on it. */
-function RepoRow({ repo, on, current, busy, props }: { repo: GitHubRepo; on: boolean; current: boolean; busy: boolean; props: object }) {
-  const [owner, name] = repo.name.split("/");
-  return (
-    <button type="button" role="checkbox" aria-checked={on} disabled={busy} {...props} className={ROW}>
-      <CheckboxMark checked={on} />
-      <Avatar login={owner ?? null} />
-      <span className="min-w-0 truncate">
-        <span className="text-muted-foreground">{owner} / </span>
-        <span className="font-medium">{name}</span>
-      </span>
-      {current && <Spinner className="ms-auto size-icon-sm shrink-0 animate-spin" />}
-    </button>
-  );
-}
-
 /**
  * The sources and their lists, and what the button does. Both lists come from what Rust read while the steps before were
  * open, so they're there on arrival [D627]. A folder picked (or the one ⇧⌘O opened on) is checked: a project already added
  * goes to `onExisting`, a folder in no repository is ticked and gets git, a missing one opens New on it. `finish` adds the
  * ticked folders, clones the ticked repositories (each with the account it's listed under [D625, D634]) and, while New is
- * open, creates the new one; then hands their ids to `onDone`.
+ * open, creates the new one; then hands their ids to `onDone`. With `onPicks` (the sheet) it adds nothing itself: what's
+ * picked, else the highlighted row, is handed over at once.
  */
-export function useProjectSources({ source, offline, initialPath = "", onExisting, onDone }: {
+export function useProjectSources({ source, offline, initialPath = "", onExisting, onDone, onPicks }: {
   source: Source;
   offline: boolean;
   initialPath?: string;
   onExisting?: (id: string) => void;
-  onDone: (ids: string[]) => Promise<unknown> | void;
+  onDone?: (ids: string[]) => Promise<unknown> | void;
+  onPicks?: (picks: Picked[]) => void;
 }) {
   const [where, setWhere] = useState<Where>("mac");
+  // Whether a source just shown takes the keyboard: not one walked to in the column, nor the sheet's first, whose dialog does.
+  const [takes, setTakes] = useState(!onPicks);
+  const [folded, setFolded] = useState(false);
+  const pane = useRef<HTMLDivElement>(null);
+  const enter = () => pane.current?.querySelector("input")?.select();
   const [repo, setRepo] = useState("");
   const [typedOn, setTypedOn] = useState<string | undefined>(undefined);
   const [query, setQuery] = useState("");
@@ -179,7 +130,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
     if (check.kind === "missing") {
       const short = shortPath(check.path).replace(/\/+$/, "");
       const cut = short.lastIndexOf("/") + 1;
-      return (setWhere("new"), setParent(short.slice(0, cut)), setName(short.slice(cut)));
+      return (setTakes(true), setWhere("new"), setParent(short.slice(0, cut)), setName(short.slice(cut)));
     }
     if (check.kind !== "plain" && check.project_id) return onExisting?.(check.project_id);
     const path = check.kind === "repo" ? check.repo : check.path;
@@ -188,6 +139,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
     setChosen((all) => (all.includes(path) ? all : [...all, path]));
     if (check.kind === "plain") setPlain((all) => (all.includes(path) ? all : [...all, path]));
     setQuery("");
+    rows.reset();
   };
   const take = useEffectEvent((path: string) => source.check(path).then(apply, (cause: unknown) => setError(errorText(cause))));
   useEffect(() => {
@@ -198,6 +150,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
     setBusy("picking");
     try {
       const path = await source.pick();
+      enter();
       if (path) apply(await source.check(path));
     } catch (cause) {
       setError(errorText(cause));
@@ -222,12 +175,39 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   const folders = chosen.filter((path) => !added.includes(path));
   const fresh = where === "new" ? name.trim() : "";
   const inits = [...folders.filter((path) => plain.includes(path)), ...(fresh && !madeDone ? [`${parent}${fresh}`] : [])];
-  const total = folders.length + targets.length + (fresh ? 1 : 0);
-  const single = total !== 1 ? null : fresh ? { kind: "new" as const, name: fresh } : folders[0] ? { kind: "folder" as const, name: baseName(folders[0]) } : { kind: "clone" as const, name: folderFromUrl(targets[0] ?? "") };
+  const words = query.trim().toLowerCase();
+  const shownPaths = (paths ?? []).filter((path) => path.toLowerCase().includes(words));
+  // The sheet leaves out one already added, as ⌘K does: its first row is what Enter adds.
+  const had = new Set(onPicks ? added.map((path) => baseName(path).toLowerCase()) : []);
+  const mine = listed.filter((each) => `@${each.account ?? ""}` === where && !had.has(folderFromUrl(each.name).toLowerCase()));
+  const shownRepos = mine.filter((each) => url || each.name.toLowerCase().includes(typed.toLowerCase()));
+  const mac = where === "mac";
+  const flip = useCallback((path: string) => setChosen((all) => (all.includes(path) ? all.filter((each) => each !== path) : [...all, path])), []);
+  const flipRepo = useCallback((next: string) => (setPicks(({ [next]: was, ...rest }) => (`@${was}` === where ? rest : { ...rest, [next]: where.slice(1) })), setError(null)), [where]);
+  const typeIn = mac ? setQuery : (next: string) => (setRepo(next), setTypedOn(where), setError(null));
+  const rows = useRows(mac ? shownPaths : where === "new" ? [] : shownRepos.map((each) => each.name), mac ? flip : flipRepo, mac ? query : repo, typeIn);
+  // The sheet with nothing picked adds the highlighted row.
+  const bare = onPicks && !folders.length && !targets.length && !fresh ? rows.current : undefined;
+  const goingFolders = bare !== undefined && mac ? [bare] : folders;
+  const goingRepos = bare !== undefined && !mac ? [bare] : targets;
+  const total = goingFolders.length + goingRepos.length + (fresh ? 1 : 0);
+  const single = total !== 1 ? null : fresh || (goingFolders[0] ? baseName(goingFolders[0]) : folderFromUrl(goingRepos[0]!));
   // Through gh when it can (a private repository, the account that sees it); else git itself clones its URL.
   const byName = (from: string) => SHORTHAND.test(from) && !(github && "gh" in github);
 
+  // The account it's listed under clones it; a typed one, the account whose list it was typed in [D625, D634].
+  const accountOf = (each: string) => (each === bare ? where.slice(1) : picks[each] || (each === typed ? typedOn?.slice(1) : undefined)) || undefined;
+
   const finish = async () => {
+    if (onPicks) {
+      const problem = fresh ? folderProblem(fresh) : null;
+      if (problem) return setError(problem);
+      return onPicks([
+        ...goingFolders.map((folder): Picked => ({ folder, init: plain.includes(folder) ? "here" : undefined })),
+        ...goingRepos.map((each): Picked => ({ folder: `${parent}${folderFromUrl(each)}`, repo: each, github: byName(each.replace(/\.git$/, "")), account: accountOf(each) })),
+        ...(fresh ? [{ folder: `${parent}${fresh}`, init: "new" } satisfies Picked] : []),
+      ]);
+    }
     setBusy("adding");
     setError(null);
     try {
@@ -259,9 +239,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
       }
       setCloned((all) => ({ ...all, [each]: id }));
       setCurrent(each);
-      // The account it's listed under clones it; a typed one, the account whose list it was typed in [D625, D634].
-      const account = picks[each] || (each === typed ? typedOn?.slice(1) || undefined : undefined);
-      await add(id, source.clone(id, byName(from) ? from : cloneUrl(each), `${parent}${folderFromUrl(each)}`, byName(from), account));
+      await add(id, source.clone(id, byName(from) ? from : cloneUrl(each), `${parent}${folderFromUrl(each)}`, byName(from), accountOf(each)));
     }
     setCurrent(null);
     if (!fresh) {
@@ -275,32 +253,46 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
       await add(id, source.add(id, `${parent}${fresh}`, "new"));
     }
     if (failed) setError(failed);
-    else await Promise.resolve(onDone(ids)).catch((cause: unknown) => setError(errorText(cause)));
+    else await Promise.resolve(onDone?.(ids)).catch((cause: unknown) => setError(errorText(cause)));
     setBusy(null);
   };
 
   const adding = busy === "adding";
   const disabled = !online || (where === "new" && !fresh) || (inits.length > 0 && who !== null && !(who.name.trim() && who.email.trim()));
-  const submit = () => !disabled && busy === null && void finish();
-  const flip = (list: string[], item: string) => (list.includes(item) ? list.filter((each) => each !== item) : [...list, item]);
-  const hint = adding && current ? `Cloning ${current}…` : where === "new" ? `In ${native(parent)}` : targets.length ? `Clones go into ${native(parent)}` : undefined;
-  const go = (next: Where) => (setWhere(next), setError(null));
+  const hint = adding && current ? `Cloning ${current}…` : where === "new" ? `In ${native(parent)}` : goingRepos.length ? `Clones go into ${native(parent)}` : undefined;
+  const go = (next: Where, walked = false) => (setTakes(!walked), setWhere(next), rows.reset(), setError(null));
+  const side = (each: Where) => ({ where: each, on: where === each, disabled: busy !== null, onClick: () => (where === each ? enter() : go(each)) });
+  /** ↑ and ↓ walk the sources, each showing as it's reached; → opens GitHub's accounts or goes to the source's field; ← shuts them, out of the walk while they still fold. */
+  const walk = (event: KeyboardEvent<HTMLElement>) => {
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled:not([data-slot=collapsible-content][data-closed] button)")];
+    const at = buttons.indexOf(event.target as HTMLButtonElement);
+    const head = at >= 0 && buttons[at]!.dataset.where === undefined;
+    const step = event.key === "ArrowDown" || (event.key === "ArrowRight" && head && !folded) ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (step) {
+      const next = buttons[at + step];
+      next?.focus();
+      if (next?.dataset.where) go(next.dataset.where, true);
+    } else if (event.key === "ArrowRight") head ? setFolded(false) : enter();
+    else if (event.key === "ArrowLeft" && head) setFolded(true);
+    else return;
+    event.preventDefault();
+  };
   const account = (each: string) => {
     const login = each.slice(1);
     const count = repos.filter((name) => picks[name] === login).length + (typedOn === each ? extra.length : 0);
-    return <Side key={each} depth={login ? 2 : 1} on={where === each} icon={login ? <Avatar login={login} size="size-4" /> : <BrandMark brand="github" />} label={login || "GitHub"} count={count} disabled={busy !== null} onClick={() => go(each)} />;
+    return <Side key={each} {...side(each)} depth={login ? 2 : 1} icon={login ? <Avatar login={login} size="size-4" /> : <BrandMark brand="github" />} label={login || "GitHub"} count={count} />;
   };
   const body = (
     <div className="flex min-h-0 flex-1 gap-4">
-      <nav aria-label="Where the project comes from" className="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-e border-divider pe-3">
-        <Side on={where === "mac"} icon={<Desktop />} label={MAC ? "This Mac" : "This computer"} count={folders.length} disabled={busy !== null} onClick={() => go("mac")} />
+      <nav aria-label="Where the project comes from" onKeyDown={walk} className="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-e border-divider pe-3">
+        <Side {...side("mac")} icon={<Desktop />} label={MAC ? "This Mac" : "This computer"} count={folders.length} />
         <Group icon={<Branch />} label="Git" />
         {/* Signed in, GitHub folds its accounts (its picks stay, counted on it while shut); else it's the one source [D679, D686]. */}
         {accounts[0] === "@" ? (
           accounts.map(account)
         ) : (
-          <Collapsible defaultOpen className="flex flex-col gap-0.5">
-            <CollapsibleTrigger className={cx(SIDE, DEPTH[1], "group cursor-pointer outline-none hover:bg-fill-subtle focus-visible:focus-ring")}>
+          <Collapsible open={!folded} onOpenChange={(open) => setFolded(!open)} className="flex flex-col gap-0.5">
+            <CollapsibleTrigger tabIndex={folded && accounts.includes(where) ? 0 : -1} className={cx(SIDE, DEPTH[1], "group cursor-pointer outline-none hover:bg-fill-subtle focus-visible:focus-ring")}>
               <BrandMark brand="github" />
               <span className="min-w-0 flex-1 truncate">GitHub</span>
               <span className="group-data-panel-open:hidden">
@@ -312,36 +304,28 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
           </Collapsible>
         )}
         <span className="my-2 h-px shrink-0 bg-divider" />
-        <Side on={where === "new"} icon={<FolderPlus />} label="New project" count={0} disabled={busy !== null} onClick={() => go("new")} />
+        <Side {...side("new")} icon={<FolderPlus />} label="New project" count={0} />
       </nav>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+      <div ref={pane} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         {where === "new" ? (
-          <NewProject name={name} onName={(next) => (setName(next), setError(null))} parent={parent} onParent={() => void pickParent()} busy={adding} />
-        ) : where === "mac" ? (
-          <ThisMac
-            query={query}
-            onQuery={setQuery}
-            paths={paths}
-            plain={plain}
-            chosen={chosen}
-            onChoose={(path) => setChosen((all) => flip(all, path))}
-            onPick={() => void pick()}
-            onSubmit={submit}
-            picking={busy === "picking"}
-            busy={adding || !online}
-          />
+          <NewProject name={name} onName={(next) => (setName(next), setError(null))} parent={parent} onParent={() => void pickParent()} busy={adding} takes={takes} />
+        ) : mac ? (
+          <ThisMac query={query} onQuery={rows.type} rows={rows} paths={paths} shown={shownPaths} plain={plain} chosen={chosen} onChoose={flip} onPick={() => void pick()} picking={busy === "picking"} busy={adding || !online} takes={takes} />
         ) : (
           <Account
+            key={where}
             github={github}
-            repos={listed.filter((each) => `@${each.account ?? ""}` === where)}
+            any={listed.length > 0}
+            shown={shownRepos}
             repo={repo}
+            rows={rows}
             picked={repos.filter((name) => `@${picks[name]}` === where)}
             current={current}
             busy={adding}
             typed={extra.length > 0}
-            onRepo={(next) => (setRepo(next), setTypedOn(where), setError(null))}
-            onToggle={(next) => (setPicks(({ [next]: was, ...rest }) => (`@${was}` === where ? rest : { ...rest, [next]: where.slice(1) })), setError(null))}
-            onSubmit={submit}
+            onRepo={rows.type}
+            onToggle={flipRepo}
+            takes={takes}
           />
         )}
         {inits.length > 0 && who && <AskIdentity who={who} onChange={setWho} busy={adding} />}
@@ -351,140 +335,4 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
     </div>
   );
   return { body, total, single, hint, adding, cloning: current !== null, disabled, finish };
-}
-
-/** One account's repositories, filtered by what's typed; any repository's URL works too [D625]. */
-function Account({ github, repos, repo, typed, picked, current, busy, onRepo, onToggle, onSubmit }: {
-  github: GitHub | null;
-  typed: boolean;
-  repos: readonly GitHubRepo[];
-  repo: string;
-  picked: readonly string[];
-  current: string | null;
-  busy: boolean;
-  onRepo: (repo: string) => void;
-  onToggle: (name: string) => void;
-  onSubmit: () => void;
-}) {
-  const url = /[:@]/.test(repo);
-  const words = url ? "" : repo.trim().toLowerCase();
-  const shown = repos.filter((each) => each.name.toLowerCase().includes(words));
-  const rows = useRows(shown.length, (at) => shown[at] && onToggle(shown[at].name), onSubmit);
-  return (
-    <>
-      <div className={BOX}>
-        <BrandMark brand="github" />
-        {!url && <span className="-me-2.5 font-mono text-xs text-muted-foreground">github.com/</span>}
-        <input
-          value={repo}
-          autoFocus
-          spellCheck={false}
-          autoComplete="off"
-          disabled={busy}
-          aria-label="Repository"
-          {...rows.field}
-          // A pasted GitHub link is its owner/name, so it clones with the account that sees it.
-          onChange={(event) => (rows.reset(), onRepo(event.target.value.replace(/^\s*(https?:\/\/)?github\.com\//, "")))}
-          className={BOX_INPUT}
-        />
-      </div>
-      <List>
-        {github === null ? (
-          <Note>Reading your repositories…</Note>
-        ) : "gh" in github ? (
-          <Note>
-            {github.gh === "missing" ? "Install the GitHub CLI (gh) to see your repositories here." : "Connect GitHub to see your repositories here."} Any
-            repository's URL works too.
-          </Note>
-        ) : shown.length === 0 ? (
-          <Note>{repos.length ? (typed ? "Not in your list; it'll be cloned from its address." : "No repository matches.") : "No repositories on GitHub yet."}</Note>
-        ) : (
-          shown.map((each, index) => <RepoRow key={each.name} repo={each} on={picked.includes(each.name)} current={current === each.name && picked.includes(each.name)} busy={busy} props={rows.row(index)} />)
-        )}
-      </List>
-    </>
-  );
-}
-
-/** Folders on this computer: the agents' history to search, or any folder through the picker. */
-function ThisMac({ query, onQuery, paths, plain, chosen, onChoose, onPick, onSubmit, picking, busy }: {
-  query: string;
-  onQuery: (query: string) => void;
-  paths: readonly string[] | null;
-  plain: readonly string[];
-  chosen: readonly string[];
-  onChoose: (path: string) => void;
-  onPick: () => void;
-  onSubmit: () => void;
-  picking: boolean;
-  busy: boolean;
-}) {
-  const words = query.trim().toLowerCase();
-  const shown = (paths ?? []).filter((path) => path.toLowerCase().includes(words));
-  const rows = useRows(shown.length, (at) => shown[at] && onChoose(shown[at]), onSubmit);
-  return (
-    <>
-      <div className={cx(BOX, "pe-1.5")}>
-        <MagnifyingGlassSearch />
-        <input value={query} autoFocus spellCheck={false} autoComplete="off" disabled={busy} placeholder="Search folders…" aria-label="Search folders" {...rows.field} onChange={(event) => (rows.reset(), onQuery(event.target.value))} className={cx(BOX_INPUT, "font-sans text-sm")} />
-        <TooltipIconButton tooltip="Choose a folder…" disabled={busy || picking} onClick={onPick}>
-          {picking ? <Spinner className="animate-spin" /> : <FolderOpen />}
-        </TooltipIconButton>
-      </div>
-      <List>
-        {paths === null ? (
-          <Note>Looking for your projects…</Note>
-        ) : paths.length === 0 ? (
-          <Note>No projects in your agents' history yet. Choose any folder with the folder button.</Note>
-        ) : shown.length === 0 ? (
-          <Note>No folder matches.</Note>
-        ) : (
-          shown.map((path, index) => (
-            <button key={path} type="button" role="checkbox" aria-checked={chosen.includes(path)} disabled={busy} {...rows.row(index)} className={ROW}>
-              <CheckboxMark checked={chosen.includes(path)} />
-              <Folder className="size-icon-sm shrink-0 text-muted-foreground" />
-              <span className="min-w-0 shrink-0 truncate font-medium">{baseName(path)}</span>
-              {plain.includes(path) && <span className="shrink-0 rounded-capsule bg-warning-wash px-2 py-0.5 text-xs text-warning">No git yet · we'll start it</span>}
-              <span title={path} className="ms-auto min-w-0 truncate font-mono text-xs text-muted-foreground">
-                {shortPath(path)}
-              </span>
-            </button>
-          ))
-        )}
-      </List>
-    </>
-  );
-}
-
-/** A new folder: where it goes (its picker) and its name; git starts in it. */
-function NewProject({ name, onName, parent, onParent, busy }: { name: string; onName: (name: string) => void; parent: string; onParent: () => void; busy: boolean }) {
-  const field = useRef<HTMLInputElement>(null);
-  // The name is there to be typed over.
-  useEffect(() => field.current?.select(), []);
-  return (
-    <>
-      <p className="text-sm text-muted-foreground">An empty folder with git in it.</p>
-      <div className={cx(BOX, "ps-1.5")}>
-        <button type="button" disabled={busy} onClick={onParent} title="Choose where it goes" className="flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-capsule px-2 font-mono text-xs text-muted-foreground outline-none hover:bg-fill-hover hover:text-foreground focus-visible:focus-ring">
-          <Folder />
-          {native(parent)}
-        </button>
-        <span aria-hidden className="h-5 w-px shrink-0 bg-divider" />
-        <input ref={field} value={name} autoFocus spellCheck={false} autoComplete="off" maxLength={200} disabled={busy} aria-label="Name" placeholder="my-project" onChange={(event) => onName(event.target.value)} className={BOX_INPUT} />
-      </div>
-    </>
-  );
-}
-
-/** Git's name and email, asked when none is set: anything git takes, but not empty. */
-export function AskIdentity({ who, onChange, busy }: { who: GitIdentity; onChange: (who: GitIdentity) => void; busy: boolean }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted-foreground">This sets the name and email git uses for all your projects on {HERE}.</p>
-      <div className="flex gap-2">
-        <Input value={who.name} autoFocus disabled={busy} aria-label="Name for git" placeholder="Your name" onChange={(event) => onChange({ ...who, name: event.target.value })} />
-        <Input value={who.email} spellCheck={false} disabled={busy} aria-label="Email for git" placeholder="you@example.com" onChange={(event) => onChange({ ...who, email: event.target.value })} />
-      </div>
-    </div>
-  );
 }

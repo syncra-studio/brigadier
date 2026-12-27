@@ -73,8 +73,11 @@ export function useAllProjects(): Shown[] | undefined {
   const order = dragged.use();
   if (!list) return undefined;
   const at = (each: Project) => (order ? (order.indexOf(each.id) + 1 || Infinity) : (each.place ?? 0));
-  // A pending add gives way to Rust's record once the list holds it.
-  const shown: Shown[] = list.toSorted((a, b) => at(a) - at(b) || 0).map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
+  // A pending add gives way to Rust's record once the list holds it, in the space it was added to till it's put there.
+  const shown: Shown[] = list.toSorted((a, b) => at(a) - at(b) || 0).map((project) => {
+    const held = mine.get(project.id);
+    return held?.pending ? { ...project, space: held.space ?? project.space } : (held ?? project);
+  });
   for (const [id, project] of mine) if (!list.some((each) => each.id === id)) shown.push(project);
   return shown.map((each) => (gone.has(each.id) ? { ...each, leaving: true } : each));
 }
@@ -92,8 +95,8 @@ export { newProjectId };
  * reason thrown [D30, D165]. Through a lost daemon it stays pending (the "disconnected" error is
  * still thrown) and settles when the list holds `id`.
  */
-export async function addProject(folder: string, args = ["add", folder], id = newProjectId(), look: Partial<Shown> = {}): Promise<Project> {
-  holdProject(id, { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look });
+export async function addProject(folder: string, args = ["add", folder], id = newProjectId()): Promise<Project> {
+  holdProject(id, { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true });
   try {
     const reply = await run(["projects", ...args, "--id", id]);
     holdProject(id);
