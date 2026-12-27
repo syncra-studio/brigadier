@@ -5,10 +5,47 @@ import { useSyncExternalStore } from "react";
 import { type AppMessage, LIMITS, type PageMessage, pageMessage } from "../../../shared/design";
 import { view } from "../daemon";
 
-/** Kept over a restart, an entry for each design. */
-const PLACE = "mockup.design:";
-/** What each page keeps for itself, given back as its frame's name. */
-const states = new Map<string, string>();
+/** Per-item state kept over a restart, written 300 ms later and on pagehide, with deleted chats cleared. */
+export function keptStates(place: string) {
+  const states = new Map<string, string>();
+  const unsaved = new Set<string>();
+  let saving: ReturnType<typeof setTimeout> | undefined;
+  function save(): void {
+    clearTimeout(saving);
+    saving = undefined;
+    const live = view.rows ? new Set(view.rows.map((row) => row.id)) : null;
+    const gone = (key: string) => {
+      const cut = key.indexOf(":");
+      return live !== null && (cut < 0 || !live.has(key.slice(0, cut)));
+    };
+    if (live) {
+      for (const key of states.keys()) if (gone(key)) states.delete(key);
+      // What a deleted chat left goes with the next change, or when the window closes.
+      for (const at of Object.keys(localStorage)) if (at.startsWith(place) && gone(at.slice(place.length))) localStorage.removeItem(at);
+    }
+    for (const key of unsaved) {
+      if (gone(key)) continue;
+      try {
+        localStorage.setItem(place + key, states.get(key)!);
+      } catch {
+        // Full: it's kept till the app closes.
+      }
+    }
+    unsaved.clear();
+  }
+  addEventListener("pagehide", save);
+  return {
+    get: (key: string): string | undefined => states.get(key) ?? localStorage.getItem(place + key) ?? undefined,
+    keep: (key: string, state: string): void => {
+      states.set(key, state);
+      unsaved.add(key);
+      saving ??= setTimeout(save, 300);
+    },
+  };
+}
+
+/** What each design's page keeps for itself, given back as its frame's name. */
+const states = keptStates("mockup.design:");
 /** By a design's address: a new version may be another height. */
 const heights = new Map<string, number>();
 const showing = new Map<string, string>();
@@ -20,32 +57,8 @@ const subscribe = (listener: () => void) => (listeners.add(listener), () => void
 /** A design by its name in its round, so one drawn again keeps what the user did in it. */
 export const designKey = (session: string, feature: number, name: string, round: number) => `${session}:${feature}:${name}${round > 1 ? `\n${round}` : ""}`;
 
-const unsaved = new Set<string>();
-let saving: ReturnType<typeof setTimeout> | undefined;
-function save(): void {
-  clearTimeout(saving);
-  saving = undefined;
-  // What a deleted chat left goes with the next change.
-  for (const place of Object.keys(localStorage)) if (place.startsWith(PLACE) && view.rows && !view.rows.some((row) => place.startsWith(`${PLACE}${row.id}:`))) localStorage.removeItem(place);
-  for (const key of unsaved) {
-    try {
-      localStorage.setItem(PLACE + key, states.get(key)!);
-    } catch {
-      // Full: it's kept till the app closes.
-    }
-  }
-  unsaved.clear();
-}
-addEventListener("pagehide", save);
-
-function keep(key: string, state: string): void {
-  states.set(key, state);
-  unsaved.add(key);
-  saving ??= setTimeout(save, 300);
-}
-
 /** What a new frame of the design starts from: the page reads its name as it starts. */
-export const stateOf = (key: string) => states.get(key) ?? localStorage.getItem(PLACE + key) ?? "";
+export const stateOf = (key: string) => states.get(key) ?? "";
 /** A round of designs. */
 export const setKey = (session: string, feature: number, round: number) => `${session}:${feature}:${round}`;
 export const heightOf = (address: string) => heights.get(address);
@@ -110,7 +123,7 @@ addEventListener("message", (event) => {
     if (++page.count > LIMITS.perSecond) return;
     const message = read(event.data);
     if (!message) return;
-    if (message.type === "state") keep(page.key, message.state);
+    if (message.type === "state") states.keep(page.key, message.state);
     if (page.threw) return;
     if (message.type === "error" && !page.ready) page.threw = true;
     if (message.type === "ready") {
