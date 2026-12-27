@@ -124,8 +124,12 @@ pub(super) fn told(spec: &Spec, part: &Value, to: Option<&str>) -> Option<String
     elsewhere(part).or_else(skill)
 }
 
-/// The same for a skill typed out at the start of what the agent reads.
+/// The same for a skill typed out at the start of what the agent reads, unless that's a command of
+/// the agent's own.
 pub(super) fn typed_skill(spec: &Spec, mut m: super::Message, to: Option<&str>) -> super::Message {
+    if !m.commands.is_empty() {
+        return m;
+    }
     let words = m.agent.trim_start().strip_prefix('/').map(String::from);
     let name = (words.as_deref()).and_then(|w| w.split_whitespace().next());
     if let Some(note) = name.and_then(|name| read(spec, name, to)) {

@@ -263,9 +263,11 @@ pub fn fixed(cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
             .unwrap_or_default()
     };
     let installed = read("plugins/installed_plugins.json");
-    let on = read("settings.json")["enabledPlugins"].take();
+    let user = read("settings.json");
+    // `disableAllHooks` keeps their plugins out of a launch too (`hooks::add`).
+    let on = |key: &str| user["disableAllHooks"] != true && user["enabledPlugins"][key] == true;
     let plugins = (installed["plugins"].as_object().into_iter().flatten())
-        .filter(|(key, _)| on[key.as_str()] == true)
+        .filter(|(key, _)| on(key))
         .flat_map(|(key, all)| {
             let at = (all.as_array().into_iter().flatten()).find(|i| i["scope"] == "user");
             let name = key.split('@').next().unwrap_or(key);

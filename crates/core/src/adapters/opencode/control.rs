@@ -248,9 +248,8 @@ pub fn rules(spec: &Spec) -> Value {
     for tmp in super::grants::folders(spec) {
         all.push(rule("external_directory", &format!("{tmp}/*"), "allow"));
     }
-    for skill in crate::library::skill_folders(spec) {
-        all.push(rule("external_directory", &format!("{skill}/*"), "allow"));
-    }
+    let skills = crate::library::skill_folders(spec);
+    all.extend((skills.iter()).map(|s| rule("external_directory", &format!("{s}/*"), "allow")));
     if spec.level.as_deref() == Some("auto") {
         all.extend(["edit", "shell", "webfetch", "subagent"].map(|a| rule(a, "*", "allow")));
         // OpenCode checks only a command's folder (cd), not the paths it names: a command naming
@@ -259,6 +258,8 @@ pub fn rules(spec: &Spec) -> Value {
         all.extend(PATHS.iter().map(|p| rule("shell", p, "ask")));
         all.extend(RISKY.split('|').map(|c| rule("shell", c, "ask")));
     }
+    // A skill is read, not changed: only a file outside the project goes by its full path here.
+    all.extend((skills.iter()).map(|s| rule("edit", &format!("{s}/*"), "ask")));
     all.extend(super::grants::drawings(spec));
     all.extend(secrets);
     all.extend(folder);

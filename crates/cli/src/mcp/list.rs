@@ -68,8 +68,6 @@ pub(super) fn tools(
     }
     // What's only for its own page isn't the agent's to call.
     all.retain(|t| app::takes(t, "model"));
-    let named: Vec<&str> = all.iter().map(|t| str(&t["name"])).collect();
-    crate::plugins::describe(data, server, &named.join(", "));
     let name = str(&server["name"]);
     if let Some(only) = only {
         let Some(t) = all.iter().find(|t| t["name"] == only) else {

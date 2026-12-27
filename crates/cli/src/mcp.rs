@@ -224,13 +224,16 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
 }
 
 /// The server `name` names: by its own name, else by the one `mcp list` gives for the name its
-/// plugin has in an agent's own config, `plugin:slack:slack` [D23].
+/// plugin has in an agent's own config, `plugin:slack:slack` [D23], else by its library name, as
+/// the start text gives it (`my-db` for an agent's `my_db`).
 fn named<'a>(all: &'a [Value], name: &str) -> Option<&'a Value> {
     let short = match name.strip_prefix("plugin:") {
         Some(rest) => rest.rsplit(':').next().unwrap_or(rest),
         None => name,
     };
-    (all.iter().find(|s| s["name"] == name)).or_else(|| all.iter().find(|s| s["name"] == short))
+    (all.iter().find(|s| s["name"] == name))
+        .or_else(|| all.iter().find(|s| s["name"] == short))
+        .or_else(|| (all.iter()).find(|s| core::library::key_name(str(&s["name"])) == name))
 }
 
 fn str(v: &Value) -> &str {
@@ -387,7 +390,6 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
                 .as_array()
                 .is_some_and(|v| v.contains(&json!(STATELESS))) =>
         {
-            crate::plugins::describe(data, server, str(&r["instructions"]));
             return Ok(conn);
         }
         Ok(_) => conn.stateless = false,
@@ -395,8 +397,7 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
     }
     let hello = json!({"protocolVersion": VERSION, "capabilities": conn.offers,
         "clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")}});
-    let r = ask(&mut conn, "initialize", hello, START)??;
-    crate::plugins::describe(data, server, str(&r["instructions"]));
+    ask(&mut conn, "initialize", hello, START)??;
     send(
         &mut conn,
         &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),

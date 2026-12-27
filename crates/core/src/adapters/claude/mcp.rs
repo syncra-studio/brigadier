@@ -176,6 +176,13 @@ fn skills_held(spec: &Spec, fixed: &[Value]) -> Map<String, Value> {
         .collect()
 }
 
+/// Its plugins' skills, which it lists itself: a plugin loads whole, for its hooks (`hooks::add`).
+pub fn plugin_skills(spec: &Spec) -> Vec<Value> {
+    let mut all = super::commands::fixed(None, Some(spec));
+    all.retain(|k| k["name"].as_str().is_some_and(|n| n.contains(':')));
+    all
+}
+
 /// The rules that let it read a skill's other files unasked: `//` starts a full path, its drive
 /// as `/c` on Windows (code.claude.com/docs/en/permissions).
 pub fn skill_reads(spec: &Spec) -> impl Iterator<Item = String> {

@@ -113,22 +113,6 @@ pub fn sync(data: &Path) {
     });
 }
 
-/// Keeps what a library server says it's for, or its tools' names, where nothing says it yet: the
-/// line agents choose it by (`library::listed`). One missed while the library changes is kept next time.
-pub(crate) fn describe(data: &Path, server: &Value, said: &str) {
-    let words: Vec<&str> = said.split_whitespace().collect();
-    let said: String = words.join(" ").chars().take(200).collect();
-    let Ok(_one) = LOCK.try_lock() else {
-        return;
-    };
-    let mut items = library::items(data);
-    let bare = |i: &&mut Value| i["key"] == server["key"] && str(&i["description"]).is_empty();
-    if let Some(i) = items.iter_mut().find(bare).filter(|_| !said.is_empty()) {
-        i["description"] = said.into();
-        let _ = library::save(data, &items);
-    }
-}
-
 /// The same as the `/` menu asks for its list, at once: one added since shows in that list. While
 /// the library is being changed the menu doesn't wait, and shows it as it is.
 pub fn sync_now(data: &Path) {

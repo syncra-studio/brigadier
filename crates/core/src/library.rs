@@ -277,9 +277,12 @@ pub fn skills(spec: &Spec) -> Vec<Value> {
     // An untrusted project's folder is never read [D166].
     let home = crate::standing::rules::home(spec).0;
     let folder = (!crate::projects::held(&data, spec)).then_some(home.as_path());
+    // A plugin's go with the user's switch for their plugins [D43].
+    let plugins = crate::adapters::user_hooks();
     for a in crate::adapters::all() {
         for mut k in a.fixed_commands(folder, None) {
-            if k["kind"] == "skill" && !hidden.has(&k) {
+            let plugin = plain_str(&k["name"]).contains(':');
+            if k["kind"] == "skill" && !hidden.has(&k) && (plugins || !plugin) {
                 k["agent"] = a.name().into();
                 all.push(k);
             }
