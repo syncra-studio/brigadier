@@ -129,26 +129,69 @@ impl Store {
         Ok(true)
     }
 
-    /// Runs the independent read-only project queries in parallel for `capture`.
-    pub(super) fn probe_source(&self) -> SourceProbe {
+    /// Runs the independent read-only project queries in parallel for `capture`, resolving
+    /// `info/exclude` and `HEAD` directly from `.git` when possible and optionally probing the
+    /// store index for a clean-tree fast path in the same wave.
+    pub(super) fn probe_source(
+        &self,
+        fast_index: Option<&Path>,
+    ) -> (SourceProbe, Option<io::Result<Vec<u8>>>) {
+        let dirs = crate::worktrees::branch::git_dirs(self.cwd());
+        let direct_exclude = dirs
+            .as_ref()
+            .map(|(_, common)| common.join("info/exclude").to_string_lossy().into_owned());
+        let direct_head = dirs
+            .as_ref()
+            .and_then(|_| crate::worktrees::branch::head_commit(self.cwd()));
         std::thread::scope(|s| {
             let h1 = s.spawn(|| self.source(&["ls-files", "-o", "--exclude-standard", "-z"]));
-            let h2 = s.spawn(|| self.source(&["rev-parse", "--git-path", "info/exclude"]));
+            let h2 = s.spawn(|| match direct_exclude {
+                Some(path) => Ok(path.into_bytes()),
+                None => self.source(&["rev-parse", "--git-path", "info/exclude"]),
+            });
             let h3 = s.spawn(|| self.source(&["ls-files", "-c", "-i", "--exclude-standard", "-z"]));
-            let h4 = s.spawn(|| self.source(&["rev-parse", "-q", "--verify", "HEAD"]));
-            [
-                h1.join().unwrap(),
-                h2.join().unwrap(),
-                h3.join().unwrap(),
-                h4.join().unwrap(),
-            ]
+            let h4 = s.spawn(|| match direct_head {
+                Some(oid) => Ok(oid.into_bytes()),
+                None => self.source(&["rev-parse", "-q", "--verify", "HEAD"]),
+            });
+            let h5 = fast_index.map(|idx| {
+                s.spawn(move || {
+                    self.run(
+                        idx,
+                        &[
+                            "-c",
+                            "core.ignorecase=false",
+                            "ls-files",
+                            "-m",
+                            "-d",
+                            "-o",
+                            "--directory",
+                            "--exclude-standard",
+                            "-z",
+                        ],
+                    )
+                })
+            });
+            (
+                [
+                    h1.join().unwrap(),
+                    h2.join().unwrap(),
+                    h3.join().unwrap(),
+                    h4.join().unwrap(),
+                ],
+                h5.map(|h| h.join().unwrap()),
+            )
         })
     }
 
     /// Reads index entries, case-rename candidates, empty dirs, and tree hash in parallel,
     /// falling back to a refresh only when a case-only rename updated the index.
-    pub(super) fn finalize_capture(&self, index: &Path) -> io::Result<Finalized> {
-        let folds = self.folds();
+    pub(super) fn finalize_capture(
+        &self,
+        index: &Path,
+        check_respell: bool,
+    ) -> io::Result<Finalized> {
+        let folds = check_respell && self.folds();
         let (entries, exact_new, empty_dirs, tree) = std::thread::scope(|s| {
             let h1 = s.spawn(|| self.run(index, &["ls-files", "-s", "-z"]));
             let h2 = s.spawn(|| {
@@ -169,14 +212,10 @@ impl Store {
                 }
             });
             let h3 = s.spawn(|| {
-                if cfg!(windows) {
-                    Ok(vec![])
-                } else {
-                    self.run(
-                        index,
-                        &["ls-files", "-z", "-o", "--directory", "--exclude-standard"],
-                    )
-                }
+                self.run(
+                    index,
+                    &["ls-files", "-z", "-o", "--directory", "--exclude-standard"],
+                )
             });
             let h4 = s.spawn(|| self.run(index, &["write-tree"]));
             (
@@ -192,7 +231,7 @@ impl Store {
             split(empty_dirs?)?,
             tree?,
         );
-        if self.respell_with(index, &entries, exact_new)? {
+        if check_respell && self.respell_with(index, &entries, exact_new)? {
             entries = split(self.run(index, &["ls-files", "-s", "-z"])?)?;
             tree_bytes = self.run(index, &["write-tree"])?;
             return Ok((entries, tree_bytes, None));

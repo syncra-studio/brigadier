@@ -150,6 +150,16 @@ pub(super) fn resume(b: &mut Board) -> Result<Started, String> {
     })
 }
 
+/// Err: `b` isn't set `id`, or its round was stopped.
+pub(super) fn going(b: &Board, id: u32) -> Result<(), String> {
+    if b.id != id {
+        return Err("That set is gone.".into());
+    }
+    b.going()
+        .map(drop)
+        .ok_or_else(|| "The round was stopped.".into())
+}
+
 /// A round's one row in the chat. The board says the rest.
 pub(super) fn row(data: &Path, owner: &str, b: &Board, round: u32) {
     let screen = match b.screen.as_str() {

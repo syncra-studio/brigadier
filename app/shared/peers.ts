@@ -86,7 +86,7 @@ function lower(clause: WordPart[]): WordPart[] {
 }
 
 /** How a message the thread's own `brigadier send` gave another session stands. */
-export type SessionSendState = "sending" | "sent" | "declined" | "refused" | "uncertain";
+export type SessionSendState = "sending" | "sent" | "declined" | "refused" | "uncertain" | "stopped";
 
 /** The words before the session a `brigadier send` row names. */
 export function sessionSendWords(state: SessionSendState): string {
@@ -102,6 +102,8 @@ export function sessionSendWords(state: SessionSendState): string {
     // Proposed: logged in its session, never proven taken, and never sent again by itself [D54, D82].
     case "uncertain":
       return "Couldn’t confirm message to ";
+    case "stopped":
+      return "Stopped message to ";
   }
 }
 
@@ -112,9 +114,9 @@ export const sentByCaption = (title: string, worker = false) => (title === UNKNO
 /** Proposed: why a message reads uncertain. */
 export const UNSURE = "Its chat didn’t confirm it, so it wasn’t sent again.";
 
-/** A stopped message's row: the hop limit's words are 4.2's; the rate limit's proposed. */
-export const HOPS_STOPPED = "Stopped after 8 hops";
-export const RATE_STOPPED = "Stopped at 20 messages a minute";
+/** Why a message was stopped, after what it said, and the button that lets it through. */
+export const stoppedWhy = (why: string | null) => (why === "rate" ? "20 messages a minute" : "8 hops");
+export const SEND_ANYWAY = "Send anyway";
 
 type PeerItem = Extract<Item, { kind: "peer" }>;
 
@@ -139,10 +141,10 @@ export function peerExchange(item: PeerItem, ref: PeerRef): Exchange {
  * send ("Messaged Docs"), or a `--wait` send's exchange; `why` it didn't go, where it didn't.
  */
 export function peerRowState(item: PeerItem, to: PeerRef):
-  | { kind: "stopped"; words: string }
+  | { kind: "stopped"; why: string }
   | { kind: "send"; state: SessionSendState; why?: string }
   | { kind: "exchange"; exchange: Exchange; why?: string } {
-  if (item.state === "stopped") return { kind: "stopped", words: item.why === "rate" ? RATE_STOPPED : HOPS_STOPPED };
+  if (item.state === "stopped") return { kind: "stopped", why: stoppedWhy(item.why) };
   if (!item.wait || item.state === "refused") {
     const state = item.state === "dropped" ? "refused" : item.state;
     return { kind: "send", state, why: item.why ?? (state === "uncertain" ? UNSURE : undefined) };

@@ -6,8 +6,11 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+#[cfg(not(windows))]
+use std::net::TcpStream;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
 use std::path::Path;
+#[cfg(not(windows))]
 use std::time::Duration;
 
 /// The first of the session's ports, in everything that runs for it.
@@ -26,6 +29,13 @@ fn kept(dir: &Path) -> Option<u16> {
 pub fn free(port: u16) -> bool {
     let v4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
+    // Windows takes the whole 50 ms to refuse a closed port, 1.3 s for a session's ten: ask it.
+    #[cfg(windows)]
+    let quiet = |at: &SocketAddr| {
+        let all = brigadier_frames::procs::listeners();
+        !all.iter().any(|l| l.0 == at.port())
+    };
+    #[cfg(not(windows))]
     let quiet = |at| TcpStream::connect_timeout(at, Duration::from_millis(50)).is_err();
     let unused = |e: std::io::Error| e.kind() != ErrorKind::AddrInUse;
     TcpListener::bind(v4).is_ok()

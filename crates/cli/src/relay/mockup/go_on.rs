@@ -20,9 +20,11 @@ pub(super) fn go_on(
     let _one = DRAWING.lock().unwrap_or_else(|e| e.into_inner());
     let dir = core::session_dir(data, owner);
     let old = board::read(&dir).ok_or(super::cmd::NONE)?;
-    let titled = |b: &&Board| b.title.to_lowercase() == to.to_lowercase();
-    let on = old.find_frame(to);
-    let b = (old.all().find(titled))
+    // A click names a design by its id; the chat a set first, as one of its designs may be called so.
+    let titled = |b: &&Board| by == By::Chat && b.title.to_lowercase() == to.to_lowercase();
+    let set = old.all().find(titled);
+    let on = old.find_frame(to).filter(|_| set.is_none());
+    let b = set
         .or_else(|| old.all().find(|b| on.is_some_and(|f| b.has(&f.id))))
         .ok_or_else(|| format!("No set {to}: `brigadier mockup list` has them."))?;
     let round = on.filter(|f| b.has(&f.id)).map(Frame::nth_round);
@@ -53,8 +55,12 @@ pub(super) fn go_on(
     marked();
     let said = (b.rounds.last()).map(|r| r.said.as_str());
     let said = said.filter(|s| !s.is_empty());
-    let say = "Your turn ended before this round was done, and now the user asks you to go on.";
-    let began = hand(data, owner, &b, &now, had, say, said, None);
+    let mut say = "This round ended before it was done, and now the user asks you to go on.".into();
+    // Its worker may never have heard them: a Stop can come first.
+    if let Some(said) = said {
+        say = format!("{say} What they asked of it:\n{said}");
+    }
+    let began = hand(data, owner, &b, &now, had, &say, said, None);
     let click = by == By::Click;
     let done = began.and_then(|own| match own {
         // Nobody reads the brief of a click.

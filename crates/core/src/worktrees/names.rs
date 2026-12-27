@@ -8,9 +8,11 @@ use std::io;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Mutex, OnceLock};
 
 pub const PREFIX: &str = "brigadier/";
 const MAX_SUFFIX_ATTEMPTS: usize = 200;
+static VALID_PREFIXES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 fn fold_ref(name: &str) -> String {
     if cfg!(any(target_os = "macos", windows)) {
@@ -41,10 +43,23 @@ pub fn turn_fence(data: &Path, folder: &Path) -> io::Result<Option<File>> {
 
 /// A prefix is literal, so appending a plain slug must still make a valid branch.
 pub fn check_prefix(prefix: &str) -> io::Result<()> {
+    if prefix == PREFIX {
+        return Ok(());
+    }
+    if prefix.starts_with('-') {
+        return Err(io::Error::other(
+            "That prefix doesn't make a valid git branch name.",
+        ));
+    }
+    let cache = VALID_PREFIXES.get_or_init(Default::default);
+    if cache.lock().unwrap().contains(prefix) {
+        return Ok(());
+    }
     let mut command = brigadier_frames::spawn::git();
     command.args(["check-ref-format", "--branch", &format!("{prefix}session")]);
     let out = crate::adapters::setup::run(&mut command, 5).map_err(io::Error::other)?;
-    if out.status.success() && !prefix.starts_with('-') {
+    if out.status.success() {
+        cache.lock().unwrap().insert(prefix.to_string());
         Ok(())
     } else {
         Err(io::Error::other(
@@ -78,7 +93,11 @@ fn branches(repo: &Path) -> io::Result<Vec<String>> {
             super::freed::REFS,
         ],
     )?;
-    let remotes = git(repo, &["remote"])?;
+    let remotes = if refs.lines().any(|r| r.starts_with("refs/remotes/")) {
+        git(repo, &["remote"])?
+    } else {
+        String::new()
+    };
     Ok(refs
         .lines()
         .filter_map(|r| {
@@ -136,7 +155,9 @@ pub fn choose(
         if occupied.contains(&norm) || parents.contains(&norm) {
             continue;
         }
-        if git(repo, &["check-ref-format", "--branch", &name]).is_ok() {
+        // `check_prefix` already verified `{prefix}session`, and `slug` is plain `[a-z0-9-]+`
+        // starting and ending with an alphanumeric character.
+        if name != "HEAD" || git(repo, &["check-ref-format", "--branch", &name]).is_ok() {
             return Ok(name);
         }
     }
@@ -172,6 +193,9 @@ impl Drop for RepoLock {
 }
 
 fn common_key(repo: &Path) -> io::Result<PathBuf> {
+    if let Some((_, common)) = super::branch::git_dirs(repo) {
+        return Ok(brigadier_frames::canonical(&common).unwrap_or(common));
+    }
     let common = git(
         repo,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],

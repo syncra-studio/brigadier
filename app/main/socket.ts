@@ -119,6 +119,8 @@ function connect(): void {
     if (socket !== current) return;
     const now = Date.now();
     if (heard) soon = now + SOON_MS;
+    // A quitting daemon that accepted and dropped without answering is never retried fast.
+    else if (ready) soon = 0;
     if (heard || now - told >= RETRY_MS) {
       told = now;
       port.postMessage(null);
@@ -140,6 +142,8 @@ process.parentPort.on("message", ({ ports: [next] }) => {
   socket = dropped = undefined;
   silent = false;
   lastData = 0;
+  // Retry fast while a newly spawned daemon finishes binding its socket.
+  soon = Date.now() + SOON_MS;
   previous?.destroy();
   check?.destroy(); // its answer, or none, was the last link's
   connect();

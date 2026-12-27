@@ -179,32 +179,43 @@ impl Store {
     /// The folder's permissions now, for `index`'s `entries`, as a blob; empty where none stands out.
     /// The folders that hold nothing tracked go in too, as git keeps none, so a restore leaves
     /// them [C37]: on `index`, all else being in it. Caller holds `lock`.
-    pub(super) fn keep_modes_at(&self, index: &Path, entries: &[String]) -> io::Result<String> {
+    pub(super) fn keep_modes_at(
+        &self,
+        index: &Path,
+        entries: &[String],
+    ) -> io::Result<(String, Modes, Vec<String>)> {
         let args = ["ls-files", "-z", "-o", "--directory", "--exclude-standard"];
         let dirs = split(self.run(index, &args)?)?;
-        self.keep_modes_with(entries, dirs)
+        let (id, all) = self.keep_modes_with(entries, &dirs)?;
+        Ok((id, all, dirs))
     }
 
-    pub(super) fn keep_modes_with(
-        &self,
-        entries: &[String],
-        dirs: Vec<String>,
-    ) -> io::Result<String> {
+    pub(super) fn collect_modes(&self, entries: &[String], dirs: &[String]) -> Modes {
         let mut all = stand_out(self.cwd(), entries);
         for dir in dirs {
             if !dir.ends_with('/') {
                 continue;
             }
             #[cfg(windows)]
-            if fs::symlink_metadata(self.cwd().join(&dir)).is_ok_and(|m| m.is_dir()) {
-                all.entry(dir).or_insert(0o755);
+            if fs::symlink_metadata(self.cwd().join(dir)).is_ok_and(|m| m.is_dir()) {
+                all.entry(dir.clone()).or_insert(0o755);
             }
             #[cfg(unix)]
-            if let Some(mode) = of(&self.cwd().join(&dir), true) {
-                all.entry(dir).or_insert(mode);
+            if let Some(mode) = of(&self.cwd().join(dir), true) {
+                all.entry(dir.clone()).or_insert(mode);
             }
         }
-        self.save_modes_unlocked(&all)
+        all
+    }
+
+    pub(super) fn keep_modes_with(
+        &self,
+        entries: &[String],
+        dirs: &[String],
+    ) -> io::Result<(String, Modes)> {
+        let all = self.collect_modes(entries, dirs);
+        let id = self.save_modes_unlocked(&all)?;
+        Ok((id, all))
     }
 
     /// The folders that came between `end` and `next`, the user's: there at `next` and not at

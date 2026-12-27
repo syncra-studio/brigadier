@@ -268,10 +268,10 @@ function askTitle(entry: Starting): void {
 
 function runStart(entry: Starting): void {
   put(entry.id, { asking: true, unknown: false, error: undefined });
-  // Rust's short title, back long before the worktree is made [D186]; asked again if the link took it.
-  if (!entry.title) askTitle(entry);
   const kept = entry.draft === undefined ? undefined : keptOf(entry.draft, entry.cid);
   ask({ op: "run", args: [...entry.args, ...(kept ? draftArgs(kept.draft, kept.rev ?? null) : [])] }, (reply) => land(entry.id, reply));
+  // Rust's short title, back long before the worktree is made [D186]; asked again if the link took it.
+  if (!entry.title) askTitle(entry);
 }
 
 /** The app's copy of `entry` to Rust first, if Rust may not have it: null once Rust's book has it, else Rust's answer. */
