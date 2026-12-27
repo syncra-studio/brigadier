@@ -85,13 +85,6 @@ export function drawnAt(designs: readonly Drawn[], step: DrawingStep | null | un
 }
 /** What is done now to the design called `name`, being changed. */
 export const changingStep = (name: string, step: DrawingStep | null | undefined) => drawingStep({ kind: step?.kind ?? "changing", name: step?.name ?? name });
-/** What is done now to one of them, beside its name, so without it; nothing on one left alone. `on`: it is the one of `drawnAt`. */
-export function doingTo(each: Drawn, on: boolean, step: DrawingStep | null | undefined): string | undefined {
-  if (!on && !toCome(each)) return;
-  if (!on || !step) return each.frame && each.coming ? CHANGING : STEPS.drawing;
-  // One that only has the words' place is not what they are about.
-  return drawingStep(step.name || toCome(each) ? { ...step, name: "" } : step).trim();
-}
 
 /** One element of a frame's page, as a pick, a chip, a pin or a reply names it. */
 export type BoardEl = { frame: string; name: string; selector: string };
@@ -117,7 +110,8 @@ export type BoardFrame = {
   y: number;
   w: number;
   h: number;
-  /** A direction is `drawing` till its round ends, also once it can be seen (`good`): `ready` can be built. */
+  /** A direction is `drawing` till its round ends, also once it can be seen (`good`): `ready` can be built.
+   *  `failed` or `stopped`: its round ended so before it could be seen, and it has nothing to show. */
   state: "drawing" | "ready" | "failed" | "stopped";
   level: BoardLevel;
   /** The section being drawn now, then how many are drawn of how many planned. */

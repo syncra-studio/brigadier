@@ -69,6 +69,7 @@ pub(super) fn board(dir: &Path) -> Option<Board> {
     }
     b.each(|b| {
         (b.brief, b.folder) = (String::new(), String::new());
+        b.rounds.iter_mut().for_each(|r| r.said.clear());
         for f in &mut b.frames {
             (f.why, f.path, f.server) = (None, None, None);
             (f.versions, f.version) = (0, 0);

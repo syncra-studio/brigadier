@@ -1,5 +1,5 @@
 // What the app and the designs' pages say to each other, and what the app keeps of each design: what its page saves for
-// itself. A design may be drawn in several frames at once (its card, its tab): they are all copies.
+// itself.
 import { useSyncExternalStore } from "react";
 
 import { type AppMessage, LIMITS, type PageMessage, pageMessage } from "../../../shared/design";
@@ -12,7 +12,6 @@ const states = new Map<string, string>();
 /** By a design's address: a new version may be another height. */
 const heights = new Map<string, number>();
 const showing = new Map<string, string>();
-let touched: ReadonlySet<string> = new Set();
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
@@ -47,11 +46,11 @@ function keep(key: string, state: string): void {
 
 /** What a new frame of the design starts from: the page reads its name as it starts. */
 export const stateOf = (key: string) => states.get(key) ?? localStorage.getItem(PLACE + key) ?? "";
-/** A set of designs, by the version of the card that brought it. */
-export const setKey = (session: string, feature: number, version: number | string = 0) => `${session}:${feature}:${version}`;
+/** A round of designs. */
+export const setKey = (session: string, feature: number, round: number) => `${session}:${feature}:${round}`;
 export const heightOf = (address: string) => heights.get(address);
 
-/** The design a card or tab shows, by the set's own key, so both agree. */
+/** The design chosen in a round. */
 export const useShowing = (set: string): string | undefined => useSyncExternalStore(subscribe, () => showing.get(set));
 export const show = (set: string, name: string) => (showing.set(set, name), notify());
 export const onShowing = subscribe;
@@ -64,27 +63,19 @@ const looks = new Map<string, Look>();
 export const useLook = (session: string, feature: number) => useSyncExternalStore(subscribe, () => looks.get(`${session}:${feature}`));
 export const look = (session: string, feature: number, at: Look) => (looks.set(`${session}:${feature}`, at), notify());
 
-/** Thread rows whose design the user has used: they stay drawn when scrolled away, so what was clicked in them stays. */
-export const useTouched = () => useSyncExternalStore(subscribe, () => touched);
-export const touch = (row: string) => void (touched.has(row) || ((touched = new Set(touched).add(row)), notify()));
-
 type Hear = (message: PageMessage) => void;
-/** A design's running page, in its place or parked. */
+/** A design's running page. */
 export type Page = {
   key: string;
   address: string;
-  /** In the Mockups tab's canvas, whose keys and drags the page then tells; else in the chat. */
-  canvas: boolean;
   el: HTMLIFrameElement;
   hear: Hear;
   second: number;
   count: number;
-  /** What it started from, then what it last kept. */
-  state: string;
   ready?: boolean;
   /** One that threw as it started says it's ready all the same, with nothing in it. */
   threw?: boolean;
-  /** Out of sight or parked. */
+  /** Out of sight. */
   paused?: boolean;
   /** How tall it said it is while it was played, at another size; 0: only what that size makes it. */
   said?: number;
@@ -119,7 +110,7 @@ addEventListener("message", (event) => {
     if (++page.count > LIMITS.perSecond) return;
     const message = read(event.data);
     if (!message) return;
-    if (message.type === "state") keep(page.key, (page.state = message.state));
+    if (message.type === "state") keep(page.key, message.state);
     if (page.threw) return;
     if (message.type === "error" && !page.ready) page.threw = true;
     if (message.type === "ready") {
@@ -157,67 +148,17 @@ export async function pressed(): Promise<boolean> {
   return presses > was;
 }
 
-/** How many pages run on out of sight: about two chats' worth, each with its cards and its tab. */
-const PARKED = 12;
-/** Oldest first. */
-const parked: Page[] = [];
-const parking = Object.assign(document.createElement("div"), { className: "design-parking", inert: true, ariaHidden: "true" });
-document.body.append(parking);
-// `inert` doesn't stop a page that takes the keyboard by itself: it goes back to what had it.
-let left: EventTarget | null = null;
-addEventListener("focusout", ({ target }) => {
-  left = target;
-  setTimeout(() => (left = null));
-});
-addEventListener("blur", () => {
-  if (!parking.contains(document.activeElement)) return;
-  const back = left;
-  setTimeout(() => {
-    window.focus();
-    if (back instanceof HTMLElement) back.focus({ preventScroll: true });
-  });
-});
-
-const end = (page: Page) => (pages.delete(page), page.el.remove());
-
-/** The design's page in `box`: the one parked from the same kind of place, as it was left, else a new one. */
+/** The design's page in `box`, as it was left. */
 export function openPage(key: string, address: string, box: HTMLElement, hear: Hear): Page {
   void countPresses().then((count) => (presses = count));
-  const canvas = !!box.closest(".board-stage");
-  const state = stateOf(key);
-  // Not one whose design was used in its other place since: a new one starts from there.
-  const at = parked.findLastIndex((page) => page.address === address && page.canvas === canvas && page.state === state);
-  if (at >= 0) {
-    try {
-      box.moveBefore(parked[at]!.el, null);
-      return Object.assign(parked.splice(at, 1)[0]!, { key, hear });
-    } catch {
-      // The box isn't in the document yet: a new page.
-    }
-  }
-  const el = Object.assign(document.createElement("iframe"), { name: state, sandbox: "allow-scripts allow-forms", src: address });
-  const page: Page = { key, address, canvas, el, hear, second: 0, count: 0, state };
+  const el = Object.assign(document.createElement("iframe"), { name: stateOf(key), sandbox: "allow-scripts allow-forms", src: address });
+  const page: Page = { key, address, el, hear, second: 0, count: 0 };
   pages.add(page);
   box.append(el);
   return page;
 }
-
-/** Its place goes: the page runs on, parked, for when the place comes back. Called while it's still in the document. */
-export function leavePage(page: Page): void {
-  page.hear = () => {};
-  const { el } = page;
-  if (!page.ready || page.state !== stateOf(page.key)) return end(page);
-  el.blur();
-  el.inert = false;
-  pausePage(page, true);
-  try {
-    parking.moveBefore(el, null);
-  } catch {
-    return end(page);
-  }
-  parked.push(page);
-  if (parked.length > PARKED) end(parked.shift()!);
-}
+/** It ends with its place: nothing runs that isn't looked at. */
+export const endPage = (page: Page) => (pages.delete(page), page.el.remove());
 
 /** What lies under a point of the page, its silent hint for the agent; "" when it doesn't answer in time. */
 export function under(el: HTMLIFrameElement | null, x: number, y: number): Promise<string> {

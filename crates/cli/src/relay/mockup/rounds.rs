@@ -31,6 +31,8 @@ pub(super) struct Started {
     pub ended: Option<u32>,
     /// It's no new round: nothing of the one being drawn could be seen, so that changed.
     pub same: bool,
+    /// It's no new round: the newest goes on with the designs it hasn't.
+    pub again: bool,
 }
 
 /// The designs a draw is about: those named, else the one it's `on`, then new ones up to `count`.
@@ -103,6 +105,7 @@ pub(super) fn start(
                     whys: vec![],
                     ended: None,
                     same: true,
+                    again: false,
                 };
             }
             // Its worker hears again those that are still asked for.
@@ -120,14 +123,31 @@ pub(super) fn start(
         }
     };
     for w in &wants {
-        b.add_design(round, &w.name, w.from.as_deref());
+        let id = b.add_design(round, &w.name, w.from.as_deref());
+        if let Some(f) = b.frame_mut(&id).filter(|_| !w.why.is_empty()) {
+            f.why = Some(w.why.clone());
+        }
     }
     Started {
         round,
         whys: wants.into_iter().map(|w| w.why).collect(),
         ended,
         same,
+        again: false,
     }
+}
+
+/// Set `b`'s newest round, stopped or failed, goes on with the designs it hasn't.
+pub(super) fn resume(b: &mut Board) -> Result<Started, String> {
+    let round = b.resume(now_ms())?;
+    let left = b.round_designs(round).filter(|f| f.state == "drawing");
+    Ok(Started {
+        round,
+        whys: left.map(|f| f.why.clone().unwrap_or_default()).collect(),
+        ended: None,
+        same: true,
+        again: true,
+    })
 }
 
 /// A round's one row in the chat. The board says the rest.
@@ -188,6 +208,11 @@ pub(super) fn join(
             c.designs.len() > 1 || alike(&c.file, "index") || plain(&d.name) == plain(&c.file);
         let old = b.design(&d.name, 0).map(|f| f.id.clone());
         let fid = match its.iter().find(mine) {
+            // Drawn before its round was stopped or failed, and went on.
+            Some(f) if f.state == "ready" => {
+                out.push(format!("{} was finished before this, so the user still sees it as it was: draw only what is left.", d.name));
+                continue;
+            }
             Some(f) => f.id.clone(),
             None if !own => {
                 out.push(format!("{}.html isn't one of the round's designs, so the user never sees it. A design's page is named as the design is.", c.file));
@@ -285,7 +310,11 @@ pub(super) fn close(data: &Path, owner: &str, id: u32, state: &str, tell: bool, 
         &dir,
         |b| b.id == id,
         |b| {
-            let ended = b.end(state);
+            // Nothing new is no `ready` round.
+            let ended = b.end(match state {
+                "ready" if !b.drew() => "failed",
+                state => state,
+            });
             sources(&dir, b);
             clear_looks(&dir, b);
             super::designed(b);
@@ -301,7 +330,8 @@ pub(super) fn close(data: &Path, owner: &str, id: u32, state: &str, tell: bool, 
         return;
     }
     let text = said(&b, &r, why);
-    let key = format!("round-{}-{}", b.id, r.round);
+    // One that went on ends again.
+    let key = format!("round-{}-{}-{}", b.id, r.round, r.at);
     designers::tell_chat(data, owner, "", &key, text);
 }
 
@@ -334,7 +364,8 @@ pub(super) fn left(data: &Path, owner: &str) {
         b.going().is_some()
             && b.on("", "designer").is_none_or(|a| {
                 matches!(a.state.as_str(), "failed" | "stopped")
-                    || crate::workers::link(data, &a.id).is_none()
+                    // Its record is there from its start, its link only once its session is.
+                    || crate::workers::record(data, owner, &a.id).is_none()
             })
     };
     if !b.all().any(|b| nobody(&b)) {

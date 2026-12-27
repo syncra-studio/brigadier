@@ -155,12 +155,7 @@ fn mark(data: &Path, b: &mut Board, design: &str, at: u64) -> Result<Next, Strin
             )));
         }
         // One that ended before its first turn never had its brief: a new one starts.
-        let ran = who.map(|a| a.id).filter(|w| {
-            *w != b.session
-                && crate::workers::record(data, &b.session, w).is_some()
-                && core::fold(&core::session_dir(data, w), true)
-                    .is_ok_and(|f| !f.fold.cids.is_empty())
-        });
+        let ran = (who.map(|a| a.id)).filter(|w| talk::briefed(data, &b.session, w));
         if ran.as_deref().is_some_and(stop::stopping) {
             return Err("It's still stopping: continue in a moment.".into());
         }
@@ -184,9 +179,8 @@ fn mark(data: &Path, b: &mut Board, design: &str, at: u64) -> Result<Next, Strin
             state: old.state.clone(),
         });
     }
-    let drawn = f.drawn > 0 || f.good || f.shot.is_some() || f.path.is_some();
-    if f.state != "ready" && (f.state == "drawing" || !drawn) {
-        return Err(format!("\"{}\" isn't drawn yet.", f.name));
+    if f.state == "drawing" || !f.seen() {
+        return Err(format!("\"{}\" isn't drawn yet.", f.called()));
     }
     // A new id, never the earlier build's: the app keeps a frame's view by its id.
     let id = b.next_frame();

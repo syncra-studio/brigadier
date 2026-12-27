@@ -1,4 +1,4 @@
-//! `brigadier mockup …` as the agents run it: the chat's draw and build, its drawing worker's look,
+//! `brigadier mockup …` as the agents run it: the chat's draw, continue and build, its drawing worker's look,
 //! its builder's building and built.
 
 use super::build::By;
@@ -115,7 +115,11 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             Some(design) => super::build::start(data, &owner, design, By::Chat),
             None => Err("Name the design: `brigadier mockup build <design>`.".into()),
         },
-        "draw" | "build" => Err("Only the chat the mockups are in runs it.".into()),
+        "continue" if me == owner => match rest {
+            Some(set) => super::go_on::go_on(data, &owner, set, By::Chat, || ()),
+            None => Err("Name the set: `brigadier mockup continue \"<set>\"`.".into()),
+        },
+        "draw" | "build" | "continue" => Err("Only the chat the mockups are in runs it.".into()),
         // `show`: a worker briefed before a look did all of it.
         "look" | "show" => page().and_then(|p| look(data, &owner, me, p, &a)),
         "building" | "built" => super::build::shown(data, &owner, me, rest, verb == "built"),
@@ -137,16 +141,14 @@ pub(super) fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
         .ok_or_else(|| "You aren't an agent of this chat's mockups.".into())
 }
 
-/// The id of the frame named by its id or its name, once its round has ended: till then it changes.
+/// The id of the frame named by its id or its name, unless it's a design that is still drawn.
 pub(super) fn frame_id(b: &Board, named: &str) -> Result<String, String> {
     let f = (b.find_frame(named))
         .ok_or_else(|| format!("No design {named}: `brigadier mockup list` has them."))?;
-    let its = |b: &&Board| b.has(&f.id);
-    let round = b.all().find(its).and_then(Board::going).map(|r| r.round);
-    match f.kind == "direction" && round == Some(f.nth_round()) {
+    match f.kind == "direction" && f.state == "drawing" {
         true => Err(format!(
             "{} is still being drawn: run this again once its round is ready.",
-            f.name
+            f.called()
         )),
         false => Ok(f.id.clone()),
     }
