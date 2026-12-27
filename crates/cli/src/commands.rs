@@ -180,7 +180,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             false => Err(io::Error::other(format!("Couldn't reveal {path}"))),
         };
     }
-    Ok(json!({"ok": true, "commands": commands, "picks": picks(data)}))
+    Ok(
+        json!({"ok": true, "commands": commands, "picks": picks(data),
+        "tools_off": core::standing::extensions::off_commands(data)}),
+    )
 }
 
 /// The most picks kept.

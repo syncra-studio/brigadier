@@ -5,7 +5,9 @@
 //! - `pass()` steers concise diffs into active mid-turn leads via `control::steer_turn(..., "next")`,
 //!   and gives every running turn, a worker's too, the rules' effort caps at once.
 
+use super::words::diff_note;
 use super::*;
+use brigadier_core::standing::extensions;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::thread;
@@ -75,17 +77,43 @@ pub(super) fn snapshot(all: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// What a lead has to know: its startable jobs, and the rules in words.
+pub(super) fn list(v: &Value, k: &str) -> Vec<Value> {
+    v[k].as_array().cloned().unwrap_or_default()
+}
+
+/// What a lead has to know: its startable jobs, the rules in words, and the extensions that are on.
 fn known(data: &Path, all: &[Value]) -> Value {
-    json!({"told": snapshot(all), "rules": rules::lines(data)})
+    json!({"told": snapshot(all), "rules": rules::lines(data), "ext": extensions::on(data)})
+}
+
+/// A worker's: only the extensions it may use.
+fn known_worker(data: &Path) -> Value {
+    json!({"ext": extensions::for_workers(extensions::on(data))})
+}
+
+/// The extensions on now that `state` never heard of; one from before they were kept heard of all.
+pub(super) fn unheard(state: &Value, now: &Value) -> Vec<Value> {
+    let had = state["ext"].as_array();
+    let new = |e: &Value| had.is_some_and(|h| !h.contains(e));
+    list(now, "ext").into_iter().filter(new).collect()
 }
 
 /// Whether `state` (or its `sent`) already holds `now`; one from before rules knew of none.
 fn knows(state: &Value, now: &Value) -> bool {
-    let list = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
-    ["told", "rules"]
-        .iter()
-        .all(|k| list(state, k) == list(now, k))
+    let same = |k: &&str| list(state, k) == list(now, k);
+    ["told", "rules"].iter().all(same) && unheard(state, now).is_empty()
+}
+
+/// `now` with every extension heard of before: one turned off and on again isn't told twice.
+fn told_now(state: &Value, now: &Value) -> Value {
+    let mut out = now.clone();
+    let mut ext = match state["ext"].is_array() {
+        true => list(state, "ext"),
+        false => list(now, "ext"),
+    };
+    ext.extend(unheard(state, now));
+    out["ext"] = ext.into();
+    out
 }
 
 fn path_of(data: &Path, sid: &str) -> std::path::PathBuf {
@@ -128,16 +156,16 @@ pub(crate) fn record_launch(data: &Path, sid: &str) {
     let Ok(spec) = core::load(data, sid) else {
         return;
     };
-    if spec.naked {
-        return;
-    }
     let dir = core::session_dir(data, sid);
     if !dir.is_dir() {
         return;
     }
-    let t = super::current(data);
-    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    save_state(&dir.join("jobs-told.json"), &known(data, all));
+    let mut now = match spec.naked {
+        true => known_worker(data),
+        false => known(data, &list(&super::current(data), "jobs")),
+    };
+    now["ext"] = extensions::launched(&dir).into();
+    save_state(&dir.join("jobs-told.json"), &now);
 }
 
 /// Reconciles an in-flight `sent` record against the session's active log: promotes `sent` to
@@ -169,90 +197,36 @@ fn reconcile(data: &Path, sid: &str, state: &mut Value) -> bool {
         if sent["rules"].is_array() {
             state["rules"] = sent["rules"].clone();
         }
+        if sent["ext"].is_array() {
+            state["ext"] = sent["ext"].clone();
+        }
     }
     state.as_object_mut().map(|o| o.remove("sent"));
     false
 }
 
-/// What changed since `was`, in words: the jobs, the rules, or both.
-fn diff_note(was: &Value, now: &Value, all: &[Value]) -> String {
-    let list = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
-    let (had, jobs) = (list(was, "told"), list(now, "told"));
-    let mut parts = vec![];
-    if had != jobs {
-        parts.push(jobs_note(&had, &jobs, all));
-    }
-    let rules = list(now, "rules");
-    if list(was, "rules") != rules {
-        let lines: Vec<&str> = rules.iter().filter_map(Value::as_str).collect();
-        parts.push(match lines.is_empty() {
-            true => "The user removed all their rules in Settings › Routing: none apply now.".into(),
-            false => format!(
-                "The user changed their rules in Settings › Routing. Follow these from now on, in this turn too; they replace any earlier list:\n  {}",
-                lines.join("\n  ")
-            ),
-        });
-    }
-    parts.join("\n\n")
-}
-
-/// Formats a concise CRUD diff plus the current startable job list.
-fn jobs_note(was: &[Value], now: &[Value], all: &[Value]) -> String {
-    let key = |j: &Value| {
-        let id = str_of(j, "id");
-        if id.is_empty() {
-            str_of(j, "name").to_lowercase()
-        } else {
-            id.to_string()
-        }
-    };
-    let mut changes = vec![];
-    for n in now {
-        let k = key(n);
-        let prev = was.iter().find(|w| key(w) == k);
-        let (name, desc) = (str_of(n, "name"), str_of(n, "for"));
-        match prev {
-            None => changes.push(format!("+ Added {name}: {desc}")),
-            Some(w) if str_of(w, "name") != name => {
-                changes.push(format!("~ Renamed {} -> {name}: {desc}", str_of(w, "name")));
-            }
-            Some(w) if str_of(w, "for") != desc => {
-                changes.push(format!("~ Updated {name}: {desc}"));
-            }
-            Some(_) => {}
-        }
-    }
-    for w in was {
-        let k = key(w);
-        if !now.iter().any(|n| key(n) == k) {
-            changes.push(format!("- Removed {}", str_of(w, "name")));
-        }
-    }
-    let body = if changes.is_empty() {
-        String::new()
-    } else {
-        format!("{}\n", changes.join("\n"))
-    };
-    format!(
-        "The user updated their jobs in Settings › Routing (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`):\n{body}Current jobs:\n{}",
-        jobs::listed(all)
-    )
-}
-
-/// Appended to a running lead's next input (`told::with`) when startable jobs or rules changed since
-/// last settled. Records `sent: { cid, told, rules }` so failed sends or rewinds never lose the update.
+/// Appended to a running chat's next input (`told::with`) when a lead's startable jobs or rules
+/// changed since last settled, or an extension was turned on. Records `sent: { cid, told, rules,
+/// ext }` so failed sends or rewinds never lose the update.
 pub(crate) fn updated(data: &Path, sid: &str, cid: &str) -> String {
     let Ok(spec) = core::load(data, sid) else {
         return String::new();
     };
-    if spec.naked {
-        return String::new();
-    }
     let path = path_of(data, sid);
-    let t = super::current(data);
-    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let now = known(data, all);
-    let Some(mut state) = load_state(&path) else {
+    let (all, now) = match spec.naked {
+        true => (vec![], known_worker(data)),
+        false => {
+            let all = list(&super::current(data), "jobs");
+            let now = known(data, &all);
+            (all, now)
+        }
+    };
+    // A worker's starts with what its launch named.
+    let first = || {
+        let ext = extensions::launched(&spec.dir).filter(|_| spec.naked)?;
+        Some(json!({"ext": ext}))
+    };
+    let Some(mut state) = load_state(&path).or_else(first) else {
         if core::session_dir(data, sid).is_dir() {
             save_state(&path, &now);
         }
@@ -263,11 +237,13 @@ pub(crate) fn updated(data: &Path, sid: &str, cid: &str) -> String {
         return String::new();
     }
     if knows(&state, &now) {
+        state["ext"] = told_now(&state, &now)["ext"].take();
         save_state(&path, &state);
         return String::new();
     }
-    let note = diff_note(&state, &now, all);
-    state["sent"] = json!({"cid": cid, "told": now["told"], "rules": now["rules"]});
+    let note = diff_note(data, &state, &now, &all);
+    state["sent"] = told_now(&state, &now);
+    state["sent"]["cid"] = cid.into();
     save_state(&path, &state);
     format!("\n\n{note}")
 }
@@ -283,9 +259,8 @@ pub(crate) fn on_start_note(data: &Path, sid: &str) -> String {
         return String::new();
     }
     let path = path_of(data, sid);
-    let t = super::current(data);
-    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let now = known(data, all);
+    let all = list(&super::current(data), "jobs");
+    let now = known(data, &all);
     let Some(mut state) = load_state(&path) else {
         return String::new();
     };
@@ -293,8 +268,8 @@ pub(crate) fn on_start_note(data: &Path, sid: &str) -> String {
     if knows(&state, &now) {
         return String::new();
     }
-    save_state(&path, &now);
-    format!("\n\n{}", diff_note(&state, &now, all))
+    save_state(&path, &told_now(&state, &now));
+    format!("\n\n{}", diff_note(data, &state, &now, &all))
 }
 
 /// Daemon pass: whenever `routing.json` changed, gives each running turn the effort caps, and steers
@@ -437,10 +412,7 @@ fn steer_one(data: &Path, sid: &str) -> bool {
     let saved = super::read(&data.join(FILE));
     let all = match saved["jobs"].as_array().is_some_and(|a| !a.is_empty()) {
         true => jobs::all(&saved, &[]),
-        false => super::current(data)["jobs"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default(),
+        false => list(&super::current(data), "jobs"),
     };
     let now = known(data, &all);
     if in_flight && knows(&state["sent"], &now) {
@@ -451,12 +423,13 @@ fn steer_one(data: &Path, sid: &str) -> bool {
         return true;
     }
     let cid = format!("rt-{}", &adapters::uuid()[..8]);
-    let note = diff_note(&state, &now, &all);
+    let note = diff_note(data, &state, &now, &all);
     let reply =
         crate::control::steer_turn(data, &spec, &note, &Value::Null, &cid, "system", "next");
     match reply {
         Ok(v) if v["ok"] == true => {
-            state["sent"] = json!({"cid": cid, "told": now["told"], "rules": now["rules"]});
+            state["sent"] = told_now(&state, &now);
+            state["sent"]["cid"] = cid.into();
             save_state(&path, &state);
             true
         }

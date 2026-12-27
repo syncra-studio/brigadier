@@ -255,7 +255,7 @@ fn compose_on(
             // what it asks after it.
             (Some("command"), Some("tool")) => {
                 agent += label.trim_start_matches('/');
-                notes.push(chips::tool(part["id"].as_str().unwrap_or("")).into());
+                notes.push(chips::tool(&data, part["id"].as_str().unwrap_or("")).into());
             }
             // Another agent's: this one runs it there, a row the thread shows [D54, D60].
             (Some("command"), _) if let Some(note) = chips::elsewhere(part) => {

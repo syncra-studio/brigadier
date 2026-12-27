@@ -445,6 +445,7 @@ fn sent(
     if let Some(old) = f.resume.get(&b).filter(|_| reborn) {
         run.opts.insert("reborn_from".into(), old.clone());
     }
+    crate::standing::extensions::pin(&mut run, &b, resume.is_some());
     let launch = a.launch(&run, resume, Some(&sent));
     let env: serde_json::Map<String, Value> =
         launch.env.into_iter().map(|(k, v)| (k, v.into())).collect();

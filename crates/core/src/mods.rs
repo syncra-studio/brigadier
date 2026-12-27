@@ -15,22 +15,17 @@ pub fn mod_dir(data: &Path, id: &str) -> PathBuf {
     dir(data).join(id)
 }
 
-/// Whether the Simulators integration is enabled (on unless explicitly toggled off).
-pub fn simulators_on(data: &Path) -> bool {
-    load_state(&mod_dir(data, "simulators")).is_none_or(|s| s.on)
-}
-
 /// Whether the Mockups board is on: built in, so on unless turned off.
 pub fn mockups_on(data: &Path) -> bool {
     load_state(&mod_dir(data, "mockups")).is_none_or(|s| s.on)
 }
 
 /// Whether the Simulators integration is installed and turned on.
-pub fn simulators_ready(data: &Path) -> bool {
+pub fn simulators_on(data: &Path) -> bool {
     let dirs = ["simulator", "android", "jdk", "openh264"];
     let installed =
         dirs.iter().any(|d| data.join(d).exists()) || mod_dir(data, "simulators").exists();
-    installed && simulators_on(data)
+    installed && load_state(&mod_dir(data, "simulators")).is_none_or(|s| s.on)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

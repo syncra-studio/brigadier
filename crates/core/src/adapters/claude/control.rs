@@ -172,7 +172,7 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     // The computer-use guards, one place for them and the shell's check [D922, D929]; MCP tools
     // too, for one that runs a device outside Brigadier; a worker's edits, for its worktree guard.
     // `claude`: the hook may allow a line of `brigadier` commands, which Codex's can't (archived-bench D68).
-    let (skill, drive) = (super::hooks::SKILL, hook("drive claude"));
+    let (skill, drive) = (super::hooks::skill(&spec.told.on), hook("drive claude"));
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
     let allow: Vec<String> = agent_rules().map(|r| format!("Bash({r})")).collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {

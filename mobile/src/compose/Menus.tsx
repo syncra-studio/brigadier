@@ -26,8 +26,11 @@ export type Command = { id: string; kind: CommandKind; label: string; /** Its na
 
 /** Brigadier's own tools, as the desktop's tools.tsx. */
 const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));
+/** Each computer's tools whose extension is off, as its `commands` reply last gave them. */
+const offOf = store<ReadonlyMap<string, string[]>>(new Map());
+const isOff = (id: string) => (offOf.get().get(macNow()) ?? cached<string[]>(macNow(), "toolsOff"))?.includes(id);
 /** Those the computer signed in to has: computer use is macOS and Windows only (not Linux), worded for Windows there. */
-export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || !isLinux()).map((tool) => (tool.id === "computer" && osOf() === "windows" ? { ...tool, description: WINDOWS_COMPUTER_TOOL_LINE } : tool));
+export const tools = () => TOOLS.filter((tool) => !isOff(tool.id) && (tool.id !== "computer" || !isLinux())).map((tool) => (tool.id === "computer" && osOf() === "windows" ? { ...tool, description: WINDOWS_COMPUTER_TOOL_LINE } : tool));
 
 /** The desktop's session/side.tsx NEW_SESSION and sessions/overnight.ts OVERNIGHT. */
 export const NEW_SESSION: Command = { id: "new-session", kind: "command", ...NEW_SESSION_WORDS, instant: false };
@@ -97,6 +100,8 @@ export function useCommands(id: string, fresh: unknown, opened: number, home?: {
       if (!live) return;
       const list: (ListedCommand & { icon?: string | null })[] = reply.ok ? (reply.commands ?? []) : [];
       const commands = list.map((each) => ({ ...listedCommand(each), icon: each.icon }));
+      // Before the list, whose change redraws the menus.
+      if (Array.isArray(reply.tools_off)) (keep(pk, "toolsOff", reply.tools_off), offOf.set(new Map(offOf.get()).set(pk, reply.tools_off)));
       listedOf.set(new Map(listedOf.get()).set(key, commands));
       if (reply.ok && Array.isArray(reply.picks)) setPicks(pk, reply.picks);
       // shortcut: the newest 20 sessions' lists only, by when they were read; enough for the threads the cache keeps.

@@ -7,8 +7,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// What a tool chip asks of the agent, by its id in app/ui/src/components/composer/tools.tsx.
-pub(super) fn tool(id: &str) -> &'static str {
+pub(super) fn tool(data: &Path, id: &str) -> &'static str {
     match id {
+        id if crate::standing::extensions::off(data, id) => "",
         "computer" => {
             "Use computer use (`brigadier computer`) for this, and have your workers use it too."
         }

@@ -5,14 +5,14 @@
 //! capped with a hint to read less.
 
 mod keep;
-mod list;
+pub(crate) mod list;
 pub(crate) mod new;
 pub(crate) mod read;
 mod sessions;
 mod spaces;
 pub(crate) mod wait;
 use crate::{models, peers, relay::mockup, workers};
-use brigadier_core::{self as core, agent::COMMANDS};
+use brigadier_core::{self as core, agent::COMMANDS, standing::extensions};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -171,6 +171,17 @@ fn parse(args: &[String]) -> Result<Call<'_>, Value> {
     Ok(call)
 }
 
+/// The help of an extension's command (`sim --help`, `help sim`) while it isn't on: none of its words.
+pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
+    let at = |i: usize| args.get(i).map_or("", String::as_str);
+    let asks =
+        args.len() == 1 || at(1) == "help" || args.iter().any(|a| a == "--help" || a == "-h");
+    let command = if at(0) == "help" { at(1) } else { at(0) };
+    let text = "That isn't on here. `brigadier help features` says what you can offer the user.";
+    (extensions::off(data, command) && (asks || at(0) == "help"))
+        .then(|| json!({"ok": true, "text": text}))
+}
+
 pub fn run(
     data: &Path,
     me: &str,
@@ -251,6 +262,7 @@ pub fn run(
             None if call.cmd == "help" => full_help.as_deref().unwrap_or(HELP),
             None => spec(call.cmd).map_or(HELP, |(h, ..)| h),
         };
+        let text = extensions::render(text, &extensions::on(data));
         return json!({"ok": true, "text": text});
     }
     // A plain flag reads as an empty value; a repeated one, as its values one a line (`--ref`).
@@ -461,7 +473,7 @@ fn models(data: &Path, me: &str) -> Value {
         text += "No agents are available.\n";
     }
     let routing = crate::routing::current_now(data);
-    text += &crate::routing::said(&routing);
+    text += &crate::routing::said(data, &routing);
     json!({"ok": true, "agents": agents, "routing": routing, "text": text})
 }
 

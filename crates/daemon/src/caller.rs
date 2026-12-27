@@ -147,6 +147,7 @@ pub(super) fn serve(
                     thread::sleep(Duration::from_millis(20));
                 }
                 let mut reply = match args.first().map(String::as_str) {
+                    _ if let Some(off) = brigadier::agent::off_help(&data, &args) => off,
                     Some("computer") => brigadier::computer::agent(&data, &id, &args, &rows, &here),
                     _ => brigadier::agent::run(&data, &id, &args, &rows, &here),
                 };

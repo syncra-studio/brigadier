@@ -1,0 +1,18 @@
+computer-use|command|  brigadier computer …  the user's desktop apps, in the background, when files, shell and CLIs can't
+simulators|command|  brigadier sim …  iOS Simulators and Android emulators: set up, install, launch, tap, type, logs, show; always these, never Apple's Simulator, Device Hub, simctl boot or the emulator's own window unless the user asked for one
+mockups|command|  brigadier mockup draw "<set>" "<the user's words>"  live UI designs in the chat, when the user wants mockups; `help mockup` first
+computer-use|capability|  Computer use: on.
+simulators|capability|  Simulators: on.
+computer-use|drive|, computer use
+simulators|drive|, simulators
+simulators|job|, simulators
+computer-use|job|, and computer use
+simulators|driving|, simulator
+computer-use|driving|, or desktop
+simulators|device|, devices (`sim`)
+simulators|context|, devices
+simulators|instead| `sim`, not xcrun simctl, open -a Simulator, emulator or adb (unless asked for an outside one);
+simulators|try|, a phone app with `brigadier sim`
+computer-use|try|, a desktop app with `brigadier computer`
+computer-use|refused|osascript to System Events or an app, and cliclick, drive the user's apps in front of them. Use `brigadier computer` (in the background); `brigadier help computer` says how.
+computer-use|skill|in Brigadier the user's desktop apps are `brigadier computer`; `brigadier help computer` says how.

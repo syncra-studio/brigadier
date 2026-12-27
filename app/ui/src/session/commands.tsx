@@ -35,7 +35,7 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
   const owned = useOwnCommands(owner, own);
   const extra = [...owned.rows, ...more];
   // Kept with what it was asked for: another agent's or project's list reads as loading, never as this one's [D178].
-  const [kept, setKept] = useState<{ key: string; list: SlashCommand[] } | null>(null);
+  const [kept, setKept] = useState<{ key: string; list: SlashCommand[]; /** The extensions' tools that are off. */ off?: string[] } | null>(null);
   const [chats, setChats] = useState<Mention[]>([]);
   const [picks, setPicks] = useState<string[]>([]);
   const [opened, setOpened] = useState(0);
@@ -50,7 +50,7 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
       if (!live) return;
       const list: Listed[] = reply.ok ? (reply.commands ?? []) : [];
       if (reply.ok) setPicks(reply.picks ?? []);
-      const next = { key, list: list.map((each) => ({ ...listedCommand(each), source: each.path ?? undefined })) };
+      const next = { key, list: list.map((each) => ({ ...listedCommand(each), source: each.path ?? undefined })), off: reply.tools_off };
       // The same list stays the same array: the open menu keeps its place.
       setKept((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
     });
@@ -70,7 +70,7 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
 
   // The same array until the list changes: a new one each render re-ran the `/` menu, whose update re-rendered Home, and so on. `extra`'s length says what it holds.
   // Brigadier's tools first, so an agent's own command of the same name is the one typing it makes.
-  const all = useMemo(() => listed && uniqueById([...TOOL_COMMANDS, ...listed, ...extra]), [listed, extra.length]);
+  const all = useMemo(() => listed && uniqueById([...TOOL_COMMANDS.filter((tool) => !kept?.off?.includes(tool.id)), ...listed, ...extra]), [listed, extra.length]);
   const commands: Commands = {
     commands: all,
     onMenu: () => setOpened((times) => times + 1),

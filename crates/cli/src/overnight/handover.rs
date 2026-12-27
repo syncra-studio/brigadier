@@ -9,7 +9,7 @@ use crate::workers::{self, Link};
 use crate::{models, routing, switching};
 use brigadier_core::fold::{End, Fold};
 use brigadier_core::overnight::{Overnight, Tried, change, load};
-use brigadier_core::{self as core, Spec};
+use brigadier_core::{self as core, Spec, standing::extensions};
 use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -251,6 +251,8 @@ fn brief(spec: &Spec, o: &Overnight) -> String {
         said => said,
     };
     let page = page(&spec.dir).map_or(String::new(), |url| format!("\nIt runs at {url}."));
+    let on = extensions::on(&core::data_of(spec));
+    let extensions = extensions::words("try", &on).concat();
     let may = match o.may.is_empty() {
         true => String::new(),
         false => format!(", beyond what the user said yes to: {}", o.may.join("; ")),
@@ -263,7 +265,7 @@ The parts to try:
 {so_far}
 How to open or run it, in its builder's words: {said}{page}
 
-Use it only where its own users do: a page with `brigadier browser`, a phone app with `brigadier sim`, a desktop app with `brigadier computer`, a command by running it (`brigadier help browser` says how, and so on). Use the last version: what runs or was built may be older than the last change, so unless it follows the files by itself, build it and start your own with `brigadier preview`, under a new name. Go through each part for real, from start to end. Reading code, a build or a passing test isn't using it. Change nothing here: no edit, no commit. Pay, send, publish or delete nothing real{may}. Never ask, not even with `ask-secret`: nobody answers. If the project gives a test card, type it in yourself.
+Use it only where its own users do: a page with `brigadier browser`{extensions}, a command by running it (`brigadier help browser` says how, and so on). Use the last version: what runs or was built may be older than the last change, so unless it follows the files by itself, build it and start your own with `brigadier preview`, under a new name. Go through each part for real, from start to end. Reading code, a build or a passing test isn't using it. Change nothing here: no edit, no commit. Pay, send, publish or delete nothing real{may}. Never ask, not even with `ask-secret`: nobody answers. If the project gives a test card, type it in yourself.
 
 After each part, at once:
 brigadier overnight tried <n> works|broken|couldnt \"<what you did and what you saw, in one sentence>\" [--picture <its screenshot's file name>]

@@ -118,7 +118,7 @@ fn simulators_entry(data: &Path) -> Value {
     let has_files = dirs.iter().any(|d| data.join(d).exists());
     let marker = mods::mod_dir(data, "simulators");
     let installed = has_files || marker.exists();
-    let on = installed && simulators_on(data);
+    let on = simulators_on(data);
     let disk: u64 = dirs.iter().map(|d| mods::disk_bytes(&data.join(d))).sum();
     // iOS Simulators run on a Mac alone.
     let what = if cfg!(target_os = "macos") {

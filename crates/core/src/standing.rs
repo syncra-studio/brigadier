@@ -1,5 +1,6 @@
 //! The standing text each agent gets at launch [D527, D529], its parts' bytes held by `scripts/limits`.
 
+pub mod extensions;
 pub mod rules;
 
 use crate::Spec;
@@ -28,11 +29,8 @@ pub struct Told {
     pub rule_lines: Vec<String>,
     /// Agents browse in Brigadier's browser (Settings › Browser).
     pub browser: bool,
-    /// Computer use and Simulators on.
-    pub computer: bool,
-    pub simulators: bool,
-    /// Mockups on (Settings › Plugins): only then does a lead hear of them.
-    pub mockups: bool,
+    /// The extensions installed and on: an agent hears nothing of the others.
+    pub on: Vec<String>,
     /// Drawings on (Settings › General): off, an agent hears nothing of them.
     pub drawings: bool,
     /// For a lead, the job that drives apps, devices and the browser, by the user's jobs.
@@ -70,10 +68,10 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         ),
         false => repos,
     };
-    let own = if spec.naked { WORKER } else { LEAD };
-    let list = (HELP.lines())
+    let said = |text: &str| extensions::render(text, &spec.told.on);
+    let own = said(if spec.naked { WORKER } else { LEAD });
+    let list = (said(HELP).lines())
         .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))
-        .filter(|l| spec.told.mockups || !l.starts_with("  brigadier mockup "))
         .filter(|l| spec.told.drawings || !crate::answer::command(l))
         .filter(|l| !spec.opts.contains_key("schedule") || !l.starts_with("  brigadier suggest "))
         .collect::<Vec<_>>()
@@ -82,6 +80,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     // Startable routing jobs so leads discover custom and default jobs without running `models`.
     let jobs = if !spec.naked && !spec.told.jobs.is_empty() {
         let lines: Vec<String> = (spec.told.jobs.iter())
+            .map(|(name, desc)| (name, extensions::shipped(desc, &spec.told.on)))
             .map(|(name, desc)| match desc.is_empty() {
                 true => format!("  {name}"),
                 false => format!("  {name}: {desc}"),
@@ -111,7 +110,8 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     };
     let job_notes = match (&spec.told.job, spec.naked) {
         (Some((name, text)), true) if !text.trim().is_empty() => {
-            format!("\n\nJob instructions ({name}):\n{}", text.trim())
+            let text = extensions::shipped(text.trim(), &spec.told.on);
+            format!("\n\nJob instructions ({name}):\n{text}")
         }
         _ => String::new(),
     };
@@ -130,19 +130,13 @@ fn capabilities(t: &Told, naked: bool) -> String {
             "the user's default one. If a page must be read, clicked or checked, `brigadier offer browser --why \"<why>\"`, once"
         }
     };
-    let computer = match t.computer {
-        true => "on",
-        false => {
-            "off. If the task needs it, `brigadier offer computer --why \"<why>\"`; never osascript or other tools instead"
-        }
-    };
-    let simulators = if t.simulators { "on" } else { "off" };
+    let on: String = (extensions::words("capability", &t.on).iter())
+        .map(|w| format!("\n{w}"))
+        .collect();
     let drive = (t.drive.as_ref().filter(|_| !naked)).map_or(String::new(), |j| {
         format!("\n  Driving them is a worker's, on the job {j:?}.")
     });
-    format!(
-        "\n\nCapabilities, as Settings has them now:\n  Browser: {browser}.\n  Computer use: {computer}.\n  Simulators: {simulators}.{drive}"
-    )
+    format!("\n\nCapabilities, as Settings has them now:\n  Browser: {browser}.{on}{drive}")
 }
 
 /// A line of `brigadier help` only a lead may use: a worker's list leaves it out.

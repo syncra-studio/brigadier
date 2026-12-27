@@ -3,7 +3,7 @@
 
 mod builtin;
 
-pub use brigadier_core::mods::{mockups_on, simulators_on, simulators_ready};
+pub use brigadier_core::mods::{mockups_on, simulators_on};
 
 use brigadier_core::mods;
 use serde_json::{Value, json};
