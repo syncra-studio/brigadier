@@ -108,13 +108,17 @@ fn kept(dir: &Path) -> (PathBuf, Map<String, Value>) {
 /// named, so its text and prompt cache hold whatever was turned on or off since.
 pub fn pin(run: &mut Spec, backend: &str, resumed: bool) {
     let (path, mut kept) = kept(&run.dir);
+    let before = kept.clone();
     let was = kept.get(backend).filter(|_| resumed);
     if let Some(was) = was.and_then(|v| serde_json::from_value(v.clone()).ok()) {
         run.told.on = was;
     }
     kept.insert(backend.into(), run.told.on.clone().into());
     kept.insert("last".into(), run.told.on.clone().into());
-    let _ = crate::write_atomic(&path, Value::Object(kept).to_string().as_bytes());
+    // Send waits on this, so only a change is written.
+    if kept != before {
+        let _ = crate::write_atomic(&path, Value::Object(kept).to_string().as_bytes());
+    }
 }
 
 /// The extensions the last launch in `dir` named.

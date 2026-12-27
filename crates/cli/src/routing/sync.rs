@@ -232,13 +232,16 @@ pub(crate) fn updated(data: &Path, sid: &str, cid: &str) -> String {
         }
         return String::new();
     };
+    let before = state.clone();
     let in_flight = reconcile(data, sid, &mut state);
     if in_flight && knows(&state["sent"], &now) {
         return String::new();
     }
     if knows(&state, &now) {
         state["ext"] = told_now(&state, &now)["ext"].take();
-        save_state(&path, &state);
+        if state != before {
+            save_state(&path, &state);
+        }
         return String::new();
     }
     let note = diff_note(data, &state, &now, &all);
