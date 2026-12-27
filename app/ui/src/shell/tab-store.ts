@@ -118,11 +118,11 @@ function pump(owner: string): void {
     if (reply.ok) land(owner, slot, reply, true);
     else {
       draw(slot);
-      showToast(String(reply.error), { tone: "error" });
-      read(owner);
+      // A chat deleted meanwhile has no tabs left to change.
+      if (slots.get(owner) === slot && reply.error !== `no session "${owner}"`) (showToast(String(reply.error), { tone: "error" }), read(owner));
     }
     action.after?.();
-    pump(owner);
+    if (slots.get(owner) === slot) pump(owner);
   });
 }
 
@@ -488,9 +488,11 @@ export function carryHome(to: string, start: () => void): void {
 /** A session Rust gave back is gone, its tabs with it: they're Home's again, read there [D30]. */
 export const dropTabs = (owner: string): void => void (slots.delete(owner), dropDocks((key) => key === owner), notify());
 export const pruneTabs = (live: ReadonlySet<string>): void => {
-  const gone = (key: string) => !key.startsWith("@") && !live.has(key);
-  for (const k of [...slots.keys()]) if (gone(k)) slots.delete(k);
-  dropDocks(gone);
+  // One just started, with Home's tabs, isn't listed yet.
+  const gone = (key: string) => !key.startsWith("@") && !live.has(key) && !(slots.get(key)?.rev === 0 && slots.get(key)!.shown.tabs.length > 0);
+  const pruned = [...slots].filter(([key]) => gone(key) && slots.delete(key));
+  (dropDocks(gone), notify());
+  void import("../browser/pages").then(({ closeGonePages }) => closeGonePages(pruned.flatMap(([, slot]) => slot.shown.tabs)));
 };
 export function rereadTabs(key: string): void { slotOf(key).rev = null; read(key); }
 

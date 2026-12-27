@@ -49,7 +49,7 @@ export type OwnDraft = {
   draw: (form: FormDraft) => ReactNode;
 };
 
-type Listed = { key: string; project: string | undefined; groups: LevelGroup[]; fresh: string[] };
+type Listed = { key: string; like: string; project: string | undefined; groups: LevelGroup[]; fresh: string[] };
 /** Each project's last list, so Home opens with its model and level in place while they're read again. */
 const lists = new Map<string, Listed>();
 
@@ -65,7 +65,8 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const daemon = useOnline();
   const rows = useRows();
   const savedProjects = useDaemonProjects();
-  const projects = useProjects()?.filter((each) => !each.pending);
+  const all = useProjects();
+  const projects = all?.filter((each) => !each.pending);
   const shared = useHomeDraft();
   const draft = mine ? mine.draft : shared;
   const set = mine?.set ?? setHomeDraft;
@@ -83,6 +84,9 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   ];
   const home = useHomeProject();
   const project = mine ? (projects?.find((each) => each.id === draft.project) ?? null) : home;
+  // Its project is still being added: what's typed waits for it, never sent to no project.
+  const adding = mine ? undefined : all?.find((each) => each.pending && each.id === draft.project);
+  const addingSays = adding && `${adding.name} isn't added yet`;
 
   const [got, setListed] = useState<Listed | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -101,6 +105,10 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, effectiveAccount(agent, undefined, now, allowAccountSwitch)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
+  // One not listed yet (just added) opens on a list read on the same logins and trust, till its own checks replace it.
+  const like = JSON.stringify([id !== undefined && !trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
+  const alike = lists.has(listKey) ? undefined : [got, ...lists.values()].find((each) => each?.like === like);
+  if (alike) lists.set(listKey, { ...alike, key: listKey, project: id });
   const listed = got?.key === listKey ? got : (lists.get(listKey) ?? got);
   useEffect(() => void (got && lists.set(got.key, got)), [got]);
   const spot = draft.spot?.project === id ? draft.spot : undefined;
@@ -132,11 +140,11 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
       setListed((was) => {
         const now = was?.key === listKey ? was : lists.get(listKey);
         // Cache fills an empty picker and says which agents are listed; a group already shown stays till its own check.
-        if (!agent) return { key: listKey, project: id, groups: got.map((each) => now?.groups.find((was) => was.provider === each.provider) ?? each), fresh: now?.fresh ?? [] };
+        if (!agent) return { key: listKey, like, project: id, groups: got.map((each) => now?.groups.find((was) => was.provider === each.provider) ?? each), fresh: now?.fresh ?? [] };
         // One agent's fresh check takes its group's place; the others stay as they are.
         const shown = now?.groups ?? [];
         const groups = shown.some((each) => each.provider === agent) ? shown.flatMap((each) => (each.provider === agent ? got : [each])) : [...shown, ...got];
-        return { key: listKey, project: id, groups, fresh: [...(now?.fresh ?? []), agent] };
+        return { key: listKey, like, project: id, groups, fresh: [...(now?.fresh ?? []), agent] };
       });
     };
     const models = id ? ["models", "--project", id, "--older"] : ["models", "--older"];
@@ -263,6 +271,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const shown: HomeProps = {
     projects,
     project,
+    adding: adding?.name,
     // What's in the other draft is Rust's to say.
     onProject: (id) => (mine ? set({ project: id }) : daemon ? void pickHomeProject(id) : void showToast("Reconnecting…")),
     onNoProject: () => (mine ? set({ project: null }) : daemon ? void pickHomeProject(null) : void showToast("Reconnecting…")),
@@ -286,8 +295,8 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
     onModel: (choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), set({ pickedModel: choice }), keepsLocal || savePick(id ?? null, choice)),
     usageFor,
     pickerProvider: provider,
-    accountBlocked: accountBlocked,
-    sendHeld: lastSaid.current,
+    accountBlocked: addingSays ?? accountBlocked,
+    sendHeld: addingSays ?? lastSaid.current,
     accountWarning: freshOf(provider) ? accountBlocked : undefined,
     onSetUp: setSetUp,
     level: agent && (!mine || levels.length > 0) && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} select={mine ? SCHEDULE_WORDS.permissions : undefined} />,
@@ -302,12 +311,12 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
     onDraft: (text) => {
       keepDraft(daemonRun, key, text);
       // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
-      if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && project?.kind !== "folder", model ?? undefined, level, chosen);
+      if (!project?.leaving && !adding) warmFor(id ?? null, workIn === "worktree" && project?.kind !== "folder", model ?? undefined, level, chosen);
     },
     loadDraft: () => loadDraft(daemonRun, key),
     focus: draft.focus,
     onSend: (text, parts) => {
-      if (model && !accountBlocked) start(id ?? null, place, model, text, level, parts, draft.overnight, chosen);
+      if (model && !accountBlocked && !adding) start(id ?? null, place, model, text, level, parts, draft.overnight, chosen);
     },
   };
   return (

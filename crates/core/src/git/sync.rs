@@ -1,9 +1,10 @@
 //! Auto-fetch of every published branch [D1026], and when each remote was last fetched. Git does the work.
 
-use super::{Checkout, Target, checkout, read};
+use super::{Checkout, NOT_REPO, Target, checkout, push, read, read_by};
 use crate::adapters::setup;
 use crate::{folder, ids, projects, session_dir, worktrees};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,7 +25,44 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn common(checkout: &Checkout) -> Option<PathBuf> {
+/// The git folder of the linked worktree `folder` is, read without git; None for any other layout,
+/// or one not whole, which git itself is asked about.
+pub(super) fn linked(folder: &Path) -> Option<PathBuf> {
+    let (git_dir, common) = worktrees::branch::git_dirs(folder)?;
+    (git_dir != common
+        && git_dir.join("HEAD").is_file()
+        && !git_dir.join("config.worktree").exists()
+        && common.join("objects").is_dir()
+        && common.join("refs").is_dir())
+    .then_some(git_dir)
+}
+
+/// The top folder and git folder of the checkout `folder` is in, as git finds them.
+pub(super) fn top(folder: &Path) -> io::Result<(PathBuf, PathBuf)> {
+    let never = AtomicBool::new(false);
+    let mut command = worktrees::command(folder);
+    // English, so "not a git repository" is read whatever the user's language.
+    command.env("LC_ALL", "C");
+    let args = ["rev-parse", "--show-toplevel", "--absolute-git-dir"];
+    // "(or any": a broken worktree's own "not a git repository: <path>" keeps its reason.
+    let out = read_by(command, &args, &never).map_err(|e| {
+        match e.to_string().contains("not a git repository (or any") {
+            true => io::Error::other(NOT_REPO),
+            false => e,
+        }
+    })?;
+    let text = String::from_utf8(out).map_err(io::Error::other)?;
+    match text.lines().collect::<Vec<_>>()[..] {
+        [root, git_dir] => Ok((root.into(), git_dir.into())),
+        _ => err(format!("{} isn't a git checkout", folder.display())),
+    }
+}
+
+/// The git folder all of a repository's worktrees share, read without git where its layout is known.
+pub(super) fn common(checkout: &Checkout) -> Option<PathBuf> {
+    if let Some((_, common)) = worktrees::branch::git_dirs(&checkout.root) {
+        return brigadier_frames::canonical(common).ok();
+    }
     let out = read(
         &checkout.root,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -46,25 +84,39 @@ fn err<T>(message: impl Into<String>) -> io::Result<T> {
     Err(io::Error::other(message.into()))
 }
 
-pub(super) fn config(checkout: &Checkout, key: &str) -> Option<String> {
-    read(
-        &checkout.root,
-        &["config", "--get", key],
-        &AtomicBool::new(false),
-    )
-    .ok()
-    .map(|out| String::from_utf8_lossy(&out).trim().to_string())
-    .filter(|value| !value.is_empty())
+/// The branch a plain HEAD file names, empty when it's detached; None: git must be asked (a link, a
+/// reftable's stub, which names `.invalid`, or a branch that only stands for another).
+fn head(checkout: &Checkout) -> Option<String> {
+    let path = checkout.git_dir.join("HEAD");
+    if !fs::symlink_metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    let text = fs::read_to_string(path).ok()?;
+    let text = text.trim_end();
+    if matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(String::new());
+    }
+    let branch = text.strip_prefix("ref: refs/heads/")?;
+    let (_, common) = worktrees::branch::git_dirs(&checkout.root)?;
+    let alias = fs::read_to_string(common.join("refs/heads").join(branch))
+        .is_ok_and(|text| text.starts_with("ref:"));
+    (!branch.is_empty() && branch != ".invalid" && !alias).then(|| branch.to_string())
 }
 
 /// The checked-out branch.
 pub fn branch(checkout: &Checkout) -> io::Result<String> {
+    const NONE: &str = "This checkout isn't on a branch.";
+    match head(checkout) {
+        Some(branch) if branch.is_empty() => return err(NONE),
+        Some(branch) => return Ok(branch),
+        None => {}
+    }
     let out = read(
         &checkout.root,
         &["symbolic-ref", "--quiet", "--short", "HEAD"],
         &AtomicBool::new(false),
     )
-    .or_else(|_| err("This checkout isn't on a branch."))?;
+    .or_else(|_| err(NONE))?;
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
@@ -160,21 +212,23 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
             checkouts.extend(checkout(data, &Target::Project(&project.id)).ok());
         }
     }
+    let mut looked = BTreeSet::<PathBuf>::new();
     let mut seen = BTreeSet::<(PathBuf, String)>::new();
-    let mut by_repo: BTreeMap<PathBuf, Vec<(Checkout, String)>> = BTreeMap::new();
+    let mut by_repo: BTreeMap<PathBuf, Vec<(Checkout, String, String)>> = BTreeMap::new();
     for checkout in checkouts {
         if stop.load(Ordering::SeqCst) {
             return;
         }
+        // Chats sharing a folder are one checkout.
+        if !looked.insert(checkout.git_dir.clone()) {
+            continue;
+        }
         let Ok(branch) = branch(&checkout) else {
             continue;
         };
-        let Some(remote) = config(&checkout, &format!("branch.{branch}.remote")) else {
+        let Some((remote, url)) = push::follows(&checkout, &branch) else {
             continue;
         };
-        if remote == "." {
-            continue;
-        }
         let Some(common_dir) = common(&checkout) else {
             continue;
         };
@@ -182,7 +236,7 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
             by_repo
                 .entry(common_dir)
                 .or_default()
-                .push((checkout, remote));
+                .push((checkout, remote, url));
         }
     }
     // A failure no longer fetched is forgotten: a repository removed, a branch no longer published.
@@ -201,12 +255,10 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
                     let Some((common_dir, remotes)) = next else {
                         break;
                     };
-                    for (checkout, remote) in remotes {
+                    for (checkout, remote, url) in remotes {
                         if stop.load(Ordering::SeqCst) {
                             break;
                         }
-                        let url =
-                            config(&checkout, &format!("remote.{remote}.url")).unwrap_or_default();
                         let key = (common_dir.clone(), remote.clone());
                         let skip = lock(&FAILED)
                             .get(&key)

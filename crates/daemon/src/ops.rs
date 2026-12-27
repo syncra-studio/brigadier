@@ -279,9 +279,9 @@ pub(super) fn serve(
                 let entry = lock(&terms).entry(id.clone()).or_default().clone();
                 let mine = entry.0.fetch_add(1, Ordering::SeqCst) + 1;
                 if req["stop"] != true {
-                    let (out, data) = (out.clone(), PathBuf::from(data));
+                    let (out, data, window) = (out.clone(), PathBuf::from(data), window.clone());
                     thread::spawn(move || {
-                        term::watch(&data, &id, re, &out, mine, &entry.0, &entry.1)
+                        term::watch(&data, &id, re, &out, mine, &entry.0, &entry.1, &window)
                     });
                 }
             }

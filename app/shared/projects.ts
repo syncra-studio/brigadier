@@ -56,7 +56,7 @@ export const folderFromUrl = (url: string) =>
 
 /** Adding a project with no form: ⌘K's "Not added yet" and Open Folder, as the sidebar shows them. */
 export const ADD_WORDS = {
-  here: "Beside your projects",
+  here: "On this computer",
   github: "GitHub",
   hidden: "Not in the sidebar",
   notAdded: "Not added yet",

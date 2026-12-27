@@ -234,12 +234,14 @@ pub(super) fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>>
     let mut entries = BTreeMap::new();
     for row in rows {
         let (id, title, folded): (String, String, Option<Vec<u8>>) = row?;
-        let done = folded
+        let done: Folded = folded
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         entries.insert(
             id,
             Entry {
+                // Folded to here already: only a log that grew since is folded on.
+                seen_len: done.pos,
                 done: Arc::new(done),
                 title,
                 ..Default::default()

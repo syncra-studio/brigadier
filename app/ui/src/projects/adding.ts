@@ -7,14 +7,15 @@ import { warmAvatars } from "../landing/pr-parts";
 import { errorText, run, store } from "../onboarding/api";
 import { activeSpace } from "../sidebar/active";
 import { tintOf } from "../sidebar/row";
-import { keepDraft, putProject } from "../sidebar/spaces";
+import { setSpaceHere } from "../sidebar/here";
+import { draftSpace, keepDraft, putProject } from "../sidebar/spaces";
 import { ADD_WORDS, cloneUrl, folderFromUrl, SHORTHAND } from "../../../shared/projects";
-import { addProject, baseName, holdProject, keepInSidebar, newProjectId, type Project, type Shown, useProjects } from "./projects";
+import { baseName, holdProject, keepInSidebar, newProjectId, type Project, type Shown, useProjects } from "./projects";
 import { daemonSource, type GitHub, type GitIdentity, openAddProject, showProject } from "./store";
 
 /*
- * Adding a project with no form [NH-1.8]: projects not added yet are further down every list of projects (beside the
- * ones added, your GitHub repositories, those out of the sidebar). Choosing one adds it at once under an id made here,
+ * Adding a project with no form [NH-1.8]: projects not added yet are further down every list of projects (those on
+ * this computer, your GitHub repositories, those out of the sidebar). Choosing one adds it at once under an id made here,
  * shows its space as pending and lands there; what's rare (git's name and email, a failure) is asked in that space,
  * under its header, by id [D30, D165, D168].
  */
@@ -35,21 +36,20 @@ export type Candidate = {
   project?: Project;
 };
 
-type Nearby = { path: string; name: string; used: number };
-const around = store<{ nearby?: Nearby[]; github?: GitHub; parent?: string }>({});
+const around = store<{ found?: string[]; github?: GitHub; parent?: string }>({});
 let looking = false;
 
-/** Reads what's beside the projects added and your GitHub repositories again, the last answer staying meanwhile. */
+/** Reads the projects on this computer and your GitHub repositories again, the last answer staying meanwhile. */
 function lookAround(): void {
   if (looking) return;
   looking = true;
-  void Promise.allSettled([run(["projects", "nearby"]), daemonSource.github(), daemonSource.history()]).then(([nearby, github, history]) => {
+  void Promise.allSettled([daemonSource.history(), daemonSource.github()]).then(([history, github]) => {
     looking = false;
     const was = around.get();
     around.set({
-      nearby: nearby.status === "fulfilled" ? (nearby.value.repos as Nearby[]) : (was.nearby ?? []),
-      github: github.status === "fulfilled" ? github.value : was.github,
+      found: history.status === "fulfilled" ? history.value.found : (was.found ?? []),
       parent: history.status === "fulfilled" ? history.value.parent : was.parent,
+      github: github.status === "fulfilled" ? github.value : was.github,
     });
     const { github: now } = around.get();
     if (now && "repos" in now) warmAvatars(new Set(now.repos.flatMap((each) => each.account ?? [])));
@@ -92,9 +92,9 @@ export const labelOf = (candidate: Candidate) => (candidate.kind === "clone" ? A
 
 type Sections = { first?: Candidate; sections: [string, Candidate[]][]; order: Candidate[]; note?: string; loading: boolean };
 
-/** Every project not added yet matching `query`, in its section: beside yours, on GitHub, out of the sidebar. */
+/** Every project not added yet matching `query`, in its section: on this computer, on GitHub, out of the sidebar. */
 export function useCandidates(query: string, hidden = true): Sections {
-  const { nearby, github } = around.use();
+  const { found, github } = around.use();
   const projects = useProjects();
   useEffect(lookAround, []);
   return useMemo(() => {
@@ -102,9 +102,9 @@ export function useCandidates(query: string, hidden = true): Sections {
     const needle = typed.toLowerCase();
     const has = (...texts: (string | null | undefined)[]) => texts.some((text) => text?.toLowerCase().includes(needle));
     const added = new Set((projects ?? []).flatMap((each) => [each.folder, baseName(each.folder).toLowerCase()]));
-    const here = (nearby ?? [])
-      .filter((each) => !added.has(each.path) && has(each.name))
-      .map((each): Candidate => ({ key: `folder:${each.path}`, kind: "folder", name: each.name, hint: parentName(each.path), path: each.path }));
+    const here = (found ?? [])
+      .filter((path) => !added.has(path) && has(baseName(path)))
+      .map((path): Candidate => ({ key: `folder:${path}`, kind: "folder", name: baseName(path), hint: parentName(path), path }));
     // One a few accounts see is listed once.
     const mine = (github && "repos" in github ? github.repos : []).filter((each) => !added.has(folderFromUrl(each.name).toLowerCase()));
     const seen = new Set<string>();
@@ -123,8 +123,8 @@ export function useCandidates(query: string, hidden = true): Sections {
       [ADD_WORDS.hidden, out],
     ];
     const note = github && "gh" in github ? (github.gh === "missing" ? ADD_WORDS.noGh : ADD_WORDS.signedOut) : undefined;
-    return { first, sections, order: sections.flatMap(([, list]) => list), note, loading: nearby === undefined };
-  }, [query, nearby, github, projects, hidden]);
+    return { first, sections, order: sections.flatMap(([, list]) => list), note, loading: found === undefined };
+  }, [query, found, github, projects, hidden]);
 }
 
 /** Where a clone or a new project goes: the folder most of yours are in. */
@@ -135,7 +135,7 @@ export const cloneDest = (repo: string) => `${parentFolder()}${folderFromUrl(rep
 /** What a pending add is doing, and what it asks or why it failed, by the project's id. */
 type Task = { doing: string; ask?: GitIdentity; error?: string };
 const tasks = store<ReadonlyMap<string, Task>>(new Map());
-const works = new Map<string, { ghost: Shown; doing: string; work: (who?: GitIdentity) => Promise<void> }>();
+const works = new Map<string, { doing: string; space: string; kept: Promise<boolean>; work: (who?: GitIdentity) => Promise<Project> }>();
 export const useTask = (id: string) => tasks.use().get(id);
 
 function setTask(id: string, task?: Task) {
@@ -156,11 +156,13 @@ class Asks extends Error {
 export async function retryAdd(id: string, who?: GitIdentity): Promise<void> {
   const held = works.get(id);
   if (!held) return;
-  // Made already, its answer lost: nothing to run again.
-  if (view.projects?.some((each) => each.id === id)) return void (works.delete(id), setTask(id));
   setTask(id, { doing: held.doing });
   try {
-    await held.work(who);
+    // Made already, its answer lost: only its place is left.
+    const project = view.projects?.find((each) => each.id === id) ?? (await held.work(who));
+    // Rust puts it in the first space: it's held in its own till that move shows, so it's never seen in another.
+    if (await held.kept) void putProject(project, held.space);
+    holdProject(id);
     works.delete(id);
     setTask(id);
   } catch (cause) {
@@ -168,7 +170,6 @@ export async function retryAdd(id: string, who?: GitIdentity): Promise<void> {
     const error = errorText(cause);
     // Away, it stays pending and settles by id when the daemon is back.
     if (error === "disconnected") return setTask(id, { doing: held.doing, error: ADD_WORDS.offline });
-    holdProject(id, held.ghost);
     setTask(id, { doing: held.doing, error });
   }
 }
@@ -180,20 +181,26 @@ export function dropAdd(id: string): void {
   holdProject(id);
 }
 
-/** A pending add in `folder`, shown at once; its badge takes its colour from its name. */
-function start(id: string, folder: string, doing: string, work: (id: string, look: Partial<Shown>, who?: GitIdentity) => Promise<Project>) {
-  // It shows pending in the space it was added from, a new one kept by it, and Rust puts it there once it's made.
-  const space = activeSpace();
-  const kept = space ? keepDraft() : null;
-  const look = { ...(space && { space }) };
-  const ghost: Shown = { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look };
-  holdProject(id, ghost);
+/** What to add: the folder at `folder`, git started in it first with `init` (in place, or in a new one), or `repo` cloned there, through gh with `github`. */
+export type Picked = { folder: string; init?: "here" | "new"; repo?: string; github?: boolean; account?: string };
+
+/** A pending add into `space`, shown there at once; its badge takes its colour from its name. */
+function start({ folder, init, repo, github, account }: Picked, space = activeSpace()): string {
+  const id = newProjectId();
+  const name = repo?.replace(/\.git$/i, "");
+  const args = name
+    ? ["clone", github ? name : cloneUrl(repo!), "--to", folder, ...(github ? ["--github"] : []), ...(account ? ["--account", account] : [])]
+    : init ? ["init", folder, ...(init === "here" ? ["--here"] : [])] : ["add", folder];
+  // A new space is kept by what's added to it.
+  const draft = draftSpace.get();
+  holdProject(id, { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, space });
   works.set(id, {
-    ghost,
-    doing,
+    doing: name ? ADD_WORDS.cloning(name) : init === "new" ? ADD_WORDS.starting : ADD_WORDS.adding,
+    space,
+    kept: draft && draft.id !== space ? Promise.resolve(true) : keepDraft(),
     work: async (who) => {
-      const project = await work(id, look, who);
-      if (space) void kept!.then((ok) => ok && putProject(project, space));
+      if (init) await withWho(folder, who);
+      return (await run(["projects", ...args, "--id", id])).project as Project;
     },
   });
   void retryAdd(id);
@@ -202,7 +209,12 @@ function start(id: string, folder: string, doing: string, work: (id: string, loo
 
 /** A new repository at `dest`: git's name and email first, asked in the space when git has none. */
 async function withWho(dest: string, who?: GitIdentity) {
-  if (who) return void (await daemonSource.identity(dest, who.name, who.email));
+  if (who) {
+    await daemonSource.identity(dest, who.name, who.email);
+    // Git has one name and email: the other adds waiting on it go on too.
+    for (const [id, task] of tasks.get()) if (task.ask) void retryAdd(id);
+    return;
+  }
   const known = await daemonSource.identity(dest);
   if (!known.set) throw new Asks(known);
 }
@@ -211,11 +223,9 @@ async function withWho(dest: string, who?: GitIdentity) {
 async function addPath(path: string): Promise<string | null> {
   const check = await daemonSource.check(path);
   if (check.kind === "invalid") throw new Error(check.reason);
-  if (check.kind === "missing") return start(newProjectId(), check.path, ADD_WORDS.starting, async (id, look, who) => (await withWho(check.path, who), addProject(check.path, ["init", check.path], id, look)));
+  if (check.kind === "missing") return start({ folder: check.path, init: "new" });
   if (check.kind !== "plain" && check.project_id) return check.project_id;
-  const folder = check.kind === "repo" ? check.repo : check.path;
-  if (check.kind !== "plain") return start(newProjectId(), folder, ADD_WORDS.adding, (id, look) => addProject(folder, ["add", folder], id, look));
-  return start(newProjectId(), folder, ADD_WORDS.adding, async (id, look, who) => (await withWho(folder, who), addProject(folder, ["init", folder, "--here"], id, look)));
+  return start(check.kind === "plain" ? { folder: check.path, init: "here" } : { folder: check.kind === "repo" ? check.repo : check.path });
 }
 
 /** Adds a candidate at once and gives its id; one out of the sidebar goes back in. */
@@ -226,12 +236,15 @@ async function addCandidate(candidate: Candidate): Promise<string | null> {
   }
   if (candidate.kind === "folder" || candidate.kind === "path") return addPath(candidate.path!);
   const repo = candidate.repo!.replace(/\.git$/i, "");
-  const dest = cloneDest(repo);
-  const github = around.get().github;
-  const byName = SHORTHAND.test(repo) && !(github && "gh" in github);
-  const from = byName ? repo : cloneUrl(candidate.repo!);
-  const args = ["clone", from, "--to", dest, ...(byName ? ["--github"] : []), ...(candidate.account ? ["--account", candidate.account] : [])];
-  return start(newProjectId(), dest, ADD_WORDS.cloning(repo), (id, look) => addProject(dest, args, id, look));
+  const { github } = around.get();
+  return start({ folder: cloneDest(repo), repo: candidate.repo!, github: SHORTHAND.test(repo) && !(github && "gh" in github), account: candidate.account });
+}
+
+/** Adds the sheet's picks side by side into `space` and lands on the first; what's asked or fails is said there, by id. */
+export function addPicks(picks: readonly Picked[], space: string): void {
+  const ids = picks.map((each) => start(each, space));
+  setSpaceHere(space);
+  if (ids[0]) land(ids[0]);
 }
 
 /** Adds and lands; a failure says why in a toast. */

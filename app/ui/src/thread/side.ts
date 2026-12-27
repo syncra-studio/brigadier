@@ -34,7 +34,7 @@ export function followSide(): void {
   sideN = undefined;
   if (sideError) setSide(sideSession);
   if (!isLinked()) return;
-  sideRe = side ? send({ op: "thread", session: side, side: true }) : 0;
+  sideRe = side ? send({ op: "thread", session: side, side: true, pieces: true }) : 0;
   if (!side) send({ op: "thread_unwatch", side: true });
 }
 /** The connection dropped: the next snapshot starts it again. */
@@ -56,6 +56,7 @@ export function applySide(frame: Record<string, any>): boolean {
   sideN = frame.n;
   if (itemsAt !== sideSession.items) itemAt = new Map(sideSession.items.map((item, at) => [item.id, at]));
   const next = applyThreadFrame(sideSession, frame, sideSession.before ?? null, null, itemAt);
+  if (!next) return (followSide(), true);
   itemsAt = next.items;
   setSide(next, null, true);
   return true;

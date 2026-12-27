@@ -8,6 +8,7 @@
 //! `{"op": "term_ack", "term", "bytes"}` once xterm has drawn them. Unread bytes wait in the log.
 //! Each terminal streams on its own, so every open terminal tab is live at once [D315].
 
+use super::pace::Window;
 use brigadier_core::{check_id, session_dir};
 use brigadier_frames::base64;
 use brigadier_frames::log::{self, Reader};
@@ -29,6 +30,9 @@ pub type Streams = std::sync::Arc<
 const CHUNK: usize = 64 * 1024;
 const FOLLOW_ACTIVE: Duration = Duration::from_millis(16);
 const FOLLOW_MAX: Duration = Duration::from_millis(180);
+/// The same in a hidden window, which wakes its terminals as it shows again. It is also the longest
+/// a stopped or replaced watch lingers.
+const FOLLOW_HIDDEN: Duration = Duration::from_secs(5);
 
 /// Where the last terminal's spawn frame is (offset, seq), or the log's end when it never had one.
 fn last_start(log: &Path) -> io::Result<(u64, u64, bool)> {
@@ -47,7 +51,8 @@ fn last_start(log: &Path) -> io::Result<(u64, u64, bool)> {
 }
 
 /// Streams the session's terminal until `watching` moves past `mine`.
-pub fn watch(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn watch(
     data: &Path,
     id: &str,
     re: Value,
@@ -55,6 +60,7 @@ pub fn watch(
     mine: u64,
     watching: &AtomicU64,
     acked: &AtomicU64,
+    window: &Window,
 ) {
     let dir = session_dir(data, id);
     let log_path = dir.join("log");
@@ -87,7 +93,7 @@ pub fn watch(
     let (mut pid, mut spawn) = (None, None);
     let mut sent = acked.load(Ordering::SeqCst);
     let mut bytes = vec![];
-    let mut idle_wait = FOLLOW_ACTIVE;
+    let (mut idle_wait, mut changed) = (FOLLOW_ACTIVE, 0);
     loop {
         if watching.load(Ordering::SeqCst) != mine {
             return;
@@ -160,8 +166,13 @@ pub fn watch(
             return;
         }
         if idle {
-            thread::sleep(idle_wait);
-            idle_wait = (idle_wait * 2).min(FOLLOW_MAX);
+            let most = if window.hidden() {
+                FOLLOW_HIDDEN
+            } else {
+                FOLLOW_MAX
+            };
+            changed = brigadier::queue::wake::changed(changed, idle_wait.min(most));
+            idle_wait = (idle_wait * 2).min(most);
         } else {
             idle_wait = FOLLOW_ACTIVE;
         }

@@ -1,15 +1,17 @@
 // A turn's work on screen, and the pictures its agent looked at, after the desktop's components/thread/live-card.tsx and image.tsx.
-import { useEffect, useState } from "react";
+import { useContext, useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Item, Turn } from "../../../../app/shared/thread";
 import { isLive } from "../../../../app/shared/lines";
 import { LIVE_WORDS, stepTitle, type Surface, type Used, usedNames } from "../../../../app/shared/live-work";
 import { useHeld, useSeenWords } from "../../../../app/shared/thread-rows";
+import { IMAGE_WORDS } from "../../../../app/shared/words";
 import { Cursor, Globe, Phone } from "../../../../app/ui/src/icons";
 import { Images } from "../../../../app/ui/src/icons/browser";
 import { sheet } from "../../sheets/open";
 import { color, radius, space } from "../../theme";
-import { type Picture, ThreadImage, usePicture } from "../Image";
+import { FindMarks } from "../Find";
+import { type Picture, ThreadImage } from "../Image";
 import { useThreadSession } from "../session-context";
 import { type IconType, RowIcon, s, StepIcon, Toggle, useKept, Words } from "./parts";
 
@@ -56,35 +58,31 @@ export function LiveRow({ used, turn }: { used: Used; turn: Turn | undefined }) 
   );
 }
 
-/** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small; one that's gone is only counted. */
+/** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small. Folded, and none fetched, until it's opened; one that can't load says so. */
 export function SeenRow({ keep, members }: { keep: string; members: readonly Item[] }) {
   const { words, live, seen } = useSeenWords(members);
-  const [open, setOpen] = useKept(`${keep}:seen`, true);
-  const [gone, setGone] = useState<readonly string[]>([]);
-  const pictures = seen.flatMap((step): Picture[] => (step.picture && !gone.includes(step.picture) ? [{ attachment: step.picture, label: step.input }] : []));
+  const [open, setOpen] = useKept(`${keep}:seen`);
+  // A step of find to one of its pictures opens it.
+  const marks = useContext(FindMarks);
+  const opens = marks?.opens && members.some((step) => step.id === marks.item) ? marks.at : undefined;
+  useEffect(() => void (opens && setOpen(true)), [opens]);
+  const pictures = seen.flatMap((step): Picture[] => (step.picture ? [{ attachment: step.picture, label: step.input }] : []));
   return (
     <View>
-      <Toggle open={open} label={words} empty={!pictures.length} onPress={() => setOpen(!open)}>
+      <Toggle open={open} label={words} empty={!seen.length} onPress={() => setOpen(!open)}>
         <StepIcon icon={Images} />
         <Words verb={words} live={live} />
       </Toggle>
-      {open && pictures.length > 0 && (
+      {open && seen.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.strip} contentContainerStyle={{ gap: space(2) }}>
           {pictures.map((picture) => (
-            <Seen key={picture.attachment} picture={picture} set={pictures} onGone={() => setGone((was) => [...was, picture.attachment])} />
+            <ThreadImage key={picture.attachment} {...picture} set={pictures} style={st.seen} whole fit />
           ))}
+          {pictures.length < seen.length && <Text style={s.small}>{IMAGE_WORDS.missing}</Text>}
         </ScrollView>
       )}
     </View>
   );
-}
-
-function Seen({ picture, set, onGone }: { picture: Picture; set: readonly Picture[]; onGone: () => void }) {
-  const { failed } = usePicture(picture);
-  useEffect(() => {
-    if (failed) onGone();
-  }, [failed]);
-  return <ThreadImage {...picture} set={set} style={st.seen} whole fit />;
 }
 
 const st = StyleSheet.create({

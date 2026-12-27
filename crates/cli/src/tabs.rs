@@ -156,7 +156,9 @@ fn lock(data: &Path, id: &str) -> io::Result<File> {
     if is_home(id) {
         projects::lock(data, "home-tabs.lock")
     } else {
+        // A deleted chat has no folder to lock: said as every other command says it.
         worktrees::lock(&core::session_dir(data, id))
+            .map_err(|e| core::load(data, id).err().unwrap_or(e))
     }
 }
 

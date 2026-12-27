@@ -2,8 +2,9 @@ import { useState } from "react";
 
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
+import { homeProject, newSession } from "../home/start";
 import { Folder } from "../icons";
-import { AskIdentity } from "../onboarding/sources";
+import { AskIdentity } from "../onboarding/source-panes";
 import { BrandMark } from "../settings/plugins-marks";
 import { ProjectBadge } from "../sidebar/row";
 import { ADD_WORDS } from "../../../shared/projects";
@@ -20,11 +21,16 @@ export function CandidateIcon({ candidate }: { candidate: Candidate }) {
   return <Folder className="size-icon-sm shrink-0 text-faint-foreground" />;
 }
 
-/** Under a project's group while ⌘K or Open Folder adds it: what it's doing, git's name and email when it asks, or why it failed with Retry and Remove. */
+/** Under a project's group while it's being added: what it's doing, git's name and email when it asks, or why it failed with Retry and Remove. */
 export function AddStrip({ project }: { project: Shown }) {
   const task = useTask(project.id);
   const [who, setWho] = useState<GitIdentity | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Runs it again, the keyboard back in Home's composer while Home is on it: what was pressed goes. */
+  const again = (given?: GitIdentity) => {
+    if (homeProject() === project.id && !window.location.hash) newSession(project.id);
+    return retryAdd(project.id, given);
+  };
   if (task && (task.ask || task.error || project.pending)) {
     const ask = who ?? task.ask;
     return (
@@ -36,23 +42,22 @@ export function AddStrip({ project }: { project: Shown }) {
           </>
         )}
         {ask && !task.error && (
-          <>
+          <form className="contents" onSubmit={(event) => (event.preventDefault(), setBusy(true), void again(ask).finally(() => setBusy(false)))}>
             <AskIdentity who={ask} onChange={setWho} busy={busy} />
             <button
-              type="button"
+              type="submit"
               disabled={busy || !ask.name.trim() || !ask.email.trim()}
               className="new-project-go h-7 cursor-pointer rounded-control text-xs font-semibold"
-              onClick={() => (setBusy(true), void retryAdd(project.id, ask).finally(() => setBusy(false)))}
             >
               {ADD_WORDS.add}
             </button>
-          </>
+          </form>
         )}
         {task.error && (
           <>
             <ErrorLine error={task.error} className="text-xs" />
             <div className="flex gap-1.5">
-              <button type="button" className="new-project-go h-7 flex-1 cursor-pointer rounded-control text-xs font-semibold" onClick={() => void retryAdd(project.id)}>
+              <button type="button" className="new-project-go h-7 flex-1 cursor-pointer rounded-control text-xs font-semibold" onClick={() => void again()}>
                 {ADD_WORDS.retry}
               </button>
               <button type="button" data-alt className="new-project-go h-7 flex-1 cursor-pointer rounded-control text-xs font-semibold" onClick={() => dropAdd(project.id)}>

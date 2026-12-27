@@ -102,7 +102,9 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
             .insert(wid.into(), Instant::now());
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
-            if let Err(e) = end(&data, &wid, &path) {
+            if let Err(e) = end(&data, &wid, &path)
+                && here(&data, &wid)
+            {
                 eprintln!("brigadierd: what worker {wid} left running: {e}");
             }
         });
@@ -140,11 +142,18 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
             (KEPT.lock().unwrap_or_else(|e| e.into_inner()))
                 .get_or_insert_default()
                 .insert(wid.clone(), Instant::now());
-            if let Err(e) = close(&data, &wid) {
+            if let Err(e) = close(&data, &wid)
+                && here(&data, &wid)
+            {
                 eprintln!("brigadierd: closing worker {wid}'s agent: {e}");
             }
         });
     }
+}
+
+/// Whether the worker still is: one deleted meanwhile has nothing left to say of it.
+fn here(data: &Path, wid: &str) -> bool {
+    core::session_dir(data, wid).join("session.json").exists()
 }
 
 /// Takes a finished worker's build output, one worker at a time: once as its log stands, and again
@@ -177,7 +186,9 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
             // A build can still append to the set-aside folder: the existing retry must finish it.
             Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
             done => {
-                if let Err(e) = done {
+                if let Err(e) = done
+                    && here(&data, &wid)
+                {
                     eprintln!("brigadierd: worker {wid}'s build output: {e}");
                 }
                 let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());

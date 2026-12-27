@@ -41,6 +41,8 @@ export type HomeProps = {
   /** undefined while the projects load. */
   projects: readonly DraftProject[] | undefined;
   project: DraftProject | null;
+  /** The name of the picked project still being added. */
+  adding?: string;
   onProject: (id: string) => void;
   /** Opens Add project, on a typed folder if any. */
   onAddProject: (path: string) => void;
@@ -207,7 +209,7 @@ export function HomeView(props: HomeProps) {
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
     <div className={projects ? "flex min-w-0" : "invisible flex min-w-0"}>
-      <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
+      <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} adding={props.adding} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
     </div>
   );
   // Home's and the bar's: one slim field, the moon in it, where and how under it.

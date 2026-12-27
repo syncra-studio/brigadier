@@ -124,9 +124,10 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("from", &num)?;
             copy("to", &num)?;
             copy("side", &|v| v.is_boolean())?;
+            copy("pieces", &|v| v.is_boolean())?;
             out.insert("phone".into(), true.into());
             if op == "thread" {
-                &["from", "to", "side", "since"]
+                &["from", "to", "side", "since", "pieces"]
             } else {
                 &["from", "to", "side"]
             }

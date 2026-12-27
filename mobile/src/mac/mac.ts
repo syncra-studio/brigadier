@@ -15,7 +15,7 @@ import { fast, since, snapshot, reading, placeKey, places, threadPlace, type Pos
 export { readBack, rememberThreadPlace, threadPlace } from "./resume";
 import { focus, linkOf, macNow, onClosed } from "../link";
 import { onCard } from "../liveActivity";
-import { keepRoute } from "../pair/pair";
+import { keepRoute, pieces } from "../pair/pair";
 import { dismissSessionNotifications, forgetPush } from "../push";
 import { laidOver } from "./pending";
 import { onTcp } from "../site/site";
@@ -351,7 +351,7 @@ function watch(id: string, held: Saved | null, mac = macNow()) {
   // A linked chat leaves this screen mounted. Its live reading position still applies while reopening.
   const back = reading.has(placeKey(mac, id)) || (thread.get()?.status === "ready" ? held?.after != null : threadPlace(mac, id));
   const reach = held && back ? { from: held.before ?? 1, ...(held.after != null && { to: held.after }) } : {};
-  const re = send(mac, { op: "thread", session: id, ...reach, ...since(mac, held) }, (reply) => {
+  const re = send(mac, { op: "thread", session: id, ...reach, ...since(mac, held), ...(pieces(mac) && { pieces: true }) }, (reply) => {
     if (re !== threadRe || threadMac !== mac || thread.get()?.id !== id) return;
     // The stream ended first: the thread waits for its computer, and the next sign-in asks again (`start`).
     if (reply.error === "closed") return;
@@ -478,6 +478,7 @@ function applyThread(frame: Frame) {
   // Each item's place, kept across pushes so a streamed token costs a lookup, not a rebuild; made again when the items are another list.
   if (itemsAt !== open.session.items) itemAt = new Map(open.session.items.map((item, at) => [item.id, at]));
   const session = applyThreadFrame(open.session, frame, open.session.before ?? null, open.session.after ?? null, itemAt);
+  if (!session) return watch(open.id, null, threadMac);
   itemsAt = session.items;
   threadN = frame.n;
   // Its Mockups board, whole, when Rust's board file changed; null once it's gone.

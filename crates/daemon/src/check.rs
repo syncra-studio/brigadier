@@ -10,6 +10,10 @@ use std::thread;
 pub fn turn_ended(data: &Path, row: &Value, was: Option<&(Value, bool, Option<u64>)>, looked: u64) {
     let id = row["id"].as_str().unwrap_or("");
     brigadier::rename::auto::maybe(data, row, was, looked);
+    // No thread for each session at startup: few hold one.
+    if !core::summary::flag(&core::session_dir(data, id)).exists() {
+        return;
+    }
     let (data, id): (PathBuf, String) = (data.into(), id.into());
     thread::spawn(move || check(&data, &id));
 }
@@ -18,10 +22,7 @@ fn check(data: &Path, id: &str) -> Option<()> {
     let dir = core::session_dir(data, id);
     let f = core::fold(&dir, true).ok()?.fold;
     if f.turn.is_none() {
-        let flag = core::summary::flag(&dir);
-        if flag.exists() {
-            let _ = std::fs::remove_file(flag);
-        }
+        let _ = std::fs::remove_file(core::summary::flag(&dir));
     }
     Some(())
 }

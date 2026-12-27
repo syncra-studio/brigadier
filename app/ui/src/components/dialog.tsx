@@ -152,12 +152,13 @@ export function DialogDescription({ className, ...props }: Omit<BaseDialog.Descr
 
 /**
  * The large glass sheet over whatever is open, Esc and a click outside closing it: Extensions, Pull requests, Notes. A
- * page's (`page`, a route's) keeps its keys, Back and Forward working in it (titlebar's `blocked`).
+ * page's (`page`, a route's) keeps its keys, Back and Forward working in it (titlebar's `blocked`). `focus`: where the keyboard goes
+ * as it opens and shuts.
  */
-export function Sheet({ open, onClose, title, page, children }: { open: boolean; onClose: () => void; title: string; page?: boolean; children: ReactNode }) {
+export function Sheet({ open, onClose, title, page, focus, children }: { open: boolean; onClose: () => void; title: string; page?: boolean; focus?: Pick<BaseDialog.Popup.Props, "initialFocus" | "finalFocus">; children: ReactNode }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent frame={SHEET_FRAME} data-sheet data-page={page || undefined}>
+      <DialogContent frame={SHEET_FRAME} data-sheet data-page={page || undefined} {...focus}>
         <DialogTitle className="sr-only">{title}</DialogTitle>
         {children}
       </DialogContent>
