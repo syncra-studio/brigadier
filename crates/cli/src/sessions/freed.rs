@@ -242,7 +242,7 @@ pub fn sweep(data: &Path) {
     for id in core::ids(data) {
         let dir = core::session_dir(data, &id);
         let Some(chosen) =
-            session::stopping(&dir, since()).filter(|_| !dir.join(workers::CLOSING).exists())
+            session::stopping(&dir, since()).filter(|_| !workers::closing(data, &id))
         else {
             continue;
         };
