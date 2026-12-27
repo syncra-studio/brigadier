@@ -111,21 +111,37 @@ async function cell(name) {
   } catch (e) { r.failed = String(e?.stack ?? e).slice(0, 2000); say(`${name}: failed, ${String(e).slice(0, 300)}`) }
   convs = talks()
   const use = book.usage(), mine = convs.filter((c) => c.main), others = convs.filter((c) => !c.main), set = (key) => [...new Set(mine.flatMap((c) => [...c[key]]))]
-  const ranModel = mine.length ? set('models') : [book.ran()].filter(Boolean)
-  const ranEffort = mine.length ? set('efforts') : agent === 'antigravity' && use ? [EFFORT] : []
-  const ranPerms = mine.length ? set('permissions') : a?.permissions?.() ?? (ours && a?.level?.() === 'full' ? ['full'] : [])
+  const ranModel = mine.length && set('models').length ? set('models') : [book.ran()].filter(Boolean)
+  const ranEffort = set('efforts')
+  const ranPerms = [...new Set([...set('permissions'), ...(a?.permissions?.() ?? [])])]
   const appLevel = a?.level?.() ?? undefined
   // By day the person waits for the main conversation's last word; by night whatever still works for them counts.
   const end = Math.max(...(night || !mine.length ? convs : mine).map((c) => c.last), ...(agent === 'antigravity' ? book.turns().map((t) => t.to) : []), r.sent ?? 0)
   Object.assign(r, { ms: end - r.sent, waited: r.step_ins.reduce((n, s) => n + (s.answered ? s.answered - s.at : 0), 0), usage: use, ...price(use), ran: { model: ranModel, effort: ranEffort, permissions: ranPerms, ...(appLevel ? { app_level: appLevel } : {}) },
     helpers: { n: others.length, tokens: others.reduce((n, c) => n + c.requests.reduce((m, q) => m + q.tokens, 0), 0) }, ...extras(convs), peeked: convs.some((c) => c.peeked) })
   if (!r.failed && !use) r.failed = 'no record of any request'
-  const fullOk = (!ours || appLevel === 'full') && (
-    agent === 'claude' ? ranPerms.length > 0 && ranPerms.every((p) => p === 'bypassPermissions')
-      : agent === 'codex' ? ranPerms.length > 0 && ranPerms.every((p) => p === 'danger-full-access/never' || p === 'danger-full-access/granular:none')
-        : ranPerms.length > 0 && ranPerms.every((p) => p === 'dangerously-skip-permissions' || p === 'full')
-  )
-  r.proven = r.ran.model.length === 1 && r.ran.model[0].includes(model) && r.ran.effort.length === 1 && r.ran.effort[0] === EFFORT && fullOk
+  const modelOk = ranModel.length ? ranModel.length === 1 && ranModel[0].includes(model) : null
+  const effortOk = ranEffort.length ? ranEffort.length === 1 && ranEffort[0] === EFFORT : null
+  const permsOk = (() => {
+    if (agent === 'claude') {
+      if (!ranPerms.length) return null
+      if (!ranPerms.every((p) => p === 'bypassPermissions')) return false
+      return ours ? (appLevel ? appLevel === 'full' : null) : app === 't3' && appLevel ? appLevel === 'full-access' : true
+    }
+    if (agent === 'codex') {
+      if (!ranPerms.length) return null
+      if (!ranPerms.every((p) => p === 'danger-full-access/never' || p === 'danger-full-access/granular:none')) return false
+      return ours ? (appLevel ? appLevel === 'full' : null) : app === 't3' && appLevel ? appLevel === 'full-access' : true
+    }
+    if (ours || app === 't3') {
+      const want = ours ? 'full' : 'full-access'
+      if (ranPerms.some((p) => p !== 'always-proceed' && p !== 'request-review')) return false
+      if (ranPerms.length && ranPerms.every((p) => p === 'always-proceed')) return appLevel ? appLevel === want : ours ? null : true
+      return appLevel ? appLevel === want : null
+    }
+    return ranPerms.length ? ranPerms.every((p) => p === 'always-proceed') : null
+  })()
+  r.proven = [modelOk, effortOk, permsOk].includes(false) ? false : [modelOk, effortOk, permsOk].includes(null) ? null : true
   fs.writeFileSync(`${out}/records.jsonl`, `${book.lines().join('\n')}\n`)
   fs.rmSync(dirStart, { recursive: true, force: true })
   fs.writeFileSync(`${out}/cell.json`, JSON.stringify(r, null, 1))
@@ -176,7 +192,7 @@ function table(round_) {
   const line = (r) => (r.missing || r.failed ? [r.cell, r.missing ? 'not run yet' : `did not run: ${r.failed.split('\n')[0].slice(0, 80)}`] : [
     r.cell, `${good(r)}/${Object.keys(r.parts).length}`, time(r.ms), count(r.usage.tokens), `$${r.usd.toFixed(2)}${r.unpriced ? '+' : ''}`, `${r.step_ins.length} (${['question', 'permission', 'continue', 'mockup'].map((k) => kinds(r, k)).join('/')})`, time(r.waited),
     r.ended + (r.step_ins.length && round_ === 'night' ? `, first asked at ${time(r.step_ins[0].at)}` : r.ended === 'stalled' ? ` at ${time(r.ms)}` : ''),
-    `${r.helpers.n}, ${count(r.helpers.tokens)}`, ...[r.drawings, r.mockups].map((x) => (x.n || x.tokens ? `${x.n}, ${time(x.ms)}, ${count(x.tokens)}` : 'no')), `${r.ran.model} ${r.ran.effort} ${r.ran.permissions?.join(',') || '?'}${r.proven ? '' : ' NOT AS ASKED'}${r.peeked ? ', SAW THE CHECKS' : ''}`])
+    `${r.helpers.n}, ${count(r.helpers.tokens)}`, ...[r.drawings, r.mockups].map((x) => (x.n || x.tokens ? `${x.n}, ${time(x.ms)}, ${count(x.tokens)}` : 'no')), `${r.ran.model?.join(',') || '?'} ${r.ran.effort?.join(',') || '?'} ${[...(r.ran.permissions ?? []), ...(r.ran.app_level ? [`app:${r.ran.app_level}`] : [])].join(',') || '?'}${r.proven === true ? '' : r.proven === false ? ' NOT AS ASKED' : ' not shown'}${r.peeked ? ', SAW THE CHECKS' : ''}`])
   const HEAD = ['Chat', 'Works', 'Time', 'Tokens', 'List price', 'Step-ins (question/permission/continue/mockup)', 'Person took', 'Ended', 'Helpers', 'Drawings (time, tokens)', 'Mockups (time, tokens)', 'Ran']
   const groups = [...new Set(rows.map((r) => `${r.job}|${r.agent}|${r.app}`))].map((g) => { const all = rows.filter((r) => `${r.job}|${r.agent}|${r.app}` === g), ok = all.filter((r) => !r.missing && !r.failed), [job, agent, app] = g.split('|'), mid = (f) => middle(ok.map(f))
     return [job, NAMES[app], agent, `${ok.length} of ${all.length}`, ok.length ? `${ok.filter((r) => good(r) === Object.keys(r.parts).length).length} of ${ok.length}` : '-', ok.length ? `${mid(good)}/${Object.keys(ok[0].parts).length}` : '-', time(mid((r) => r.ms)), count(mid((r) => r.usage.tokens)), ok.length ? `$${mid((r) => r.usd).toFixed(2)}` : '-', String(mid((r) => r.step_ins.length) ?? '-')] })

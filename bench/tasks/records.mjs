@@ -1,20 +1,102 @@
-// What the CLIs' own records say beside the totals (those come from drills/rivals.mjs): which model and effort ran, who
-// helped, when the last thing happened, a question still open, and what drawings and mockups took.
+// What the CLIs' own records say beside the totals (those come from drills/rivals.mjs): which model, effort and
+// permissions ran, who helped, when the last thing happened, a question still open, and what drawings and mockups took.
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const ls = (d, o) => { try { return fs.readdirSync(d, o) } catch { return [] } }
+const real = (p) => { try { return fs.realpathSync(p) } catch { return p } }
 const slug = (p) => p.replace(/[^a-zA-Z0-9]/g, '-')
 const ASK = /^(AskUserQuestion|request_user_input)$/
 const flat = (x) => (typeof x === 'string' ? x : JSON.stringify(x ?? ''))
 
+function fields(b) {
+  const o = {}
+  let i = 0
+  const int = () => { for (let v = 0, m = 1; ; m *= 128) { const x = b[i++]; if (x === undefined) throw new Error('a cut message'); v += (x & 127) * m; if (x < 128) return v } }
+  while (i < b.length) { const k = int(), w = k % 8, n = w === 2 ? int() : w === 1 ? 8 : 4; (o[Math.floor(k / 8)] ??= []).push(w ? b.subarray(i, i += n) : n && int()) }
+  return o
+}
+const pick = (b, ...way) => way.reduce((v, k) => (v instanceof Uint8Array ? fields(v)[k]?.[0] : undefined), b)
+const str = (b) => (b instanceof Uint8Array ? Buffer.from(b).toString() : '')
+
 // Every record under root. Listed before an app starts, it tells what an earlier try at the same chat left.
 export function recordFiles({ root, homes }) {
-  const at = slug(fs.realpathSync(root))
+  const at = slug(fs.realpathSync(root)), seen = new Set()
+  const agy = [homes.antigravity].flat().filter(Boolean).flatMap((d) => ls(d, { recursive: true }).filter((f) => /(^|\/)conversations\/[^/]+\.db$/.test(f)).map((f) => real(`${d}/${f}`))).filter((f) => !seen.has(f) && seen.add(f))
   return [
     ...ls(homes.claude).filter((d) => d === at || d.startsWith(`${at}-`)).flatMap((d) => ls(`${homes.claude}/${d}`, { recursive: true }).filter((f) => f.endsWith('.jsonl')).map((f) => ({ file: `${homes.claude}/${d}/${f}`, kind: 'claude', in: d, top: !f.includes(path.sep) }))),
     ...ls(homes.codex, { recursive: true }).filter((f) => /(^|\/)rollout-.*\.jsonl$/.test(f)).map((f) => ({ file: `${homes.codex}/${f}`, kind: 'codex' })),
+    ...agy.map((file) => ({ file, kind: 'antigravity' })),
   ]
+}
+
+// Antigravity keeps a conversation in a SQLite database of protobuf rows (same layout as drills/rivals.mjs).
+function antigravity(file, at, here, workers) {
+  let db
+  try {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+    db = new DatabaseSync(file, { readOnly: true, timeout: 5000 })
+    const rows = (q) => db.prepare(q).all()
+    const w = str(pick(rows('SELECT data FROM trajectory_metadata_blob')[0]?.data, 1, 1))
+    if (!w) return null
+    const cwd = real(w.startsWith('file:') ? fileURLToPath(w) : w)
+    if (!(cwd === at || cwd.startsWith(`${at}/`))) return null
+    const sub = rows('SELECT 1 FROM parent_references LIMIT 1').length > 0
+    const conv = { file, kind: 'antigravity', main: cwd === here && !sub && !workers.includes(path.basename(file, '.db')), models: new Set(), efforts: new Set(), permissions: new Set(), requests: [], asks: new Map(), first: 0, last: 0, said: '', goal: false, peeked: false }
+    for (const r of rows('SELECT data FROM gen_metadata ORDER BY idx')) {
+      const g = pick(r.data, 1)
+      if (!g) continue
+      const mo = str(pick(g, 19)), ef = str(pick(g, 21)).match(/\(([^)]+)\)\s*$/)?.[1]?.toLowerCase()
+      if (mo) conv.models.add(mo)
+      if (ef) conv.efforts.add(ef)
+    }
+    const seen = new Set()
+    const used = (u, spare) => {
+      if (!u) return 0
+      const id = str(pick(u, 11)) || spare
+      if (seen.has(id)) return 0
+      seen.add(id)
+      const n = (k) => pick(u, k) ?? 0
+      return n(2) + n(5) + n(4) + n(3)
+    }
+    let before = 0, now = null
+    for (const r of rows('SELECT idx, step_type, status, metadata, step_payload FROM steps ORDER BY idx')) {
+      const open_ = [1, 2, 8, 9, 11].includes(r.status)
+      const m = fields(r.metadata ?? Buffer.alloc(0)), when = (k) => (m[k] ? (pick(m[k][0], 1) ?? 0) * 1000 + Math.floor((pick(m[k][0], 2) ?? 0) / 1e6) : 0)
+      const from = when(1), to = Math.max(from, when(6), when(7), when(8))
+      if (from || to) { conv.first ||= from || to; conv.last = Math.max(conv.last, to || from) }
+      if (r.step_type === 14) {
+        const p13 = pick(r.step_payload, 19, 12, 1, 13)
+        if (p13) {
+          const mode = pick(p13, 8, 3, 6), allows = (fields(pick(p13, 42, 2) ?? Buffer.alloc(0))[1] ?? []).map(str)
+          conv.permissions.add(mode === 3 && allows.includes('write_file(*)') ? 'always-proceed' : mode === 2 ? 'auto' : mode === 1 ? 'request-review' : `mode:${mode ?? '?'}`)
+        }
+      }
+      if (r.step_type === 15 || r.step_type === 23) conv.requests.push(now = { id: r.idx, from: before || from, to: to || from, tokens: 0, calls: [] })
+      else if (now && (to || from)) now.to = Math.max(now.to, to || from)
+      let tok = 0
+      for (const [i, t] of (m[28] ?? []).entries()) tok += used(pick(t, 2), `${r.idx}:${i}`)
+      tok += used(m[9]?.[0], String(r.idx))
+      if (tok && now) now.tokens += tok
+      if (r.step_type === 15) {
+        const text = str(pick(r.step_payload, 20, 1))
+        if (text) conv.said = text
+        const calls = (fields(pick(r.step_payload, 20) ?? Buffer.alloc(0))[7] ?? []).map((c) => ({ id: str(pick(c, 1)), name: str(pick(c, 2)), args: str(pick(c, 3)) }))
+        for (const [i, c] of calls.entries()) {
+          now.calls.push(c.args)
+          if (!/^ask_?question$/i.test(c.name) || open_) continue
+          let questions = []
+          try { questions = JSON.parse(c.args).questions ?? [] } catch {}
+          conv.asks.set(c.id, { ts: to || from, step: r.idx + 1 + i, questions })
+        }
+      }
+      if (!open_) for (const [k, a] of conv.asks) if (a.step === r.idx) conv.asks.delete(k)
+      if (r.step_type !== 14 && /bench\/tasks\b/.test(str(r.step_payload))) conv.peeked = true
+      if (to || from) before = to || from
+    }
+    return conv.requests.length ? conv : null
+  } catch { return null } finally { try { db?.close() } catch {} }
 }
 
 // Each conversation held under root and not in old: its requests, each with its time (from what came before it to its last step's end),
@@ -24,6 +106,7 @@ export function conversations({ root, dir, homes, old, workers = '' }) {
   const all = []
   for (const c of recordFiles({ root, homes })) {
     if (old.has(c.file)) continue
+    if (c.kind === 'antigravity') { const conv = antigravity(c.file, at, here, workers); if (conv) all.push(conv); continue }
     if (c.kind === 'claude') c.cwd = c.top && c.in === slug(here) ? here : c.in
     const lines = fs.readFileSync(c.file, 'utf8').split('\n').flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
     if (c.kind === 'codex') {

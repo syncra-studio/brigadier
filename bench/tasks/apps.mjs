@@ -5,11 +5,12 @@
 // - Plain Claude:       --permission-mode bypassPermissions --allow-dangerously-skip-permissions
 // - Plain Codex:        trusted folder in $CODEX_HOME/config.toml + approvalPolicy: 'never', sandbox: 'danger-full-access'
 //                       on thread/start (and thread/settings/update) + sandboxPolicy: { type: 'dangerFullAccess' } on turn/start
-// - Plain Antigravity:  --dangerously-skip-permissions
-// - Brigadier:          settings.json default_level: 'full' + `brigadier start --level full` (lead and workers inherit full)
-// - Orca:               `orca-ide agent launch` starts Claude in bypassPermissions and Codex in danger-full-access/never as shipped
-// - T3:                 `orchestration.launchThread` passes runtimeMode: 'full-access' (drills/rivals.mjs)
-// Each chat's CLI record is checked by records.mjs + run.mjs so r.proven only passes when full access actually took.
+// - Plain Antigravity:  --dangerously-skip-permissions (init event + DB step 14 record always-proceed)
+// - Brigadier:          settings.json default_level: 'full' + `brigadier start --level full` (session.json records level: 'full')
+// - Orca:               `orca-ide agent launch` starts Claude (bypassPermissions), Codex (danger-full-access/never) and Antigravity (always-proceed) as shipped
+// - T3:                 `orchestration.launchThread` passes runtimeMode: 'full-access' (recorded in statev2.sqlite)
+// Each chat's CLI/app record is checked by records.mjs + run.mjs so r.proven passes only when recorded settings match,
+// fails when they conflict (NOT AS ASKED), and stays null (not shown) when nothing recorded them.
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -86,9 +87,10 @@ async function codex({ bin, dir, model, effort, night, homes }) {
 
 // Antigravity at full access: stream-json headless mode with --dangerously-skip-permissions.
 function antigravity({ bin, dir, model, effort }) {
-  let going = false, said = '', error = null
+  let going = false, said = '', error = null, permMode = null
   const p = lines(bin, ['--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--effort', effort, '--dangerously-skip-permissions'], dir, (m) => {
     if (m.gone) { error = m.gone; going = false }
+    if (m.event === 'init' && m.init?.permission_mode) permMode = m.init.permission_mode
     if (m.event === 'result') {
       going = false
       said = m.result?.response ?? said
@@ -98,8 +100,21 @@ function antigravity({ bin, dir, model, effort }) {
   return {
     send: (text) => { going = true; error = null; p.write({ event: 'user', message: { content: text } }) },
     busy: () => going, open: () => [], said: () => said, error: () => error, end: p.kill, answer: () => {},
-    permissions: () => ['dangerously-skip-permissions'],
+    permissions: () => (permMode ? [permMode] : []),
   }
+}
+
+function t3Level(folder) {
+  let db
+  try {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+    db = new DatabaseSync(`${folder}/t3/userdata/statev2.sqlite`, { readOnly: true, timeout: 5000 })
+    const modes = new Set()
+    for (const tbl of ['orchestration_v2_projection_threads', 'provider_session_runtime', 'projection_threads']) {
+      try { for (const r of db.prepare(`SELECT DISTINCT runtime_mode FROM ${tbl} WHERE runtime_mode IS NOT NULL`).all()) modes.add(r.runtime_mode) } catch {}
+    }
+    return modes.size ? [...modes].sort().join(',') : null
+  } catch { return null } finally { try { db?.close() } catch {} }
 }
 
 export async function plain(c) {
@@ -123,7 +138,7 @@ export async function rival(c) {
       if (a.asked() && !a.answered()) wait([{ question: t }], send)
     }, (e) => { error = String(e.message ?? e); if (/asks for something/.test(error)) items.set(++n, { id: n, kind: PERMISSION, text: error }) }).finally(() => { going = false })
   }
-  return { send: (text) => send(c.night ? `/goal ${text}` : text), busy: () => going, open: () => [...items.values()], said: () => said, error: () => error ?? a.failed(), folder: () => c.dir, end: () => a.end(), answer: (i, text) => { items.delete(i.id); i.then?.(text) } }
+  return { send: (text) => send(c.night ? `/goal ${text}` : text), busy: () => going, open: () => [...items.values()], said: () => said, error: () => error ?? a.failed(), folder: () => c.dir, level: () => (c.app === 't3' ? t3Level(c.folder) : null), end: () => a.end(), answer: (i, text) => { items.delete(i.id); i.then?.(text) } }
 }
 
 // Orca by night: the CLI's /goal, typed into the terminal Orca opens it in. A first prompt can't carry it, as Codex takes
