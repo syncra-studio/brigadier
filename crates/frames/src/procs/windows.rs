@@ -223,7 +223,13 @@ pub fn cwd(pid: i32) -> Option<PathBuf> {
 
 /// The TCP ports a process listens on, one it holds on IPv4 and IPv6 once.
 pub fn listening(pid: i32) -> BTreeSet<u16> {
-    let mut ports = BTreeSet::new();
+    let own = listeners().into_iter().filter(|l| l.1 == pid);
+    own.map(|l| l.0).collect()
+}
+
+/// Every TCP port listened on, on any address, with its process.
+pub fn listeners() -> Vec<(u16, i32)> {
+    let mut found = vec![];
     // MIB_TCPROW_OWNER_PID and MIB_TCP6ROW_OWNER_PID in u32 words: (size, local port, owner).
     for (family, words, port, owner) in [(AF_INET, 6, 2, 5), (AF_INET6, 14, 5, 13)] {
         let mut size = 0u32;
@@ -238,12 +244,10 @@ pub fn listening(pid: i32) -> BTreeSet<u16> {
         }
         let n = buf[0] as usize;
         for row in buf[1..].chunks_exact(words).take(n) {
-            if row[owner] as i32 == pid {
-                ports.insert(u16::from_be(row[port] as u16));
-            }
+            found.push((u16::from_be(row[port] as u16), row[owner] as i32));
         }
     }
-    ports
+    found
 }
 
 /// Not known here: see STDIO_KNOWN.

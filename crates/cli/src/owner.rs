@@ -33,6 +33,7 @@ pub fn ensure(data: &Path, spec: &Spec) -> io::Result<()> {
         spawn_host(data, &dir, true)?;
     }
     let deadline = Instant::now() + Duration::from_secs(5);
+    let mut pause = Duration::from_millis(1);
     loop {
         match wire::connect(&dir.join("s"), Duration::from_secs(2)) {
             Ok(_) if lock_held(&dir.join("owner.lock")) => {
@@ -45,7 +46,10 @@ pub fn ensure(data: &Path, spec: &Spec) -> io::Result<()> {
                     silent(e, "Try again in a moment.").to_string(),
                 ));
             }
-            _ => thread::sleep(Duration::from_millis(20)),
+            _ => {
+                thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(15));
+            }
         }
     }
 }

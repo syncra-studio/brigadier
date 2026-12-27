@@ -6,7 +6,8 @@
 #   state: skeleton (Brigadier today), legacy (the old summary note); workers are scripted mock agents, the lead is the
 #   model under test
 #   longhaul (only when BENCH_DRILLS names it): plain (the CLI as shipped), capped (the CLI's own compaction at
-#   Brigadier's line), skeleton (Brigadier at its own defaults): one day-long chat with a model switch halfway
+#   Brigadier's line), skeleton (Brigadier at its own defaults), orca and t3 (the Orca and T3 apps as shipped):
+#   one day-long chat with a model switch halfway
 # The model and the ceiling each run uses are the ones run.json names: MODELS=<agent>=<model> and AT, read by the
 # drill, which refuses any other spelling. Env from bench.sh. Writes raw/<cell>.jsonl, the transcripts and raw
 # answers under raw/<cell>/, and metrics.json.
@@ -29,8 +30,8 @@ cell() { # <kind> <arm> <agent> <model> <seed>
   local t=$SECONDS at=(AT="$BENCH_AT")
   # longhaul's line is Brigadier's own unless the run sets one; its length, switch and caps are the run's.
   [[ $1 == longhaul ]] && at=(${BENCH_LONGHAUL_AT:+AT="$BENCH_LONGHAUL_AT"} TURNS="$BENCH_LONGHAUL_TURNS" SWITCH="$BENCH_SWITCH"
-    TOKENS="$BENCH_LONGHAUL_TOKENS" MINUTES="$BENCH_LONGHAUL_MINUTES")
-  env ${BENCH_HOME:+HOME="$BENCH_HOME"} MODELS="$3=$4" "${at[@]}" FILES="$BENCH_FILES" LINES="$BENCH_LINES" OUT="$RAW/$name" \
+    TOKENS="$BENCH_LONGHAUL_TOKENS" MINUTES="$BENCH_LONGHAUL_MINUTES" APPS="$BENCH_APPS")
+  env ${BENCH_HOME:+HOME="$BENCH_HOME"} MODELS="$3=$4" ${BENCH_EFFORT:+EFFORT="$BENCH_EFFORT"} "${at[@]}" FILES="$BENCH_FILES" LINES="$BENCH_LINES" OUT="$RAW/$name" \
     DRILL_ROOT="$SCR/$name/root" BIN="$bin" node "$TREE/drills/drill.mjs" "$1" "$2" "$5" "$3" > "$RAW/$name.jsonl" 2> "$RAW/$name.err"
   local c=$?
   echo "$name: exit $c in $((SECONDS - t)) s"

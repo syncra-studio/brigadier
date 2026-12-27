@@ -3,7 +3,7 @@
 
 use super::measured::{measured_in, summed_stat};
 use super::review::{self, last_by};
-use super::{Res, open, path_of, take};
+use super::{Res, open, path_of, standing, take, told};
 use crate::owner;
 use crate::workers::{Link, git, read_json, write_json};
 use brigadier_core::{self as core};
@@ -95,9 +95,6 @@ pub(in crate::workers) struct Of {
     /// Who stopped it (`End::by`).
     pub by: Option<String>,
 }
-
-/// The most a turn the user started in a worker tells its parent, all of it [D303].
-const DIRECT: usize = 1 << 10;
 
 /// `direct`: a turn the user started in it, whose result is at most 1 KB, how it ended, its merge
 /// and the `read` pointer first, and waits quietly for the parent's next input [D303].
@@ -372,8 +369,10 @@ pub(in crate::workers) fn write_as(
     if how == "refused" {
         text += "Its provider's safety checks stopped it and it isn't coming back; sent again, it's likely refused again. Ask the user, or give the work to another agent: `brigadier start --job \"<job>\" --agent <another> --title \"<name>\" \"<brief>\"`.\n";
     }
+    // A review's batch is a pick of its reviewer's words, never the whole.
+    let whole = last.as_ref().is_some_and(|s| s.len() <= super::LAST) && review::batch(l).is_none();
     if direct {
-        text = compact(
+        text = told::compact(
             wid,
             &format!(
                 "Worker {} ({wid}): the turn the user started in it {word}.\n{checks}",
@@ -382,6 +381,7 @@ pub(in crate::workers) fn write_as(
             &merge,
             commits,
             last.as_deref(),
+            whole,
         );
     } else if let Some(s) = last.as_deref() {
         let body = &s[..s.floor_char_boundary(super::LAST)];
@@ -394,7 +394,7 @@ pub(in crate::workers) fn write_as(
         // Its turn's screen recordings, from its own start, not its last wake's.
         let began = (f.ends.get(turn)).and_then(|e| e.iter().map(|e| e.began).min());
         text += &crate::sim::played(data, wid, turn, began, &text);
-        text += &format!("\n`brigadier read {wid}` for more.");
+        text += &format!("\n{}", standing::rest(wid, whole));
     }
     // A lead that waited on this result often went on without ticking its list [D441].
     if core::rebirth::todo() && !direct {
@@ -472,26 +472,4 @@ pub(in crate::workers) fn write_as(
         let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
     }
     Ok(())
-}
-
-/// A turn the user started, told in at most 1 KB: how it ended, its merge, its last message cut to what's left, its `read` [D303].
-fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<&str>) -> String {
-    let merge = match merge.split_once('=') {
-        Some(("merged", base)) => format!("Merged into {base}: yes, {commits} commits.\n"),
-        Some((_, base)) => format!("Merged into {base}: no, {commits} commits of its own.\n"),
-        None => String::new(),
-    };
-    let tail = format!("`brigadier read {wid}` for more.");
-    // The head carries the Checks lines: half the budget at most, so the message keeps the rest.
-    let end = head.floor_char_boundary(head.len().min(DIRECT / 2));
-    let cut = if end < head.len() { "…\n" } else { "" };
-    let mut text = format!("{}{cut}{merge}", &head[..end]);
-    if let Some(last) = last.map(|l| l.trim().to_string()).filter(|l| !l.is_empty()) {
-        let lead = "Its words:\n";
-        let room = DIRECT.saturating_sub(text.len() + lead.len() + tail.len() + 6);
-        let at = last.floor_char_boundary(room.min(last.len()));
-        let cut = if at < last.len() { "…" } else { "" };
-        text += &format!("{lead}{}{cut}\n", &last[..at]);
-    }
-    text + &tail
 }

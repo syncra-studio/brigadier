@@ -188,12 +188,17 @@ export function BrigadierMark({
 /**
  * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars, waving on the drop
  * and lighting up left to right across the ten project colours one beat later (89 BPM), brightening
- * on each beat, then draining back to white as the mark glides up. `loop`: never done (Home's), its
- * colours sweep in, hold and drain out the same way, again, and it waves only while they are in.
+ * on each beat, then draining back to white as the mark glides up. `loop` is Home's: its colours sweep
+ * in and stay, it waves a while and stands still, and waves again each time the user comes back. With
+ * `keepRunning` (the tour's) the colours sweep in, hold and drain out, again, waving only while they are in.
  */
 const LOOP_S = 4.6;
 // After the last column finishes draining (LOOP_S/2 + 0.45 + 0.2), a looping mark rests until the next cycle.
 const LOOP_REST_S = LOOP_S / 2 + 0.65;
+/** How long Home's mark waves, its last 1.5 s easing down to still. */
+const WAVE_S = 7;
+/** Home's colours have come in, and stay in for as long as the window lives. */
+let coloured = false;
 let pausedLoopMarks = 0;
 const loopListeners = new Set<() => void>();
 
@@ -231,6 +236,7 @@ export function IntroMark({
   const thinRefs = useRef<(SVGRectElement | null)[]>([]);
   const fatRefs = useRef<(SVGRectElement | null)[]>([]);
   const stripRefs = useRef<(SVGRectElement | null)[]>([]);
+  const home = Boolean(loop) && !keepRunning;
 
   useEffect(() => {
     let atRest = false;
@@ -242,6 +248,8 @@ export function IntroMark({
     const rest = () => {
       if (atRest) return;
       atRest = true;
+      if (home) coloured = true;
+      const lit = home ? 1 : 0;
       STRIPES.forEach((height, i) => {
         if (prevThin[i] !== height) {
           prevThin[i] = height;
@@ -255,9 +263,9 @@ export function IntroMark({
         }
       });
       prevLit.forEach((was, i) => {
-        if (was !== 0) {
-          prevLit[i] = 0;
-          stripRefs.current[i]?.setAttribute("fill-opacity", "0");
+        if (was !== lit) {
+          prevLit[i] = lit;
+          stripRefs.current[i]?.setAttribute("fill-opacity", String(lit));
         }
       });
     };
@@ -270,6 +278,7 @@ export function IntroMark({
     let raf = 0;
     let wakeTimer: ReturnType<typeof setTimeout> | undefined;
     let done = false;
+    let waveStart: number | undefined;
     const stop = () => {
       if (raf) {
         cancelAnimationFrame(raf);
@@ -280,31 +289,43 @@ export function IntroMark({
         wakeTimer = undefined;
       }
     };
-    const blocked = () => document.hidden || done || (Boolean(loop) && !keepRunning && pausedLoopMarks > 0);
+    const blocked = () => document.hidden || done || (home && pausedLoopMarks > 0);
     const schedule = () => {
       if (blocked() || raf) return;
       raf = requestAnimationFrame(step);
     };
+    const wake = (ms: number) => {
+      wakeTimer = setTimeout(() => {
+        wakeTimer = undefined;
+        schedule();
+      }, ms);
+    };
+    // Home's comes to rest with nothing scheduled; the next onState starts a new wave.
+    const restHome = () => {
+      waveStart = undefined;
+      rest();
+    };
     const step = () => {
       raf = 0;
       if (blocked()) {
-        if (loop && !keepRunning && pausedLoopMarks > 0) rest();
+        if (home) restHome();
         return;
       }
+      // Its colours come in once, so not under the launch screen (splash.tsx).
+      if (home && document.getElementById("splash")) return wake(100);
       const t = clock();
+      const waved = t - (waveStart ??= t);
+      if (home && waved >= WAVE_S) return restHome();
       if (!loop && t >= INTRO_T.markUp[1]) {
         done = true;
         rest();
         return;
       }
-      if (loop) {
+      if (keepRunning) {
         const turn = t % LOOP_S;
         if (turn >= LOOP_REST_S) {
           rest();
-          wakeTimer = setTimeout(() => {
-            wakeTimer = undefined;
-            schedule();
-          }, Math.max(16, Math.ceil((LOOP_S - turn) * 1000)));
+          wake(Math.max(16, Math.ceil((LOOP_S - turn) * 1000)));
           return;
         }
       }
@@ -318,14 +339,18 @@ export function IntroMark({
         const beat = !loop && t >= INTRO_DROP && phase >= 0 ? Math.exp(-phase * 4) : 0;
         const turn = t % LOOP_S;
         const last = STRIPES.length - 1;
+        const swept = STRIPES.map((_, i) => seg(waved, [(i / last) * 0.45, (i / last) * 0.45 + 0.2]));
         const lit = STRIPES.map((_, i) => {
+          if (home) return coloured ? 1 : swept[i]!;
           const pos = i / last;
           const sweepStart = loop ? pos * 0.45 : INTRO_DROP + INTRO_BEAT + pos * 0.45;
           const drain = LOOP_S / 2 + pos * 0.45;
           return loop ? seg(turn, [sweepStart, sweepStart + 0.2]) * (1 - seg(turn, [drain, drain + 0.2])) : seg(t, [sweepStart, sweepStart + 0.2]) * (1 - mu);
         });
-        // Home's waves only where it's coloured, so the plain mark stands still.
-        const wave = (column: number) => (loop ? lit[column]! : amount);
+        if (home && swept[last] === 1) coloured = true;
+        const fade = 1 - easeInOut(seg(waved, [WAVE_S - 1.5, WAVE_S]));
+        // Home's wave comes in with its sweep; the tour's waves only where it's coloured, so the plain mark stands still.
+        const wave = (column: number) => (home ? swept[column]! * fade : loop ? lit[column]! : amount);
 
         STRIPES.forEach((height, i) => {
           const next = height * (1 + wave(i) * 0.22 * Math.sin(t * 6.5 - i * 0.5));
@@ -349,25 +374,31 @@ export function IntroMark({
           }
         });
       }
-      raf = requestAnimationFrame(step);
+      // Home's waves often, so it draws at the working mark's pace (message.tsx), not at every refresh of a fast screen.
+      if (home) wake(document.hasFocus() ? 34 - (performance.now() % (100 / 3)) : 100);
+      else raf = requestAnimationFrame(step);
     };
     const onState = () => {
       if (blocked()) {
         stop();
-        if (loop && !keepRunning && pausedLoopMarks > 0) rest();
+        if (home) restHome();
       } else if (!raf && wakeTimer === undefined) {
         schedule();
       }
     };
     document.addEventListener("visibilitychange", onState);
-    if (loop && !keepRunning) loopListeners.add(onState);
+    if (home) {
+      window.addEventListener("focus", onState);
+      loopListeners.add(onState);
+    }
     onState();
     return () => {
       document.removeEventListener("visibilitychange", onState);
+      window.removeEventListener("focus", onState);
       loopListeners.delete(onState);
       stop();
     };
-  }, [clock, settled, still, loop, keepRunning]);
+  }, [clock, settled, still, loop, keepRunning, home]);
 
   return (
     <svg viewBox="0 0 256 256" aria-hidden className={className}>
@@ -418,7 +449,7 @@ export function IntroMark({
               width={right - left}
               height={288}
               fill={`url(#${gradId})`}
-              fillOpacity={0}
+              fillOpacity={home && (still || coloured) ? 1 : 0}
             />
           );
         })}

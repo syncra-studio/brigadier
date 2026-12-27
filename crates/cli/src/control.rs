@@ -428,7 +428,12 @@ pub(crate) fn send(
     let go = || -> io::Result<Value> {
         let f = core::fold(&spec.dir, true)?;
         crate::models::check_first_login(data, spec, &f.fold, backend)?;
-        let running = child(data, &spec.id);
+        let running = f
+            .fold
+            .child
+            .as_ref()
+            .filter(|c| !c.exited)
+            .and_then(|_| child(data, &spec.id));
         // A launch carries the rules' check and a lead's look-up model as they are now [D376].
         let spec = &crate::routing::told(data, spec);
         Ok(core::send(
