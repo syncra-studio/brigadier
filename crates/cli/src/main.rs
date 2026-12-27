@@ -97,8 +97,10 @@ fn main() {
                 .join(" "),
             (c, cmd) => c.as_str().or(cmd.as_str()).unwrap_or_default().to_string(),
         };
-        if hooks::drives(&command) {
-            eprintln!("{}", hooks::refusal(&session_data()));
+        let data = session_data();
+        let driven = || hooks::drives(&command).then(|| hooks::refusal(&data));
+        if let Some(why) = hooks::no_skill(&input, &data).or_else(driven) {
+            eprintln!("{why}");
             process::exit(2);
         }
         // A page opened in another browser while agents browse in Brigadier's (Settings › Browser).
@@ -123,7 +125,7 @@ fn main() {
                         brigadier_core::adapters::guard::device::SHELL,
                     )
                 })
-                .filter(|_| brigadier::mods::simulators_on(&session_data()))
+                .filter(|_| brigadier::mods::simulators_on(&data))
         {
             eprintln!("{why}");
             process::exit(2);

@@ -134,10 +134,7 @@ fn entries(saved: &Value, dir: &Path) -> Vec<Value> {
 pub(super) fn guard(spec: &Spec, config: &mut Value) {
     let dir = spec.dir.join("oc-guard");
     let me = json!(brigadier_frames::beside("brigadier").display().to_string());
-    let skill = json!(crate::adapters::claude::hooks::no_skill(&spec.told.on));
-    let js = include_str!("guard.js")
-        .replace("__BRIGADIER__", &me.to_string())
-        .replace("__SKILL__", &skill.to_string());
+    let js = include_str!("guard.js").replace("__BRIGADIER__", &me.to_string());
     let written =
         std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("index.js"), js));
     if written.is_ok() {

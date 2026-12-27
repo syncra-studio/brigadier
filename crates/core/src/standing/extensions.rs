@@ -115,13 +115,18 @@ pub fn pin(run: &mut Spec, backend: &str, resumed: bool) {
     }
     kept.insert(backend.into(), run.told.on.clone().into());
     kept.insert("last".into(), run.told.on.clone().into());
+    if !resumed {
+        kept.insert("launch".into(), crate::adapters::uuid().into());
+    }
     // Send waits on this, so only a change is written.
     if kept != before {
         let _ = crate::write_atomic(&path, Value::Object(kept).to_string().as_bytes());
     }
 }
 
-/// The extensions the last launch in `dir` named.
-pub fn launched(dir: &Path) -> Option<Value> {
-    kept(dir).1.remove("last")
+/// The last launch in `dir`: its conversation's own id, and the extensions it named.
+pub fn launched(dir: &Path) -> Option<(Value, Value)> {
+    let mut kept = kept(dir).1;
+    let last = kept.remove("last")?;
+    Some((kept.remove("launch").unwrap_or_default(), last))
 }

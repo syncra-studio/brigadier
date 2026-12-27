@@ -113,6 +113,7 @@ fn told_now(state: &Value, now: &Value) -> Value {
     };
     ext.extend(unheard(state, now));
     out["ext"] = ext.into();
+    out["launch"] = state["launch"].clone();
     out
 }
 
@@ -164,13 +165,28 @@ pub(crate) fn record_launch(data: &Path, sid: &str) {
         true => known_worker(data),
         false => known(data, &list(&super::current(data), "jobs")),
     };
-    now["ext"] = extensions::launched(&dir).into();
-    save_state(&dir.join("jobs-told.json"), &now);
+    // Resumed, it still knows the extensions it was told of; a fresh one, those its launch named.
+    let path = dir.join("jobs-told.json");
+    let mut state = load_state(&path).unwrap_or_else(|| json!({}));
+    let _ = reconcile(data, sid, &mut state);
+    (now["ext"], now["launch"]) = (state["ext"].take(), state["launch"].take());
+    save_state(&path, &now);
+}
+
+/// `settled`, then the extensions a conversation launched fresh since has heard of: its launch's.
+fn reconcile(data: &Path, sid: &str, state: &mut Value) -> bool {
+    let in_flight = settled(data, sid, state);
+    if let Some((launch, ext)) = extensions::launched(&core::session_dir(data, sid))
+        && state["launch"] != launch
+    {
+        (state["launch"], state["ext"]) = (launch, ext);
+    }
+    in_flight
 }
 
 /// Reconciles an in-flight `sent` record against the session's active log: promotes `sent` to
 /// `told` once settled (not refused and not dropped by rewind), or clears it if dropped.
-fn reconcile(data: &Path, sid: &str, state: &mut Value) -> bool {
+fn settled(data: &Path, sid: &str, state: &mut Value) -> bool {
     let Some(cid) = state["sent"]["cid"].as_str().map(String::from) else {
         return false;
     };
@@ -223,8 +239,8 @@ pub(crate) fn updated(data: &Path, sid: &str, cid: &str) -> String {
     };
     // A worker's starts with what its launch named.
     let first = || {
-        let ext = extensions::launched(&spec.dir).filter(|_| spec.naked)?;
-        Some(json!({"ext": ext}))
+        let (launch, ext) = extensions::launched(&spec.dir).filter(|_| spec.naked)?;
+        Some(json!({"ext": ext, "launch": launch}))
     };
     let Some(mut state) = load_state(&path).or_else(first) else {
         if core::session_dir(data, sid).is_dir() {

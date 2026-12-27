@@ -10,16 +10,10 @@ use std::path::Path;
 
 /// The desktop app's synced computer-use skill says computer use is missing; here it's
 /// `brigadier computer`, so that skill is refused with the way to it while that's on [D922].
-pub fn no_skill(on: &[String]) -> String {
-    format!("Not here: {}", no_driving("skill", on))
-}
-
-/// `no_skill` as Claude's hook, which reads the skill's name on stdin.
-pub fn skill(on: &[String]) -> String {
-    format!(
-        "grep -q 'computer-use\"' || exit 0; echo '{}' >&2; exit 2",
-        no_skill(on).replace('\'', r"'\''")
-    )
+pub fn no_skill(input: &Value, data: &Path) -> Option<String> {
+    let name = input["tool_input"]["skill"].as_str()?;
+    (input["tool_name"] == "Skill" && name.ends_with("computer-use"))
+        .then(|| format!("Not here: {}", no_driving("skill", &on(data))))
 }
 
 /// Why a command that drives the user's apps is refused, with the way that stays behind while
