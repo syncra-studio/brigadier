@@ -3,8 +3,8 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier sessions  where your workers and the other sessions stand
   brigadier read <id>[#n]  a session's last messages, or around one reference; --user: only the user's words
   brigadier send <id> "…"  message another session; --wait for its answer
-  brigadier wait [<id>]  wait until a session or worker stops working
-  brigadier start --title "<name>" "<task>"  start a worker in its own worktree; `help start` first
+  brigadier wait [<id>]  wait until a session or worker stops working, up to a timeout, then by message
+  brigadier start --title "<name>" "<task>"  start a worker in its own worktree
   brigadier start --reviewing <id>|session "<brief>"  a review by another agent, only when the user asks for one
   brigadier stop <id>  stop a worker you started
   brigadier new "<message>"  a session or fork for the user, only when they ask for one
@@ -14,15 +14,19 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier keep "<line>"  a goal change or decision that every fresh conversation must start with
   brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
   brigadier preview <name> -- <cmd>  your dev server or test app, reused while running
-  brigadier browser open <url>  your own tab, for every web or local page, screenshot and UI check, unless the user asks for another browser; `help browser` first for longer work
+  brigadier browser open <url>  your own tab, for every web or local page, screenshot and UI check, unless the user asks for another browser
 {command}
-  brigadier draw start "<title>"  a chart, table, tool or form in your reply, when seeing or trying beats reading; not for short answers, prose or diffs; it prints how
-  brigadier overnight  the user's Overnight, only once they turned it on; `help overnight` first
+  brigadier draw start "<title>" [--ask "<send button>"]  a chart, table, tool or, with --ask, a form in your reply, when seeing or trying beats reading; not for short answers, prose or diffs; it prints how; don't repeat it
+  brigadier overnight  the user's Overnight, only once they turned it on
   brigadier repo <name>  in a chat on a folder of repos: your own copy of a repo, before your first edit there
   brigadier instructions  the user's global rules and this project's rule files
-  brigadier show <target>  a file, url, review, terminal or tab beside the chat
+  brigadier show <target>  a file, url, review, terminal or tab beside the chat; alone lists tabs
   brigadier suggest "<reply>" …  next replies to offer, only if useful
-  brigadier offer <tool>  once, when the talk shows a need for a tool that is off, a sign-in or something to repeat (`help features` lists them); never as an ad, never send the user to Settings
-  brigadier context, notes, schedule, spaces, terminal, mcp  what the user sees; their notes, scheduled chats, projects and chats, terminal tabs, MCP servers. Change them only when asked
+  brigadier offer <tool>  once, when the talk shows a need for a tool that is off, a sign-in or something to repeat; never as an ad, never send the user to Settings
+  brigadier context  what the user sees: view, tabs{context}, git
+  brigadier notes [id|add], schedule, spaces  the user's notes, scheduled chats, projects and chats; change them only when asked
+  brigadier terminal  the user's terminal tabs and ! commands: list, read output, open one for them
+  brigadier mcp list|tools|call  the user's MCP servers, account connectors if on, and their tools
+  brigadier help [command|lead|reviews|repos|commits|features]  read features when a task might fit a Brigadier tool
 
-`brigadier help <command>` prints a command's guide; `help lead`, `reviews`, `repos`, `commits` and `features` print those topics. Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
+Every command takes --help, and --json for JSON. Output is capped; each says how to read less.

@@ -1,6 +1,8 @@
-computer-use|command|  brigadier computer  the user's desktop apps, when files, shell and CLIs can't; `help computer` first
-simulators|command|  brigadier sim  iOS Simulators and Android emulators; never Apple's Simulator, Device Hub, simctl boot or the emulator's own window unless the user asked; `help sim` first
-mockups|command|  brigadier mockup draw "<set>" "<the user's words>"  live UI designs in the chat, when the user wants mockups; `help mockup` first
+computer-use|command|  brigadier computer  the user's desktop apps, in the background, when files, shell and CLIs can't
+simulators|command|  brigadier sim  iOS Simulators and Android emulators: always these, never Apple's Simulator, Device Hub, simctl boot or the emulator's own window unless the user asked
+mockups|command|  brigadier mockup draw "<set>" "<the user's words>"  live UI designs in the chat, when the user wants mockups
+computer-use|drive|computer use
+simulators|drive|simulators
 simulators|job|, simulators
 computer-use|job|, and computer use
 simulators|driving|, simulator

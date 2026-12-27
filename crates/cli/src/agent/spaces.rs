@@ -127,7 +127,18 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
                 "`brigadier spaces show` takes one space, by id or name.",
             )),
             (s, None) => view.show(&view.space(s)?),
-            _ => Err(refuse(&listed("Not a spaces command.", HELP, "spaces"))),
+            _ => {
+                // A worker only looks: the first two forms.
+                let reads = HELP
+                    .match_indices('\n')
+                    .nth(1)
+                    .map_or(HELP, |(at, _)| &HELP[..at]);
+                let guide = match crate::workers::link(data, me) {
+                    Some(_) => reads,
+                    None => HELP,
+                };
+                Err(refuse(&listed("Not a spaces command.", guide, "spaces")))
+            }
         };
     }
     if let Some(l) = crate::workers::link(data, me) {

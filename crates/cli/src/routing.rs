@@ -247,6 +247,7 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
         spec.lookups = lookups(data, all);
         spec.told.jobs = jobs::pairs(all);
         spec.told.rule_lines = rules::lines(data);
+        spec.told.drive = job_for(data, &["browser", "simulator", "computer"]);
         sync::seed_told(data, &spec.id, all);
     } else if let Some(l) = link.as_ref().filter(|l| l.asked["skill"].is_null()) {
         spec.told.job = jobs::instructions_of(data, &l.ran);

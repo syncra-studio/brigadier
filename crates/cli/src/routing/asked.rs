@@ -371,7 +371,7 @@ pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
         false => "",
     };
     format!(
-        "{tried}{what} is a worker's: the user's settings explicitly ask for one, so don't ask them. Start it now: `brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\"`. If their own message told you to do it yourself, run this again with --asked \"<those words, three or more in a row, as they wrote them>\"."
+        "{tried}{what} is a worker's: the user's settings explicitly ask for one, so don't ask them. Start it now: `brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\"`. If their own message told you to do it yourself, run this again with --asked \"<those words, three or more in a row, as they wrote them>\", which must say \"yourself\", \"no worker\", \"without a worker\" or \"don't start a worker\"."
     )
 }
 

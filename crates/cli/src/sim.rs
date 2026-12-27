@@ -116,15 +116,13 @@ pub fn agent(
         args.get(1).is_some_and(|v| v == "help") || args.iter().any(|a| a == "--help" || a == "-h");
     if help {
         let verb = args.get(1 + usize::from(args.get(1).is_some_and(|v| v == "help")));
-        if verb.is_none() {
+        if verb.is_none_or(|v| v.starts_with('-')) {
             crate::relay::guides::mark(data, me, "sim");
         }
         return serde_json::json!({"ok": true, "text": usage(verb.map(String::as_str))});
     }
     if !crate::mods::simulators_on(data) {
-        return crate::agent::refuse(
-            "Not sent: Simulators isn't on. If the task needs it: `brigadier offer sim ios|android --why \"…\"`.",
-        );
+        return crate::agent::refuse("Not sent: Simulators isn't on.");
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     use crate::routing::asked;
