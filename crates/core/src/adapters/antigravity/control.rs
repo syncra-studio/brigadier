@@ -3,7 +3,6 @@
 use super::super::{Delivery, base_env, cli_home, denied, files, home_path, s, stopped};
 use crate::Spec;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Environment for `agy acp`: disables background self-update, and keeps extra Brigadier accounts
@@ -123,14 +122,14 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     } else {
         None
     };
-    let mcp = library_mcp(spec);
     let mut open = json!({
         "cwd": spec.cwd,
         "dir": spec.dir.display().to_string(),
         "level": spec.level.as_deref().unwrap_or("ask"),
         "sealed": spec.opts.contains_key("sealed"),
         "summary": spec.opts.contains_key("summary"),
-        "mcpServers": mcp,
+        // None: it reaches every one through `brigadier mcp`, as each agent does.
+        "mcpServers": [],
     });
     if let Some(id) = resume {
         open["resume"] = id.into();
@@ -311,6 +310,8 @@ fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
         let words = asked(r, msg);
         line["after"] =
             format!("Your question's answer, in other words than its options:\n{words}").into();
+        // The user's own words, so they go as theirs; a deny's reason goes as the system's.
+        line["said"] = true.into();
     }
     Ok(line)
 }
@@ -360,80 +361,89 @@ fn question_result(cli: &Value, msg: &Value) -> Value {
     }
 }
 
-/// Reads user & workspace MCP server configs from `~/.gemini/config/mcp_config.json` and
-/// `<folder>/.agents/mcp_config.json`.
+/// The MCP servers of `<folder>/.agents/mcp_config.json`, the user's
+/// `~/.gemini/config/mcp_config.json` and each of their plugins that's on.
 pub fn mcp_servers(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
-    let home = cli_home(spec, ".gemini", "config/mcp_config.json");
-    let mut paths = vec![];
-    if let Some(dir) = folder {
-        paths.push(dir.join(".agents/mcp_config.json"));
-    }
-    paths.push(home);
+    let read = |p: PathBuf| super::worker::json_file(&p).unwrap_or_default();
+    let config = cli_home(spec, ".gemini", "config");
+    let mut plugins: Vec<PathBuf> = (std::fs::read_dir(config.join("plugins")).into_iter())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    plugins.sort();
+    let set = read(config.join("config.json"));
+    // The user's own switch wins over what the plugin says of itself.
+    plugins.retain(|p| {
+        let name = p.file_name().unwrap_or_default().to_string_lossy();
+        (set["plugins"][&*name]["enabled"].as_bool())
+            .unwrap_or_else(|| read(p.join("plugin.json"))["disabled"] != true)
+    });
+    let own = folder.map(|dir| (dir.join(".agents"), false));
+    let all = (own.into_iter())
+        .chain([(config, false)])
+        .chain(plugins.into_iter().map(|p| (p, true)));
     let mut found = vec![];
-    for path in paths {
-        let raw: Value = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+    for (dir, plugin) in all {
+        let path = dir.join("mcp_config.json");
         let src = path.display().to_string();
-        for (name, def) in raw["mcpServers"].as_object().into_iter().flatten() {
-            if def["disabled"] == true {
+        for (name, def) in read(path)["mcpServers"].as_object().into_iter().flatten() {
+            if !def.is_object() || def["disabled"] == true {
                 continue;
             }
             let mut d = def.clone();
             d["name"] = name.as_str().into();
             d["source"] = src.as_str().into();
+            // agy's older key for the same.
+            if d["url"].is_null() && d["serverUrl"].is_string() {
+                d["url"] = d["serverUrl"].clone();
+            }
+            if plugin && d["command"].is_string() {
+                as_plugin(&mut d, &dir, &plugin_data(spec, &dir));
+            }
             found.push(d);
         }
     }
     found
 }
 
-/// Formats Brigadier's library MCP servers for ACP `session/new.mcpServers`, skipping any name
-/// already loaded by the user's profile config so `agy` doesn't duplicate them as `<name>_<hash>`.
-fn library_mcp(spec: &Spec) -> Vec<Value> {
-    let Some(kit) = crate::library::kit(spec, &[], true) else {
-        return vec![];
+/// A plugin's server as agy starts it: told its folder and its `data` one, by variable and by name,
+/// and a relative `cwd` read from the first.
+fn as_plugin(server: &mut Value, dir: &Path, data: &Path) {
+    let [root, data] = [dir, data].map(|p| p.display().to_string());
+    let fill = |v: &mut Value| {
+        if let Some(s) = v.as_str() {
+            *v = (s.replace("${PLUGIN_ROOT}", &root))
+                .replace("${PLUGIN_DATA}", &data)
+                .into();
+        }
     };
-    let own = mcp_servers(spec, Some(Path::new(&spec.cwd)));
-    let existing: BTreeSet<String> = own
-        .iter()
-        .filter_map(|s| s["name"].as_str().map(String::from))
-        .collect();
-    let mut out = vec![];
-    for s in &kit.servers {
-        let name = crate::library::named(s["name"].as_str().unwrap_or(""));
-        if name.is_empty()
-            || existing.contains(&name)
-            || super::super::guard::browser::competes(s).is_some()
-        {
-            continue;
-        }
-        if let Some(url) = s["to"].as_str().or_else(|| s["url"].as_str()) {
-            let headers: Vec<Value> = s["headers"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter_map(|(k, v)| Some(json!({"name": k, "value": v.as_str()? })))
-                .collect();
-            out.push(json!({"type": "http", "name": name, "url": url, "headers": headers}));
-        } else if let Some(cmd) = s["command"].as_str() {
-            let mut args = s["args"].as_array().cloned().unwrap_or_default();
-            let env: Vec<Value> = s["env"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter_map(|(k, v)| Some(json!({"name": k, "value": v.as_str()? })))
-                .collect();
-            // Brigadier's stand-in starts the real one on first use.
-            args.insert(0, json!(cmd));
-            args.insert(0, json!(crate::library::lists_file(spec, s)));
-            args.insert(0, "tool-server".into());
-            let cmd = json!(brigadier_frames::beside("brigadier"));
-            out.push(json!({"name": name, "command": cmd, "args": args, "env": env}));
-        }
+    (server["args"].as_array_mut().into_iter().flatten()).for_each(fill);
+    fill(&mut server["cwd"]);
+    let cwd = dir.join(server["cwd"].as_str().unwrap_or(""));
+    server["cwd"] = cwd.display().to_string().into();
+    if !server["env"].is_object() {
+        server["env"] = json!({});
     }
-    out
+    (server["env"].as_object_mut().into_iter().flatten()).for_each(|(_, v)| fill(v));
+    server["env"]["PLUGIN_ROOT"] = root.as_str().into();
+    server["env"]["PLUGIN_DATA"] = data.as_str().into();
+}
+
+/// Where agy keeps the data of the plugin in `dir`: in its own app folder, the one that has some
+/// already, else the one it uses for this account, made as agy makes it.
+fn plugin_data(spec: &Spec, dir: &Path) -> PathBuf {
+    let mut apps = ["antigravity-cli", "antigravity-acp"];
+    if spec.account.is_some() {
+        apps.reverse();
+    }
+    let at = apps.map(|app| {
+        let kept = cli_home(spec, ".gemini", app).join("plugin_data");
+        kept.join(dir.file_name().unwrap_or_default())
+    });
+    let data = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]).clone();
+    let _ = std::fs::create_dir_all(&data);
+    data
 }
 
 /// Built-in commands + discovered skills from project and global Antigravity folders.

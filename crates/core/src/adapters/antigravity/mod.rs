@@ -1,8 +1,9 @@
 //! Google Antigravity CLI (`agy`): chat runs `agy acp` through Brigadier's helper, one ACP
-//! session per chat, reusing `~/.gemini` by default and isolating added accounts via `GEMINI_HOME`.
+//! session per chat in its own agy folder, made from `~/.gemini` or an added account's `GEMINI_HOME`.
 
 mod control;
 mod events;
+mod hooks;
 mod models;
 mod server;
 mod worker;
@@ -146,11 +147,6 @@ impl Adapter for Antigravity {
         server::run(args)
     }
 
-    /// It starts every tool server with each session and keeps it.
-    fn tool_stand_ins(&self) -> bool {
-        true
-    }
-
     fn can(&self) -> Can {
         Can {
             steer: true,
@@ -183,8 +179,9 @@ impl Adapter for Antigravity {
         control::mcp_servers(spec, folder)
     }
 
-    fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
-        control::mcp_servers(spec, Some(Path::new(&spec.cwd)))
+    /// None: its own folder names no server.
+    fn launched_servers(&self, _: &Spec) -> Vec<Value> {
+        vec![]
     }
 
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
@@ -242,6 +239,7 @@ impl Adapter for Antigravity {
     }
 
     fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
+        worker::forget(spec, resume);
         let Some(exe) = self.exe() else {
             return Ok(());
         };
