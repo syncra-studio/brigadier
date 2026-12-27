@@ -107,6 +107,10 @@ export type BoardFrame = {
   url: string;
   /** Its picture as last captured: for a page whose server is gone, the thread card and the phone. */
   shot?: string | null;
+  /** That picture 480 px wide, for a card in the thread; absent on a design from before it was kept. */
+  small?: string | null;
+  /** The earlier design it is drawn from: that one's look stands in, dimmed, till its own is there. */
+  from?: string | null;
   /** The file it renders, for whoever builds it. */
   path?: string | null;
   x: number;
@@ -163,6 +167,19 @@ export type BoardPin = {
   state: "open" | "working" | "done";
 };
 
+/** One round of a set: each draw is one, holding only the designs it is about. Once it isn't `drawing` it never changes. */
+export type BoardRound = {
+  /** From 1. */
+  round: number;
+  /** Since when it is drawn. */
+  at: number;
+  state: "drawing" | "ready" | "stopped" | "failed";
+  /** Its designs' ids, in order. One still to come is a frame in state `drawing`, with no name where its worker is to name it. */
+  designs: string[];
+  /** Its worker began it by itself, so its designs aren't known ahead. */
+  free?: boolean;
+};
+
 /** One feature's board. A session's push is the feature being worked on, its others beside it in `more`. */
 export type Board = {
   session: string;
@@ -174,10 +191,12 @@ export type Board = {
   level: BoardLevel;
   /** Absent on a board from before design cards: its frames are pictures only. */
   screen?: BoardScreen;
-  /** How many designs its first drawing is to have. */
+  /** How many designs a fresh round has. */
   count?: number;
   /** Raised by every show and drop; the newest card in the thread has it. */
   version?: number;
+  /** Its rounds in order; the newest is the current one. */
+  rounds?: BoardRound[];
   frames: BoardFrame[];
   agents: BoardAgent[];
   pins: BoardPin[];
@@ -249,6 +268,8 @@ export function boardStatus(board: Board): BoardStatus {
 
 /** The rows a thread shows its designs in. */
 export type BoardRow =
+  /** One round of a set, put in as its drawing starts. The board says the rest. Rust sends only this one; the others are for the views till they read it. */
+  | { kind: "board"; card: "round"; feature: number; round: number; title: string; screen: BoardScreen }
   /** The Mockups board's card for a feature: its directions, then its build (Rust's board). It comes again where a change
    *  was asked for, and is "past" where it was before. */
   | { kind: "board"; card: "live" | "past"; feature?: number | null }

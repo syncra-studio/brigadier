@@ -133,6 +133,23 @@ pub fn fit(path: &Path) {
     }
 }
 
+/// Keeps a copy of the PNG at `path` 480 wide at `to`, for a card in the thread.
+/// shortcut: only macOS's `sips` makes it smaller, elsewhere the copy is whole; upgrade once cards
+/// there are slow.
+pub fn small(path: &Path, to: &Path) -> io::Result<()> {
+    let mut head = [0u8; 24];
+    fs::File::open(path)?.read_exact(&mut head)?;
+    let wide = u32::from_be_bytes([head[16], head[17], head[18], head[19]]);
+    let mut sips = Command::new("sips");
+    sips.args(["--resampleWidth", "480"]).arg(path);
+    sips.arg("--out").arg(to);
+    sips.stdout(Stdio::null()).stderr(Stdio::null());
+    if wide <= 480 || !sips.status().is_ok_and(|s| s.success()) {
+        fs::copy(path, to)?;
+    }
+    Ok(())
+}
+
 /// The bytes to send of the picture at `path`, fitted on a copy so the user's own stays whole.
 pub fn fitted(path: &Path) -> Option<Vec<u8>> {
     if !over(path) {

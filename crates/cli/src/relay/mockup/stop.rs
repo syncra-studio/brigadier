@@ -1,15 +1,15 @@
 //! Ending a board's agents, by the board's own Stop or one's End: the board shows it at once, then
 //! their turns end.
 
-use brigadier_core::board::{self, Agent, Board};
+use brigadier_core::board::{self, Agent, Board, Frame};
 use brigadier_core::{self as core};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Ends the turns at work, nothing else: pages, their servers and idle agents stay. A design whole
-/// before stays ready; one never whole keeps what it drew. Adds the agents stopped. `only`: that one
+/// Ends the turns at work, nothing else: pages, their servers and idle agents stay. The round being
+/// drawn ends with what can be seen. Adds the agents stopped. `only`: that one
 /// agent.
 pub(super) fn mark(b: &mut Board, only: Option<&str>, stopped: &mut Vec<String>) {
     let (live, at): (Vec<String>, Vec<String>) = (b.agents.iter())
@@ -17,11 +17,23 @@ pub(super) fn mark(b: &mut Board, only: Option<&str>, stopped: &mut Vec<String>)
         .filter(|a| only.is_none_or(|w| w == a.id))
         .map(|a| (a.id.clone(), a.frame.clone()))
         .unzip();
+    // The set's worker, or the chat's own agent, stops drawing the round.
+    if only.is_none_or(|w| b.on("", "designer").is_some_and(|a| a.id == w)) {
+        b.end("stopped");
+    }
     halted(b, live, |f| only.is_none() || at.contains(f), stopped);
 }
 
-/// Stops only `frame`'s live agents on `b`.
+/// Stops only `frame`'s live agents on `b`: a design's whole round, while it's drawn.
 pub(super) fn mark_frame(b: &mut Board, frame: &str, stopped: &mut Vec<String>) {
+    let round = b.frame(frame).filter(|f| f.kind == "direction");
+    let round = round.map(Frame::nth_round);
+    if round.is_some() && b.going().map(|r| r.round) == round {
+        match b.on("", "designer").map(|a| a.id.clone()) {
+            Some(w) => return mark(b, Some(&w), stopped),
+            None => drop(b.end("stopped")),
+        }
+    }
     let live: Vec<String> = (b.agents.iter())
         .filter(|a| a.frame == frame && at_work(a))
         .map(|a| a.id.clone())
@@ -44,8 +56,7 @@ fn halted(
         (a.state, a.line) = ("stopped".into(), "Stopped".into());
     }
     for f in (b.frames.iter_mut()).filter(|f| f.state == "drawing" && its(&f.id)) {
-        let whole = f.kind == "direction" && f.good;
-        (f.state, f.step) = (if whole { "ready" } else { "stopped" }.into(), None);
+        (f.state, f.step) = ("stopped".into(), None);
     }
     super::designed(b);
     stopped.extend(live);

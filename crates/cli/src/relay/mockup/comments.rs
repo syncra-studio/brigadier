@@ -1,7 +1,7 @@
 //! The user's comments on designs: parts of a message, pins on the board once it went, and marks in
 //! the one picture of each design its worker gets.
 
-use super::{drafts, gate, talk};
+use super::{gate, talk};
 use brigadier_core::board::{self, Board, Frame, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -49,12 +49,12 @@ pub(crate) fn pin(dir: &Path, to: Option<&str>, parts: &Value, cid: &str) {
     }
 }
 
-/// The comments still to be dealt with on those of set `b`'s designs and drafts that `its` holds for, as its
+/// The comments still to be dealt with on those of set `b`'s designs that `its` holds for, as its
 /// worker reads them: each design's in one picture, marked by number, or one for each width they were made at.
 /// And their numbers, for `told` once it has them.
 pub(super) fn marked(dir: &Path, b: &Board, its: impl Fn(&Frame) -> bool) -> (String, Vec<u32>) {
     let (mut out, mut all) = (String::new(), Vec::new());
-    for f in drafts::all(b).filter(|f| its(f)) {
+    for f in b.designs().filter(|f| its(f)) {
         let wide = |p: &Pin| p.w.unwrap_or(f.w).round();
         let mut widths: BTreeMap<u32, Vec<&Pin>> = BTreeMap::new();
         for p in (b.pins.iter()).filter(|p| p.frame == f.id && p.state != "done") {
@@ -62,7 +62,7 @@ pub(super) fn marked(dir: &Path, b: &Board, its: impl Fn(&Frame) -> bool) -> (St
         }
         for (width, pins) in widths {
             out += &format!("\n\nOpen comments on {}", f.name);
-            if b.last_round().max(b.round()) > 1 {
+            if b.last_round() > 1 {
                 out += &format!(" of round {}", f.nth_round());
             }
             out += &format!(", {width} wide");
@@ -102,13 +102,6 @@ pub(super) fn told(dir: &Path, id: u32, all: &[u32]) {
     if let Err(e) = done {
         eprintln!("brigadierd: comments on {}: {e}", dir.display());
     }
-}
-
-/// The comments on set `b` that `me`, who draws it, has: a page of its made after this answers them.
-/// One that comes later, or that only the chat has, stays open.
-pub(super) fn had(b: &Board, owner: &str, me: &str) -> Vec<u32> {
-    let has = |p: &&Pin| p.state == "working" || me == owner && p.state == "open";
-    b.pins.iter().filter(has).map(|p| p.n).collect()
 }
 
 /// Design `f`'s picture, and whether `pins` are marked in it: else the one the board has. It's taken
