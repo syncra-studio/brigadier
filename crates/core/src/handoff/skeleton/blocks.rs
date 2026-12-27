@@ -136,14 +136,17 @@ fn keep_step(e: &Entry, outcome: Option<&str>) -> bool {
 
 /// Flushes a contiguous run of tool entries, collapsing runs of 3+ older routine read/shell steps
 /// into one line while preserving edits, failures, images, key commands, and the newest 3 steps.
-/// The session's own last `ENDS` steps show their output's end.
+/// The last `ENDS` steps since the newest message that set a task show their output's end.
 fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &Entry)>) {
     if buf.is_empty() {
         return;
     }
     let tail_from = buf.len().saturating_sub(3);
-    let steps = (p.entries.iter().enumerate().rev()).filter(|(_, e)| e.from == "tool");
-    let last = steps.take(ENDS).last().map_or(0, |(i, _)| i);
+    let task = (p.entries.iter())
+        .rposition(|e| e.from == "peer" || e.from == "user" && e.who.is_empty())
+        .unwrap_or(0);
+    let steps = (p.entries.iter().enumerate().skip(task).rev()).filter(|(_, e)| e.from == "tool");
+    let last = steps.take(ENDS).last().map_or(usize::MAX, |(i, _)| i);
     let mut skipped: Vec<&Entry> = vec![];
     let emit_skipped = |cur: &mut String, skipped: &mut Vec<&Entry>| {
         if skipped.len() >= 3 {
@@ -173,8 +176,7 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
             emit_skipped(cur, &mut skipped);
             let mut line = receipt(spec, e, orig >= last);
             // A step that failed beside others: the line above isn't its own.
-            let failed = (p.outcomes.iter()).find(|(_, (h, at))| *h == "error" && *at == e.at);
-            if let Some((&step, _)) = failed.filter(|_| e.from == "error")
+            if let Some(&step) = p.failed.get(&orig).filter(|_| e.from == "error")
                 && i.checked_sub(1).is_none_or(|i| buf[i].0 != step)
             {
                 let ran = head(p.entries[step].text.lines().next().unwrap_or(""), 80);

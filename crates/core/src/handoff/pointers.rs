@@ -64,19 +64,15 @@ pub(super) fn section(id: &str, p: &Past, listed: usize) -> String {
             .map_or(at.to_string(), |e| e.to_string())
     };
     let lines: Vec<String> = (starts.iter().enumerate())
-        .filter_map(|(k, (at, how))| {
+        .map(|(k, (at, how))| {
             let next = starts.get(k + 1);
-            // Its first record: a compaction's own frame is none, so no read opens it.
-            let from = (all.iter())
-                .find(|e| key(e) >= key(at) && next.is_none_or(|n| key(e) < key(&n.0)))?;
             let just = if next.is_none() {
                 ", the one that just ended"
             } else {
                 ""
             };
             let to = last_before(at, next);
-            let read = read(from, &to);
-            Some(format!("- conversation {}{just}, {how}: {read}\n", k + 1))
+            format!("- conversation {}{just}, {how}: {}\n", k + 1, read(at, &to))
         })
         .collect();
     let older = lines.len().saturating_sub(listed);

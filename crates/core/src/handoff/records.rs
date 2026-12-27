@@ -194,7 +194,10 @@ pub(super) fn failure(text: &str) -> String {
     let frame = |l: &str| {
         let low = l.to_lowercase();
         let code = low.trim_end_matches(|c: char| c == '.' || c.is_ascii_digit());
-        low.ends_with(':') || code.ends_with(" code ") || low.contains("output was truncated")
+        low.ends_with(':')
+            || code.ends_with(" code ")
+            || low.starts_with("duration: ")
+            || low.contains("output was truncated")
     };
     let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
     let first = lines().next().unwrap_or("");

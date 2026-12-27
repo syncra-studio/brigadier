@@ -297,7 +297,8 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize, mut lend: usize) -> Strin
     let left = put(&mut out, &kept, base.saturating_sub(used) + lend, id, p);
     let (left, mut lend) = (left.saturating_sub(lend), left.min(lend));
     let whole = whole.max((left + room) / 3 * 4);
-    fit_latest(&mut pinned, left + room + lend, share, whole, id);
+    let own = cap / 2 + lend;
+    fit_latest(&mut pinned, left + room + lend, own, share, whole, id);
     let size = |pin: &Pin| pin.latest.map_or(0, |_| pin.render(0, PIN_MAX).len());
     // The latest cost the older pinned lines no more than a line of `PIN_MAX` each would.
     lend = lend.min(
@@ -315,20 +316,25 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize, mut lend: usize) -> Strin
 }
 
 /// Cuts the user's latest messages only where the pinned lines don't fit `left` bytes with them
-/// whole: to the most that fits, from `share` characters each up to `whole`.
-fn fit_latest(pinned: &mut [Pin], left: usize, share: usize, whole: usize, id: &str) {
+/// whole: to the most that fits, from `share` characters each up to `whole`. Where the older ones
+/// alone fill it, the latest have `own` bytes first and the older shrink.
+fn fit_latest(pinned: &mut [Pin], left: usize, own: usize, share: usize, whole: usize, id: &str) {
     let cut = |pin: &Pin, max| pin.latest.map(|e| clip(id, e, &pin.body, max));
     let size = |max| -> usize {
         (pinned.iter())
-            .map(|pin| match cut(pin, max) {
-                Some(body) => pin.prefix.len() + body.len() + 2,
-                None => pin.render(ASKED_MAX, PIN_MAX).len(),
-            })
+            .filter_map(|pin| Some(pin.prefix.len() + cut(pin, max)?.len() + 2))
             .sum()
     };
+    let older: usize = (pinned.iter())
+        .filter(|pin| pin.latest.is_none())
+        .map(|pin| pin.render(ASKED_MAX, PIN_MAX).len())
+        .sum();
     // `clip` keeps three quarters of its `max` where it cuts.
     let most = (left / 3 * 4).min(whole).max(share);
-    let max = super::fit_ceiling(share, most, left, size).unwrap_or(share);
+    let fit = |room| super::fit_ceiling(share, most, room, size);
+    let max = (left.checked_sub(older).and_then(fit))
+        .max(fit(own.min(left)))
+        .unwrap_or(share);
     for pin in pinned {
         pin.body = cut(pin, max).unwrap_or(std::mem::take(&mut pin.body));
     }
