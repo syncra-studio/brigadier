@@ -68,7 +68,7 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
     }
     let record = data.join("codex-link");
     // The link and the build it was made to, as this data folder's Brigadier last saw them.
-    let (link, ours): (PathBuf, PathBuf) = match fs::read(&record) {
+    let (link, ours): (PathBuf, Value) = match fs::read(&record) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
@@ -113,18 +113,29 @@ fn link_path(data: &Path) -> Option<PathBuf> {
     Some(bin.join("bin").join(exe))
 }
 
-/// Whether `link` leads to the build at `to`.
+/// What the record knows a build by: its path, which a symlink names.
 #[cfg(unix)]
-fn points(link: &Path, to: &Path) -> bool {
-    fs::read_link(link).is_ok_and(|at| at == to)
+fn mark(build: &Path) -> io::Result<Value> {
+    Ok(serde_json::to_value(build)?)
 }
 
 /// Windows' symlinks need Developer Mode, so its link is a hard one: the build's own file by
-/// another name. Once an update has removed that build, only the record can say so.
+/// another name, known by its file's number even once an update has removed the build.
 #[cfg(windows)]
-fn points(link: &Path, to: &Path) -> bool {
-    let at = crate::os::file_id(link);
-    at.is_some() && (at == crate::os::file_id(to) || !to.exists())
+fn mark(build: &Path) -> io::Result<Value> {
+    let id = crate::os::file_id(build).ok_or_else(io::Error::last_os_error)?;
+    Ok(serde_json::to_value(id)?)
+}
+
+/// Whether `link` leads to the build with this `mark`.
+#[cfg(unix)]
+fn points(link: &Path, to: &Value) -> bool {
+    fs::read_link(link).is_ok_and(|at| to.as_str().is_some_and(|to| at == Path::new(to)))
+}
+
+#[cfg(windows)]
+fn points(link: &Path, to: &Value) -> bool {
+    mark(link).is_ok_and(|at| at == *to)
 }
 
 /// Whether what is at `link` is a link Brigadier made, to any build.
@@ -137,7 +148,7 @@ fn linked(link: &Path) -> bool {
 #[cfg(windows)]
 fn linked(link: &Path) -> bool {
     let record = fs::read(crate::data_dir().join("codex-link")).ok();
-    let named = record.and_then(|b| serde_json::from_slice::<(PathBuf, PathBuf)>(&b).ok());
+    let named = record.and_then(|b| serde_json::from_slice::<(PathBuf, Value)>(&b).ok());
     named.is_some_and(|(at, to)| at == link && points(link, &to))
 }
 
@@ -166,10 +177,11 @@ pub(super) fn relink() -> io::Result<()> {
     if fs::symlink_metadata(&link).is_ok() && !linked(&link) {
         return Err(io::Error::other("Not Brigadier's link."));
     }
+    let to = mark(&me)?;
     let record = crate::data_dir().join("codex-link");
     let old = fs::read(&record).ok();
-    fs::write(&record, serde_json::to_vec(&(&link, &me))?)?;
-    if points(&link, &me) {
+    fs::write(&record, serde_json::to_vec(&(&link, &to))?)?;
+    if points(&link, &to) {
         return Ok(());
     }
     fs::create_dir_all(link.parent().unwrap_or(&link))?;
