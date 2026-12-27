@@ -19,9 +19,9 @@ const FOCUS: &str = "focus.json";
 const SENT: &str = "focus-sent.json";
 
 /// What `tail` told, by session folder, until its message went through (`told`).
-static PENDING: LazyLock<Mutex<HashMap<PathBuf, Value>>> = LazyLock::new(Default::default);
+static PENDING: LazyLock<Mutex<HashMap<PathBuf, Vec<Value>>>> = LazyLock::new(Default::default);
 
-fn pending() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Value>> {
+fn pending() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Vec<Value>>> {
     PENDING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -258,21 +258,33 @@ pub(crate) fn command(text: &str) -> bool {
 
 /// The block to add at the end of the user's message `text` to `spec`'s agent, if what they have open
 /// beside the chat changed since the last one it was told of. Never for a turn the user didn't send,
-/// nor after a command, whose words are its arguments.
-pub fn tail(spec: &Spec, f: &Fold, origin: &str, text: &str) -> Option<String> {
+/// nor after a command, whose words are its arguments. `priority`: a steer's, as its agent orders it.
+pub fn tail(
+    spec: &Spec,
+    f: &Fold,
+    origin: &str,
+    text: &str,
+    priority: Option<&str>,
+) -> Option<String> {
     if origin != "user" || command(text) {
         return None;
     }
-    let mut was: Value = (fs::read(spec.dir.join(SENT)).ok())
+    // The last screen it read of, then those in messages it hasn't read yet. One refused, or never
+    // read, told nothing.
+    let mut told: Vec<Value> = (fs::read(spec.dir.join(SENT)).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    // The message that told it was refused after it went, or its agent never read it: what was told
-    // before it still holds.
-    while (was["cid"].as_str().and_then(|c| f.replies.get(c)))
-        .is_some_and(|r| r["error"].is_string())
-    {
-        was = was["before"].take();
-    }
+    let cid = |w: &Value| w["cid"].as_str().unwrap_or("").to_string();
+    told.retain(|w| !(f.replies.get(&cid(w))).is_some_and(|r| r["error"].is_string()));
+    let (unread, read): (Vec<_>, Vec<_>) =
+        (told.into_iter()).partition(|w| f.acking.contains_key(&cid(w)));
+    let read_at = |w: &Value| {
+        let reply = f.replies.get(&cid(w)).and_then(|r| r["ts"].as_u64());
+        reply.or(w["at"].as_u64())
+    };
+    let mut told: Vec<Value> = (read.into_iter().max_by_key(read_at).into_iter())
+        .chain(unread)
+        .collect();
     // A compaction or fresh conversation forgot what it was told: it hears all again, this message
     // too when it starts a fresh one (a pick, a rebirth or its redo, a lost record with no child
     // holding it, a fork's hand-off). The fork is judged without `fork::handoff`, which may try
@@ -285,9 +297,18 @@ pub fn tail(spec: &Spec, f: &Fold, origin: &str, text: &str) -> Option<String> {
             || f.branching.contains(b)
             || crate::rebirth::renews(spec, f)
             || (f.child.is_none() && crate::rebirth::lost(spec, f, None)));
-    if fresh || was["compactions"] != epoch(f).as_str() {
-        was = json!({});
-    }
+    told.retain(|w| !fresh && w["compactions"] == epoch(f).as_str());
+    // What it knows once it reads this one: a steer passes those that wait for later than it does.
+    let first = |w: &&Value| {
+        matches!(priority, None | Some("queue"))
+            || matches!(w["priority"].as_str(), None | Some("now"))
+            || w["priority"].as_str() == priority
+    };
+    let unread = |w: &&Value| f.acking.contains_key(&cid(w));
+    let was = (told.iter().rev())
+        .find(|w| !unread(w) || first(w))
+        .cloned()
+        .unwrap_or_default();
     let mut focus = focus(&spec.dir);
     let phone = focus["screen"] == "phone";
     if !phone {
@@ -321,33 +342,31 @@ pub fn tail(spec: &Spec, f: &Fold, origin: &str, text: &str) -> Option<String> {
         (true, false) => lines.insert(0, "- They're back at their computer.".into()),
         _ => {}
     }
-    if let Some(was) = was.as_object_mut() {
-        was.remove("before");
-    }
-    let now = json!({"views": views, "phone": phone, "before": was});
-    pending().insert(spec.dir.clone(), now);
+    told.push(json!({"views": views, "phone": phone, "priority": priority}));
+    pending().insert(spec.dir.clone(), told);
     Some(format!(
         "<app_context>\nOn the user's screen, not in their message. More: `brigadier context`.\n{}\n</app_context>",
         lines.join("\n")
     ))
 }
 
-/// The message that carried the tail went through: what it told is what the agent knows now, unless
-/// its agent refuses it later (`tail`). A refused or failed one leaves it for the next message. `cid`:
+/// The message that carried the tail went through: what it told is what the agent knows once it has
+/// read it (`tail`). A refused or failed one leaves it for the next message. `cid`:
 /// a steer's; without one it's the turn's own message.
 pub fn told(dir: &Path, ok: bool, cid: Option<&str>) {
-    let Some(mut now) = pending().remove(dir) else {
+    let Some(mut told) = pending().remove(dir) else {
         return;
     };
     // The conversation it went to, a fresh one's once it started.
-    if let (true, Ok(f)) = (ok, crate::fold(dir, true)) {
+    if let (true, Ok(f), Some(now)) = (ok, crate::fold(dir, true), told.last_mut()) {
         let f = &f.fold;
         now["compactions"] = epoch(f).into();
+        now["at"] = brigadier_frames::log::now_ms().into();
         now["cid"] = match (cid, &f.turn) {
             (Some(cid), _) => cid.into(),
             (None, Some(t)) => json!(t.cid),
             (None, None) => f.last.as_ref().map_or(Value::Null, |l| l["cid"].clone()),
         };
-        let _ = write_atomic(&dir.join(SENT), now.to_string().as_bytes());
+        let _ = write_atomic(&dir.join(SENT), json!(told).to_string().as_bytes());
     }
 }

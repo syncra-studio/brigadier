@@ -28,7 +28,7 @@ pub(super) fn led(
         _ => led,
     };
     // What the user sees in the app, at the end only, so all before it stays cached.
-    match crate::message::context::tail(spec, f, origin, text) {
+    match crate::message::context::tail(spec, f, origin, text, None) {
         Some(tail) => (
             Some(format!("{}\n\n{tail}", led.as_deref().unwrap_or(text))),
             night,

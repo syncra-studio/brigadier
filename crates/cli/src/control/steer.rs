@@ -82,8 +82,9 @@ pub fn steer_turn(
     let night = core::overnight::line(&spec.dir, origin);
     // The note on the user's screen ends it, as a send.
     let f = (origin == "user").then(|| core::fold(&spec.dir, true).ok());
-    let screen =
-        (f.flatten()).and_then(|f| core::message::context::tail(spec, &f.fold, origin, &msg.agent));
+    let screen = (f.flatten()).and_then(|f| {
+        core::message::context::tail(spec, &f.fold, origin, &msg.agent, Some(priority))
+    });
     let parts = [night.as_ref(), Some(&msg.agent), screen.as_ref()];
     let agent = (parts.into_iter().flatten().cloned().collect::<Vec<_>>()).join("\n\n");
     let reply = written(data, &spec.id, req, false, |f| {
