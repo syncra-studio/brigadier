@@ -24,7 +24,7 @@ export type GitIdentity = { set: boolean; name: string; email: string };
  * reason; "disconnected" while the daemon is away, the add then settling by id [D30].
  */
 export type Source = {
-  /** The repositories the agents' own history ran in, and the folder most projects are in, for the Projects tabs [D45, D627]. */
+  /** Every project on this computer not added yet, newest first, and the folder most projects are in [D45, D627]. */
   history(): Promise<{ found: string[]; parent: string }>;
   check(path: string): Promise<FolderCheck>;
   /**
@@ -41,12 +41,12 @@ export type Source = {
   pick(at?: string): Promise<string | null>;
 };
 
-/** The Add project sheet: open, on a path typed at a door, for the space it was opened from (sheet.tsx). */
-export const addSheet = store({ open: false, path: "", space: null as string | null });
+/** The Add project sheet: open, on a path typed at a door, for the space it was opened from; `landed`: an add shut it, the keyboard now Home's (sheet.tsx). */
+export const addSheet = store({ open: false, path: "", space: null as string | null, landed: false });
 
 /** Opens the Add project sheet from any door: a space's row and menu, a composer's project pill [D165]. */
 export function openAddProject(path = "", space = spaceToAdd()): void {
-  addSheet.set({ open: true, path, space });
+  addSheet.set({ open: true, path, space, landed: false });
 }
 
 // The sidebar reveals added projects; search expands one without changing the chosen grouping [D289].
