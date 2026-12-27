@@ -107,7 +107,8 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
     ]
 }
 
-/// `agy`'s Auto sandbox can't run `brigadier`: told so, it doesn't try there first.
+/// `agy`'s Auto sandbox can't run `brigadier`, and its hook lifts it only for the calls that ask
+/// nobody: not `check`, `preview`, `mcp call` or a line with another program in it.
 const UNBOXED: &str = "Run each `brigadier` command as its own call with `BypassSandbox` true: it can't run in your sandbox.";
 
 /// First stdin message to `brigadier helper antigravity`: opens or resumes the ACP session.

@@ -59,13 +59,6 @@ fn main() {
         }
         return;
     }
-    if args.first().is_some_and(|a| a == "tool-server") {
-        if let Err(e) = brigadier::tool_server::run(&args[1..]) {
-            complain(e);
-            process::exit(1);
-        }
-        return;
-    }
     let args = brigadier::relay::mockup_paths(args);
     if args.first().is_some_and(|a| a == "hook") && hook::run(&args[1..]) {
         return;

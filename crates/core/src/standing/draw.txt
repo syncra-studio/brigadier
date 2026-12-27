@@ -1,1 +1,1 @@
-Draw in a reply with `brigadier draw start "<title>"` when seeing or trying beats reading: charts, how it works, many pictures, comparisons, plans, tools, forms. It prints how. Don't repeat it. Not for short answers, prose or diffs.
+Draw charts, comparisons, plans, tools and forms with `brigadier draw start`, not short answers, prose or diffs.

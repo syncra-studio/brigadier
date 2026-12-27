@@ -87,7 +87,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
             })
             .collect();
         format!(
-            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]` — pick effort by task difficulty; user-pinned models override it). Before you start a task, and again at each phase of it, compare it with every line here. If one fits and the work isn't tiny, start a worker on that job without being told, even when it changes no code. When the cause or the answer must first be found, that is its own phase, on the job for finding out; what it finds then goes to the job that fits the fix. Quick questions and small look-ups stay yours:\n{}",
+            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`, effort by difficulty): start every task or phase that isn't tiny, finding a cause too, on the one that fits:\n{}",
             lines.join("\n")
         )
     } else {
@@ -124,19 +124,28 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
 fn capabilities(t: &Told, naked: bool) -> String {
     let browser = match t.browser {
         true => {
-            "Brigadier's. Use `brigadier browser` for every web or local page, screenshot and UI check, unless the user asks for another browser"
+            "Brigadier's. Use `brigadier browser` for every page, screenshot and UI check, unless the user asks for another"
         }
         false => {
             "the user's default one. If a page must be read, clicked or checked, `brigadier offer browser --why \"<why>\"`, once"
         }
     };
-    let on: String = (extensions::words("capability", &t.on).iter())
-        .map(|w| format!("\n{w}"))
-        .collect();
-    let drive = (t.drive.as_ref().filter(|_| !naked)).map_or(String::new(), |j| {
-        format!("\n  Driving them is a worker's, on the job {j:?}.")
-    });
-    format!("\n\nCapabilities, as Settings has them now:\n  Browser: {browser}.{on}{drive}")
+    let page = if t.browser {
+        ", it (flow, forms, UI test)"
+    } else {
+        ""
+    };
+    let driven = format!("{page}{}", extensions::words("drive", &t.on).concat());
+    let drive = match &t.drive {
+        Some(j) if !naked && !driven.is_empty() => {
+            format!(
+                " Driving {}: a worker's, on the job {j:?}, unless the user says otherwise. Quick page looks are yours.",
+                driven.trim_start_matches(", ")
+            )
+        }
+        _ => String::new(),
+    };
+    format!("\n\nBrowser: {browser}.{drive}")
 }
 
 /// A line of `brigadier help` only a lead may use: a worker's list leaves it out.
