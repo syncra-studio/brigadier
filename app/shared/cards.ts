@@ -80,6 +80,9 @@ export type PendingQuestion = {
   held?: boolean;
 };
 
+/** What a waiting chat asks, as its row carries it: its first question with its options' labels, or its approval, long words cut. */
+export type RowAsk = { question?: { text: string; options: string[] }; approval?: PendingApproval };
+
 /** One answer: an option's label or the user's words, those with images or files as their draft; null for a skipped one. */
 export type Given = string | Draft | null;
 

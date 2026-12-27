@@ -12,6 +12,7 @@ import { Chat, Comment, DotsHorizontal, HandRaised, Pin, SidebarClock, SidebarEr
 import { ArchiveRowAction } from "../sessions/archive";
 import { useMark } from "../session/turn";
 import { ModelLine } from "../session/model";
+import { AskWords } from "./ask";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
 import { markGlyph, tintOf as sharedTint } from "../../../shared/sidebar";
@@ -288,6 +289,7 @@ export const SessionRowItem = memo(function SessionRowItem({
 });
 
 function RowCard({ row, project, title, words }: { row: SessionRow; project: Project | undefined; title: string; words: string | null }) {
+  const ask = row.mark === "needs" && row.ask;
   return (
     /* Past the row's own inset, clear of the sidebar's edge. */
     <BaseTooltip.Positioner
@@ -296,14 +298,15 @@ function RowCard({ row, project, title, words }: { row: SessionRow; project: Pro
       sideOffset={() => spacingPx() * 4}
       className="z-popup"
     >
-      <BaseTooltip.Popup className="pointer-events-none flex w-65 flex-col gap-2.5 rounded-surface border border-popover-edge bg-popover px-3.5 py-3 text-start text-sm text-foreground shadow-overlay backdrop-blur-popover popup-motion">
+      <BaseTooltip.Popup className={cx("pointer-events-none flex flex-col gap-2.5 rounded-surface border border-popover-edge bg-popover px-3.5 py-3 text-start text-sm text-foreground shadow-overlay backdrop-blur-popover popup-motion", ask ? "w-80" : "w-65")}>
         <p className="line-clamp-3 font-semibold wrap-anywhere">{title}</p>
         {words && (
-          <div className={cx(CARD_LINE, row.mark && "-ms-0.5")}>
+          <div className={cx(CARD_LINE, row.mark && "-ms-0.5", ask && "text-sm")}>
             <RowMark mark={row.mark} label={words} row={row} />
             <span className={cx(row.mark && "-ms-0.5")}>{words}</span>
           </div>
         )}
+        {ask && <AskWords ask={ask} />}
         <ModelLine row={row} className={cx(CARD_LINE, "text-sm")} />
         {project && (
           <>

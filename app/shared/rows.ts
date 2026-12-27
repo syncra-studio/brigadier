@@ -1,4 +1,5 @@
 // A session's row and a project as Rust keeps them, and the facts a row carries, for both apps [D58].
+import type { RowAsk } from "./cards";
 import type { StepKind } from "./thread";
 import { STILL_STARTING } from "./session/turn";
 import { hhmm, plural, resetWords } from "./words";
@@ -15,6 +16,8 @@ export type Row = {
   title: string;
   state: string;
   reason: unknown;
+  /** What it waits on the user for, null for nothing. */
+  ask?: RowAsk | null;
   mark: Mark;
   resets: number | null;
   reset?: Reset | null; // its carry-on at the limit's reset, or why it won't go by itself [C34, C54]
