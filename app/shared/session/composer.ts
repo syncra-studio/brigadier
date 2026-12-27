@@ -86,6 +86,8 @@ export const OVERNIGHT_WORDS = { label: "/overnight", description: "Finish the j
 /** The field, its footer and Send. */
 export const COMPOSER_WORDS = {
   placeholder: "Do anything",
+  /** While its agent is free and only what it started works: a message goes at once. */
+  waiting: "Send a message while this runs",
   shell: "Shell command",
   shellPlaceholder: "Run a command",
   add: "Add files and more",

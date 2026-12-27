@@ -128,7 +128,7 @@ const jobWords = (job: Job, now: number) => `${jobName(job)} (${duration(now - s
  * What an open block waits on, after its working word on its last line while no turn runs: "waiting for 3 workers · 1
  * subagent" (those still at work, by `rows`), a lone timer or command by name with its time so far, and that the user need
  * not wait with it. All of them finished, "all workers finished" until its agent has their results, then nothing till it
- * wakes. The whole line, with no working word, while it stands still: "Waiting for you" or "3 workers paused".
+ * wakes. "Waiting for you" is the whole line, still and with no working word. None on paused workers alone: their row says it.
  */
 export function idleWords(turn: Turn | undefined, row: Pick<Row, "id" | "background" | "watches"> | undefined, rows: readonly Row[], now: number): string | null {
   const waits = turn?.waits;
@@ -141,13 +141,5 @@ export function idleWords(turn: Turn | undefined, row: Pick<Row, "id" | "backgro
   const words = on.filter(Boolean).join(" · ");
   if (words) return `waiting for ${words}, you can keep chatting`;
   if (!waits.workers) return "";
-  return pausedCount ? `${counted(pausedCount, "worker")} paused` : "all workers finished";
-}
-
-/** Whether that line stands still: nothing is at work while it waits on the user, or on paused workers alone. */
-export function idleStill(turn: Turn | undefined, row: Pick<Row, "id"> | undefined, rows: readonly Row[]): boolean {
-  const waits = turn?.waits;
-  if (!waits || waits.you) return Boolean(waits);
-  const { activeCount, pausedCount } = teamOf(waits, row, rows);
-  return !activeCount && !waits.subagents && !waits.jobs && pausedCount > 0;
+  return pausedCount ? null : "all workers finished";
 }

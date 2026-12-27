@@ -3,7 +3,7 @@ import { useContext, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
-import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, resultIds, resultsNamed, resultWords, stillRunning, subagentOf, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
+import { batchNames, batchWords, finished, messagedVerb, outcomeWords, resultIds, resultsNamed, resultWords, stepNamed, stillRunning, subagentOf, UNKNOWN_WORKER } from "../../../../app/shared/workers";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { DialogButton } from "../../Button";
 import { lists } from "../../mac/mac";
@@ -12,7 +12,7 @@ import { useThreadSession } from "../session-context";
 import { sheet } from "../../sheets/open";
 import { actOn } from "../../workers/act";
 import { color, radius, space, text } from "../../theme";
-import { Chat, PauseCircle, PlayCircle, StopCircle } from "../../../../app/ui/src/icons";
+import { Chat } from "../../../../app/ui/src/icons";
 import { ErrorLine, Glyph, Line, Opening, RowIcon, s, Toggle, useKept } from "./parts";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
@@ -123,28 +123,7 @@ function StillRow({ workers }: { workers: readonly Worker[] }) {
   );
 }
 
-/** A worker's name as the desktop's WorkerName draws it, its glyph before it where the sentence has none up front. */
-function Names({ workers }: { workers: readonly Worker[] }) {
-  const { named, more } = batchSplit(workers);
-  const parts = [...named.map((worker) => ({ id: worker.id, name: worker.name })), ...(more > 0 ? [{ id: "", name: moreWords(more) }] : [])];
-  return (
-    <>
-      {parts.map((part, index) => (
-        <View key={part.id || "more"} style={st.part}>
-          {index > 0 && <Text style={s.row}>{nameJoin(index, parts.length)}</Text>}
-          <View style={st.name}>
-            {part.id ? <WorkerGlyph id={part.id} className="size-icon-xs shrink-0" /> : null}
-            <Text style={[s.row, s.shrink, part.id ? { color: color.stripForeground } : null]} numberOfLines={1}>{part.name}</Text>
-          </View>
-        </View>
-      ))}
-    </>
-  );
-}
-
 type Team = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
-
-const STEP_ICONS = { messaged: Chat, stopped: StopCircle, paused: PauseCircle, resumed: PlayCircle };
 
 /**
  * The parent's rows of its workers [D3009, D3010]: a batch's start, what the lead did to them, and those Stop left
@@ -162,19 +141,24 @@ export function TeamRow({ item, results = item.kind === "team" ? [item] : [] }: 
     if (live.length === 0) return null;
     return <StillRow workers={live} />;
   }
-  const icon = STEP_ICONS[item.type];
+  if (item.type !== "messaged") {
+    const { named, words } = stepNamed(item, workers);
+    return <BatchRow keep={item.id} workers={named} words={words} onOpen={open} />;
+  }
+  const [worker] = workers;
   const head = (
     <>
-      <Glyph><RowIcon icon={icon} /></Glyph>
+      <Glyph><RowIcon icon={Chat} /></Glyph>
       <View style={st.words}>
-        <Text style={s.row}>{teamStepVerb(item)}</Text>
-        <Names workers={item.type === "messaged" ? workers.slice(0, 1) : workers} />
+        <Text style={s.row}>{messagedVerb(item.byUser)}</Text>
+        {worker && <WorkerGlyph id={worker.id} className="size-icon-xs shrink-0" />}
+        <Text style={[s.row, s.shrink, { color: color.stripForeground }]} numberOfLines={1}>{worker?.name ?? UNKNOWN_WORKER}</Text>
       </View>
     </>
   );
-  if (item.type !== "messaged" || !item.text) return <Line>{head}</Line>;
+  if (!item.text) return <Line>{head}</Line>;
   return (
-    <Opening keep={item.id} label={`${teamStepVerb(item)} ${workers[0]?.name ?? UNKNOWN_WORKER}`} detail={<View style={st.brief}><Text style={[text.sm, { color: color.toolBoxText }]} selectable>{item.text}</Text></View>}>
+    <Opening keep={item.id} label={`${messagedVerb(item.byUser)} ${worker?.name ?? UNKNOWN_WORKER}`} detail={<View style={st.brief}><Text style={[text.sm, { color: color.toolBoxText }]} selectable>{item.text}</Text></View>}>
       {head}
     </Opening>
   );
@@ -183,8 +167,6 @@ export function TeamRow({ item, results = item.kind === "team" ? [item] : [] }: 
 const st = StyleSheet.create({
   glyphs: { flexDirection: "row", alignItems: "center", gap: space(0.5), minHeight: space(5.25) },
   words: { flexDirection: "row", alignItems: "center", gap: space(1), flexShrink: 1, minWidth: 0 },
-  part: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
-  name: { flexDirection: "row", alignItems: "center", gap: space(1), flexShrink: 1 },
   // What a worker was told, in a quiet box (the desktop's QuietBrief).
   brief: { borderRadius: radius.control, backgroundColor: color.codeSurface, paddingHorizontal: space(3), paddingVertical: space(2) },
 });

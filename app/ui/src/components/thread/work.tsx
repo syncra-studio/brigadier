@@ -3,7 +3,7 @@ import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, isLive, workKey } from "../../thread/lines";
-import { headOf, idleStill, idleWords } from "../../../../shared/blocks";
+import { headOf, idleWords } from "../../../../shared/blocks";
 import type { Row } from "../../../../shared/rows";
 import type { liveLine } from "../../../../shared/session/turn";
 import { workHeaderWords } from "../../../../shared/words";
@@ -108,7 +108,7 @@ export function LastLine({ line, turn, row }: { line: ReturnType<typeof liveLine
   const rows = useFamilyRows(waits?.workers ? row?.id : undefined);
   const words = idleWords(waits && turn, row, rows, useSecond(Boolean(waits?.jobs)));
   if (!line && words === null) return null;
-  if (!line && turn && idleStill(turn, row, rows)) return <p className="max-w-full truncate text-sm leading-5.25 text-muted-foreground tabular-nums">{words}</p>;
+  if (waits?.you) return <p className="max-w-full truncate text-sm leading-5.25 text-muted-foreground tabular-nums">{words}</p>;
   return <LiveLine line={line ?? "thinking"} turn={turn?.id} block={turn && headOf(turn)} waits={words} />;
 }
 

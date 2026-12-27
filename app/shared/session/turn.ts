@@ -6,7 +6,7 @@ import type { Turn } from "../thread";
  * block still open on its subagents or workers, it runs on: Stop stays, but no turn runs (`turning`), so a message goes
  * at once as its next turn [D118, D151, D521].
  */
-export function turnState(turn: Turn | undefined, row: { running?: boolean; holding?: boolean; resumable?: boolean; state?: string; reset?: { due?: number | null; held?: string } | null } | undefined, sending: boolean) {
+export function turnState(turn: Turn | undefined, row: { running?: boolean; holding?: boolean; workersBusy?: boolean; resumable?: boolean; state?: string; reset?: { due?: number | null; held?: string } | null } | undefined, sending: boolean) {
   // Held only by paused workers, Rust's row holds nothing: Send, the block still open [D553]; a row a beat behind still runs.
   const holds = row === undefined || row.holding === true || row.running === true;
   // A question closed its block before it, so the thread's newest turn reads done while the CLI still waits on an answer.
@@ -21,7 +21,10 @@ export function turnState(turn: Turn | undefined, row: { running?: boolean; hold
   // turn [D521], so Enter sends rather than queues.
   const turning = turn ? turn.status === "running" || (turn.status === "done" && asking) : row?.running === true;
   // Stopped in the view while Rust's Stop is on its way: Resume waits for it [D693].
-  return { running, turning, busy: running || sending, waits, resumable, stopping: turn?.stopping === true };
+  // Its agent is free while what it waits on works: not for the user, nor for paused workers alone.
+  const on = turn?.waits;
+  const free = !sending && !turning && (running || (!on?.you && Boolean(on?.subagents || on?.jobs || (on?.workers && row?.workersBusy))));
+  return { running, turning, free, busy: running || sending, waits, resumable, stopping: turn?.stopping === true };
 }
 
 /**

@@ -25,10 +25,10 @@ export function useTurn(id: string, row: ComposerRow | undefined, source: Source
   // Compact primitive snapshot so heardAt updates on streaming tokens never re-render SessionComposer.
   const snap = useSyncExternalStore(source.subscribe, () => {
     const turn = newest(id, source);
-    return turn ? `${turn.status}\0${turn.held ? 1 : 0}\0${turn.stopping ? 1 : 0}` : "";
+    return turn ? `${turn.status}\0${turn.held ? 1 : 0}\0${turn.stopping ? 1 : 0}\0${JSON.stringify(turn.waits ?? null)}` : "";
   });
-  const [status, held, stopping] = snap ? snap.split("\0") : [];
-  const state = turnState(snap ? ({ status, held: held === "1", stopping: stopping === "1" } as Parameters<typeof turnState>[0]) : undefined, row, sending);
+  const [status, held, stopping, on] = snap ? snap.split("\0") : [];
+  const state = turnState(snap ? ({ status, held: held === "1", stopping: stopping === "1", waits: JSON.parse(on!) ?? undefined } as Parameters<typeof turnState>[0]) : undefined, row, sending);
   return { ...state, stopping: state.stopping || row?.queue?.stopping === true };
 }
 

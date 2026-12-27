@@ -191,7 +191,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   }, [going, delivered, uncertain, id]);
 
   const onItsWay = sends(going).some((each) => each.stuck === undefined);
-  const { running, turning, busy, waits: resetWaits, resumable, stopping: stopShown } = turnState(turn, row, onItsWay);
+  const { running, turning, free, busy, waits: resetWaits, resumable, stopping: stopShown } = turnState(turn, row, onItsWay);
   // The chat's mockups work for it: its Stop stops them too, as the desktop's.
   const boardBusy = useSyncExternalStore(source.subscribe, () => !worker && source.get()?.id === id && boardsAtWork(features(source.get()?.session?.board)));
   const stoppable = busy || resetWaits;
@@ -437,7 +437,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
       {state === "stop" ? <Stop width={14} height={14} color={color.primaryFg} /> : state === "resume" ? <PlayTriangle width={14} height={14} color={color.primaryFg} /> : runs ? <Text style={st.runText}>{W.run}</Text> : <ArrowUp width={17} height={17} color={color.primaryFg} />}
     </Pressable>
   );
-  const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? hint);
+  const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? (free ? W.waiting : hint));
   return (
     <View onLayout={(e) => { const h = e.nativeEvent.layout.height; if (h) onHeight?.(h); }}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>

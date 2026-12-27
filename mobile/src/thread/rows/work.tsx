@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
-import { headOf, idleStill, idleWords } from "../../../../app/shared/blocks";
+import { headOf, idleWords } from "../../../../app/shared/blocks";
 import { workKey } from "../../../../app/shared/lines";
 import { type liveLine, STILL_STARTING } from "../../../../app/shared/session/turn";
 import type { Row } from "../../../../app/shared/rows";
@@ -61,10 +61,10 @@ export function LastLine({ line, turn, cid, row }: { line: ReturnType<typeof liv
   const waiting = line ? undefined : turn;
   const now = useSecond(Boolean(waiting?.waits?.jobs));
   const words = useSyncExternalStore(lists.subscribe, () => idleWords(waiting, row, lists.get().rows, now));
-  const still = useSyncExternalStore(lists.subscribe, () => idleStill(waiting, row, lists.get().rows));
   const head = turn ? headOf(turn) : cid;
   if (line === "starting") return <Text style={cs.muted}>{STILL_STARTING}</Text>;
-  if (still) return <Text numberOfLines={1} style={[cs.muted, { fontVariant: ["tabular-nums"] }]}>{words}</Text>;
+  if (waiting?.waits && words === null) return null;
+  if (waiting?.waits?.you) return <Text numberOfLines={1} style={[cs.muted, { fontVariant: ["tabular-nums"] }]}>{words}</Text>;
   return <ThinkingLine turn={head} waits={words} />;
 }
 

@@ -204,11 +204,9 @@ impl Thread {
 
     /// Adds a worker's row to the block on screen: the open one, between turns the one still held,
     /// else the last, under its reply. It folds with that block's work whenever it came. In a turn
-    /// it is a step of the run it came in; a start, a failure, or one running on past a Stop, a row of its own.
+    /// a message to one is a step of the run it came in; how they go is a row of its own.
     pub(super) fn team_row(&mut self, row: Value, ts: u64) -> usize {
-        let own = row["kind"] == "team_still"
-            || matches!(row["word"].as_str(), Some("started" | "failed"));
-        if self.open.is_some() && !own {
+        if self.open.is_some() && row["type"] == "messaged" {
             return self.step(row);
         }
         self.break_group();
