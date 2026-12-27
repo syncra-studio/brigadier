@@ -1,6 +1,6 @@
 //! What an agent can offer the user on a card in the chat: one table, for the check of a call, the
-//! card's words, `brigadier help features` and a lead's launch line. The steps and the undo behind
-//! each id are `crates/cli/src/offer`'s.
+//! card's words and `brigadier help features`. The steps and the undo behind each id are
+//! `crates/cli/src/offer`'s.
 
 mod table;
 
@@ -95,6 +95,3 @@ pub fn waits(offer: &Value) -> bool {
             _ => false,
         }
 }
-
-/// A lead's line in its launch text.
-pub const LINE: &str = "\n\nWhen the talk shows a real need a Brigadier tool fits (one that's off, a sign-in, something to repeat), offer it once with `brigadier offer`, never as an ad: `brigadier help features`. Never send the user to Settings for it.";

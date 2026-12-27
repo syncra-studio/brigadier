@@ -236,8 +236,8 @@ pub fn run(
             })
         });
         let mine = workers::lead::help(data, me, call.id, call.cmd);
-        let full_help =
-            (call.id.is_none() && call.cmd == "help" && mine.is_none()).then(|| list::text(data));
+        let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none())
+            .then(|| list::text(data, false));
         let features = (call.id == Some("features")).then(|| crate::offer::features(data, me));
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),

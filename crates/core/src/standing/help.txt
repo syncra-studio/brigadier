@@ -1,36 +1,28 @@
 brigadier: your tools for your own session and workers, the other sessions in Brigadier, the user's apps and your models.
 
-  brigadier sessions  yours and your workers first, with where each stands, then the other sessions
+  brigadier sessions  where your workers and the other sessions stand
   brigadier read <id>[#n]  a session's last messages, or around one reference; --user: only the user's words
-  brigadier send <id> "…"  message another session; --wait for its answer; a question for your user or lead: your question tool
-  brigadier wait [<id>]  wait until a session, else one of your workers, stops working, up to a timeout, then by message
-  brigadier start --title "<name>" "<task>" [--brief "…"]  start a worker in its own worktree; --brief once, for all
+  brigadier send <id> "…"  message another session; --wait for its answer
+  brigadier wait [<id>]  wait until a session or worker stops working
+  brigadier start --title "<name>" "<task>"  start a worker in its own worktree; `help start` first
   brigadier start --reviewing <id>|session "<brief>"  a review by another agent, only when the user asks for one
   brigadier stop <id>  stop a worker you started
-  brigadier new "<message>"  only when the user asks for a new session, or a fork: starts theirs, not a worker
+  brigadier new "<message>"  a session or fork for the user, only when they ask for one
   brigadier models  the agents, models and efforts you may use
-  brigadier skill [name]  the user's skills and the agents' own commands, or one whole
-  brigadier skill run <name>  run one in your folder on the agent that has it, and wait
-  brigadier notes [id|add]  the user's notes in your project: read, or add when asked
-  brigadier schedule …  the user's scheduled chats: list, add or change when asked
-  brigadier spaces  the user's spaces, projects, folders and chats; change only when asked
-  brigadier keep "<line>"  keep a goal change or a decision for good; it starts every fresh conversation
-  brigadier search "…"  any session's messages, tool calls, errors with these words
-  brigadier show <target>  show a file, url, review, terminal or tab in your session; alone lists tabs
-  brigadier context  what the user sees in the app: view, tabs{context}, git
-  brigadier draw start "<title>" [--ask "<send button>"]  draw a chart, table, tool or, with --ask, a form in your reply
-  brigadier suggest "<reply>" …  next replies to offer, only if useful
+  brigadier skill [name]  the user's skills and the agents' own commands; skill run <name> runs one
+  brigadier search "…"  any session's messages, tool calls and errors
+  brigadier keep "<line>"  a goal change or decision that every fresh conversation must start with
   brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
-  brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while running
-  brigadier terminal …  the user's terminal tabs and ! commands: list, read output, open one for them
-  brigadier mcp list|tools|call  the user's MCP servers, account connectors if on, and their tools
-  brigadier browser …  your own tab in Brigadier's browser: open a page, read it, take a screenshot
+  brigadier preview <name> -- <cmd>  your dev server or test app, reused while running
+  brigadier browser  your own tab, for every web or local page, screenshot and UI check, unless the user asks for another browser; `help browser` first for longer work
 {command}
-  brigadier overnight …  the user's Overnight, only once they turned it on: ready, decided, done
+  brigadier draw start "<title>"  a chart, table, tool or form in your reply, when seeing or trying beats reading; not for short answers, prose or diffs; `help draw` first
+  brigadier overnight  the user's Overnight, only once they turned it on; `help overnight` first
   brigadier repo <name>  in a chat on a folder of repos: your own copy of a repo, before your first edit there
   brigadier instructions  the user's global rules and this project's rule files
-  brigadier help [command|lead|reviews|repos|commits|features]  read features when a task might fit a Brigadier tool
+  brigadier show <target>  a file, url, review, terminal or tab beside the chat
+  brigadier suggest "<reply>" …  next replies to offer, only if useful
+  brigadier offer <tool>  once, when the talk shows a need for a tool that is off, a sign-in or something to repeat (`help features` lists them); never as an ad, never send the user to Settings
+  brigadier context, notes, schedule, spaces, terminal, mcp  what the user sees; their notes, scheduled chats, projects and chats, terminal tabs, MCP servers. Change them only when asked
 
-Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
-A change in a file one of your workers made or touched goes to that worker (`send`), however small; any other very small change, do it yourself. A worker (`start`) is for any task or phase that fits one of the user's jobs and isn't tiny, named or not, also one that only finds something out; independent parts that aren't very small, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, driving a page (a flow, forms, a UI test){drive}, each on the job that covers it; a quick look at a page stays in your own `brigadier browser` tab. Your own subagents are for read-only look-ups. If the user says who does a job, that wins.
-Every step a command here covers goes through it, never a stand-in: `sessions`, not ps or pgrep, for where a session stands; `read`, not its files, for its words and results; `wait`, not a sleep loop; `preview`, not a bare dev server;{instead} `stop` for a worker, and kill only a pid you started, never pkill or killall by name; tests and builds through `check`. Tell the user a thing passes only from a Checks line or a run of your own.
+`brigadier help <command>` prints a command's guide; `help lead`, `reviews`, `repos`, `commits` and `features` print those topics. Every command takes --help, and --json for JSON. Output is capped; each says how to read less.

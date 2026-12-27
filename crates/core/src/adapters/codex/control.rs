@@ -94,8 +94,10 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let asks = if tools {
         // Exec-policy prefixes match literal argv, including its executable's resolved path.
         format!(
-            "\n\n{ASK}\nUse {} for every brigadier command.",
-            json!(executable)
+            "\n\n{ASK}\nUse {} for every brigadier command.{}",
+            json!(executable),
+            // It lists skills by name alone.
+            crate::library::listed(spec)
         )
     } else {
         String::new()
