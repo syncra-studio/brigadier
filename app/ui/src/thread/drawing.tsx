@@ -66,7 +66,8 @@ export function DrawingRow({ item }: Row) {
   // One seen while it's written is drawn in the frame it began in, also once done; any other loads its revision.
   const [live, setLive] = useState<"writing" | "done" | null>(rev === 0 ? "writing" : null);
   if (live === "writing" && rev > 0) setLive(rev === 1 && item.page !== undefined ? "done" : null);
-  else if (live === "done" && rev !== 1) setLive(null);
+  // An answer takes the page away: opened again once its row let the source go, it loads its revision.
+  else if (live === "done" && (rev !== 1 || (answer && item.page === undefined))) setLive(null);
   const [begun, setBegun] = useState(false);
   const src = `mockup://${session}/${drawing}/${live ? "live" : rev}`;
   const [large, setLarge] = useState(false);

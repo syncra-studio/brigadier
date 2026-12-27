@@ -139,6 +139,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
         <AssistantMessage
           id={item.id}
           text={shaped}
+          drew={item.drew}
           final={actions && item.final === true}
           turn={turn}
           time={item.sentAt}

@@ -118,10 +118,17 @@ impl Fold {
             active.push(item);
         };
         // A drawing, an offer or a browser tab that came with a fork is its source's to answer.
-        (crate::fork::inherited(dir).iter())
-            .filter(|item| item["event"] != "draw" && item["event"] != "offer")
-            .filter(|item| item["kind"] != "browser_handoff")
-            .for_each(&mut push);
+        for mut item in crate::fork::inherited(dir) {
+            if item["kind"] == "draw_page" {
+                item["ask"] = false.into();
+            }
+            if item["event"] != "draw"
+                && item["event"] != "offer"
+                && item["kind"] != "browser_handoff"
+            {
+                push(&item);
+            }
+        }
         crate::rewind::read_active(dir, |item| {
             if item["f"].as_u64().is_some_and(|f| f <= seq) {
                 push(item);

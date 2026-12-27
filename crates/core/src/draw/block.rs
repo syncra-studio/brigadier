@@ -288,14 +288,19 @@ impl Blocks {
             true => Some(STOPPED.to_string()),
             false => super::check(&page).err().map(|e| e.to_string()),
         };
-        let name = super::line(title, MOST_SHOWS);
         let mut item = json!({"kind": "draw_page", "id": id, "page": page, "ask": ask, "shows": shows, "error": error,
-            "text": format!("[Drawing \"{name}\": {shows}]")});
+            "text": plain(title, &shows)});
         if error.is_some() {
+            let name = super::line(title, MOST_SHOWS);
             item["text"] = format!("[Drawing \"{name}\", which didn't work]").into();
         }
         item
     }
+}
+
+/// What stands for a drawing wherever it can't be drawn.
+pub fn plain(title: &str, shows: &str) -> String {
+    format!("[Drawing \"{}\": {shows}]", super::line(title, MOST_SHOWS))
 }
 
 fn words(kind: &str, text: &str) -> Value {
@@ -327,12 +332,9 @@ fn may_fence(line: &str) -> bool {
     line.starts_with("```") || line.bytes().all(|b| b == b'`')
 }
 
-/// Whether `line` opens the block of the drawing `id`.
+/// Whether `line` opens the block of the drawing `id`: "drawing d1", as its agent is told.
 fn marks(line: &str, id: &str) -> bool {
-    fence(line).is_some_and(|(_, info)| {
-        info.split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|w| w == id)
-    })
+    fence(line).is_some_and(|(_, info)| info.split_whitespace().eq(["drawing", id]))
 }
 
 /// How far `page` stands by itself, from `at`, where it already does: never into a tag, a comment,
@@ -402,12 +404,22 @@ fn ends(page: &str) -> bool {
     page.to_ascii_lowercase().ends_with("</script>")
 }
 
-/// Whether what is there of a page cut short can be shown: something to see, and nothing to press
-/// that the script it never got would have answered.
+/// Whether what is there of a page cut short can be shown: something to see, and nothing to press or
+/// to fill that the script it never got would have answered or drawn.
 fn alone(page: &str, shows: &str) -> bool {
     let low = page.to_ascii_lowercase();
     let any = |tags: &[&str]| tags.iter().any(|tag| low.contains(tag));
-    (!shows.is_empty() || any(&["<svg", "data-chart"]))
+    let blank = low.split("<svg").skip(1).any(|svg| {
+        let inner = svg
+            .split_once("</svg")
+            .and_then(|(svg, _)| svg.split_once('>'));
+        inner.is_some_and(|(_, inner)| inner.trim().is_empty())
+    });
+    let marks = [
+        "<path", "<rect", "<circle", "<ellipse", "<line ", "<poly", "<image", "<use",
+    ];
+    !blank
+        && (!shows.is_empty() || any(&["data-chart"]) || any(&marks))
         && !any(&["<button", "<input", "<select", "<textarea", "<canvas"])
 }
 

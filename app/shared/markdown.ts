@@ -469,10 +469,10 @@ export function sawPaths(owner: string, paths: readonly string[], found: Record<
 
 /**
  * A reply as Copy response gives it: each message card's JSON turned back into its words, a `text` fence titled
- * where it goes [D520]. JSON that isn't a card stays as written.
+ * where it goes [D520]. JSON that isn't a card stays as written. `drew`: what its turn drew, before it.
  */
-export function copiedReply(text: string): string {
-  return text.replace(/^([ \t]*)```brigadier-message[^\n]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/gm, (fence, pad: string, json: string) => {
+export function copiedReply(text: string, drew?: string): string {
+  return (drew ? `${drew}\n\n` : "") + text.replace(/^([ \t]*)```brigadier-message[^\n]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/gm, (fence, pad: string, json: string) => {
     const spec = messageOf(json);
     if (!spec) return fence;
     return [`\`\`\`text ${spec.to}`, ...spec.text.split("\n"), "```"].map((line) => pad + line).join("\n");

@@ -53,6 +53,19 @@ pub(super) fn answered(answer: &mut Value, item: &Value) {
         .into();
 }
 
+/// What the drawings shown among `rows` say in plain words: a reply copied or passed on has these for them.
+pub(super) fn plain<'a>(rows: impl Iterator<Item = &'a Value>) -> Option<String> {
+    let shown = rows.filter(|r| r["kind"] == "drawing" && r["rev"] != 0 && r["failed"].is_null());
+    let said = |r: &Value| {
+        block::plain(
+            r["title"].as_str().unwrap_or(""),
+            r["text"].as_str().unwrap_or(""),
+        )
+    };
+    let all: Vec<String> = shown.map(said).collect();
+    (!all.is_empty()).then(|| all.join("\n"))
+}
+
 impl Thread {
     /// The drawing `id`'s row, where this chat has it.
     pub fn drawing(&self, id: &str) -> Option<&Value> {

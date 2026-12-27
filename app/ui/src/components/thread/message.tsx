@@ -266,6 +266,7 @@ export function UserBubble({
 export function AssistantMessage({
   id,
   text,
+  drew,
   final,
   time,
   turn,
@@ -275,6 +276,7 @@ export function AssistantMessage({
 }: {
   id?: string;
   text: string;
+  drew?: string;
   final: boolean;
   time?: number;
   turn?: Turn;
@@ -286,13 +288,13 @@ export function AssistantMessage({
   return (
     <div className="group/answer flex flex-col gap-1.5">
       <div data-chat className="text-chat wrap-break-word text-chat-foreground"><LinkTurn value={turn}>{children}</LinkTurn></div>
-      {final && <AnswerMarks id={id} text={text} time={time} turn={turn} fork={fork} older={older} />}
+      {final && <AnswerMarks id={id} text={text} drew={drew} time={time} turn={turn} fork={fork} older={older} />}
     </div>
   );
 }
 
 /** Under a finished answer: what its turn made, then its actions: copy, save as a note, fork where offered [D1069], its sources, More, and its time [D102]; under the latest, the replies its agent suggests. */
-export function AnswerMarks({ id = "", text, time, turn, fork, older = false }: { id?: string; text: string; time?: number; turn?: Turn; fork?: ReactNode; older?: boolean }) {
+export function AnswerMarks({ id = "", text, drew, time, turn, fork, older = false }: { id?: string; text: string; drew?: string; time?: number; turn?: Turn; fork?: ReactNode; older?: boolean }) {
   const owner = useContext(SessionOfThread)?.id;
   const reading = useReading() === id;
   return (
@@ -300,7 +302,7 @@ export function AnswerMarks({ id = "", text, time, turn, fork, older = false }: 
       {owner && turn && <MadeCard owner={owner} keep={`${id}:made`} made={turn} />}
       {/* Only the latest answer keeps them in view; an older one's show on hover or focus [D82], and while its menu is open or it's read aloud. */}
       <div className={cx("-ms-1 flex items-center gap-0.5 text-faint-foreground", older && !reading && "opacity-0 group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 has-data-popup-open:opacity-100")}>
-        <CopyButton text={copiedReply(text)} tooltip="Copy response" size="icon-answer" />
+        <CopyButton text={copiedReply(text, drew)} tooltip="Copy response" size="icon-answer" />
         <SaveAsNote text={text} />
         {fork}
         {owner && turn?.sources && <SourcesButton owner={owner} turn={turn.id} count={turn.sources.length} />}

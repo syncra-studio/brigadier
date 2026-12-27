@@ -19,7 +19,8 @@ export function findInThread(root: Element, rows: readonly Row[], items: readonl
   for (const row of root.querySelectorAll<HTMLElement>("[data-item]")) drawn.set(row.dataset.item!, row);
   const own = (line: Row) => {
     const row = drawn.get(line.id);
-    if (!row) return undefined;
+    // A drawing's words are in its own frame: Rust counts them.
+    if (!row || (line.type === "item" && line.item.kind === "drawing")) return undefined;
     const found = findIn(row, needle);
     read.set(line.id, { text: found.text, line });
     return { hits: found.ranges, more: found.more };
