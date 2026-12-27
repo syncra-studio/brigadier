@@ -1,12 +1,12 @@
 // A reply's markdown through the desktop's own pipeline (thread/markdown.tsx: react-markdown, remark-gfm, remark-breaks,
 // its refs and callouts), each element drawn as thread/markdown.css draws it, each fence as the card it is [D98, D102].
-import { Children, createContext, Fragment, memo, type ReactNode, useContext, useMemo } from "react";
+import { Children, createContext, Fragment, memo, type ReactNode, useContext, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, type TextStyle, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
+import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE } from "../../../app/shared/markdown";
 import { mathInText, mathOf, writtenMath } from "../../../app/shared/math";
 import { designCommentAt } from "../../../app/shared/chips";
 import { copyWords } from "../../../app/shared/code";
@@ -33,14 +33,14 @@ import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
 import { ViewImage } from "./view-image";
 import { type Hit, Mark, useWash, washEach, washHits } from "./Find";
-import { box, boxOf, collapse, Depth, elements, Look, markHits, nodeHits, splitBlocks, tagOf } from "./markdown-tree";
+import { asWhole, box, boxOf, collapse, Depth, elements, Look, markHits, nodeHits, partsOf, splitBlocks, tagOf } from "./markdown-tree";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** Where a fence still being written ends inside the active chunk (-1: none), isolated so finished blocks never re-render on tokens. */
 const OpenEnd = createContext(-1);
 /** Chunk index in a split reply so code/card fold keys stay unique and stable from streaming through completion. */
 const ChunkIndex = createContext(0);
-/** The chunk's own Markdown, and whether it's the end of a reply still being written. */
-const Written = createContext({ source: "", tail: false });
+/** The chunk's own Markdown, how far into its block it starts, and whether it's the end of a reply still being written. */
+const Written = createContext({ source: "", from: 0, tail: false });
 /** The marker of the item being drawn. */
 const Marker = createContext("");
 /** Inside a link: a tap there is the link's, so an inline code in it is the link's words, never a ref of its own. */
@@ -290,9 +290,10 @@ function Pre({ node }: { node?: Node }) {
   const { base, keep } = useContext(Look);
   const openEnd = useContext(OpenEnd);
   const chunk = useContext(ChunkIndex);
+  const { from } = useContext(Written);
   if (node?.children?.[0]?.tagName !== "code") return null;
   const { language, live, said, fence } = fenceIn(node, openEnd);
-  const at = `${keep}:${chunk}:${node.position?.start.offset ?? 0}`;
+  const at = `${keep}:${chunk}:${from + (node.position?.start.offset ?? 0)}`;
   if (fence.kind === "preview") {
     return (
       <Draft icon={<RowIcon icon={Eye} />} title={fence.title} text={said} live={live}>
@@ -374,14 +375,14 @@ const REHYPE_PLUGINS = [callouts, collapse, box];
 /** A reply's: its pictures that follow each other in a row; `true`, its end while it's written. */
 const [ROWS, OPEN_ROWS] = [false, true].map((open) => [callouts, collapse, pictureRows(open), box]);
 
-const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail, needle, back = -1 }: { source: string; index: number; openEnd: number; tail: boolean; /** Find's, when it finds words here. */ needle?: string; back?: number }) {
+const MarkdownChunk = memo(function MarkdownChunk({ source, index, from, openEnd, tail, start, loose, needle, back = -1 }: { source: string; index: number; from: number; openEnd: number; tail: boolean; /** The whole list's, for a part of one. */ start?: number; loose?: boolean; /** Find's, when it finds words here. */ needle?: string; back?: number }) {
   const rows = (useContext(Inline) && (tail ? OPEN_ROWS : ROWS)) || REHYPE_PLUGINS;
-  const written = useMemo(() => ({ source, tail }), [source, tail]);
+  const written = useMemo(() => ({ source, from, tail }), [source, from, tail]);
   return (
     <ChunkIndex.Provider value={index}>
       <OpenEnd.Provider value={openEnd}>
         <Written.Provider value={written}>
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={needle ? [...rows, markHits(needle, back)] : rows} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
+        <ReactMarkdown remarkPlugins={start !== undefined || loose ? [...REMARK_PLUGINS, [asWhole, { start, loose }]] : REMARK_PLUGINS} rehypePlugins={needle ? [...rows, markHits(needle, back)] : rows} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
           {source}
         </ReactMarkdown>
         </Written.Provider>
@@ -395,6 +396,8 @@ const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail
 export const Markdown = memo(function Markdown({ text, keep, style, bubble = false, streaming = false, onLink, chips }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void; /** The user's bubble's chips, its `chip:n` links. */ chips?: readonly Named[] }) {
   const base: TextStyle = useMemo(() => StyleSheet.flatten([st.text, style]) ?? st.text, [style]);
   const source = useMemo(() => nestUnderItems(bubble ? text : mathInText(text, streaming)), [text, bubble, streaming]);
+  // Long lists are split only in a reply seen being written: one opened finished draws faster whole.
+  const [grows] = useState(streaming);
   // Always split consistently so finishing a stream never unmounts/remounts code blocks, tables, diagrams, or inline images.
   // A block alone can't see the link definitions in the others, so each gets the ones it names; while the reply streams,
   // a fence still being written is left as it is (closing marks inside it would show as its text), else its last block settles.
@@ -405,24 +408,21 @@ export const Markdown = memo(function Markdown({ text, keep, style, bubble = fal
     // One ending on a fence's closing line is left as written, as the desktop leaves a code block.
     const fenced = /(^|\n)[ \t>]*(`{3,}|~{3,})[ \t]*$/.test(split[last]!.trimEnd());
     if (streaming && !open && !fenced) split[last] = settle(split[last]!);
-    const definitions = definitionsOf(source);
-    return { blocks: split.map((block) => withDefinitions(block, definitions)), openEnd: open ? split[last]!.replace(/[\s>]+$/, "").length : -1 };
-  }, [source, streaming]);
-  const lastBlock = blocks[blocks.length - 1] ?? "";
+    const parts = partsOf(split, definitionsOf(source), grows);
+    return { blocks: parts, openEnd: open ? parts.at(-1)!.text.replace(/[\s>]+$/, "").length : -1 };
+  }, [source, streaming, grows]);
   const wash = useWash(keep);
-  const washes = washEach(wash ? blocks.map(unmarked) : [], wash);
+  const washes = washEach(wash ? blocks.map((block) => unmarked(block.text)) : [], wash);
   const look = useMemo(() => ({ base, bubble, keep, onLink, chips }), [base, bubble, keep, onLink, chips]);
   return (
     <Look.Provider value={look}>
-      {blocks.length > 1 ? (
-        <View style={{ gap: space(3.5) }}>
-          {blocks.map((block, i) => (
-            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} tail={streaming && i === blocks.length - 1} needle={washes[i]?.needle} back={washes[i]?.back} />
-          ))}
-        </View>
-      ) : (
-        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} tail={streaming} needle={washes[0]?.needle} back={washes[0]?.back} />
-      )}
+      <View style={{ gap: space(3.5) }}>
+        {blocks.map(({ text: written, block, from, joined, start, loose }, i) => {
+          const chunk = <MarkdownChunk key={i} source={written} index={block} from={from} openEnd={i === blocks.length - 1 ? openEnd : -1} tail={streaming && i === blocks.length - 1} start={start} loose={loose} needle={washes[i]?.needle} back={washes[i]?.back} />;
+          // A list's part sits right on the one before it, as its items do.
+          return joined ? <View key={i} style={{ marginTop: -space(3.5) }}>{chunk}</View> : chunk;
+        })}
+      </View>
     </Look.Provider>
   );
 });
