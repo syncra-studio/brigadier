@@ -125,7 +125,8 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   if (tail.type === "group" && tail.item.seen) return Boolean(tail.live && running(tail.live));
   if (tail.type === "group") return Boolean(tail.live || (tail.item.run && tail.turn?.status === "running" && !tail.turn.quiet));
   const { item } = tail;
-  if (item.kind === "childAgent") return (tail.batch ?? [item]).some(running);
+  // Its row stands still while they work.
+  if (item.kind === "childAgent") return false;
   if (tail.pictures) return tail.pictures.some(running) || tailLive(tail.over, last, reconnectTurn);
   if (running(item)) return true;
   if (item.kind === "reasoning" || (item.kind === "message" && item.role === "assistant")) return item.streaming === true;
@@ -453,7 +454,8 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       if (reply?.type === "item") reply.actions = true;
       marks = null;
     }
-    if (item.kind === "message" && item.role === "assistant" && item.final) {
+    // An open block's reply isn't its answer yet; shut, only its last one is.
+    if (item.kind === "message" && item.role === "assistant" && item.final && !(block && (block.open || items.slice(at + 1).some((later) => later.kind === "message" && later.final && blocks.get(later.turnId) === block)))) {
       marks = { type: "marks", id: `${item.id}:marks`, gap: "step", item, turn };
     }
     // Over the reply, still being written too.

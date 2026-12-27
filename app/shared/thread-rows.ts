@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./draft";
 import type { Raise } from "./offer-state";
+import { headOf } from "./blocks";
 import { type Group, isStep, type Line, running, type StepLine } from "./lines";
 import { stepTitle, type Surface } from "./live-work";
 import { retryWords } from "./rows";
@@ -168,10 +169,10 @@ function groupRowMeta({ item, turn, live, members, open, line }: GroupState, slo
   const newest = step ?? last;
   // The turn's card says what goes on on screen: this line, what's done, changing only as a step ends.
   if (now && newest?.kind === "tool" && newest.uses) return ended.some(isStep) ? summary(ended, !open) : null;
-  if (now && !step && !last) return { verb: heading || workingWord(turn?.id), mark: true, wait: true, live: true };
+  if (now && !step && !last) return { verb: heading || workingWord(turn && headOf(turn)), mark: true, wait: true, live: true };
   if (now && !open) return heading ? { verb: heading, mark: true, live: true } : doing(newest!, members, slow);
   if (ended.length > 0) return summary(ended, now);
-  return now ? { verb: workingWord(turn?.id), mark: true, live: true } : null;
+  return now ? { verb: workingWord(turn && headOf(turn)), mark: true, live: true } : null;
 }
 
 /** The step that runs under a live one: a skill's own, once it has some. */
@@ -220,15 +221,16 @@ export function useSeenWords(members: readonly Item[]) {
   return { ...useHeld({ words, live }, (value) => value.words), seen };
 }
 
-/** The thread's live line, held back a moment after the agent's words: its next step comes in their place, or the turn ends. */
-export function useWorkWord(line: ReturnType<typeof liveLine>, tail: Line | undefined) {
-  const after = line && tail && (tail.type === "marks" || (tail.type === "item" && tail.item.kind === "message" && tail.item.role === "assistant")) ? tail.item.id : undefined;
+/** The thread's live line, held back a moment after the agent's words: its next step comes in their place, or the turn ends.
+ *  `waits`: its block's waiting line shows in its place, which the next turn's goes on from at once. */
+export function useWorkWord(line: ReturnType<typeof liveLine>, tail: Line | undefined, waits = false) {
+  const after = (line || waits) && tail && (tail.type === "marks" || (tail.type === "item" && tail.item.kind === "message" && tail.item.role === "assistant")) ? tail.item.id : undefined;
   const [waited, setWaited] = useState<string>();
   useEffect(() => {
     if (!after) return;
-    const timer = setTimeout(() => setWaited(after), MOMENT);
+    const timer = setTimeout(() => setWaited(after), waits ? 0 : MOMENT);
     return () => clearTimeout(timer);
-  }, [after]);
+  }, [after, waits]);
   return after && waited !== after ? null : line;
 }
 

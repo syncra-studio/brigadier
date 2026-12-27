@@ -3,8 +3,9 @@ import { useSyncExternalStore } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
-import { idleWords } from "../../../../app/shared/blocks";
+import { headOf, idleStill, idleWords } from "../../../../app/shared/blocks";
 import { workKey } from "../../../../app/shared/lines";
+import { type liveLine, STILL_STARTING, workingWord } from "../../../../app/shared/session/turn";
 import type { Row } from "../../../../app/shared/rows";
 import { waitsOnWorkers, workHeaderStats } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
@@ -13,6 +14,7 @@ import { st as cs } from "../../compose/parts";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { color } from "../../theme";
+import { ThinkingLine } from "./message";
 import { Chevron, Live, s } from "./parts";
 
 export { useSecond };
@@ -50,11 +52,20 @@ export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggl
 /** The header of a turn on its way, there with its message so no line shows first [D85]; its clock starts with Rust's turn. */
 export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ id: cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />;
 
-/** An open block's last line while nothing runs: its working word, still, and what it waits on, as the desktop's. */
-export function IdleLine({ turn, row }: { turn: Turn; row: Row | undefined }) {
-  const now = useSecond(Boolean(turn.waits?.jobs));
-  const words = useSyncExternalStore(lists.subscribe, () => idleWords(turn, row, lists.get().rows, now));
-  return <Text numberOfLines={1} style={[cs.muted, { fontVariant: ["tabular-nums"] }]}>{words}</Text>;
+/**
+ * A block's last line, one through all its turns so its mark and word never start again, as the desktop's: its turn's live
+ * line (`line`: "Still starting" quiet, else its word with Brigadier's mark), then what it waits on, still once nothing works.
+ * `cid`: a message on its way, whose turn it will be.
+ */
+export function LastLine({ line, turn, cid, row }: { line: ReturnType<typeof liveLine>; turn?: Turn; cid?: string; row?: Row }) {
+  const waiting = line ? undefined : turn;
+  const now = useSecond(Boolean(waiting?.waits?.jobs));
+  const words = useSyncExternalStore(lists.subscribe, () => idleWords(waiting, row, lists.get().rows, now));
+  const still = useSyncExternalStore(lists.subscribe, () => idleStill(waiting, row, lists.get().rows));
+  const head = turn ? headOf(turn) : cid;
+  if (line === "starting") return <Text style={cs.muted}>{STILL_STARTING}</Text>;
+  if (still) return <Text numberOfLines={1} style={[cs.muted, { fontVariant: ["tabular-nums"] }]}>{workingWord(head)} · {words}</Text>;
+  return <ThinkingLine turn={head} waits={words} />;
 }
 
 const st = StyleSheet.create({

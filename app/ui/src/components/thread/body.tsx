@@ -24,6 +24,7 @@ import { AppApproval, LiveRow } from "./live-card";
 import { ChangeLine, InlineStatus, ThreadLine } from "./line";
 import { AssistantMessage, LiveLine, ThinkingLine, UserBubble } from "./message";
 import { useRowState } from "../../daemon";
+import { headOf } from "../../../../shared/blocks";
 import { liveLine } from "../../../../shared/session/turn";
 import { ErrorState } from "./error-state";
 import { SeenRow } from "./image";
@@ -79,7 +80,7 @@ function StepsLine({ item, turn, open, steps, live, members, onToggle }: Paramet
   const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
   const meta = useGroupRow({ item, turn, live, members, open, line });
   if (!meta) return null;
-  if (meta.wait && line === "starting") return <LiveLine line={line} turn={turn?.id} />;
+  if (meta.wait && line === "starting") return <LiveLine line={line} turn={turn?.id} block={turn && headOf(turn)} />;
   const shown = open ? openedSteps(steps, members, turn) : [];
   return (
     <div className="flex min-w-0 flex-col">
@@ -163,7 +164,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
     }
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
-      return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;
+      return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} block={turn && headOf(turn)} /> : <ThoughtRow item={item} />;
     case "tool": {
       const command = item.command ?? item.input;
       const failed = item.progress === "running" ? null : toolFix(command, item.output);

@@ -10,7 +10,7 @@ import { type ComposerRow, inThread } from "../../../../app/shared/session/queue
 import { sends } from "../../../../app/shared/session/sent";
 import { pickRow } from "../../../../app/shared/session/picks";
 import { sideLines } from "../../../../app/shared/session/side";
-import { liveLine, STARTING_CONVERSATION, STILL_STARTING } from "../../../../app/shared/session/turn";
+import { liveLine, STARTING_CONVERSATION } from "../../../../app/shared/session/turn";
 import { flagOf } from "../../../../app/shared/session/uncertain";
 import type { Session } from "../../../../app/shared/thread";
 import { statusLineOf, useWorkWord } from "../../../../app/shared/thread-rows";
@@ -21,16 +21,13 @@ import { forMac, modelPicks, sides } from "../../compose/state";
 import { computers, lists } from "../../mac/mac";
 import { again, discard, heldIn, type Starting as StartingNow, starts, textOf } from "../../start/starting";
 import { color, space } from "../../theme";
-import { Bubble, chipsOf, PeerBubble, ThinkingLine } from "./message";
+import { Bubble, chipsOf, PeerBubble } from "./message";
 import { Live, s } from "./parts";
 import { SetupRow } from "./setup";
 import { StartedLine } from "./moments";
 import { ChangeLine, SwitchRow } from "./notices";
-import { IdleLine, PendingHeader } from "./work";
+import { LastLine, PendingHeader } from "./work";
 import { waitingFor } from "../../../../app/shared/session/composer";
-
-/** The live line in words: "Still starting" quiet, else Thinking with Brigadier's mark. */
-const LiveLine = ({ line, turn }: { line: "thinking" | "starting"; turn: string | undefined }) => (line === "starting" ? <Text style={cs.muted}>{STILL_STARTING}</Text> : <ThinkingLine turn={turn} />);
 
 /**
  * Messages on their way, after the thread's last row, as the desktop's SentBubbles: in their row's gap, dated as it
@@ -65,11 +62,12 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   const told = session?.setup?.after === null ? session.setup : null;
   const setup = told ? (waiting ? launching(told, waiting.worktree?.cli ?? null) : told) : waiting?.worktree ? pendingSetup(waiting.worktree.base) : null;
   const last = session?.turns.at(-1);
-  // The running turn's own line, the desktop's in its rows: over what's sent since.
-  const line = useWorkWord(threadActivity(tail, last, session?.after, row), tail);
   const status = statusLineOf(row);
   // Its block still open with nothing running: what it waits on, till a message on its way takes the line's place.
-  const idle = session?.after == null && !shown.some((each) => each.stuck === undefined) ? session?.turns.findLast((turn) => !turn.quiet) : undefined;
+  const shownTurn = session?.turns.findLast((turn) => !turn.quiet);
+  const waits = session?.after == null && !shown.some((each) => each.stuck === undefined) && shownTurn?.waits !== undefined;
+  // The running turn's own line, the desktop's in its rows: over what's sent since.
+  const line = useWorkWord(threadActivity(tail, last, session?.after, row), tail, waits);
   let progress: ReactNode;
   if (setup) {
     progress = (
@@ -86,8 +84,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
         <Live>{STARTING_CONVERSATION}</Live>
       </View>
     );
-  } else if (line) progress = <LiveLine key="line" line={line} turn={last?.id} />;
-  else if (idle?.waits) progress = <IdleLine turn={idle} row={row} />;
+  } else if (line || waits) progress = <LastLine key="line" line={line} turn={shownTurn} row={row} />;
   const activity = (progress || blocked) && (
     <View key="progress" style={{ paddingTop: space(3), gap: space(3) }}>
       {progress}
@@ -121,7 +118,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   const under = own && (
     <View key={activity ? "live" : "progress"} style={{ paddingTop: space(3), gap: space(3) }}>
       {!last?.waits && <PendingHeader cid={newest!.cid} />}
-      <LiveLine key="line" line={own} turn={newest!.cid} />
+      <LastLine key="line" line={own} turn={last?.waits && last} cid={newest!.cid} />
     </View>
   );
   // Other sessions' messages its agent hasn't got yet, less those its thread or queue shows.

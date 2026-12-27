@@ -2,6 +2,7 @@
 // line and a skill's steps, which draw rows in turn.
 import { useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
+import { headOf } from "../../../../app/shared/blocks";
 import { liveLine, STILL_STARTING } from "../../../../app/shared/session/turn";
 import { lists } from "../../mac/mac";
 import type { Item, Turn } from "../../../../app/shared/thread";
@@ -44,7 +45,7 @@ export function Body({ item, turn, step, actions = true, batch, results, picture
       return item.text ? <AssistantMessage item={{ id: item.id, turnId: item.turnId, text: item.text }} final={false} /> : <Text style={s.row}>{OLD_WIDGET}</Text>;
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
-      return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;
+      return item.streaming ? <ThinkingLine heading={item.heading} turn={turn && headOf(turn)} /> : <ThoughtRow item={item} />;
     case "tool":
       return <ToolItem item={item} turn={turn} bare={step} />;
     case "fileChange":

@@ -64,7 +64,9 @@ impl Thread {
     /// its agent lives: its end wakes that agent alone.
     fn waiting(&self) -> Option<Value> {
         let fold = &self.fold;
-        let own = |id: &&String| !fold.agents.contains(*id) && !self.children.contains_key(*id);
+        let own = |id: &&String| {
+            !fold.agents.contains(*id) && !self.children.contains_key(*id) && fold.job(id).is_some()
+        };
         let jobs = fold.pending.ids.iter().filter(own).count();
         let jobs = if self.dirty_proj.dead { 0 } else { jobs };
         let (workers, subagents) = (fold.workers.len(), self.children.len());
