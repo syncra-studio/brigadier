@@ -74,12 +74,11 @@ pub(super) fn lead(
     reply
 }
 
-/// How a worker lands its work: reviewed first [D385], committed on its branch for Brigadier's
-/// merge queue to merge into `base` in `to` (`merge`), changed in `folder` directly with no
-/// project (proposed, C70), or kept on its branch; a commit only if it changed files [D311].
-/// Committed work may ask for its review [D46].
+/// How a worker lands its work: committed on its branch for Brigadier's merge queue to merge into
+/// `base` (`merge`), changed in `folder` directly with no project (proposed, C70), or kept on its
+/// branch; a commit only if it changed files [D311].
 pub(crate) fn land_line(
-    merge: Option<(&str, &str, &str)>,
+    merge: Option<(&str, &str)>,
     review: bool,
     folder: Option<(&str, &str)>,
 ) -> String {
@@ -87,18 +86,17 @@ pub(crate) fn land_line(
         _ if review => super::review::FINDINGS.into(),
         (None, Some((dir, of))) => {
             format!(
-                "Your work goes to {}, the folder of {of}; nothing in your own folder reaches it. If your task changes files, change them there directly, and never commit, branch or switch anything there.",
+                "If your task changes files, change them in {}, the folder of {of}: nothing in your own folder reaches it. Never commit, branch or switch anything there.",
                 sh(dir)
             )
         }
-        (Some((to, branch, base)), _) => {
+        (Some((branch, base)), _) => {
             format!(
-                "If you changed files, commit them on your branch {branch}, in your own folder, when your work is done and right. Never run git in your lead's folder {}, and never merge: once your work is reviewed, Brigadier merges your branch into {base} by itself, one worker at a time. If it conflicts, you're asked to rebase onto {base} in your own folder. {ASK}",
-                sh(to)
+                "If you changed files, commit them on your branch {branch} when your work is right. Brigadier merges it into {base}: never merge, and never run git in your lead's folder. If it conflicts, you're asked to rebase."
             )
         }
         (None, None) => {
-            format!("If you changed files, commit them on your branch and don't merge it. {ASK}")
+            "If you changed files, commit them on your branch and don't merge it.".into()
         }
     }
 }
@@ -133,9 +131,6 @@ fn beside(data: &Path, me: &str) -> Option<String> {
         )
     })
 }
-
-/// The author's ask: it may add a review, never waive one [beat-competitors D46].
-const ASK: &str = "If your work needs a review its files may not show, run `brigadier start --reviewing session` once it's committed, or end your last message with the line `Review: wanted — <why>`.";
 
 /// `s` as one shell word: as is when plain, else single-quoted ("Application Support") [D309].
 pub(super) fn sh(s: &str) -> String {

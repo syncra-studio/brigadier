@@ -95,7 +95,7 @@ pub(super) fn turns(f: &core::fold::Fold) -> Vec<String> {
 }
 
 /// The records still to go to `pid` (of `wid` alone, when named): one that went with an input the
-/// parent's log now has is taken.
+/// parent's log now has is taken, and an overlap both of whose workers' work is in is dropped.
 fn due(data: &Path, pid: &str, wid: Option<&str>) -> Vec<(std::path::PathBuf, Res)> {
     let mut due = all(data, pid);
     due.retain(|(_, r)| r.state == "quiet" && wid.is_none_or(|w| r.wid == w));
@@ -116,7 +116,28 @@ fn due(data: &Path, pid: &str, wid: Option<&str>) -> Vec<(std::path::PathBuf, Re
             !took
         });
     }
+    due.retain_mut(|(path, r)| {
+        let past = pair(r).is_some_and(|other| landed(data, other) && landed(data, &r.wid));
+        if past {
+            r.state = "dropped".into();
+            let _ = write_json(path, r);
+        }
+        !past
+    });
     due
+}
+
+/// The other worker of a lead's overlap notice (`overlap::tell`), which is under one of the pair and
+/// keyed by the other; a worker's own is keyed by the one it's under.
+fn pair(r: &Res) -> Option<&str> {
+    let (other, _) = r.turn.strip_prefix("overlap-")?.rsplit_once('-')?;
+    (r.how == "notice" && other != r.wid).then_some(other)
+}
+
+/// Whether worker `wid` ended with nothing left to merge, or is gone.
+fn landed(data: &Path, wid: &str) -> bool {
+    link(data, wid)
+        .is_none_or(|l| l.last["landed"] == true && !crate::workers::merge::working(data, wid))
 }
 
 /// The words for the parent: per worker, its messages then its turns' ends, oldest worker first.
@@ -241,11 +262,13 @@ pub fn take_shell(data: &Path, me: &str) -> Option<String> {
 }
 
 /// The parent's own `wait` on worker `wid` takes what waits from it at once, though it still
-/// works [D304]; under the parent's queue lock, as a delivery sends.
+/// works [D304]; under the parent's queue lock, as a delivery sends. An overlap ends no wait: it goes
+/// with the parent's next input.
 pub fn take(data: &Path, me: &str, wid: &str) -> Option<String> {
     link(data, wid).filter(|l| l.parent == me)?;
     let (_lock, _) = queue::hold(&core::session_dir(data, me)).ok()?;
-    let due = due(data, me, Some(wid));
+    let mut due = due(data, me, Some(wid));
+    due.retain(|(_, r)| pair(r).is_none());
     if due.is_empty() {
         return None;
     }
