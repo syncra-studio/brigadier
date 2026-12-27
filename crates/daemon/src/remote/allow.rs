@@ -417,9 +417,13 @@ fn run(
                 return Err(REFUSED);
             }
         }
-        "shell" if n == 4 && matches!(a(2)?, "output" | "stop") => {
+        // `output` may say what the phone already has: how many bytes were printed by then.
+        "shell" if n == 4 && a(2)? == "stop" || matches!(n, 4 | 5) && a(2)? == "output" => {
             cx.visible(a(1)?)?;
             plain(a(3)?)?;
+            if n == 5 && !(a(4)?.len() <= 20 && a(4)?.bytes().all(|b| b.is_ascii_digit())) {
+                return Err(REFUSED);
+            }
         }
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args, &mut slot)?,
         "screen" | "tabs" if super::screen::ours(&args) => *need = super::screen::row(cx, &args)?,

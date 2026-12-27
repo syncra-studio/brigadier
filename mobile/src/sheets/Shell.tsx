@@ -1,5 +1,5 @@
 // A `!` command's output, as the desktop's session/bang-row.tsx shows it opened: "Running", then "Ran", its Shell box
-// read whole every 2 s while it runs, and Stop.
+// read every 2 s while it runs, only what changed since the last read, and Stop.
 import { Skeleton } from "../Loader";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { failure } from "../../../app/shared/session/run";
@@ -21,12 +21,26 @@ export function ShellOutput({ id, cmd, command, onClose }: { id: string; cmd: st
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // The text shown and its place in the output; an older Mac app gives no place, so it's always asked for the whole.
+    let had = "";
+    let at: number | undefined;
     const read = () =>
-      void run(["shell", id, "output", cmd]).then((reply) => {
+      void run(["shell", id, "output", cmd, ...(at === undefined ? [] : [String(at)])]).then((reply) => {
         if (!live) return;
-        if (!reply.ok) return setError(failure(reply));
+        if (!reply.ok) {
+          // Another Mac app since, one that takes no place: read whole.
+          const lost = reply.error === "closed" || reply.error === "timeout";
+          if (!lost && at !== undefined) return (at = undefined), read();
+          setError(failure(reply));
+          // A lost reply changed nothing here: asked again from the same place until the Mac is back.
+          if (lost) timer = setTimeout(read, 2000);
+          return;
+        }
         setError(null);
-        setOut({ output: String(reply.output ?? ""), running: reply.running === true });
+        const kept: [number, number] | undefined = reply.kept;
+        had = (kept ? String(reply.head) + had.slice(...kept) : "") + String(reply.output ?? "");
+        at = reply.at;
+        setOut({ output: had, running: reply.running === true });
         if (reply.running) timer = setTimeout(read, 2000);
       });
     read();
