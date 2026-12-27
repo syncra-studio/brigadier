@@ -92,13 +92,22 @@ pub(crate) fn append(data: &Path, me: &str, key: &str, reply: &mut Value) {
 }
 
 /// `append` for a command whose calls make others of their own, such as a run its steps: only the
-/// outer one gets the card, as the words of those inside may be dropped.
-pub(crate) fn carry(data: &Path, me: &str, key: &str, call: impl FnOnce() -> Value) -> Value {
+/// outer one gets the card, as the words of those inside may be dropped. An `unread` answer gets
+/// none: the card waits for one the agent sees.
+pub(crate) fn carry(
+    data: &Path,
+    me: &str,
+    key: &str,
+    unread: bool,
+    call: impl FnOnce() -> Value,
+) -> Value {
     if INSIDE.replace(true) {
         return call();
     }
     let mut reply = call();
     INSIDE.set(false);
-    append(data, me, key, &mut reply);
+    if !unread {
+        append(data, me, key, &mut reply);
+    }
     reply
 }

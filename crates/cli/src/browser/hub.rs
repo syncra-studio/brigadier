@@ -242,7 +242,8 @@ pub(crate) fn check(url: &str, viewport: Value) -> Value {
 
 /// An agent's `brigadier browser …` for session `me`; `here` is false once the caller has gone.
 pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) -> Value {
-    crate::relay::guides::carry(data, me, "browser", || one(data, me, args, here))
+    let unread = args.iter().any(|a| a == "--dev-url"); // `$BROWSER`'s shim drops the answer.
+    crate::relay::guides::carry(data, me, "browser", unread, || one(data, me, args, here))
 }
 
 fn one(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) -> Value {
