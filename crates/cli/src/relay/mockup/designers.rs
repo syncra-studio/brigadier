@@ -198,17 +198,26 @@ pub(super) fn hand(
     let its = |f: &Frame| fresh || designs().any(|d| d.from.as_ref() == Some(&f.id));
     if let Some(wid) = to {
         let (marked, all) = comments::marked(&dir, b, its);
+        // Those pictures take a while: a Stop meanwhile holds.
+        rounds::going(&read(data, owner, id)?, id)?;
         if heard(data, &wid, &format!("{say}{of}{marked}")) {
-            comments::told(&dir, id, &all);
-            let _ = board::update_on(
+            let went = board::update_on(
                 &dir,
                 |b| b.id == id,
                 |b| {
-                    let a = b.agent_mut(&wid).filter(|a| a.state == "idle").ok_or("")?;
-                    (a.state, a.line) = ("working".into(), "Drawing".into());
+                    rounds::going(b, id)?;
+                    if let Some(a) = b.agent_mut(&wid).filter(|a| a.state == "idle") {
+                        (a.state, a.line) = ("working".into(), "Drawing".into());
+                    }
                     Ok(())
                 },
             );
+            // Stopped just as it heard: the turn that began ends too.
+            if let Err(e) = went {
+                super::stop::stop(data, owner, &[wid]);
+                return Err(e);
+            }
+            comments::told(&dir, id, &all);
             return Ok(None);
         }
     }
@@ -254,7 +263,12 @@ fn begin(
     let b = read(data, owner, id)?;
     let spec = core::load(data, owner).map_err(|_| "Could not load your session.")?;
     let name = format!("{owner}-{id}");
-    let (folder, app) = setup::folder(Path::new(&spec.cwd), folder, &name)?;
+    let cwd = Path::new(&spec.cwd);
+    // The app it was drawn in, where that is still there.
+    let app = Path::new(&b.folder).ancestors().nth(2);
+    let app = app.filter(|_| folder.is_none()).and_then(Path::to_str);
+    let kept = app.and_then(|a| setup::folder(cwd, Some(a), &name).ok());
+    let (folder, app) = kept.map_or_else(|| setup::folder(cwd, folder, &name), Ok)?;
     let newest = pages::newest(&b);
     if let Some(from) = newest
         .as_ref()
@@ -303,12 +317,7 @@ fn begin(
         &core::session_dir(data, owner),
         |b| b.id == id,
         |b| {
-            if b.id != id {
-                return Err("That set is gone.".into());
-            }
-            if b.going().is_none() {
-                return Err("The round was stopped.".into());
-            }
+            rounds::going(b, id)?;
             let title = b.title.clone();
             b.add_agent(wid, "designer", "", &title, "");
             if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
