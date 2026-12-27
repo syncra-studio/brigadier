@@ -46,6 +46,7 @@ fn session_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result
         "AGENTS.md",
         "GEMINI.md",
         "config/skills",
+        "config/skills.json",
         "config/config.json",
         "config/.migrated",
     ] {
@@ -55,7 +56,7 @@ fn session_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result
     if let Some(skills) = skills.iter().find(|p| p.is_dir()) {
         link(skills, &app.join("skills"));
     }
-    login(&from, &home, &app);
+    login(&from, &home, &app)?;
     for (at, body) in [
         (
             config.join("hooks.json"),
@@ -72,9 +73,14 @@ fn session_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result
     Ok(home)
 }
 
-/// Links `at` to `to`, over a link that leads elsewhere: the account before a switch's.
+/// Links `at` to `to`, over a link that leads elsewhere: the account before a switch's. A file's on
+/// Windows is a hard link, told by which file it is.
 fn link(to: &Path, at: &Path) {
-    if std::fs::read_link(at).is_ok_and(|was| was != to) {
+    let id = crate::os::file_id;
+    if match std::fs::read_link(at) {
+        Ok(was) => was != to,
+        Err(_) => cfg!(windows) && at.is_file() && id(at) != id(to),
+    } {
         let _ = unlink(at);
     }
     if to.exists() && at.symlink_metadata().is_err() {
@@ -94,24 +100,38 @@ fn unlink(at: &Path) -> std::io::Result<()> {
 }
 
 /// Copies the account's sign-in, unless the session's own copy is that account's and as fresh: agy
-/// refreshes it in place.
-fn login(from: &Path, home: &Path, app: &Path) {
+/// refreshes it in place. A switch that can't replace the last account's is the error, never a start
+/// on that one.
+fn login(from: &Path, home: &Path, app: &Path) -> Result<(), String> {
     let (dst, mark) = (app.join(TOKEN), home.join("login-from"));
     let account = from.display().to_string();
     let same = std::fs::read_to_string(&mark).is_ok_and(|was| was == account);
     let at = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
-    match own(from, TOKEN) {
-        Some(src) if !same || at(&src) > at(&dst) => {
-            if std::fs::copy(src, &dst).is_err() {
-                return;
-            }
+    let src = own(from, TOKEN);
+    if same {
+        if let Some(src) = src.filter(|src| at(src) > at(&dst)) {
+            let _ = std::fs::copy(src, &dst);
         }
-        None if !same => drop(std::fs::remove_file(&dst)),
-        _ => {}
+        return Ok(());
     }
-    if !same {
-        let _ = std::fs::write(mark, account);
+    // The mark goes first, so a switch that fails halfway is done again, whichever account is next.
+    for old in [&mark, &dst] {
+        match std::fs::remove_file(old) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!(
+                    "Antigravity couldn't replace the last account's {}: {e}",
+                    old.display()
+                ));
+            }
+            _ => {}
+        }
     }
+    if let Some(src) = src {
+        std::fs::copy(&src, &dst)
+            .map_err(|e| format!("Antigravity couldn't copy {}: {e}", src.display()))?;
+    }
+    let _ = std::fs::write(mark, account);
+    Ok(())
 }
 
 /// The account's settings with every tool server denied, so a project's own `.agents` ones, which

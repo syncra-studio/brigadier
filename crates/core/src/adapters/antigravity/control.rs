@@ -398,22 +398,52 @@ pub fn mcp_servers(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
             if d["url"].is_null() && d["serverUrl"].is_string() {
                 d["url"] = d["serverUrl"].clone();
             }
-            // As agy starts a plugin's: told its folder, and a relative `cwd` read from there.
             if plugin && d["command"].is_string() {
-                d["cwd"] = dir
-                    .join(d["cwd"].as_str().unwrap_or(""))
-                    .display()
-                    .to_string()
-                    .into();
-                if !d["env"].is_object() {
-                    d["env"] = json!({});
-                }
-                d["env"]["PLUGIN_ROOT"] = dir.display().to_string().into();
+                as_plugin(&mut d, &dir, &plugin_data(spec, &dir));
             }
             found.push(d);
         }
     }
     found
+}
+
+/// A plugin's server as agy starts it: told its folder and its `data` one, by variable and by name,
+/// and a relative `cwd` read from the first.
+fn as_plugin(server: &mut Value, dir: &Path, data: &Path) {
+    let [root, data] = [dir, data].map(|p| p.display().to_string());
+    let fill = |v: &mut Value| {
+        if let Some(s) = v.as_str() {
+            *v = (s.replace("${PLUGIN_ROOT}", &root))
+                .replace("${PLUGIN_DATA}", &data)
+                .into();
+        }
+    };
+    (server["args"].as_array_mut().into_iter().flatten()).for_each(fill);
+    fill(&mut server["cwd"]);
+    let cwd = dir.join(server["cwd"].as_str().unwrap_or(""));
+    server["cwd"] = cwd.display().to_string().into();
+    if !server["env"].is_object() {
+        server["env"] = json!({});
+    }
+    (server["env"].as_object_mut().into_iter().flatten()).for_each(|(_, v)| fill(v));
+    server["env"]["PLUGIN_ROOT"] = root.as_str().into();
+    server["env"]["PLUGIN_DATA"] = data.as_str().into();
+}
+
+/// Where agy keeps the data of the plugin in `dir`: in its own app folder, the one that has some
+/// already, else the one it uses for this account, made as agy makes it.
+fn plugin_data(spec: &Spec, dir: &Path) -> PathBuf {
+    let mut apps = ["antigravity-cli", "antigravity-acp"];
+    if spec.account.is_some() {
+        apps.reverse();
+    }
+    let at = apps.map(|app| {
+        let kept = cli_home(spec, ".gemini", app).join("plugin_data");
+        kept.join(dir.file_name().unwrap_or_default())
+    });
+    let data = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]).clone();
+    let _ = std::fs::create_dir_all(&data);
+    data
 }
 
 /// Built-in commands + discovered skills from project and global Antigravity folders.

@@ -10,30 +10,35 @@ use std::path::Path;
 pub(super) fn file(from: &Path) -> Value {
     let me = quote(&brigadier_frames::beside("brigadier"));
     let hook = |event: &str, timeout: u32| json!({"type": "command", "command": format!("{me} hook agy {event}"), "timeout": timeout});
+    let user = match crate::adapters::user_hooks() {
+        true => super::worker::json_file(&from.join("hooks.json")).unwrap_or_default(),
+        false => Value::Null,
+    };
+    let mut name = String::from("brigadier");
+    while user.get(&name).is_some() {
+        name.push('_');
+    }
     let mut all = Map::new();
     // A build waits in the first while its worktree's build output copies in [D56].
     all.insert(
-        "brigadier".into(),
+        name,
         json!({
             "PreToolUse": [{"matcher": "*", "hooks": [hook("PreToolUse", 600)]}],
             "PreInvocation": [hook("PreInvocation", 15)],
         }),
     );
-    if crate::adapters::user_hooks() {
-        let user = super::worker::json_file(&from.join("hooks.json")).unwrap_or_default();
-        for (name, events) in user.as_object().into_iter().flatten() {
-            let mut events = events.clone();
-            for handler in (events.as_object_mut().into_iter().flatten())
-                .filter_map(|(_, list)| list.as_array_mut())
-                .flatten()
-            {
-                match handler.get_mut("hooks").and_then(Value::as_array_mut) {
-                    Some(group) => group.iter_mut().for_each(|h| at_home(h, from)),
-                    None => at_home(handler, from),
-                }
+    for (name, events) in user.as_object().into_iter().flatten() {
+        let mut events = events.clone();
+        for handler in (events.as_object_mut().into_iter().flatten())
+            .filter_map(|(_, list)| list.as_array_mut())
+            .flatten()
+        {
+            match handler.get_mut("hooks").and_then(Value::as_array_mut) {
+                Some(group) => group.iter_mut().for_each(|h| at_home(h, from)),
+                None => at_home(handler, from),
             }
-            all.entry(name.as_str()).or_insert(events);
         }
+        all.insert(name.clone(), events);
     }
     all.into()
 }
