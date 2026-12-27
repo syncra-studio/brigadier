@@ -66,9 +66,13 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         let mut given: Value = match serde_json::from_str(words[takes - 1]) {
             Ok(v @ Value::Object(_)) => v,
             _ => {
-                return refuse(&format!(
-                    "{verb} takes one JSON object, such as '{{\"name\":\"Morning check-in\"}}'."
-                ));
+                let such = match verb {
+                    "add" => {
+                        r#"{"name":"Morning check-in","when":{"kind":"weekdays","time":"09:00"},"message":"Summarize my inbox"}"#
+                    }
+                    _ => r#"{"name":"Morning check-in"}"#,
+                };
+                return refuse(&format!("{verb} takes one JSON object, such as '{such}'."));
             }
         };
         let known: &[&str] = match verb {

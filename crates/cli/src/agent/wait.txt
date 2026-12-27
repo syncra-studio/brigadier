@@ -6,4 +6,4 @@ turn: never wait again in a loop. --timeout holds the command for that up to S s
 Your own workers' results and questions come to you by themselves. Results come together, up to a
 minute after the first; the last one, questions and failures at once. A skill's run is waited on for
 real, 60 seconds unless you say, at most 600: keep S under your own shell tool's time limit.
-A worker waits only on its lead, the lead's workers and a skill's run of its own.
+A worker waits only on its lead and the lead's workers.

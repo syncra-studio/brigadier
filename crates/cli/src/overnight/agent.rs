@@ -20,6 +20,12 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     if args.iter().any(|a| a == "--help") {
         return json!({"ok": true, "text": HELP});
     }
+    let act = args.get(1).map_or("", |a| a.as_str());
+    let link = workers::link(data, me);
+    if link.is_some() && act != "tried" {
+        return refuse("Overnight is your lead's: report to it as you do.");
+    }
+    let guide = link.as_ref().map_or(HELP, |_| handover::TRIED);
     let mut call = Call {
         said: vec![],
         flags: vec![],
@@ -30,22 +36,18 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             "" | "--json" => {}
             a if FLAGS.contains(&a) => match rest.next() {
                 Some(v) if !v.is_empty() => call.flags.push((a, v)),
-                _ => return refuse(&taught(&format!("{a} needs a value."), HELP, args)),
+                _ => return refuse(&taught(&format!("{a} needs a value."), guide, args)),
             },
             a if a.starts_with("--") => {
                 let why = format!("`brigadier overnight` doesn't take `{a}`.");
-                return refuse(&taught(&why, HELP, args));
+                return refuse(&taught(&why, guide, args));
             }
             a => call.said.push(a),
         }
     }
-    let (act, dir) = (
-        args.get(1).map_or("", |a| a.as_str()),
-        core::session_dir(data, me),
-    );
-    let said = match workers::link(data, me) {
-        Some(l) if act == "tried" => handover::tried(data, me, &l, &call),
-        Some(_) => Err(no("Overnight is your lead's: report to it as you do.")),
+    let dir = core::session_dir(data, me);
+    let said = match link {
+        Some(l) => handover::tried(data, me, &l, &call),
         None if matches!(act, "on" | "off" | "start") => {
             Err(no("Only the user turns Overnight on or off."))
         }

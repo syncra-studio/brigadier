@@ -2,7 +2,7 @@
 //! its builder's building and built.
 
 use super::build::By;
-use super::{designers, gate, pages, plain};
+use super::{designers, gate, pages, plain, words};
 use crate::agent::form::{listed, taught};
 use crate::agent::refuse;
 use crate::workers;
@@ -59,7 +59,7 @@ impl Args<'_> {
     }
 }
 
-fn parse(args: &[String]) -> Result<Args<'_>, String> {
+fn parse<'a>(args: &'a [String], guide: &str) -> Result<Args<'a>, String> {
     let mut out = Args {
         words: vec![],
         values: vec![],
@@ -68,12 +68,12 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
     while let Some(a) = rest.next() {
         if VALUES.contains(&a) {
             let why = format!("{a} needs a value.");
-            let v = rest.next().ok_or_else(|| taught(&why, super::HELP, args))?;
+            let v = rest.next().ok_or_else(|| taught(&why, guide, args))?;
             out.values.push((a, v));
         } else if a == "--json" {
         } else if a.starts_with("--") && !a.contains(char::is_whitespace) {
             let why = format!("`brigadier mockup` doesn't take `{a}`.");
-            return Err(taught(&why, super::HELP, args));
+            return Err(taught(&why, guide, args));
         } else {
             out.words.push(a.trim());
         }
@@ -90,11 +90,16 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     if !crate::mods::mockups_on(data) {
         return refuse(super::OFF);
     }
-    let a = match parse(args) {
+    let owner = owner_of(data, me);
+    let guide = if me == owner {
+        super::HELP
+    } else {
+        words::WORKER
+    };
+    let a = match parse(args, guide) {
         Ok(a) => a,
         Err(e) => return refuse(&e),
     };
-    let owner = owner_of(data, me);
     let dir = core::session_dir(data, &owner);
     let verb = a.words.first().copied().unwrap_or("list");
     let rest = a.words.get(1).copied().filter(|w| !w.is_empty());
@@ -125,6 +130,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         "look" | "show" => page().and_then(|p| look(data, &owner, me, p, &a)),
         "building" | "built" => super::build::shown(data, &owner, me, rest, verb == "built"),
         "resolve" => resolve(data, &owner, me, rest, more),
+        other if me != owner => Err(taught(&format!("There's no `{other}`."), guide, args)),
         other => Err(listed(
             &format!("There's no `{other}`."),
             super::HELP,

@@ -36,16 +36,21 @@ pub(crate) fn taught(why: &str, guide: &str, args: &[impl AsRef<str>]) -> String
     let Some((cmd, said)) = args.split_first() else {
         return why.into();
     };
-    // The verb says most, then each flag; the first form where none is nearer.
-    let near = |form: &str| -> usize {
-        let verb = said
-            .first()
-            .is_some_and(|v| verbs(form).any(|f| f == v.as_ref()));
+    let forms = forms(guide, cmd.as_ref());
+    // The verb says most, then each flag; the first form where none is nearer. A form that opens
+    // with a flag is that flag's, wherever the call has it: `start`'s later ones are the special ones.
+    let near = |(at, form): &(usize, String)| -> (usize, usize) {
+        let mut verbs = verbs(form);
+        let verb = match form.split(' ').nth(2).is_some_and(|w| w.starts_with("--")) {
+            true if verbs.any(|f| said.iter().any(|w| w.as_ref() == f)) => at + 1,
+            true => 0,
+            false => usize::from(said.first().is_some_and(|v| verbs.any(|f| f == v.as_ref()))),
+        };
         let shared = |w: &&str| !w.is_empty() && words(form).skip(2).any(|f| f == *w);
-        4 * usize::from(verb) + said.iter().map(AsRef::as_ref).filter(shared).count()
+        (verb, said.iter().map(AsRef::as_ref).filter(shared).count())
     };
-    let nearest = (forms(guide, cmd.as_ref()).into_iter().rev()).max_by_key(|f| near(f));
-    nearest.map_or_else(|| why.into(), |form| format!("{why} Use `{form}`."))
+    let nearest = (forms.into_iter().enumerate().rev()).max_by_key(near);
+    nearest.map_or_else(|| why.into(), |(_, form)| format!("{why} Use `{form}`."))
 }
 
 /// A verb `cmd` doesn't have, or none: `why`, then the ones its guide shows.
