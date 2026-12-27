@@ -255,7 +255,7 @@ function keepReach(id: string, reach: { from?: number; to?: number }): void {
 function watch(reach: { from?: number; to?: number } = {}): void {
   threadN = undefined;
   if (olderRe) paging({ ok: false, error: "stale" });
-  if (thread && linked) threadRe = send({ op: "thread", session: thread.id, ...reach });
+  if (thread && linked) threadRe = send({ op: "thread", session: thread.id, pieces: true, ...reach });
 }
 
 export function keep(id: string, kept: Session): void {
@@ -305,7 +305,9 @@ function applyThread(frame: Record<string, any>): void {
   threadN = frame.n;
   if ("board" in frame) setBoard(thread.id, frame.board);
   if (frame.tabs) syncTabs(thread.id);
-  setThread(thread, applyThreadFrame(session, frame, before, after, itemAt), true);
+  const next = applyThreadFrame(session, frame, before, after, itemAt);
+  if (!next) return watch(reachOf(session));
+  setThread(thread, next, true);
 }
 
 function subscribe(): void {
