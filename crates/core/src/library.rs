@@ -269,30 +269,6 @@ pub struct Kit {
     pub servers: Vec<Value>,
 }
 
-/// Whether an agent that has its own copy of this library server keeps it, env and sign-in: one
-/// found on this machine [D721], or one only each agent signs in to [wave4 D2045].
-pub fn keeps(server: &Value) -> bool {
-    server["sign_in"] == "cli" || server["found"].is_array()
-}
-
-/// The library servers an agent is given, and the names of its own servers that go off for them
-/// [D407]; a server only each agent signs in to yields to the agent's own copy [wave4 D2045].
-pub fn split(servers: &[Value], own: &[Value]) -> (Vec<Value>, Vec<String>) {
-    let (mut given, mut off) = (vec![], vec![]);
-    for s in servers {
-        let mine = own.iter().filter(|o| same(o, s));
-        let names: Vec<String> = mine
-            .filter_map(|o| o["name"].as_str().map(String::from))
-            .collect();
-        if keeps(s) && !names.is_empty() {
-            continue;
-        }
-        off.extend(names);
-        given.push(s.clone());
-    }
-    (given, off)
-}
-
 /// The project whose library `spec` reads: its own, else a skill run's caller's (`scope`) [D62].
 pub fn scope(spec: &Spec) -> Option<&str> {
     spec.project

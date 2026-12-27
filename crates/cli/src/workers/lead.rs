@@ -27,9 +27,7 @@ pub(crate) fn help(
 /// The list without `start` or `stop`, its lead's, and its own closing line in place of the
 /// lead's on whom to start.
 fn whole(help: &str) -> String {
-    let lines = (help.lines())
-        .filter(|l| !brigadier_core::agent::lead_only(l))
-        .take_while(|l| !l.starts_with("A change in a file"));
+    let lines = (help.lines()).filter(|l| !brigadier_core::agent::lead_only(l));
     let out = lines.collect::<Vec<_>>().join("\n");
     out.replace("your own session and workers,", "your own session,")
         + "\nOnly your lead starts workers and reviews: do your task yourself, with your own subagents where they help."
