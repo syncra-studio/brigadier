@@ -23,7 +23,7 @@ const now = (items: Item[]): Item[] => items.map((item) => ({ ...item, startedAt
 // The samples' own designs can't run a script in a browser page: each is the same page from the page's server.
 const { items: cards, board } = JSON.parse(JSON.stringify(sample("board"), (key, value) => (key === "url" ? DESIGN : value))) as { items: Item[]; board: Board };
 function Mockup({ id }: Shown) {
-  useMemo(() => setBoard(id, { ...board, stage: { ...board.stage!, at: NOW - 72_000 } }), [id]);
+  useMemo(() => setBoard(id, { ...board, rounds: board.rounds!.map((each) => ({ ...each, at: NOW - 72_000 })) }), [id]);
   // Build starts a builder, whose page is there a while later.
   useRun(`mockup ${id} build`, (args) => {
     const { frame } = JSON.parse(args[3]!) as { frame: string };

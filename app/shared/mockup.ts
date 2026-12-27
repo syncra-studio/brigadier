@@ -30,14 +30,14 @@ export const designOf = ({ id, name, url, shot, w, h, at }: BoardFrame): BoardDe
 export const roundOf = ({ round }: { round?: number }) => Math.max(1, round ?? 0);
 /** A board's designs, of every round or of one. */
 export const directionsOf = (board: Board | null | undefined, round?: number) => (board?.frames ?? []).filter((frame) => frame.kind === "direction" && (!round || roundOf(frame) === round));
-/** The round being drawn: the last one where its stage doesn't say. */
-const drawnRound = (board: Board | null | undefined) => board?.stage?.round || Math.max(1, ...directionsOf(board).map(roundOf));
-/** A board's rounds in order, with the one being drawn. */
-export const roundsOf = (board: Board | null | undefined) => [...new Set([...directionsOf(board).map(roundOf), ...(board?.stage ? [drawnRound(board)] : [])])].sort((a, b) => a - b);
+/** The round being drawn; none has it where all ended. */
+const drawnRound = (board: Board | null | undefined) => board?.rounds?.find((each) => each.state === "drawing")?.round;
+/** A board's rounds in order, one with no design yet too. */
+export const roundsOf = (board: Board | null | undefined) => [...new Set([...directionsOf(board).map(roundOf), ...(board?.rounds ?? []).map(roundOf)])].sort((a, b) => a - b);
 /** The newest of them, the one looked at unless the user chose another. */
 export const lastRound = (board: Board | null | undefined) => roundsOf(board).at(-1) ?? 1;
 /** Whether it is being drawn now. */
-export const isDrawn = (board: Board | null | undefined, round: number) => !!board?.stage && round === drawnRound(board);
+export const isDrawn = (board: Board | null | undefined, round: number) => !!board?.rounds?.some((each) => each.round === round && each.state === "drawing");
 /** The round a card's design is in: a name alone can be in several. */
 export function roundOfDesign(board: Board | null | undefined, { frame, name }: { frame: string; name: string }): number {
   const all = framesOf(board);
