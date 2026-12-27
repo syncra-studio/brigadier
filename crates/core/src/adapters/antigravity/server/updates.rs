@@ -68,6 +68,7 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
     }
     match kind {
         "agent_thought_chunk" => {
+            super::question::hint_running(st);
             super::steer::output(st);
             super::question::flush_held(st);
             // Text before a new thought block ends there, so the two keep their order.
@@ -81,6 +82,7 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
             }
         }
         "agent_message_chunk" => {
+            super::question::hint_running(st);
             super::steer::output(st);
             super::question::flush_held(st);
             message(st, u["content"]["text"].as_str().unwrap_or(""));
@@ -197,6 +199,7 @@ fn handle_tool(st: &mut State, u: &Value) {
         super::steer::tool(st);
         st.seen_tools.insert(id.clone());
         st.running.insert(id.clone());
+        super::question::hint(st, &id, &u["rawInput"]);
         emit(
             "brigadier.tool_start",
             json!({
@@ -232,6 +235,7 @@ fn handle_tool(st: &mut State, u: &Value) {
             let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
             emit("brigadier.pending", json!(ids));
         }
+        super::question::hint_ended(st, &id);
         return;
     }
     if u["sessionUpdate"] == "tool_call_update" {

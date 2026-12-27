@@ -185,7 +185,7 @@ pub(crate) fn daemon(data: &Path, me: &str, args: &[String]) -> Value {
                 Ok(Some(_)) => {}
                 Ok(None) => {
                     return err(&format!(
-                        "{lead_id}'s {name} is not running. Ask your lead (`brigadier send {lead_id} \"…\"`) to start it."
+                        "{lead_id}'s {name} is not running. Only your lead can start it: ask for that with your question tool."
                     ));
                 }
                 Err(e) => return err(&e.to_string()),
@@ -216,12 +216,12 @@ fn use_lead(
     if wait_lead_ready(lead_dir, name)?.is_some() {
         if stop {
             return Err(io::Error::other(format!(
-                "{name} belongs to your lead ({lead_id}), so you can't stop it. Ask it (`brigadier send {lead_id} \"…\"`) to stop it, or run `brigadier preview {name} --release` to give up your turn."
+                "{name} belongs to your lead ({lead_id}), so only your lead can stop it. Ask for that with your question tool, or run `brigadier preview {name} --release` to give up your turn."
             )));
         }
         if restart {
             return Err(io::Error::other(format!(
-                "{name} belongs to your lead ({lead_id}), so you can't restart it. Ask it (`brigadier send {lead_id} \"…\"`) to restart it."
+                "{name} belongs to your lead ({lead_id}), so only your lead can restart it. Ask for that with your question tool."
             )));
         }
         let p = turn::acquire(data, dir, lead_dir, lead_id, name)?;
@@ -246,7 +246,7 @@ fn use_lead(
     let others = lead_live(data, lead_id);
     if restart {
         return Err(io::Error::other(format!(
-            "Only your lead ({lead_id}) starts or restarts previews for this task. Ask it with `brigadier send {lead_id} \"Please start preview {name}\"`."
+            "Only your lead ({lead_id}) starts or restarts previews for this task. Ask for {name} with your question tool."
         )));
     }
     if command.is_empty() {
@@ -260,11 +260,9 @@ fn use_lead(
         }
         if !json {
             let hint = match others.is_empty() {
-                true => format!(
-                    "Ask your lead (`brigadier send {lead_id} \"…\"`) to start the task's preview if you need one."
-                ),
+                true => "Only your lead starts the task's preview: if you need one, ask for it with your question tool.".to_string(),
                 false => format!(
-                    "Your lead ({lead_id}) runs: {}. Run `brigadier preview {}` to take a turn on it, or ask your lead (`brigadier send {lead_id} \"…\"`) to start {name}.",
+                    "Your lead ({lead_id}) runs: {}. Run `brigadier preview {}` to take a turn on it, or, as only your lead can start {name}, ask for it with your question tool.",
                     summarize(&others),
                     others[0].0
                 ),
@@ -276,10 +274,10 @@ fn use_lead(
     // Never start a duplicate preview in the worker or run an arbitrary command in lead context.
     let next = match others.is_empty() {
         true => format!(
-            "Ask your lead with `brigadier send {lead_id} \"Please start preview {name} so I can drive it\"`, then run `brigadier preview {name}` once it's running."
+            "Ask for {name} with your question tool, then run `brigadier preview {name}` once it's running."
         ),
         false => format!(
-            "Your lead already runs: {}. Run `brigadier preview {}` to take a turn on it, or ask your lead (`brigadier send {lead_id} \"Please start preview {name}\"`) instead of starting a second copy.",
+            "Your lead already runs: {}. Run `brigadier preview {}` to take a turn on it, or ask for {name} with your question tool instead of starting a second copy.",
             summarize(&others),
             others[0].0
         ),
@@ -348,10 +346,8 @@ fn borrowed_answer(
 
 /// Empty-list message tailored for non-exempt workers vs leads/others.
 pub(super) fn empty_list(dir: &Path, every: bool) -> String {
-    if !every && let Some((_, lead_id)) = task_lead(dir) {
-        return format!(
-            "No previews running in this task. Ask your lead (`brigadier send {lead_id} \"…\"`) to start one."
-        );
+    if !every && task_lead(dir).is_some() {
+        return "No previews running in this task. Only your lead can start one: ask for it with your question tool.".into();
     }
     format!(
         "No previews {}. Start one: `brigadier preview <name> -- <command>`.",

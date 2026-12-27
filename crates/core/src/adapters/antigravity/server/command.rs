@@ -130,6 +130,7 @@ fn interrupt(state: &Shared) {
     super::perm::cancel(&mut st);
     st.flush_held = false;
     st.notes.clear();
+    st.hints.clear();
     st.asked = false;
     st.pending_ask = None;
     if let Some(card) = st.ask_card.take() {
@@ -166,6 +167,9 @@ fn answer(state: &Shared, c: &Value, cid: &str) {
         st.elicit = None;
     }
     st.awaiting.remove(&super::perm::rid_str(&rid));
+    if let Some(id) = c["denied"].as_str() {
+        st.hints.insert(id.into(), String::new());
+    }
     if let Some(after) = c["after"].as_str() {
         st.notes.push(json!({"type": "text", "text": after}));
     }
