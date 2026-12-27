@@ -8,7 +8,8 @@ import { applySpacesFrame, type Folder, type Space, type SpacesHeld } from "../.
 import { closed } from "../../../app/shared/session/actions";
 import type { ModelPick, ModelPicks } from "../../../app/shared/session/model";
 import { store } from "../../../app/shared/store";
-import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
+import type { Session } from "../../../app/shared/thread";
+import { applyThreadFrame, mergePage } from "../../../app/shared/thread-merge";
 import Link from "../../modules/link";
 import { restore, keep, trimThread } from "../cache";
 import { fast, since, snapshot, reading, placeKey, places, threadPlace, type Position, type Saved } from "./resume";

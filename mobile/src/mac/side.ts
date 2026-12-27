@@ -1,7 +1,8 @@
 // A second thread followed beside the open one, as the desktop's sideSource: a worker's page, its lead's still live.
 import type { Frame } from "../../../app/shared/client";
 import { store } from "../../../app/shared/store";
-import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
+import type { Session } from "../../../app/shared/thread";
+import { applyThreadFrame, mergePage } from "../../../app/shared/thread-merge";
 import { linkOf, macNow } from "../link";
 import { pieces } from "../pair/pair";
 import { fast, since, snapshot, type Saved } from "./resume";

@@ -1,6 +1,6 @@
 // A second thread followed beside the open one (`side`): a note's chat or a worker, its replies streaming in while the
 // session's thread stays the open one. The one asked for last is followed; the others show their kept rows.
-import { applyThreadFrame, mergePage } from "../../../shared/thread";
+import { applyThreadFrame, mergePage } from "../../../shared/thread-merge";
 import { ask, isLinked, keep, left, send } from "../daemon";
 import type { Session } from "./item";
 import type { Source } from "./thread";
