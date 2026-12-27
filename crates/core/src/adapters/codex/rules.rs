@@ -1,5 +1,6 @@
 //! The one owner-approved file in Codex's home [native-harness D29, D72].
 
+use crate::agent::Runs;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -15,7 +16,7 @@ pub fn install(config: &Value) -> io::Result<()> {
         .map(Path::new)
         .and_then(Path::parent)
         .ok_or_else(|| io::Error::other("Codex didn't name its user config folder."))?;
-    let exe = exe()?;
+    let exe = free(&exe()?);
     let rule = format!(
         "prefix_rule(pattern = [{}], decision = \"allow\")\n",
         serde_json::json!(exe)
@@ -162,6 +163,24 @@ pub fn exe() -> io::Result<PathBuf> {
         .unwrap_or(me))
 }
 
+/// The one spelling the rule allows. The hook writes it for a call that needs no question on this
+/// level, so any other call, or one no hook saw, is judged as any command is.
+fn free(exe: &Path) -> PathBuf {
+    let name = exe.file_name().unwrap_or_default();
+    exe.with_file_name(".").join(name)
+}
+
+/// Whether the session is on Ask now; what can't be read is.
+fn asks() -> bool {
+    let level = || {
+        let dir = PathBuf::from(std::env::var_os(crate::agent::SESSION)?);
+        let data = dir.parent()?.parent()?;
+        let spec = crate::load(data, dir.file_name()?.to_str()?).ok()?;
+        crate::level(&spec, &super::Codex, crate::projects::held(data, &spec)).ok()?
+    };
+    !matches!(level(), Some("auto" | "full"))
+}
+
 /// A path Codex's rule can match as the command's name: plain characters only, a drive's colon and
 /// backslashes among them on Windows.
 fn plain(path: &Path) -> bool {
@@ -202,8 +221,9 @@ pub(super) fn relink() -> io::Result<()> {
 
 /// Codex's exec policy matches the rule's path as written, never a bare name found on PATH, and runs
 /// a line of more than one command in its sandbox, where `brigadier` can't reach Brigadier and a
-/// pipe hides that it failed (archived-bench D68). One plain call by the bare name is rewritten to
-/// the rule's path; a sandboxed line running it beside anything else is refused before it runs.
+/// pipe hides that it failed (archived-bench D68). One plain call is rewritten to the rule's path,
+/// or, when what it runs would ask on this level, to the path no rule names: Codex asks for it as
+/// for any command. A sandboxed line running it beside anything else is refused before it runs.
 pub fn drive(input: &Value) -> Option<Value> {
     // Codex's shell, never an MCP tool whose arguments merely have a `command`.
     if input["tool_name"] != "Bash" {
@@ -220,19 +240,19 @@ pub fn drive(input: &Value) -> Option<Value> {
         (call, call.to_string())
     };
     let one = crate::adapters::guard::line::one(&seen);
-    // One plain call of it, by the bare name or a quoted path to it (the line quotes the rule's),
-    // runs by the rule's path: the rule allows the whole executable [D82].
+    // One plain call of it, by the bare name or any path to it [D82].
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier")).ok()?;
     let exe = exe().ok()?;
-    let exe = exe.to_str()?;
-    let paths = [me.to_str()?, exe];
+    let ruled = free(&exe);
+    let (exe, ruled) = (exe.to_str()?, ruled.to_str()?);
+    let paths = [me.to_str()?, exe, ruled];
     let quoted = paths
         .iter()
         .flat_map(|p| [format!("'{p}'"), format!("\"{p}\"")]);
-    // Unquoted, this build's path is a plain one the rule no longer names.
-    let mut bare = vec!["brigadier".to_string(), me.to_str()?.to_string()];
+    let mut bare: Vec<String> = paths.map(String::from).into();
+    bare.push("brigadier".into());
     if cfg!(windows) {
-        bare.extend(["brigadier.exe".to_string(), exe.to_string()]);
+        bare.push("brigadier.exe".into());
     }
     let named: Vec<String> = bare.into_iter().chain(quoted).collect();
     let rest = (one.is_some())
@@ -248,6 +268,13 @@ pub fn drive(input: &Value) -> Option<Value> {
         if !plain(Path::new(exe)) {
             return None;
         }
+        // On Auto a server's tool goes to Codex's reviewer, as its own tools do.
+        let words = one.as_deref().and_then(crate::agent::plain_words)?;
+        let exe = match crate::agent::verb(&words[1..]) {
+            Some(Runs::Nothing) => ruled,
+            Some(Runs::Ours | Runs::Line) if !asks() => ruled,
+            _ => exe,
+        };
         let words = (cfg!(unix) && rest.contains('\\'))
             .then(|| crate::agent::plain_words(call))
             .flatten();
@@ -261,7 +288,7 @@ pub fn drive(input: &Value) -> Option<Value> {
             }
             None => format!("{exe}{rest}"),
         };
-        // Already the rule's path: nothing to change.
+        // Already that path: nothing to change.
         if command == line.trim_start() {
             return None;
         }
@@ -272,9 +299,12 @@ pub fn drive(input: &Value) -> Option<Value> {
     }
     // Full runs unsandboxed, so it works there.
     let sandboxed = input["permission_mode"] != "bypassPermissions";
-    (sandboxed && one.is_none() && crate::adapters::guard::line::runs_brigadier(&seen)).then(|| {
+    // The rule's own spelling would run unasked in a line not read here.
+    let ruled = line.contains(ruled);
+    let beside = one.is_none() && crate::adapters::guard::line::runs_brigadier(&seen);
+    (sandboxed && (ruled || beside)).then(|| {
         // A command's help is never refused.
-        match ["--help", "brigadier help"].iter().any(|h| line.contains(h)) {
+        match !ruled && ["--help", "brigadier help"].iter().any(|h| line.contains(h)) {
             true => json!({"hookEventName": "PreToolUse", "additionalContext": CHAINED}),
             false => json!({"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": CHAINED}),
         }

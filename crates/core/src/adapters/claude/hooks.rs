@@ -44,14 +44,19 @@ pub fn refusal(data: &Path) -> String {
 }
 
 /// Claude Code's Auto asks its classifier about any compound, past the allow rules; a line of only
-/// agent commands is allowed as one alone is (archived-bench D68).
+/// agent commands is allowed as one alone is (archived-bench D68). On Ask, `default`, one that runs
+/// something else asks.
 pub fn drive(input: &Value) -> Option<Value> {
     // Claude's shell, never an MCP tool whose arguments merely have a `command`.
     if input["tool_name"] != "Bash" {
         return None;
     }
     let line = input["tool_input"]["command"].as_str()?;
-    crate::adapters::guard::line::calls(line)
+    let auto = matches!(
+        input["permission_mode"].as_str(),
+        Some("auto" | "bypassPermissions")
+    );
+    crate::adapters::guard::line::calls(line, auto)
         .then(|| serde_json::json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"}))
 }
 

@@ -47,6 +47,14 @@ pub fn reach(data: &Path) -> Result<(wire::Conn, Value), Option<Value>> {
     }
 }
 
+/// The refusal for a command that starts a program here, without the daemon, when a sandbox blocks
+/// the socket: it would block the program too.
+pub fn blocked(data: &Path) -> Option<Value> {
+    let asked = wire::connect_daemon(&data.join("daemon.sock"), Duration::from_secs(5));
+    let e = asked.err()?;
+    (e.kind() == std::io::ErrorKind::PermissionDenied).then(|| no_daemon(data, true))?
+}
+
 /// With no daemon to ask, only a caller the kernel shows outside every session of this data
 /// folder runs here; a session's agent, or a walk that can't finish, is refused. Paths only: no
 /// session file is read. A sandbox that blocks the socket (Codex's) is named, so the agent asks
@@ -54,7 +62,7 @@ pub fn reach(data: &Path) -> Result<(wire::Conn, Value), Option<Value>> {
 fn no_daemon(data: &Path, blocked: bool) -> Option<Value> {
     if blocked {
         return Some(
-            json!({"ok": false, "error": "Your shell's sandbox blocks Brigadier's socket. Run this `brigadier` command outside the sandbox (ask for that if you must); one approval covers every `brigadier` command."}),
+            json!({"ok": false, "error": "Your shell's sandbox blocks Brigadier's socket. Run this `brigadier` command outside the sandbox (ask for that if you must); one approval covers every `brigadier` command that runs nothing else."}),
         );
     }
     let sessions = data.join("sessions");

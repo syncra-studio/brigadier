@@ -93,12 +93,14 @@ fn handle_request(st: &mut State, v: Value) {
         );
         return;
     }
-    // Live Full level, pure `brigadier` CLI calls in Auto, a worker's own edit or any command the
-    // guards passed (its agy asks for every command and each fenced edit) but a tool call through
-    // `brigadier mcp`, which asks as a direct one does, or a session grant.
+    // Live Full level, pure `brigadier` CLI calls (on Ask only those that run nothing else), in Auto
+    // a worker's own edit or any command the guards passed (its agy asks for every command and each
+    // fenced edit) but a tool call through `brigadier mcp`, which asks as a direct one does, or a
+    // session grant.
     let worker = !st.fences.is_empty() && !relays(cmd);
     if st.level == "full"
-        || (st.level == "auto" && !cmd.is_empty() && (worker || guard::line::calls(cmd)))
+        || (st.level == "auto" && !cmd.is_empty() && worker)
+        || guard::line::calls(cmd, st.level == "auto")
         || (st.level == "auto" && fenced(&st.fences, tc))
         || grant_covers(&st.grants, tc, cmd)
     {
