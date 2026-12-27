@@ -4,7 +4,7 @@ use super::pace::Window;
 use super::{Shared, State, Sub, git, lock, prs};
 use brigadier_core::{host::accounts, projects, spaces};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, mpsc::Sender};
@@ -210,13 +210,11 @@ pub(crate) fn publish(
         if picks_moved {
             update["picks"] = json!(picks);
         }
-        s.history.push_back(Change {
-            rows: ids(&rows, &gone),
-            projects: ids(&projects, &projects_gone),
-            layout: spaces_moved || folders_moved || pulls_moved || picks_moved,
-        });
-        if s.history.len() > 256 {
-            s.history.pop_front();
+        let s = &mut *s;
+        s.history.rows.note(s.n, &rows, &gone, &s.rows);
+        (s.history.projects).note(s.n, &projects, &projects_gone, &s.projects);
+        if spaces_moved || folders_moved || pulls_moved || picks_moved {
+            s.history.layout = s.n;
         }
         update.to_string()
     });
@@ -248,19 +246,41 @@ pub(crate) fn publish(
     }
 }
 
-// Only changed ids are kept. A reconnect gets their current values once, even after many pushes.
-pub(super) type History = VecDeque<Change>;
-pub(super) struct Change {
-    rows: Vec<String>,
-    projects: Vec<String>,
-    layout: bool,
+/// The update each thing last changed in: a reconnect gets the current value of each one that
+/// changed since, however long it was away.
+#[derive(Default)]
+pub(super) struct History {
+    rows: Changes,
+    projects: Changes,
+    layout: u64,
 }
 
-fn ids(rows: &[Value], gone: &[String]) -> Vec<String> {
-    rows.iter()
-        .filter_map(|row| row["id"].as_str().map(String::from))
-        .chain(gone.iter().cloned())
-        .collect()
+/// By id: every one held, and the last ones removed.
+#[derive(Default)]
+struct Changes {
+    at: BTreeMap<String, u64>,
+    /// The newest removal forgotten: a cursor from before it can't be told of it.
+    forgotten: u64,
+}
+
+const REMOVALS_KEPT: usize = 256;
+
+impl Changes {
+    fn note(&mut self, n: u64, now: &[Value], gone: &[String], held: &BTreeMap<String, Value>) {
+        let now = now.iter().filter_map(|v| v["id"].as_str());
+        for id in now.chain(gone.iter().map(String::as_str)) {
+            self.at.insert(id.into(), n);
+        }
+        while self.at.len() > held.len() + REMOVALS_KEPT {
+            let removed = self.at.iter().filter(|(id, _)| !held.contains_key(*id));
+            let Some((id, n)) = removed.min_by_key(|(_, n)| **n) else {
+                break;
+            };
+            let (id, n) = (id.clone(), *n);
+            self.at.remove(&id);
+            self.forgotten = n;
+        }
+    }
 }
 
 pub(super) fn subscribe(
@@ -290,7 +310,7 @@ pub(super) fn subscribe(
     );
 }
 
-// Numbers start again when the daemon restarts. A different process or expired history needs a snapshot.
+// Numbers start again when the daemon restarts. Another process, or a removal forgotten, needs a snapshot.
 static EPOCH: LazyLock<String> = LazyLock::new(super::watch::cursor);
 
 fn snapshot(re: &Value, s: &State, since: Option<&str>) -> String {
@@ -301,36 +321,26 @@ fn snapshot(re: &Value, s: &State, since: Option<&str>) -> String {
         if let Some((epoch, n)) = since.split_once(':')
             && epoch == *EPOCH
             && let Ok(n) = n.parse::<u64>()
-            && let Some(count) = s.n.checked_sub(n).filter(|&c| c <= s.history.len() as u64)
+            && (s.history.rows.forgotten.max(s.history.projects.forgotten)..=s.n).contains(&n)
         {
             reply["delta"] = true.into();
-            let changes = || s.history.iter().rev().take(count as usize);
             let mut changed =
-                |key: &str, gone: &str, held: &BTreeMap<String, Value>, ids: BTreeSet<&String>| {
-                    reply[key] = json!(
-                        ids.iter()
-                            .filter_map(|id| held.get(*id))
-                            .collect::<Vec<_>>()
-                    );
-                    reply[gone] = json!(
-                        ids.iter()
-                            .filter(|id| !held.contains_key(**id))
-                            .collect::<Vec<_>>()
-                    );
+                |key: &str, gone: &str, held: &BTreeMap<String, Value>, changes: &Changes| {
+                    let ids = || {
+                        changes
+                            .at
+                            .iter()
+                            .filter(|(_, at)| **at > n)
+                            .map(|(id, _)| id)
+                    };
+                    reply[key] = json!(ids().filter_map(|id| held.get(id)).collect::<Vec<_>>());
+                    let removed = ids().filter(|id| !held.contains_key(*id));
+                    reply[gone] = json!(removed.collect::<Vec<_>>());
                 };
-            changed(
-                "rows",
-                "gone",
-                &s.rows,
-                changes().flat_map(|c| &c.rows).collect(),
-            );
-            changed(
-                "projects",
-                "projects_gone",
-                &s.projects,
-                changes().flat_map(|c| &c.projects).collect(),
-            );
-            if !changes().any(|c| c.layout) {
+            changed("rows", "gone", &s.rows, &s.history.rows);
+            let projects = &s.history.projects;
+            changed("projects", "projects_gone", &s.projects, projects);
+            if s.history.layout <= n {
                 return reply.to_string();
             }
         }
