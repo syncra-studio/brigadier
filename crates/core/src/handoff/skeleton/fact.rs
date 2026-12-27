@@ -20,6 +20,8 @@ pub(super) fn report(e: &Entry) -> FactOpen {
     for l in text.lines() {
         let t = l.trim();
         let footer = (t.starts_with("`brigadier read ") && t.ends_with(" for more."))
+            || t == "Its whole last message is above."
+            || t.starts_with("Your other workers at ")
             || t.starts_with("Tick off on your to-do list");
         if footer {
             in_words = false;

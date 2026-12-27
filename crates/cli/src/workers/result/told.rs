@@ -284,3 +284,36 @@ pub(in crate::workers) fn paused(data: &Path, l: &Link, wid: &str) -> std::io::R
     }
     Ok(())
 }
+
+/// The most a turn the user started in a worker tells its parent, all of it [D303].
+const DIRECT: usize = 1 << 10;
+
+/// A turn the user started, told in at most 1 KB: how it ended, its merge, its last message cut to what's left, its `read` [D303].
+pub(super) fn compact(
+    wid: &str,
+    head: &str,
+    merge: &str,
+    commits: usize,
+    last: Option<&str>,
+    mut whole: bool,
+) -> String {
+    let merge = match merge.split_once('=') {
+        Some(("merged", base)) => format!("Merged into {base}: yes, {commits} commits.\n"),
+        Some((_, base)) => format!("Merged into {base}: no, {commits} commits of its own.\n"),
+        None => String::new(),
+    };
+    let tail = super::standing::rest(wid, false);
+    // The head carries the Checks lines: half the budget at most, so the message keeps the rest.
+    let end = head.floor_char_boundary(head.len().min(DIRECT / 2));
+    let cut = if end < head.len() { "…\n" } else { "" };
+    let mut text = format!("{}{cut}{merge}", &head[..end]);
+    if let Some(last) = last.map(|l| l.trim().to_string()).filter(|l| !l.is_empty()) {
+        let lead = "Its words:\n";
+        let room = DIRECT.saturating_sub(text.len() + lead.len() + tail.len() + 6);
+        let at = last.floor_char_boundary(room.min(last.len()));
+        let cut = if at < last.len() { "…" } else { "" };
+        whole &= cut.is_empty() && end == head.len();
+        text += &format!("{lead}{}{cut}\n", &last[..at]);
+    }
+    text + &super::standing::rest(wid, whole)
+}

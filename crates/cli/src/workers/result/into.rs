@@ -59,7 +59,9 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
             let origin = format!("result:{}", said(data, pid, &r));
             let mut notes = String::new();
             told::with(data, pid, &r.id, &mut notes);
-            let text = format!("{notes}{}", short(&r)).trim_start().to_string();
+            let others = super::standing::others(data, pid, &[&r]);
+            let text = format!("{notes}{}\n\n{others}", short(&r));
+            let text = text.trim().to_string();
             let reply = crate::control::steer_turn(
                 data,
                 &spec,
@@ -89,10 +91,10 @@ fn short(r: &Res) -> String {
         return r.text.clone();
     }
     let lines: Vec<&str> = r.text.lines().collect();
+    if lines.len() <= LINES {
+        return r.text.clone();
+    }
     if r.how == "asks" {
-        if lines.len() <= LINES {
-            return r.text.clone();
-        }
         let head = lines[..LINES - 12].join("\n");
         let tail = lines[lines.len() - 12..].join("\n");
         let omitted = r.text.len().saturating_sub(head.len() + tail.len());

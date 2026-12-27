@@ -69,11 +69,7 @@ pub(crate) fn of(
         (Standing::Reviewed(_), _) if idle(wid) && stopped(wid) => "stopped".into(),
         (Standing::Reviewed(_), _) => going(wid).into(),
         (Standing::Back, _) => {
-            // Its newest result, not words to or from it while it ran (as `workers` reads it).
-            let told = |r: &Res| {
-                ["told", "notice", "shell", "asks"].contains(&r.how.as_str()) || r.state == "noted"
-            };
-            let newest = (results.iter().rev()).find(|(_, r)| r.wid == wid && !told(r));
+            let newest = (results.iter().rev()).find(|(_, r)| r.wid == wid && ends(r));
             match newest {
                 Some((_, r)) if r.state == "review" && plan(wid) => {
                     "its review of your plan comes to you as the plan's reply".into()
@@ -102,6 +98,68 @@ pub(crate) fn of(
             (wid, w)
         })
         .collect()
+}
+
+/// Whether it's how a worker ended, not words to or from it while it ran (as `workers` reads it).
+fn ends(r: &Res) -> bool {
+    !["told", "notice", "shell", "asks"].contains(&r.how.as_str()) && r.state != "noted"
+}
+
+/// Where a notice's words end: all of them are above, or the command that reads the rest.
+pub(super) fn rest(wid: &str, whole: bool) -> String {
+    match whole {
+        true => "Its whole last message is above.".into(),
+        false => format!("`brigadier read {wid}` for more."),
+    }
+}
+
+/// The line a message with results `sent` ends with: where `pid`'s other workers stand as it goes,
+/// so their lead needn't ask. Empty where none of them says how a worker ended.
+pub(super) fn others(data: &Path, pid: &str, sent: &[&Res]) -> String {
+    let helper = |wid: &str| crate::workers::skill::helper_of(data, pid, wid);
+    if !sent.iter().any(|r| ends(r) && !helper(&r.wid)) {
+        return String::new();
+    }
+    let (mine, results) = (of(data, pid, "", &procs::all()), all(data, pid));
+    let coming = |wid: &str| {
+        let on_way = |r: &Res| matches!(r.state.as_str(), "written" | "sending");
+        (results.iter()).any(|(_, r)| r.wid == wid && ends(r) && on_way(r))
+    };
+    // A review Brigadier started shows as its worker's "in review".
+    let ours = |wid: &str| link(data, wid).is_some_and(|l| crate::workers::review::ours(&l));
+    let mut by: Vec<(&str, Vec<String>)> = vec![];
+    for w in crate::workers::records(data, pid) {
+        let Some(s) = mine.get(&w.wid).map(String::as_str) else {
+            continue;
+        };
+        if sent.iter().any(|r| r.wid == w.wid) || ours(&w.wid) || helper(&w.wid) {
+            continue;
+        }
+        let word = match s {
+            s if s.starts_with("in review") => "in review",
+            s if ["running", "queued", "paused", "waiting", "not responding"]
+                .iter()
+                .any(|p| s.starts_with(p)) =>
+            {
+                s
+            }
+            _ if coming(&w.wid) => "finished, result to come",
+            _ => continue,
+        };
+        match by.iter_mut().find(|(b, _)| *b == word) {
+            Some((_, names)) => names.push(w.title),
+            None => by.push((word, vec![w.title])),
+        }
+    }
+    let said: Vec<String> = (by.iter())
+        .map(|(word, names)| format!("{} {word} ({})", names.len(), names.join(", ")))
+        .collect();
+    let said = match said.is_empty() {
+        true => "none running or in review".into(),
+        false => said.join("; "),
+    };
+    let at = crate::workers::row::clock(brigadier_frames::log::now_ms());
+    format!("Your other workers at {at}: {said}.")
 }
 
 /// `of` for the caller, at its own state now.
