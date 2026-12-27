@@ -3,6 +3,7 @@
 //! folders, and past sessions.
 
 mod context;
+pub(crate) mod guides;
 pub mod instructions;
 pub(crate) mod mockup;
 mod read;

@@ -130,7 +130,11 @@ pub(super) fn run(
     });
     match done {
         Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
-        Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),
+        Ok(text) => {
+            let mut reply = json!({"ok": true, "text": crate::agent::cap(&text)});
+            crate::relay::guides::append(data, me, "sim", &mut reply);
+            reply
+        }
         Err(e) => refuse(&act::plain(e)),
     }
 }

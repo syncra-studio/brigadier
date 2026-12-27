@@ -56,8 +56,7 @@ pub(super) struct Hub {
     pause_changed: Condvar,
     /// How many times a tab was let go on, changed with `paused`.
     let_go: AtomicU64,
-    /// The user's yes to one call until it goes through, by agent, tab and the call itself. In
-    /// memory only, so nothing typed is ever written down.
+    /// The user's yes to a call until it goes through, by agent, tab and call: never written down.
     grants: Mutex<HashMap<(String, String, String), Value>>,
     /// Each agent's last read of each tab, by `(driver, tab)`.
     reads: Mutex<HashMap<(String, String), LastRead>>,
@@ -66,8 +65,7 @@ pub(super) struct Hub {
     /// The session whose tabs each agent worked in this turn, so its turn's end lets go of them all,
     /// a tab the user gave it too, and when its last call began (ms).
     owners: Mutex<HashMap<String, (String, u64)>>,
-    /// The tabs a lead drives itself, by session: one the user handed back, one it opened on a
-    /// local address (its own mockup or dev page).
+    /// Tabs a lead drives itself, by session: the user handed it back, or it opened a local address.
     drivable: Mutex<HashSet<(String, String)>>,
     /// The last browser action each agent ran, for lightweight inline coaching hints.
     last_action: Mutex<HashMap<String, String>>,
@@ -79,8 +77,7 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The app's connection `conn` runs the agents' calls from now on, first those of `chat`, the
-/// chat its window shows ("" for none).
+/// Connection `conn` runs the agents' calls from now on, first those of `chat`, its window's.
 pub fn page(conn: u64, out: Sender<String>, chat: &str) {
     let mut pages = lock(&HUB.pages);
     pages.retain(|(c, _, _)| *c != conn);
@@ -123,8 +120,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> std::io::Result<Value> {
         }
         (session, "paused") => {
             core::check_id(session)?;
-            // How many of the tab's agent's (arg 5) calls the hand-back lets go on: with none, the
-            // app tells it (pause.ts).
+            // The tab's agent's (arg 5) calls that now go on: with none, the app tells it (pause.ts).
             let waiting = set_paused(arg(3), arg(4) == "true");
             // Handed back (DevTools shutting says nothing): its lead drives it now.
             let back = serde_json::from_str::<Value>(arg(6)).is_ok_and(|m| m["status"] != "closed");
@@ -246,6 +242,10 @@ pub(crate) fn check(url: &str, viewport: Value) -> Value {
 
 /// An agent's `brigadier browser …` for session `me`; `here` is false once the caller has gone.
 pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) -> Value {
+    crate::relay::guides::carry(data, me, "browser", || one(data, me, args, here))
+}
+
+fn one(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) -> Value {
     if let Some(reply) = context::handle(data, me, args, here) {
         return reply;
     }
@@ -257,6 +257,7 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
         Err(e) => return e,
     };
     if w.action == "help" || w.flags.contains("--help") {
+        crate::relay::guides::mark(data, me, "browser");
         return json!({"ok": true, "text": HELP});
     }
     let spec = match core::load(data, me) {
@@ -413,10 +414,9 @@ pub(crate) fn drivable(me: &str, args: &[String]) -> bool {
     lock(&HUB.drivable).contains(&(me.to_string(), tab))
 }
 
-/// Row `row`'s tabs after a daemon pass, and whether its turn ended since: its end isn't `was`'s,
-/// the last pass's end, running and archived. A worker can stop without a new finish (its host
-/// went), or archive after its turn; a top-level tab still waits for Done after its turn. `looked`
-/// is when the pass began (ms): what a worker resumed since did stays.
+/// Row `row`'s tabs after a daemon pass, and whether its turn ended since `was`, the last pass's end,
+/// running and archived. A worker can stop with no new finish (its host went), or archive after its
+/// turn; a top-level tab waits for Done. What a worker resumed since `looked` (ms) did stays.
 pub fn row_seen(
     row: &Value,
     was: Option<&(Value, bool, Option<u64>)>,
