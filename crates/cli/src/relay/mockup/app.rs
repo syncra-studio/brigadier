@@ -9,8 +9,7 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
-pub(crate) const OFF: &str =
-    "Mockups is off. If the task needs it: `brigadier offer mockups --why \"…\"`.";
+pub(crate) const OFF: &str = "Mockups is off.";
 
 /// Whether a tab of `kind` may open: the board's only while Mockups is on.
 pub(crate) fn tab(data: &Path, kind: &str) -> io::Result<()> {

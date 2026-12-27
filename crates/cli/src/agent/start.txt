@@ -42,5 +42,5 @@ Own: the files or folders only this worker changes.
 Shared: what other parts rely on (an interface, a file format, a name): use it as written; change it only by asking you.
 Don't touch: files, behaviour and the user's rules that bind this part.
 Context: what you know that it would otherwise rediscover: paths, what was tried and failed, where the user's words are.
-Workers start no workers of their own, so give each a part it does itself.
+Workers start no workers of their own, so give each a part it does itself. They reach MCP servers through `brigadier mcp`, so such a job can go to one too.
 --brief, on your first start for a task: the brief for the whole task, at most 2,500 characters, a line each: the goal; the user's rules; the riskiest part; the interfaces the parts share and who owns each; how each ask is checked. Every later worker gets it under its own brief; `start --brief ""` alone prints it.

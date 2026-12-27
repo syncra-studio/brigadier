@@ -130,12 +130,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         "look" | "show" => page().and_then(|p| look(data, &owner, me, p, &a)),
         "building" | "built" => super::build::shown(data, &owner, me, rest, verb == "built"),
         "resolve" => resolve(data, &owner, me, rest, more),
-        other if me != owner => Err(taught(&format!("There's no `{other}`."), guide, args)),
-        other => Err(listed(
-            &format!("There's no `{other}`."),
-            super::HELP,
-            "mockup",
-        )),
+        other => Err(listed(&format!("There's no `{other}`."), guide, "mockup")),
     };
     match done {
         Ok(text) => json!({"ok": true, "text": text}),

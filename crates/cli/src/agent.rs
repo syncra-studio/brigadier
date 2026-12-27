@@ -117,11 +117,19 @@ fn unknown(cmd: &str) -> Value {
     ))
 }
 
-/// An extension's command, or its help, while it isn't on: refused as one there isn't, in `parse`'s words.
+/// An extension's command while it isn't on: its help says so, any other call is refused as one there
+/// isn't, in `parse`'s words.
 pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
     let at = |i: usize| args.get(i).map_or("", String::as_str);
+    let asks = args.len() == 1
+        || at(0) == "help"
+        || at(1) == "help"
+        || args.iter().any(|a| a == "--help" || a == "-h");
     let command = if at(0) == "help" { at(1) } else { at(0) };
-    extensions::off(data, command).then(|| unknown(command))
+    extensions::off(data, command).then(|| match asks {
+        true => json!({"ok": true, "text": format!("`brigadier {command}` isn't on here.")}),
+        false => unknown(command),
+    })
 }
 
 pub fn run(
