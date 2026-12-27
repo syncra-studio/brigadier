@@ -1,7 +1,11 @@
 //! What a turn's message starts with, for its agent only: the record keeps what the user wrote
 //! [D109, D127].
 
-use crate::{Spec, fold::Fold, message::context::command};
+use crate::{
+    Spec,
+    fold::{Fold, WAKE},
+    message::context::command,
+};
 
 /// The message as led, if it is, and Overnight's line alone, for a fresh conversation's hand-off.
 pub(super) fn led(
@@ -26,6 +30,14 @@ pub(super) fn led(
     let led = match (&night, led.as_deref().unwrap_or(text)) {
         (Some(line), all) if !all.is_empty() => Some(join(line, all)),
         _ => led,
+    };
+    // Another session's message, or Brigadier's own notice, may leave a lead nothing to tell its
+    // user, as a worker's result does; the first one is its task.
+    let wakes = (origin.starts_with("peer:") && f.last.is_some())
+        || (origin == "system" && text.starts_with("[Brigadier]"));
+    let led = match wakes && !spec.naked && f.turn.is_none() {
+        true => Some(format!("{}\n\n{WAKE}", led.as_deref().unwrap_or(text))),
+        false => led,
     };
     // What the user sees in the app, at the end only, so all before it stays cached.
     match crate::message::context::tail(spec, f, origin, text, None) {

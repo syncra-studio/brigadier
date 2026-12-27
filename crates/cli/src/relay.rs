@@ -310,11 +310,14 @@ fn head(mut text: String, rest: &str) -> String {
     text
 }
 
-const FOOT: &str = "`brigadier skill <name>` prints one; `brigadier skill run <name>` runs it on an agent in its [ ].";
+const FOOT: &str = "`brigadier skill <name>` prints one";
+const RUNS: &str = "; `brigadier skill run <name>` runs it on an agent in its [ ]";
 
 /// `skill`: the list, or one whole.
 fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
     let (all, hidden) = skills(data, me);
+    // Only a lead runs one.
+    let lead = crate::workers::link(data, me).is_none();
     let read =
         |k: &Value| std::fs::read_to_string(k["path"].as_str().unwrap_or("")).unwrap_or_default();
     let Some(name) = name else {
@@ -345,8 +348,9 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
         // name, else every one by name: none goes unseen.
         // shortcut: thousands of names still pass the cap; page the list if a library gets there.
         let yours = all.iter().take_while(|k| k["yours"] == true).count();
+        let foot = format!("{FOOT}{}.", if lead { RUNS } else { "" });
         for described in [yours, 0] {
-            if text.len() + FOOT.len() > crate::agent::CAP {
+            if text.len() + foot.len() > crate::agent::CAP {
                 let (yours, rest) = list.split_at(described);
                 let names: Vec<String> = rest.iter().map(name).collect();
                 text = format!(
@@ -358,7 +362,7 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
                 );
             }
         }
-        return json!({"ok": true, "skills": list, "text": text + FOOT});
+        return json!({"ok": true, "skills": list, "text": text + &foot});
     };
     // A plugin's skill by its own name too, when one plugin has it: `ponytail` is `ponytail:ponytail`.
     let own = |k: &&Value| {
@@ -379,9 +383,11 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
         return json!({"ok": false, "error": error});
     };
     let Some(path) = k["path"].as_str() else {
-        let text = format!(
-            "/{name} is an agent's own command, with no file to read: `brigadier skill run {name}` runs it."
-        );
+        let then = match lead {
+            true => format!("`brigadier skill run {name}` runs it."),
+            false => "only your lead can run it.".into(),
+        };
+        let text = format!("/{name} is an agent's own command, with no file to read: {then}");
         return json!({"ok": true, "name": name, "text": text});
     };
     let folder = Path::new(path)

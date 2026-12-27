@@ -2,9 +2,9 @@ brigadier: your tools for your own task, the other sessions in Brigadier, the us
 
   brigadier sessions  where your lead and the other sessions stand
   brigadier read <id>[#n]  a session in your own tree's last messages, or around one reference; --user: only the user's words
-  brigadier send <id> "…"  message another session
+  brigadier send <id> "…"  message your lead or its other workers
   brigadier models  the agents, models and efforts you may use
-  brigadier skill [name]  the user's skills and the agents' own commands; skill run <name> runs one
+  brigadier skill [name]  the user's skills and the agents' own commands, or one whole
   brigadier search "…"  your own session tree's messages, tool calls and errors
   brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
   brigadier preview <name>  take a turn on your lead's running dev server or test app (only your lead can start it: ask for that with your question tool; start your own, `-- <cmd>`, only to build a mockup, try an Overnight result or work outside your lead's project)
