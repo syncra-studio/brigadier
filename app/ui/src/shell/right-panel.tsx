@@ -39,7 +39,7 @@ function readMods() {
 /** Whether Simulators is installed and on for `project`. */
 function useSimulators(project: string | null | undefined): boolean {
   const mod = useSyncExternalStore(hear, () => simulators);
-  return Boolean(project && mod?.installed && mod.on && ("all" in mod.scope || mod.scope.projects.includes(project)));
+  return Boolean(project && mod?.installed && mod.on);
 }
 
 /** The views `owner` can show, in the capsule's order: the device where Simulators is installed and the chat is in a

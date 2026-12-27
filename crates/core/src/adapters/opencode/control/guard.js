@@ -2,8 +2,6 @@ import { spawnSync } from "node:child_process"
 
 // Brigadier's guard [D28, D922, D929]: the last plugin, so it sees what any plugin before it
 // rewrote, on the tool's input and on the shell command itself.
-const SKILL =
-  "Not here: in Brigadier the user's desktop apps are `brigadier computer`; `brigadier help computer` says how."
 
 // Brigadier's own check of a shell command, the one every agent runs [D175, D929]: its refusal, if
 // any, else its hint naming the `brigadier` command that covers it (archived-bench D39). It alone
@@ -25,7 +23,8 @@ export default {
   id: "brigadier.guard",
   setup: async (ctx) => {
     await ctx.tool.hook("execute.before", (e) => {
-      if (e.tool === "skill" && /computer-use/.test(String(e.input?.id))) throw new Error(SKILL)
+      const skill = e.tool === "skill" && /computer-use/.test(String(e.input?.id)) && check("", "Skill", { skill: "computer-use" }).why
+      if (skill) throw new Error(skill)
       const why = typeof e.input?.command === "string" && check(e.input.command).why
       if (why) throw new Error(why)
       // An MCP tool (`<server>_<tool>`) that boots, opens or ends a device outside Brigadier.

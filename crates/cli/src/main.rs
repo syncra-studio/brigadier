@@ -8,6 +8,7 @@
 mod passkey_device;
 mod reach;
 
+use brigadier_core::adapters::{claude::hooks, guard::steer};
 use brigadier_frames::procs;
 use reach::{cut, reach};
 use serde_json::{Value, json};
@@ -96,8 +97,10 @@ fn main() {
                 .join(" "),
             (c, cmd) => c.as_str().or(cmd.as_str()).unwrap_or_default().to_string(),
         };
-        if brigadier_core::adapters::claude::hooks::drives(&command) {
-            eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
+        let data = session_data();
+        let driven = || hooks::drives(&command).then(|| hooks::refusal(&data));
+        if let Some(why) = hooks::no_skill(&input, &data).or_else(driven) {
+            eprintln!("{why}");
             process::exit(2);
         }
         // A page opened in another browser while agents browse in Brigadier's (Settings › Browser).
@@ -122,7 +125,7 @@ fn main() {
                         brigadier_core::adapters::guard::device::SHELL,
                     )
                 })
-                .filter(|_| sims_on())
+                .filter(|_| brigadier::mods::simulators_on(&data))
         {
             eprintln!("{why}");
             process::exit(2);
@@ -131,7 +134,7 @@ fn main() {
         // (archived-bench D39), which Claude and Codex add to the agent's context.
         // A worker's destructive git, or change to a worktree not its own, in any agent.
         let cwd = (input["cwd"].as_str().map(std::path::PathBuf::from)).or(env::current_dir().ok());
-        if let Some(why) = brigadier_core::adapters::guard::steer::kills(&command).or_else(|| {
+        if let Some(why) = steer::kills(&command).or_else(|| {
             brigadier_core::adapters::guard::worker::refused(
                 &input,
                 &command,
@@ -139,14 +142,14 @@ fn main() {
                 cwd.as_deref(),
             )
         }) {
-            brigadier_core::adapters::claude::hooks::refuse(&input, &why);
+            hooks::refuse(&input, &why);
         }
         // A build waits while the worktree's build output copies in [D56].
         // Its folder first: one sharing another session's worktree waits on that one's copy.
         let wait = |d: std::path::PathBuf| {
             brigadier_core::worktree_setup::copied(&d, std::time::Duration::from_secs(540))
         };
-        let waited = brigadier_core::adapters::guard::steer::builds(&command)
+        let waited = steer::builds(&command)
             && (env::current_dir().is_ok_and(wait)
                 || env::var_os(brigadier_core::agent::SESSION).is_some_and(|d| wait(d.into())));
         let copied = waited.then_some(brigadier_core::worktree_setup::COPYING.to_string());
@@ -155,15 +158,12 @@ fn main() {
         let own = args
             .get(2)
             .and_then(|a| brigadier_core::adapters::drive(a, &input));
-        if let Some(hook) = own {
-            println!("{}", json!({ "hookSpecificOutput": hook }));
-        } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command).or(copied)
-        {
-            let hint = match brigadier_core::adapters::guard::steer::is_sim(&hint) {
-                true => brigadier::sim::external_hint(hint, &command),
-                false => hint,
-            };
-            let hook = json!({"hookEventName": "PreToolUse", "additionalContext": hint});
+        let hint = || {
+            let hint = steer::hint(&command)
+                .filter(|h| !steer::is_sim(h) || brigadier::sim::steers(&command));
+            Some(json!({"hookEventName": "PreToolUse", "additionalContext": hint.or(copied)?}))
+        };
+        if let Some(hook) = own.or_else(hint) {
             println!("{}", json!({ "hookSpecificOutput": hook }));
         }
         return;
@@ -263,12 +263,11 @@ fn complain(text: impl Display) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
-/// Whether Simulators is on for this session's data: off, raw simctl and adb stay the agent's.
-fn sims_on() -> bool {
+/// The data folder this session's in.
+fn session_data() -> std::path::PathBuf {
     let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-    let data = (session.as_deref().and_then(|d| d.parent()?.parent()))
-        .map_or_else(brigadier_core::data_dir, Path::to_path_buf);
-    brigadier::mods::simulators_on(&data)
+    (session.as_deref().and_then(|d| d.parent()?.parent()))
+        .map_or_else(brigadier_core::data_dir, Path::to_path_buf)
 }
 
 /// `computer type` takes its text on stdin, never on the command line, where others could read it [D902].
@@ -446,8 +445,8 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
 #[cfg(unix)]
 fn shell(command: &str) -> ! {
     use std::os::unix::process::CommandExt;
-    if cfg!(target_os = "macos") && brigadier_core::adapters::claude::hooks::drives(command) {
-        eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
+    if cfg!(target_os = "macos") && hooks::drives(command) {
+        eprintln!("{}", hooks::refusal(&session_data()));
         process::exit(1);
     }
     let hook = env::var_os("CLAUDE_PROJECT_DIR").is_some();
@@ -463,8 +462,8 @@ fn shell(command: &str) -> ! {
     if let Some(why) = (!hook)
         .then(|| brigadier_core::adapters::guard::device::refused(command, session.as_deref()))
         .flatten()
-        .filter(|_| sims_on())
-        .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
+        .filter(|_| brigadier::mods::simulators_on(&session_data()))
+        .or_else(|| (!hook).then(|| steer::kills(command))?)
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::browser::opens(command))?)
         .or_else(|| {
             let (none, cwd) = (serde_json::Value::Null, env::current_dir().ok());

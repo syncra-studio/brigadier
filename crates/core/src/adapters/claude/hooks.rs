@@ -3,16 +3,24 @@
 
 use crate::Spec;
 use crate::adapters::cli_home;
+use crate::standing::extensions::{no_driving, on};
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::Path;
 
 /// The desktop app's synced computer-use skill says computer use is missing; here it's
-/// `brigadier computer`, so that skill is refused with the way to it [D922].
-pub const SKILL: &str = "grep -q 'computer-use\"' || exit 0; echo 'Not here: in Brigadier the user'\\''s desktop apps are `brigadier computer`; `brigadier help computer` says how.' >&2; exit 2";
+/// `brigadier computer`, so that skill is refused with the way to it while that's on [D922].
+pub fn no_skill(input: &Value, data: &Path) -> Option<String> {
+    let name = input["tool_input"]["skill"].as_str()?;
+    (input["tool_name"] == "Skill" && name.ends_with("computer-use"))
+        .then(|| format!("Not here: {}", no_driving("skill", &on(data))))
+}
 
-/// Why a command that drives the user's apps is refused, with the way that stays behind [D929].
-pub const DRIVE: &str = "Refused: osascript to System Events or an app, and cliclick, drive the user's apps in front of them. Use `brigadier computer` (in the background); `brigadier help computer` says how.";
+/// Why a command that drives the user's apps is refused, with the way that stays behind while
+/// computer use is on [D929].
+pub fn refusal(data: &Path) -> String {
+    format!("Refused: {}", no_driving("refused", &on(data)))
+}
 
 /// Claude Code's Auto asks its classifier about any compound, past the allow rules; a line of only
 /// agent commands is allowed as one alone is (archived-bench D68).

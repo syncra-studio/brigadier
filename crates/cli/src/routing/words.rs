@@ -1,7 +1,9 @@
 //! Words and summaries for Routing: `brigadier models` output, Settings › Routing plan-review
 //! notes, skipped-entry reasons, and same-model matching.
 
+use super::sync::{list, unheard};
 use super::*;
+use brigadier_core::standing::extensions;
 
 /// "A", "A and B", "A, B and C".
 pub(super) fn and(words: &[String]) -> String {
@@ -64,7 +66,7 @@ pub(super) fn notes(groups: &[Value]) -> Value {
 }
 
 /// Jobs formatted for `brigadier models`.
-pub(crate) fn said(t: &Value) -> String {
+pub(crate) fn said(data: &Path, t: &Value) -> String {
     let entries = |j: &Value| {
         let list: Vec<String> = (j["entries"].as_array().into_iter().flatten())
             .map(|e| {
@@ -83,7 +85,7 @@ pub(crate) fn said(t: &Value) -> String {
         (t["now"][str_of(j, "name")]["runs"].as_str())
             .map_or(String::new(), |r| format!("    Now: {r}\n"))
     };
-    let jobs = t["jobs"].as_array().cloned().unwrap_or_default();
+    let jobs = jobs::said(data, t["jobs"].as_array().map_or(&[], Vec::as_slice));
     let mut text = "Your jobs (`brigadier start --job \"<job>\" [--effort low|medium|high|max]`); each runs its first model with room:\n".to_string();
     for j in jobs::startable(&jobs) {
         text += &format!(
@@ -137,4 +139,78 @@ pub(super) fn one_model(groups: &[Value], a: &Value, e: &Value) -> bool {
             && (x == y || y.contains(|c: char| c.is_ascii_digit()) && x.ends_with(y.as_str()))
     };
     (a.iter()).any(|x| e.iter().any(|y| ends(x, y) || ends(y, x)))
+}
+
+/// What changed since `was`, in words: the jobs, the rules, an extension turned on. One turned off
+/// says nothing: its command refuses.
+pub(super) fn diff_note(data: &Path, was: &Value, now: &Value, all: &[Value]) -> String {
+    let (had, jobs) = (list(was, "told"), list(now, "told"));
+    let mut parts = vec![];
+    if had != jobs {
+        parts.push(jobs_note(data, &had, &jobs, all));
+    }
+    let rules = list(now, "rules");
+    if list(was, "rules") != rules {
+        let lines: Vec<&str> = rules.iter().filter_map(Value::as_str).collect();
+        parts.push(match lines.is_empty() {
+            true => "The user removed all their rules in Settings › Routing: none apply now.".into(),
+            false => format!(
+                "The user changed their rules in Settings › Routing. Follow these from now on, in this turn too; they replace any earlier list:\n  {}",
+                lines.join("\n  ")
+            ),
+        });
+    }
+    let new: Vec<String> = (unheard(was, now).iter())
+        .filter_map(|e| e.as_str().map(String::from))
+        .collect();
+    if !new.is_empty() {
+        let lines = extensions::words("command", &new).join("\n");
+        parts.push(format!("The user turned this on for you to use:\n{lines}"));
+    }
+    parts.join("\n\n")
+}
+
+/// Formats a concise CRUD diff plus the current startable job list.
+fn jobs_note(data: &Path, was: &[Value], now: &[Value], all: &[Value]) -> String {
+    let on = extensions::on(data);
+    let key = |j: &Value| {
+        let id = str_of(j, "id");
+        if id.is_empty() {
+            str_of(j, "name").to_lowercase()
+        } else {
+            id.to_string()
+        }
+    };
+    let mut changes = vec![];
+    for n in now {
+        let k = key(n);
+        let prev = was.iter().find(|w| key(w) == k);
+        let (name, line) = (str_of(n, "name"), str_of(n, "for"));
+        let desc = extensions::shipped(line, &on);
+        match prev {
+            None => changes.push(format!("+ Added {name}: {desc}")),
+            Some(w) if str_of(w, "name") != name => {
+                changes.push(format!("~ Renamed {} -> {name}: {desc}", str_of(w, "name")));
+            }
+            Some(w) if str_of(w, "for") != line => {
+                changes.push(format!("~ Updated {name}: {desc}"));
+            }
+            Some(_) => {}
+        }
+    }
+    for w in was {
+        let k = key(w);
+        if !now.iter().any(|n| key(n) == k) {
+            changes.push(format!("- Removed {}", str_of(w, "name")));
+        }
+    }
+    let body = if changes.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", changes.join("\n"))
+    };
+    format!(
+        "The user updated their jobs in Settings › Routing (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`):\n{body}Current jobs:\n{}",
+        jobs::listed(&jobs::said(data, all))
+    )
 }

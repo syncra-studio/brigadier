@@ -58,12 +58,6 @@ pub fn manifest_value() -> Manifest {
         line: "Dictate messages offline in 25 European languages".into(),
         about: "Turns speech into text locally on this computer using Parakeet TDT 0.6B v3 (549 MB). Works offline in the composer and from your paired phone; audio never leaves your computer.".into(),
         maker: "Brigadier".into(),
-        verb: None,
-        exec: None,
-        help: None,
-        skills: vec![],
-        mcp: None,
-        source: None,
     }
 }
 
@@ -104,7 +98,7 @@ pub fn is_installed(data: &Path) -> bool {
 
 pub fn is_on(data: &Path) -> bool {
     migrate(data);
-    mods::load(data, "voice").is_some_and(|m| m.state.on)
+    mods::load(data, "voice").is_some_and(|s| s.on)
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -164,9 +158,7 @@ pub fn set_on(data: &Path, on: bool) -> io::Result<()> {
     if !on {
         stop_helper();
     }
-    let mut state = mods::load(data, "voice")
-        .map(|m| m.state)
-        .unwrap_or_default();
+    let mut state = mods::load(data, "voice").unwrap_or_default();
     state.on = on;
     mods::save_state(&dir(data), &state)
 }

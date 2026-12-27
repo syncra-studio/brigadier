@@ -89,11 +89,8 @@ fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
     config["skills"] = skills.into();
     let mut mcp = serde_json::Map::new();
     let (mut given, off) = crate::library::split(&kit.servers, own);
-    // `brigadier mcp` doesn't reach a mod's.
-    let mods = |s: &Value| s["key"].as_str().is_some_and(|k| k.starts_with("mod:"));
-    given.retain(|s| {
-        crate::adapters::guard::browser::competes(s).is_none() && (s["to"].is_string() || mods(s))
-    });
+    // `brigadier mcp` reaches the local ones.
+    given.retain(|s| crate::adapters::guard::browser::competes(s).is_none() && s["to"].is_string());
     // The user's own copy a found server yields to, its env and headers too: the naked launch
     // reads no config of theirs [D62, D64].
     let kept = own.iter().filter(|o| {
@@ -110,21 +107,11 @@ fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
     for s in &given {
         let name = crate::library::named(s["name"].as_str().unwrap_or(""));
         // A remote one through the proxy, its own OAuth off; one only each agent signs in to keeps it.
-        if s["to"].is_string() {
-            let mut remote = json!({"type": "remote", "url": s["to"], "headers": s["headers"]});
-            if s["sign_in"] != "cli" {
-                remote["oauth"] = false.into();
-            }
-            mcp.insert(name, remote);
-            continue;
+        let mut remote = json!({"type": "remote", "url": s["to"], "headers": s["headers"]});
+        if s["sign_in"] != "cli" {
+            remote["oauth"] = false.into();
         }
-        let args = s["args"].as_array().cloned().unwrap_or_default();
-        let command: Vec<Value> = std::iter::once(s["command"].clone()).chain(args).collect();
-        let env = s["env"].as_object().cloned().unwrap_or_default();
-        mcp.insert(
-            name,
-            json!({"type": "local", "command": command, "environment": env}),
-        );
+        mcp.insert(name, remote);
     }
     for name in off {
         // Off whether its entry is replaced or merged: a stub that never connects.

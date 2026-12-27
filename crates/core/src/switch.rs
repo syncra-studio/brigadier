@@ -197,7 +197,7 @@ pub fn switch(
     // switch's own, so one left out would drop the user's pick.
     (switch["to"]["effort"], switch["to"]["fast"]) = (run.effort.clone().into(), run.fast.into());
     // A switch is a launch too: the rules hold on it as on any [D376].
-    let run = match run.ruled(to.backend) {
+    let mut run = match run.ruled(to.backend) {
         Ok(run) => run,
         Err(e) => return json!({"ok": false, "error": e.clone(), "message": e}),
     };
@@ -210,6 +210,7 @@ pub fn switch(
     // The message replayed goes with its own parts, as every resend of one does (O72).
     let replay = (!fresh && proof).then(|| crate::message::again(spec, &text, &last["parts"]));
     let agent = replay.as_ref().map_or(text.as_str(), |m| m.agent.as_str());
+    crate::standing::extensions::pin(&mut run, to.backend, resume.is_some());
     let launch = a.launch(&run, resume, Some(agent));
     let env: serde_json::Map<String, Value> =
         launch.env.into_iter().map(|(k, v)| (k, v.into())).collect();

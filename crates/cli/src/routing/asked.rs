@@ -25,7 +25,14 @@ pub(super) fn check(
 ) -> Result<Checked, Value> {
     let (agent, model) = (flags("--agent"), flags("--model"));
     let routed = match &model {
-        Some(m) if own => unasked(parent, groups, all, agent.as_deref(), m, images)?,
+        Some(m) if own => unasked(
+            parent,
+            groups,
+            &jobs::said(data, all),
+            agent.as_deref(),
+            m,
+            images,
+        )?,
         _ => None,
     };
     let unasked_model = model.clone().filter(|_| routed.is_some());

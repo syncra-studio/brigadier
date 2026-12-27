@@ -120,7 +120,7 @@ pub fn agent(
     }
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse(
-            "Not sent: Simulators is turned off. If the task needs it: `brigadier offer sim ios|android --why \"…\"`.",
+            "Not sent: Simulators isn't on. If the task needs it: `brigadier offer sim ios|android --why \"…\"`.",
         );
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
@@ -404,25 +404,22 @@ fn stopped(done: Result<(), String>) {
     }
 }
 
-/// Resolves the PreToolUse steering hint when an agent starts a simulator or emulator outside
-/// Brigadier: prefers `brigadier sim` when the extension is ready, else leaves the command alone
-/// and posts a one-time notice in the chat.
-pub fn external_hint(hint: String, command: &str) -> String {
+/// Whether an agent that starts a simulator or emulator outside Brigadier hears of `brigadier sim`:
+/// only while the extension is on. One never set up gets the user a one-time notice in the chat.
+pub fn steers(command: &str) -> bool {
     let dir = std::env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
     let Some((data, me)) = dir
         .as_deref()
         .and_then(|d| Some((d.parent()?.parent()?, d.file_name()?.to_str()?)))
     else {
-        return hint;
+        return true;
     };
-    if crate::mods::simulators_ready(data) {
-        return hint;
+    if crate::mods::simulators_on(data) {
+        return true;
     }
-    if !crate::mods::simulators_on(data) {
-        return "Brigadier: the Simulators extension is turned off; running outside Brigadier is fine.".into();
-    }
+    let set = brigadier_core::mods::load_state(&brigadier_core::mods::mod_dir(data, "simulators"));
     let told = data.join("sim-extension-hint");
-    if !told.exists() {
+    if set.is_none() && !told.exists() {
         let (chat, _) = crate::workers::place(data, me);
         // What the notice's card sets up.
         let android = ["android", "emulator"]
@@ -437,7 +434,7 @@ pub fn external_hint(hint: String, command: &str) -> String {
             let _ = std::fs::write(told, "");
         }
     }
-    "Brigadier: the Simulators extension isn't set up yet; running outside Brigadier is fine, or offer it once: `brigadier offer sim ios|android --why \"…\"`.".into()
+    false
 }
 
 /// Simulator commands that take a file resolve it from this shell's folder.

@@ -13,16 +13,13 @@ import { SetUpAgentDialog } from "../session/set-up";
 import { ClearBrowsingDataDialog } from "../settings/browser-clear";
 import { BrowserImportPickerDialog } from "../settings/browser-import";
 import { ProfileDeleteDialog, ProfileDialog } from "../settings/browser-profile-dialogs";
-import { AddIntegrationDialog } from "../settings/plugins-add-mod";
 import { AddDialog, InstallDialog } from "../settings/plugins-dialogs";
-import type { ModActions } from "../settings/plugins-integrations";
 import { PluginMark } from "../settings/plugins-marks";
 import { ViewDialog } from "../settings/plugins-view";
 import { JobDialog } from "../settings/routing-job";
 import { ImportCredentialsDialog } from "../settings/vault-guide";
 import { RenameDialog } from "../sidebar/menu";
 import type { Row as SessionRow } from "../../../shared/rows";
-import type { ModsPageData } from "../../../shared/mods";
 import type { PullRequest } from "../../../shared/pull-requests";
 import { DRAFT, putAgent, SENT } from "./demo-answers";
 import { PROJECTS, useRun } from "./demo-daemon";
@@ -139,15 +136,6 @@ const AddPlugin = ({ state }: Shown) => (
     }
   </Opens>
 );
-const NO_MODS: ModsPageData = { catalog: [], installed: [], projects };
-const modActions: ModActions = { install: async () => NO_MODS, add: async () => (await wait(), NO_MODS), set: async () => NO_MODS, remove: async () => NO_MODS, reveal: async () => {}, pickFolder: async () => "/srv/tide-tools" };
-const AddMod = ({ state }: Shown) => (
-  <Opens label="Add an extension">
-    {(open, setOpen) =>
-      open && <AddIntegrationDialog projects={projects} actions={state === "fails" ? { ...modActions, add: async () => (await wait(), Promise.reject(new Error("That folder has no mod.json"))) } : modActions} onAdded={() => {}} onClose={() => setOpen(false)} />
-    }
-  </Opens>
-);
 const SKILL = [{ name: "SKILL.md", path: "/srv/skills/release-notes/SKILL.md", text: "# Release notes\n\nWrite what changed for users, in plain words." }, { name: "words.txt", path: "/srv/skills/release-notes/words.txt", text: "Say “new”, not “added support for”." }];
 const ViewPlugin = ({ state }: Shown) => (
   <Opens label="View">
@@ -217,7 +205,6 @@ export const forms: Group = {
     { name: "Delete a browser profile", when: "In Settings, Browser. You type its name to go on.", Show: () => <Opens label="Delete Work">{(open, setOpen) => <ProfileDeleteDialog profile={WORK} open={open} onOpenChange={setOpen} />}</Opens> },
     { name: "Install a plugin", when: "On the Extensions page, when you press Install.", states: [["plain", "No sign-in"], ["signin", "Signs in"]], Show: Install },
     { name: "Add your own plugin", when: "On the Extensions page, when you press Add.", states: [["ok", "Works"], FAILS], Show: AddPlugin },
-    { name: "Add an extension", when: "On the Extensions page, from a folder or from GitHub.", states: [["ok", "Works"], FAILS], Show: AddMod },
     { name: "Read a skill", when: "On the Extensions page, when you press View.", states: [["ok", "Opens"], FAILS], Show: ViewPlugin },
     { name: "A job for your agents", when: "In Settings, Routing, when you add a job or edit one.", states: [["new", "New"], ["edit", "Edit"]], Show: ({ state }) => <Opens label={state === "edit" ? "Edit Charts" : "Add a job"}>{(open, setOpen) => <JobDialog open={open} job={state === "edit" ? JOB : null} taken={(name) => name === "Code"} onDone={() => setOpen(false)} onDelete={() => setOpen(false)} />}</Opens> },
     { name: "Add a project", when: "When you press Add project in the sidebar.", states: [["ok", "Works"], ["signin", "GitHub signed out"], ["plain", "A plain folder"], FAILS], Show: AddProject },

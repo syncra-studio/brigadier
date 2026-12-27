@@ -14,7 +14,7 @@ import type { Found } from "./plugins-browse";
 import { AddCatalog, CapsList } from "./plugins-list";
 import { setCapsView, useCapsView } from "./plugins-nav";
 import { DetailsPage, type Device } from "./plugins-details";
-import { AddIntegrationDialog, IntegrationDetailsPage, type ModActions } from "./plugins-integrations";
+import { IntegrationDetailsPage, type ModActions } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
 import { type Shown, ViewDialog } from "./plugins-view";
 import type { App } from "./plugins-app";
@@ -212,7 +212,7 @@ export function ExtensionsPage({
     />
   );
   if (modDetail) {
-    page = <IntegrationDetailsPage mod={modDetail} projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onBack={() => onDetail(null)} onChange={onMods} />;
+    page = <IntegrationDetailsPage mod={modDetail} actions={modActions} onBack={() => onDetail(null)} onChange={onMods} />;
   } else if (shown && (item || asked)) {
     page = (
       <DetailsPage
@@ -271,7 +271,6 @@ export function ExtensionsPage({
         {page}
       </div>
       <ErrorLine error={failed} className="absolute inset-x-5 bottom-4 bg-background" />
-      {add === "extension" && <AddIntegrationDialog projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onAdded={(next) => (onMods(next), setCapsView({ show: "extension" }))} onClose={unadd} />}
       {signing && shown && (
         <InstallDialog
           name={signing.name}
@@ -421,12 +420,10 @@ export function usePlugins() {
     browse: async (kind, query) => (await run(["plugins", "browse", kind, query])).found as Found[],
   };
   const modActions: ModActions = {
-    install: (id, scope) => (scope ? sendMods("install", id, JSON.stringify(scope)) : sendMods("install", id)),
-    add: (draft) => sendMods("add", JSON.stringify(draft)),
+    install: (id) => sendMods("install", id),
     set: (id, change) => sendMods("set", id, JSON.stringify(change)),
     remove: (id) => sendMods("remove", id).then((page) => (dropExtensionPin(`mod:${id}`), page)),
     reveal: (id) => run(["mods", "reveal", id]),
-    pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
   };
   const onMods = (next: ModsPageData) => {
     lastMods = next;

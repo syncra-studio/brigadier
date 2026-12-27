@@ -10,7 +10,7 @@ import { openSettingsRoute } from "./shell";
 
 // "mcp": the main window's sheet's MCP servers, a service's server among them.
 export type Show = "all" | "service" | "skill" | "server" | "extension" | "mcp";
-export type Way = "catalog" | "folder" | "server" | "extension";
+export type Way = "catalog" | "folder" | "server";
 type View = { show: Show; add: Way | null };
 
 let view: View = { show: "all", add: null };

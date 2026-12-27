@@ -47,10 +47,11 @@ pub fn warm(spec: &Spec, f: &Fold, call: Call, cwd: &str) -> Value {
     let mut setup = adapters::setup(&run);
     crate::summary::stamp(&run, b, &mut setup);
     super::setup::marks(spec, held, &mut setup);
-    let run = Spec {
+    let mut run = Spec {
         cwd: cwd.into(),
         ..run
     };
+    crate::standing::extensions::pin(&mut run, b, false);
     let launch = a.launch(&run, None, None);
     let env: serde_json::Map<String, Value> =
         launch.env.into_iter().map(|(k, v)| (k, v.into())).collect();
