@@ -28,9 +28,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return check_delete(data, &args[1..]);
     }
     let spec = match core::load(data, id) {
-        // One already deleted, by another delete, has nothing to check or remove.
+        // One already deleted, by another delete, has nothing to check: answered once that one ends.
         Err(e) if e.kind() == io::ErrorKind::NotFound && args[0] == "delete" => {
-            return Ok(session::gone(&core::session_dir(data, id)));
+            return workers::delete(data, id, &Chosen::All(false));
         }
         spec => spec?,
     };

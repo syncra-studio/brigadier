@@ -475,11 +475,11 @@ pub fn rewound(me: &str) {
 
 /// Session `me` was deleted: its tabs close (agent.ts), so an id made again finds none.
 pub fn gone(me: &str) {
-    cards::gone(me);
+    rewound(me);
+    lock(&HUB.grants).retain(|(by, _, _), _| by != me);
     lock(&HUB.tabs).remove(me);
     lock(&HUB.drivable).retain(|(by, _)| by != me);
     let target = lock(&HUB.owners).remove(me).map(|(o, _)| o);
-    lock(&HUB.reads).retain(|(by, _), _| by != me);
     let route = target.as_deref().unwrap_or(me);
     let Some((_, out)) = page_for(route) else {
         return;

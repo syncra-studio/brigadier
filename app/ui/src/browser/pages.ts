@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from "react";
 
 import { newId } from "../session/store";
-import { closeTab, driveTab, openTab, replaceTab, setTabProfile, type Tab, tabsOf } from "../shell/tab-store";
+import { closeTab, driveTab, openTab, replaceTab, setTabProfile, type Tab, tabOpenAnywhere, tabsOf } from "../shell/tab-store";
 import { changeDev, forgetDev } from "./dev";
 import { closeFind, findState, forgetFind } from "./find";
 import { type BrowserBounds, closePage as closeInLayer, focusPage, guestOf, mutePage, navigatePage, openPage as openInLayer, pageBounds, placePage, suspendablePages, zoom } from "./layer";
 import { agentShields } from "./overlay";
 import { asksPasskey } from "./passkeys";
-import { devToolsOpen, isPaused } from "./pause";
+import { devToolsOpen, handBack, isPaused } from "./pause";
 import { togglePick } from "./pick";
 import { askPage } from "./give";
 import { pinTab } from "./profiles";
@@ -300,6 +300,15 @@ export function closeBrowserPage(id: string): void {
   made.delete(id);
   set(id, undefined);
   closeInLayer(id);
+}
+
+/** A deleted chat's pages go with its tabs, also those not on screen; a paused one's agent is let go. */
+export function closeGonePages(tabs: readonly Tab[]): void {
+  for (const { id, kind, driver } of tabs) {
+    if (kind !== "browser" || tabOpenAnywhere(id)) continue;
+    handBack(id, false, driver ?? "");
+    closeBrowserPage(id);
+  }
 }
 
 const MAX_LIVE_TABS = 6;
