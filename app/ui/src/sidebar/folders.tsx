@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
@@ -15,7 +15,7 @@ import { Count, Drawer, LiveIcon, useLive } from "./live";
 import { FolderShape, InCard, LivePeek, usePeek } from "./live-parts";
 import { type DropZone, FOLDER_DRAG, heldFolder, litFolder } from "./drop";
 import { PinMenuItem } from "./pin-menu";
-import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
+import { HIDE_ON_HOVER, PinAction, Rows, SidebarMark, stepIn } from "./row";
 import { deleteFolder, editFolder, namingFolder, newFolder, openFolder, putInFolder, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 import type { Folder } from "../../../shared/spaces";
@@ -48,7 +48,7 @@ export type LevelProps = {
   /** The group's project, null: the loose chats; or the one a folder is tied to, null: it takes any chat of its space. */
   project: string | null;
   active: string | null;
-  row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
+  row: (each: SessionRow, badged: boolean, indent?: number) => ReactElement;
   drop: DropZone;
   /** The list's own drop zone. */
   zone: string;
@@ -62,7 +62,7 @@ export function Level({ entries, parent, depth, project, zone, ...props }: Level
   const takes = (row: SessionRow) => any || row.project === project;
   return (
     <ul {...drop(zone, rows, false, takes, { parent, entries, space })} data-indent={depth} className="sidebar-drop flex flex-col gap-px">
-      {entries.map((each) => (each.row ? props.row(each.row, any, depth) : <FolderItem key={each.folder.id} entry={each} depth={depth} {...props} />))}
+      <Rows>{entries.map((each) => (each.row ? props.row(each.row, any, depth) : <FolderItem key={each.folder.id} entry={each} depth={depth} {...props} />))}</Rows>
     </ul>
   );
 }

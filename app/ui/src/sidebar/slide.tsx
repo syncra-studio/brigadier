@@ -14,7 +14,7 @@ import { type DropZone, FOLDER_DRAG, PROJECT_DRAG, useDragEnd } from "./drop";
 import { type FolderEntry, FolderItem, type LevelProps } from "./folders";
 import { SessionPullsFolder } from "./live";
 import { Groups, LaidGroup, NewChatRow } from "./groups";
-import { ROW_DRAG, SessionRowItem } from "./row";
+import { ROW_DRAG, Rows, SessionRowItem } from "./row";
 import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import type { Spaces } from "./spaces";
@@ -132,7 +132,7 @@ export const Slide = memo(function Slide({
                   {title === SECTIONS.quiet ? <SectionHead label={title} open={!recentsFolded} count={items.length} onFold={foldRecents} /> : <SectionLabel>{title}</SectionLabel>}
                   {!(title === SECTIONS.quiet && recentsFolded) && (
                     <ul {...drop(title, items, false)} className="sidebar-drop flex flex-col gap-px">
-                      {items.map((item) => row(item, true))}
+                      <Rows>{items.map((item) => row(item, true))}</Rows>
                     </ul>
                   )}
                 </section>

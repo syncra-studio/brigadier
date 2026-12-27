@@ -152,7 +152,7 @@ const placed = new WeakMap<HTMLElement, [HTMLElement, string | undefined, DOMRec
 export function place(box: HTMLElement) {
   const at = box.getBoundingClientRect();
   const rows = [...box.querySelectorAll<HTMLElement>(":scope > * > ul > li")];
-  placed.set(box, rows.map((row) => [row, row.querySelector<HTMLElement>("[data-row-id]")?.dataset.rowId, ((r) => new DOMRect(r.x - at.x, r.y - at.y, r.width, r.height))(row.getBoundingClientRect())]));
+  placed.set(box, rows.map((row) => [row, row.dataset.rowId ?? row.querySelector<HTMLElement>("[data-row-id]")?.dataset.rowId, ((r) => new DOMRect(r.x - at.x, r.y - at.y, r.width, r.height))(row.getBoundingClientRect())]));
 }
 
 /** An open folder's rows came or went: `box` eases from `was` tall to its height now, what's below moving with it. */
@@ -216,6 +216,10 @@ function glide(list: HTMLElement, id: string) {
   const grows = [...folding.values()].map((each) => ({ grow: each.moves[0], at: each.moves[0].currentTime }));
   for (const { grow } of grows) grow.currentTime = Number(grow.effect!.getComputedTiming().endTime) - 0.01;
   const moves: [HTMLElement, Keyframe[]][] = [];
+  // Only a row seen on its way moves: in a long list the rest are never drawn.
+  const start = list.scrollTop;
+  const end = start + list.clientHeight;
+  const shows = (row: HTMLElement, from: number, to: number) => Math.min(from, to) < end && Math.max(from, to) + row.offsetHeight > start;
   /** How far each live folder's card moves, its rows with it; null for one coming in. */
   const cards = new Map<HTMLElement, number | null>();
   // Each row, each folder's and group's own row, and each part's header.
@@ -243,14 +247,14 @@ function glide(list: HTMLElement, id: string) {
     if (ride === null) continue;
     if (before === undefined) {
       if (head && card) cards.set(card, null);
-      moves.push([el, [{ opacity: 0, translate: `0px ${row.closest("[data-drawer]") ? -SLIDE : 0}px` }, { opacity: 1, translate: "0px 0px" }]]);
+      if ((head && card) || shows(row, top, top)) moves.push([el, [{ opacity: 0, translate: `0px ${row.closest("[data-drawer]") ? -SLIDE : 0}px` }, { opacity: 1, translate: "0px 0px" }]]);
       continue;
     }
     // The other spaces' lists, off to the side, fold too.
     for (const [box, by] of shifts) if (list.contains(box) && box.compareDocumentPosition(row) === Node.DOCUMENT_POSITION_FOLLOWING) before += by;
     const by = before - top - (ride ?? 0);
     if (head && card) cards.set(card, by);
-    if (by) moves.push([el, [{ translate: `0 ${by}px` }, { translate: "0" }]]);
+    if (by && ((head && card) || shows(row, before, top))) moves.push([el, [{ translate: `0 ${by}px` }, { translate: "0" }]]);
   }
   for (const { grow, at } of grows) grow.currentTime = at;
   // A folder deleted fades where it was; not one under a folder that shut, nor scrolled out of the list, nor in a list

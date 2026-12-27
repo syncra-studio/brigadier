@@ -2070,8 +2070,10 @@
 }
 /* No room for three columns: it lies over the chat's start. */
 @media (width < 70rem) {
-  [data-slot="sidebar-wrapper"][data-state="expanded"]:has(> .side-panel) {
-    --side-panel-room: 0px;
+  [data-slot="sidebar-wrapper"][data-state="expanded"] {
+    &:has(> .side-panel) {
+      --side-panel-room: 0px;
+    }
     & > .side-panel {
       margin-top: var(--spacing-tab-bar);
       & > aside {
@@ -2083,8 +2085,10 @@
   }
 }
 @media (width < 50rem) {
-  [data-slot="sidebar-wrapper"][data-state="collapsed"]:has(> .side-panel) {
-    --side-panel-room: 0px;
+  [data-slot="sidebar-wrapper"][data-state="collapsed"] {
+    &:has(> .side-panel) {
+      --side-panel-room: 0px;
+    }
     & > .side-panel {
       &[data-open] {
         width: 0;
@@ -2238,14 +2242,21 @@
   opacity: var(--sidebar-fold);
   overflow: clip;
 }
-/* The fold and either pane's drag move the tabs and nav. Only check the two pane edges here:
-   a descendant :has() invalidates the entire window on changes deep inside a chat. */
-[data-paging] :is(.sidebar-room, .titlebar-clear, .titlebar-nav),
+/* The fold and either pane's drag move the tabs and nav. Only check the two pane edges here, and only set a value on
+   the wrapper: a descendant :has(), or a child after it, restyles the window on changes deep inside a chat. */
+[data-paging] :is(.sidebar-room, .titlebar-clear, .titlebar-nav) {
+  transition: none;
+}
 [data-slot="sidebar-wrapper"]:has(
   > [data-slot="sidebar-panel"] > [data-resizing],
   > .content-card > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing]
-) > :is(.titlebar-nav, .session-tab-bar[data-slot]) {
-  transition: none;
+) {
+  --edge-held: 1;
+}
+@container style(--edge-held: 1) {
+  :is(.titlebar-nav, .session-tab-bar[data-slot]) {
+    transition: none;
+  }
 }
 /* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
    Its rows' words are 13, not the nav's 14. */
@@ -2637,8 +2648,13 @@
 .sidebar-column {
   position: relative;
 }
+/* On the column itself: a :has() with a child after it restyles every row whenever anything in the window comes or goes. */
+.sidebar-column:has(> [data-float]) {
+  /* Clears the 22px floating pills (20px above the foot) with a 4px cushion. */
+  --foot-lift: 1.5rem;
+}
 .sidebar-column > :first-child {
-  --foot-float: 0px;
+  --foot-float: var(--foot-lift, 0px);
   /* Through the column's bottom padding, to the window's edge. */
   margin-bottom: calc(var(--spacing) * -3.5);
   transition: --foot-float var(--duration-fold) var(--ease-sidebar);
@@ -2646,13 +2662,13 @@
     transition: none;
   }
 }
-.sidebar-column:has(> [data-float]) > :first-child {
-  /* Clears the 22px floating pills (20px above the foot) with a 4px cushion. */
-  --foot-float: 1.5rem;
-}
 .sidebar-column [data-space-list] {
   --foot-room: calc(var(--spacing) * 13.5 + var(--foot-float) * 1.25);
   padding-bottom: var(--foot-room);
+}
+/* While a chat jumps up it, so its rows slide past instead of being held still. */
+[data-space-list][data-unanchored] {
+  overflow-anchor: none;
 }
 .sidebar-column [data-space-list] {
   --edge-size-bottom: 3rem;
