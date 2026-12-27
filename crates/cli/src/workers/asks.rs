@@ -288,7 +288,7 @@ const ALONE: &str = "Run that command alone, not chained; if it's still refused,
 /// What the parent reads: what its worker asks and how to answer that request.
 fn said(title: &str, (wid, id): (&str, &str), r: &Value) -> String {
     let field = |k: &str| r[k].as_str().unwrap_or("").trim().to_string();
-    let mut text = match r["items"].as_array() {
+    match r["items"].as_array() {
         Some(items) => {
             let mut t = format!("Worker {title} ({wid}) asks you:\n");
             for q in items {
@@ -309,7 +309,7 @@ fn said(title: &str, (wid, id): (&str, &str), r: &Value) -> String {
                 }
             }
             t + &format!(
-                "\nAnswer it from its brief, the user's words and the code: `brigadier send {wid}#{id} \"<your answer>\"`. Only if just the user can answer, ask them with your tool for asking the user (no reply of yours here is shown), then pass their answer on as theirs: `brigadier send {wid}#{id} --user \"<their answer>\"`."
+                "\nAnswer: `brigadier send {wid}#{id} \"<reply>\"` (only the user can say? Ask them, then add `--user`)."
             )
         }
         None if r["action"] == "plan" => {
@@ -321,7 +321,7 @@ fn said(title: &str, (wid, id): (&str, &str), r: &Value) -> String {
                 t += &format!("{}.\n", field("reviewed"));
             }
             t + &format!(
-                "\nJudge it against its brief and the user's words: `brigadier send {wid}#{id} --allow` builds it; `brigadier send {wid}#{id} \"<what to change>\"` keeps it planning, and its agent reads your words."
+                "\nAnswer: `brigadier send {wid}#{id} --allow` to build it | `\"<what to change>\"` to keep it planning (add `--user` to pass the user's own answer on)."
             )
         }
         None => {
@@ -340,13 +340,10 @@ fn said(title: &str, (wid, id): (&str, &str), r: &Value) -> String {
                 );
             }
             t + &format!(
-                "\nJudge it yourself against its brief and the user's words: `brigadier send {wid}#{id} --allow`, or `brigadier send {wid}#{id} --deny \"<reason>\"`, which its agent reads. {ALONE}"
+                "\nAnswer: `brigadier send {wid}#{id} --allow` | `--deny \"<reason>\"` (add `--user` to pass the user's own answer on)."
             )
         }
-    };
-    // It reaches a busy lead inside its turn, no turn of its own to end [D48].
-    text += "\nOnly you see this, never the user, and the worker waits for you. Tell the user nothing of it: answer it, then go on with what you were doing; if you were waiting on it, wait again.";
-    text
+    }
 }
 
 /// What an approval is for: its command, host, paths or input.

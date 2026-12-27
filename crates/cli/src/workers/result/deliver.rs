@@ -9,9 +9,11 @@ use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
@@ -22,6 +24,53 @@ const TAKES: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 
 /// How long a finished result waits, from the first one, for the lead's other workers'.
 const GROUP_MS: u64 = 60_000;
+
+/// The most the results of one message come to together, and the least of its words a cut one
+/// keeps: under that only the command that reads them stays.
+const BATCH: usize = 8 << 10;
+const LEAST: usize = 40;
+const WORDS: &str = "\nIts words:\n";
+const CUT: &str = "\n[cut]";
+
+/// The texts of `rs` for one message, which has `beside` more bytes of Brigadier's own: past
+/// `BATCH` the longest worker's own words are cut first, the oldest of equals, each with the
+/// command that reads the rest. Nothing else of a result goes.
+pub(super) fn capped(rs: &[&Res], beside: usize) -> Vec<String> {
+    let mut texts: Vec<String> = rs.iter().map(|r| r.text.clone()).collect();
+    loop {
+        // Each with the blank line that joins it to the next.
+        let over = beside + texts.iter().map(|t| t.len() + 2).sum::<usize>();
+        let over = over.saturating_sub(BATCH);
+        let longest = (rs.iter().enumerate())
+            .filter_map(|(i, r)| Some((i, words(&texts[i], &r.wid)?)))
+            .max_by_key(|(i, w)| (w.len(), Reverse(rs[*i].at)))
+            .filter(|_| over > 0);
+        let Some((i, w)) = longest else {
+            return texts;
+        };
+        // Half at most each time, so results of one length are cut alike.
+        let keep = (w.len() / 2).max(w.len().saturating_sub(over + 64));
+        let (t, wid) = (&texts[i], &rs[i].wid);
+        let rest = |whole| super::standing::rest(wid, whole);
+        let tail = t[w.end..].strip_prefix(CUT).unwrap_or(&t[w.end..]);
+        let tail = tail.replacen(&rest(true), &rest(false), 1);
+        texts[i] = match keep < LEAST {
+            true => format!("{}{tail}", &t[..w.start - WORDS.len()]),
+            false => format!("{}{CUT}{tail}", &t[..t.floor_char_boundary(w.start + keep)]),
+        };
+    }
+}
+
+/// Where a result's text holds its worker's own words, before a cut's mark, its recordings and its
+/// last lines.
+fn words(text: &str, wid: &str) -> Option<Range<usize>> {
+    let start = text.find(WORDS)? + WORDS.len();
+    let last = |whole| text[start..].rfind(&format!("\n{}", super::standing::rest(wid, whole)));
+    let end = start + last(true).max(last(false))?;
+    let played = text[start..end].rfind("\nIts screen recordings: ");
+    let end = played.map_or(end, |at| start + at);
+    Some(start..start + text[start..end].trim_end_matches(CUT).len())
+}
 
 /// Whether what's due waits for more: only finished ones, the first under `GROUP_MS` old, and
 /// another worker of the parent's still working. `at` is on disk, so a restart keeps the minute.
@@ -362,15 +411,16 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     // What the user told its workers meanwhile goes first, as it came first [D303].
     let mut notes = String::new();
     told::with(data, pid, &r.id, &mut notes);
-    let texts = [notes.trim_start(), &r.text].into_iter();
-    let texts = texts.chain(rest.iter().map(|(_, r)| r.text.as_str()));
     let sent: Vec<&Res> = [&r]
         .into_iter()
         .chain(rest.iter().map(|(_, r)| r))
         .collect();
     let others = super::standing::others(data, pid, &sent);
-    let texts: Vec<&str> = texts
-        .chain([others.as_str(), fold::WAKE])
+    let capped = capped(&sent, others.len());
+    let texts: Vec<&str> = [notes.trim_start()]
+        .into_iter()
+        .chain(capped.iter().map(String::as_str))
+        .chain([others.as_str()])
         .filter(|t| !t.is_empty())
         .collect();
     let text = texts.join("\n\n");

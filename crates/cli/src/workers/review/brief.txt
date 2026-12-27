@@ -1,6 +1,6 @@
-Review this change against its task and the repository's rules. Your job is to find the bugs its author would fix before merging, if there are any. `Findings: 0` is a complete and normal answer when nothing meets the bar below. A false finding costs the author a turn and can lead them to break working code, so report only what you can show.
+Review this change against its task and the repository's rules. Your job is to find the bugs its author would fix before merging, if there are any. `Findings: 0` is a complete and normal answer when nothing meets the bar below: a false finding costs the author a turn and can lead them to break working code.
 
-Don't report from memory or training knowledge. Check each claim against the code, and anything about a library, API or version against its current docs or the installed source, now. Report only what you confirmed.
+Check anything about a library, API or version against its current docs or the installed source, now.
 
 Work in this order:
 1. Read the diff, then open the code it calls and the code that calls it. Don't judge a line you haven't opened.

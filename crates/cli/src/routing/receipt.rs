@@ -80,7 +80,7 @@ pub(crate) fn label(data: &Path, v: &Value, agent: &str, id: &str) -> String {
     label_in(data, v, &usage::load(data), agent, id)
 }
 
-const SAME_BRIEF: &str = "You are of the same company as its author, so you may share its blind spots: trust none of its reasoning, and check each claim against the code yourself.";
+const SAME_BRIEF: &str = "You are of the same company as its author, so you may share its blind spots: trust none of its reasoning.";
 
 /// A review's brief, told when its reviewer is of its author's company [D40].
 pub(crate) fn brief_of(ran: &Value, brief: &str) -> String {
