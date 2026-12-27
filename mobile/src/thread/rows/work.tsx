@@ -5,7 +5,7 @@ import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
 import { headOf, idleStill, idleWords } from "../../../../app/shared/blocks";
 import { workKey } from "../../../../app/shared/lines";
-import { type liveLine, STILL_STARTING, workingWord } from "../../../../app/shared/session/turn";
+import { type liveLine, STILL_STARTING } from "../../../../app/shared/session/turn";
 import type { Row } from "../../../../app/shared/rows";
 import { waitsOnWorkers, workHeaderStats } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
@@ -54,7 +54,7 @@ export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ i
 
 /**
  * A block's last line, one through all its turns so its mark and word never start again, as the desktop's: its turn's live
- * line (`line`: "Still starting" quiet, else its word with Brigadier's mark), then what it waits on, still once nothing works.
+ * line (`line`: "Still starting" quiet, else its word with Brigadier's mark), then what it waits on, that alone once nothing works.
  * `cid`: a message on its way, whose turn it will be.
  */
 export function LastLine({ line, turn, cid, row }: { line: ReturnType<typeof liveLine>; turn?: Turn; cid?: string; row?: Row }) {
@@ -64,7 +64,7 @@ export function LastLine({ line, turn, cid, row }: { line: ReturnType<typeof liv
   const still = useSyncExternalStore(lists.subscribe, () => idleStill(waiting, row, lists.get().rows));
   const head = turn ? headOf(turn) : cid;
   if (line === "starting") return <Text style={cs.muted}>{STILL_STARTING}</Text>;
-  if (still) return <Text numberOfLines={1} style={[cs.muted, { fontVariant: ["tabular-nums"] }]}>{workingWord(head)} · {words}</Text>;
+  if (still) return <Text numberOfLines={1} style={[cs.muted, { fontVariant: ["tabular-nums"] }]}>{words}</Text>;
   return <ThinkingLine turn={head} waits={words} />;
 }
 

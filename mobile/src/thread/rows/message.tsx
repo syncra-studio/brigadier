@@ -266,7 +266,7 @@ export function ThinkingLine({ heading, turn, waits }: { heading?: string | null
     <View style={s.line}>
       <Swap name="mark" live><WorkingMark /></Swap>
       <Swap name={words} live style={waits ? undefined : s.shrink}><Live>{words}</Live></Swap>
-      {waits ? <Text numberOfLines={1} style={[s.row, s.shrink, st.waits]}>· {waits}</Text> : null}
+      {waits ? <Text numberOfLines={2} style={[s.row, s.shrink, st.waits]}>· {waits}</Text> : null}
     </View>
   );
 }
