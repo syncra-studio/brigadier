@@ -7,7 +7,7 @@ brigadier: your tools for your own task, the other sessions in Brigadier, the us
   brigadier skill [name]  the user's skills and the agents' own commands; skill run <name> runs one
   brigadier search "…"  your own session tree's messages, tool calls and errors
   brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
-  brigadier preview <name>  take a turn on your lead's running dev server or test app (only your lead can start it: ask for that with your question tool; start your own, `-- <cmd>`, only when your brief says to)
+  brigadier preview <name>  take a turn on your lead's running dev server or test app (only your lead can start it: ask for that with your question tool; start your own, `-- <cmd>`, only to build a mockup, try an Overnight result or work outside your lead's project)
   brigadier browser  your own tab, for every web or local page, screenshot and UI check, unless the user asks for another browser; `help browser` first for longer work
 {command}
   brigadier instructions  the user's global rules and this project's rule files
