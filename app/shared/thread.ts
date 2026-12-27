@@ -404,7 +404,7 @@ export type Merge = { into: string; ok: boolean };
 /**
  * A thread push put into the rows held, for both apps' stores: `before` and `after` are the held pages' ends (null
  * for none), `at` each held row's place, kept up to date. A row older than the pages held, or newer than an island's,
- * comes with its page, and an older turn with it; under an island a new turn does too, so the turns stay in order.
+ * comes with its page, and an older turn with it; under an island a new turn does too, unless its last block goes on in it, so the turns stay in order.
  * Null when a row's new words alone (`textFrom`) don't go on from the text held: the caller asks for a fresh thread.
  */
 export function applyThreadFrame(session: Session, frame: Record<string, any>, before: number | null, after: number | null, at = new Map(session.items.map((item, i) => [item.id, i]))): Session | null {
@@ -422,7 +422,7 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
   let turns = session.turns;
   for (const turn of frame.turns as Turn[]) {
     const i = turns.findIndex((each) => each.id === turn.id);
-    if (i < 0 && (after !== null || (before !== null && turn.startedAt < (turns[0]?.startedAt ?? 0)))) continue;
+    if (i < 0 && ((after !== null && !(turn.block && turn.block === (turns.at(-1)?.block ?? turns.at(-1)?.id))) || (before !== null && turn.startedAt < (turns[0]?.startedAt ?? 0)))) continue;
     turns = i < 0 ? [...turns, turn] : turns.map((each, j) => (j === i ? turn : each));
   }
   let subagents = session.subagents;

@@ -24,7 +24,7 @@ impl Thread {
         let at = self.turns.len();
         let mut turn = json!({"id": t.id, "status": "running", "startedAt": ts, "endedAt": null,
             "backend": t.backend, "waitingSince": null, "waitedMs": 0, "quiet": t.quiet, "summary": t.origin == "summary"});
-        if let Some(block) = self.block_for(t, ts) {
+        if let Some(block) = self.block_for(t) {
             turn["block"] = block;
         }
         if let Some(last) = self.last_seen().filter(|_| !unseen(&turn)) {
@@ -37,14 +37,27 @@ impl Thread {
     }
 
     /// The block turn `t` goes on in, by its first turn's id: the last turn's, ended well, when its
-    /// agent woke, took a message sent meanwhile, or still waits. A stopped or failed one's is over.
-    fn block_for(&self, t: &Turn, ts: u64) -> Option<Value> {
+    /// agent woke, a tab came back to it, it took a message sent meanwhile, or it still waits, or
+    /// did till this message. A stopped or failed one's is over.
+    fn block_for(&self, t: &Turn) -> Option<Value> {
         let last = &self.turns[self.last_seen()?];
-        let wakes = matches!(t.origin.as_str(), "agent" | "system");
-        let due = self.fold.pending.due && ts < self.fold.pending.due_at + DUE_MS;
-        let on = wakes || t.origin.starts_with("result:") || t.mid || due;
-        (last["status"] == "done" && (on || last["waits"].is_object() || self.waiting().is_some()))
-            .then(|| last.get("block").unwrap_or(&last["id"]).clone())
+        let wakes = matches!(t.origin.as_str(), "agent" | "system")
+            || t.origin.starts_with("result:")
+            || t.parts["handoff"] == true;
+        let on = wakes || t.mid || self.dirty_proj.waited || self.waiting().is_some();
+        (last["status"] == "done" && on).then(|| last.get("block").unwrap_or(&last["id"]).clone())
+    }
+
+    /// An item comes at `ts`: whether the last turn waits as an input does, which may end that wait.
+    pub(super) fn comes(&mut self, input: bool, ts: u64) {
+        self.dirty_proj.ts = ts;
+        self.dirty_proj.waited = input && (self.due(ts).is_some() || self.waiting().is_some());
+    }
+
+    /// When what its agent wakes for ended, while that wake may still come.
+    fn due(&self, now: u64) -> Option<u64> {
+        let p = &self.fold.pending;
+        (p.due && !self.dirty_proj.dead && now < p.due_at + DUE_MS).then_some(p.due_at)
     }
 
     /// What an ended turn waits on, by how many of each. A background command counts only while
@@ -55,7 +68,11 @@ impl Thread {
         let jobs = fold.pending.ids.iter().filter(own).count();
         let jobs = if self.dirty_proj.dead { 0 } else { jobs };
         let (workers, subagents) = (fold.workers.len(), self.children.len());
-        let you = !self.pending.is_empty() || self.worker_asks();
+        // A card its lead or Brigadier answers isn't the user's.
+        let you = fold.left_to_user()
+            || fold.open_drawing()
+            || self.worker_asks()
+            || (self.pending.iter()).any(|&at| self.items[at]["to"].is_null());
         (you || workers + subagents + jobs > 0)
             .then(|| json!({"workers": workers, "subagents": subagents, "jobs": jobs, "you": you}))
     }
@@ -73,19 +90,9 @@ impl Thread {
         if let Some(above) = self.turns[..at].iter().rposition(|t| !unseen(t)) {
             self.set_waits(above, None);
         }
-        let (t, due) = (&self.turns[at], &self.fold.pending);
+        let t = &self.turns[at];
         let idle = t["status"] == "done" && t["held"] != true;
-        let since = if due.due && !self.dirty_proj.dead {
-            Some(due.due_at)
-        } else {
-            (t["waits"].is_object())
-                .then(|| t["waits"]["since"].as_u64().unwrap_or(self.dirty_proj.ts))
-        };
-        let wake = || {
-            since
-                .filter(|s| now < s + DUE_MS)
-                .map(|s| json!({"since": s}))
-        };
+        let wake = || self.due(now).map(|s| json!({"since": s}));
         let waits = idle.then(|| self.waiting().or_else(wake)).flatten();
         self.set_waits(at, waits);
     }

@@ -248,7 +248,7 @@ impl Thread {
         // Streamed text never changes a turn's shape, so it never projects it again.
         let streamed = matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
         self.dirty_proj.mark(!streamed);
-        self.dirty_proj.ts = ts;
+        self.comes(kind == "input", ts);
         self.fold.push(item);
         self.answers_refused();
         if kind == "note" && item["event"] == "rewound" {

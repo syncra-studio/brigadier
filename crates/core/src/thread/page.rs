@@ -155,14 +155,18 @@ impl Thread {
         }
         let turns = match first {
             Some(lo) => {
-                // A block is one line over all its turns: its earlier ones come too, without their rows.
+                // A block is one line over all its turns: its earlier and later ones come too, without their rows.
                 let head = self.turns[lo].get("block");
                 let from = head.and_then(|h| self.turns[..lo].iter().rposition(|t| t["id"] == *h));
                 let lo = from.unwrap_or(lo);
                 let hi = if end == self.items.len() {
                     self.turns.len()
                 } else {
-                    last
+                    let t = &self.turns[last - 1];
+                    let head = t.get("block").unwrap_or(&t["id"]);
+                    let to =
+                        (self.turns[last..].iter()).rposition(|t| t.get("block") == Some(head));
+                    to.map_or(last, |at| last + at + 1)
                 };
                 &self.turns[lo..hi]
             }
