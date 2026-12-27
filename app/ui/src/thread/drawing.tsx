@@ -59,7 +59,7 @@ export function DrawingRow({ item }: Row) {
   // Where it can be answered from: not a fork's copy, nor with no connection.
   const able = at && !at.offline && !item.inherited ? at.id : undefined;
   const key = JSON.stringify([session, drawing]);
-  const { answer, send, retry, edit } = useAnswering({ draftKey: key, answer: item.answer, run: at && !item.inherited ? run : undefined });
+  const { answer, send, retry, edit } = useAnswering({ draftKey: key, answer: item.answer, run: able ? run : undefined });
   const [broken, setBroken] = useState(0);
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
@@ -113,12 +113,10 @@ export function DrawingRow({ item }: Row) {
       return tell(frame.current, { type: "check" });
     }
     const id = crypto.randomUUID();
-    setLarge(false);
     send?.({ id, kind: "answered", values: now.values, args: drawAnswerArgs(able, drawing, now.values, id) });
   };
   const skip = () => {
     const id = crypto.randomUUID();
-    setLarge(false);
     if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
   };
   let foot: ReactNode = null;
@@ -139,7 +137,7 @@ export function DrawingRow({ item }: Row) {
     <Button variant="ghost" size="xs" className="-me-2 text-muted-foreground" onClick={() => show(true)}><Expand />{D.large}</Button>
   );
   const page = !session ? <Room /> : (
-    <DrawingFrame key={live ? "live" : rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} live={live} written={item.page} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
+    <DrawingFrame key={live ? "live" : rev} ref={frame} src={src} title={title} keptBy={key} stateKey={`${session}:${drawing}`} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} live={live} written={item.page} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
   );
   if (!ask) {
     return (
