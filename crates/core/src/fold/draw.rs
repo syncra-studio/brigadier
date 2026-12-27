@@ -18,6 +18,25 @@ impl super::Fold {
         }
     }
 
+    /// An item's kind as its status takes it: a drawing in a reply counts as its words, which its
+    /// `text` has. Whole, one that asks waits on the user, till they answer.
+    pub(super) fn wrote<'a>(&mut self, item: &'a Value) -> &'a str {
+        match item["kind"].as_str().unwrap_or("") {
+            "draw_delta" => "text_delta",
+            "draw_page" => {
+                let id = item["id"].as_str().unwrap_or("");
+                let answered = (self.drawing.as_ref())
+                    .is_some_and(|(d, cid)| d == id && !cid.is_empty() && cid != HELD);
+                let runs = self.turn.as_ref().is_some_and(|t| !t.held && !t.stopping);
+                if item["ask"] == true && item["error"].is_null() && runs && !answered {
+                    self.drawing = Some((id.into(), String::new()));
+                }
+                "text"
+            }
+            kind => kind,
+        }
+    }
+
     pub(super) fn drew(&mut self, item: &Value) {
         let Some(id) = item["id"].as_str() else {
             return;

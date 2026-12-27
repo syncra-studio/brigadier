@@ -285,6 +285,7 @@ impl Thread {
             .filter(|&i| (row(i)["final"] == true) != (Some(i) == last))
             .map(|i| (body[i], Some(i) == last))
             .collect();
+        let drew = last.and_then(|_| super::draw::plain((tail..body.len()).map(row)));
         // Where it began, before its clock skipped any idle gap.
         let skipped: u64 = o.idle.iter().map(|&(a, b)| b.saturating_sub(a)).sum();
         let began = o.started.saturating_sub(skipped);
@@ -364,6 +365,9 @@ impl Thread {
         }
         for (at, want) in finals {
             self.items[at]["final"] = want.into();
+            if let Some(drew) = drew.as_ref().filter(|_| want) {
+                self.items[at]["drew"] = drew.clone().into();
+            }
             self.changed_items.insert(at);
         }
         if settled.is_some() {

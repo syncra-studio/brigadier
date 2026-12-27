@@ -11,7 +11,7 @@ const upstream = require("@expo/metro-config/babel-transformer");
 const THEME = path.resolve(__dirname, "../app/ui/src/theme.css");
 const STUB = path.resolve(__dirname, "src/theme-values.js");
 const CODE = path.resolve(__dirname, "../app/ui/src/thread/code.css");
-const KIT = ["kit.css", "kit.js"].map((name) => path.resolve(__dirname, "../app/shared/draw", name));
+const KIT = ["kit.css", "kit.js", "live.js"].map((name) => path.resolve(__dirname, "../app/shared/draw", name));
 const REM = 16;
 
 /** `--name: value` pairs of the `@theme static` block, comments dropped. */
@@ -102,13 +102,14 @@ function diagram(css, byName) {
 
 /**
  * What a drawing's page is made with (src/thread/drawing-page.tsx): every token under its own name with the kit's look,
- * the kit's script, and the sizes of text apart, which grow with the phone's.
+ * the kit's script, the one that draws a page still being written, and the sizes of text apart, which grow with the phone's.
  */
-function draw(raw, resolve, [kitCss, kitJs]) {
+function draw(raw, resolve, [kitCss, kitJs, liveJs]) {
   const tokens = [...raw.keys()].filter((name) => !name.startsWith("color-phone-")).map((name) => [`--${name}`, resolve(name)]);
   return {
     css: `:root{color-scheme:dark;${tokens.map(([name, value]) => `${name}:${value};`).join("")}}\n${kitCss}`,
     js: kitJs,
+    live: liveJs,
     text: Object.fromEntries(tokens.filter(([name, value]) => name.startsWith("--text-") && /^[\d.]+rem$/.test(value))),
   };
 }

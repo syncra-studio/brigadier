@@ -11,6 +11,7 @@ import type { Item } from "../../../../app/shared/thread";
 import type { DrawingHandle } from "../../../modules/drawing";
 import { Expand } from "../../../../app/ui/src/icons";
 import { DialogButton } from "../../Button";
+import { Shimmer } from "../../compose/motion";
 import { forMac, newId } from "../../compose/state";
 import { Card } from "../../kit";
 import { macNow } from "../../link";
@@ -64,7 +65,7 @@ function Failed({ item, session, mac, able }: { item: Drawing; session?: string;
   );
 }
 
-type Shown = Omit<Parameters<typeof DrawingPage>[0], "fragment">;
+type Shown = Omit<Parameters<typeof DrawingPage>[0], "fragment" | "live" | "written">;
 
 /** The page once its HTML is here, from the disk or the computer; till then as high as it was. */
 function Fetched({ session, item, ...page }: Shown & { session: string; item: Drawing }) {
@@ -97,6 +98,12 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   const [broken, setBroken] = useState(0);
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
+  // One seen while it's written is drawn in the page it began in, also once done; any other fetches its revision.
+  const [live, setLive] = useState<"writing" | "done" | null>(rev === 0 ? "writing" : null);
+  if (live === "writing" && rev > 0) setLive(rev === 1 && item.page !== undefined ? "done" : null);
+  // An answer takes the page away: opened again once its row let the source go, it loads its revision.
+  else if (live === "done" && (rev !== 1 || (answer && item.page === undefined))) setLive(null);
+  const [begun, setBegun] = useState(false);
   const page = useRef<DrawingHandle>(null);
   const whole = useRef<DrawingHandle>(null);
   const [full, setFull] = useState(false);
@@ -119,6 +126,7 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   };
   const onSaid = (said: FromPage) => {
     if (said.type === "error") fail(said.message);
+    else if (said.type === "height") setBegun(true);
     else if (said.type === "values") {
       setFilled({ rev, values: said.values, valid: said.valid });
       if (said.valid) setMissing(false);
@@ -128,16 +136,18 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
       void sending.sendMessage(runner, able, said.text);
     }
   };
-  const fetched = session && { session, item, keptBy: key, locked: Boolean(ask && item.inherited), onSaid, onSilent: () => fail(D.silent) };
-  const shown = rev === 0 || !fetched ? <Room /> : (
+  const its = { keptBy: key, locked: Boolean(ask && item.inherited), onSaid, onSilent: () => fail(D.silent) };
+  const fetched = session && { session, item, ...its };
+  const shown = !fetched ? <Room /> : (
     <>
-      <Fetched key={`${rev} ${seen}`} ref={page} {...fetched} />
+      {live && !seen ? <DrawingPage key="live" ref={page} live={live} written={item.page} {...its} /> : <Fetched key={`${rev} ${seen}`} ref={page} {...fetched} />}
       {full && <Sheet title={title} onClose={() => (setFull(false), before.current !== done() && setSeen(seen + 1))}><Fetched key={rev} ref={whole} full {...fetched} /></Sheet>}
     </>
   );
   const head = (
     <View style={d.head}>
       <Text accessibilityRole="header" style={d.title}>{title}</Text>
+      {rev === 0 && begun && <Shimmer style={s.small}>{D.making}</Shimmer>}
       {rev > 0 && session && <View style={d.full}><DialogButton title={D.large} variant="ghost" size="sm" Icon={Expand} onPress={() => ((before.current = done()), setFull(true))} /></View>}
     </View>
   );

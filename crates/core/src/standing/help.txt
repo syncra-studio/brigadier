@@ -14,7 +14,7 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier keep "<line>"  a goal change or decision that every fresh conversation must start with
   brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
   brigadier preview <name> -- <cmd>  your dev server or test app, reused while running
-  brigadier browser  your own tab, for every web or local page, screenshot and UI check, unless the user asks for another browser; `help browser` first for longer work
+  brigadier browser open <url>  your own tab, for every web or local page, screenshot and UI check, unless the user asks for another browser; `help browser` first for longer work
 {command}
   brigadier draw start "<title>"  a chart, table, tool or form in your reply, when seeing or trying beats reading; not for short answers, prose or diffs; `help draw` first
   brigadier overnight  the user's Overnight, only once they turned it on; `help overnight` first

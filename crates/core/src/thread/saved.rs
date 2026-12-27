@@ -428,8 +428,8 @@ impl Saved {
             }
         }
         self.thread.project_live();
-        for (id, path) in std::mem::take(&mut self.thread.looks) {
-            let _ = crate::images::keep_seen(dir, &id, Path::new(&path));
+        for kept in std::mem::take(&mut self.thread.looks) {
+            let _ = kept.write(dir);
         }
         if save && self.saves() {
             self.save(dir)?;

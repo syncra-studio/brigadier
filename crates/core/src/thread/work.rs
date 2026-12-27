@@ -16,7 +16,8 @@ pub(super) fn unseen(t: &Value) -> bool {
 
 impl Thread {
     /// A turn's own last reply: in its block, from its first row till a turn that isn't its
-    /// carry-on starts, so neither a reply from before it nor one to a later steer.
+    /// carry-on starts, so neither a reply from before it nor one to a later steer. What it drew
+    /// stands before it, in plain words.
     pub fn last_said(&self, turn: &str) -> Option<String> {
         let at = self.starts.iter().rposition(|s| s.0 == turn);
         let (block, from, to) = match at {
@@ -29,11 +30,20 @@ impl Thread {
             // A thread folded before starts were kept: any row of its id.
             None => (turn, 0, self.items.len()),
         };
-        (from..to)
+        let said = (from..to)
             .rev()
             .map(|at| &self.items[at])
             .find(|i| i["kind"] == "message" && i["role"] == "assistant" && in_block(i, block))
-            .and_then(|i| i["text"].as_str().map(String::from))
+            .and_then(|i| i["text"].as_str().map(String::from));
+        let mut drew: Vec<usize> = (self.named.iter())
+            .filter(|(name, at)| name.starts_with("draw:") && (from..to).contains(at))
+            .map(|(_, at)| *at)
+            .collect();
+        drew.sort_unstable();
+        let rows = (drew.iter().map(|&at| &self.items[at])).filter(|i| in_block(i, block));
+        let both = [super::draw::plain(rows), said];
+        let both: Vec<String> = both.into_iter().flatten().collect();
+        (!both.is_empty()).then(|| both.join("\n\n"))
     }
 
     /// The newest block the user sees that ended, with only turns nobody sees after it.

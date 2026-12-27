@@ -198,9 +198,9 @@ pub struct Thread {
     pending: Vec<usize>,
     #[serde(skip)]
     pending_changed: bool,
-    /// Pictures looked at since the last advance, to keep a copy of: its id, the file.
+    /// What to keep in files at the next advance: pictures looked at, and drawings' pages.
     #[serde(skip)]
-    looks: Vec<(String, String)>,
+    looks: Vec<draw::Kept>,
     /// A plan sent back, its card kept while its agent revises; its next plan takes its row [D401].
     revising: Option<usize>,
     /// Old widgets as logged, by their row's index (`a2ui`).
@@ -246,7 +246,7 @@ impl Thread {
         self.reborn_shown(item, kind);
         self.switch_shown(kind);
         // Streamed text never changes a turn's shape, so it never projects it again.
-        let streamed = matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
+        let streamed = kind.ends_with("_delta");
         self.dirty_proj.mark(!streamed);
         self.comes(kind == "input", ts);
         self.fold.push(item);

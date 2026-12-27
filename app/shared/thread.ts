@@ -163,6 +163,8 @@ export type Item = Base &
         streaming: boolean;
         /** True only on an ended turn's last assistant message. */
         final?: boolean;
+        /** With `final`: what its turn drew, in plain words, which a copy has before the text. */
+        drew?: string;
         /** Who sent an input item: the user, the app on their behalf, or another session (`from`), never the user [D2034]. */
         origin?: "user" | "system" | "peer";
         from?: string;

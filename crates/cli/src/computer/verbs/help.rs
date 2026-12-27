@@ -1,5 +1,6 @@
 pub(crate) const HELP: &str = "brigadier computer <command> [--json]: the user's desktop apps, used in the background beside them.
-A chat's lead is refused it, unless the user told it to do the job itself.
+A chat's lead starts a worker for it, `brigadier start --job \"<the job whose line covers computer use>\"`: every command here is
+refused to a lead, unless the user told it to do the job itself.
 
 Use it when files, the shell or an app's own CLI can't do the job. For web pages prefer `brigadier browser` (the user's
 sign-ins come over with `brigadier offer browser-import`); computer use can act in other browsers too. Never drive apps with osascript, System Events, `open -a` or cliclick: they raise

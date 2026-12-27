@@ -281,7 +281,7 @@ impl Fold {
             self.sent = ts;
         }
         let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
-        let kind = item["kind"].as_str().unwrap_or("");
+        let kind = self.wrote(item);
         if matches!(
             kind,
             "text"
