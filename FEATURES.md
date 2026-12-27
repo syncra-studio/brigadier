@@ -2,7 +2,7 @@
 
 Everything Brigadier does, on Mac, Windows and Linux, with a free iPhone app on top. Each section links
 to its page in the [docs](https://brigadier.sh/docs); [every feature, per system](https://brigadier.sh/docs/features)
-says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) shows every saved 180-turn run against the plain CLIs.
+says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) shows the same 180-message chat in Brigadier, the plain CLIs and two rival apps.
 
 - [The brigade](#the-brigade)
 - [Proof, not claims](#proof-not-claims)
@@ -119,7 +119,7 @@ or 60% of a smaller window, 85k at a clean lull with at least 60k growth after a
 **silently** on your next message in a fresh conversation built from a **deterministic hand-off** rendered
 straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn and no noisy
 divider on routine renewals. **Your rules, corrections, card answers, recent conversation text with tool
-receipts, and a live workboard snapshot stay verbatim across every hand-off.** In 180-turn runs against the plain CLIs as they ship, Brigadier is **faster and cheaper** on every model—up to 10% faster on Claude Code (31.1 vs 34.8 min), 27% to 69% lower cost at list price (Claude Code 28%, Codex 69%, Antigravity 27%), 66% to 77% fewer tokens (Claude Code 66%, Codex 72%, Antigravity 77%), and 168 of 168 facts recalled from memory with 0 invented across all three models (vs 166 of 168 and 2 invented on the plain CLIs).
+receipts, and a live workboard snapshot stay verbatim across every hand-off.** In one 180-message chat per model against the plain CLIs as they ship, Brigadier **cost 21% to 52% less** at list price (Claude Code 21%, Codex 52%, Antigravity 22%) and used 65% to 76% fewer tokens (Claude Code 65%, Codex 74%, Antigravity 76%). It worked 5% to 50% longer (Claude Code 6%, Codex 50%, Antigravity 5%). Both answered all 168 memory questions right, with none made up.
 [Never-ending sessions](https://brigadier.sh/docs/never-ending) · [Benchmarks](https://brigadier.sh/benchmarks)
 
 - Every session runs in its own process, outside the app. Quitting, updating or a crash leaves your
