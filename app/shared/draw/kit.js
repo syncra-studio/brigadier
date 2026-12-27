@@ -410,8 +410,8 @@
     let at = null;
     let c = null;
     const render = () => {
-      const width = svg.parentElement.clientWidth;
-      // In a part that is hidden; drawn once it shows.
+      const width = svg.parentElement?.clientWidth;
+      // In a part that is hidden, drawn once it shows; or another kind of chart took its place.
       if (!width) return;
       const high = root.hasAttribute("data-full") ? low * 2 : low;
       const top = typeof above === "function" ? above() : above;
@@ -466,8 +466,10 @@
       const marks = [draw(c)].flat(Infinity).join("");
       const longest = Math.max(...names.map((name) => String(name).length)) * 6.8 + 12;
       const every = Math.ceil(longest / slot);
+      // Between whole numbers, such as years, there is nothing to name.
+      const whole = names.every(Number.isInteger);
       const under = scaled
-        ? ticksOf(least, most, Math.floor((to - from) / 90)).filter((tick) => tick >= least && tick <= most).map((tick) => [along(tick), across(tick)])
+        ? ticksOf(least, most, Math.floor((to - from) / 90)).filter((tick) => tick >= least && tick <= most && (!whole || Number.isInteger(tick))).map((tick) => [along(tick), across(tick)])
         : names.map((name, i) => [xOf(i), name]).filter((_, i) => i % every === 0);
       const pointed = at === null ? "" : bars ? `<rect class="pointed" x="${xOf(at) - slot / 2}" y="${top}" width="${slot}" height="${bottom - top}"/>` : `<path class="pointer" d="M${xOf(at)},${top}V${bottom}"/>`;
       svg.setAttribute("width", width);
@@ -519,8 +521,8 @@
     charts.push(render);
     let was = svg.parentElement.clientWidth;
     new ResizeObserver(() => {
-      if (was === svg.parentElement.clientWidth) return;
-      was = svg.parentElement.clientWidth;
+      if (was === svg.parentElement?.clientWidth) return;
+      was = svg.parentElement?.clientWidth;
       render();
     }).observe(svg.parentElement);
     return { draw: render };
@@ -551,6 +553,7 @@
     const [, before, , part = "", after] = /^([^0#]*)([0#,]*0)(?:\.(0+))?(.*)$/.exec(pattern) ?? ["", pattern, "", "", ""];
     const digits = pattern ? { minimumFractionDigits: part.length, maximumFractionDigits: part.length } : {};
     return (value, axis) => {
+      if (value === null) return "–";
       const size = Math.abs(value);
       const short = axis && size >= 1e4 && !/^\s?[kKmMbB]/.test(after);
       return `${value < 0 ? "−" : ""}${before}${size.toLocaleString(undefined, short ? { notation: "compact", maximumFractionDigits: 2 } : axis ? {} : digits)}${after}`;
@@ -690,7 +693,7 @@
         label: el.getAttribute("aria-label"),
         draw,
         tip(i) {
-          const rows = now.series.map(({ name, values }, n) => [now.looks[n], name, values[i] === null ? "–" : now.words(values[i])]);
+          const rows = now.series.map(({ name, values }, n) => [now.looks[n], name, now.words(values[i])]);
           const sum = isWhole() ? ` <b>${escaped(now.words(now.series.reduce((all, { values }) => all + (values[i] ?? 0), 0)))}</b>` : "";
           return `<b>${escaped(typeof now.places[i] === "number" ? now.across(now.places[i]) : now.names[i])}</b>${sum}<ul class="legend">${keys(rows)}</ul>`;
         },
@@ -707,12 +710,14 @@
     const wide = (value) => `width=${(Math.max(0, value) / most) * 100}%`;
     const legend = before?.name && now.name ? `<ul class="legend">${keys([["1 part-3", before.name], ["1", `${before.name} → ${now.name}`]])}</ul>` : "";
     put(el, legend + names.map((name, i) => {
-      const [value, was] = [now.values[i] ?? 0, before?.values[i] ?? null];
+      const [value, was] = [now.values[i], before?.values[i] ?? null];
+      // Where the new one isn't known, the bar shows the old one, unchanged.
+      const to = value ?? was ?? 0;
       const on = i === lead ? "lead" : "";
       const bar = before
-        ? `<i class="bg-1 part-3" data-ease data-lay="${wide(Math.min(value, was ?? 0))}"></i><i class="${value < was ? "gone" : "bg-1"}" data-ease data-lay="${wide(Math.abs(value - (was ?? 0)))}"></i>`
-        : `<i class="bg-1${lead < 0 || on ? "" : " part-3"}" data-ease data-lay="${wide(value)}"></i>`;
-      const change = was ? share(value / was - 1, { signDisplay: "exceptZero", maximumFractionDigits: 0 }) : "";
+        ? `<i class="bg-1 part-3" data-ease data-lay="${wide(Math.min(to, was ?? 0))}"></i><i class="${to < was ? "gone" : "bg-1"}" data-ease data-lay="${wide(Math.abs(to - (was ?? 0)))}"></i>`
+        : `<i class="bg-1${lead < 0 || on ? "" : " part-3"}" data-ease data-lay="${wide(to)}"></i>`;
+      const change = was && value !== null ? share(value / was - 1, { signDisplay: "exceptZero", maximumFractionDigits: 0 }) : "";
       return `<div><span class="${on}">${escaped(name)}</span><div class="bar">${bar}</div><b data-ease>${escaped(words(value))}</b>${before ? `<small class="${on}">${change}</small>` : ""}</div>`;
     }).join(""));
   };
@@ -721,16 +726,17 @@
   const donut = (el) => () => {
     const { names, series: [{ values }] } = seriesOf(el.dataset);
     const words = writer(el.dataset.format);
-    const sum = values.reduce((all, value) => all + value, 0) || 1;
+    const sum = values.reduce((all, value) => all + value, 0);
+    const part = (value) => value / (sum || 1);
     const looks = steps(names.length, names.indexOf(el.dataset.lead));
     let from = 0;
     const slices = values.map((value, i) => {
-      const part = (value / sum) * 100;
-      const slice = `<circle class="slice part-${looks[i].at(-1)}" data-ease cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="${Math.max(0, part - 0.7)} 100" stroke-dashoffset="${-from}"/>`;
-      from += part;
+      const long = part(value) * 100;
+      const slice = `<circle class="slice part-${looks[i].at(-1)}" data-ease cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="${Math.max(0, long - 0.7)} 100" stroke-dashoffset="${-from}"/>`;
+      from += long;
       return slice;
     });
-    const list = names.map((name, i) => `<li><i class="bg-${looks[i]}"></i><span class="${name === el.dataset.lead ? "lead" : ""}">${escaped(name)}</span><b data-ease>${escaped(words(values[i]))}</b><small>${share(values[i] / sum)}</small></li>`);
+    const list = names.map((name, i) => `<li><i class="bg-${looks[i]}"></i><span class="${name === el.dataset.lead ? "lead" : ""}">${escaped(name)}</span><b data-ease>${escaped(words(values[i]))}</b><small>${values[i] === null ? "" : share(part(values[i]))}</small></li>`);
     put(el, `<div><svg viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(-90 50 50)">${slices.join("")}</g></svg><b data-ease>${escaped(words(sum))}</b></div><ul>${list.join("")}</ul>`);
   };
 
@@ -770,7 +776,7 @@
         const one = item.end - item.start === 1;
         const place = end + room(words) <= 101 ? "" : start >= room(words) ? "ahead" : "inside";
         const line = today === null ? "" : `<u data-lay="--start=${at(today)}%"></u>`;
-        return `<div class="${[...item.flags, one ? "day" : "", place].join(" ")}"><span class="${item.flags.includes("lead") ? "lead" : ""}">${escaped(item.name)}${item.note && `<small>${escaped(item.note)}</small>`}</span><div data-lay="--step=${(step / (to - from)) * 100}%">${line}<i data-ease data-lay="--start=${one ? Math.min(start, 100 - 1200 / width) : start}%;--rest=${100 - end}%"></i><time data-lay="--end=${end}%;--before=${100 - start}%;--start=${start}%">${escaped(words)}</time></div></div>`;
+        return `<div class="${[...item.flags, one ? "day" : "", place].join(" ")}"><span class="${item.flags.includes("lead") ? "lead" : ""}"><span>${escaped(item.name)}</span>${item.note && `<small>${escaped(item.note)}</small>`}</span><div data-lay="--step=${(step / (to - from)) * 100}%">${line}<i data-ease data-lay="--start=${one ? Math.min(start, 100 - 1200 / width) : start}%;--rest=${100 - end}%"></i><time data-lay="--end=${end}%;--before=${100 - start}%;--start=${start}%">${escaped(words)}</time></div></div>`;
       });
       put(el, `<div><span></span><div>${heads.join("")}</div></div>${lanes.join("")}`);
     };
