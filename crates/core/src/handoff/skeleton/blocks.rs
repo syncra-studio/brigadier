@@ -324,7 +324,12 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
                         .lines()
                         .any(|l| l.starts_with("Worker ") && l.contains(&tag) && l.ends_with("):"));
                 let body = if ask {
+                    // The footer's older words, then today's.
                     let core = text.split("\nJudge it yourself").next().unwrap_or(&text);
+                    let core = core
+                        .split("\nAnswer: `brigadier send ")
+                        .next()
+                        .unwrap_or(core);
                     clip(id, e, core, 400)
                 } else {
                     clip(id, e, &text, worker_max)

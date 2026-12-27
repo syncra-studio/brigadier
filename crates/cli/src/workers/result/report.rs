@@ -386,7 +386,7 @@ pub(in crate::workers) fn write_as(
     } else if let Some(s) = last.as_deref() {
         let body = &s[..s.floor_char_boundary(super::LAST)];
         text += &match body.len() < s.len() {
-            true => format!("Its words:\n{body}\n[cut at 16 KB]\n"),
+            true => format!("Its words:\n{body}\n[cut at 4 KB]\n"),
             false => format!("Its words:\n{}\n", s.trim_end()),
         };
     }

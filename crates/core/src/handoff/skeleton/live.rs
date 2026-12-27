@@ -183,7 +183,7 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
     };
     tail += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
     tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
-    // Core live state (newest words, background jobs, open cards, current agent/model) stays
+    // Core live state (background jobs, open cards, current agent/model) stays
     // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.
     let to = (!ctx.to.is_empty()).then_some((ctx.to, ctx.model));
     let core_raw = state::section(spec, f, p) + &board::section(spec, f, p, to, false);

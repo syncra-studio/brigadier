@@ -98,18 +98,19 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
         r.going = cid.unwrap_or_default().into();
         let _ = write_json(path, r);
     }
-    for (_, r) in due.iter().filter(|(_, r)| !r.ended) {
-        *agent += &format!("\n\n{}", r.text);
+    let sent: Vec<&Res> = due.iter().map(|(_, r)| r).collect();
+    let texts = super::deliver::capped(&sent);
+    for (_, text) in sent.iter().zip(&texts).filter(|(r, _)| !r.ended) {
+        *agent += &format!("\n\n{text}");
         msg.took = true;
     }
     if due.iter().any(|(_, r)| r.ended) {
         *agent += "\n\nThese workers were ended; each one's first line says by whom. Mention them only if something matters (say, a file one left uncommitted), in one short line of your reply:";
-        for (_, r) in due.iter().filter(|(_, r)| r.ended) {
-            *agent += &format!("\n\n{}", r.text);
+        for (_, text) in sent.iter().zip(&texts).filter(|(r, _)| r.ended) {
+            *agent += &format!("\n\n{text}");
         }
     }
     if msg.took {
-        let sent: Vec<&Res> = due.iter().map(|(_, r)| r).collect();
         let others = super::standing::others(data, pid, &sent);
         if !others.is_empty() {
             *agent += &format!("\n\n{others}");

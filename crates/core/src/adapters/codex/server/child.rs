@@ -97,8 +97,7 @@ pub(super) fn command(st: &mut State, method: &str, item: &Value) {
 /// One turn on the idle thread, on its last turn's settings, carrying what each command that ended
 /// since the last wake said.
 fn wake(st: &mut State, text: &str) {
-    let mut text = [vec![text.to_string()], std::mem::take(&mut st.finished)].concat();
-    text.push(crate::fold::WAKE.into());
+    let text = [vec![text.to_string()], std::mem::take(&mut st.finished)].concat();
     let params = super::steer::own_turn(st, input(&text.join("\n\n").into()));
     ask(st, "turn/start", params, Pending::Wait(channel().0));
 }

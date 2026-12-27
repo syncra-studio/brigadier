@@ -13,11 +13,16 @@ const PIN_FLOOR: usize = 72;
 const RECENT_WHOLE: usize = 4;
 const ASKED_MAX: usize = 600;
 const PIN_MAX: usize = 1_000;
+/// A user message this short is pinned in any language, as are their latest ones, whatever they say.
+const SHORT: usize = 240;
+const LATEST: usize = 2;
 
 struct Pin {
     prefix: String,
     asked: String,
     body: String,
+    /// The most of its body shown while nothing has to shrink.
+    max: usize,
 }
 
 impl Pin {
@@ -26,6 +31,7 @@ impl Pin {
             (true, _) | (_, 0) => String::new(),
             (false, q) => format!(" ({})", head(&self.asked, q)),
         };
+        let b_max = if b_max < PIN_MAX { b_max } else { self.max };
         format!("{}{asked} {}\n", self.prefix, head(&self.body, b_max))
     }
 }
@@ -166,20 +172,31 @@ fn ruling(text: &str) -> bool {
 
 /// Section 1, Tier 1: append-only and prefix-stable while within `cap`, no time relative to now.
 /// The worker brief, the opening goal, every `brigadier keep` line, then oldest first every user
-/// message that reads as a rule or correction and every card answer with the question it answered.
+/// message that reads as a rule or correction, is short or is one of the latest (so a rule in any
+/// language stays), and every card answer with the question it answered.
 pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     let id = spec.id.as_str();
     let mut users = p.entries.iter().filter(|e| e.from == "user");
     let first = users.next();
-    let mut pinned: Vec<(_, Pin)> = (users.filter(|e| ruling(&e.text)))
-        .map(|e| {
-            let said = clip(id, e, &words(&spec.dir, e), PIN_MAX).replace('\n', " ");
+    let users: Vec<_> = users.collect();
+    let latest = users.len().saturating_sub(LATEST);
+    let short = |s: &str| !s.trim().is_empty() && s.trim().chars().count() <= SHORT;
+    let mut pinned: Vec<(_, Pin)> = (users.into_iter().enumerate())
+        .filter(|(i, e)| *i >= latest || short(&e.text) || ruling(&e.text))
+        .map(|(i, e)| {
+            // The latest ones whole, within the share pinned lines always have.
+            let max = match i >= latest {
+                true => (cap / 2 / LATEST).max(PIN_MAX),
+                false => PIN_MAX,
+            };
+            let said = clip(id, e, &words(&spec.dir, e), max).replace('\n', " ");
             (
                 records::key(&e.at),
                 Pin {
                     prefix: format!("- [{id}#{} user]", e.at),
                     asked: String::new(),
                     body: said,
+                    max,
                 },
             )
         })
@@ -203,6 +220,7 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
                 prefix: format!("- [{id}#{at} answer{who}]"),
                 asked,
                 body: head(text.trim(), PIN_MAX),
+                max: PIN_MAX,
             },
         ));
     }
