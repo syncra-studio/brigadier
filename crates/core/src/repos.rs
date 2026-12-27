@@ -2,21 +2,20 @@
 //! is, a clone, a new repository, and your GitHub repositories through gh. Every add goes through
 //! `projects::add` under the id the app made, and every guard runs before anything is made.
 
-use crate::adapters::{self, home_path, setup};
+use crate::adapters::{home_path, setup};
 use crate::{check_id, projects};
 use serde_json::{Value, json};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 mod init;
 pub use init::{identity, init};
 
-/// The home folder's usual code folders, looked through two levels deep (the old app's list).
+/// The home folder's usual code folders, looked through three levels deep (the old app's list).
 const CODE_FOLDERS: &[&str] = &[
     "code",
     "Code",
@@ -33,13 +32,24 @@ const CODE_FOLDERS: &[&str] = &[
     "work",
     "Sites",
 ];
-const CODE_DEPTH: usize = 2;
+const CODE_DEPTH: usize = 3;
+/// An added folder of repositories is looked through as deep as `folder::repos` lists it.
+const FOLDER_DEPTH: usize = 2;
 /// One look reads at most this many folders, for at most this long, and lists this many repositories.
 const MAX_FOLDERS: usize = 4000;
 const LOOK_BUDGET: Duration = Duration::from_millis(1500);
 const MAX_REPOS: usize = 300;
-/// Never looked into: packages and build output.
-const SKIPPED: &[&str] = &["node_modules", "target", "vendor"];
+/// Never looked into: packages and build output (dot folders, like `.venv`, never are).
+const SKIPPED: &[&str] = &[
+    "node_modules",
+    "target",
+    "vendor",
+    "dist",
+    "build",
+    "Pods",
+    "DerivedData",
+    "venv",
+];
 /// Home folders macOS asks the user about before an app reads them, and the system's own: never
 /// touched, so opening the dialog never raises a prompt.
 const PROTECTED: &[&str] = &[
@@ -52,6 +62,8 @@ const PROTECTED: &[&str] = &[
     "Music",
     "Applications",
 ];
+/// Where macOS mounts other disks.
+const VOLUMES: &str = "/Volumes";
 /// Proposed: a clone gets an hour, git init and its first commit 20 s.
 const CLONE_SECS: u64 = 3600;
 const INIT_SECS: u64 = 20;
@@ -109,13 +121,13 @@ fn ran(command: &mut Command, secs: u64) -> io::Result<()> {
 }
 
 /// Whether a folder is in one macOS asks the user about (or the system's own): looking at it, even
-/// to check it is a repository, raises a prompt.
+/// to check it is a repository, raises a prompt. An external or network disk is one too.
 pub fn protected(home: &Path, path: &Path) -> bool {
-    PROTECTED.iter().any(|f| path.starts_with(home.join(f)))
+    path.starts_with(VOLUMES) || PROTECTED.iter().any(|f| path.starts_with(home.join(f)))
 }
 
 /// When a repository was last worked in: its index's or HEAD's last change.
-pub(crate) fn used_ms(repo: &Path) -> u64 {
+fn used_ms(repo: &Path) -> u64 {
     let modified = |f: &str| {
         fs::metadata(repo.join(".git").join(f))
             .and_then(|m| m.modified())
@@ -126,33 +138,45 @@ pub(crate) fn used_ms(repo: &Path) -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// The repositories on this Mac, most recent first [D165]: where the agents' sessions ran, the
-/// folders beside those, and a bounded look through the usual code folders, so a Mac with no CLI
-/// history still lists some. Each comes with its project's id once it is one.
-pub fn find(data: &Path) -> io::Result<Vec<Value>> {
+/// The repositories on this Mac, most recent first [D165]: `history` (main checkouts the agents'
+/// sessions ran in) and the folders beside those, the folders beside every added project, each
+/// added folder of repositories, and a bounded look through the usual code folders. Read from the
+/// disk on each call. Each comes with its project's id once it is one.
+pub fn find(data: &Path, history: &[PathBuf]) -> io::Result<Vec<Value>> {
     let home = brigadier_frames::canonical(home_path("")).unwrap_or_else(|_| home_path(""));
     let data_dir = brigadier_frames::canonical(data).unwrap_or_else(|_| data.to_path_buf());
-    let usable = |p: &Path| !p.starts_with(&data_dir) && !protected(&home, p);
-    let history: Vec<PathBuf> = thread::scope(|s| {
-        let all = adapters::all().map(|a| s.spawn(move || a.projects()));
-        all.into_iter()
-            .flat_map(|t| t.join().unwrap_or_default())
-            .collect()
-    });
+    let projects = projects::list(data)?;
+    // A disk with an added project on it is in use already: looking there asks nothing new.
+    let disks: HashSet<PathBuf> = projects
+        .iter()
+        .map(|p| Path::new(&p.folder))
+        .filter(|f| f.starts_with(VOLUMES))
+        .map(|f| f.components().take(3).collect())
+        .collect();
+    let usable = |p: &Path| {
+        !p.starts_with(&data_dir)
+            && (!protected(&home, p) || disks.iter().any(|d| p.starts_with(d)))
+    };
     let mut found: Vec<PathBuf> = vec![];
     let mut looks: VecDeque<(PathBuf, usize)> = VecDeque::new();
-    for cwd in history.iter().filter(|p| usable(p)) {
-        // A linked worktree's `.git` is a file: its main checkout is found on its own.
-        if let Some(repo) = setup::repo(cwd).filter(|r| r.join(".git").is_dir()) {
-            looks.extend(repo.parent().map(|p| (p.to_path_buf(), 1)));
-            found.push(repo);
+    // A linked worktree's `.git` is a file: its main checkout is found on its own.
+    for repo in (history.iter()).filter(|r| usable(r) && r.join(".git").is_dir()) {
+        looks.extend(repo.parent().map(|p| (p.to_path_buf(), 1)));
+        found.push(repo.clone());
+    }
+    for project in &projects {
+        let folder = Path::new(&project.folder);
+        looks.extend(folder.parent().map(|p| (p.to_path_buf(), 1)));
+        if project.kind == crate::folder::KIND {
+            looks.push_back((folder.to_path_buf(), FOLDER_DEPTH));
         }
     }
     looks.push_back((home.clone(), 1));
     looks.extend(CODE_FOLDERS.iter().map(|f| (home.join(f), CODE_DEPTH)));
     // Breadth first, so every shallow folder is seen before a deep one spends the budget.
     let deadline = Instant::now() + LOOK_BUDGET;
-    let (mut seen, mut read) = (HashSet::new(), 0);
+    // How deep each folder was looked through: one met again with more depth is looked through again.
+    let (mut seen, mut read) = (HashMap::new(), 0);
     while let Some((dir, depth)) = looks.pop_front() {
         if read >= MAX_FOLDERS || Instant::now() >= deadline {
             break;
@@ -161,9 +185,10 @@ pub fn find(data: &Path) -> io::Result<Vec<Value>> {
         let Ok(dir) = brigadier_frames::canonical(&dir) else {
             continue;
         };
-        if !usable(&dir) || !seen.insert(dir.clone()) {
+        if !usable(&dir) || seen.get(&dir).is_some_and(|d| *d >= depth) {
             continue;
         }
+        seen.insert(dir.clone(), depth);
         read += 1;
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
@@ -172,21 +197,17 @@ pub fn find(data: &Path) -> io::Result<Vec<Value>> {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             // Links are passed over, so a look never leaves the folders it was given.
-            if name.starts_with('.')
-                || SKIPPED.contains(&name.as_ref())
-                || !entry.file_type().is_ok_and(|t| t.is_dir())
-            {
+            if name.starts_with('.') || !entry.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;
             }
             let path = entry.path();
             if path.join(".git").is_dir() {
                 found.push(path);
-            } else if depth > 1 {
+            } else if depth > 1 && !SKIPPED.contains(&name.as_ref()) {
                 looks.push_back((path, depth - 1));
             }
         }
     }
-    let projects = projects::list(data)?;
     let mut unique = HashSet::new();
     let mut repos: Vec<(u64, PathBuf)> = found
         .into_iter()
@@ -257,13 +278,14 @@ pub fn inspect(data: &Path, path: &str) -> io::Result<Value> {
     {
         return Ok(json!({"kind": "repo", "repo": folder, "name": p.name, "project_id": p.id}));
     }
-    Ok(match projects::check(data, &dir.to_string_lossy()) {
-        Ok(repo) => {
-            let name = repo.file_name().map(|n| n.to_string_lossy().into_owned());
-            json!({"kind": "repo", "repo": repo, "name": name, "project_id": null})
-        }
-        Err(e) => invalid(e),
-    })
+    // `projects::check`'s one guard left, without asking git for the same checkout again.
+    if brigadier_frames::canonical(data).is_ok_and(|d| repo.starts_with(d)) {
+        return Ok(
+            json!({"kind": "invalid", "reason": "That folder belongs to Brigadier itself."}),
+        );
+    }
+    let name = repo.file_name().map(|n| n.to_string_lossy().into_owned());
+    Ok(json!({"kind": "repo", "repo": repo, "name": name, "project_id": null}))
 }
 
 /// A folder a clone or new repository may go to, checked before anything is made: the id, the

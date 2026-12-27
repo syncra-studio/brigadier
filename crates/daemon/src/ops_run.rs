@@ -218,6 +218,7 @@ pub(super) fn execute(
         && args
             .first()
             .is_some_and(|c| matches!(c.as_str(), "projects" | "space" | "folder" | "pick"))
+        && !reads_projects(args)
     {
         publish(state, data, vec![], vec![], None, None);
     }
@@ -259,6 +260,24 @@ pub(super) fn execute(
     }
     sync_prs(data, args, &reply, state);
     reply
+}
+
+/// A `projects` command that only reads: it changes no list, so none goes out after it.
+fn reads_projects(args: &[String]) -> bool {
+    args.first().is_some_and(|c| c == "projects")
+        && args.get(1).is_none_or(|c| {
+            matches!(
+                c.as_str(),
+                "--check"
+                    | "find"
+                    | "inspect"
+                    | "github"
+                    | "warm"
+                    | "identity"
+                    | "branches"
+                    | "icon"
+            )
+        })
 }
 
 /// The chat whose snooze this command ends: the user's own message to it, or their answer to its
