@@ -323,9 +323,8 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
             })
             .collect();
         let name = |k: &Value| k["name"].as_str().unwrap_or("").to_string();
-        let mut text: String = match list.is_empty() {
-            true => "No skills.\n".into(),
-            false => (list.iter())
+        let lines = |list: &[Value]| -> String {
+            (list.iter())
                 .map(|k| {
                     let on: Vec<&str> = (k["on"].as_array().into_iter().flatten())
                         .filter_map(Value::as_str)
@@ -333,17 +332,28 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
                     let description = k["description"].as_str().unwrap_or("");
                     format!("{}  [{}]  {description}\n", name(k), on.join(", "))
                 })
-                .collect(),
+                .collect()
         };
-        // The reply's cap cuts from the start, so past it the names alone: none goes unseen.
+        let mut text = match list.is_empty() {
+            true => "No skills.\n".into(),
+            false => lines(&list),
+        };
+        // The reply's cap cuts from the start, so past it the user's own described and the rest by
+        // name, else every one by name: none goes unseen.
         // shortcut: thousands of names still pass the cap; page the list if a library gets there.
-        if text.len() + FOOT.len() > crate::agent::CAP {
-            let names: Vec<String> = list.iter().map(name).collect();
-            text = format!(
-                "{} skills; too many to describe here:\n{}\n",
-                names.len(),
-                names.join(", ")
-            );
+        let yours = all.iter().take_while(|k| k["yours"] == true).count();
+        for described in [yours, 0] {
+            if text.len() + FOOT.len() > crate::agent::CAP {
+                let (yours, rest) = list.split_at(described);
+                let names: Vec<String> = rest.iter().map(name).collect();
+                text = format!(
+                    "{}{} {}skills; too many to describe here:\n{}\n",
+                    lines(yours),
+                    names.len(),
+                    if yours.is_empty() { "" } else { "more " },
+                    names.join(", ")
+                );
+            }
         }
         return json!({"ok": true, "skills": list, "text": text + FOOT});
     };

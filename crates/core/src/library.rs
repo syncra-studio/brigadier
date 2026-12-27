@@ -238,6 +238,35 @@ pub fn on_for(data: &Path, project: Option<&str>) -> Vec<Value> {
     all
 }
 
+/// How much of a skill's description `listed` says.
+const LISTED: usize = 110;
+
+/// The user's skills on for `spec`'s project, a short line each, for the start text of an agent
+/// whose own list lacks them or what they're for: its adapter adds this. Empty with none on.
+pub fn listed(spec: &Spec) -> String {
+    let lines: String = (on_for(&crate::data_of(spec), scope(spec)).iter())
+        .filter(|i| i["kind"] == "skill")
+        .map(|i| {
+            let (mut said, all) = (String::new(), plain_str(&i["description"]));
+            for word in all.split_whitespace() {
+                if said.chars().count() + word.chars().count() >= LISTED {
+                    said += "…";
+                    break;
+                }
+                said += if said.is_empty() { ": " } else { " " };
+                said += word;
+            }
+            format!("\n- {}{said}", plain_str(&i["name"]))
+        })
+        .collect();
+    match lines.is_empty() {
+        true => lines,
+        false => format!(
+            "\n\nThe user's own skills. When one fits the task, read it first with `brigadier skill <name>`:{lines}"
+        ),
+    }
+}
+
 /// Each server's secrets as its `env`, from the Keychain item, read only where one has any.
 pub fn with_secrets(data: &Path, all: &mut [Value]) {
     let secret = |i: &Value| i["secrets"].as_array().is_some_and(|s| !s.is_empty());

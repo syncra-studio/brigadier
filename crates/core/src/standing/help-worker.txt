@@ -1,0 +1,16 @@
+brigadier: your tools for your own task, the other sessions in Brigadier, the user's apps and your models.
+
+  brigadier sessions  where your lead and the other sessions stand
+  brigadier read <id>[#n]  a session in your own tree's last messages, or around one reference; --user: only the user's words
+  brigadier send <id> "…"  message another session
+  brigadier models  the agents, models and efforts you may use
+  brigadier skill [name]  the user's skills and the agents' own commands; skill run <name> runs one
+  brigadier search "…"  your own session tree's messages, tool calls and errors
+  brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
+  brigadier preview <name>  take a turn on your lead's running dev server or test app (only your lead starts one; ask it via your question tool if none is running)
+  brigadier browser  your own tab, for every web or local page, screenshot and UI check, unless the user asks for another browser; `help browser` first for longer work
+{command}
+  brigadier instructions  the user's global rules and this project's rule files
+  brigadier context, mcp  what the user sees in the app; the user's MCP servers and their tools
+
+`brigadier help <command>` prints a command's guide. Every command takes --help, and --json for JSON. Output is capped; each says how to read less.

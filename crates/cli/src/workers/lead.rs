@@ -20,17 +20,12 @@ pub(crate) fn help(
         Some("start") => LEAD_ONLY.into(),
         Some("reviews") => REVIEWS.into(),
         Some(_) => return None,
-        None => whole(&crate::agent::list::text(data)),
+        None => whole(&crate::agent::list::text(data, true)),
     })
 }
 
-/// The list without `start` or `stop`, its lead's, and its own closing line in place of the
-/// lead's on whom to start.
+/// Its list, and its closing line.
 fn whole(help: &str) -> String {
-    let lines = (help.lines())
-        .filter(|l| !brigadier_core::agent::lead_only(l))
-        .take_while(|l| !l.starts_with("A change in a file"));
-    let out = lines.collect::<Vec<_>>().join("\n");
-    out.replace("your own session and workers,", "your own session,")
+    help.trim_end().to_string()
         + "\nOnly your lead starts workers: do your task yourself, with your own subagents where they help."
 }

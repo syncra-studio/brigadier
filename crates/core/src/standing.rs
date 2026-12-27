@@ -8,15 +8,19 @@ use crate::agent::LINE;
 
 /// The standing text's parts, each one where its rule can't live in a tool, a check or the
 /// renderer, their bytes held by `scripts/limits` [D527, D529]: the commit style [D1029], and a
-/// session's lead prompt [D58]: the brigadier CLI always there, for anything [D33], how the work
-/// splits [D143], and questions through the question tool [D36].
+/// session's lead prompt [D58]: how the work splits [D143], and questions through the question tool
+/// [D36]. Its first paragraph opens the text, its second follows the commands.
 pub const COMMITS: &str = include_str!("standing/commits.txt");
 pub const LEAD: &str = include_str!("standing/lead.txt");
-/// A worker's own text [D59]: its one task, its result, its questions to its lead, the brigadier CLI
-/// always there [D33], the rule files through `brigadier instructions` [D58], diagrams [D53].
+/// A worker's own text [D59], laid out as the lead's: its one task, its result, its questions to its
+/// lead, diagrams [D53].
 const WORKER: &str = include_str!("standing/worker.txt");
+/// `brigadier help`: the start text's commands are its lines, so the two can't differ. A worker has
+/// its own, of what it may run.
 pub const HELP: &str = include_str!("standing/help.txt");
-const DRAW: &str = include_str!("standing/draw.txt");
+const WORKER_HELP: &str = include_str!("standing/help-worker.txt");
+/// The browser's line while agents don't use Brigadier's.
+const BROWSER_OFF: &str = "  brigadier offer browser --why \"<why>\"  once, if a page must be read, clicked or checked: Brigadier's browser is off, so pages open in the user's default one";
 /// The lead's brief in its folder, given with its first `brigadier start --brief` [D72, D14].
 pub const BRIEF: &str = "brief.md";
 
@@ -33,16 +37,15 @@ pub struct Told {
     pub on: Vec<String>,
     /// Drawings on (Settings › General): off, an agent hears nothing of them.
     pub drawings: bool,
-    /// For a lead, the job that drives apps, devices and the browser, by the user's jobs.
-    pub drive: Option<String>,
     /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
     pub job: Option<(String, String)>,
 }
 
-/// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the
-/// line, a folder chat's repos [D494], the command list and the rule files its CLI doesn't load
-/// (`rules`, the adapter's) [D11], then the lead's prompt or a worker's, last. Every launch is
-/// naked; the text is chosen by role [D58].
+/// The standing text an adapter passes at launch: who the agent is, the commit style (as Settings ›
+/// Git has it), the line, a folder chat's repos [D494], the commands its role may use, what the
+/// adapter adds (`rules`: the rule files its CLI doesn't load [D11] and its own words), the user's
+/// jobs or its own job's, then how it works, last. Every launch is naked; the text is chosen by
+/// role [D58].
 pub fn standing(spec: &Spec, rules: &str) -> String {
     // A run with no tools (the message writer, the queue's judge) gets the commit style alone: the
     // rest is about tools it hasn't, and would only end it (proposed) [D771].
@@ -68,15 +71,14 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         ),
         false => repos,
     };
-    let said = |text: &str| extensions::render(text, &spec.told.on);
-    let own = said(if spec.naked { WORKER } else { LEAD });
-    let list = (said(HELP).lines())
-        .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))
-        .filter(|l| spec.told.drawings || !crate::answer::command(l))
+    let own = extensions::render(if spec.naked { WORKER } else { LEAD }, &spec.told.on);
+    let mut own = own.trim_end().splitn(3, "\n\n");
+    let mut part = || own.next().unwrap_or("");
+    let (who, steps, how) = (part(), part(), part());
+    let list = (help(&spec.told, spec.naked).lines())
         .filter(|l| !spec.opts.contains_key("schedule") || !l.starts_with("  brigadier suggest "))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let offer = if spec.naked { "" } else { crate::offer::LINE };
+        .filter_map(|l| Some(format!("  {}\n", l.strip_prefix("  brigadier ")?)))
+        .collect::<String>();
     // Startable routing jobs so leads discover custom and default jobs without running `models`.
     let jobs = if !spec.naked && !spec.told.jobs.is_empty() {
         let lines: Vec<String> = (spec.told.jobs.iter())
@@ -87,7 +89,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
             })
             .collect();
         format!(
-            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]` — pick effort by task difficulty; user-pinned models override it). Before you start a task, and again at each phase of it, compare it with every line here. If one fits and the work isn't tiny, start a worker on that job without being told, even when it changes no code. When the cause or the answer must first be found, that is its own phase, on the job for finding out; what it finds then goes to the job that fits the fix. Quick questions and small look-ups stay yours:\n{}",
+            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`, effort by task difficulty). Before you start a task, and again at each phase of it, compare it with every line here. If one fits and the work isn't tiny, start a worker on that job without being told, even when it changes no code. When the cause or the answer must first be found, that is its own phase, on the job for finding out; what it finds then goes to the job that fits the fix. Quick questions and small look-ups stay yours:\n{}",
             lines.join("\n")
         )
     } else {
@@ -102,12 +104,6 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     } else {
         String::new()
     };
-    let caps = capabilities(&spec.told, spec.naked);
-    let drawings = if !spec.naked && spec.told.drawings {
-        format!("\n\n{}", DRAW.trim_end())
-    } else {
-        String::new()
-    };
     let job_notes = match (&spec.told.job, spec.naked) {
         (Some((name, text)), true) if !text.trim().is_empty() => {
             let text = extensions::shipped(text.trim(), &spec.told.on);
@@ -116,39 +112,28 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         _ => String::new(),
     };
     format!(
-        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{caps}{drawings}{job_notes}\n\n{own}"
+        "{who}\n\n{head}\n\n{repos}Use `brigadier <command>` in your shell for every step one of these covers. Where a line says `help <name>` first, run `brigadier help <name>` before you first use it; the others need no guide:\n{list}\n{steps}{rules}{jobs}{ruled}{job_notes}\n\n{how}"
     )
 }
 
-/// What this agent may drive, as the user's settings have it now.
-fn capabilities(t: &Told, naked: bool) -> String {
-    let browser = match t.browser {
-        true => {
-            "Brigadier's. Use `brigadier browser` for every web or local page, screenshot and UI check, unless the user asks for another browser"
-        }
-        false => {
-            "the user's default one. If a page must be read, clicked or checked, `brigadier offer browser --why \"<why>\"`, once"
-        }
-    };
-    let on: String = (extensions::words("capability", &t.on).iter())
-        .map(|w| format!("\n{w}"))
-        .collect();
-    let drive = (t.drive.as_ref().filter(|_| !naked)).map_or(String::new(), |j| {
-        format!("\n  Driving them is a worker's, on the job {j:?}.")
-    });
-    format!("\n\nCapabilities, as Settings has them now:\n  Browser: {browser}.{on}{drive}")
+/// `brigadier help` for a lead or a worker, with only what the user's settings have on.
+pub fn help(told: &Told, worker: bool) -> String {
+    let text = extensions::render(if worker { WORKER_HELP } else { HELP }, &told.on);
+    (text.lines())
+        .filter(|l| !worker || !lead_only(l))
+        .filter(|l| told.drawings || !crate::answer::command(l))
+        .map(
+            |l| match l.starts_with("  brigadier browser ") && !told.browser {
+                true => format!("{BROWSER_OFF}\n"),
+                false => format!("{l}\n"),
+            },
+        )
+        .collect()
 }
 
-/// A line of `brigadier help` only a lead may use: a worker's list leaves it out.
+/// An extension's command only a lead may use: a worker's list leaves it out.
 pub fn lead_only(line: &str) -> bool {
-    [
-        "  brigadier start ",
-        "  brigadier stop ",
-        "  brigadier mockup ",
-        "  brigadier suggest ",
-    ]
-    .iter()
-    .any(|s| line.starts_with(s))
+    line.starts_with("  brigadier mockup ")
 }
 
 /// The style an agent starts with: `writer::style`'s while "Commit and pull request rules" is on;

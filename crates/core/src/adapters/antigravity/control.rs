@@ -118,6 +118,8 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         // Its own advice is to ask yes/no in plain text, so its question tool is named.
         let ask = include_str!("../../standing/antigravity-ask.txt");
         let extra = format!("{}\n\n{ask}\n\n{UNBOXED}", rule_files(spec));
+        // It doesn't list the user's skills.
+        let extra = extra + &crate::library::listed(spec);
         let text = crate::agent::standing(spec, &extra);
         (!text.trim().is_empty()).then_some(text)
     } else {
