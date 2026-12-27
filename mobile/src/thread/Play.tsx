@@ -1,10 +1,9 @@
 // A design on the whole screen, at its real size, as the desktop's Play: one slim bar, and the page scrolls in itself.
-// It's the same live page as in the chat and the sheet (modules/drawing), so what the user did in it is there too.
+// It's the same live page as in the sheet (modules/drawing), so what the user did in it is there too.
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { goneWords } from "../../../app/shared/board";
 import { type Board, type BoardDesign, type BoardScreen, roundOfDesign, roundsOf } from "../../../app/shared/mockup";
 import { ChevronLeft, ChevronRight, type IconProps, X } from "../../../app/ui/src/icons";
 import { haptic } from "../haptics";
@@ -16,9 +15,6 @@ import { designKey, type Page } from "./design";
 import { LiveDesign, Opening } from "./LiveDesign";
 import { useThreadSession } from "./session-context";
 
-/** Whether there's a page or a picture of it, and it wasn't taken out. */
-export const canPlay = (board: Board | null | undefined, design: BoardDesign) => !!(design.url || design.shot) && goneWords(board ?? null, design) !== "Taken out";
-
 /** One drawn again is another page. */
 const pageKey = (design: BoardDesign) => `${design.name}\n${design.url}`;
 
@@ -28,17 +24,16 @@ const Press = ({ icon: Icon, label, onPress }: { icon: ComponentType<IconProps>;
   </Pressable>
 );
 
-type PlayProps = { board: Board | null | undefined; designs: readonly BoardDesign[]; screen: BoardScreen; /** The one played. */ name: string; onTurn: (name: string) => void; onClose: () => void };
+type PlayProps = { board: Board; /** Those there are to play. */ designs: readonly BoardDesign[]; screen: BoardScreen; /** The one played, by its frame. */ playing: string; onTurn: (frame: string) => void; onClose: () => void };
 
-export function Play({ board, designs, screen, name, onTurn, onClose }: PlayProps) {
+export function Play({ board, designs: all, screen, playing, onTurn, onClose }: PlayProps) {
   const { id, mac } = useThreadSession();
   const { width } = useWindowDimensions();
   const [visible, setVisible] = useState(true);
   const page = useRef<Page | null>(null);
   useSheetHold();
   const close = () => (Platform.OS === "ios" ? setVisible(false) : onClose());
-  const all = designs.filter((each) => canPlay(board, each));
-  const at = all.findIndex((each) => each.name === name);
+  const at = all.findIndex((each) => each.frame === playing);
   const design = all[at];
   // The one in sight: the one played, once that has painted.
   const [seen, setSeen] = useState(design);
@@ -49,7 +44,7 @@ export function Play({ board, designs, screen, name, onTurn, onClose }: PlayProp
   if (seen && !all.some((each) => pageKey(each) === before)) pages.push(seen);
   // Taken out while it was played.
   useEffect(() => void (design || close()), [design]);
-  const turn = (by: number) => (haptic.select(), onTurn(all[(at + by + all.length) % all.length]!.name));
+  const turn = (by: number) => (haptic.select(), onTurn(all[(at + by + all.length) % all.length]!.frame));
   const pull = Gesture.Pan().runOnJS(true).activeOffsetY(10).onEnd((e) => void ((e.translationY > 60 || e.velocityY > 700) && close()));
   const round = design && roundsOf(board).length > 1 ? `Round ${roundOfDesign(board, design)}` : null;
   // A phone's design keeps a phone's width on a larger screen.
@@ -61,7 +56,7 @@ export function Play({ board, designs, screen, name, onTurn, onClose }: PlayProp
           <GestureDetector gesture={pull}>
             <View style={s.bar}>
               <View accessible accessibilityRole="header" style={s.words}>
-                <Text style={s.name} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text>
+                <Text style={s.name} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{design?.name}</Text>
                 {round ? <Text style={s.round} maxFontSizeMultiplier={ROW_TEXT}>{round}</Text> : null}
               </View>
               {all.length > 1 ? <Press icon={ChevronLeft} label="Previous design" onPress={() => turn(-1)} /> : null}
@@ -77,7 +72,7 @@ export function Play({ board, designs, screen, name, onTurn, onClose }: PlayProp
                 return (
                   <View key={key} pointerEvents={played ? "auto" : "none"} style={[StyleSheet.absoluteFill, !played && key !== before && { left: wide, right: -wide }, played && key !== before && s.waiting]}>
                     {/* Not shown as it closes: the place it came from has its page back while this fades. */}
-                    <LiveDesign width={wide} zoom={1} id={designKey(mac, id, board?.id ?? 0, each.name, roundOfDesign(board, each))} design={each} shown={visible && played} page={page} onSide={() => undefined} onPull={close} onPainted={() => played && setSeen(each)} />
+                    <LiveDesign width={wide} id={designKey(mac, id, board.id ?? 0, each.name, roundOfDesign(board, each))} design={each} shown={visible && played} page={page} onSide={() => undefined} onPull={close} onPainted={() => played && setSeen(each)} />
                   </View>
                 );
               })}

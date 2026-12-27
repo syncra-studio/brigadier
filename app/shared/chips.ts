@@ -2,7 +2,7 @@
 // pick), for both apps [D58].
 
 import type { Chip as DraftChip } from "./draft";
-import { type Board, type BoardDesign, framesOf, roundOf, roundOfDesign } from "./mockup";
+import { type Board, type BoardDesign, roundOf, roundOfDesign } from "./mockup";
 import { store } from "./store";
 import { peek } from "./markdown";
 import { plural, sentAt } from "./words";
@@ -275,14 +275,14 @@ export function designPins(board: Board, design: BoardDesign, chips: readonly Ch
   const waiting = chips.filter((chip) => chip.kind === "design");
   // A design being drawn has an id as a draft and one as shown: its comments are on either.
   const named = (name: string) => name.toLowerCase() === design.name.toLowerCase();
-  const same = framesOf(board).filter((each) => named(each.name));
+  const same = board.frames.filter((each) => named(each.name));
   // Another round's design may have the same name.
   const round = roundOfDesign(board, design);
   const ids = [design.frame, ...same.filter((each) => roundOf(each) === round).map((each) => each.id)];
   // One made on a draft that is gone goes by its name, as Rust has it: to the last one of that name to change.
   const newest = Math.max(0, ...same.map((each) => each.at));
   const latest = !same.length || same.some((each) => each.at === newest && roundOf(each) === round);
-  const there = [board, ...(board.more ?? [])].flatMap(framesOf).map((each) => each.id);
+  const there = [board, ...(board.more ?? [])].flatMap(({ frames }) => frames.map((each) => each.id));
   const isOn = ({ frame, name }: DesignComment) => ids.includes(frame) || (latest && !there.includes(frame) && named(name));
   return {
     pins: [

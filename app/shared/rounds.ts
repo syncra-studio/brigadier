@@ -50,9 +50,10 @@ export function newsOf(board: Board): News | null {
   if (picked && (says === "Building" || says === "Waiting")) return { round: roundOf(picked), now: "building" };
   const round = lastRound(board);
   if (isDrawn(board, round)) return { round, now: "drawing" };
-  // What ended last is a build: its designs were seen.
+  // What ended last is a build, also one stopped before it showed anything: its designs were seen.
   const built = board.frames.findLast(({ kind }) => kind === "built");
-  if (!board.unseen || (built && directionsOf(board, round).every(({ at }) => at <= built.at))) return null;
+  const chosen = built ? directionsOf(board, round).every(({ at }) => at <= built.at) : !!picked && roundOf(picked) === round;
+  if (!board.unseen || chosen) return null;
   const state = board.rounds?.find((each) => each.round === round)?.state;
   return { round, now: state === "stopped" || state === "failed" ? state : "ready" };
 }

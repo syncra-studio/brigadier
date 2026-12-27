@@ -1,10 +1,8 @@
-// `-screen thread-board-<phase>`: the sample thread with a Mockups board at that phase (designing, designed, building,
-// built), its line at the thread's end; `-sheet` after it opens the board's sheet. A set of SETS: designs as a live card,
-// which takes comments and builds, or with `-offline` after it their pictures, the computer out of reach; `changed`: one
-// of a set is another than before; `changing`, `onechanging`: one is being changed; `stage`: a set being drawn;
-// `rounds`: two rounds, a third being drawn. Then the sheet's states: `loading`, `empty`, `error`, and `offline`
-// (designing, out of reach).
-import type { Board, BoardEl, BoardFrame } from "../../../app/shared/mockup";
+// `-screen thread-board-<name>`: the sample thread with a Mockups board in one of the states of SETS at its end, its
+// designs live in the sheet, which takes comments and builds. `away-` before the name: its rounds stand at the thread's
+// start instead, out of view, so the rail has the news of them. `-sheet` after it opens the board's sheet; `-offline`:
+// the computer is out of reach. Then the sheet's own states: `loading`, `empty`, `error`, and `offline`.
+import { type Board, type BoardFrame, type BoardRow, directionsOf, lastRound } from "../../../app/shared/mockup";
 import { designUrl } from "../../../app/shared/design";
 import { File, Paths } from "expo-file-system";
 import type { Item } from "../../../app/shared/thread";
@@ -22,38 +20,56 @@ const SHOTS: Record<string, string> = {
   f4: "iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAADJ0lEQVR42u3dsY2rYBCFUUqiACIqIKY6aiMgIrblCAfIoSMEzAwHnQruP1+yu0+vmZcVSKoxAQgYEDAgYBAwIGBAwLBrp7GY0wPu+iEURyxgAQsYAQtYwAhYwAJGwAJGwAIWMAKuFDAIWMCAP+QABAwCBgQMCBgEDOQJ+PX+AEkJGAQMCBgQMAgYEDAgYEDAIGBAwICAQcCAgAEBAwIGAQMCBgQMCBgEDAgYyBdwtP+yFI4QMAhYwCBgAYOABYyABQwCFjAIWMAgYAEjYAGDgAUMAhYwAhYwCFjAIGDAPycEBAwIGAQMCBgQMAgYEHB0m6/0J2AB+wQsYAH7BCxgAfsELGABC1jAAvYJWMAC9glYwAL2CdgfcoCAAQEDAgYBAwIGBAwIGAQMCBgQMAgYEDD/tdP4KF5cwAIWMAIWsIAFjIAFLGABCxgBC1jACFjAAhYwAhawgAUsYAQsYAELGAELWMAIGAELWMAIWMACFjACFrCABSxgBAwCtgIIGBAwIGAQMCBgQMCAgEHAgIABAYOAAQEDAgYEDAIGBAwIGBAwCBgQMHB3wNvDPvvY58p9BOxA7SNgD+BA7SNgB2of+wjYgdpHwAJ2oPYRsAewj30E7EDtY59IAXf9EEq0A7WPfQTsQO0jYAE7UPsI2APYxz4CdqD2sY+AHah9BOzXAH5NYh+/B3ag9rGPgB2ofQQsYAdqHwF7APvYR8AO1D72EbADtY+ABexA7SPg3zcva2pnH6h97CNgB2ofAQvYgdpHwB7APvapE7AfQtjHPgJ2oPYRsIAdqH0E7AEcqH0E7EDtYx8BO1D7CNivke46UPvYR8AO1D4CFrADtY+APYB97OOHWH5IYx/7CNiB2kfAHsCB2kfADtQ+9hGwA7WPgAXsQO0jYA9gH/sI2IHaxz4CdqD2EbCAHah9BOwB7GMfATtQ+9hHwA7UPgL2AA7UPgJ2oPaxj4AdqH0ELGAHah8BewD72EfADtQ+9hGwA7WPgD2AA7WPgD2AfewjYAdqHwEL2IHaR8BAFAIGAQMCBgQMAgYEDAgYEDAIGBAwIGAQMCBgQMCAgKG8L1D5RF8joxL+AAAAAElFTkSuQmCC",
 };
 
-// The agents' tab group colours, by name.
-const HUE = "blue green orange purple".split(" ");
-const PHASES = ["designing", "designed", "building", "built"] as const;
-const el = (frame: string, name: string): BoardEl => ({ frame, name, selector: "" });
-
-function boardAt(phase: Board["phase"]): Board {
-  const at = PHASES.indexOf(phase as (typeof PHASES)[number]);
-  const now = Date.now();
-  const frame = (id: string, name: string, level: 0 | 1 | 2, state: BoardFrame["state"], more: Partial<BoardFrame> = {}): BoardFrame =>
-    ({ id, name, kind: "direction", url: "", shot: state === "ready" ? `/attachment/s1/board-${id}` : null, x: 0, y: 0, w: 1280, h: 800, state, level, drawn: 7, of: 7, at: now, ...more });
-  const designing = at === 0;
-  const frames = [
-    frame("f1", "Calm", 0, "ready"),
-    frame("f2", "Bold", 1, designing ? "drawing" : "ready", designing ? { step: "Pricing table", drawn: 3, of: 6 } : {}),
-    frame("f3", "Editorial", 2, designing ? "failed" : "ready"),
-  ];
-  if (at >= 2) frames.push({ ...frame("f4", "Calm, built", 0, at === 2 ? "drawing" : "ready", at === 2 ? { step: "Plan toggle", drawn: 4, of: 7 } : {}), kind: "built", shot: at === 2 ? null : "/attachment/s1/board-f4" });
-  const agents: Board["agents"] = [
-    { id: "d1", role: "designer", frame: "f1", name: "Ada", model: "Opus 5.5", color: HUE[0]!, state: "idle", line: "7 sections drawn" },
-    { id: "d2", role: "designer", frame: "f2", name: "Grace", model: "GPT-6", color: HUE[1]!, state: designing ? "working" : "idle", line: designing ? "Drawing the pricing table" : "6 sections drawn" },
-    { id: "d3", role: "designer", frame: "f3", name: "Linus", model: "Qwen 4, local", color: HUE[2]!, state: designing ? "failed" : "idle", line: designing ? "Its page didn't load" : "5 sections drawn" },
-  ];
-  if (at >= 2) agents.push({ id: "b1", role: "builder", frame: "f4", name: "Builder", model: "Opus 5.5", color: HUE[3]!, state: at === 2 ? "working" : "idle", line: at === 2 ? "Wiring the plan toggle" : "Built in 4 files" });
-  const pins: Board["pins"] = [{ n: 1, frame: "f1", x: 160, y: 94, el: el("f1", "Start button"), text: "Make this bigger", kind: "comment", state: at === 0 ? "open" : "done" }];
-  return { session: "s1", title: "New pricing page", phase, level: 1, frames, agents, pins, picked: at >= 2 ? "f1" : null, startedAt: now - 4 * 60_000 - 12_000 };
-}
-
+const HUE = "blue purple".split(" ");
 const PLANS = [["Free", 0, "One project"], ["Team", 12, "Every project, five people"], ["Company", 30, "Everyone, with single sign-on"]] as const;
 const plan = ([name, price, line]: (typeof PLANS)[number]) => `<label class=plan><input type=radio name=plan value="${name}" ${price === 12 ? "checked" : ""}><b>${name}</b><span>$${price}</span><small>${line}</small></label>`;
 const THREE = ["Calm", "Dense", "Split"], PLAIN = "Plain page with no colours of its own", TABLE = "Wide table made for a big screen";
-/** The sets of designs, by the screen's name: `broken` has one that throws as it starts. */
-const SETS: Record<string, string[]> = { set: THREE, broken: THREE, phone: THREE, one: ["Calm"], changed: THREE, changing: [PLAIN, "Calm", "Split"], onechanging: ["Calm"], five: [...THREE, PLAIN, TABLE], rounds: THREE };
+const SIX = [...THREE, "Bold", PLAIN, TABLE];
+const as = (state: BoardFrame["state"], ...names: string[]) => names.map((name) => ({ name, state }));
+/** The boards by the screen's name: each round's designs, those that aren't there with why. `broken` has one that throws as it starts. */
+const SETS: Record<string, (string | { name: string; state: BoardFrame["state"] })[][]> = {
+  one: [["Calm"]],
+  three: [THREE],
+  six: [SIX],
+  phone: [THREE],
+  broken: [THREE],
+  rounds: [THREE, ["Calm", "Split"]],
+  ideas: [as("drawing", "", "", "")],
+  drawing: [["Calm", ...as("drawing", "Dense", "Split")]],
+  changing: [THREE, as("drawing", "Calm", "Split")],
+  limit: [THREE, as("drawing", "Calm", "Split")],
+  stopped: [["Calm", ...as("stopped", "Dense", "Split")]],
+  failed: [["Calm", ...as("failed", "Dense", "Split")]],
+  building: [THREE],
+  built: [THREE],
+  old: [THREE],
+};
+
+function boardOf(name: string): Board {
+  const now = Date.now(), old = name === "old", phone = name === "phone";
+  const frames: BoardFrame[] = [];
+  const rounds = SETS[name]!.map((designs, index) => {
+    const round = index + 1, since = now - (SETS[name]!.length - index) * 72_000;
+    const its = designs.map((each, at): BoardFrame => {
+      const { name: called, state } = typeof each === "string" ? { name: each, state: "ready" as const } : each;
+      const ready = state === "ready";
+      const shot = ready ? `/attachment/s1/board-f${((at + index) % 3) + 1}` : null;
+      // One from before designs were live has its whole picture only.
+      return { id: `r${round}f${at + 1}`, name: called, kind: "direction", url: ready && !old ? designUrl(`mockup://s1/p${name === "broken" && at === 0 ? 2 : 1}/page`, called) : "", shot, small: old ? undefined : shot, from: called && frames.find((frame) => frame.name === called)?.id, x: 0, y: 0, w: phone ? 393 : 1280, h: phone ? 640 : 800, state, good: ready, level: 0, drawn: ready ? 7 : 0, of: 7, at: since + 30_000, round };
+    });
+    frames.push(...its);
+    return { round, at: since, state: its.find((frame) => frame.state !== "ready")?.state ?? ("ready" as const), designs: its.map((frame) => frame.id) };
+  });
+  const drawn = rounds.at(-1)!.state === "drawing", build = name === "building" || name === "built";
+  const agents: Board["agents"] = [{ id: "d1", role: "designer", frame: frames[0]!.id, name: "Ada", model: "Opus 5.5", color: HUE[0]!, state: name === "limit" ? "waiting" : drawn ? "working" : "idle", line: name === "limit" ? "At its limit till 14:20" : drawn ? "Drawing the pricing table" : "7 sections drawn" }];
+  if (build) {
+    const done = name === "built";
+    frames.push({ ...frames[0]!, id: "built", name: "Calm, built", kind: "built", state: done ? "ready" : "drawing", url: "", shot: done ? "/attachment/s1/board-f4" : null, drawn: 4, at: done ? now : now - 40_000 });
+    agents.push({ id: "b1", role: "builder", frame: "built", name: "Builder", model: "Opus 5.5", color: HUE[1]!, state: done ? "idle" : "working", line: done ? "Built in 4 files" : "Wiring the plan toggle" });
+  }
+  return { session: "s1", title: "New pricing page", phase: build ? (name as Board["phase"]) : drawn ? "designing" : "designed", level: 1, screen: phone ? "phone" : "desktop", rounds, frames, agents, pins: [{ n: 1, frame: "r1f1", x: 160, y: 94, el: { frame: "r1f1", name: "Start button", selector: "" }, text: "Make this bigger", kind: "comment", state: "done" }], picked: build ? "r1f1" : null, unseen: !drawn && !build && !old, startedAt: rounds[0]!.at };
+}
+
 /** Designs of one page, as an agent draws them: fields that keep, a link out and a button that counts. */
 const PAGE = `<!doctype html><title>Pricing</title><style>
   *{box-sizing:border-box} body{margin:0;font:16px/1.4 system-ui;background:${color.background}}
@@ -63,12 +79,12 @@ const PAGE = `<!doctype html><title>Pricing</title><style>
   button{width:100%;height:48px;border:0;border-radius:24px;font-size:16px;background:${color.foreground};color:${color.background}} a{color:${color.link}}
   [data-design=Dense] .plan{margin:0;border-radius:0;padding:9px 12px} [data-design=Split] .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   [data-design=Split] .plan span{float:none;display:block;font-size:22px} [data-design^=Wide]{width:1024px}
-</style>${[...THREE, PLAIN, TABLE].map((name) => `<section data-design="${name}"><h1>${name === "Dense" ? "Plans" : "Pick a plan"}</h1><p>Change or stop any time.</p>
+</style>${SIX.map((name) => `<section data-design="${name}"><h1>${name === "Dense" ? "Plans" : "Pick a plan"}</h1><p>Change or stop any time.</p>
   <div class=plans>${PLANS.map(plan).join("").replaceAll("name=plan", `name=${name}-plan`)}</div><input type=email name="${name}-email" placeholder="you@work.com" aria-label="Email">
   <button onclick="this.textContent='Started '+(this.n=(this.n||0)+1)">Start with this plan</button><p>Not sure? <a href="https://example.com/compare">Compare the plans</a></p></section>`).join("")}`;
 const BROKEN = `<!doctype html><script>throw new Error("chart is not defined")</script>`;
 
-/** Its designs' pages as brought over from the computer, and a computer that takes the comments and builds. */
+/** Its designs' pages as brought over from the computer, and a computer that takes the comments, builds and goes on with a round. */
 function loadDesigns(board: Board) {
   for (const [n, html] of [PAGE, BROKEN].entries()) {
     const file = new File(Paths.cache, `sample-designs-${n + 1}.html`);
@@ -81,8 +97,14 @@ function loadDesigns(board: Board) {
     if (kind === "chips") return { ok: true, chips: forMac().chips.of("s1") };
     if (kind !== "mockup") return undefined;
     const ask = JSON.parse(json!);
+    if (verb === "seen") push({ unseen: false });
+    if (verb === "continue") {
+      const round = lastRound(board);
+      const open = new Set(directionsOf(board, round).filter((f) => f.state !== "ready"));
+      push({ phase: "designing", rounds: board.rounds!.map((each) => (each.round === round ? { ...each, at: Date.now(), state: "drawing" } : each)), frames: board.frames.map((f) => (open.has(f) ? { ...f, state: "drawing" } : f)), agents: board.agents.map((each) => ({ ...each, state: "working" })) });
+    }
     if (verb === "build") {
-      const built = { ...board.frames.find((f) => f.id === ask.frame)!, id: "built", kind: "built" as const, state: "drawing" as const, url: "", shot: null };
+      const built = { ...board.frames.find((f) => f.id === ask.frame)!, id: "built", kind: "built" as const, state: "drawing" as const, url: "", shot: null, at: Date.now() };
       push({ picked: ask.frame, phase: "building", frames: [...board.frames.filter((f) => f.kind !== "built"), built] });
       setTimeout(() => push({ phase: "built", frames: board.frames.map((f) => (f.id === "built" ? { ...f, state: "ready", shot: "/attachment/s1/board-f4" } : f)) }), 6000);
     }
@@ -92,36 +114,20 @@ function loadDesigns(board: Board) {
 
 export function loadBoard(screen: string) {
   for (const [id, data] of Object.entries(SHOTS)) keepImage("s1", `board-${id}`, `data:image/png;base64,${data}`);
-  const name = screen.replace(/^thread-board-/, "").replace(/-(sheet|offline)$/, "");
+  const [, away, name] = /^thread-board-(away-)?(.+?)(?:-sheet|-offline)*$/.exec(screen)!;
   const open = thread.get()!;
   const base = { ...open.session!, approvals: [], questions: [] };
-  const card = { id: "bd1", turnId: "", kind: "board", card: "live" } as Item;
   if (name === "loading") thread.set({ id: "s1", status: "loading", session: { ...base, board: null } });
   // After the thread screen opens it, which asks the computer again and waits there.
   else if (name === "error") setTimeout(() => thread.set({ id: "s1", status: "error", session: { ...base, board: null }, error: "unreachable" }), 1500);
   else if (name === "empty") thread.set({ id: "s1", status: "ready", session: { ...base, board: null } });
   else {
-    const names = SETS[name];
-    const board = boardAt(name === "offline" ? "designing" : names || name === "stage" ? "designed" : (name as Board["phase"]));
-    const about = { ...card, feature: 0, title: board.title, screen: name === "phone" ? "phone" : "desktop" };
-    if (names) {
-      board.screen = about.screen as Board["screen"];
-      // One worker draws a set.
-      board.agents = board.agents.slice(0, 1);
-      board.frames = names.map((each, at) => ({ ...board.frames[at % 3]!, id: `f${at + 1}`, name: each, url: designUrl(`mockup://s1/p${name === "broken" && at === 0 ? 2 : 1}/page`, each), ...(name === "phone" && { w: 393, h: 640 }) }));
-      if (name === "rounds") {
-        board.frames = [1, 2].flatMap((round) => board.frames.map((f) => ({ ...f, id: round === 1 ? f.id : `${f.id}b`, round })));
-        board.stage = { at: Date.now() - 72_000, round: 3, names: [], drafts: [] };
-        board.agents[0]!.state = "working";
-      }
-      if (!screen.endsWith("-offline")) loadDesigns(board);
-    }
-    const change = name.endsWith("changing") && names!.slice(0, 1);
-    if (change || name === "stage") board.stage = { at: Date.now() - 72_000, names: change || THREE, drafts: [] };
-    const row = change ? { ...about, card: "stage", names: change } : names
-      ? { ...about, card: "set", version: 0, designs: board.frames.slice(-names.length).map((f, at) => ({ ...(name === "changed" && at === 1 && { changed: true }), name: f.name, frame: f.id, url: f.url, shot: f.shot!, w: f.w, h: f.h })) }
-      : name === "stage" ? { ...about, card: "stage", names: THREE, worker: "d2" } : card;
-    thread.set({ id: "s1", status: "ready", session: { ...base, items: [...base.items, row as Item], board } });
+    const board = boardOf(name === "offline" ? "drawing" : name!);
+    if (!screen.endsWith("-offline")) loadDesigns(board);
+    const rows = board.rounds!.map(({ round }) => ({ id: `bd${round}`, turnId: "", kind: "board", card: "round", feature: 0, round, title: board.title, screen: board.screen! }) satisfies BoardRow & { id: string; turnId: string } as Item);
+    // One from before rounds has no record of them.
+    if (name === "old") delete board.rounds;
+    thread.set({ id: "s1", status: "ready", session: { ...base, items: away ? [...rows, ...base.items] : [...base.items, ...rows], board } });
   }
-  if (screen.endsWith("-sheet") || ["loading", "error", "empty", "offline"].includes(name)) sheet.set({ id: "s1", kind: "board" });
+  if (/-sheet/.test(screen) || ["loading", "error", "empty", "offline"].includes(name!)) sheet.set({ id: "s1", kind: "board" });
 }
