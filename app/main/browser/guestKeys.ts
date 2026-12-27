@@ -2,9 +2,9 @@
 // shortcuts that run the browser, its tabs and the app around them are taken here, before the page, and go on as the
 // menu's items do. Every other key stays the page's: ⌘B, ⌘/ or ⌘S in an editor, ⌘← in a field, typing.
 // One the page leaves unhandled still reaches the app menu.
-import { type Input, ipcMain, type WebContents, webContents } from "electron";
+import { type BrowserWindow, type Input, ipcMain, type MenuItemConstructorOptions, type WebContents, webContents } from "electron";
 
-import { fromAppPage } from "./appPage";
+import { fromAppPage, isAppPage } from "./appPage";
 
 type Press = Pick<Input, "type" | "key" | "code" | "meta" | "control" | "alt" | "shift" | "isComposing">;
 
@@ -13,7 +13,7 @@ const COMMAND: Record<string, string> = {
   t: "new", w: "close", l: "address", f: "find", g: "find-next", r: "reload",
   "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", "0": "zoom-reset",
   "[": "back", "]": "forward",
-  k: "search", j: "terminal", d: "pin",
+  k: "search", j: "terminal", d: "bookmark", e: "ask-page", [process.platform === "darwin" ? "y" : "h"]: "library",
   ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [String(index + 1), `session-${index + 1}`])),
 };
 const COMMAND_SHIFT: Record<string, string> = {
@@ -61,16 +61,54 @@ export function guestKey(press: Press, mac = process.platform === "darwin", peek
   return table?.[typed(press)] ?? null;
 }
 
+/** The app menu's items for the page in front, by the name its key has: what each does to a window with no tabs of its own (a sign-in popup). */
+const PAGE_ITEMS: Record<string, { label: string; accelerator: string; run: (contents: WebContents) => void }> = {
+  print: { label: "Print…", accelerator: "CmdOrCtrl+P", run: (contents) => contents.print() },
+  reload: { label: "Reload Page", accelerator: "CmdOrCtrl+R", run: (contents) => contents.reload() },
+  "force-reload": { label: "Force Reload Page", accelerator: "Shift+CmdOrCtrl+R", run: (contents) => contents.reloadIgnoringCache() },
+  devtools: { label: "Toggle Developer Tools", accelerator: process.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I", run: (contents) => contents.toggleDevTools() },
+  "zoom-reset": { label: "Actual Size", accelerator: "CmdOrCtrl+0", run: (contents) => contents.setZoomLevel(0) },
+  "zoom-in": { label: "Zoom In", accelerator: "CmdOrCtrl+Plus", run: (contents) => contents.setZoomLevel(contents.getZoomLevel() + 0.5) },
+  "zoom-out": { label: "Zoom Out", accelerator: "CmdOrCtrl+-", run: (contents) => contents.setZoomLevel(contents.getZoomLevel() - 0.5) },
+};
+/** With no page in front these are the app's own; reloading or printing it is never what was asked. */
+const APP_TOO = ["devtools", "zoom-reset", "zoom-in", "zoom-out"];
+
+export function pageItem(name: string): MenuItemConstructorOptions {
+  const { label, accelerator, run } = PAGE_ITEMS[name]!;
+  return {
+    label,
+    accelerator,
+    click: (_item, window) => {
+      const contents = (window as BrowserWindow | undefined)?.webContents;
+      if (!contents) return;
+      if (isAppPage(contents.getURL())) contents.send("brigadier:guest-shortcut", name);
+      else run(contents);
+    },
+  };
+}
+
+/** The View menu's: the page in front takes them, never the app around it. */
+export const pageItems = (): MenuItemConstructorOptions[] => [
+  ...["reload", "force-reload", "devtools"].map(pageItem),
+  { type: "separator" },
+  ...["zoom-reset", "zoom-in", "zoom-out"].map(pageItem),
+];
+
 /** The pages Peek shows now: ⌘O is any other page's own. */
 const peeks = new WeakSet<WebContents>();
 
-/** The app's page tells which of its guests is Peek's (the UI's browser/peek-view.tsx). */
+/** The app's page tells which of its guests is Peek's (the UI's browser/peek-view.tsx), and which menu items no page took. */
 export function installPeekKeys(): void {
   ipcMain.on("brigadier:peek-guest", (event, id: unknown, on: unknown) => {
     const guest = typeof id === "number" ? webContents.fromId(id) : undefined;
     if (!fromAppPage(event) || !guest || guest.hostWebContents?.id !== event.sender.id) return;
     if (on === true) peeks.add(guest);
     else peeks.delete(guest);
+  });
+  // No page in front took a menu item.
+  ipcMain.on("brigadier:page-item-left", (event, name: unknown) => {
+    if (fromAppPage(event) && typeof name === "string" && APP_TOO.includes(name)) PAGE_ITEMS[name]!.run(event.sender);
   });
 }
 

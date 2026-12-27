@@ -1,5 +1,6 @@
-// The address bar's key: the user's own saved logins for the page, filled by main's privileged fill (main's
-// browser/browserFillSecret.ts), which also keeps the password out of every later snapshot an agent sees.
+// The address bar's key: the user's own saved logins for the page, and their addresses and cards where it has a form for
+// one, filled by main's privileged fill (main's browser/browserFillSecret.ts), which also keeps the password and the
+// card's number and code out of every later snapshot an agent sees.
 import { useEffect, useMemo, useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
@@ -10,22 +11,25 @@ import { ArrowUpRight, Key } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { useSettings } from "../settings/api";
 import { openVaultSettings } from "../settings/browser-parts";
-import { unlockVault, useVault, type VaultItem } from "../settings/vault-modals";
+import { lineOf } from "../settings/vault-wallet";
+import { loadVault, unlockVault, useVault, type VaultItem } from "../settings/vault-modals";
 import { isLocalHost } from "./address";
 import { guestOf } from "./layer";
-import { useTakesLogin } from "./login-offers";
+import { type Taken, useTaken } from "./login-offers";
 import { useBrowserPage } from "./pages";
 import { userUsed } from "./pause";
 
 /** Each origin's logins, as of one load of the vault: any later load asks again. */
 const seen = new Map<string, { vault: VaultItem[]; items: VaultItem[] }>();
 const MAX_SEEN = 128;
+const NOTHING: readonly Taken[] = [];
+const HEADINGS = { address: "Addresses", card: "Payment cards" };
 
-/** The address bar's autofill key for tab `id` showing `url`; nothing when no saved login matches or the page has no box for one. */
+/** The address bar's autofill key for tab `id` showing `url`; nothing when nothing saved goes in a box the page has. */
 export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { id: string; url: string; active: boolean; /** Before it opens Settings, on the Vault. */ onBeforeSettings?: () => void }) {
   const settings = useSettings().value;
   const [open, setOpen] = useState(false);
-  const takesLogin = useTakesLogin();
+  const taken = useTaken();
   // A page has no guest to ask for until it's ready.
   const ready = useBrowserPage(id)?.ready;
   const page = useMemo(() => {
@@ -36,7 +40,7 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
       return null;
     }
   }, [url]);
-  const vault = useVault().items;
+  const { items: vault, loaded } = useVault();
   const secure = page?.protocol === "https:" || isLocalHost(page?.hostname ?? "") || settings?.vault_allow_insecure === true;
   const enabled = settings?.vault_enabled !== false && settings?.vault_autofill !== false;
   const origin = page && enabled && secure ? page.origin : "";
@@ -70,15 +74,27 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
       clearTimeout(timer);
     };
   }, [origin, vault, active]);
-  if (!origin || logins.length === 0 || !ready || !takesLogin.has(guestOf(id))) return null;
+  const takes = (origin && ready && taken.get(guestOf(id))) || NOTHING;
+  const wallet = takes.includes("address") || takes.includes("card");
+  useEffect(() => {
+    if (wallet && active && !loaded) void loadVault();
+  }, [wallet, active, loaded]);
+  // Never a card on a page that isn't secure, whatever the setting says of logins; main holds to it too.
+  const pays = page?.protocol === "https:" || isLocalHost(page?.hostname ?? "");
+  const offered = [
+    { heading: `Saved for ${page?.hostname}`, items: takes.includes("login") ? logins : [] },
+    ...(["address", "card"] as const).map((kind) => ({ heading: HEADINGS[kind], items: takes.includes(kind) && (kind === "address" || pays) ? vault.filter((item) => item.kind === kind) : [] })),
+  ].filter(({ items }) => items.length > 0);
+  if (offered.length === 0) return null;
 
-  const fillPage = async (field: "both" | "password" | "totp", value: string, username = "") =>
+  const fillPage = async (field: "both" | "password" | "totp" | "form", value: string, username = "", values = {}) =>
     (await window.brigadierShell.agent({
       call: "fillSecret",
       guest: guestOf(id),
       field,
       username,
       value,
+      values,
       expectedSite: page?.hostname.replace(/^www\./i, "").toLowerCase() ?? "",
       submit: settings?.vault_auto_submit === true,
     })) as { done?: boolean; partial?: "username"; error?: string } | null;
@@ -87,7 +103,9 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
     userUsed(id);
     try {
       const got = await run(["browser", "-", "credentials", "user-fill", item.id]);
-      const done = await fillPage(got.username ? "both" : "password", got.secret ?? "", got.username ?? "");
+      const done = item.kind === "address" || item.kind === "card"
+        ? await fillPage("form", "", "", { ...got.details, ...(item.kind === "card" && { "cc-number": got.secret }) })
+        : await fillPage(got.username ? "both" : "password", got.secret ?? "", got.username ?? "");
       if (!done?.done) throw new Error(done?.error ?? "No sign-in field on this page.");
       showToast(done.partial ? "Filled the username. Fill again when the page asks for the password." : `Filled ${item.username || item.label}`);
     } catch (cause: unknown) {
@@ -118,21 +136,25 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<TooltipIconButton tooltip="Fill a saved login" size="icon-md" className="shrink-0 rounded-capsule" />}>
+      <PopoverTrigger render={<TooltipIconButton tooltip={takes.includes("login") && !wallet ? "Fill a saved login" : "Fill from Brigadier Vault"} size="icon-md" className="shrink-0 rounded-capsule" />}>
         <Key aria-hidden />
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-72 flex-col rounded-menu p-1">
-        <span className="px-2.5 pt-1.5 pb-1 text-xs text-muted-foreground">Saved for {page?.hostname}</span>
-        {logins.map((item) => (
-          <div key={item.id} className="flex items-center gap-1 rounded-menu-item hover:bg-fill">
-            <button type="button" onClick={() => void fill(item)} className="flex min-w-0 flex-1 cursor-pointer items-center px-2.5 py-1.5 text-start">
-              <RowText title={item.username || item.label} line={item.username ? item.label : undefined} truncate />
-            </button>
-            {item.hasTotp && (
-              <TooltipIconButton tooltip="Fill one-time code" onClick={() => void fillCode(item)}>
-                <span className="text-2xs font-medium">123</span>
-              </TooltipIconButton>
-            )}
+        {offered.map(({ heading, items }) => (
+          <div key={heading} role="group" aria-label={heading} className="flex flex-col">
+            <span aria-hidden className="px-2.5 pt-1.5 pb-1 text-xs text-muted-foreground">{heading}</span>
+            {items.map((item) => (
+              <div key={item.id} className="flex items-center gap-1 rounded-menu-item hover:bg-fill">
+                <button type="button" onClick={() => void fill(item)} className="flex min-w-0 flex-1 cursor-pointer items-center px-2.5 py-1.5 text-start">
+                  <RowText title={item.username || item.label} line={item.kind === "login" ? (item.username ? item.label : undefined) : lineOf(item)} truncate />
+                </button>
+                {item.hasTotp && (
+                  <TooltipIconButton tooltip="Fill one-time code" onClick={() => void fillCode(item)}>
+                    <span className="text-2xs font-medium">123</span>
+                  </TooltipIconButton>
+                )}
+              </div>
+            ))}
           </div>
         ))}
         <span aria-hidden className="mx-2 my-1 h-px bg-border" />

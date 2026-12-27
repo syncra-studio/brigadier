@@ -249,10 +249,8 @@ pub struct Fold {
     /// A renewal held while its summary turn runs [repo-merge D92; rev 3 §2.2]: `{why, turn, last}`,
     /// "rebirth" or "cut", the summary input's id and the turn the renewal serves. Cleared by the
     /// renewal's own input, and by the user's Stop or Pause.
-    #[serde(default)]
     pub renewing: Option<Value>,
     /// Its CLI's newest usage report in a run, `{backend, account, limits, at}`, for the store [D2039].
-    #[serde(default)]
     pub limits: Option<Value>,
     /// Its plans' adversarial reviews [§6].
     #[serde(default)]
@@ -270,6 +268,9 @@ pub struct Fold {
     /// Its setup and suggestion cards' newest notes, by id (`fold/offer`).
     #[serde(default)]
     pub offers: BTreeMap<String, Value>,
+    /// The browser tabs its agent asked the user to help in, till each comes back (`fold/offer`).
+    #[serde(default)]
+    pub handoffs: BTreeMap<String, Value>,
 }
 
 impl Fold {
@@ -460,6 +461,7 @@ impl Fold {
             "stopped" => self.stopped(item, ts),
             "compaction" => self.compaction(item["progress"].as_str().unwrap_or("done")),
             "unknown" | "unknown_frame" => self.unknown += 1,
+            "browser_handoff" | "browser_handoff_done" => self.handed(item, ts),
             "note" => match item["event"].as_str() {
                 Some("interrupted") => self.close_all("interrupted", item["reason"].clone(), ts),
                 Some("quit") => self.quit(),

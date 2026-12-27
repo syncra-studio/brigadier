@@ -1,28 +1,38 @@
 // The app's half of a page's passkey request (main's browser/browserPasskeys.ts): which tab it is in, whether an agent
-// holds that tab, and what the user chose. Rust's vault makes and uses its own passkeys; a phone's or a security key's
-// go from main straight to the page.
+// holds that tab, and what the user chose. Rust's vault makes and uses its own passkeys; a phone's, a security key's
+// and Apple's go from main straight to the page.
 import { showToast } from "../components/toast";
 import { errorText, run, store } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { loadVault, type VaultPasskey } from "../settings/vault-modals";
-import { guestPage } from "./layer";
+import { newSession } from "../home/start";
+import { closeSheets } from "../shell/close-sheets";
+import { HOME, selectTab, tabAnywhere } from "../shell/tab-store";
+import { agentShields, onHoldsChanged } from "./overlay";
 
-export type PasskeyWay = "vault" | "qr" | "usb";
+export type PasskeyWay = "vault" | "apple" | "qr" | "usb";
 type Failure = { name: string; message: string };
 type Options = { rp?: { id?: string }; rpId?: string; user?: { name: string }; authenticatorSelection?: { authenticatorAttachment?: string } };
 type Request = { create: boolean; origin: string; topOrigin?: string; options: Options };
 type DeviceEvent = { event: "qr"; svg: string } | { event: "status"; status: string; message?: string } | ({ event: "error" } & Failure);
-type Seen = { requestId: number } & ((Request & { from: number; touchId: boolean }) | { gone: true; message?: string } | { device: DeviceEvent; mode: PasskeyWay });
+/** The tab's guest, whether Apple's own window may be used, and whether a popup of its page the user saw asks: main hides that while the tab's card asks. */
+type Asker = { from: number; touchId: boolean; apple: boolean; popup: boolean };
+type Seen = { requestId: number } & ((Request & Asker) | { gone: true; message?: string } | { device: DeviceEvent; mode: PasskeyWay });
 
 /** A page's request as its card shows it. */
 export type PasskeyAsk = Request & {
   id: number;
   tab: string;
   touchId: boolean;
+  /** Apple's window was among the ways, though it may have dropped out. */
+  apple: boolean;
   /** The ways it can be answered here, the vault's first. */
   ways: PasskeyWay[];
-  way: PasskeyWay;
-  /** Why the vault isn't among them, where the user can't tell. */
+  /** The one it's being answered with; none until the user picks one. */
+  way?: PasskeyWay;
+  /** The user has seen its card. */
+  shown?: true;
+  /** Why the vault or Apple isn't among them, where the user can't tell. */
   why?: string;
   /** The vault's passkeys for this site, on a sign-in. */
   passkeys: VaultPasskey[];
@@ -48,6 +58,7 @@ const shell = window.brigadierShell as typeof window.brigadierShell & {
 
 const asks = store<PasskeyAsk[]>([]);
 export const usePasskeyAsk = (tab: string): PasskeyAsk | undefined => asks.use().find((ask) => ask.tab === tab);
+export const asksPasskey = (tab: string): boolean => asks.get().some((ask) => ask.tab === tab);
 const change = (id: number, next: Partial<PasskeyAsk>) => asks.set(asks.get().map((ask) => (ask.id === id ? { ...ask, ...next } : ask)));
 const isOpen = (id: number) => asks.get().some((ask) => ask.id === id);
 
@@ -60,15 +71,44 @@ async function vault(verb: "look" | "create" | "get", request: Request, more: ob
   return run(["browser", "-", "credentials", `passkey-${verb}`, JSON.stringify({ create, origin, topOrigin, options, ...more })]);
 }
 
+/** The tab whose page's guest is `from`: from the page's first script on, and under an agent's shield too. */
+const tabOfGuest = (from: number): string | undefined =>
+  [...document.querySelectorAll<HTMLElement & { getWebContentsId(): number }>("webview[data-tab]")].find((page) => {
+    try {
+      return page.getWebContentsId() === from;
+    } catch {
+      // It has no guest yet.
+      return false;
+    }
+  })?.dataset.tab;
+
+/** Brings tab `id` to the front, from wherever the user is: its popup is hidden while its card asks. */
+function reveal(id: string): void {
+  const at = tabAnywhere(id);
+  // Peek's page has no tab, and its card is over it.
+  if (!at) return;
+  closeSheets();
+  if (at.owner === HOME || at.owner.startsWith(`${HOME}:`)) {
+    // Home's tabs are its project's, so that project comes first.
+    newSession(at.owner.slice(HOME.length + 1) || null);
+    selectTab(HOME, id);
+  } else {
+    selectTab(at.owner, id);
+    window.location.hash = `#thread/${encodeURIComponent(at.owner)}`;
+  }
+}
+
+/** Sites whose last request ended with the user closing Apple's window: the next one lets them choose another way. */
+const closedApple = new Set<string>();
+
 /** Requests that ended while Rust was still looking: their cards never show. */
 const early = new Set<number>();
 
-async function asked(id: number, { from, touchId, ...request }: Request & { from: number; touchId: boolean }): Promise<void> {
-  // None for a page an agent holds: a passkey is only ever the user's own to give.
-  const tab = guestPage(from)?.dataset.tab;
+async function asked(id: number, { from, touchId, apple, popup, ...request }: Request & Asker): Promise<void> {
+  const tab = tabOfGuest(from);
   if (!tab) return void (await refuse(id));
   const { create, origin, topOrigin, options } = request;
-  const ways: PasskeyWay[] = WINDOWS ? [] : ["qr", "usb"];
+  const ways: PasskeyWay[] = WINDOWS ? [] : apple ? ["apple", "qr", "usb"] : ["qr", "usb"];
   let passkeys: VaultPasskey[] = [];
   let why: string | undefined;
   if (getSettings()?.vault_enabled !== false) {
@@ -85,12 +125,21 @@ async function asked(id: number, { from, touchId, ...request }: Request & { from
     else if (answer && !usable && (create || answer.passkeys.length > 0)) why = "This site wants Touch ID for Brigadier Vault's passkeys, and it isn't available here.";
   }
   if (early.delete(id)) return;
-  // An agent took the tab meanwhile.
-  if (!guestPage(from)) return void (await refuse(id));
-  // Nothing of Brigadier's to choose: Windows asks with its own window.
-  if (WINDOWS && ways.length === 0) return void (await finish(id, { native: true }));
+  const held = agentShields(tab);
+  // Nothing of Brigadier's to choose: Windows asks with its own window, once no agent holds the tab.
+  if (WINDOWS && ways.length === 0 && !held) return void (await finish(id, { native: true }));
   const wantsKey = create && options.authenticatorSelection?.authenticatorAttachment === "cross-platform";
-  asks.set([...asks.get(), { id, tab, touchId, create, origin, topOrigin, options, ways, way: wantsKey && ways.includes("usb") ? "usb" : (ways[0] ?? "vault"), why, passkeys }]);
+  // Two places to save it, or Apple's window just closed: the user says which.
+  const choose = closedApple.delete(origin) || (create && apple && ways.includes("vault"));
+  const first = choose ? undefined : ways.find((way) => way === "vault" || way === "apple");
+  asks.set([...asks.get(), { id, tab, touchId, apple, create, origin, topOrigin, options, ways, way: wantsKey && ways.includes("usb") ? "usb" : first, why, passkeys }]);
+  if (!popup) return;
+  if (!held) return reveal(tab);
+  const off = onHoldsChanged((holds) => {
+    if (isOpen(id) && holds.has(tab)) return;
+    off();
+    if (isOpen(id)) reveal(tab);
+  });
 }
 
 shell?.onGuestPasskey?.((seen) => {
@@ -102,10 +151,17 @@ shell?.onGuestPasskey?.((seen) => {
   } else if ("device" in seen) {
     const { device, mode } = seen;
     // Sent before the user chose another way.
-    if (asks.get().find((ask) => ask.id === id)?.way !== mode) return;
+    const ask = asks.get().find((each) => each.id === id);
+    if (ask?.way !== mode) return;
     if (device.event === "qr") change(id, { svg: device.svg });
     else if (device.event === "status") change(id, { status: device.status, message: device.message });
-    else change(id, { error: device, status: undefined });
+    else if (device.name === "AppleCancelled") {
+      closedApple.add(ask.origin);
+      dismissPasskey(ask);
+    } else if (device.name === "AppleUnavailable") {
+      const ways = ask.ways.filter((way) => way !== "apple");
+      change(id, { ways, way: ways.find((way) => way === "vault"), why: device.message });
+    } else change(id, { error: device, status: undefined });
   } else {
     asked(id, seen).catch((cause: unknown) => {
       console.error("asking for a passkey failed", cause);
@@ -114,13 +170,29 @@ shell?.onGuestPasskey?.((seen) => {
   }
 });
 
+/** Its card is up, for the first time or again: a way it opens on starts once, not in a tab out of sight. */
+export function passkeyShown(ask: PasskeyAsk): void {
+  if (ask.shown) return;
+  change(ask.id, { shown: true });
+  // An agent takes the tab: the card the user had ends with their turn, in a tab out of sight too.
+  const off = onHoldsChanged((holds) => {
+    if (isOpen(ask.id) && !holds.has(ask.tab)) return;
+    off();
+    dismissPasskey(ask);
+  });
+  if (ask.way && ask.way !== "vault") startDevice(ask, ask.way);
+}
+
 /** The page gets a no, as from the browser's own chooser. */
 export const dismissPasskey = (ask: PasskeyAsk): void => void refuse(ask.id);
+
+/** The agent goes on in tab `tab` without handing it over: what its page asked for before that ends. */
+export const endPasskeys = (tab: string): void => asks.get().filter((ask) => ask.tab === tab).forEach(dismissPasskey);
 
 /** Windows' own window takes over. */
 export const askWindows = (ask: PasskeyAsk): void => void finish(ask.id, { native: true });
 
-/** Starts over with a phone or a key; main ends whatever ran before. */
+/** Starts over with Apple's window, a phone or a key; main ends whatever ran before. */
 export function startDevice(ask: PasskeyAsk, way: PasskeyWay): void {
   change(ask.id, { way, svg: undefined, status: undefined, message: undefined, error: undefined });
   void shell.passkeys(way === "vault" ? "stop" : "device", { requestId: ask.id, mode: way });
@@ -137,7 +209,7 @@ export async function answerFromVault(ask: PasskeyAsk, passkey?: VaultPasskey): 
   try {
     const { ok, verified } = await shell.passkeys("verify", { requestId: ask.id });
     // Turned down, the card stays: try again or choose another way.
-    if (!ok || !isOpen(ask.id)) return change(ask.id, { busy: false, error: { name: "NotAllowedError", message: "Touch ID wasn't given. Try again, or choose another way." } });
+    if (!ok || !isOpen(ask.id) || agentShields(ask.tab)) return change(ask.id, { busy: false, error: { name: "NotAllowedError", message: "Touch ID wasn't given. Try again, or choose another way." } });
     const { answer, refused } = await vault(ask.create ? "create" : "get", ask, { userVerified: verified, credentialId: passkey?.id });
     if (refused) {
       await finish(ask.id, { error: refused });

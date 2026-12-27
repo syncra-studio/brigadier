@@ -3,8 +3,12 @@ import { useEffect, useSyncExternalStore } from "react";
 import { FolderPlus } from "../icons";
 import { openFolders } from "../projects/adding";
 
-/** Where a drop isn't a project's: the composer, the thread and a device's view, whose drops are their own [D2004, D2018]. */
-const OWN_DROP = "[data-slot=composer], [data-drop=attach], [data-drop=device]";
+/**
+ * Where a drop isn't a project's: the composer, the thread and a device's view, whose drops are their own [D2004, D2018],
+ * and a web page, with the browser around it.
+ */
+const BY_PAGE = "[data-pane=browser][data-page]";
+const OWN_DROP = `[data-slot=composer], [data-drop=attach], [data-drop=device], #brigadier-tab-layer, ${BY_PAGE}`;
 
 const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
 const elsewhere = (event: DragEvent) => !(event.target instanceof Element && event.target.closest(OWN_DROP));
@@ -45,6 +49,11 @@ export function FolderDrop() {
   const over = useSyncExternalStore(watch, () => under !== null && under.closest(OWN_DROP) === null);
   useEffect(() => {
     const hover = (event: DragEvent) => {
+      // A file that just misses its page does nothing.
+      if (carriesFiles(event) && !event.defaultPrevented && event.target instanceof Element && event.target.closest(BY_PAGE)) {
+        event.preventDefault();
+        event.dataTransfer!.dropEffect = "none";
+      }
       if (!carriesFiles(event) || !elsewhere(event)) return;
       event.preventDefault();
       event.dataTransfer!.dropEffect = "copy";

@@ -224,12 +224,6 @@ impl Fold {
         }
     }
 
-    /// Whether a card its ended turn left up, or one whose agent refused Brigadier's own answer,
-    /// waits on the user, not on its parent agent.
-    pub fn left_to_user(&self) -> bool {
-        self.kept.values().any(|r| r["to"].is_null()) || self.tried().is_some() || self.open_offer()
-    }
-
     /// When the running turn's agent first refused an answer Brigadier gave for an away user, its
     /// card still up: it's never answered for them again.
     pub fn tried(&self) -> Option<u64> {

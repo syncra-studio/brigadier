@@ -15,7 +15,7 @@ pub(crate) fn on_screen(me: &str) -> bool {
     lock(&HUB.pages).iter().any(|p| p.2 == me)
 }
 
-/// `context` or `keep`, else None for every other verb.
+/// `context`, `keep` or `run`, else None for every other verb.
 pub(super) fn handle(
     data: &Path,
     me: &str,
@@ -23,8 +23,11 @@ pub(super) fn handle(
     here: &dyn Fn() -> bool,
 ) -> Option<Value> {
     let verb = args.get(1).map(String::as_str)?;
-    if !matches!(verb, "context" | "keep") || args.iter().any(|a| a == "--help") {
+    if !matches!(verb, "context" | "keep" | "run") || args.iter().any(|a| a == "--help") {
         return None;
+    }
+    if verb == "run" {
+        return Some(super::batch::run(data, me, args, here));
     }
     let named = (args.iter().position(|a| a == "--tab")).and_then(|i| args.get(i + 1).cloned());
     let owner = super::owner(data, me);
@@ -66,7 +69,7 @@ fn keep(data: &Path, me: &str, owner: &str, named: Option<String>) -> Value {
     json!({"ok": true, "tab": tab, "text": format!("Tab {tab} stays open for the user as theirs after your turn. You may read it now with --tab {tab}, not act in it.")})
 }
 
-/// The tab the user looks at (else `--tab`, else the agent's last, else the session's first page):
+/// The tab the user looks at, or last did before the chat (else `--tab`, else the agent's last, else the session's first page):
 /// its address, title and console errors, and its text, bounded.
 fn context(
     data: &Path,
@@ -76,11 +79,11 @@ fn context(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let focus = core::message::context::focus(&core::session_dir(data, owner));
-    let front = (focus["tab"]["kind"] == "browser")
-        .then(|| focus["tab"]["id"].as_str())
-        .flatten();
     let tabs = crate::tabs::run(data, &["tabs".into(), owner.into()]).unwrap_or_default();
-    let first = (tabs["tabs"].as_array().into_iter().flatten())
+    let open = || tabs["tabs"].as_array().into_iter().flatten();
+    // In front, else the one they left for the chat.
+    let front = (focus["browser"]["tabId"].as_str()).filter(|id| open().any(|t| t["id"] == *id));
+    let first = open()
         .find(|t| t["kind"] == "browser")
         .and_then(|t| t["id"].as_str());
     let Some(tab) = named
@@ -115,7 +118,14 @@ fn context(
             &text[..end]
         );
     }
-    let page = &focus["browser"];
+    let mut page = focus["browser"].clone();
+    if let (Some(title), Some(url)) = (page["title"].as_str(), page["url"].as_str()) {
+        let (title, url) = (
+            core::message::context::shown::title(title, url),
+            core::message::context::shown::address(url),
+        );
+        (page["title"], page["url"]) = (title.into(), url.into());
+    }
     let head = match page["tabId"].as_str() == Some(tab.as_str()) {
         true => format!(
             "Tab {tab} · \"{}\" · {}",

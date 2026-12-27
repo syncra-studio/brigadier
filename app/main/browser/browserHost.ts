@@ -16,6 +16,7 @@ import { installBrowserPasskeys } from "./browserPasskeys";
 import { installBrowserDevtools, watchDevToolsLinks } from "./browserDevtools";
 import { installDurableStorage, keepStorageOf } from "./durableStorage";
 import { installGuestFavicon } from "./guestFavicon";
+import { installGuestHistory, restoreHistory } from "./guestHistory";
 import { installGuestKeys, installPeekKeys } from "./guestKeys";
 import { installGuestSwipe } from "./guestSwipe";
 import { installGuest, installGuestPopups, webOrBlank } from "./guestPopups";
@@ -26,7 +27,9 @@ import { isEphemeralProfile, isProfilePartition, profilePartition } from "./prof
 import { keepSessionCookies } from "./sessionCookies";
 
 const guestPasskeyPath = path.join(__dirname, "guestPasskey.js");
+const cardBoxPath = path.join(__dirname, "cardBox.js");
 const guestPasswordsPath = path.join(__dirname, "guestPasswords.js");
+const guestFormsPath = path.join(__dirname, "guestForms.js");
 
 /** The partitions main has named for a profile: the only sessions a guest may have. */
 const profileSessions = new Set<string>();
@@ -59,6 +62,7 @@ export function installBrowserHost(origin: string): void {
   installLocalCerts();
   installGuestPopups();
   installPeekKeys();
+  installGuestHistory();
 
   const ephemeralSessions = new WeakSet<Electron.Session>();
   const configureProfileSession = (created: Electron.Session, ephemeral: boolean) => {
@@ -80,7 +84,9 @@ export function installBrowserHost(origin: string): void {
       watchProfileCookies(created);
     }
     created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
+    created.registerPreloadScript({ type: "frame", filePath: cardBoxPath });
     created.registerPreloadScript({ type: "frame", filePath: guestPasswordsPath });
+    created.registerPreloadScript({ type: "frame", filePath: guestFormsPath });
     watchNetwork(created);
     watchDownloads(created);
   };
@@ -123,6 +129,7 @@ export function installBrowserHost(origin: string): void {
       preferences.allowRunningInsecureContent = false;
       // Chromium's PDF viewer, the only plugin there is.
       preferences.plugins = true;
+      restoreHistory(contents, params);
     });
   });
 

@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { APPROVAL_WORDS, ASKED, askWords, grantTip, moreWaiting, type ApprovalDecision, type PendingApproval } from "../../../../shared/cards";
 import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, Sparkle } from "../../icons";
+import { typing } from "../../browser/focus-guard";
 import { MentionedWorker, openWorker } from "../../workers/live";
 import { CodeFile, QUIET } from "../../thread/code-tools";
 import { CopyButton } from "../copy-button";
@@ -210,7 +211,7 @@ export function ApprovalCard({
     if (secureMeta) return;
     // In the composer's place it takes focus from the composer it hides, which would drop it to the page.
     const active = document.activeElement;
-    if (!inField(active) || active?.closest("[data-slot=composer-card]")) card.current?.focus({ preventScroll: true });
+    if ((!inField(active) && !typing()) || active?.closest("[data-slot=composer-card]")) card.current?.focus({ preventScroll: true });
   }, [secureMeta]);
   const reviewing = approval.revising ? undefined : approval.review;
   const waits = approvalWaiting(approval);

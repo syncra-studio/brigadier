@@ -22,13 +22,20 @@ mod firefox;
 mod icons;
 mod keys;
 mod layout;
+mod permissions;
 mod running;
 mod safari;
 mod safari_zip;
+mod search_engines;
+mod site_icons;
 mod site_storage;
 mod sources;
 mod sqlite;
+mod tabs;
+mod wallet;
+mod webkit;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 mod types;
@@ -44,6 +51,7 @@ pub use safari_zip::{
 };
 pub use site_storage::{SITE_STORAGE_FOLDERS, copy_site_storage};
 pub use sources::{Source, browser_rank, sources, sources_in, sources_layout};
+pub use wallet::{Details, SavedCard, read_addresses, read_cards};
 
 /// Seconds between 1601-01-01 (the Windows/WebKit epoch Chromium uses) and the Unix epoch.
 pub const WEBKIT_EPOCH_OFFSET_SECS: i64 = 11_644_473_600;
@@ -85,6 +93,7 @@ pub fn discover_layout(layout: &Layout) -> Vec<Profile> {
             let app_dirs: Vec<&Path> = app_dirs.iter().map(PathBuf::as_path).collect();
             profiles.extend(chromium::discover(home, &app_dirs));
             profiles.extend(safari::discover(home, &app_dirs));
+            profiles.extend(webkit::discover(home, &app_dirs));
             profiles.extend(firefox::discover(layout));
         }
         Layout::Windows { .. } | Layout::Linux { .. } => {
@@ -102,7 +111,7 @@ pub fn discover_layout(layout: &Layout) -> Vec<Profile> {
     profiles
 }
 
-/// Reads a profile's cookies, skipping expired and partitioned ones. `chromium_password` is the
+/// Reads a profile's cookies, skipping expired ones. `chromium_password` is the
 /// macOS Keychain password from [`chromium_password`]; without it, encrypted Chromium cookies
 /// count as unreadable. `now_unix` decides what has expired. For any OS, use
 /// [`read_cookies_with_keys`].
@@ -119,13 +128,15 @@ pub fn read_cookies(
             chromium::read_cookies(&profile.dir, &keys, now_unix)
         }
         Family::Safari => safari::read_cookies(profile, now_unix),
+        Family::Firefox if webkit::is(profile) => webkit::read_cookies(profile, now_unix),
         Family::Firefox => firefox::read_cookies(&profile.dir, now_unix),
     }
 }
 
-/// Reads a profile's cookies on any OS, skipping expired and partitioned ones. `keys` comes from
-/// [`chromium_keys`] and is ignored for other browser families, which don't encrypt cookies;
-/// without the right one, encrypted Chromium cookies count as unreadable.
+/// Reads a profile's cookies on any OS, skipping expired ones. `keys` comes from [`chromium_keys`]
+/// and is ignored for other browser families, which don't encrypt cookies. Encrypted Chromium
+/// cookies count as unreadable without a key, and are [`Error::Undecryptable`] when none opens with
+/// the keys given.
 pub fn read_cookies_with_keys(
     profile: &Profile,
     keys: &ChromiumKeys,
@@ -134,36 +145,70 @@ pub fn read_cookies_with_keys(
     match profile.family {
         Family::Chromium => chromium::read_cookies(&profile.dir, keys, now_unix),
         Family::Safari => read_cookies(profile, None, now_unix),
+        Family::Firefox if webkit::is(profile) => webkit::read_cookies(profile, now_unix),
         Family::Firefox => firefox::read_cookies(&profile.dir, now_unix),
     }
 }
 
-/// Reads a profile's recent browsing history (up to `limit` entries).
-pub fn read_history(profile: &Profile, limit: usize) -> Result<Vec<HistoryEntry>, Error> {
+/// Reads a profile's browsing history, newest first; past `limit` it only counts.
+pub fn read_history(profile: &Profile, limit: usize) -> Result<Readout<HistoryEntry>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_history(&profile.dir, limit),
+        Family::Firefox if webkit::is(profile) => webkit::read_history(profile, limit),
         Family::Firefox => firefox::read_history(&profile.dir, limit),
-        Family::Safari => Ok(Vec::new()),
+        Family::Safari => safari::read_history(&profile.dir, limit),
     }
 }
 
 /// Reads a profile's bookmarks.
-pub fn read_bookmarks(profile: &Profile) -> Result<Vec<Bookmark>, Error> {
+pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_bookmarks(&profile.dir),
+        Family::Firefox if webkit::is(profile) => webkit::read_bookmarks(profile),
         Family::Firefox => firefox::read_bookmarks(&profile.dir),
-        Family::Safari => Ok(Vec::new()),
+        Family::Safari => safari::read_bookmarks(&profile.dir),
     }
 }
 
-/// Reads and decrypts saved logins from a Chromium profile using `keys`.
+/// Reads the tabs a profile has open, their groups and workspaces, and the sites pinned in it.
+pub fn read_tabs(profile: &Profile) -> Result<Readout<OpenTab>, Error> {
+    tabs::read(profile)
+}
+
+/// Reads the camera, microphone and location answers a profile keeps for its sites. `now_unix` decides what
+/// has expired.
+pub fn read_permissions(
+    profile: &Profile,
+    now_unix: i64,
+) -> Result<Readout<SitePermission>, Error> {
+    permissions::read(profile, now_unix)
+}
+
+/// Reads a profile's search engines, their shortcuts and the one it searches with.
+pub fn read_search_engines(profile: &Profile) -> Result<Readout<SearchEngine>, Error> {
+    search_engines::read(profile)
+}
+
+/// Reads the icons a profile keeps for the sites `site_of` names, as PNG `data:` URLs of at most 16 KB, by that
+/// name. It names an address's site, or gives `None` where no icon is wanted.
+pub fn read_site_icons(
+    profile: &Profile,
+    site_of: &dyn Fn(&str) -> Option<String>,
+) -> Result<HashMap<String, String>, Error> {
+    site_icons::read(profile, site_of)
+}
+
+/// Reads and decrypts a profile's saved logins. Only Chromium needs `keys`; Firefox's own are in
+/// the profile.
 pub fn read_passwords_with_keys(
     profile: &Profile,
     keys: &ChromiumKeys,
 ) -> Result<Passwords, Error> {
     match profile.family {
         Family::Chromium => chromium::read_passwords(&profile.dir, keys),
-        Family::Safari | Family::Firefox => Ok(Passwords::default()),
+        Family::Firefox if webkit::is(profile) => Ok(webkit::read_passwords()),
+        Family::Firefox => firefox::read_passwords(&profile.dir),
+        Family::Safari => Err(Error::NotReadable("Safari's passwords")),
     }
 }
 
@@ -173,6 +218,7 @@ pub fn count_cookies(profile: &Profile) -> Result<usize, Error> {
     match profile.family {
         Family::Chromium => chromium::count_cookies(&profile.dir),
         Family::Safari => safari::count_cookies(profile),
+        Family::Firefox if webkit::is(profile) => webkit::count_cookies(profile),
         Family::Firefox => firefox::count_cookies(&profile.dir),
     }
 }
@@ -184,38 +230,48 @@ pub fn chromium_password(service: &str, account: Option<&str>) -> Result<Vec<u8>
     if service == OFF_LIMITS_KEY {
         return Err(Error::Keychain(KeychainError::NotFound));
     }
-    use security_framework::item::{ItemClass, ItemSearchOptions, SearchResult};
-    use security_framework::passwords;
+    if let Some(account) = account {
+        use security_framework::passwords::get_generic_password;
+        match get_generic_password(service, account).map_err(keychain_error) {
+            Ok(data) => return Ok(data),
+            Err(Error::Keychain(KeychainError::NotFound)) => {}
+            Err(err) => return Err(err),
+        }
+    }
+    keychain_item(|search| _ = search.service(service))
+}
 
+#[cfg(target_os = "macos")]
+fn keychain_error(err: security_framework::base::Error) -> Error {
     // Security framework status codes (SecBase.h).
     const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
     const ERR_SEC_USER_CANCELED: i32 = -128;
     const ERR_SEC_AUTH_FAILED: i32 = -25293;
     const ERR_SEC_INTERACTION_NOT_ALLOWED: i32 = -25308;
 
-    let map = |err: security_framework::base::Error| {
-        Error::Keychain(match err.code() {
-            ERR_SEC_ITEM_NOT_FOUND => KeychainError::NotFound,
-            ERR_SEC_USER_CANCELED | ERR_SEC_AUTH_FAILED | ERR_SEC_INTERACTION_NOT_ALLOWED => {
-                KeychainError::Denied
-            }
-            _ => KeychainError::Other(err.to_string()),
-        })
-    };
-    if let Some(account) = account {
-        match passwords::get_generic_password(service, account).map_err(map) {
-            Ok(data) => return Ok(data),
-            Err(Error::Keychain(KeychainError::NotFound)) => {}
-            Err(err) => return Err(err),
+    Error::Keychain(match err.code() {
+        ERR_SEC_ITEM_NOT_FOUND => KeychainError::NotFound,
+        ERR_SEC_USER_CANCELED | ERR_SEC_AUTH_FAILED | ERR_SEC_INTERACTION_NOT_ALLOWED => {
+            KeychainError::Denied
         }
-    }
-    let results = ItemSearchOptions::new()
+        _ => KeychainError::Other(err.to_string()),
+    })
+}
+
+/// The first generic password in the login Keychain that `by` narrows the search to.
+#[cfg(target_os = "macos")]
+fn keychain_item(
+    by: impl FnOnce(&mut security_framework::item::ItemSearchOptions),
+) -> Result<Vec<u8>, Error> {
+    use security_framework::item::{ItemClass, ItemSearchOptions, SearchResult};
+
+    let mut search = ItemSearchOptions::new();
+    search
         .class(ItemClass::generic_password())
-        .service(service)
         .load_data(true)
-        .limit(1i64)
-        .search()
-        .map_err(map)?;
+        .limit(1i64);
+    by(&mut search);
+    let results = search.search().map_err(keychain_error)?;
     results
         .into_iter()
         .find_map(|result| match result {
@@ -312,6 +368,11 @@ fn app_path(app_dirs: &[&Path], bundles: &[&str]) -> Option<PathBuf> {
     Some(layout::join_rel(dir, bundle))
 }
 
+/// Whether the app bundle at `app` is a copy of Brigadier: the release or a development one.
+fn is_brigadier(app: &Path) -> bool {
+    default_browser::app_bundle_id(app).is_some_and(|id| id.starts_with("sh.brigadier."))
+}
+
 /// Whether the app bundle at `app` says it opens web links (`http`/`https` among its
 /// `CFBundleURLSchemes`), as every browser does and apps built on Chromium (Electron) don't.
 fn opens_web_links(app: &Path) -> bool {
@@ -342,42 +403,8 @@ fn existing_app(app_dirs: &[&Path], bundle: &str) -> Option<PathBuf> {
         .find(|path| path.exists())
 }
 
-/// Session cookies bound to the source browser (rolling tokens or hardware DBSC keys): cloning
-/// them into another browser causes server-side replay detection that signs out the source browser.
-pub(crate) fn is_bound_auth_cookie(host: &str, name: &str) -> bool {
-    let bare = host.trim_start_matches('.').to_ascii_lowercase();
-    let is_google = bare == "google.com"
-        || bare.ends_with(".google.com")
-        || bare == "youtube.com"
-        || bare.ends_with(".youtube.com");
-    if !is_google {
-        return false;
-    }
-    matches!(
-        name,
-        "SID"
-            | "HSID"
-            | "SSID"
-            | "APISID"
-            | "SAPISID"
-            | "LSID"
-            | "OSID"
-            | "SIDCC"
-            | "__Secure-OSID"
-            | "__Host-GAPS"
-            | "__Host-1PLSID"
-            | "__Host-3PLSID"
-            | "__Secure-1PSID"
-            | "__Secure-3PSID"
-            | "__Secure-1PAPISID"
-            | "__Secure-3PAPISID"
-            | "__Secure-1PSIDTS"
-            | "__Secure-3PSIDTS"
-            | "__Secure-1PSIDCC"
-            | "__Secure-3PSIDCC"
-            | "__Secure-1PSIDRT"
-            | "__Secure-3PSIDRT"
-    )
+fn is_web(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
 }
 
 /// Lowercase ASCII key for a browser id, e.g. "Google Chrome Beta" → "google-chrome-beta".

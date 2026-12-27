@@ -1,18 +1,20 @@
 //! Opening a browser's database without touching or locking it.
 //!
-//! On macOS and Linux, the database and any `-wal`, `-shm` or `-journal` sidecars are copied to a
-//! private temporary folder first, then copied page by page into an in-memory SQLite database. That
-//! way a running browser can stay open without sharing locks or being touched on disk.
+//! The database and its `-wal` or `-journal` sidecar are copied to a private temporary folder first,
+//! then copied page by page into an in-memory SQLite database. That way a running browser can stay
+//! open without sharing locks or being touched on disk. A copy the browser wrote during is taken
+//! again (see [`settled`]).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::{Connection, ErrorCode, OpenFlags};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, ErrorCode, OpenFlags, Row};
 
-use crate::Error;
+use crate::{Error, LeftOut};
 
 /// Pages copied per backup step.
 const PAGES_PER_STEP: i32 = 256;
@@ -23,10 +25,11 @@ const BUSY_PAUSE: Duration = Duration::from_millis(50);
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-struct TempDir(PathBuf);
+/// A private folder that goes with it.
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn create() -> Result<Self, Error> {
+    pub(crate) fn create() -> Result<Self, Error> {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir =
             std::env::temp_dir().join(format!("brigadier-browser-db-{}-{seq}", std::process::id()));
@@ -46,7 +49,48 @@ impl Drop for TempDir {
     }
 }
 
-/// Copies `path` (and any SQLite WAL/SHM/journal sidecars) into a private temp folder, then copies
+/// Runs `copy` until what it reads is the same after it as before, by `state`, so a running
+/// browser's writes never land half in the copy.
+pub(crate) fn settled<S: PartialEq>(
+    path: &Path,
+    state: impl Fn() -> Result<S, Error>,
+    copy: impl Fn() -> Result<(), Error>,
+) -> Result<(), Error> {
+    for _ in 0..BUSY_RETRIES {
+        let before = state()?;
+        match copy() {
+            Ok(()) if state()? == before => return Ok(()),
+            // A file listed a moment ago was replaced.
+            Ok(()) | Err(Error::NotFound(_)) => std::thread::sleep(BUSY_PAUSE),
+            Err(err) => return Err(err),
+        }
+    }
+    Err(Error::Locked(path.to_owned()))
+}
+
+/// `path` with `suffix` added to its file name.
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// The size and last write of a database and each of its sidecars that exists.
+fn database_state(path: &Path) -> Result<Vec<Option<(u64, SystemTime)>>, Error> {
+    ["", "-wal", "-journal"]
+        .iter()
+        .map(|suffix| {
+            let file = sidecar(path, suffix);
+            match std::fs::metadata(&file).and_then(|meta| Ok((meta.len(), meta.modified()?))) {
+                Ok(state) => Ok(Some(state)),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(err) => Err(io_error(&file, err)),
+            }
+        })
+        .collect()
+}
+
+/// Copies `path` (and any SQLite WAL/journal sidecar) into a private temp folder, then copies
 /// that snapshot into an in-memory SQLite connection so the live browser database is never locked.
 pub(crate) fn open_copy(path: &Path) -> Result<Connection, Error> {
     // Opening the file first gives the precise OS error (SQLite reports any failure to open as
@@ -57,33 +101,11 @@ pub(crate) fn open_copy(path: &Path) -> Result<Connection, Error> {
     }
     let stage = TempDir::create()?;
     let target = stage.0.join("db.sqlite");
-    std::fs::copy(path, &target).map_err(|err| io_error(path, err))?;
-    let clear_ro = |p: &Path| {
-        if let Ok(mut perms) = std::fs::metadata(p).map(|m| m.permissions())
-            && perms.readonly()
-        {
-            #[allow(clippy::permissions_set_readonly_false)]
-            perms.set_readonly(false);
-            let _ = std::fs::set_permissions(p, perms);
-        }
-    };
-    clear_ro(&target);
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let mut sidecar = path.as_os_str().to_owned();
-        sidecar.push(suffix);
-        let sidecar = PathBuf::from(sidecar);
-        if sidecar.is_file() {
-            let mut dest = target.as_os_str().to_owned();
-            dest.push(suffix);
-            let dest = PathBuf::from(dest);
-            // A sidecar can disappear between check and copy if the browser checkpoints it.
-            match std::fs::copy(&sidecar, &dest) {
-                Ok(_) => clear_ro(&dest),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                Err(err) => return Err(io_error(&sidecar, err)),
-            }
-        }
-    }
+    settled(
+        path,
+        || database_state(path),
+        || copy_database(path, &target),
+    )?;
     // Open the private temp copy directly by OS path (works identically on Windows, macOS and
     // Linux without `file:` URI encoding quirks, and lets SQLite replay any copied `-wal` cleanly).
     let source = Connection::open_with_flags(
@@ -120,6 +142,79 @@ pub(crate) fn open_copy(path: &Path) -> Result<Connection, Error> {
         }
     }
     Ok(copy)
+}
+
+/// Copies a database file and its sidecars to `target`, in place of an earlier try.
+fn copy_database(path: &Path, target: &Path) -> Result<(), Error> {
+    let clear_ro = |p: &Path| {
+        if let Ok(mut perms) = std::fs::metadata(p).map(|m| m.permissions())
+            && perms.readonly()
+        {
+            #[allow(clippy::permissions_set_readonly_false)]
+            perms.set_readonly(false);
+            let _ = std::fs::set_permissions(p, perms);
+        }
+    };
+    std::fs::copy(path, target).map_err(|err| io_error(path, err))?;
+    clear_ro(target);
+    // Not `-shm`: SQLite builds it again from the `-wal`, and Windows locks it while it's in use.
+    for suffix in ["-wal", "-journal"] {
+        let from = sidecar(path, suffix);
+        let dest = sidecar(target, suffix);
+        match std::fs::copy(&from, &dest) {
+            Ok(_) => clear_ro(&dest),
+            // Not there, or checkpointed away: an earlier try's copy goes too.
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let _ = std::fs::remove_file(&dest);
+            }
+            Err(err) => return Err(io_error(&from, err)),
+        }
+    }
+    Ok(())
+}
+
+/// Hands every row of `sql` to `each`. A row it can't make sense of counts as `malformed`, and when
+/// the database itself is broken partway, the rows past that point count as `damaged`.
+pub(crate) fn each_row(
+    conn: &Connection,
+    sql: &str,
+    left: &mut LeftOut,
+    mut each: impl FnMut(&Row<'_>, &mut LeftOut) -> rusqlite::Result<()>,
+) -> Result<(), Error> {
+    let mut stmt = conn.prepare(sql)?;
+    let mut rows = stmt.query([])?;
+    let mut seen = 0usize;
+    loop {
+        match rows.next() {
+            Ok(Some(row)) => {
+                seen += 1;
+                if each(row, left).is_err() {
+                    left.add("malformed", 1);
+                }
+            }
+            Ok(None) => return Ok(()),
+            Err(err) if seen == 0 => return Err(err.into()),
+            Err(_) => {
+                let all = conn
+                    .query_row(&format!("SELECT COUNT(*) FROM ({sql})"), [], |row| {
+                        row.get::<_, i64>(0)
+                    })
+                    .ok()
+                    .and_then(|all| usize::try_from(all).ok())
+                    .unwrap_or(0);
+                left.add("damaged", all.saturating_sub(seen).max(1));
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// A text column for showing: empty for null, and with any bytes that aren't UTF-8 replaced.
+pub(crate) fn text(row: &Row<'_>, index: usize) -> rusqlite::Result<String> {
+    Ok(match row.get_ref(index)? {
+        ValueRef::Text(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        _ => String::new(),
+    })
 }
 
 /// The column names of `table`, empty when the table doesn't exist. Browsers add and rename

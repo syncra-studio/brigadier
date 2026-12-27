@@ -148,6 +148,9 @@ pub(in crate::sim) fn fill(
         Ok(None) => return Err(format!("Not sent: no saved credential `{cred}`.")),
         Err(e) => return Err(format!("Could not open Brigadier's credential store: {e}")),
     };
+    if item.kind == "address" {
+        return Err("Not sent: an address fills only a page in Brigadier's browser. Type it instead, once the user says what it is.".into());
+    }
     let mut now = screen::read(data, here, me, d)?;
     if now.owner {
         return Err(format!("Not sent: {OWNER}."));

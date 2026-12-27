@@ -117,8 +117,8 @@ impl super::Tabs {
     }
 
     /// Where a tab the user opens goes: beside the one in front, past the rest of its group, so it
-    /// never splits one [D793].
-    pub(super) fn beside(&self) -> usize {
+    /// never splits one [D793]; one `behind` past those it opened too, so links keep their order.
+    pub(super) fn beside(&self, behind: bool) -> usize {
         let Some(at) = self.at(&self.active) else {
             return 0;
         };
@@ -127,7 +127,9 @@ impl super::Tabs {
         let rest = self.tabs[at + 1..].iter();
         at + 1
             + rest
-                .take_while(|t| mine.is_some() && key(t) == mine)
+                .take_while(|t| {
+                    (mine.is_some() && key(t) == mine) || (behind && t.opener == self.active)
+                })
                 .count()
     }
 }

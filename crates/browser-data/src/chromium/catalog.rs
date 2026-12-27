@@ -113,9 +113,15 @@ pub(super) const KNOWN: &[Known] = &[
         "Opera",
         "Opera.app",
     ),
-    // A best guess: a Chromium-based browser whose layout isn't confirmed. The generic scan
-    // below finds it too if it keeps its data elsewhere.
-    known("Thor", "Thor", "thor", "Thor", "Thor.app"),
+    // Its Keychain entry is Opera's.
+    known(
+        "com.operasoftware.OperaGX",
+        "Opera GX",
+        "opera-gx",
+        "Opera",
+        "Opera GX.app",
+    ),
+    known("Comet", "Comet", "comet", "Comet", "Comet.app"),
 ];
 
 const fn known(
@@ -134,7 +140,7 @@ const fn known(
         b"Microsoft Edge" => "Microsoft Edge Safe Storage",
         b"Vivaldi" => "Vivaldi Safe Storage",
         b"Opera" => "Opera Safe Storage",
-        b"Thor" => "Thor Safe Storage",
+        b"Comet" => "Comet Safe Storage",
         // Helium names its entry differently from the other Chromium builds.
         b"Helium" => "Helium Storage Key",
         _ => panic!("add the Keychain service for this account"),
@@ -182,8 +188,8 @@ const fn windows(
     }
 }
 
-// Keys match macOS's, so a browser is one source on any OS. Paths are the vendors' usual defaults,
-// recalled rather than checked against a real Windows machine.
+// Keys match macOS's, so a browser is one source on any OS. Folders are from Chromium's docs, Brave's
+// source, and the vendors' help pages and forums; none was checked on a real Windows machine.
 pub(super) const WINDOWS_KNOWN: &[WindowsKnown] = {
     use WindowsBase::{Local, Roaming};
     &[
@@ -278,6 +284,13 @@ pub(super) const WINDOWS_KNOWN: &[WindowsKnown] = {
             "vivaldi",
             &["Vivaldi/Application/vivaldi.exe"],
         ),
+        windows(
+            Local,
+            "Perplexity/Comet/User Data",
+            "Comet",
+            "comet",
+            &["Perplexity/Comet/Application/comet.exe"],
+        ),
         // Opera keeps its data under Roaming, with its single profile often in the root.
         windows(
             Roaming,
@@ -312,9 +325,8 @@ pub(super) struct LinuxKnown {
     pub(super) flatpak: Option<&'static str>,
 }
 
-// The folders and `secret` names of the stable channels agree with bb's `sources.ts`. The other
-// channels, Snap and Flatpak paths are the vendors' usual defaults, recalled rather than checked
-// against a real machine.
+// The folders and `secret` names of the stable channels agree with bb's `sources.ts`; Flatpak ids are
+// Flathub's. None was checked on a real Linux machine.
 pub(super) const LINUX_KNOWN: &[LinuxKnown] = &[
     LinuxKnown {
         folder: "google-chrome",
@@ -341,7 +353,7 @@ pub(super) const LINUX_KNOWN: &[LinuxKnown] = &[
         secret: "chrome",
         bins: &["google-chrome-unstable"],
         snap: None,
-        flatpak: None,
+        flatpak: Some("com.google.ChromeDev"),
     },
     LinuxKnown {
         folder: "chromium",
@@ -377,7 +389,7 @@ pub(super) const LINUX_KNOWN: &[LinuxKnown] = &[
         secret: "msedge",
         bins: &["microsoft-edge-dev"],
         snap: None,
-        flatpak: None,
+        flatpak: Some("com.microsoft.EdgeDev"),
     },
     LinuxKnown {
         folder: "BraveSoftware/Brave-Browser",
@@ -423,5 +435,14 @@ pub(super) const LINUX_KNOWN: &[LinuxKnown] = &[
         bins: &["opera"],
         snap: Some(("opera", "current/.config/opera")),
         flatpak: Some("com.opera.Opera"),
+    },
+    LinuxKnown {
+        folder: "opera-gx",
+        browser: "Opera GX",
+        key: "opera-gx",
+        secret: "opera",
+        bins: &["opera-gx", "opera-gx-stable"],
+        snap: None,
+        flatpak: Some("com.opera.opera-gx"),
     },
 ];

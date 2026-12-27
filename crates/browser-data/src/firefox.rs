@@ -1,257 +1,61 @@
-//! Firefox: discovers profiles from `profiles.ini` and reads cookies, history and bookmarks.
+//! Firefox and the browsers built on it: cookies, history and bookmarks. Their profiles are found in
+//! [`discovery`], and saved passwords read in [`passwords`].
 
-use std::path::{Path, PathBuf};
+mod discovery;
+mod passwords;
 
-use crate::sqlite::{columns, open_copy};
-use crate::{
-    Bookmark, Cookie, Cookies, Error, Family, HistoryEntry, Layout, Profile, SameSite,
-    existing_app, probe,
-};
+use std::cmp::Reverse;
+use std::collections::HashMap;
+use std::path::Path;
 
-/// Discovers Firefox profiles on macOS, Windows and Linux (including Ubuntu Snap and Flatpak).
-pub(crate) fn discover(layout: &Layout) -> Vec<Profile> {
-    let (roots, app) = match layout {
-        Layout::Macos { home, app_dirs } => {
-            let dirs: Vec<&Path> = app_dirs.iter().map(PathBuf::as_path).collect();
-            (
-                vec![home.join("Library/Application Support/Firefox")],
-                existing_app(&dirs, "Firefox.app"),
-            )
-        }
-        Layout::Windows {
-            roaming_app_data,
-            app_dirs,
-            ..
-        } => {
-            let dirs: Vec<&Path> = app_dirs.iter().map(PathBuf::as_path).collect();
-            (
-                vec![roaming_app_data.join("Mozilla/Firefox")],
-                crate::app_path(&dirs, &["Mozilla Firefox/firefox.exe"]),
-            )
-        }
-        Layout::Linux {
-            home, path_dirs, ..
-        } => {
-            let dirs: Vec<&Path> = path_dirs.iter().map(PathBuf::as_path).collect();
-            (
-                vec![
-                    home.join(".mozilla/firefox"),
-                    home.join("snap/firefox/common/.mozilla/firefox"),
-                    home.join(".var/app/org.mozilla.firefox/.mozilla/firefox"),
-                ],
-                crate::app_path(&dirs, &["firefox", "firefox-esr"]),
-            )
-        }
-    };
-    let mut seen_dirs = std::collections::HashSet::new();
-    let mut profiles = Vec::new();
-    for root in roots {
-        let ini_path = root.join("profiles.ini");
-        let Ok(text) = std::fs::read_to_string(&ini_path) else {
-            continue;
-        };
-        let parsed = parse_profiles_ini(&text);
-        for entry in parsed {
-            let dir = if entry.is_relative {
-                root.join(&entry.path)
-            } else {
-                PathBuf::from(&entry.path)
-            };
-            if !dir.is_dir() {
-                continue;
-            }
-            let canon = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-            if !seen_dirs.insert(canon) {
-                continue;
-            }
-            let (has_cookies, cookies_ok) = probe(&dir.join("cookies.sqlite"));
-            let (has_places, places_ok) = probe(&dir.join("places.sqlite"));
-            if !has_cookies && !has_places {
-                continue;
-            }
-            let last_used_ms = [dir.join("places.sqlite"), dir.join("cookies.sqlite")]
-                .iter()
-                .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
-                .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
-                .max();
-            let dir_key = dir
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&entry.name);
-            profiles.push(Profile {
-                id: format!("firefox/{dir_key}"),
-                browser: "Firefox".to_owned(),
-                name: entry.name,
-                family: Family::Firefox,
-                dir,
-                app_path: app.clone(),
-                keychain_service: None,
-                keychain_account: None,
-                local_state: None,
-                linux_secret_application: None,
-                has_cookies,
-                has_history: has_places,
-                has_bookmarks: has_places,
-                has_passwords: false,
-                readable: (!has_cookies || cookies_ok) && (!has_places || places_ok),
-                is_default: entry.is_default,
-                last_used_ms,
-            });
-        }
-    }
-    profiles
-}
+pub(crate) use discovery::{discover, is_known_key};
+pub(crate) use passwords::read as read_passwords;
 
-struct IniProfile {
-    name: String,
-    path: String,
-    is_relative: bool,
-    is_default: bool,
-}
+use crate::sqlite::{columns, each_row, open_copy, text};
+use crate::{Bookmark, Cookie, Cookies, Error, HistoryEntry, LeftOut, Readout, SameSite, is_web};
 
-fn parse_profiles_ini(text: &str) -> Vec<IniProfile> {
-    let mut out = Vec::new();
-    let mut in_profile = false;
-    let mut name = String::new();
-    let mut path = String::new();
-    let mut is_relative = true;
-    let mut is_default = false;
-    let mut install_default: Option<String> = None;
-    let mut in_install = false;
-
-    let flush = |out: &mut Vec<IniProfile>,
-                 in_p: &mut bool,
-                 name: &mut String,
-                 path: &mut String,
-                 rel: &mut bool,
-                 def: &mut bool| {
-        if *in_p && !path.is_empty() {
-            out.push(IniProfile {
-                name: if name.is_empty() {
-                    path.clone()
-                } else {
-                    std::mem::take(name)
-                },
-                path: std::mem::take(path),
-                is_relative: *rel,
-                is_default: *def,
-            });
-        }
-        *in_p = false;
-        name.clear();
-        path.clear();
-        *rel = true;
-        *def = false;
-    };
-
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            flush(
-                &mut out,
-                &mut in_profile,
-                &mut name,
-                &mut path,
-                &mut is_relative,
-                &mut is_default,
-            );
-            let section = &line[1..line.len() - 1];
-            in_profile = section.starts_with("Profile");
-            in_install = section.starts_with("Install");
-            continue;
-        }
-        let Some((k, v)) = line.split_once('=') else {
-            continue;
-        };
-        let (k, v) = (k.trim(), v.trim());
-        if in_install && k == "Default" && install_default.is_none() {
-            install_default = Some(v.to_owned());
-        } else if in_profile {
-            match k {
-                "Name" => name = v.to_owned(),
-                "Path" => path = v.to_owned(),
-                "IsRelative" => is_relative = v != "0",
-                "Default" => is_default = v == "1",
-                _ => {}
-            }
-        }
-    }
-    flush(
-        &mut out,
-        &mut in_profile,
-        &mut name,
-        &mut path,
-        &mut is_relative,
-        &mut is_default,
-    );
-    if let Some(def_path) = install_default {
-        for p in &mut out {
-            p.is_default = p.path == def_path;
-        }
-    }
-    out
-}
-
-/// Reads unencrypted cookies from Firefox's `cookies.sqlite` (`moz_cookies`).
+/// Reads the cookies in `cookies.sqlite`, which Firefox doesn't encrypt.
 pub(crate) fn read_cookies(dir: &Path, now_unix: i64) -> Result<Cookies, Error> {
     let conn = open_copy(&dir.join("cookies.sqlite"))?;
     let cols = columns(&conn, "moz_cookies")?;
     if !cols.contains("host") || !cols.contains("name") {
         return Err(Error::Format("no Firefox moz_cookies table".to_owned()));
     }
-    let same_site_col = if cols.contains("sameSite") {
-        "sameSite"
-    } else {
-        "-1"
-    };
-    let origin_attr_col = if cols.contains("originAttributes") {
-        "originAttributes"
-    } else {
-        "''"
+    let pick = |name: &'static str, fallback: &'static str| {
+        if cols.contains(name) { name } else { fallback }
     };
     let sql = format!(
-        "SELECT host, name, value, path, expiry, isSecure, isHttpOnly, {same_site_col}, {origin_attr_col} FROM moz_cookies"
+        "SELECT host, name, value, path, expiry, isSecure, isHttpOnly, {}, {}, {} FROM moz_cookies",
+        pick("sameSite", "-1"),
+        pick("originAttributes", "''"),
+        pick("schemeMap", "0"),
     );
-    let mut stmt = conn.prepare(&sql)?;
-    let mut rows = stmt.query([])?;
     let mut out = Cookies::default();
-    while let Some(row) = rows.next()? {
+    let mut left = LeftOut::default();
+    each_row(&conn, &sql, &mut left, |row, left| {
+        let number = |index| row.get::<_, Option<i64>>(index);
         let host: String = row.get(0)?;
-        let origin_attr: String = row.get::<_, Option<String>>(8)?.unwrap_or_default();
-        if !origin_attr.is_empty() {
-            if origin_attr.contains("partitionKey=") {
-                out.partitioned += 1;
-            }
-            continue;
+        // What sets a cookie apart from the site's ordinary one, such as `^userContextId=2`.
+        let apart = text(row, 8)?;
+        if apart.contains("partitionKey=") || apart.contains("firstPartyDomain=") {
+            out.partitioned += 1;
+            return Ok(());
+        }
+        if !apart.is_empty() {
+            left.add("container", 1);
+            return Ok(());
         }
         let name: String = row.get(1)?;
-        if crate::is_bound_auth_cookie(&host, &name) {
-            out.skipped_bound += 1;
-            continue;
-        }
-        let expiry: i64 = row.get::<_, Option<i64>>(4)?.unwrap_or(0);
-        // Firefox stores expiry in seconds (newer versions may store milliseconds if > 1e12).
-        let expires_unix = if expiry <= 0 {
-            None
-        } else if expiry > 1_000_000_000_000 {
-            Some(expiry / 1_000)
-        } else {
-            Some(expiry)
+        // Newer versions store milliseconds, older ones seconds.
+        let expires_unix = match number(4)?.unwrap_or(0) {
+            ..=0 => None,
+            ms @ 1_000_000_000_001.. => Some(ms / 1_000),
+            secs => Some(secs),
         };
-        if expires_unix.is_some_and(|e| e < now_unix) {
+        if expires_unix.is_some_and(|at| at < now_unix) {
             out.expired += 1;
-            continue;
+            return Ok(());
         }
-        let same_site = match row.get::<_, Option<i64>>(7)?.unwrap_or(-1) {
-            0 => Some(SameSite::None),
-            1 => Some(SameSite::Lax),
-            2 => Some(SameSite::Strict),
-            _ => None,
-        };
         out.cookies.push(Cookie {
             name,
             value: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
@@ -261,12 +65,20 @@ pub(crate) fn read_cookies(dir: &Path, now_unix: i64) -> Result<Cookies, Error> 
                 .get::<_, Option<String>>(3)?
                 .unwrap_or_else(|| "/".to_owned()),
             expires_unix,
-            secure: row.get::<_, Option<i64>>(5)?.unwrap_or(0) != 0,
-            http_only: row.get::<_, Option<i64>>(6)?.unwrap_or(0) != 0,
-            same_site,
-            source_insecure: false,
+            secure: number(5)?.unwrap_or(0) != 0,
+            http_only: number(6)?.unwrap_or(0) != 0,
+            same_site: match number(7)? {
+                Some(0) => Some(SameSite::None),
+                Some(1) => Some(SameSite::Lax),
+                Some(2) => Some(SameSite::Strict),
+                _ => None,
+            },
+            // A set of the schemes that set it: 1 is http, 2 https.
+            source_insecure: number(9)? == Some(1),
         });
-    }
+        Ok(())
+    })?;
+    out.left = left;
     Ok(out)
 }
 
@@ -276,47 +88,126 @@ pub(crate) fn count_cookies(dir: &Path) -> Result<usize, Error> {
     Ok(usize::try_from(count).unwrap_or(0))
 }
 
-pub(crate) fn read_history(dir: &Path, limit: usize) -> Result<Vec<HistoryEntry>, Error> {
+/// Reads the pages the user visited, newest first. `places.sqlite` lists every address Firefox
+/// knows, so one without a visit is a bookmark and no part of the history.
+pub(crate) fn read_history(dir: &Path, limit: usize) -> Result<Readout<HistoryEntry>, Error> {
     let conn = open_copy(&dir.join("places.sqlite"))?;
-    let mut stmt = conn.prepare(
-        "SELECT url, COALESCE(title, ''), COALESCE(visit_count, 1), COALESCE(last_visit_date, 0)
-         FROM moz_places
-         WHERE (url LIKE 'http://%' OR url LIKE 'https://%') AND COALESCE(hidden, 0) = 0
-         ORDER BY last_visit_date DESC LIMIT ?1",
+    let mut out = Readout::default();
+    let items = &mut out.items;
+    each_row(
+        &conn,
+        "SELECT url, title, visit_count, typed, last_visit_date, hidden FROM moz_places
+         WHERE last_visit_date IS NOT NULL",
+        &mut out.left,
+        |row, left| {
+            let number = |index| row.get::<_, Option<i64>>(index);
+            let url: String = row.get(0)?;
+            if !is_web(&url) {
+                left.add("not_web", 1);
+                return Ok(());
+            }
+            // Frames and redirects, which Firefox itself doesn't list.
+            if number(5)?.unwrap_or(0) != 0 {
+                left.add("hidden", 1);
+                return Ok(());
+            }
+            let count = |n: Option<i64>| u32::try_from(n.unwrap_or(0).max(0)).unwrap_or(u32::MAX);
+            items.push(HistoryEntry {
+                url,
+                title: text(row, 1)?,
+                visit_count: count(number(2)?).max(1),
+                typed_count: count(number(3)?),
+                last_visit_ms: (row.get::<_, i64>(4)? / 1_000).max(0),
+            });
+            Ok(())
+        },
     )?;
-    let mut rows = stmt.query([i64::try_from(limit).unwrap_or(2000)])?;
-    let mut out = Vec::new();
-    while let Some(row) = rows.next()? {
-        let raw_usec: i64 = row.get(3)?;
-        out.push(HistoryEntry {
-            url: row.get(0)?,
-            title: row.get(1)?,
-            visit_count: u32::try_from(row.get::<_, i64>(2)?.max(1)).unwrap_or(1),
-            last_visit_ms: (raw_usec / 1_000).max(0),
-        });
-    }
+    items.sort_by_key(|entry| Reverse(entry.last_visit_ms));
+    let over = items.len().saturating_sub(limit);
+    items.truncate(limit);
+    out.left.add("over_limit", over);
     Ok(out)
 }
 
-pub(crate) fn read_bookmarks(dir: &Path) -> Result<Vec<Bookmark>, Error> {
+/// A bookmark folder: the one it's in, and its name.
+type Folders = HashMap<i64, (i64, String)>;
+
+/// Reads the bookmarks with the folders they're in.
+pub(crate) fn read_bookmarks(dir: &Path) -> Result<Readout<Bookmark>, Error> {
     let conn = open_copy(&dir.join("places.sqlite"))?;
-    let mut stmt = conn.prepare(
-        "SELECT COALESCE(b.title, p.title, p.url), p.url, COALESCE(parent.title, ''), COALESCE(b.dateAdded, 0)
-         FROM moz_bookmarks b
-         JOIN moz_places p ON b.fk = p.id
-         LEFT JOIN moz_bookmarks parent ON b.parent = parent.id
-         WHERE b.type = 1 AND (p.url LIKE 'http://%' OR p.url LIKE 'https://%')",
+    let mut out = Readout::default();
+    let mut folders = Folders::new();
+    let mut tags = None;
+    each_row(
+        &conn,
+        "SELECT id, parent, title, guid FROM moz_bookmarks WHERE type = 2",
+        &mut LeftOut::default(),
+        |row, _| {
+            let id: i64 = row.get(0)?;
+            let guid = text(row, 3)?;
+            let name = match guid.as_str() {
+                "root________" => String::new(),
+                "toolbar_____" => "Bookmarks Toolbar".to_owned(),
+                "menu________" => "Bookmarks Menu".to_owned(),
+                "unfiled_____" => "Other Bookmarks".to_owned(),
+                "mobile______" => "Mobile Bookmarks".to_owned(),
+                _ => text(row, 2)?,
+            };
+            if guid == "tags________" {
+                tags = Some(id);
+            }
+            folders.insert(id, (row.get::<_, Option<i64>>(1)?.unwrap_or(0), name));
+            Ok(())
+        },
     )?;
-    let mut rows = stmt.query([])?;
-    let mut out = Vec::new();
-    while let Some(row) = rows.next()? {
-        let added_usec: i64 = row.get(3)?;
-        out.push(Bookmark {
-            title: row.get(0)?,
-            url: row.get(1)?,
-            folder: row.get(2)?,
-            added_ms: (added_usec > 0).then_some(added_usec / 1_000),
-        });
-    }
+    let items = &mut out.items;
+    each_row(
+        &conn,
+        "SELECT b.parent, b.title, p.title, p.url, b.dateAdded
+         FROM moz_bookmarks b LEFT JOIN moz_places p ON b.fk = p.id
+         WHERE b.type = 1",
+        &mut out.left,
+        |row, left| {
+            let parent: i64 = row.get(0)?;
+            // Tagging a page adds a row of its own in the tag's folder, beside its bookmark.
+            if tags.is_some() && folders.get(&parent).map(|(above, _)| *above) == tags {
+                return Ok(());
+            }
+            let url: String = row.get(3)?;
+            if !is_web(&url) {
+                left.add("not_web", 1);
+                return Ok(());
+            }
+            let title = [text(row, 1)?, text(row, 2)?]
+                .into_iter()
+                .find(|title| !title.is_empty())
+                .unwrap_or_else(|| url.clone());
+            let added = row.get::<_, Option<i64>>(4)?.filter(|usec| *usec > 0);
+            items.push(Bookmark {
+                title,
+                url,
+                folder: folder_path(&folders, parent),
+                added_ms: added.map(|usec| usec / 1_000),
+            });
+            Ok(())
+        },
+    )?;
     Ok(out)
+}
+
+/// Every folder from the top down to `folder`, as `A / B`.
+fn folder_path(folders: &Folders, folder: i64) -> String {
+    let mut names = Vec::new();
+    let mut at = folder;
+    while let Some((above, name)) = folders.get(&at) {
+        // A broken file can put a folder inside itself.
+        if names.len() > folders.len() {
+            break;
+        }
+        names.push(name.as_str());
+        at = *above;
+    }
+    names.retain(|name| !name.is_empty());
+    names.reverse();
+    names.join(" / ")
 }

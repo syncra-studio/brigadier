@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import { profileCounts, reloadProfileTabs, useDefaultProfile, useProfiles } from "../browser/profiles";
+import { clearSitePermissions } from "../browser/site-permissions";
 import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
@@ -11,12 +12,12 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { showToast } from "../components/toast";
 import { Trash } from "../icons";
-import { Images } from "../icons/browser";
+import { Camera, Images } from "../icons/browser";
 import { History } from "../icons/note";
 import { errorText, run } from "../onboarding/api";
 
 /** Which profile's data a Settings page shows: clearing is each profile's own. */
-function ProfilePicker({ value, onChange }: { value: string; onChange: (profile: string) => void }) {
+export function ProfilePicker({ value, onChange }: { value: string; onChange: (profile: string) => void }) {
   const profiles = useProfiles();
   return (
     <SettingsCard>
@@ -39,11 +40,11 @@ const RANGES = [
 const HOUR = 60 * 60 * 1000;
 const SINCE: Record<ClearRange, number | null> = { hour: HOUR, day: 24 * HOUR, week: 7 * 24 * HOUR, month: 28 * 24 * HOUR, all: null };
 
-type Kind = "history" | "cookies" | "cache";
+type Kind = "history" | "cookies" | "cache" | "permissions";
 type ClearRequest = { sinceMs: number | null } & Record<Kind, boolean>;
 
-/** Picked when the dialog opens: everything. */
-const PICKED: Record<Kind, boolean> = { history: true, cookies: true, cache: true };
+/** Picked when the dialog opens: everything but the answers the user gave sites, which have no dates to clear by. */
+const PICKED: Record<Kind, boolean> = { history: true, cookies: true, cache: true, permissions: false };
 
 /** Rust clears what it keeps; main clears Chromium's, with Rust's dates for a range (main's browser/browserClearData.ts). */
 async function clearBrowsingData(profile: string, clear: ClearRequest): Promise<void> {
@@ -53,6 +54,7 @@ async function clearBrowsingData(profile: string, clear: ClearRequest): Promise<
   }
   // Local sites opened anyway ask again (main's browser/localCerts.ts forgets its copy with the cookies).
   if (clear.cookies) await data(["certs", "clear"]);
+  if (clear.permissions) await clearSitePermissions(profile);
   if (!clear.cookies && !clear.cache) return;
   const dated = clear.cookies && clear.sinceMs !== null ? await data(["dates", "since", String(clear.sinceMs)]) : null;
   await window.brigadierShell.profiles("clear", { profile, clear: { sinceMs: clear.sinceMs, cookies: clear.cookies, cache: clear.cache, dated } });
@@ -115,6 +117,7 @@ function ClearForm({ opened, clearing, setClearing, onDone, onCancel }: { opened
     { kind: "history", icon: <History />, label: "Browsing history", detail: "Clears visited pages and recent sites for the chosen time range. Bookmarks stay." },
     { kind: "cookies", icon: <Trash />, label: "Cookies and site data", detail: sitesLine(sites) },
     { kind: "cache", icon: <Images />, label: "Cached images and files", detail: "All of it, whatever the time range. Pages may load more slowly the next time." },
+    { kind: "permissions", icon: <Camera />, label: "Site permissions", detail: "All of them, whatever the time range. Sites ask again for your camera, microphone and location." },
   ];
   const clear = () => {
     const since = SINCE[range];

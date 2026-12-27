@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use super::catalog::*;
 use super::cookies_path;
 use crate::layout::join_rel;
-use crate::{Family, Layout, Profile, app_path, existing_app, key_for, opens_web_links, probe};
+use crate::{
+    Family, Layout, Profile, app_path, existing_app, is_brigadier, key_for, opens_web_links, probe,
+};
 
 /// Folders never treated as a browser even if they look like one.
 const SKIP: &[&str] = &["Google/Chrome for Testing"];
@@ -156,8 +158,9 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
             {
                 continue;
             }
-            let Some(app) =
-                existing_app(app_dirs, &format!("{folder}.app")).filter(|app| opens_web_links(app))
+            // Brigadier opens web links too, and is no browser to import from.
+            let Some(app) = existing_app(app_dirs, &format!("{folder}.app"))
+                .filter(|app| opens_web_links(app) && !is_brigadier(app))
             else {
                 continue;
             };
@@ -165,7 +168,8 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
             // same name.
             let mut key = key_for(&folder);
             if KNOWN.iter().any(|known| known.key == key)
-                || matches!(key.as_str(), "safari" | "firefox")
+                || key.starts_with("safari")
+                || crate::firefox::is_known_key(&key)
             {
                 key.push_str("-chromium");
             }
@@ -211,6 +215,8 @@ fn root_profiles(root: &Root) -> Vec<Profile> {
                 let name = info
                     .get("name")
                     .and_then(|name| name.as_str())
+                    // Opera writes an empty one.
+                    .filter(|name| !name.is_empty())
                     .unwrap_or(dir);
                 names.insert(dir.clone(), name.to_owned());
                 if let Some(secs) = info.get("active_time").and_then(|v| v.as_f64())
@@ -289,7 +295,14 @@ fn profile(
     let history = dir.join("History");
     let (has_cookies, cookies_readable) = probe(&cookies);
     let (has_history, history_readable) = probe(&history);
-    let has_bookmarks = dir.join("Bookmarks").is_file();
+    let has_bookmarks = [
+        "Bookmarks",
+        "AccountBookmarks",
+        "EncryptedBookmarks2",
+        "EncryptedAccountBookmarks2",
+    ]
+    .iter()
+    .any(|name| dir.join(name).is_file());
     let has_passwords =
         dir.join("Login Data").is_file() || dir.join("Login Data For Account").is_file();
     if !has_cookies && !has_history && !has_bookmarks && !has_passwords {

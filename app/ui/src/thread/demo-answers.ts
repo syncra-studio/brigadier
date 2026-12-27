@@ -68,15 +68,20 @@ onRun("browser - profiles", (args) => {
 });
 const source = (key: string, name: string, state: string, more: object = {}) => ({
   key, name, family: "chromium", appPath: "", state, signIns: true, record: null, imports: {}, firstImport: true, emptyProfiles: [],
-  profiles: [{ id: "Default", name: "Personal", cookies: 1240, isDefault: true, hasCookies: true, hasHistory: true, hasBookmarks: true, hasPasswords: true }, { id: "Profile 1", name: "Work", cookies: 380, isDefault: false, hasCookies: true, hasHistory: true }], ...more,
+  profiles: [{ id: "Default", name: "Personal", cookies: 1240, isDefault: true, hasCookies: true, hasHistory: true, hasBookmarks: true, hasPasswords: true, hasWallet: true }, { id: "Profile 1", name: "Work", cookies: 380, isDefault: false, hasCookies: true, hasHistory: true }], ...more,
 });
 onRun("browser - imports sources", () => ({
   sources: [source("one", "Browser One", "ready", { isDefault: true }), source("two", "Browser Two", "running"), source("three", "Browser Three", "needsFullDiskAccess", { family: "safari" })],
 }));
 const record = () => ({ atMs: Date.now(), profiles: ["Personal"] });
 onRun("browser - imports origins", () => ({ origins: {} }));
-onRun("browser - imports read", () => ({ type: "ready", cookies: Array.from({ length: 300 }, (_, n) => ({ n })), record: record() }));
-onRun("browser - imports place", () => ({ type: "done", record: record(), siteStorage: "copied", historyCount: 4210, bookmarksCount: 96, passwordsCount: 41 }));
+onRun("browser - imports read", () => ({ type: "ready", cookies: Array.from({ length: 300 }, (_, n) => ({ n })), left: [], error: null, record: record() }));
+onRun("browser - imports place", (words) => {
+  const kind = words[6] ?? "";
+  const added = { siteData: 58, history: 4210, bookmarks: 96, tabs: 34, permissions: 7, passwords: 41, addresses: 3, cards: 2 }[kind] ?? 0;
+  return { kind, found: added, added, already: 0, left: [], error: null };
+});
+onRun("browser - imports finished", () => ({ record: record() }));
 
 // Pairing a phone: a code, a phone that reads it after a moment, and the user's Allow.
 const remote = { on: false, offer: null as object | null, pending: null as object | null, devices: [] as object[] };

@@ -19,7 +19,7 @@ function when(atMs: number | undefined): string {
   return days <= 0 ? "Imported today" : days === 1 ? "Imported yesterday" : `Imported ${days} days ago`;
 }
 
-/** Which profiles' sign-ins to bring, each as a new profile or replacing one. A profile already imported from here defaults to replacing what it became. */
+/** Which profiles to bring, each as a new profile or replacing one. A profile already imported from here defaults to replacing what it became. */
 export function ProfileImportPick({ source, onCancel, onImport }: { source: ListedSource; onCancel: () => void; onImport: (source: ListedSource, choices: ImportChoice[]) => void }) {
   const profiles = useProfiles();
   const before = (id: string): BrowserProfile | undefined => profiles.find((profile) => profile.id === source.imports[id]?.into);
@@ -74,11 +74,6 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
           {reloading.map(({ name, tabs }) => `${counted(tabs, "open tab", "open tabs")} on ${name} will reload.`).join(" ")}
         </p>
       )}
-      {!source.signIns && (
-        <p data-slot="import-no-sign-ins" className="text-xs text-quiet-foreground">
-          {source.name}'s sign-ins stay behind: they are locked with a key Brigadier doesn't touch. You'll sign in again here.
-        </p>
-      )}
       {/* What each system lets come over of a Chromium browser's sign-ins (crates/browser-data/src/keys.rs). */}
       {source.signIns && source.family === "chromium" && PLATFORM === "win32" && (
         <p data-slot="import-locked-sign-ins" className="text-xs text-quiet-foreground">
@@ -102,14 +97,13 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
       )}
       <p className="text-xs text-quiet-foreground">
         {PLATFORM === "win32" ? `Close ${source.name} first. ` : `${source.name} can stay open while importing. `}
-        Your computer may ask you to allow access to its saved data.{" "}
         Passkeys aren't copied: use them from your phone, or save a new one in Brigadier Vault, when a site asks.
       </p>
       <DialogFooter>
         <Button variant="ghost" onClick={onCancel}>
-          Cancel
+          Back
         </Button>
-        <Primary disabled={chosen.length === 0 || twice || !source.signIns} onClick={() => onImport(source, chosen.map((each) => ({ id: each.id, name: each.name, into: targets[each.id] ?? "new" })))}>
+        <Primary disabled={chosen.length === 0 || twice} onClick={() => onImport(source, chosen.map((each) => ({ id: each.id, name: each.name, into: targets[each.id] ?? "new" })))}>
           Import {counted(chosen.length, "profile", "profiles")}
         </Primary>
       </DialogFooter>

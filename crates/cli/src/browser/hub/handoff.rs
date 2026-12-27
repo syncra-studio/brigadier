@@ -3,6 +3,7 @@
 
 use super::lock;
 use crate::owner;
+use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -22,8 +23,13 @@ pub(super) fn by(tab: &str, conn: Option<u64>) {
     };
 }
 
-/// `paused` with the app's `meta`: `{site, reason}` as it pauses, `{status, note}` as it's handed
-/// back. Without it (DevTools opening and shutting) the thread hears nothing.
+/// Whether `tab` waits on the user in one of this daemon's windows.
+pub(crate) fn waits(tab: &str) -> bool {
+    lock(&OPEN).contains_key(tab)
+}
+
+/// `paused` with the app's `meta`: `{site, reason, asked}` as it pauses (`asked`: its agent needs
+/// the user there, they didn't take it), `{status, note}` as it's handed back. Without it (DevTools opening and shutting) the thread hears nothing.
 pub(super) fn noted(data: &Path, session: &str, tab: &str, paused: bool, meta: &str) {
     let Ok(meta) = serde_json::from_str::<Value>(meta) else {
         return;
@@ -41,7 +47,8 @@ pub(super) fn noted(data: &Path, session: &str, tab: &str, paused: bool, meta: &
         true => {
             let key = (data.to_path_buf(), session.to_string());
             lock(&OPEN).insert(tab.to_string(), key);
-            json!({"kind": "browser_handoff", "tab": tab, "site": text("site", 200), "reason": text("reason", 300)})
+            json!({"kind": "browser_handoff", "tab": tab, "site": text("site", 200), "reason": text("reason", 300),
+                "asked": meta["asked"] == true})
         }
         false => {
             lock(&OPEN).remove(tab);
@@ -83,7 +90,10 @@ pub(super) fn closed(conn: u64) {
     }
 }
 
-fn tell(data: &Path, session: &str, item: Value) {
+/// Writes `item` to the chat, its host started again if it went: one left out would keep the chat
+/// waiting on the user.
+pub(crate) fn tell(data: &Path, session: &str, item: Value) {
+    let _ = core::load(data, session).and_then(|spec| owner::ensure(data, &spec));
     let note = json!({"event": "browser", "item": item});
     let _ = owner::call(data, session, json!({"op": "note", "data": note}));
 }

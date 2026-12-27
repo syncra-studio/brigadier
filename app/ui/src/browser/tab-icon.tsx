@@ -52,20 +52,9 @@ export function BrowserYourTurn({ tabId }: { tabId: string }) {
   return <span data-slot="browser-your-turn" className="min-w-0 truncate text-xs font-medium text-warning">Your turn</span>;
 }
 
-/** An agent's orange cursor, as Claude in Chrome's [D894]: on whatever an agent holds (a browser tab, a device, D75). */
-function AgentCursor() {
-  return (
-    <span data-slot="browser-tab-icon" data-agent aria-hidden="true" className="browser-tab-icon">
-      <svg viewBox="0 0 20 22">
-        <path d="M2 1.5 L2 17.5 L6.4 13.6 L9.3 20 L12.2 18.7 L9.4 12.4 L15.4 12.2 Z" />
-      </svg>
-    </span>
-  );
-}
-
 /**
  * The tab's icon: a spinner, a loaded favicon small inside its ring, then the whole favicon (the old app's
- * FaviconGlyph). While an agent holds the tab, its orange cursor instead, as Claude in Chrome's [D894].
+ * FaviconGlyph). While an agent holds the tab, its small orange cursor on the corner.
  */
 export function BrowserTabIcon({ tabId }: { tabId: string }) {
   const page = useBrowserPage(tabId);
@@ -76,13 +65,17 @@ export function BrowserTabIcon({ tabId }: { tabId: string }) {
   const [failed, setFailed] = useState<string | null>(null);
   const usable = !!favicon && favicon !== failed && favicon === loaded;
   const phase = loading ? (usable ? "loading-favicon" : "spinner-only") : "settled";
-  if (held) return <AgentCursor />;
   return (
     <span data-slot="browser-tab-icon" data-phase={phase} aria-hidden="true" aria-busy={loading} className="browser-tab-icon">
       <span className="browser-tab-favicon" data-visible={usable || !loading}>
         {favicon && favicon !== failed ? <img src={favicon} alt="" onLoad={() => setLoaded(favicon)} onError={() => setFailed(favicon)} /> : <Globe />}
       </span>
       {loading && <Spinner data-slot="favicon-spinner" className="browser-tab-spinner" />}
+      {held && (
+        <svg data-slot="browser-tab-agent" viewBox="0 0 20 22" className="browser-tab-agent">
+          <path d="M2 1.5 L2 17.5 L6.4 13.6 L9.3 20 L12.2 18.7 L9.4 12.4 L15.4 12.2 Z" />
+        </svg>
+      )}
     </span>
   );
 }

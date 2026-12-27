@@ -9,8 +9,9 @@ A question for your user or your lead goes by your question tool, never by send 
 its answer or, when it ends without one, its last words. So end your turn, or go on with other work.
 --timeout holds the command for the answer up to S seconds, at most 60; then it comes as a message.
 --reply answers the message you were sent with that id: only that ends its sender's wait.
-A back-and-forth between sessions stops after 8 hops, and a session after 20 messages a minute; only
-the user can let a stopped message through. Batch what you have to say into one message.
+A back-and-forth between sessions stops after 8 hops. You can send 20 messages a minute to each of
+your workers, and 20 a minute to all other sessions together; more are stopped. Only the user can
+let a stopped message through. Batch what you have to say into one message.
 Your worker's prompt or question waits on you alone, and names its request: answer that one with
 <worker>#<request>. --allow or --deny answers a prompt, a message a question as yours, --user as the
 user's, once they gave it to you after your worker asked. With --allow or --deny, --user passes the

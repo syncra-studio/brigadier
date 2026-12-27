@@ -29,12 +29,12 @@ import { Swap } from "./swap";
 
 /*
  * A turn's work in the browser, an app or a simulator, as its one card in the chat: the step in words, what it uses, and
- * a live picture of the page or window. It keeps its place and size as the steps go, and is one small row once they're done.
+ * a live picture of the page or window. It keeps its place and size as the steps go, and is one line once they're done.
  */
 
 const PICTURE = "aspect-16/10 w-full border-t border-code-card-edge";
 /** A card's small quiet line: where the work shows, or how it ended. */
-export const QUIET = "mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground svg:size-icon-sm svg:shrink-0";
+const QUIET = "mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground svg:size-icon-sm svg:shrink-0";
 
 /** The card. With `onOpen` a press anywhere on it shows the real thing, and it holds no buttons. */
 export function LiveCard({ icon, title, using: uses, turn = "", live = false, screen, children, action, onOpen, openLabel }: { icon: ReactNode; title: string; using: string; /** Its turn, whose words change in place. */ turn?: string; live?: boolean; /** What fills its picture's place, held from the start. */ screen?: ReactNode; children?: ReactNode; action?: ReactNode; onOpen?: () => void; openLabel?: string }) {
@@ -103,7 +103,7 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
     sim: useDeviceWork(session, on("sim"), live && surface === "sim"),
   };
   const { icon, uses, of, onOpen, note } = shows[surface];
-  const taken = usePicture(session, item.picture, live ? of : null);
+  const taken = usePicture(session, item.picture, live ? of : null, live);
   const picture = pictured(surface) ? taken : null;
   // On to other work, or waiting, the card rests on what was done.
   const moves = live && used.now && works;
@@ -111,7 +111,7 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
   const said = useHeld({ title: stepTitle(step, moves), uses, moves }, (words) => (live ? `${words.title}\n${words.uses}` : undefined));
   if (!live) {
     const names = usedNames(used.steps, shows.sim.name);
-    return <WorkedRow icon={icon} picture={picture} title={stepTitle(step)} used={newest.progress === "cancelled" ? WORDS.stopped(names) : names} onOpen={onOpen} />;
+    return <WorkedRow icon={icon} title={stepTitle(step)} used={newest.progress === "cancelled" ? WORDS.stopped(names) : names} onOpen={onOpen} />;
   }
   // What only the user can put right shows here; any other failure is the agent's to get past.
   const command = newest.command ?? newest.input;
@@ -133,11 +133,9 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
   );
 }
 
-/** The turn's work on screen once it's over: a small picture, what was done and what was used, or one line as any step's where it has no picture; a press opens its tab, if it's still there. */
-function WorkedRow({ icon, picture, title, used, onOpen }: { icon: ReactNode; picture: string | null | undefined; title: string; used: string; onOpen?: () => void }) {
-  const line = picture === null;
-  const look = line ? ROW : "flex w-fit max-w-full min-w-0 items-center gap-3 rounded-surface border border-code-card-edge bg-code-card p-2 pe-3 text-start";
-  const inside = line ? (
+/** The turn's work on screen once it's over, one line as any step's: what was done and what was used; a press opens its tab, if it's still there. */
+function WorkedRow({ icon, title, used, onOpen }: { icon: ReactNode; title: string; used: string; onOpen?: () => void }) {
+  const inside = (
     <>
       <span className="flex shrink-0 *:size-4">{icon}</span>
       <span className="min-w-0 truncate">
@@ -145,18 +143,10 @@ function WorkedRow({ icon, picture, title, used, onOpen }: { icon: ReactNode; pi
         <span className="text-row-object"> · {used}</span>
       </span>
     </>
-  ) : (
-    <>
-      <span className="h-9 w-14 shrink-0 overflow-hidden rounded-control">{picture && <img src={picture} alt="" className="size-full object-cover object-top" />}</span>
-      <span className="flex min-h-9 min-w-0 flex-col justify-center">
-        <span className="truncate text-sm leading-5.25 text-foreground">{title}</span>
-        <span className="truncate text-xs text-muted-foreground">{used}</span>
-      </span>
-    </>
   );
-  if (!onOpen) return <div className={look}>{inside}</div>;
+  if (!onOpen) return <div className={ROW}>{inside}</div>;
   return (
-    <button type="button" aria-label={`${title}. ${WORDS.openTab}`} onClick={onOpen} className={cx(look, line ? TOGGLE : "cursor-pointer transition-colors hover:border-resize-line focus-visible:focus-ring")}>
+    <button type="button" aria-label={`${title}. ${WORDS.openTab}`} onClick={onOpen} className={cx(ROW, TOGGLE)}>
       {inside}
     </button>
   );
@@ -236,7 +226,7 @@ function useDeviceWork(session: string, steps: ToolStep[], live: boolean): Shows
 }
 
 /** The line of a card that waits on the user. */
-export const WaitingLine = () => (
+const WaitingLine = () => (
   <span className="mt-1.5 flex items-center gap-1.5 text-xs text-warning">
     <StateDot tone="needs" />
     {WAITING_FOR_YOU}

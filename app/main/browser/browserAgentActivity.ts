@@ -1,14 +1,17 @@
 // What happens in a tab, for `brigadier browser events`: every guest's pages, network and console from Electron's own
 // events, so a tab needs no debugger for it. Metadata only, kept in memory, capped per tab: no request or response
-// bodies or credentials. Only Accept and Content-Type are checked to leave streams out of the settle.
+// bodies or credentials (browserAgentRequests.ts has those, masked). Only Accept and Content-Type are checked to leave
+// streams out of the settle.
 import type { Session, WebContents } from "electron";
 
 import { sweepNow, sweepSoon } from "./browserAgentSecrets";
 import { shownUrl } from "./browserShownUrl";
 
 type Kind = "navigation" | "network" | "console" | "error";
-type Line = { at: number; kind: Kind; text: string };
-type Pending = { guest: number; method: string; url: string; started: number; wait: boolean };
+/** A request as it ended: what finds its headers and body again (browserAgentRequests.ts). */
+export type Sent = { method: string; url: string; started: number; type: string; failed: boolean };
+type Line = { at: number; kind: Kind; text: string; sent?: Sent };
+type Pending = { guest: number; method: string; url: string; started: number; wait: boolean; type: string };
 type Tab = { lines: Line[]; next: number; started: number };
 const requestWaiters = new Map<number, Set<() => void>>();
 
@@ -30,9 +33,11 @@ function tabOf(guest: number): Tab {
   return tab;
 }
 
-function add(guest: number, kind: Kind, text: string): void {
+/** A request's line has its number, which `request` takes. */
+function add(guest: number, kind: Kind, text: string, sent?: Sent): void {
   const tab = tabOf(guest);
-  tab.lines.push({ at: tab.next++, kind, text: `${new Date().toTimeString().slice(0, 8)} ${text.slice(0, TEXT_MOST)}` });
+  const at = tab.next++;
+  tab.lines.push({ at, kind, text: `${new Date().toTimeString().slice(0, 8)} ${sent ? `#${at} ` : ""}${text.slice(0, TEXT_MOST)}`, sent });
   if (tab.lines.length > KEPT) tab.lines.shift();
 }
 
@@ -60,7 +65,7 @@ export function watchNetwork(session: Session): void {
     prunePending(now);
     const prior = pending.get(id);
     const wait = AWAITED.has(resourceType) && !eventStream(requestHeaders.Accept ?? requestHeaders.accept);
-    pending.set(id, { guest: webContentsId, method, url, started: prior?.started ?? now, wait });
+    pending.set(id, { guest: webContentsId, method, url, started: prior?.started ?? now, wait, type: resourceType });
     if (!prior && wait) started(webContentsId);
   });
   webRequest.onResponseStarted(({ id, responseHeaders }) => {
@@ -77,15 +82,15 @@ export function watchNetwork(session: Session): void {
     if (!guest) return;
     requestWaiters.get(guest)?.forEach((check) => check());
     const took = sent ? `, ${Date.now() - sent.started} ms` : "";
-    add(guest, "network", `${statusCode} ${method} ${shownUrl(url)} (${resourceType}${fromCache ? ", cached" : ""}${took})`);
+    add(guest, "network", `${statusCode} ${method} ${shownUrl(url)} (${resourceType}${fromCache ? ", cached" : ""}${took})`, { method, url, started: sent?.started ?? Date.now(), type: resourceType, failed: statusCode >= 400 });
   });
-  webRequest.onErrorOccurred(({ id, webContentsId, method, url, error }) => {
+  webRequest.onErrorOccurred(({ id, webContentsId, method, url, error, resourceType }) => {
     const sent = pending.get(id);
     pending.delete(id);
     const guest = webContentsId ?? sent?.guest;
     if (guest) {
       requestWaiters.get(guest)?.forEach((check) => check());
-      add(guest, "network", `failed ${method} ${shownUrl(url)}: ${error}`);
+      add(guest, "network", `failed ${method} ${shownUrl(url)} (${resourceType}): ${error}`, { method, url, started: sent?.started ?? Date.now(), type: resourceType, failed: true });
     }
   });
 }
@@ -178,7 +183,9 @@ export function watchActivity(guest: WebContents, isActive: (id: number) => bool
   });
   guest.on("console-message", ({ level, message, sourceId, lineNumber }) => {
     if (isActive(id)) sweepSoon(guest);
-    add(id, "console", `console ${level}: ${message} (${shownUrl(sourceId)}:${lineNumber})`);
+    // A promise nobody caught is said here alone, as an error of the page's like any other.
+    const kind = level === "error" && message.startsWith("Uncaught (in promise)") ? "error" : "console";
+    add(id, kind, `console ${level}: ${message} (${shownUrl(sourceId)}:${lineNumber})`);
   });
 }
 
@@ -188,11 +195,21 @@ export function forgetActivity(guest: number): void {
   requestWaiters.get(guest)?.forEach((check) => check());
 }
 
-/** What happened after line `since`, oldest first; `dropped` counts what no longer fits, and says so to the agent. */
-export function activityOf(guest: number, since: number, kinds: readonly string[]): { lines: string[]; next: number; dropped: number } {
+/** The files a page is made of: left out unless asked for, or one failed. */
+const STATIC = new Set(["stylesheet", "script", "image", "font", "media"]);
+
+type Activity = { lines: string[]; next: number; dropped: number; hidden: number };
+
+/**
+ * What happened after line `since`, oldest first, requests of `types` only ("all" for every one); `dropped` counts what
+ * no longer fits and `hidden` the static files left out, and both are said to the agent.
+ */
+export function activityOf(guest: number, since: number, kinds: readonly string[], types: readonly string[] = []): Activity {
   const tab = tabOf(guest);
   const wanted = (kind: string) => kinds.length === 0 || kinds.includes(kind);
-  const found = tab.lines.filter((line) => line.at > since && wanted(line.kind));
+  const ofType = (type: string, failed: boolean) => (types.length ? types.includes("all") || types.includes(type) : failed || !STATIC.has(type));
+  const all = tab.lines.filter((line) => line.at > since && wanted(line.kind));
+  const found = all.filter(({ sent }) => !sent || ofType(sent.type, sent.failed));
   const firstKept = tab.lines[0]?.at ?? tab.next;
   const gone = Math.max(0, firstKept - since - 1);
   const shown = found.slice(-ANSWER_MOST);
@@ -200,7 +217,13 @@ export function activityOf(guest: number, since: number, kinds: readonly string[
   if (wanted("network")) {
     const now = Date.now();
     prunePending(now);
-    for (const sent of pending.values()) if (sent.guest === guest) lines.push(`${sent.method} ${shownUrl(sent.url)} (no answer yet)`);
+    for (const sent of pending.values()) if (sent.guest === guest && ofType(sent.type, false)) lines.push(`${sent.method} ${shownUrl(sent.url)} (${sent.type}, no answer yet)`);
   }
-  return { lines, next: tab.next - 1, dropped: gone + found.length - shown.length };
+  return { lines, next: tab.next - 1, dropped: gone + found.length - shown.length, hidden: types.length ? 0 : all.length - found.length };
 }
+
+/** The request line `at` tells of, while it is kept. */
+export const requestAt = (guest: number, at: number): { text: string; sent: Sent } | undefined => {
+  const line = tabs.get(guest)?.lines.find((each) => each.at === at);
+  return line?.sent && { text: line.text, sent: line.sent };
+};

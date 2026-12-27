@@ -1,6 +1,7 @@
 import { run, store } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { selectTab } from "../shell/tab-store";
+import { typing } from "./focus-guard";
 import { agentPage } from "./layer";
 import { driverOf, isDriven, levelOf, pausedFor, type SignInStop } from "./pause";
 import { forgetPrAccess, type PrAccessIssue, prAccessSeen } from "./pr-access";
@@ -25,13 +26,6 @@ export function dismissSignInRejected(tab: string): void {
 /** The stop each tab last had: the user's Continue answers it, until its page stops being one or changes step. */
 const answered = new Map<string, { key: string; url: string }>();
 
-/** Don't yank the user out of typing in a composer/input when a background agent hits a sign-in page. */
-function userTypingInApp(): boolean {
-  const active = document.activeElement;
-  if (!(active instanceof HTMLElement)) return false;
-  return active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable;
-}
-
 /** Stops the agent driving `tab` for `stop`, unless the user already answered this exact URL+step. */
 export function stopAgent(tab: string, stop: SignInStop): boolean {
   const currentUrl = (() => { try { return agentPage(tab).element?.getURL() ?? ""; } catch { return ""; } })();
@@ -40,7 +34,7 @@ export function stopAgent(tab: string, stop: SignInStop): boolean {
   answered.set(tab, { key: stop.key, url: currentUrl });
   pausedFor(tab, stop);
   const owner = driverOf(tab);
-  if (owner && !userTypingInApp()) selectTab(owner.session, tab);
+  if (owner && !typing()) selectTab(owner.session, tab);
   return true;
 }
 

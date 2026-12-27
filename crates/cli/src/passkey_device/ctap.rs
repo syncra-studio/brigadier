@@ -19,7 +19,7 @@ const KEY_INCLUDED: u8 = 0x40;
 pub struct Asked {
     pub ask: Ask,
     pub rp_id: String,
-    client_data: Vec<u8>,
+    pub client_data: Vec<u8>,
 }
 
 pub type Map = BTreeMap<Cbor, Cbor>;

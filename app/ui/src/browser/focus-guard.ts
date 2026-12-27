@@ -34,6 +34,16 @@ export const userComposing = (): boolean => composingElement !== null && composi
 const agentsPage = (element: Element | null): boolean =>
   element instanceof HTMLElement && element.tagName === "WEBVIEW" && (element.inert || inputs.includes(element) || covered(element));
 
+/** Whether the user is typing, in a field of the app or in a page of theirs, which a tab coming to the front would interrupt. */
+export const typing = (focused = document.activeElement): boolean =>
+  focused instanceof HTMLElement && (focused.tagName === "WEBVIEW" ? !agentsPage(focused) : focused.tagName === "INPUT" || focused.tagName === "TEXTAREA" || focused.isContentEditable);
+
+/** Whether the user is in the middle of typing: as `typing`, but an empty field, as the composer after a message goes, isn't. */
+export const writing = (): boolean => {
+  const at = document.activeElement;
+  return typing(at) && (at?.tagName === "WEBVIEW" || Boolean((at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement ? at.value : at?.textContent)?.trim()));
+};
+
 function giveBack(): void {
   // Always, whatever document.hasFocus() says: the cursor alone can come back while the page still gets the keys.
   takeKeyboard();

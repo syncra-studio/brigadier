@@ -87,7 +87,7 @@ export function Body({ item, turn, step, actions = true, batch, results, picture
     case "image":
       return <Pictures pictures={pictures ?? [item]} />;
     case "live":
-      return used ? <LiveRow item={item} used={used} turn={turn} /> : null;
+      return used ? <LiveRow used={used} turn={turn} /> : null;
     case "browser_handoff":
       return <HandoffRow item={item} />;
     default:

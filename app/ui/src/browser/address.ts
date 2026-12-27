@@ -1,6 +1,6 @@
 import { isLocalHost } from "../../../shared/browser";
 
-export { browserAddress, isLocalHost, webAddress } from "../../../shared/browser";
+export { browserAddress, isLocalHost, searchOf, webAddress } from "../../../shared/browser";
 
 /**
  * What the address bar shows while nobody types in it: the site without `https://` or `www.`,

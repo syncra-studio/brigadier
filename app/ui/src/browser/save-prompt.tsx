@@ -5,6 +5,7 @@ import { Popover, PopoverContent } from "../components/popover";
 import { showToast } from "../components/toast";
 import { Key } from "../icons";
 import { errorText } from "../onboarding/api";
+import { useBrowserFind } from "./find";
 import { followLayout } from "./follow";
 import { answerOffer, type OfferAnswer, type SaveOffer, useSaveOffer } from "./login-offers";
 import { useAgentHoldsAny } from "./overlay";
@@ -13,14 +14,34 @@ import { usePasskeyAsk } from "./passkeys";
 /** A click meant for the page must not land on a card that just came up under it. */
 const ARM_MS = 500;
 /** 12px in from the page area's top end corner. */
-const INSET = 12;
+export const INSET = 12;
+/** The find bar has the same corner: under it, this far down. */
+const UNDER_FIND = 52;
 
-function Prompt({ offer, anchor }: { offer: SaveOffer; anchor: RefObject<HTMLElement | null> }) {
+/** Whether `anchor`, a tab's page, is on screen now, followed while `on`. */
+export function usePageVisible(anchor: RefObject<HTMLElement | null>, on: boolean): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    return followLayout(
+      () => [anchor.current],
+      () => {
+        const element = anchor.current;
+        const box = element && !element.closest("[inert]") ? element.getBoundingClientRect() : null;
+        setVisible(box !== null && box.width > 0 && box.height > 0);
+      },
+    );
+  }, [anchor, on]);
+  return visible;
+}
+
+function Prompt({ tab, offer, anchor }: { tab: string; offer: SaveOffer; anchor: RefObject<HTMLElement | null> }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setArmed(true), ARM_MS);
     return () => clearTimeout(timer);
   }, []);
+  const finding = useBrowserFind(tab).open;
   const update = offer.itemId !== undefined;
   const answer = (choice: OfferAnswer) => {
     setArmed(false);
@@ -37,7 +58,7 @@ function Prompt({ offer, anchor }: { offer: SaveOffer; anchor: RefObject<HTMLEle
       anchor={anchor}
       side="bottom"
       align="end"
-      sideOffset={({ anchor: box }) => INSET - box.height}
+      sideOffset={({ anchor: box }) => INSET - box.height + (finding ? UNDER_FIND : 0)}
       alignOffset={INSET}
       data-slot="save-password-prompt"
       aria-label={update ? `Update password for ${offer.site}?` : `Save password for ${offer.site}?`}
@@ -81,25 +102,14 @@ function Prompt({ offer, anchor }: { offer: SaveOffer; anchor: RefObject<HTMLEle
 export function SavePrompt({ tab, anchor }: { tab: string; anchor: RefObject<HTMLElement | null> }) {
   const offer = useSaveOffer(tab);
   const held = useAgentHoldsAny([tab]);
-  const [visible, setVisible] = useState(false);
   // A passkey's card has the same corner and can't wait, so it goes first.
   const passkey = usePasskeyAsk(tab);
   const shown = offer !== undefined && !held && !passkey;
-  useEffect(() => {
-    if (!shown) return;
-    return followLayout(
-      () => [anchor.current],
-      () => {
-        const element = anchor.current;
-        const box = element && !element.closest("[inert]") ? element.getBoundingClientRect() : null;
-        setVisible(box !== null && box.width > 0 && box.height > 0);
-      },
-    );
-  }, [anchor, shown]);
+  const visible = usePageVisible(anchor, shown);
   if (!shown) return null;
   return (
     <Popover open={visible} onOpenChange={() => {}}>
-      <Prompt key={offer.id} offer={offer} anchor={anchor} />
+      <Prompt key={offer.id} tab={tab} offer={offer} anchor={anchor} />
     </Popover>
   );
 }

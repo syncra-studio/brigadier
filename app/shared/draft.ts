@@ -19,8 +19,9 @@ export type Chip =
   | { kind: "element"; frame: string; selector: string; label: string }
   /** A comment on a spot of a design, sent from its chip above the field; `label`, its place and words. */
   | ({ kind: "design"; id: string; label: string } & DesignComment)
-  /** Words picked in a reply, whole; `from`, which reply, as the agent reads it; `label`, the first of them. */
-  | { kind: "quote"; id: string; label: string; from: string; text: string }
+  /** Words picked in a reply, whole; `from`, which reply, as the agent reads it; `label`, the first of them. Words picked
+   * on a web page have its `url` and its browser `tab`, `from` its title: never read as the user's own. */
+  | { kind: "quote"; id: string; label: string; from: string; text: string; tab?: string; url?: string }
   | { kind: "image"; attachmentId: string }
   /** `preview`: the paste's first words, for its chip. */
   | { kind: "paste"; attachmentId: string; preview?: string };
@@ -45,7 +46,7 @@ export function isEmpty(draft: Draft): boolean {
 }
 
 /** A chip in plain text: a quote whole, any other as its label; an image or a paste as nothing. */
-export const chipText = (chip: Chip): string => (chip.kind === "quote" ? `“${chip.text}”` : "label" in chip ? chip.label : "");
+export const chipText = (chip: Chip): string => (chip.kind === "quote" ? (chip.url === undefined ? `“${chip.text}”` : `[from the web page ${chip.from}: “${chip.text}”]`) : "label" in chip ? chip.label : "");
 
 /** A draft's words as plain text, its chips as `chipText` gives them. */
 export function plainText(parts: Draft["parts"]): string {

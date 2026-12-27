@@ -18,8 +18,9 @@ const keepOpen = (close: () => void) => (open: boolean, { reason }: { reason: st
 
 /**
  * The page's question for the camera, microphone or location, from the address field's start:
- * allow it while visiting the site or this time only, or not; Brigadier forgets the answer when it quits. It stays until it is answered or closed (which
- * refuses this time), and leaves the page live around it.
+ * allow it while visiting the site or this time only, or not. The first and the last are remembered for the site in this
+ * profile (site-permissions.ts). It stays until it is answered or closed (which refuses this time), and leaves the page
+ * live around it.
  */
 export function PermissionPrompt({ id, asking, anchor }: { id: string; asking: BrowserAsking | null | undefined; anchor: RefObject<HTMLDivElement | null> }) {
   let site = asking?.origin ?? "";

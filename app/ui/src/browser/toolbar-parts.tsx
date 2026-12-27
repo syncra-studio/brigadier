@@ -6,19 +6,23 @@ import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
-import { Kbd } from "../components/kbd";
+import { Popover, PopoverContent } from "../components/popover";
 import { MAC } from "../device/menus";
 import { pressOf } from "../shortcuts";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Sparkle, Spinner, X } from "../icons";
+import { daemonRun } from "../session/composer";
+import { answeringSource, SessionApprovals, useDecisions } from "../session/decisions";
 import { HOME_DRAFT } from "../session/draft";
-import { findInPage, findLabel, useBrowserFind } from "./find";
+import { findInPage, findLabel, takeOpened, useBrowserFind } from "./find";
 import { selectTab, type Tab } from "../shell/tab-store";
 import { webAddress } from "./address";
 import { giveTabToChat } from "./give";
 import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } from "./pause";
 import { dismissBlocked, useBrowserPage } from "./pages";
+import { INSET, usePageVisible } from "./save-prompt";
 import { dismissSignInRejected, useSignInRejected } from "./sign-in";
 import { stopDriving, takeOver, useAgentLit, useAgentPillSlot } from "./overlay";
+import { tabOf } from "./windows";
 
 /** The address bar's Copy link, for the page's `url`, and Open in external browser, for `outside`; at rest they show on hover. */
 export function AddressLinks({ url, outside, resting }: { url: string; outside: string | null; resting: boolean }) {
@@ -78,23 +82,42 @@ export function NavigationCapsule({ disabled, canGoBack, canGoForward, loading, 
 }
 
 /**
- * The page's find bar, under the toolbar at its end: the text, which match of how many, the
- * previous and next match, and close. Enter goes to the next match, Shift+Enter the previous,
- * Esc closes.
+ * The page's find bar, over the top end corner of `anchor`, the tab's page, which stays live and doesn't move: the
+ * text, which match of how many, the previous and next match, and close. Enter goes to the next match, Shift+Enter
+ * the previous, Esc closes. `inside`: drawn in the page's own area, for Peek, whose keys stop at its edge.
  */
-export function FindBar({ id, input, onClose }: { id: string; input: RefObject<HTMLInputElement | null>; onClose: () => void }) {
+export function FindBar({ id, input, anchor, inside, onClose }: { id: string; input: RefObject<HTMLInputElement | null>; anchor: RefObject<HTMLElement | null>; inside: boolean; onClose: () => void }) {
+  const visible = usePageVisible(anchor, true);
   const find = useBrowserFind(id);
   const label = findLabel(find);
   const step = (backwards: boolean) => {
     if (find.query) void findInPage(id, find.query, backwards ? "previous" : "next");
   };
   return (
-    <div data-slot="browser-find-row" className="flex shrink-0 justify-end border-b border-border px-2 py-1">
-      <div
+    <Popover open={visible} onOpenChange={() => {}}>
+      <PopoverContent
+        container={inside ? anchor : undefined}
+        anchor={anchor}
+        side="bottom"
+        align="end"
+        sideOffset={({ anchor: box }) => INSET - box.height}
+        alignOffset={INSET}
         role="search"
         aria-label="Find in page"
         data-slot="browser-find"
-        className="glass flex h-find-row w-browser-find max-w-full min-w-0 items-center gap-2 rounded-overlay ps-4 pe-2 text-foreground shadow-find"
+        // Not a menu: the page stays live around it.
+        data-above-page
+        padded={false}
+        initialFocus={() => (takeOpened(id) ? input.current : false)}
+        finalFocus={false}
+        // From its buttons too, which hold the keyboard after a click.
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
+        className="pointer-events-auto flex h-find-row w-browser-find min-w-0 items-center gap-2 ps-4 pe-2 shadow-find"
       >
         <Search aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
         <input
@@ -113,10 +136,6 @@ export function FindBar({ id, input, onClose }: { id: string; input: RefObject<H
             if (event.key === "Enter") {
               event.preventDefault();
               step(event.shiftKey);
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              onClose();
             }
           }}
           className="h-6 min-w-0 flex-1 bg-transparent text-label outline-none placeholder:text-muted-foreground"
@@ -134,8 +153,8 @@ export function FindBar({ id, input, onClose }: { id: string; input: RefObject<H
         <TooltipIconButton tooltip="Close find" size="icon-xs" onClick={onClose}>
           <X />
         </TooltipIconButton>
-      </div>
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -205,7 +224,7 @@ export function PageBanners({ id, onReload }: { id: string; onReload: () => void
 }
 
 /**
- * The floating glass pill at the page's top while an agent holds tab `id`: who works here, Take over, and Stop.
+ * The floating glass pill at the page's bottom while an agent holds tab `id`: who works here, Take over, and Stop.
  * Its words never change, so it sits still; the agent's cursor names each action. The user's click on the shielded
  * page focuses and gently nudges Take over [D779 D902].
  * Drawn in the app's agent layer (overlay.ts) over any site (theme.css's .brigadier-agent-pill).
@@ -237,6 +256,18 @@ export function AgentPill({ id, driver }: { id: string; driver: string }) {
       </button>
     </div>,
     slot,
+  );
+}
+
+/** The approvals of steps on tab `id`, over the page the user watches: the chat's own cards, so its words, choices and answer. */
+export function TabApprovals({ owner, id }: { owner: string; id: string }) {
+  const waiting = useDecisions(owner, answeringSource);
+  const approvals = waiting.approvals.filter((each) => each.tab && tabOf(each.tab) === id);
+  if (approvals.length === 0) return null;
+  return (
+    <div data-slot="browser-approvals" className="shrink-0 border-b border-border p-2">
+      <SessionApprovals id={owner} run={daemonRun} waiting={{ ...waiting, approvals }} onEsc={() => false} />
+    </div>
   );
 }
 
@@ -307,7 +338,6 @@ export function PausedBanner({ owner, id, driver }: { owner: string; id: string;
       )}
       <Button size="sm" disabled={devtoolsOpen} onClick={back}>
         {stop && !devtoolsOpen ? "Done, hand it back" : "Continue"}
-        {!devtoolsOpen && <Kbd variant="chip" aria-hidden>↵</Kbd>}
       </Button>
       <Button size="sm" variant="ghost" onClick={() => selectTab(owner, "chat")}>
         Back to chat

@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 
 import { PLAIN } from "./assets";
 import { handleFromApp } from "./browser/appPage";
+import { openLink } from "./default-browser";
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, type MenuItemConstructorOptions, nativeImage, ShareMenu, shell } from "electron";
 
 /*
@@ -108,7 +109,7 @@ export function serveCaptures(dataDir: string): void {
       const bytes = Uint8Array.from(Buffer.from(item.png, "base64"));
       await clipboard.write([new ClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
     }
-    if (url) await shell.openExternal(url);
+    if (url) await openLink(url);
   });
   handleFromApp("feedback-screenshot", async (event) => {
     const image = await event.sender.capturePage();

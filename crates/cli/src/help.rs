@@ -22,7 +22,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier draft <@home|@home:P|id> [<json>|\"\" [--base R] [--took <cid,…>] | retry|drop <cid> | adopt <cid> --kind send|queue|start --op JSON --draft JSON [--draft-rev R]] | command <id> <name> | commands <id> [reveal <name>] | commands @home --backend B [--project P]
        brigadier attach <@home|id> add <aid> <name> --backend B (--path P | --data BASE64) [--in IDS] | read <aid> | write <aid> <text> | remove <aid> | list | view <path> | reveal <path> | back <session> <parts JSON|null> [--carry-tabs] (back: @home only)
        brigadier chips <id> [add <chip-json> | drop <chip>… | take <msg> [--in <id>] <chip>… | back <msg> | draft <json|->]
-       brigadier tabs <@home|@home:P|id> [open|replace <tab> <kind> [<target>] | url <tab> <url> | drive <tab> <url> <driver> | user <tab> | profile <tab> <profile> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> | keep <tab> | scope <tab> <scope> | select|close|close-others|close-right <tab> | move <tab> <to> | reopen | take <@home…> <tab>…] [--behind]
+       brigadier tabs <@home|@home:P|id> [open|replace <tab> <kind> [<target>] | url <tab> <url> [<title>] | drive <tab> <url> <driver> | user <tab> | profile <tab> <profile> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> | keep <tab> | scope <tab> <scope> | select|close|close-others|close-right <tab> | move <tab> <to> | reopen | take <@home…> <tab>…] [--behind]
        brigadier terminal <owner> start|restart <tab> [cols] [rows] [--run <line>] | terminal sweep | shell <session> stop|output <command id> | shell settle | shell wait <session> <command id> [<why>]
        brigadier note <@home|id> [--project P] read <note> [--first] | write <note> <head> <body> [--base R] [--from <note>] | image <note> <name> (--path P | --from <note>/<name> | --data BASE64) | list [--q Q] | pin <note> on|off | rename <note> <name> | move <note> <project|\"\"> | delete <note> | chat <note> <chat> [--new | --open] [--backend B --model M --effort E --project P] | chats
        brigadier rewind <id> <cid> --preview | rewind <id> <cid> --op OP [--restore | --undo]
@@ -38,7 +38,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier source <id> files [<repo>...] | folder <path> | find <query> | reveal [<path>] | since | repos
        brigadier source <id>|--project P branches | switch <branch> [--remote] | create <name> [--from <ref>]
        brigadier browser <session|-|@home> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|site-pick|tab-pick|resolve ... [--json]
-       brigadier browser <session|-|@home> imports sources|origins|read|place | certs trust|clear | dates record|since|clear [--profile ID | --tab T] [--json] | browser answer <call> <json> | browser <session> paused <tab> true|false [<agent>]
+       brigadier browser <session|-|@home> imports sources|origins|read|place | certs trust|clear | permissions list|set|import|clear | dates record|since|clear [--profile ID | --tab T] [--json] | browser answer <call> <json> | browser <session> paused <tab> true|false [<agent>]
        brigadier computer ", computer_usage!(), "
        brigadier voice status|get|remove|transcribe <base64 clip>
        brigadier mods [list | install <id> ['<scope>'] | add '<json>' | set <id> '<json>' | remove <id> | reveal <id>]

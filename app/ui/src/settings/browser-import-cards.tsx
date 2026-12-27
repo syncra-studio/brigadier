@@ -60,6 +60,8 @@ export function BrowserCardGrid({
   glass?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  // The picked one is always in sight.
+  if (!expanded && sources.length > MAX_COLLAPSED && sources.findIndex((source) => source.key === selectedKey) >= MAX_COLLAPSED - 1) setExpanded(true);
   const overflow = !expanded && sources.length > MAX_COLLAPSED;
   const visible = overflow ? sources.slice(0, MAX_COLLAPSED - 1) : sources;
   const hiddenCount = sources.length - visible.length;

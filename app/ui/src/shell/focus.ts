@@ -48,6 +48,10 @@ function snapshot(owner: string): Record<string, unknown> {
   const { tabs, active } = tabsOf(owner);
   const tab = tabs.find((t) => t.id === active);
   const page = tab?.kind === "browser" ? browserPage(tab.id) : undefined;
+  if (page) lastPage.set(owner, tab!.id);
+  // On the Chat tab, the page they came from to ask about it, while its tab is open.
+  const left = tab ? undefined : tabs.find((t) => t.kind === "browser" && t.id === lastPage.get(owner));
+  const seen = page ?? (left && browserPage(left.id));
   const kinds: Record<string, number> = {};
   for (const t of tabs) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
   const dock = dockOf(owner), panel = panelNow(owner);
@@ -63,13 +67,16 @@ function snapshot(owner: string): Record<string, unknown> {
     tabs: { count: tabs.length, kinds },
     ...(tab?.kind === "file" && { file: fileFocus(tab.target) }),
     ...(review && { review: { scope: tab?.scope ?? "last", file: topOf(review, '[data-slot="review-file"]')?.getAttribute("data-path") ?? tab?.target, split: review.hasAttribute("data-split") } }),
-    ...(page && { browser: { tabId: tab!.id, title: page.title, url: page.url, loading: page.loading, failed: !!page.failed, error: page.error ?? undefined, tabs: kinds.browser ?? 0 } }),
+    ...(seen && { browser: { tabId: (tab ?? left)!.id, title: seen.title, url: seen.url, loading: seen.loading, failed: !!seen.failed, error: seen.error ?? undefined, tabs: kinds.browser ?? 0, ...(left && { away: true }) } }),
     ...(mockup && { mockup }),
     terminal: { open: dock.open, id: dock.open ? termsOf(owner).front : undefined },
     ...(device && { device }),
     panel: { open: panel.open, card: panel.open ? (panel.device ? "device" : panel.files ? "files" : undefined) : undefined },
   };
 }
+
+/** By session, the browser tab in front last: the user leaves the page for the chat to ask about it. */
+const lastPage = new Map<string, string>();
 
 /** By session, the design its chat showed last: sending "build this" scrolls the card away. */
 const lastSeen = new Map<string, ReturnType<typeof designOf>>();

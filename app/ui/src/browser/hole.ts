@@ -63,7 +63,8 @@ export function surfaceCorners(bounds: BrowserBounds, surface = surfaceEdges()):
 
 /**
  * The app's clip: the whole window but the holes, as a path whose window runs one way and each
- * hole the other, so a hole is cut however the holes overlap. Any corner flush on the page
+ * hole the other. Where two holes overlap (Peek over a tab's page) the second would fill the first
+ * again, so what they share runs the window's way once more. Any corner flush on the page
  * surface's own corner follows its curve, so the app's corner caps stay and the page sits in the
  * surface instead of poking out square.
  */
@@ -74,7 +75,10 @@ function clipPath(
   surface?: { top: number; left: number; right: number; bottom: number; radius: number },
 ): string {
   let path = `M0 0H${width}V${height}H0Z`;
+  const before: BrowserBounds[] = [];
   for (const cut of cuts) {
+    for (const other of before) path += sharedPath(cut, other, surface);
+    before.push(cut);
     const { x, y, width: w, height: h } = cut;
     const bottom = y + h;
     const right = x + w;
@@ -85,6 +89,15 @@ function clipPath(
     path += tr ? `V${y + tr}A${tr} ${tr} 0 0 0 ${right - tr} ${y}Z` : `V${y}Z`;
   }
   return path;
+}
+
+/** What two holes share, run the window's way. */
+function sharedPath(a: BrowserBounds, b: BrowserBounds, surface?: Parameters<typeof surfaceCorners>[1]): string {
+  const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  const [right, bottom] = [Math.min(a.x + a.width, b.x + b.width), Math.min(a.y + a.height, b.y + b.height)];
+  if (right <= x || bottom <= y) return "";
+  const { tl, tr, br, bl } = surfaceCorners({ x, y, width: right - x, height: bottom - y }, surface);
+  return `M${x + tl} ${y}H${right - tr}A${tr} ${tr} 0 0 1 ${right} ${y + tr}V${bottom - br}A${br} ${br} 0 0 1 ${right - br} ${bottom}H${x + bl}A${bl} ${bl} 0 0 1 ${x} ${bottom - bl}V${y + tl}A${tl} ${tl} 0 0 1 ${x + tl} ${y}Z`;
 }
 
 /** The visible page surface's edges and corner radius, read from the surface itself. */

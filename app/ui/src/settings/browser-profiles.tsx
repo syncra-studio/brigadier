@@ -2,7 +2,7 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useEffect, useState } from "react";
 
-import { importOrigins } from "../browser/imports";
+import { importOrigins, importsKept } from "../browser/imports";
 import { ProfileDisc, ProfileSwatches } from "../browser/profile-mark";
 import { type BrowserProfile, makeDefaultProfile, moveProfile, recolourProfile, sessionsOn, useDefaultProfile, useProfiles, useSessionPicks } from "../browser/profiles";
 import { Badge } from "../components/badge";
@@ -23,8 +23,8 @@ import { SettingsSection } from "./parts";
 import { openSettings } from "./shell";
 
 /** How a profile started and how many sessions are on it. */
-const profileLine = (sessions: number, importedFrom?: string): string =>
-  `${importedFrom ? `Imported from ${importedFrom}` : "Started empty"} · ${sessions === 0 ? "No chats" : plural(sessions, "chat")}`;
+const profileLine = (sessions: number, importedFrom: readonly string[] = []): string =>
+  `${importedFrom.length > 0 ? `Imported from ${new Intl.ListFormat("en", { type: "conjunction" }).format(importedFrom)}` : "Started empty"} · ${sessions === 0 ? "No chats" : plural(sessions, "chat")}`;
 
 const profileHref = (id: string) => `#settings/browser/profile/${encodeURIComponent(id)}`;
 
@@ -35,8 +35,9 @@ export function ProfilesSection() {
   const picks = useSessionPicks();
   const sessions = useSessionIds();
   const [creating, setCreating] = useState(false);
-  const [origins, setOrigins] = useState<Partial<Record<string, string>>>({});
-  useEffect(() => void importOrigins().then(setOrigins), [profiles]);
+  const [origins, setOrigins] = useState<Partial<Record<string, string[]>>>({});
+  const kept = importsKept.use();
+  useEffect(() => void importOrigins().then(setOrigins), [profiles, kept]);
   return (
     <SettingsSection
       title="Profiles"
@@ -86,7 +87,7 @@ export function ProfilesSection() {
   );
 }
 
-function ProfileRow({ profile, index, count, isDefault, sessions, importedFrom }: { profile: BrowserProfile; index: number; count: number; isDefault: boolean; sessions: number; importedFrom: string | undefined }) {
+function ProfileRow({ profile, index, count, isDefault, sessions, importedFrom }: { profile: BrowserProfile; index: number; count: number; isDefault: boolean; sessions: number; importedFrom: string[] | undefined }) {
   const { ref, handleRef, isDragging } = useSortable({ id: profile.id, index, disabled: count < 2 });
   const [renaming, setRenaming] = useState(false);
   const [clearing, setClearing] = useState(false);

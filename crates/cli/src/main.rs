@@ -226,6 +226,7 @@ fn main() {
         }
         Some(mut reply) => {
             reply.as_object_mut().map(|o| o.remove("re"));
+            brigadier::browser::kept_pdf(&mut reply);
             // An agent's thread never shows a full address [D135].
             brigadier::mask_json(&data, &mut reply);
             match reply["text"].as_str() {
