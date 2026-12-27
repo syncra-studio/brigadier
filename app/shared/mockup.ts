@@ -85,13 +85,6 @@ export function drawnAt(designs: readonly Drawn[], step: DrawingStep | null | un
 }
 /** What is done now to the design called `name`, being changed. */
 export const changingStep = (name: string, step: DrawingStep | null | undefined) => drawingStep({ kind: step?.kind ?? "changing", name: step?.name ?? name });
-/** What is done now to one of them, beside its name, so without it; nothing on one left alone. `on`: it is the one of `drawnAt`. */
-export function doingTo(each: Drawn, on: boolean, step: DrawingStep | null | undefined): string | undefined {
-  if (!on && !toCome(each)) return;
-  if (!on || !step) return each.frame && each.coming ? CHANGING : STEPS.drawing;
-  // One that only has the words' place is not what they are about.
-  return drawingStep(step.name || toCome(each) ? { ...step, name: "" } : step).trim();
-}
 
 /** One element of a frame's page, as a pick, a chip, a pin or a reply names it. */
 export type BoardEl = { frame: string; name: string; selector: string };
@@ -217,6 +210,8 @@ export type Board = {
 export type BoardAsk =
   /** Marks the design and starts its builder, in one step; again while it builds changes nothing. Also Try again and Continue. */
   | { verb: "build"; frame: string }
+  /** The round goes on with the designs it has not drawn, after it stopped or failed. `frame`: one of its designs. */
+  | { verb: "continue"; frame: string }
   /** A design's page threw before `ready`, or never started: its agent is told once per `url`, unless the design has a newer page. */
   | { verb: "failed"; frame: string; url: string; error: string }
   | { verb: "seen"; feature: number }
