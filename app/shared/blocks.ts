@@ -126,7 +126,7 @@ const jobWords = (job: Job, now: number) => `${jobName(job)} (${duration(now - s
 
 /**
  * What an open block waits on, after its working word on its last line while no turn runs: "waiting for you", "waiting
- * for 3 workers · 1 subagent" (those still at work, by `rows`), its timer or command by name with its time so far. All
+ * for 3 workers · 1 subagent" (those still at work, by `rows`), a lone timer or command by name with its time so far. All
  * of them finished, "all workers finished" until its agent has their results, then nothing till it wakes.
  */
 export function idleWords(turn: Turn | undefined, row: Pick<Row, "id" | "background" | "watches"> | undefined, rows: readonly Row[], now: number): string | null {
@@ -136,7 +136,7 @@ export function idleWords(turn: Turn | undefined, row: Pick<Row, "id" | "backgro
   const { activeCount, pausedCount } = teamOf(waits, row, rows);
   const jobs = waits.jobs ? liveBackground(row) : [];
   const [job] = jobs;
-  const on = [counted(activeCount, "worker"), counted(waits.subagents, "subagent"), jobs.length === 1 && waits.jobs === 1 && (job!.started || job!.start_us) ? jobWords(job!, now) : counted(waits.jobs, "background task")];
+  const on = [counted(activeCount, "worker"), counted(waits.subagents, "subagent"), !activeCount && !waits.subagents && jobs.length === 1 && waits.jobs === 1 && (job!.started || job!.start_us) ? jobWords(job!, now) : counted(waits.jobs, "background task")];
   const words = on.filter(Boolean).join(" · ");
   if (words) return `waiting for ${words}`;
   if (!waits.workers) return "";
