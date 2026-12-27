@@ -1,6 +1,6 @@
-//! The hand-off's first section, the state now by Brigadier's record [D19, V3s]: the user's newest
-//! words and their files, the session's own workers, what it left running, and its to-do list.
-//! It holds every fact the old Open list did.
+//! The hand-off's state now by Brigadier's record [D19, V3s]: what the session left running, its own
+//! workers, its work, and `## Next`, which opens with the user's newest words and their files. Each
+//! fact is said in one of them only.
 
 use super::open::{self, Standing};
 use super::records::{key, when};
@@ -48,7 +48,7 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
             .collect();
         files.extend(crate::rules::paths(text).into_iter().map(String::from));
         let named = !files.is_empty();
-        // Said twice, in State and Next: a message naming hundreds is pointed at, not copied.
+        // A message naming hundreds is pointed at, not copied.
         let more = files.len().saturating_sub(FILES);
         files.truncate(FILES);
         let files = match (named, more) {
@@ -104,7 +104,7 @@ pub(super) fn since(spec: &Spec, p: &Past) -> Option<(String, u64)> {
 }
 
 /// `## Next` opens with the user's newest words, their files to open first [D19], then the old
-/// to-do list to bring up to date, with the workers it names that have finished since [D61].
+/// to-do list to bring up to date, the workers it names by their own section [D61].
 pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
     let mut out = newest(spec, p).map_or(String::new(), |(at, _, words, message, named)| {
         // A turn that took them and was done answered them: no step starts from them again.
@@ -123,38 +123,14 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
         format!("Start from the user's newest words, {words}{message}.{open}\n")
     });
     let steps = (f.plan.written.as_ref().and_then(Value::as_array)).map_or(&[][..], |s| s);
-    let open: Vec<&str> = (steps.iter().filter(|s| s["status"] != "completed"))
-        .filter_map(|s| s["text"].as_str())
-        .collect();
-    if open.is_empty() {
+    let open = (steps.iter().filter(|s| s["status"] != "completed")).count();
+    if open == 0 {
         return out;
     }
-    // Ended: back with a result that isn't a question or a hold, said as it ended; one in review
-    // isn't done.
-    let results = open::results(&spec.dir);
-    let ended = |w: &str| {
-        let r = open::newest(&results, w)
-            .map(|(_, r)| r)
-            .filter(|r| r["how"] != "asks");
-        r.map(|r| format!("{w} ({})", open::ended(&spec.dir.with_file_name(w), r)))
-    };
-    let done: Vec<String> = (open::workers(&spec.dir, &p.entries).into_iter())
-        .filter(|(w, ..)| open.iter().any(|t| t.contains(w.as_str())))
-        .filter(|(_, _, s)| matches!(s, Standing::Back))
-        .filter_map(|(w, ..)| ended(&w))
-        .collect();
-    let done = match done.as_slice() {
-        [] => String::new(),
-        [w] => format!(", and {w}, which it names, has ended"),
-        [rest @ .., last] => format!(
-            ", and {} and {last}, which it names, have ended",
-            rest.join(", ")
-        ),
-    };
     out += &format!(
-        "Your to-do list is the old conversation's (written{}; {} of {} open){done}: bring it up to date before you go on.\n",
+        "Your to-do list is the old conversation's (written{}; {} of {} open): bring it up to date by the state above before you go on.\n",
         pointers::written(p),
-        open.len(),
+        open,
         steps.len()
     );
     out
@@ -296,29 +272,13 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
         "\n## State now (from Brigadier's record, {})\n",
         when(p.end)
     );
-    if let Some((_, _, words, message, _)) = &newest(spec, p) {
-        let message = message
-            .as_ref()
-            .map_or(String::new(), |(_, m)| format!(". Newest message: {m}"));
-        out += &format!("- Newest from the user: {words}{message}\n");
-    }
     out += &running(spec, f, p);
 
-    let steps = f
-        .plan
-        .written
-        .as_ref()
-        .and_then(Value::as_array)
-        .filter(|s| !s.is_empty());
-    out += &match steps {
-        Some(steps) => format!(
-            "- Your to-do list: written{}; {} of {} items not completed\n",
-            pointers::written(p),
-            steps.iter().filter(|s| s["status"] != "completed").count(),
-            steps.len()
-        ),
-        None => "- Your to-do list: none\n".into(),
-    };
+    // A written one is shown whole in its own section.
+    let written = f.plan.written.as_ref().and_then(Value::as_array);
+    if written.is_none_or(|s| s.is_empty()) {
+        out += "- Your to-do list: none\n";
+    }
     out
 }
 
@@ -355,8 +315,9 @@ pub(super) fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
     out
 }
 
-/// The work's state: branch, uncommitted files, last commits, files this conversation touched,
-/// under `was` too, a fork's source folder; and the branch, empty outside a git checkout.
+/// The work's state: branch, uncommitted files, and with `commits` the last ones and the files this
+/// conversation touched (else they have a section of their own), under `was` too, a fork's source
+/// folder; and the branch, empty outside a git checkout.
 /// The other repos come apart, bounded by their own count, so they never push this one's out.
 pub(super) fn work(
     spec: &Spec,
@@ -389,7 +350,7 @@ pub(super) fn work(
         .and_then(|s| p.entries.iter().position(|e| e.at == s))
         .unwrap_or(0);
     let mut touched: Vec<&str> = vec![];
-    for e in p.entries[from_here..].iter().rev() {
+    for e in p.entries[from_here..].iter().rev().filter(|_| commits) {
         for file in &e.files {
             let base = [Some(spec.cwd.as_str()), was];
             let rel = base

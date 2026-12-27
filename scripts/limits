@@ -90,7 +90,8 @@ base=$(($(size "$S"/commits.txt "$S"/lead.txt) + $(tr -d '\n' <"$AGENT_LINE" | w
 worker=$(($(size "$S"/commits.txt "$S"/worker.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 4))
 for budget in "base $base 3080" "worker $worker 2050" \
   "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 3187" \
-  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 3332" "OpenCode $base 3080"; do
+  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 3332" "OpenCode $base 3080" \
+  "Antigravity $((base + 2 + 103 + $(size "$S"/antigravity-ask.txt))) 3317"; do
   set -- $budget
   [ "$2" -gt "$3" ] && fail "the standing text for $1 is $2 bytes, the limit is $3: shorten what you add; never another rule, ask the owner"
   # A folder chat's adds its repos rule, up to 300 B more; its map isn't counted [D494, D544].
@@ -104,6 +105,19 @@ for budget in "help.txt 2900" "help-worker.txt 1600"; do
   list=$({ cat "$S/$1"; sed -n 's/^[^|]*|command|//p' "$S"/extensions.txt; } | grep '^  brigadier ' | wc -c)
   [ "$list" -gt "$2" ] && fail "$1's command lines are $list bytes, the limit is $2: shorten a line; never another rule, ask the owner"
 done
+
+# An extension that's off puts no words in what an agent reads: these with each {place} left empty, of the .rs files
+# only their HELP and LINE texts.
+found="$(perl -0ne 'BEGIN { open F, shift; /\|(.*?)\|/ and $t{$1} = 1 for split /\n/, <F> }
+  if ($ARGV =~ /\.rs$/) { $_ = join "\n", /const (?:HELP|LINE): &str = "((?:[^"\\]|\\.)*)"/gs or print "$ARGV: no HELP or LINE\n" }
+  s/\{(\w+)\}/$t{$1} ? "" : $&/ge;
+  /\b(computer|sims?|simulators?|emulators?|mockups?|dictation|voice|phones?)\b/i and print "$ARGV: $_\n" for split /\n/' \
+  "$S"/extensions.txt "$AGENT_LINE" $(ls "$S"/*.txt | grep -v /extensions.txt) crates/cli/src/agent/*.txt \
+  crates/cli/src/offer/help.txt crates/cli/src/relay/{show,context}.rs)"
+[ -n "$found" ] && {
+  fail "an extension's words outside extensions.txt: agents read them while it's off"
+  echo "$found"
+}
 
 # The product's name stays only where a user or a provider's CLI meets the product itself [D269, D276]. Each kept
 # mention goes once, by its file and words; what's left fails. [C] keeps these lines from matching themselves.

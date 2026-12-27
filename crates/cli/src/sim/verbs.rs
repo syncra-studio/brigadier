@@ -6,7 +6,8 @@
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::{act, asks, droid, emulator, helper, holder, lock, records};
-use crate::agent::refuse;
+use crate::agent::{cap, refuse};
+use crate::relay::guides;
 mod boot;
 mod known;
 mod list;
@@ -138,8 +139,8 @@ pub(super) fn run(
         _ => text,
     });
     match done {
-        Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
-        Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),
+        Ok(text) if w.json => json!({"ok": true, "result": cap(&text)}),
+        Ok(text) => guides::append(data, me, "sim", json!({"ok": true, "text": cap(&text)})),
         Err(e) => refuse(&act::plain(e)),
     }
 }

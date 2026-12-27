@@ -38,6 +38,7 @@ mod words;
 
 use super::{Fail, HUB, lock, tool};
 use crate::agent::refuse;
+use crate::relay::guides;
 pub use act::{ANY, idle};
 use act::{act, key, need, token};
 use apps::{apps, find, menu_path};
@@ -127,6 +128,7 @@ pub fn agent(
         Err(e) => return e,
     };
     if w.help() {
+        guides::mark(data, me, "computer");
         return json!({"ok": true, "text": HELP});
     }
     let Some(here) = holder::begun(me, rows, here) else {
@@ -146,7 +148,10 @@ pub fn agent(
     match verb {
         // JSON keeps the words under `result`: a reply with `text` prints as plain text.
         Ok(text) if w.flags.contains("--json") => json!({"ok": true, "result": cap(&text)}),
-        Ok(text) => json!({"ok": true, "text": cap(&text)}),
+        Ok(text) => {
+            let reply = json!({"ok": true, "text": cap(&text)});
+            guides::append(data, me, "computer", reply)
+        }
         Err(e) => e,
     }
 }

@@ -2,6 +2,7 @@
 //! only when it changed, so the standing prefix and every earlier turn stay cached as they were: from
 //! what the app keeps in `focus.json`. A compaction or a fresh conversation tells it again.
 
+pub mod marks;
 pub mod shown;
 
 use crate::{Spec, fold::Fold, write_atomic};
@@ -225,17 +226,23 @@ pub fn lines(f: &Value) -> Vec<String> {
     out
 }
 
+/// Moves on whenever the agent may have forgotten what it was told, a rewind too.
 fn epoch(f: &Fold) -> String {
-    format!("{}.{}", f.generation, f.compactions)
+    format!("{}.{}.{}", f.generation, f.compactions, f.rewinds.len())
 }
 
 /// The devices the user sees: the right panel's, each picture in picture and detached window, as
-/// the app keeps its simulator views.
+/// the app keeps its simulator views; none while Simulators is off.
 fn device(spec: &Spec, focus: &mut Value) {
+    let data = crate::data_of(spec);
+    if !crate::mods::simulators_on(&data) {
+        focus["device"] = Value::Null;
+        return;
+    }
     if focus["device"].is_string() {
         return;
     }
-    let views: Value = (fs::read(crate::data_of(spec).join("sim-views.json")).ok())
+    let views: Value = (fs::read(data.join("sim-views.json")).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let mine = &views["sessions"][&spec.id];
@@ -269,6 +276,22 @@ pub(crate) fn command(text: &str) -> bool {
         .is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
+/// Whether the next message starts a fresh conversation, which forgot what the last was told, as a
+/// compaction does: a pick, a rebirth or its redo, a lost record with no child holding it, a fork's
+/// hand-off, a first turn that failed before it had one. The fork is judged without
+/// `fork::handoff`, which may try a native fork.
+fn fresh(spec: &Spec, f: &Fold) -> bool {
+    let b = crate::rebirth::next(spec, f);
+    let redo = (f.turns()).any(|t| matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")));
+    f.turn.is_none()
+        && (f.picked.is_some()
+            || redo
+            || f.branching.contains(b)
+            || !f.resume.contains_key(b)
+            || crate::rebirth::renews(spec, f)
+            || (f.child.is_none() && crate::rebirth::lost(spec, f, None)))
+}
+
 /// The block to add at the end of the user's message `text` to `spec`'s agent, if what they have open
 /// beside the chat changed since the last one it was told of. Never for a turn the user didn't send,
 /// nor after a command, whose words are its arguments. `priority`: a steer's, as its agent orders it.
@@ -298,18 +321,7 @@ pub fn tail(
     let mut told: Vec<Value> = (read.into_iter().max_by_key(read_at).into_iter())
         .chain(unread)
         .collect();
-    // A compaction or fresh conversation forgot what it was told: it hears all again, this message
-    // too when it starts a fresh one (a pick, a rebirth or its redo, a lost record with no child
-    // holding it, a fork's hand-off). The fork is judged without `fork::handoff`, which may try
-    // a native fork.
-    let b = crate::rebirth::next(spec, f);
-    let redo = (f.turns()).any(|t| matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")));
-    let fresh = f.turn.is_none()
-        && (f.picked.is_some()
-            || redo
-            || f.branching.contains(b)
-            || crate::rebirth::renews(spec, f)
-            || (f.child.is_none() && crate::rebirth::lost(spec, f, None)));
+    let fresh = fresh(spec, f);
     told.retain(|w| !fresh && w["compactions"] == epoch(f).as_str());
     // What it knows once it reads this one: a steer passes those that wait for later than it does.
     let first = |w: &&Value| {

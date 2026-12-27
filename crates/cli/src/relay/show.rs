@@ -15,12 +15,12 @@ A file:// or other address isn't shown: to show an .html file rendered, serve it
 file if given (`review:staged:src/a.rs`); `terminal` brings up a terminal tab, the newest or <id>;
 `tab:<id>` a tab already open (a file named review or terminal: give it as ./review). A picture
 (png, jpg, gif, webp, svg…) or a video (mp4, mov, webm) outside your checkout, in your session's or
-its workers' own folders (tmp, browser, simulator or computer shots), opens in a tab of its own, up
+its workers' own folders (tmp{shots} or browser shots), opens in a tab of its own, up
 to 10 MB; any other file outside your checkout isn't shown, and no tab opens. --behind
 opens it without changing what's in front; a worker's always opens behind. --keep makes a page
 your agent tab shows the user's, so it stays open after your turn. Your session not on screen, it
 opens there, never taking the user from where they are. Alone, `brigadier show` lists your
-session's tabs (files at their line, pages, terminals, previews, the device view) and says which
+session's tabs (files at their line, pages, terminals, previews{view}) and says which
 one is in front; it changes nothing.";
 
 /// A web page opens in a browser tab, one already on that page reused; a file of the checkout in

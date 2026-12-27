@@ -111,14 +111,17 @@ fn leads(cmd: &str) -> Option<&'static str> {
     })
 }
 
-/// The help of an extension's command (`sim --help`, `help sim`) while it isn't on: none of its words.
+fn unknown(cmd: &str) -> Value {
+    refuse(&format!(
+        "`brigadier {cmd}` isn't a command you can run. `brigadier help` lists yours."
+    ))
+}
+
+/// An extension's command, or its help, while it isn't on: refused as one there isn't, in `parse`'s words.
 pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
     let at = |i: usize| args.get(i).map_or("", String::as_str);
-    let asks =
-        args.len() == 1 || at(1) == "help" || args.iter().any(|a| a == "--help" || a == "-h");
     let command = if at(0) == "help" { at(1) } else { at(0) };
-    (extensions::off(data, command) && (asks || at(0) == "help"))
-        .then(|| json!({"ok": true, "text": "That is off here."}))
+    extensions::off(data, command).then(|| unknown(command))
 }
 
 pub fn run(
@@ -162,7 +165,10 @@ pub fn run(
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),
-        Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
+        Some("browser") if help => {
+            crate::relay::guides::mark(data, me, "browser");
+            return json!({"ok": true, "text": crate::browser::HELP});
+        }
         Some("offer") if !help => return crate::offer::agent(data, me, args),
         Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
@@ -218,6 +224,9 @@ pub fn run(
             None if call.cmd == "help" => full_help.as_deref().unwrap_or(HELP),
             None => spec(call.cmd).map_or(HELP, |(h, ..)| h),
         };
+        if let Some(k) = call.id {
+            crate::relay::guides::mark(data, me, k);
+        }
         let text = extensions::render(text, &extensions::on(data));
         return json!({"ok": true, "text": text});
     }

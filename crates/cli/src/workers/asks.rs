@@ -321,7 +321,7 @@ fn said(title: &str, (wid, id): (&str, &str), r: &Value) -> String {
                 t += &format!("{}.\n", field("reviewed"));
             }
             t + &format!(
-                "\nJudge it against its brief and the user's words: `brigadier send {wid}#{id} --allow` builds it; `brigadier send {wid}#{id} \"<what to change>\"` keeps it planning, and its agent reads your words."
+                "\nJudge it against its brief and the user's words: `brigadier send {wid}#{id} --allow` builds it; `brigadier send {wid}#{id} \"<what to change>\"` keeps it planning, and its agent reads your words (add `--user` to pass the user's own answer on)."
             )
         }
         None => {
@@ -340,7 +340,7 @@ fn said(title: &str, (wid, id): (&str, &str), r: &Value) -> String {
                 );
             }
             t + &format!(
-                "\nJudge it yourself against its brief and the user's words: `brigadier send {wid}#{id} --allow`, or `brigadier send {wid}#{id} --deny \"<reason>\"`, which its agent reads. {ALONE}"
+                "\nJudge it yourself against its brief and the user's words: `brigadier send {wid}#{id} --allow`, or `brigadier send {wid}#{id} --deny \"<reason>\"`, which its agent reads (add `--user` to pass the user's own answer on). {ALONE}"
             )
         }
     };

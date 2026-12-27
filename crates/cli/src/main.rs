@@ -4,11 +4,11 @@
 //! has; a session's agent gets only the agent commands, answered by the daemon; anyone it can't
 //! tell is refused.
 
+mod hook;
 #[cfg(not(windows))]
 mod passkey_device;
 mod reach;
 
-use brigadier_core::adapters::{claude::hooks, guard::steer};
 use brigadier_frames::procs;
 use reach::{cut, reach};
 use serde_json::{Value, json};
@@ -59,153 +59,8 @@ fn main() {
         }
         return;
     }
-    if args.first().is_some_and(|a| a == "tool-server") {
-        if let Err(e) = brigadier::tool_server::run(&args[1..]) {
-            complain(e);
-            process::exit(1);
-        }
-        return;
-    }
     let args = brigadier::relay::mockup_paths(args);
-    // Claude's edit hook keeps a folder chat's edits out of the repos' own checkouts [D494].
-    let hook = args
-        .get(1)
-        .filter(|_| args.first().is_some_and(|a| a == "hook"));
-    // Every tool call's hook on an agent that can veto it: refused while a summary turn runs [D92].
-    if hook.is_some_and(|h| h == "tool") {
-        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-        let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-        if let Some(why) = brigadier_core::summary::tool_hook(dir.as_deref()) {
-            eprintln!("{why}");
-            process::exit(2);
-        }
-        return;
-    }
-    // The computer-use guards: every agent's shell hook, and Claude's shell prefix, which sees each
-    // command as it runs, a hook's rewrite included [D28, D929]; the hook also refuses an agent CLI
-    // and a device's screen driven past `brigadier sim`.
-    if hook.is_some_and(|h| h == "drive") {
-        let input: serde_json::Value =
-            serde_json::from_reader(std::io::stdin()).unwrap_or_default();
-        // Claude's and OpenCode's command is a line; Codex's shell call an argv, its exec a `cmd`.
-        let given = &input["tool_input"];
-        let command = match (&given["command"], &given["cmd"]) {
-            // Each word quoted, so `bash -lc <script>` keeps its script whole.
-            (serde_json::Value::Array(argv), _) => (argv.iter().filter_map(|a| a.as_str()))
-                .map(|a| format!("'{}'", a.replace('\'', r"'\''")))
-                .collect::<Vec<_>>()
-                .join(" "),
-            (c, cmd) => c.as_str().or(cmd.as_str()).unwrap_or_default().to_string(),
-        };
-        let data = session_data();
-        let driven = || hooks::drives(&command).then(|| hooks::refusal(&data));
-        if let Some(why) = hooks::no_skill(&input, &data).or_else(driven) {
-            eprintln!("{why}");
-            process::exit(2);
-        }
-        // A page opened in another browser while agents browse in Brigadier's (Settings › Browser).
-        if let Some(why) = brigadier_core::adapters::guard::browser::opens(&command) {
-            eprintln!("{why}");
-            process::exit(2);
-        }
-        // Another agent's CLI, started by the agent itself [D175].
-        if let Some(cli) = brigadier_core::adapters::guard::starts_agent(&command) {
-            eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
-            process::exit(2);
-        }
-        // A device opened, booted or driven past `brigadier sim`, by the shell unless the user
-        // asked, or by an MCP tool.
-        let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-        let tool = input["tool_name"].as_str().unwrap_or_default();
-        if let Some(why) =
-            brigadier_core::adapters::guard::device::refused(&command, session.as_deref())
-                .or_else(|| {
-                    brigadier_core::adapters::guard::device::mcp(
-                        tool,
-                        brigadier_core::adapters::guard::device::SHELL,
-                    )
-                })
-                .filter(|_| brigadier::mods::simulators_on(&data))
-        {
-            eprintln!("{why}");
-            process::exit(2);
-        }
-        // A kill by name is refused; a raw step a `brigadier` command covers runs with a hint
-        // (archived-bench D39), which Claude and Codex add to the agent's context.
-        // A worker's destructive git, or change to a worktree not its own, in any agent.
-        let cwd = (input["cwd"].as_str().map(std::path::PathBuf::from)).or(env::current_dir().ok());
-        if let Some(why) = steer::kills(&command).or_else(|| {
-            brigadier_core::adapters::guard::worker::refused(
-                &input,
-                &command,
-                session.as_deref(),
-                cwd.as_deref(),
-            )
-        }) {
-            hooks::refuse(&input, &why);
-        }
-        // A build waits while the worktree's build output copies in [D56].
-        // Its folder first: one sharing another session's worktree waits on that one's copy.
-        let wait = |d: std::path::PathBuf| {
-            brigadier_core::worktree_setup::copied(&d, std::time::Duration::from_secs(540))
-        };
-        let waited = steer::builds(&command)
-            && (env::current_dir().is_ok_and(wait)
-                || env::var_os(brigadier_core::agent::SESSION).is_some_and(|d| wait(d.into())));
-        let copied = waited.then_some(brigadier_core::worktree_setup::COPYING.to_string());
-        // A line of agent commands, chained or piped to a filter, runs as one alone does: each
-        // agent's own part (archived-bench D68).
-        let own = args
-            .get(2)
-            .and_then(|a| brigadier_core::adapters::drive(a, &input));
-        let hint = || {
-            let hint = steer::hint(&command)
-                .filter(|h| !steer::is_sim(h) || brigadier::sim::steers(&command));
-            Some(json!({"hookEventName": "PreToolUse", "additionalContext": hint.or(copied)?}))
-        };
-        if let Some(hook) = own.or_else(hint) {
-            println!("{}", json!({ "hookSpecificOutput": hook }));
-        }
-        return;
-    }
-    #[cfg(unix)]
-    if hook.is_some_and(|h| h == "shell") {
-        shell(args.get(2).map_or("", String::as_str));
-    }
-    // Claude's step ended: what waits in the strip goes in at its next one [D34, D49].
-    if hook.is_some_and(|h| h == "step") {
-        // A subagent's step names it: nothing goes in at one.
-        let input: Value = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
-        let dir = env::var_os(brigadier_core::agent::SESSION);
-        if let Some(dir) = dir.filter(|_| !input["agent_id"].is_string()) {
-            let _ = brigadier::queue::step(std::path::Path::new(&dir));
-        }
-        return;
-    }
-    // A compaction ended: the note's parts it may have dropped go back in [session-design-research D101].
-    if hook.is_some_and(|h| h == "recall") {
-        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-        let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-        let at = dir
-            .as_deref()
-            .and_then(|d| Some((d.parent()?.parent()?, d.file_name()?.to_str()?)));
-        let text = at.and_then(|(data, id)| {
-            let spec = brigadier_core::load(data, id).ok()?;
-            let f = brigadier_core::fold(&spec.dir, true).ok()?.fold;
-            brigadier_core::handoff::recall(&spec, &f).ok()
-        });
-        if let Some(text) = text {
-            let hook = json!({"hookEventName": "SessionStart", "additionalContext": text});
-            println!("{}", json!({ "hookSpecificOutput": hook }));
-        }
-        return;
-    }
-    if hook.is_some_and(|h| h == "edit") {
-        let input = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
-        let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-        if let Some(out) = dir.and_then(|d| brigadier_core::folder::edit_hook(&input, &d)) {
-            print(out);
-        }
+    if args.first().is_some_and(|a| a == "hook") && hook::run(&args[1..]) {
         return;
     }
     let args = brigadier::sim::resolve_paths(typed(args));
@@ -434,65 +289,4 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
         }
         _ => json!({"ok": false, "error": format!("Brigadier stopped answering: {e}")}),
     }))
-}
-
-/// Claude's shell prefix [D28] checks device commands on macOS and Linux, and Mac app commands on
-/// macOS. It refuses with exit 1; any other command runs as Claude runs it, a hook under `/bin/sh` and a
-/// Bash call under its own shell: `CLAUDE_CODE_SHELL`, else `$SHELL`, as bash or zsh, else the
-/// first zsh, then bash (code.claude.com/docs/en/env-vars).
-/// shortcut: a hook is told by `CLAUDE_PROJECT_DIR`, which Claude Code 2.1.336 sets for hooks and
-/// not Bash calls (their env is Brigadier's own list); recheck if a Bash call runs under /bin/sh.
-#[cfg(unix)]
-fn shell(command: &str) -> ! {
-    use std::os::unix::process::CommandExt;
-    if cfg!(target_os = "macos") && hooks::drives(command) {
-        eprintln!("{}", hooks::refusal(&session_data()));
-        process::exit(1);
-    }
-    let hook = env::var_os("CLAUDE_PROJECT_DIR").is_some();
-    // The Bash tool's command as it runs, a user hook's rewrite included; a hook's own command is the user's [D175].
-    if let Some(cli) = (cfg!(target_os = "macos") && !hook)
-        .then(|| brigadier_core::adapters::guard::starts_agent(command))
-        .flatten()
-    {
-        eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
-        process::exit(1);
-    }
-    let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-    if let Some(why) = (!hook)
-        .then(|| brigadier_core::adapters::guard::device::refused(command, session.as_deref()))
-        .flatten()
-        .filter(|_| brigadier::mods::simulators_on(&session_data()))
-        .or_else(|| (!hook).then(|| steer::kills(command))?)
-        .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::browser::opens(command))?)
-        .or_else(|| {
-            let (none, cwd) = (serde_json::Value::Null, env::current_dir().ok());
-            let refused = brigadier_core::adapters::guard::worker::refused;
-            (!hook).then(|| refused(&none, command, session.as_deref(), cwd.as_deref()))?
-        })
-    {
-        eprintln!("{why}");
-        process::exit(1);
-    }
-    let named = |v: &str| {
-        let s = env::var(v).ok()?;
-        let name = Path::new(&s).file_name()?.to_str()?;
-        (name == "bash" || name == "zsh").then_some(s)
-    };
-    let shells = match hook {
-        true => vec!["/bin/sh".to_string()],
-        false => named("CLAUDE_CODE_SHELL")
-            .or_else(|| named("SHELL"))
-            .into_iter()
-            .chain(["zsh".into(), "bash".into()])
-            .collect(),
-    };
-    for sh in shells {
-        let e = process::Command::new(sh).arg("-c").arg(command).exec();
-        if e.kind() != std::io::ErrorKind::NotFound {
-            complain(e);
-            break;
-        }
-    }
-    process::exit(126)
 }

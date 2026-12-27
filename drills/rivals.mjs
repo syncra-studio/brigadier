@@ -38,7 +38,7 @@ export function transcripts({ root, dir, homes, more = () => [] }) {
     ...ls(homes.claude).filter((d) => d === slug(at) || d.startsWith(`${slug(at)}-`)).flatMap((d) => ls(`${homes.claude}/${d}`, { recursive: true }).filter((f) => /\.jsonl(\.record)?$/.test(f)).map((f) => ({ path: `${homes.claude}/${d}/${f}`, kind: 'claude', main: d === slug(here) && !f.includes('/') }))),
     ...ls(homes.codex, { recursive: true }).filter((f) => /(^|\/)rollout-.*\.jsonl$/.test(f)).map((f) => ({ path: `${homes.codex}/${f}`, kind: 'codex' })),
     ...more().map((path) => ({ path, kind: 'codex', extra: true })),
-    ...ls(homes.antigravity, { recursive: true }).filter((f) => /(^|\/)conversations\/[^/]+\.db$/.test(f)).map((f) => ({ path: `${homes.antigravity}/${f}`, kind: 'antigravity' })),
+    ...[homes.antigravity].flat().filter(Boolean).flatMap((d) => ls(d, { recursive: true }).filter((f) => /(^|\/)conversations\/[^/]+\.db$/.test(f)).map((f) => ({ path: `${d}/${f}`, kind: 'antigravity' }))),
   ]
   const old = new Set(found().map((f) => f.path)), files = new Map(), requests = new Map(), tools = new Set(), kept = []
   // The chat's own turns, each as its CLI wrote it.

@@ -3,7 +3,6 @@
 //! media while a question waits, so an answer's images follow it.
 
 use super::{Pending, State, ask, emit, updates::flush_buffers};
-use crate::adapters::guard::steer;
 use serde_json::{Value, json};
 
 /// An `ask_question` tool call: wait for agy's native form elicitation, falling back to a card only
@@ -56,7 +55,7 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String, retryable: b
     let mut prompts = vec![blocks];
     st.ask_card = None;
     let was_asked = std::mem::take(&mut st.asked);
-    // Deny reasons go now, with what's held.
+    // An answer in the user's own words goes now, with what's held.
     st.held.append(&mut st.notes);
     if !was_asked {
         // What a question held past a Stop goes with the next prompt.
@@ -134,7 +133,8 @@ pub(super) fn holds(st: &State) -> bool {
         || st.flush_held
 }
 
-/// Sends held blocks (answer images, steers, deny reasons) once agy has moved past its waiter.
+/// Sends held blocks (answer images, steers, answers in the user's own words) once agy has moved
+/// past its waiter.
 pub(super) fn flush_held(st: &mut State) {
     if !st.flush_held
         || st.stopped
@@ -149,46 +149,5 @@ pub(super) fn flush_held(st: &mut State) {
     st.flush_held = false;
     if !st.held.is_empty() || !st.notes.is_empty() || super::steer::unsent(st) {
         send(st, vec![], String::new(), true);
-    }
-}
-
-/// A command as it starts: the hint for one a `brigadier` command covers, as every other agent's
-/// shell hook gives it. It waits for the call's end, as a prompt before that could be taken for the
-/// answer to its permission request.
-pub(super) fn hint(st: &mut State, id: &str, raw: &Value) {
-    let cmd = raw["CommandLine"].as_str().or(raw["command"].as_str());
-    if st.summary || st.sealed || st.hints.contains_key(id) {
-        return;
-    }
-    let data = st.session_dir.parent().and_then(|p| p.parent());
-    let sims = || data.is_none_or(crate::mods::simulators_on);
-    if let Some(h) = (cmd.and_then(steer::hint)).filter(|h| !steer::is_sim(h) || sims()) {
-        st.hints.insert(id.into(), h);
-    }
-}
-
-/// The call ended: its hint goes now, before agy's next step. Past the turn, it waits for one.
-pub(super) fn hint_ended(st: &mut State, id: &str) {
-    if st.in_turn
-        && let Some(h) = st.hints.remove(id)
-    {
-        queue_hint(st, h);
-        flush_held(st);
-    }
-}
-
-/// agy's next step began with calls still running (a server in the background): their hints go now.
-pub(super) fn hint_running(st: &mut State) {
-    if !st.step_open {
-        for (_, h) in std::mem::take(&mut st.hints) {
-            queue_hint(st, h);
-        }
-    }
-}
-
-fn queue_hint(st: &mut State, hint: String) {
-    if !hint.is_empty() {
-        st.notes.push(json!({"type": "text", "text": hint}));
-        st.flush_held = true;
     }
 }

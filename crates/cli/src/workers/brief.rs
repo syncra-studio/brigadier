@@ -101,35 +101,46 @@ pub(crate) fn land_line(
     }
 }
 
-/// The lead `me`'s workers at work now, their branches and the files they touch, at most 8 of
-/// each: none when it has none.
+/// The most bytes `beside` adds to a brief.
+const BESIDE: usize = 400;
+
+/// The lead `me`'s workers at work now and the files they touch, by their paths in the repository,
+/// each worker to its share of `BESIDE`: none when it has none.
 fn beside(data: &Path, me: &str) -> Option<String> {
     let busy = super::working(data, me);
-    let lines: Vec<String> = (super::records(data, me).into_iter())
+    let them: Vec<_> = (super::records(data, me).into_iter())
         // A reviewer works on no branch of its own.
         .filter(|r| r.review.is_null() && busy.contains(&r.wid))
         .filter(|r| !super::skill::helper_of(data, me, &r.wid))
-        .take(8)
-        .map(|r| {
-            let t = super::overlap::touched(data, &r.wid).unwrap_or_default();
-            let mut files: Vec<&str> = t.files.iter().take(8).map(String::as_str).collect();
-            if t.files.len() > 8 {
-                files.push("…");
-            }
-            let on = match (t.branch.is_empty(), files.is_empty()) {
-                (true, _) => String::new(),
-                (false, true) => format!(" on {}, no files changed yet", t.branch),
-                (false, false) => format!(" on {}, changing {}", t.branch, files.join(", ")),
-            };
-            format!("- {} ({}){on}", r.title, r.wid)
-        })
         .collect();
-    (!lines.is_empty()).then(|| {
-        format!(
-            "Working beside you now; keep off their files, or tell your lead if you can't:\n{}",
-            lines.join("\n")
-        )
-    })
+    if them.is_empty() {
+        return None;
+    }
+    let mut out = String::from(
+        "Working beside you now; keep off their files, or tell your lead if you can't:",
+    );
+    // Room for the line that counts the rest.
+    let most = BESIDE - 48;
+    for (i, r) in them.iter().enumerate() {
+        let title = &r.title[..r.title.floor_char_boundary(40)];
+        let mut line = format!("\n- {title} ({})", r.wid);
+        if out.len() + line.len() > most {
+            out += &format!("\n- {} more: `brigadier sessions`", them.len() - i);
+            break;
+        }
+        let share = (most - out.len()) / (them.len() - i);
+        let files = super::overlap::touched(data, &r.wid).map_or(vec![], |t| t.files);
+        for (n, f) in files.iter().enumerate() {
+            let sep = if n == 0 { ": " } else { ", " };
+            if line.len() + sep.len() + f.len() + 12 > share {
+                line += &format!("{sep}{} more", files.len() - n);
+                break;
+            }
+            line += &format!("{sep}{f}");
+        }
+        out += &line;
+    }
+    Some(out)
 }
 
 /// `s` as one shell word: as is when plain, else single-quoted ("Application Support") [D309].

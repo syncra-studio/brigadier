@@ -4,7 +4,7 @@
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::{claude, guard, s, unwrap_shell};
+use crate::adapters::{antigravity::hooks, claude, guard, s, unwrap_shell};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -58,7 +58,7 @@ fn handle_request(st: &mut State, v: Value) {
     let title = s(tc, &["title"]).split('(').next().unwrap_or("");
     let tool = tc["name"].as_str().unwrap_or(title);
     let mcp = tc["_meta"]["mcpServerName"].is_string();
-    // Its reason, as every other agent hears it, goes as its next prompt, as a user's deny's does.
+    // Its reason goes with agy's next step, as a user's deny's does: the reply here takes none.
     let why = match cmd.is_empty() {
         true => mcp
             .then(|| guard::device::mcp(tool, guard::device::SHELL))
@@ -78,13 +78,8 @@ fn handle_request(st: &mut State, v: Value) {
     });
     if let Some(why) = why {
         emit("brigadier.denied", json!({}));
-        st.hints
-            .insert(s(tc, &["toolCallId"]).into(), String::new());
-        st.notes.push(json!({"type": "text", "text": why}));
+        hooks::inject(&st.session_dir, &why);
         respond_perm(st, rid, deny_id);
-        if st.elicit.is_none() && st.awaiting.is_empty() {
-            st.flush_held = true;
-        }
         return;
     }
     // Native questions share session/request_permission with toolCallId starting with `interaction_`.

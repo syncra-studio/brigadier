@@ -71,6 +71,7 @@ export function DrawingRow({ item }: Row) {
   const [begun, setBegun] = useState(false);
   const src = `mockup://${session}/${drawing}/${live ? "live" : rev}`;
   const [large, setLarge] = useState(false);
+  if (answer && large) setLarge(false);
   const hold = useContext(KeptHold);
   const frame = useRef<HTMLIFrameElement>(null);
 
@@ -112,12 +113,10 @@ export function DrawingRow({ item }: Row) {
       return tell(frame.current, { type: "check" });
     }
     const id = crypto.randomUUID();
-    setLarge(false);
     send?.({ id, kind: "answered", values: now.values, args: drawAnswerArgs(able, drawing, now.values, id) });
   };
   const skip = () => {
     const id = crypto.randomUUID();
-    setLarge(false);
     if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
   };
   let foot: ReactNode = null;
@@ -138,7 +137,7 @@ export function DrawingRow({ item }: Row) {
     <Button variant="ghost" size="xs" className="-me-2 text-muted-foreground" onClick={() => show(true)}><Expand />{D.large}</Button>
   );
   const page = !session ? <Room /> : (
-    <DrawingFrame key={live ? "live" : rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} live={live} written={item.page} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
+    <DrawingFrame key={live ? "live" : rev} ref={frame} src={src} title={title} keptBy={key} stateKey={`${session}:${drawing}`} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} live={live} written={item.page} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
   );
   if (!ask) {
     return (
