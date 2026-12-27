@@ -65,7 +65,9 @@ fn take_if(data: &Path, me: &str, wid: &str, pick: impl Fn(&Res) -> bool) -> Opt
         let note = json!({"event": "worker", "phase": "result", "result": said(data, me, r), "took": true});
         let _ = owner::call(data, me, json!({"op": "note", "data": note}));
     }
-    let texts: Vec<String> = took.into_iter().map(|r| r.text).collect();
+    let others = super::standing::others(data, me, &took.iter().collect::<Vec<_>>());
+    let texts = took.into_iter().map(|r| r.text).chain([others]);
+    let texts: Vec<String> = texts.filter(|t| !t.is_empty()).collect();
     Some(texts.join("\n\n"))
 }
 
@@ -104,6 +106,13 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
         *agent += "\n\nThese workers were ended; each one's first line says by whom. Mention them only if something matters (say, a file one left uncommitted), in one short line of your reply:";
         for (_, r) in due.iter().filter(|(_, r)| r.ended) {
             *agent += &format!("\n\n{}", r.text);
+        }
+    }
+    if msg.took {
+        let sent: Vec<&Res> = due.iter().map(|(_, r)| r).collect();
+        let others = super::standing::others(data, pid, &sent);
+        if !others.is_empty() {
+            *agent += &format!("\n\n{others}");
         }
     }
     due.into_iter().map(|(path, _)| path).collect()
