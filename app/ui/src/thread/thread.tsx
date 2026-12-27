@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
@@ -17,7 +17,10 @@ import { arrive, drawnAt, glides, onShow, shownRow, takePlace, takeShown } from 
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { cx } from "../components/cx";
-import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
+import { JumpSign, datedMessages } from "../components/thread/message";
+import { LastLine } from "../components/thread/work";
+import { SessionOfThread } from "../accounts/limit";
+import { useOnItsWay } from "../session/sent";
 import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
 import { useWorkWord } from "../../../shared/thread-rows";
@@ -187,7 +190,12 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // Thinking whenever a turn is actively running and the bottom row isn't already drawing a live indicator,
   // suppressed when Rust's state has its own card or status line [D170, D327].
   const row = useRow(session?.id ?? id);
-  const line = useWorkWord(threadActivity(tail, last, after, row), tail);
+  // Its block still open with nothing running: what it waits on, till a message on its way takes the line's place; unknown while disconnected.
+  const offline = useContext(SessionOfThread)?.offline;
+  const onItsWay = useOnItsWay(session?.id ?? id ?? "");
+  const shownTurn = turnList?.findLast((turn) => !turn.quiet);
+  const waits = after === null && !offline && !onItsWay && shownTurn?.waits !== undefined;
+  const line = useWorkWord(threadActivity(tail, last, after, row), tail, waits);
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const space = useMemo(() => store(0), []);
@@ -398,8 +406,9 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           if (id !== undefined) keepHeights(id, measured);
         }}
       >
-        {/* Clipped while the rows slide (slide.ts), so a slide never adds to what scrolls [D130]. */}
-        <div className="data-sliding:overflow-y-clip">
+        {/* Clipped while the rows slide (slide.ts), so a slide never adds to what scrolls [D130]. A hovered steer's row
+            goes over the next one, whose gap its actions lie in: each row is its own layer, so only the row can. */}
+        <div className="data-sliding:overflow-y-clip **:has-data-gap:hover:z-1">
           <KeptHold value={hold}>
           <Virtualizer
             ref={list}
@@ -427,7 +436,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           <div className={`${COLUMN} pb-8`}>
             {after !== null && <Newer after={after} newer={source.newer} />}
             {/* Under a steer as far as a row is (rows.tsx): its actions lie in that gap. */}
-            {line && <div className={tail?.type === "item" && tail.item.kind === "message" && tail.item.steer ? "pt-6" : "pt-3"}><LiveLine line={line} turn={last?.status === "running" || last?.held ? last.id : undefined} /></div>}
+            {(line || waits) && <div className={tail?.type === "item" && tail.item.kind === "message" && tail.item.steer ? "pt-6" : "pt-3"}><LastLine line={line} turn={shownTurn} row={row} /></div>}
             {/* With no rows yet, the footer is the first row, with a first row's gap (rows.tsx). */}
             {/* SentBubbles adds 20 above its first bubble. Match a steer's 24 or a new turn's 32. */}
             {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${!rows.length ? "pt-8" : running && follow.pending ? "pt-1" : "pt-3"} empty:hidden`}>{footer}</div>}

@@ -22,7 +22,7 @@ import { SentBubbles, useSending } from "../session/sent";
 import { withAnswers } from "../session/decisions";
 import { finished, onHand, reviewer, waiting, type Worker, WorkerChip, WorkersPanel } from "./chip";
 import { AGENTS_LABEL, WorkerList } from "./list";
-import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
+import { BatchRow, MessagedRow, StillRunningRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
 import { asSubagent, SubagentView, useAgents } from "./subagents";
 import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
@@ -34,7 +34,7 @@ import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 ;
 import type { WorkerRow } from "../../../shared/rows";
-import { asWorker, batchNames, batchWords, familyOf, liveBackground, resultIds, resultsNamed, resultWords, reviewersOf, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
+import { asWorker, batchNames, batchWords, familyOf, liveBackground, resultIds, resultsNamed, resultWords, reviewersOf, stepNamed, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
 
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
@@ -107,20 +107,17 @@ export function TeamRow({ item, results = item.kind === "team" ? [item] : [] }: 
       // A batch's start, and how each run ended in its own place: "X finished · Merged into main" [D103, D175, D328].
       <BatchRow keep={item.id} workers={named} words={item.word === "started" ? `${batchNames(named)} ${batchWords(named, true)}` : resultWords(named)} />
     ) : item.kind === "team_step" ? (
-      <TeamStepRow
-        keep={item.id}
-        step={
-          item.type === "stopped"
-            ? { type: "stopped", byUser: item.byUser, rewound: item.rewound, workers }
-            : item.type === "messaged"
-              ? { type: "messaged", byUser: item.byUser, worker: workers[0]!, text: item.text }
-              : { type: item.type, workers }
-        }
-      />
+      item.type === "messaged" ? <MessagedRow keep={item.id} byUser={item.byUser} worker={workers[0]!} text={item.text} /> : <StepRow keep={item.id} step={item} workers={workers} />
     ) : (
       <StillRows owner={owner} workers={workers} />
     );
   return <Opens owner={owner}>{row}</Opens>;
+}
+
+/** "A and B paused", drawn as their start is. */
+function StepRow({ keep, step, workers }: { keep: string; step: Parameters<typeof stepNamed>[0]; workers: readonly Worker[] }) {
+  const { named, words } = stepNamed(step, workers);
+  return <BatchRow keep={keep} workers={named} words={words} />;
 }
 
 /** "2 workers still running · Stop them", while any of them still runs. */

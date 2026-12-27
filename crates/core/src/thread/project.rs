@@ -128,6 +128,11 @@ fn waited(waits: &[(u64, u64)], from: u64, to: u64) -> u64 {
 pub(super) struct Dirty {
     quiet: bool,
     shape: bool,
+    /// When the newest item came, whether its input came while the last turn waited, and whether
+    /// the live checks found the agent dead since (`block`).
+    pub(super) ts: u64,
+    pub(super) waited: bool,
+    pub(super) dead: bool,
 }
 
 impl Dirty {
@@ -178,6 +183,7 @@ impl Thread {
                 self.held.insert(id, (o, w));
             }
         }
+        self.sync_waits(self.dirty_proj.ts);
     }
 
     /// `o`'s rows as they show: live, or settled (`end`: its status and when it ended), when its

@@ -4,15 +4,15 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../componen
 import { Chevron, DETAIL, ROW, STEPS, TOGGLE } from "../components/thread/activity-row";
 import { cx } from "../components/cx";
 import { useKept } from "../thread/kept";
-import { Chat, PauseCircle, PlayCircle, Spinner, StopCircle } from "../icons";
+import { Chat, Spinner } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Glyphs, type Worker, WorkerName, WorkersPanel } from "./chip";
-import { batchNames, batchSplit, batchWords, moreWords, nameJoin, outcomeWords as outcome, stillRunning, teamStepVerb } from "../../../shared/workers";
+import { batchNames, batchWords, messagedVerb, outcomeWords as outcome, stillRunning } from "../../../shared/workers";
 
 /*
  * How workers show in the thread: sentences in the row recipe of the work, never cards [D3010]. One row per batch
- * ("Retry backoff and Progress bar started working" [D103]) and what the lead did to them ("Messaged Retry
- * backoff", "You ended Retry backoff"); every name opens its worker.
+ * ("Retry backoff and Progress bar started working" [D103]), one as they are paused, resumed or ended, and what they
+ * were told ("Messaged Retry backoff"); each opens its worker.
  */
 
 /**
@@ -44,38 +44,9 @@ const QuietBrief: FC<{ children: ReactNode }> = ({ children }) => (
 );
 
 /**
- * "A", "A and B", "A, B and C"; past three, "A, B and 4 more", the more opening the Workers list. Names are task
- * titles, so a sentence never makes them possessive.
- */
-const Names: FC<{ workers: readonly Worker[]; glyph?: boolean }> = ({ workers, glyph = false }) => {
-  const { open } = useContext(WorkersPanel);
-  const { named, more } = batchSplit(workers);
-  const parts: ReactNode[] = named.map((worker) => <WorkerName key={worker.id} worker={worker} glyph={glyph} />);
-  if (more > 0) {
-    parts.push(
-      <button key="more" type="button" className="cursor-pointer rounded-control hover:text-foreground focus-visible:focus-ring" onClick={() => open(null)}>
-        {moreWords(more)}
-      </button>,
-    );
-  }
-  return (
-    <>
-      {parts.map((part, index) => (
-        <span key={index} className="min-w-0">
-          {nameJoin(index, parts.length)}
-          {part}
-        </span>
-      ))}
-    </>
-  );
-};
-
-;
-
-/**
  * Workers or subagents started together, one row per batch [D103]: their glyphs and "A and B started working",
- * "… finished" once all are. Opened, a row each with how it went, which opens that one in its tab [D81, D175]. One
- * worker is that one row, opening it: nothing to sum up.
+ * "… finished" once all are, "A and B paused" as they are held. Opened, a row each with how it went, which opens that
+ * one in its tab [D81, D175]. One worker is that one row, opening it: nothing to sum up.
  */
 export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; words?: string }> = ({ keep, workers, words = `${batchNames(workers)} ${batchWords(workers)}` }) => {
   const [open, setOpen] = useKept(keep);
@@ -111,52 +82,18 @@ export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; words?: st
   );
 };
 
-/** A row of the lead managing its team: "Messaged Retry backoff", "You ended Retry backoff". */
-type TeamStep =
-  | { type: "messaged"; byUser: boolean; worker: Worker; text?: string }
-  | { type: "stopped"; byUser: boolean; rewound?: boolean; workers: readonly Worker[] }
-  | { type: "paused" | "resumed"; workers: readonly Worker[] };
-
-export const TeamStepRow: FC<{ keep: string; step: TeamStep }> = ({ keep, step }) => {
-  let icon: ReactNode;
-  let line: ReactNode;
-  let detail: ReactNode = undefined;
-  switch (step.type) {
-    case "messaged":
-      icon = <Chat aria-hidden className="size-4 shrink-0" />;
-      line = <>{teamStepVerb(step)} <WorkerName worker={step.worker} /></>;
-      detail = step.text ? <QuietBrief>{step.text}</QuietBrief> : undefined;
-      break;
-    case "stopped":
-      // The user's own End says so on the row. Ending reads "Ended" (D199).
-      icon = <StopCircle aria-hidden className="size-4 shrink-0" />;
-      line = <>{teamStepVerb(step)} <Names workers={step.workers} glyph /></>;
-      break;
-    // The user's Pause and Resume [D3041].
-    case "paused":
-      icon = <PauseCircle aria-hidden className="size-4 shrink-0" />;
-      line = <>{teamStepVerb(step)} <Names workers={step.workers} glyph /></>;
-      break;
-    case "resumed":
-      icon = <PlayCircle aria-hidden className="size-4 shrink-0" />;
-      line = <>{teamStepVerb(step)} <Names workers={step.workers} glyph /></>;
-      break;
-  }
-  const words = <span className="flex min-w-0 items-center gap-1 truncate">{line}</span>;
-  if (!detail) {
-    return (
-      <div data-slot="orchestrator-step" data-kind={step.type} className={ROW}>
-        {icon}
-        {words}
-      </div>
-    );
-  }
-  return (
-    <OpeningLine keep={keep} detail={detail}>
-      {icon}
-      {words}
-    </OpeningLine>
+/** "Messaged Retry backoff", opened to what it was told. */
+export const MessagedRow: FC<{ keep: string; byUser: boolean; worker: Worker; text?: string }> = ({ keep, byUser, worker, text }) => {
+  const line = (
+    <>
+      <Chat aria-hidden className="size-4 shrink-0" />
+      <span className="flex min-w-0 items-center gap-1 truncate">
+        {messagedVerb(byUser)} <WorkerName worker={worker} />
+      </span>
+    </>
   );
+  if (!text) return <div data-slot="orchestrator-step" data-kind="messaged" className={ROW}>{line}</div>;
+  return <OpeningLine keep={keep} detail={<QuietBrief>{text}</QuietBrief>}>{line}</OpeningLine>;
 };
 
 /** Stop ended the parent's turn only: its workers run on, one click away from ending too [D3009, D3011]. */

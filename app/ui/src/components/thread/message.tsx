@@ -153,7 +153,9 @@ export function UserBubble({
   const collapsed = clipped && !more;
   const side = stacked ? "items-start" : "items-end";
   // Beside it only where there's room: the stacked layout's bubble takes the full column.
-  const beside = (under || steer) && !stacked;
+  const beside = under && !stacked;
+  // A steer's lie in the gap under it; a failed one's in the flow, over why it failed.
+  const gap = steer && !under && !failed;
   return (
     <div className={cx("group/user flex flex-col gap-y-1", side)}>
       {dated && time !== undefined && <TimeSeparator at={time} />}
@@ -199,12 +201,15 @@ export function UserBubble({
         )}
         {/* Hover-only, its space kept so nothing shifts; a failed or unconfirmed message's stay in view. 26 squares 2 apart,
             4 under the bubble and 4 over the next row's gap, so the next row sits 46 under it [D84]; with a message right
-            under it, beside the bubble, so that one sits 12 under it [D193, D194]; a steer's beside it too, or in its gap. */}
+            under it, beside the bubble, so that one sits 12 under it [D193, D194]; a steer's fill the 24 gap under it, and
+            take no click while hidden. */}
         <div
+          data-gap={gap || undefined}
           className={cx(
             "flex items-center gap-0.5 text-muted-foreground",
-            beside ? "absolute end-full bottom-0 me-1 whitespace-nowrap" : steer && !under ? "absolute start-0 top-full" : "mb-1",
+            beside ? "absolute end-full bottom-0 me-1 whitespace-nowrap" : gap ? cx("absolute top-full -mt-0.5 whitespace-nowrap", stacked ? "start-0" : "end-0") : "mb-1",
             older && !failed && !unconfirmed && "opacity-0 transition-opacity group-focus-within/user:opacity-100 group-hover/user:opacity-100",
+            older && !unconfirmed && gap && "pointer-events-none group-focus-within/user:pointer-events-auto group-hover/user:pointer-events-auto",
           )}
         >
           {unconfirmed ? (
@@ -310,9 +315,9 @@ export function AnswerMarks({ id = "", text, time, turn, fork, older = false }: 
 }
 
 /** The running turn's live line by Rust's state: its working word, a calm "Still starting" in its place, or none [D148, D170]. */
-export function LiveLine({ line, heading, turn }: { line: "thinking" | "starting" | null; heading?: string | null; turn: string | undefined }) {
+export function LiveLine({ line, ...rest }: { line: "thinking" | "starting" | null } & Parameters<typeof ThinkingLine>[0]) {
   if (line === "starting") return <p className="w-fit max-w-full truncate text-sm leading-5.25 text-quiet-foreground">{STILL_STARTING}</p>;
-  return line && <ThinkingLine heading={heading} turn={turn} />;
+  return line && <ThinkingLine {...rest} />;
 }
 
 /** Brigadier's 14px spinning spectrum mark, in a step icon's 16, on a tiny canvas (zero SVG DOM mutations or layout invalidations) [D187]. */
@@ -405,14 +410,15 @@ export function WorkingMark() {
 }
 
 /** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
-export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
-  const words = heading || workingWord(turn);
+export function ThinkingLine({ heading, turn, block = turn, waits }: { heading?: string | null; turn: string | undefined; /** The first turn of its block, whose word it says. */ block?: string; /** What the block waits on. */ waits?: string | null }) {
+  const words = heading || workingWord(block);
   return (
     <LiveTurn value={turn ?? ""}>
       <p data-slot="working" className={ROW}>
         {/* Brigadier's colourful intro mark turning while the agent works [D187]. */}
         <SwapIcon name="mark" live><WorkingMark /></SwapIcon>
         <Words verb={words} live />
+        {waits && <span className="-ms-1 min-w-0 shrink-999 truncate text-muted-foreground tabular-nums">· {waits}</span>}
       </p>
     </LiveTurn>
   );

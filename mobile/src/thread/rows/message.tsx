@@ -260,12 +260,13 @@ export function WorkingMark() {
 }
 
 /** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
-export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
+export function ThinkingLine({ heading, turn, waits }: { heading?: string | null; /** The first turn of its block, whose word it says. */ turn: string | undefined; /** What the block waits on. */ waits?: string | null }) {
   const words = heading || workingWord(turn);
   return (
     <View style={s.line}>
       <Swap name="mark" live><WorkingMark /></Swap>
-      <Swap name={words} live style={s.shrink}><Live>{words}</Live></Swap>
+      <Swap name={words} live style={waits ? undefined : s.shrink}><Live>{words}</Live></Swap>
+      {waits ? <Text numberOfLines={2} style={[s.row, s.shrink, st.waits]}>· {waits}</Text> : null}
     </View>
   );
 }
@@ -307,6 +308,7 @@ const st = StyleSheet.create({
   more: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(0.5), paddingTop: space(1) },
   actions: { flexDirection: "row", alignItems: "center", gap: space(3), marginBottom: space(1) },
   time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  waits: { marginLeft: -space(1), color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   stamp: { paddingRight: space(1.5) },
   marks: { flexDirection: "row", alignItems: "center", gap: space(3), marginLeft: -space(1), paddingLeft: space(1.5) },
   caption: { flexDirection: "row", alignItems: "center", gap: space(1), maxWidth: "100%" },

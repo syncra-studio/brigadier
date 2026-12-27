@@ -116,12 +116,7 @@ impl Thread {
     }
 
     pub(super) fn new_turn(&mut self, t: &Turn, ts: u64) {
-        let at = self.turns.len();
-        self.turns.push(
-            json!({"id": t.id, "status": "running", "startedAt": ts, "endedAt": null,
-            "backend": t.backend, "waitingSince": null, "waitedMs": 0, "quiet": t.quiet, "summary": t.origin == "summary"}),
-        );
-        self.changed_turns.insert(at);
+        let at = self.add_turn(t, ts);
         self.open = Some(Open {
             id: t.id.clone(),
             backend: t.backend.clone(),

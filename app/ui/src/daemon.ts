@@ -5,7 +5,7 @@ import { putList, rows, set, showPick, view } from "./daemon-hooks";
 import { type ModelPick, pickArgs } from "../../shared/session/model";
 import type { Daemon } from "../../shared/rows";
 import type { Session } from "./thread/item";
-import { applyThreadFrame, mergePage } from "../../shared/thread";
+import { applyThreadFrame, mergePage } from "../../shared/thread-merge";
 import { setBoard } from "./mockup/board";
 import { pace } from "./pace";
 import { pruneUncertain } from "./session/uncertain";

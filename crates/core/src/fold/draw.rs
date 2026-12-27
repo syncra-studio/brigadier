@@ -57,7 +57,7 @@ impl super::Fold {
     }
 
     /// Whether the newest drawing waits on the user: not answered, or its agent never took it.
-    pub(super) fn open_drawing(&self) -> bool {
+    pub(crate) fn open_drawing(&self) -> bool {
         (self.drawing.as_ref()).is_some_and(|(_, cid)| cid.is_empty() || self.answer_refused(cid))
     }
 

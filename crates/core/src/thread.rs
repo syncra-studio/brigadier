@@ -13,6 +13,7 @@ mod a2ui;
 mod answers;
 mod app;
 mod asks;
+mod block;
 mod board;
 mod changes;
 mod claims;
@@ -247,6 +248,7 @@ impl Thread {
         // Streamed text never changes a turn's shape, so it never projects it again.
         let streamed = matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
         self.dirty_proj.mark(!streamed);
+        self.comes(kind == "input", ts);
         self.fold.push(item);
         self.answers_refused();
         if kind == "note" && item["event"] == "rewound" {
@@ -417,7 +419,7 @@ impl Thread {
 
     /// True while a turn or a subagent still runs, or a block is held for what they left.
     pub fn running(&self) -> bool {
-        self.open.is_some() || !self.children.is_empty() || !self.held.is_empty()
+        self.open.is_some() || !self.children.is_empty() || !self.held.is_empty() || self.waits()
     }
 
     /// The status fold this thread keeps, for the live checks only the daemon can make.

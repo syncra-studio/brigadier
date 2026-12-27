@@ -2,6 +2,7 @@
 // kept as the bar's text and the thread change, its matches in the order the list draws them, and the bar's count. The
 // marks are each app's own (the desktop's find-text.ts, the phone's Find.tsx).
 import { useEffect, useRef, useState } from "react";
+import { blockOpen } from "./blocks";
 import type { Line } from "./lines";
 import type { Item } from "./thread";
 
@@ -140,6 +141,12 @@ function firstAt(items: readonly Item[], n: number): number {
 const coveredBy = new WeakMap<Line, Item[]>();
 /** What a closed work fold or group holds, which the list doesn't draw; a running turn's work the user shut, all of it so far [D93]. */
 export function covered(line: Line, items: readonly Item[]): Item[] {
+  if (line.type === "work" && line.parts && line.open === false) {
+    // A block's: each turn's own; while it is open no thought, which it doesn't show opened.
+    const all = coveredBy.get(line) ?? line.parts.flatMap((part) => covered({ ...line, ...part, parts: undefined }, items)).filter((item) => item.kind !== "reasoning" || !blockOpen(line.turn));
+    coveredBy.set(line, all);
+    return all;
+  }
   const shut = line.type === "work" && line.open === false && !line.fold && !line.work ? line.turn : undefined;
   const span = shut ? [shut.workStart ?? 0, Number.MAX_SAFE_INTEGER] : line.type === "work" && line.open === false ? (line.fold ?? line.work)?.folded : line.type === "group" && !line.open ? line.item.span : undefined;
   if (!span) return [];

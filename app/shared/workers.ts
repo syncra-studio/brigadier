@@ -154,9 +154,14 @@ export function resultWords(workers: readonly Named[]): string {
   ].join(", ");
 }
 
-/** The lead's step on its team, before the names: the user's own End says so, as a rewind's cut does; ending reads "Ended" (D199, D3041, D384). */
-export const teamStepVerb = (step: { type: "messaged" | "stopped" | "paused" | "resumed"; byUser?: boolean; rewound?: boolean }) =>
-  step.type === "messaged" ? (step.byUser ? "You messaged" : "Messaged") : step.type === "stopped" ? (step.rewound ? "Rewind cut off" : step.byUser ? "You ended" : "Ended") : step.type === "paused" ? "Paused" : "Resumed";
+/** A message to a worker, before its name. */
+export const messagedVerb = (byUser: boolean) => (byUser ? "You messaged" : "Messaged");
+
+/** Workers ended, paused or resumed, as their row says it like their start's: "A and B paused". The user's own End says so, as a rewind's cut does (D199, D3041, D384). */
+export function stepNamed<W extends Named>(step: { type: "stopped" | "paused" | "resumed"; byUser?: boolean; rewound?: boolean }, workers: readonly W[]): { named: W[]; words: string } {
+  const word = step.type !== "stopped" ? step.type : step.rewound ? "cut off by a rewind" : step.byUser ? "ended by you" : "ended";
+  return { named: workers.map((worker) => ({ ...worker, kind: "stopped", word })), words: `${batchNames(workers)} ${word}` };
+}
 
 /** "2 workers still running": Stop ended the parent's turn only [D3009, D3011]. */
 export const stillRunning = (n: number) => `${n} ${n === 1 ? "worker" : "workers"} still running`;

@@ -88,8 +88,8 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
       })}
       {shown.at(-1)!.stuck === undefined && line && (
         <div className="flex flex-col gap-3 in-data-footer:-mt-5">
-          {/* The worker panel has one header over it all. */}
-          {!hover && <PendingHeader cid={shown.at(-1)!.cid} />}
+          {/* The worker panel has one header over it all; a block still open takes the message in. */}
+          {!hover && !last?.waits && <PendingHeader cid={shown.at(-1)!.cid} />}
           <LiveLine line={line} turn={shown.at(-1)!.cid} />
         </div>
       )}

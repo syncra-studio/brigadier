@@ -154,7 +154,7 @@ impl Thread {
             self.first_rows.insert(o.id.clone(), first);
         }
         // Its clock counts what both worked, never the gaps between.
-        let gaps: u64 = o.idle.iter().map(|&(a, b)| b.saturating_sub(a)).sum();
+        let gaps = o.idle_ms();
         self.skip_idle(&mut a, o.started.saturating_sub(gaps));
         o.started = a.started + gaps;
         o.idle.splice(..0, a.idle);
@@ -167,6 +167,7 @@ impl Thread {
         let turn = &mut self.turns[o.at];
         turn["startedAt"] = o.started.into();
         turn["waitedMs"] = o.waited.into();
+        turn["idleMs"] = o.idle_ms().into();
         // Nobody sees its turn: what comes before the next is the block's (`turn_id`).
         let turn = &mut self.turns[a.at];
         turn["quiet"] = true.into();
@@ -197,13 +198,15 @@ impl Thread {
             self.settle_held(false);
         }
         self.settle_unwoken(cuts, now);
+        self.dirty_proj.dead = !alive;
+        self.sync_waits(now);
     }
 
     /// Adds a worker's row to the block on screen: the open one, between turns the one still held,
     /// else the last, under its reply. It folds with that block's work whenever it came. In a turn
-    /// it is a step of the run it came in; a failure, or one running on past a Stop, a row of its own.
+    /// a message to one is a step of the run it came in; how they go is a row of its own.
     pub(super) fn team_row(&mut self, row: Value, ts: u64) -> usize {
-        if self.open.is_some() && row["kind"] != "team_still" && row["word"] != "failed" {
+        if self.open.is_some() && row["type"] == "messaged" {
             return self.step(row);
         }
         self.break_group();
@@ -314,7 +317,9 @@ impl Thread {
         let ended = self.turns[o.at]["endedAt"].as_u64().unwrap_or(ts);
         o.started += ts.saturating_sub(ended);
         o.idle.push((ended, ts));
-        self.turns[o.at]["startedAt"] = o.started.into();
+        let turn = &mut self.turns[o.at];
+        turn["startedAt"] = o.started.into();
+        turn["idleMs"] = o.idle_ms().into();
     }
 
     /// Settles subagents started in `turn` when `turn` ends without finishing cleanly (graceful

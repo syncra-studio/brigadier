@@ -125,7 +125,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const sending = useOnItsWay(id);
   const isBlank = empty && chips.length === 0 && files.tileIds.length === 0;
   const ownQuestion = !worker && row?.running === true && row?.state === "waiting_answer" && waiting.questions.some((q) => !q.held && !("session" in q));
-  const { running, turning, busy, waits, resumable, stopping } = useTurn(id, row, source, sending);
+  const { running, turning, free, busy, waits, resumable, stopping } = useTurn(id, row, source, sending);
   const { items, paused, act, error, setError, canSteer, commands, resume, resuming, steerQueued, lost, card } = useQueue({ id, row, source, run, offline, running, stopping, given: () => givenError(id) });
   const night = useOvernight(id, worker ? undefined : row);
   // Its turn's last questions are in the thread already, waiting or answered.
@@ -433,7 +433,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       <ComposerField
         ref={field}
         initial={initial}
-        placeholder={toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night, busy, asked) ?? (onBoard ? "Ask for a change" : placeholder))}
+        placeholder={toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night, busy, asked) ?? (onBoard ? "Ask for a change" : free ? COMPOSER_WORDS.waiting : placeholder))}
         attachments={files.attachments}
         onAttach={files.attach}
         mentions={{ ...files.mentions, onDirect: setTo }}
