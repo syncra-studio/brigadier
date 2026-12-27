@@ -387,6 +387,7 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
                 .as_array()
                 .is_some_and(|v| v.contains(&json!(STATELESS))) =>
         {
+            crate::plugins::describe(data, server, str(&r["instructions"]));
             return Ok(conn);
         }
         Ok(_) => conn.stateless = false,
@@ -394,7 +395,8 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
     }
     let hello = json!({"protocolVersion": VERSION, "capabilities": conn.offers,
         "clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")}});
-    ask(&mut conn, "initialize", hello, START)??;
+    let r = ask(&mut conn, "initialize", hello, START)??;
+    crate::plugins::describe(data, server, str(&r["instructions"]));
     send(
         &mut conn,
         &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),

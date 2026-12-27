@@ -11,7 +11,7 @@ pub use profiles::servers;
 mod view;
 
 use brigadier_core::library::{self, secrets};
-use brigadier_core::{adapters, projects};
+use brigadier_core::projects;
 use serde_json::{Map, Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -113,6 +113,22 @@ pub fn sync(data: &Path) {
     });
 }
 
+/// Keeps what a library server says it's for, or its tools' names, where nothing says it yet: the
+/// line agents choose it by (`library::listed`). One missed while the library changes is kept next time.
+pub(crate) fn describe(data: &Path, server: &Value, said: &str) {
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let said: String = words.join(" ").chars().take(200).collect();
+    let Ok(_one) = LOCK.try_lock() else {
+        return;
+    };
+    let mut items = library::items(data);
+    let bare = |i: &&mut Value| i["key"] == server["key"] && str(&i["description"]).is_empty();
+    if let Some(i) = items.iter_mut().find(bare).filter(|_| !said.is_empty()) {
+        i["description"] = said.into();
+        let _ = library::save(data, &items);
+    }
+}
+
 /// The same as the `/` menu asks for its list, at once: one added since shows in that list. While
 /// the library is being changed the menu doesn't wait, and shows it as it is.
 pub fn sync_now(data: &Path) {
@@ -152,11 +168,11 @@ fn list(data: &Path) -> Value {
         .flat_map(folders_of)
         .collect();
     // Each agent's own copies at home, or in a project's folder [D2098].
-    let mut own: Vec<(&dyn adapters::Adapter, Value)> = vec![];
+    let mut own: Vec<Value> = vec![];
     for a in &agents {
         for f in folders.iter().map(|f| Some(f.as_path())).chain([None]) {
             let skills = a.fixed_commands(f, None).into_iter();
-            own.extend(skills.filter(|k| k["kind"] == "skill").map(|k| (*a, k)));
+            own.extend(skills.filter(|k| k["kind"] == "skill"));
         }
     }
     let connections = profiles::settings(data, &all, &items);
@@ -167,25 +183,16 @@ fn list(data: &Path) -> Value {
                 true => json!(library::skill_dir(data, i)),
                 false => library::shown(i).into(),
             };
-            // Where an agent's own skill of its name stays on, that agent uses its own [D415].
-            let mut kept: Vec<&str> = (own.iter())
-                .filter(|(a, k)| i["kind"] == "skill" && a.own_skill_wins() && k["name"] == i["name"])
-                .map(|(a, _)| a.label())
-                .collect();
-            kept.dedup();
             // The user's own folders of it, which Remove leaves as they are.
             let mut own_folders: Vec<&Path> = (own.iter())
-                .filter(|(_, k)| i["kind"] == "skill" && found::is(k, str(&i["name"])))
-                .flat_map(|(_, k)| [&k["path"]].into_iter().chain(k["also"].as_array().into_iter().flatten()))
+                .filter(|k| i["kind"] == "skill" && found::is(k, str(&i["name"])))
+                .flat_map(|k| [&k["path"]].into_iter().chain(k["also"].as_array().into_iter().flatten()))
                 .filter_map(|p| Path::new(str(p)).parent())
                 .collect();
             let added = i["added_from"].as_str().map(Path::new);
             own_folders.extend(added.filter(|f| f.join("SKILL.md").is_file()));
             own_folders.sort();
             own_folders.dedup();
-            // One reached through an agent says through whom on its own page (`through`).
-            let note = (i["sign_in"] != "cli" && !kept.is_empty())
-                .then(|| format!("{} uses your own copy of this skill.", kept.join(" and ")));
             let key = str(&i["key"]);
             let ours = i["sign_in"] == "brigadier";
             // One the last session it was on in couldn't connect to shows Can't reach, whoever
@@ -209,7 +216,7 @@ fn list(data: &Path) -> Value {
             json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": str(&i["description"]),
                 "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
                 "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "connections": connections.get(key), "note": note, "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+                "connections": connections.get(key), "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
         })
         .collect();
     json!({"ok": true, "items": shown, "projects": projects, "catalog": catalog::page(&items)})
@@ -276,7 +283,7 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
             .map_err(|_| refuse("That folder has no SKILL.md."))?;
         let text = std::fs::read_to_string(from.join("SKILL.md"))
             .map_err(|_| refuse("That folder has no SKILL.md."))?;
-        item["description"] = crate::relay::described(&text).into();
+        item["description"] = library::described(&text).into();
         // The user's folder it's copied from; one fetched from Browse isn't theirs.
         if !Path::new(str(&v["folder"])).starts_with(browse::incoming(data)) {
             item["added_from"] = v["folder"].clone();

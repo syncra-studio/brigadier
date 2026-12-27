@@ -47,7 +47,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
                 let md = Path::new(str(&o["detail"])).join("SKILL.md");
                 let text = std::fs::read_to_string(md).unwrap_or_default();
                 authors.push(author(&text));
-                json!({"folder": o["detail"], "description": crate::relay::described(&text)})
+                json!({"folder": o["detail"], "description": library::described(&text)})
             }
             false => {
                 authors.push(String::new());
@@ -137,6 +137,14 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
                 }
                 items.push(w);
             }
+        }
+    }
+    // What the catalog says a server is for, which agents choose it by.
+    for i in items.iter_mut().filter(|i| i["kind"] == "server") {
+        if str(&i["description"]).is_empty()
+            && let Some(e) = super::catalog::entry(i)
+        {
+            i["description"] = e["line"].clone();
         }
     }
     if items != before {

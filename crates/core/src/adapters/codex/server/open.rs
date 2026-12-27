@@ -13,13 +13,7 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
         st.cwd = o["cwd"].as_str().unwrap_or("").into();
         st.grants = c["grants"].as_array().cloned().unwrap_or_default();
     }
-    // The library's skills, as its one extra root: this server is this session's alone [D2043].
     let mut o = o.clone();
-    if let Some(roots) = o.as_object_mut().and_then(|o| o.remove("skillRoots"))
-        && let Err(e) = call(state, "skills/extraRoots/set", json!({"extraRoots": roots}))
-    {
-        eprintln!("Codex took no library skills: {e}");
-    }
     let inject = o.as_object_mut().and_then(|o| o.remove("inject"));
     let method = if o["threadId"].is_string() {
         "thread/resume"

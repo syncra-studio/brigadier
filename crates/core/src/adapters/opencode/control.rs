@@ -64,8 +64,8 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
         }
         config["agent"] = json!({"general": agent, "explore": agent});
     }
-    // Every launch is naked, a lead's too [D58]: none of the user's own servers, the library
-    // alone, the CLI's own built-in skills and commands kept [D60, D62].
+    // Every launch is naked, a lead's too [D58]: none of the user's own servers or
+    // skills, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
     // Most servers are reached through `brigadier mcp`, as on Claude and Codex [D209].
     library(spec, &mut config);
@@ -73,17 +73,9 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
     config
 }
 
-/// The library [D2043]: its skills' folder, which outranks the user's own of a name
-/// (opencode.ai/docs/skills#precedence), and of its remote servers one each agent signs in to
-/// itself, and the user's own copy of a found one, whose legacy SSE, `${VAR}` and sign-in only
+/// The library's remote servers [D2043] that each agent signs in to itself, and the user's own copy of a found one, whose legacy SSE, `${VAR}` and sign-in only
 /// OpenCode reaches [D209, D721, wave4 D2045].
 fn library(spec: &Spec, config: &mut Value) {
-    if let Some(kit) = crate::library::kit(spec, &[], false) {
-        // After a skill run's own folder, which the library mustn't replace [D60].
-        let mut skills = config["skills"].as_array().cloned().unwrap_or_default();
-        skills.push(json!(kit.skills));
-        config["skills"] = skills.into();
-    }
     // A run with no tools gets no server [D771].
     if spec.opts.contains_key("no_tools") {
         return;
@@ -255,6 +247,9 @@ pub fn rules(spec: &Spec) -> Value {
     // [C73]: in them it asks what it asks in its own folder.
     for tmp in super::grants::folders(spec) {
         all.push(rule("external_directory", &format!("{tmp}/*"), "allow"));
+    }
+    for skill in crate::library::skill_folders(spec) {
+        all.push(rule("external_directory", &format!("{skill}/*"), "allow"));
     }
     if spec.level.as_deref() == Some("auto") {
         all.extend(["edit", "shell", "webfetch", "subagent"].map(|a| rule(a, "*", "allow")));

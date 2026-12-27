@@ -120,8 +120,8 @@ fn read_plugins(folder: Option<&Path>, home: &Path) -> Vec<Value> {
     all
 }
 
-/// Every launch is naked and gets the library's skills alone of the user's [D58, D62]: no MCP
-/// server at all, as each is reached only through `brigadier mcp` [D209].
+/// Every launch is naked [D58, D62]: no MCP server and no skill of the user's, as each is reached
+/// only through `brigadier mcp` and `brigadier skill` [D209].
 pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String)>) {
     let cwd = Path::new(&spec.cwd);
     // A connector call's child keeps the account's claude.ai connectors, that one alone [D60].
@@ -129,7 +129,6 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
         return super::connector::launch(spec, cwd, name, argv, env);
     }
     let fixed = super::commands::fixed(Some(cwd), Some(spec));
-    library(spec, cwd, &fixed, argv);
     super::control::naked(argv);
     // A skill run's skill, in a folder Claude reads skills from [D60].
     let run = spec.dir.join("skill-run");
@@ -151,7 +150,6 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
                 settings[k] = user[k].clone();
             }
         }
-        // Its commands and skills are back [D60]: those the library holds off stay off.
         // Beside the computer-use skill held off at every launch [D28].
         for (name, off) in skills_held(spec, &fixed) {
             settings["skillOverrides"][name] = off;
@@ -160,33 +158,29 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
     }
 }
 
-/// Its own skills the library holds off here: `skillOverrides` (code.claude.com/docs/en/skills),
-/// which a plugin's skill doesn't take.
+/// `skillOverrides` (code.claude.com/docs/en/skills), which a plugin's skill doesn't take: its own
+/// skills the library holds off here are off, the rest run by the user's `/` alone, as
+/// `library::listed` names them; its built-in ones, which nothing else offers, by name alone.
 fn skills_held(spec: &Spec, fixed: &[Value]) -> Map<String, Value> {
     let hidden = library::hidden(&crate::data_of(spec), library::scope(spec));
-    fixed
-        .iter()
-        .filter(|k| hidden.has(k))
-        .filter_map(|k| Some((k["name"].as_str()?.to_string(), "off".into())))
+    let built_in = super::commands::built_in_skills().into_iter();
+    (built_in.map(|name| (name, "name-only".into())))
+        .chain(fixed.iter().filter_map(|k| {
+            let how = match hidden.has(k) {
+                true => "off",
+                false if k["kind"] == "skill" => "user-invocable-only",
+                false => return None,
+            };
+            Some((k["name"].as_str()?.to_string(), how.into()))
+        }))
         .collect()
 }
 
-/// The library's skills' folder at launch.
-fn library(spec: &Spec, cwd: &Path, fixed: &[Value], argv: &mut Vec<String>) {
-    // Its own skill of a library skill's name wins, and no flag turns only that one off: the
-    // library's isn't linked [D415]. A naked one loads only the project's own.
-    let project = cwd.join(".claude");
-    let own: Vec<String> = fixed
-        .iter()
-        .filter(|k| k["kind"] == "skill")
-        .filter(|k| {
-            k["path"]
-                .as_str()
-                .is_some_and(|p| Path::new(p).starts_with(&project))
-        })
-        .filter_map(|k| k["name"].as_str().map(String::from))
-        .collect();
-    if let Some(kit) = library::kit(spec, &own, false) {
-        argv.extend(["--add-dir".into(), kit.dir.display().to_string()]);
-    }
+/// The rules that let it read a skill's other files unasked: `//` starts a full path, its drive
+/// as `/c` on Windows (code.claude.com/docs/en/permissions).
+pub fn skill_reads(spec: &Spec) -> impl Iterator<Item = String> {
+    library::skill_folders(spec).into_iter().map(|f| {
+        let path = f.replace('\\', "/").replacen(":/", "/", 1);
+        format!("Read(//{}/**)", path.trim_start_matches('/'))
+    })
 }

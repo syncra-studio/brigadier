@@ -7,17 +7,7 @@ use crate::{Spec, archive::Entry};
 /// The section, or nothing when no message invoked one.
 pub(super) fn section(spec: &Spec, p: &Past) -> String {
     let id = spec.id.as_str();
-    let (data, project) = (crate::data_of(spec), crate::library::scope(spec));
-    let hidden = crate::library::hidden(&data, project);
-    let home = crate::standing::rules::home(spec).0;
-    // The library's on for the project, then each agent's not hidden, as relay's `skills` [D407].
-    let mut names: Vec<String> = (crate::library::on_for(&data, project).into_iter())
-        .filter(|i| i["kind"] == "skill")
-        .chain(
-            (crate::adapters::all().iter())
-                .flat_map(|a| a.fixed_commands(Some(&home), None))
-                .filter(|k| k["kind"] == "skill" && !hidden.has(k)),
-        )
+    let mut names: Vec<String> = (crate::library::skills(spec).iter())
         .filter_map(|k| k["name"].as_str().map(String::from))
         .collect();
     names.sort();
@@ -41,10 +31,17 @@ pub(super) fn section(spec: &Spec, p: &Past) -> String {
         .collect();
     invoked.sort_by_key(|(e, _)| std::cmp::Reverse(records::key(&e.at)));
     let more = invoked.len().saturating_sub(20);
-    let mut skills: String = (invoked.iter().take(20)).map(|(e, name)| {
-        let shown = records::upto(name, 60).map_or(name.to_string(), |s| format!("{s}… (cut: `brigadier skill --json` lists them whole)"));
-        format!("- /{shown}, from {id}#{}: load it before you go on, with your own skill tool or `brigadier skill {name}`\n", e.at)
-    }).collect();
+    let mut skills: String = (invoked.iter().take(20))
+        .map(|(e, name)| {
+            let shown = records::upto(name, 60).map_or(name.to_string(), |s| {
+                format!("{s}… (cut: `brigadier skill --json` lists them whole)")
+            });
+            format!(
+                "- /{shown}, from {id}#{}: before you go on, `brigadier skill {name}`\n",
+                e.at
+            )
+        })
+        .collect();
     if more > 0 {
         skills += &format!("- {more} more: `brigadier skill --json`\n");
     }

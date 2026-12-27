@@ -26,10 +26,10 @@ pub fn run_flags(spec: &Spec, resume: Option<&str>) -> Result<Vec<String>, Strin
     ])
 }
 
-/// The session's own agy folder, as each start leaves it. Its login, rule files, plugins, skills and
-/// the rest of `config` are its account's; its hooks Brigadier's, then the user's; its tool servers
-/// only the ones `brigadier mcp` can't reach (`direct`). agy reads only the settings.json there, and
-/// ignores `--settings`.
+/// The session's own agy folder, as each start leaves it. Its login, rule files, plugins and the
+/// rest of `config` are its account's, less its skills, which `library::listed` names; its hooks
+/// Brigadier's, then the user's; its tool servers only the ones `brigadier mcp` can't reach
+/// (`direct`). agy reads only the settings.json there, and ignores `--settings`.
 fn session_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
     let from = cli_home(spec, ".gemini", "");
     let home = crate::os::unindex(&spec.dir, "antigravity");
@@ -59,16 +59,16 @@ fn session_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result
         .filter(|n| n != "hooks.json" && n != "mcp_config.json")
         .collect();
     for name in names {
-        match name != "plugins" || crate::adapters::user_hooks() {
+        match name != "skills" && (name != "plugins" || crate::adapters::user_hooks()) {
             true => link(&from.join("config").join(&name), &config.join(&name)),
             false => drop(unlink(&config.join(&name))),
         }
     }
-    for name in ["skills", "plugin_data"] {
-        let at = ["antigravity-acp", "antigravity-cli"].map(|a| from.join(a).join(name));
-        let to = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]);
-        link(to, &app.join(name));
-    }
+    drop(unlink(&app.join("skills")));
+    crate::library::run_skill(spec, &app.join("skills"));
+    let at = ["antigravity-acp", "antigravity-cli"].map(|a| from.join(a).join("plugin_data"));
+    let to = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]);
+    link(to, &app.join("plugin_data"));
     let servers = direct(spec);
     // agy's own sign-ins to servers, where its docs say it keeps them.
     match servers.is_empty() {

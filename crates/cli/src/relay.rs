@@ -12,7 +12,7 @@ pub(crate) mod skills;
 
 pub(crate) use read::{archive, opened, read, sender};
 
-use brigadier_core as core;
+use brigadier_core::{self as core, library::described};
 use serde_json::{Value, json};
 use skills::all as skills;
 use std::path::Path;
@@ -275,27 +275,6 @@ fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
         }
         Err(e) => json!({"ok": false, "error": e.to_string()}),
     }
-}
-
-/// The `description:` of a SKILL.md's front matter, on one line; a `>` or `|` block's lines joined.
-pub(crate) fn described(text: &str) -> String {
-    let front = text
-        .strip_prefix("---")
-        .and_then(|t| t.split("\n---").next());
-    let mut lines = front.into_iter().flat_map(str::lines);
-    let Some(first) = lines.find_map(|l| l.strip_prefix("description:")) else {
-        return String::new();
-    };
-    let first = first.trim();
-    let d = match first.starts_with(['>', '|']) {
-        true => (lines
-            .take_while(|l| l.starts_with([' ', '\t']))
-            .map(str::trim))
-        .collect::<Vec<_>>()
-        .join(" "),
-        false => first.trim_matches(['"', '\'']).to_string(),
-    };
-    d.chars().take(200).collect()
 }
 
 /// `text` cut to 15 KB from its end, saying `rest`.

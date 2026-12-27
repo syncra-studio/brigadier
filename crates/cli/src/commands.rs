@@ -56,7 +56,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // An empty list reads the kept one, and only a lead's is kept for the project: a worker's
         // would wipe what Home shows [D60].
         let listed = listed.filter(|l| l.as_array().is_some_and(|l| !l.is_empty()));
-        // Nor is one in a scratch folder's: its project's skills are links of its own, its commands none.
+        // Nor is one in a scratch folder's, which has none of its project's.
         let keep = !spec.naked && !picked && !core::share::apart(&spec);
         (backend, spec.project, listed, Some(run), keep)
     };

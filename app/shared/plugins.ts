@@ -19,7 +19,7 @@ export type Connection = {
   status: "off" | "unknown";
 };
 
-/** One item of the library, as Rust's `plugins` says it [D2043]. `note` is a quiet line: a skill an agent keeps its own copy of (D415), a server each agent signs in to itself (wave4 D2045). */
+/** One item of the library, as Rust's `plugins` says it [D2043]. */
 export type Item = {
   key: string;
   kind: Kind;
@@ -35,7 +35,6 @@ export type Item = {
   signed_in: boolean | null;
   /** The agents that get it, by label. */
   agents: string[];
-  note: string | null;
   /** The catalog entry it is or came with [D572]; `with` only on a skill that came with a service. */
   catalog?: string | null;
   /** Saved icon data URL from search/install, kept when the item has no built-in catalog logo. */

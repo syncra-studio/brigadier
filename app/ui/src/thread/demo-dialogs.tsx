@@ -163,7 +163,7 @@ function Rerun({ id, state }: Shown) {
 }
 
 const plugin = (name: string, more: Partial<Plugin> = {}): Plugin =>
-  ({ key: name, kind: "server", name, description: "Reads and writes issues.", detail: "https://mcp.example.com", on: true, scope: "all", status: null, sign_in: null, signed_in: null, agents: ["Agent A"], note: null, ...more }) as Plugin;
+  ({ key: name, kind: "server", name, description: "Reads and writes issues.", detail: "https://mcp.example.com", on: true, scope: "all", status: null, sign_in: null, signed_in: null, agents: ["Agent A"], ...more }) as Plugin;
 const RemovePlugin = ({ state }: Shown) => {
   const item = state === "skill" ? plugin("Release notes", { kind: "skill", detail: "/srv/skills/release-notes", folders: ["~/skills/release-notes"] }) : plugin("Issue tracker");
   return <Opens label="Remove">{(open, setOpen) => open && <RemoveDialog item={item} onRemove={() => setOpen(false)} onClose={() => setOpen(false)} />}</Opens>;

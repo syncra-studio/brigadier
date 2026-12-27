@@ -314,9 +314,8 @@ export function DetailsPage({
         }
       >
         {entry && <p className="text-label">{entry.about}</p>}
-        {(item?.note || error) && (
+        {error && (
           <div className="-mt-5 flex flex-col gap-2">
-            {item?.note && <p className="text-xs text-quiet-foreground">{item.note}</p>}
             <ErrorLine error={error} />
           </div>
         )}

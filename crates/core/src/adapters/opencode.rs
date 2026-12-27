@@ -52,6 +52,7 @@ impl OpenCode {
         if config["mcp"].is_object() {
             rules += SERVERS;
         }
+        rules += &crate::library::listed(spec, &[]);
         if std::fs::write(&style, crate::agent::standing(spec, &rules)).is_ok() {
             env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
         }
