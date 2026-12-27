@@ -105,8 +105,8 @@ export function splitBlocks(source: string): string[] {
   return blocks;
 }
 
-/** A block, or a part of its long list; `start` and `loose` are the whole list's, which a part alone can't see. */
-export type Part = { text: string; joined?: boolean; start?: number; loose?: boolean };
+/** A block, or a part of its long list, `from` characters into it; `start` and `loose` are the whole list's, which a part alone can't see. */
+export type Part = { text: string; from: number; joined?: boolean; start?: number; loose?: boolean };
 /** The items a part of a long list holds. */
 const PART_ITEMS = 4;
 const LIST_ITEM = /^( {0,3})(?:([-*+])|(\d{1,9})([.)]))( {1,4})(?=\S)/;
@@ -119,12 +119,12 @@ const HIDDEN = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+|>\s*)+(?:`{3}|~{3})|<!--/;
  * where the parts surely draw as the whole does: a list that turns out unclear stays in one, as does what follows it.
  */
 function splitLists(block: string): Part[] {
-  const whole = [{ text: block }];
+  const whole = [{ text: block, from: 0 }];
   // A footnote is drawn at its part's end, so its list stays whole.
   if (block.includes("[^")) return whole;
   const lines = block.split("\n");
   const walk = fenceWalk();
-  const parts: (Omit<Part, "text"> & { at: number })[] = [{ at: 0 }];
+  const parts: (Omit<Part, "text" | "from"> & { at: number })[] = [{ at: 0 }];
   // The list being read: its marker's kind, first number, items, the current one's indent, and its first part.
   let list: { kind: string; first: number; count: number; width: number; part: number; loose: boolean; unsure: boolean; nested: boolean } | undefined;
   let [blank, fenced, lazy] = [true, false, false];
@@ -191,10 +191,19 @@ function splitLists(block: string): Part[] {
 }
 /** What `definitionsOf` found that Markdown takes as one too: other words after a `[label]:` are drawn, at the end of each part given them. */
 const DEFINED = /^\[\^|^\[[^\]]+\]:\s*(?:<[^>]*>|\S+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/;
-/** A reply's blocks as they're drawn, each with the link definitions it names from elsewhere. */
-export const partsOf = (blocks: string[], definitions: ReturnType<typeof definitionsOf>): Part[] =>
-  (definitions.every(([, line]) => DEFINED.test(line)) ? blocks.flatMap(splitLists) : blocks.map((text): Part => ({ text }))).map((part) => ({ ...part, text: withDefinitions(part.text, definitions) }));
-const cut = (lines: string[], parts: (Omit<Part, "text"> & { at: number })[]): Part[] => parts.map(({ at, ...part }, index) => ({ ...part, text: lines.slice(at, parts[index + 1]?.at).join("\n") }));
+/** A reply's blocks as they're drawn, its long lists in parts if `split`, each with the link definitions it names from elsewhere. */
+export function partsOf(blocks: string[], definitions: ReturnType<typeof definitionsOf>, split: boolean): (Part & { block: number })[] {
+  const parts = split && definitions.every(([, line]) => DEFINED.test(line)) ? splitLists : (text: string): Part[] => [{ text, from: 0 }];
+  return blocks.flatMap((text, block) => parts(text).map((part) => ({ ...part, block, text: withDefinitions(part.text, definitions) })));
+}
+function cut(lines: string[], parts: (Omit<Part, "text" | "from"> & { at: number })[]): Part[] {
+  let from = 0;
+  return parts.map(({ at, ...part }, index) => {
+    const text = lines.slice(at, parts[index + 1]?.at).join("\n");
+    from += text.length + 1;
+    return { ...part, text, from: from - text.length - 1 };
+  });
+}
 /** Gives a list's part the whole list's number and spacing. */
 export const asWhole = ({ start, loose }: Pick<Part, "start" | "loose">) => (tree: { children: { type: string; start?: number | null; spread?: boolean | null }[] }) => {
   const list = tree.children.find((node) => node.type === "list");
