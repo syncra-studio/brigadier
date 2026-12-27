@@ -62,7 +62,7 @@ function FileChangeRow({ keep, wash, change, progress, approval }: { keep: strin
 }
 
 /** "+7 −2", always green and red, a zero grey [D98]. Quiet: the row's mono figures. */
-export function Counts({ added, removed, quiet = false }: { added: number; removed: number; quiet?: boolean }) {
+function Counts({ added, removed, quiet = false }: { added: number; removed: number; quiet?: boolean }) {
   return (
     <Text style={[st.counts, quiet ? { fontFamily: mono, color: color.rowForeground } : { color: color.mutedForeground }]}>
       <Text style={added ? { color: color.success } : null}>+{added}</Text> <Text style={removed ? { color: color.destructive } : null}>−{removed}</Text>

@@ -1,177 +1,83 @@
-//! A session's worktree on another branch than its record names [D1187]: Use this branch records
-//! the one it's on, Switch back checks the recorded one out again, and a recorded branch gone from
-//! the repository gives way to the one it's on at the next read. A branch recorded so isn't one
-//! Brigadier made, so delete leaves it [D35, D703].
+//! A session's record follows its worktree onto the branch checked out there [D1187]: an agent that
+//! starts a new branch once its last one merged takes its chat along. A branch Brigadier didn't make
+//! isn't one delete takes [D35, D703]; the one it made and left is remembered, and goes with the chat.
 
-use super::{Owned, err, freed, git, has_branch, live, read, write};
-use crate::git::{Target, branch::sharing, checkout};
-use crate::{load, share};
-use std::fs::{self, File, TryLockError};
+use super::{Owned, git, has_branch, kept, landing, live, prune, read, write};
 use std::io;
 use std::path::Path;
 
-/// The branch the worktree is on, while its record names another; none detached.
-fn moved(owned: &Owned) -> Option<String> {
-    let on = super::branch::at(live(owned)?).ok()?;
-    (owned.branch.as_deref() != Some(on.as_str())).then_some(on)
-}
-
-/// Records `on` as the session's branch. Not one its create made, so delete and archive leave it,
-/// as they leave a PR's [D703]; `made` names only the branch its create made [D35]. As a rename,
-/// the landing stays (it holds only while the branch is at the head it landed) and an upstream it
-/// kept from the recorded name goes, so it's published under its own [D1021]. One with no commit yet can't come back
-/// after an archive, so it's refused.
-fn record(dir: &Path, mut owned: Owned, on: String) -> io::Result<String> {
-    if !has_branch(Path::new(&owned.repo), &on) {
-        return err(format!(
-            "{on} has no commit yet, so it can't be the chat's branch. Commit on it first."
-        ));
+/// At a read of the session's truth. Skipped while another holds the session's lock (the next read
+/// tries again), detached, on a branch with no commit yet, which couldn't come back after an
+/// archive, and while a free or restore keeps the recorded branch as a ref.
+pub fn follow(dir: &Path) -> io::Result<()> {
+    let Some(_one) = brigadier_frames::take_lock(&dir.join("worktree.lock"))? else {
+        return Ok(());
+    };
+    let Some(mut owned) = read(dir)?.filter(|o| !o.failed) else {
+        return Ok(());
+    };
+    let Some(on) = live(&owned).and_then(|path| super::branch::at(path).ok()) else {
+        return Ok(());
+    };
+    let repo = Path::new(&owned.repo).to_path_buf();
+    if owned.branch.as_deref() == Some(on.as_str()) || !has_branch(&repo, &on) {
+        return Ok(());
     }
     let old = owned.branch.replace(on.clone());
-    owned.on = true;
-    write(dir, &owned)?;
-    // Only the one a rename carried over from the recorded name: a branch's own upstream stays.
-    let repo = Path::new(&owned.repo);
-    let merge = git(repo, &["config", &format!("branch.{on}.merge")]).unwrap_or_default();
-    if old.is_some_and(|old| merge.trim() == format!("refs/heads/{old}")) {
-        let _ = git(repo, &["branch", "--unset-upstream", &on]);
-    }
-    Ok(on)
-}
-
-/// Under the session's lock and the turn fence, with no one busy in its checkout, as a rename [D1021].
-fn held(
-    data: &Path,
-    id: &str,
-    busy: &dyn Fn(&str) -> bool,
-    act: impl FnOnce(&Path, Owned, String) -> io::Result<String>,
-) -> io::Result<String> {
-    crate::check_id(id)?;
-    let spec = load(data, id)?;
-    let none = || io::Error::other("This chat has no branch of its own.");
-    let holder = share::holder(data, &spec).ok_or_else(none)?;
-    let _one = super::lock(&holder.dir)?;
-    let Some(_fence) = super::names::turn_fence(data, Path::new(&spec.cwd))? else {
-        return err("A source action is running, so the branch stays as it is.".into());
-    };
-    // Every session working in this checkout, in a subfolder of it too [D1021].
-    let here = checkout(data, &Target::Session(id))?;
-    if sharing(data, &here).iter().any(|id| busy(id)) {
-        return err("The branch stays as it is while an agent works in this folder.".into());
-    }
-    let owned = read(&holder.dir)?.filter(|o| !o.failed).ok_or_else(none)?;
-    let Some(on) = moved(&owned) else {
-        return err("This folder is on its chat's branch already.".into());
-    };
-    act(&holder.dir, owned, on)
-}
-
-/// Use this branch: the branch the worktree is on becomes the session's.
-pub fn use_branch(data: &Path, id: &str, busy: &dyn Fn(&str) -> bool) -> io::Result<String> {
-    held(data, id, busy, record)
-}
-
-/// Switch back: the recorded branch is checked out again in the worktree, refused in words while
-/// it's gone, checked out elsewhere, or uncommitted changes would be lost.
-pub fn switch_back(data: &Path, id: &str, busy: &dyn Fn(&str) -> bool) -> io::Result<String> {
-    held(data, id, busy, |_, owned, on| {
-        let repo = Path::new(&owned.repo);
-        let Some(path) = live(&owned) else {
-            return err("This chat's folder is gone.".into());
-        };
-        let back = owned.branch.clone().unwrap_or_default();
-        if !has_branch(repo, &back) {
-            return err(format!(
-                "{back} is gone, so there's no switching back to it."
-            ));
-        }
-        if let Some(at) = elsewhere(repo, &back, path)? {
-            return err(format!(
-                "{back} is checked out in {at}, so this folder stays on {on}."
-            ));
-        }
-        let git_dir = git(path, &["rev-parse", "--path-format=absolute", "--git-dir"])?;
-        let folder = crate::git::folder_lock(Path::new(&git_dir))?;
-        match folder.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => {
-                return err("A source action is running, so the branch stays as it is.".into());
-            }
-            Err(TryLockError::Error(e)) => return Err(e),
-        }
-        match git(
-            path,
+    if let Some(old) = &old
+        && !has_branch(&repo, old)
+        && git(
+            &repo,
             &[
-                "switch",
+                "rev-parse",
+                "--verify",
                 "--quiet",
-                "--no-guess",
-                "--no-overwrite-ignore",
-                &back,
+                &format!("{}{old}", super::freed::REFS),
             ],
-        ) {
-            Err(e) if e.to_string().contains("would be overwritten") => {
-                let said = e.to_string();
-                let files: Vec<_> = (said.lines())
-                    .filter_map(|l| l.strip_prefix('\t'))
-                    .map(str::trim)
-                    .collect();
-                err(format!(
-                    "Uncommitted changes to {} would be lost, so this folder stays on {on}. Commit or set them aside, then switch back.",
-                    files.join(", ")
-                ))
-            }
-            switched => switched.map(|_| back),
-        }
-    })
-}
-
-/// Another worktree that has `branch` checked out, by its path.
-fn elsewhere(repo: &Path, branch: &str, mine: &Path) -> io::Result<Option<String>> {
-    let listed = git(repo, &["worktree", "list", "--porcelain"])?;
-    let full = format!("branch refs/heads/{branch}");
-    let mine_canon = brigadier_frames::canonical(mine).unwrap_or_else(|_| mine.to_path_buf());
-    let same = |p: &str| {
-        let p = Path::new(p);
-        crate::os::same_path(p, mine)
-            || crate::os::same_path(p, &mine_canon)
-            || brigadier_frames::canonical(p).is_ok_and(|c| crate::os::same_path(&c, &mine_canon))
-    };
-    Ok((listed.split("\n\n"))
-        .filter(|entry| entry.lines().any(|l| l == full))
-        .filter_map(|entry| entry.lines().find_map(|l| l.strip_prefix("worktree ")))
-        .find(|p| !same(p))
-        .map(String::from))
-}
-
-/// At a read of the session's truth: a recorded branch gone from the repository (no branch, no
-/// ref a free keeps) gives way to the one the worktree is on. Skipped while another holds the
-/// session's lock; the next read tries again. True when it recorded one.
-pub fn heal(dir: &Path) -> io::Result<bool> {
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("worktree.lock"))?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Ok(false),
-        Err(TryLockError::Error(e)) => return Err(e),
-    }
-    let _one: File = file;
-    let Some(owned) = read(dir)?.filter(|o| !o.failed) else {
-        return Ok(false);
-    };
-    let (Some(gone), Some(on)) = (owned.branch.clone(), moved(&owned)) else {
-        return Ok(false);
-    };
-    let repo = Path::new(&owned.repo);
-    let kept = format!("{}{gone}", freed::REFS);
-    let unborn = !has_branch(repo, &on);
-    if unborn
-        || has_branch(repo, &gone)
-        || git(repo, &["rev-parse", "--verify", "--quiet", &kept]).is_ok()
+        )
+        .is_ok()
     {
-        return Ok(false);
+        return Ok(());
     }
-    record(dir, owned, on).map(|_| true)
+    let own = !owned.on;
+    // Back on one it made, that branch is its own again.
+    let made = owned.left.len();
+    owned.left.retain(|b| *b != on);
+    owned.on = owned.left.len() == made;
+    if let Some(old) = old.clone().filter(|b| own && has_branch(&repo, b)) {
+        owned.left.push(old);
+    }
+    write(dir, &owned)?;
+    // An upstream git carried over from the old name goes, so the branch is published under its own [D1021].
+    let merge = git(&repo, &["config", &format!("branch.{on}.merge")]).unwrap_or_default();
+    if old.is_some_and(|old| merge.trim() == format!("refs/heads/{old}")) {
+        let _ = git(&repo, &["branch", "--unset-upstream", &on]);
+    }
+    Ok(())
+}
+
+/// The branches it made and left that hold work its base doesn't, which Remove project's preview names [D181].
+pub(super) fn unlanded(owned: &Owned) -> Vec<String> {
+    let repo = Path::new(&owned.repo);
+    let work = |b: &&String| {
+        let at = format!("refs/heads/{b}");
+        has_branch(repo, b) && !landing::in_base(repo, &owned.base, &owned.base_commit, &at, None)
+    };
+    owned.left.iter().filter(work).cloned().collect()
+}
+
+/// Delete's part: each branch it made and left goes, but another session's, one checked out
+/// elsewhere and, unless `all`, those with work its base doesn't hold, returned by name.
+pub(super) fn drop_left(dir: &Path, owned: &Owned, all: bool) -> Option<String> {
+    let repo = Path::new(&owned.repo);
+    let keep = if all { vec![] } else { unlanded(owned) };
+    for b in owned.left.iter().filter(|b| has_branch(repo, b)) {
+        if !keep.contains(b)
+            && !kept::shared(dir, owned, b)
+            && let Err(e) = prune::git_ref(repo, &["branch", "-D", b])
+        {
+            eprintln!("{}: {e}", dir.display());
+        }
+    }
+    (!keep.is_empty()).then(|| keep.join(", "))
 }

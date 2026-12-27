@@ -28,7 +28,6 @@
       { "path": "out/tides.csv", "at": "/tmp/tides/out/tides.csv" },
       { "url": "http://localhost:5173/" }
     ],
-    "changes": { "files": 3, "added": 128, "removed": 14, "scope": "turn:made" },
     "sources": [
       {
         "url": "https://tidesandcurrents.noaa.gov/tide_predictions.html",

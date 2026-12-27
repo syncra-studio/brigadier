@@ -14,9 +14,9 @@ use std::sync::{Arc, LazyLock, mpsc::Sender};
 pub(super) struct Read {
     spaces: String,
     picks: String,
-    /// `projects.json`, the browser profiles, every listed project's `github.json` and the logos
-    /// found: all a project is built from but the spaces, which are compared by value.
-    projects: Option<(String, String, Vec<String>, u64)>,
+    /// `projects.json`, the browser profiles, and every listed project's `github.json`: all
+    /// a project is built from but the spaces, which are compared by value.
+    projects: Option<(String, String, Vec<String>)>,
 }
 
 fn stamp(path: &Path) -> String {
@@ -58,7 +58,6 @@ pub(crate) fn publish(
         (s.projects.keys())
             .map(|id| accounts::stamp(data, id))
             .collect(),
-        projects::logo::stamp(),
     ));
     let same = s.read.projects == now && saved == s.spaces;
     // One that can't be read: Settings shows no profile to follow till it can.
@@ -74,8 +73,8 @@ pub(crate) fn publish(
                 shown["place"] = json!(place);
                 shown["github"] = accounts::known(data, &p);
                 shown["follows"] = projects::follows(data, &p, &saved, profiles.as_ref());
-                // Its folder's icon, looked for off this pass and sent by the one after [D505].
-                shown["logo"] = projects::logo::known(&p);
+                // Its folder's icon as last found; another one, looked for off this pass, wakes the next [D505].
+                shown["logo"] = projects::logo::known(data, &p, brigadier::queue::wake::now);
                 saved.mark_project(&mut shown);
                 (p.id, shown)
             };

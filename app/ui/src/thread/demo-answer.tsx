@@ -71,7 +71,7 @@ export const answer: Group = {
   id: "answer",
   name: "Inside an answer",
   entries: [
-    { name: "What the work made", when: "At the end of an answer that made files or used pages. It stays.", Show: ({ id }) => <Still id={id} items={of("made")} turn={sample("made").turn} /> },
+    { name: "What the work made", when: "At the end of an answer that made pictures or used pages. It stays.", Show: ({ id }) => <Still id={id} items={of("made")} turn={sample("made").turn} /> },
     rows("Written text", "Every answer. A pull request or a web page named in it shows its card when the pointer rests on it.", {
       text: ["Lists and tables", ...of("markdown", 0, 1)],
       links: ["Links, code and drafts", ...of("markdown", 2)],

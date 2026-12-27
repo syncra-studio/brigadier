@@ -73,11 +73,6 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
   const off = busy || working || !truth || truth.missing || checkout !== "folder";
   return <View style={{ gap: 12 }}>
     <Card><Line icon={icon(BranchIcon)} end={busy ? <Spinning /> : <DialogButton title={open ? "Done" : "Branches"} variant="soft" size="sm" onPress={() => setOpen(!open)} />}><Text style={st.lineText} numberOfLines={1} ellipsizeMode="middle">{truth?.branch ?? (truth?.missing ? "Checkout missing" : "Branch")}</Text></Line></Card>
-    {truth?.mismatch ? <Card><View style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
-      <Text style={st.muted}>On {truth.branch ?? "a detached head"}, recorded as {truth.recordedBranch}</Text>
-      <Action title="Use this branch" disabled={busy} onPress={() => void move("use-branch")} />
-      <Action title="Switch back" disabled={busy || !truth.recordedExists} onPress={() => void move("switch-back")} />
-    </View></Card> : null}
     {truth?.missing ? <Action title="Restore checkout" disabled={busy || !truth.restorable} onPress={() => void move("restore-checkout")} /> : null}
     {open ? <>
       {worktree ? <Text style={st.muted}>This chat works on its own branch, so it doesn't switch.</Text> : null}
