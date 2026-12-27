@@ -242,10 +242,11 @@ pub fn on_for(data: &Path, project: Option<&str>) -> Vec<Value> {
 const LISTED: usize = 110;
 
 /// The user's skills on for `spec`'s project, a short line each, for the start text of an agent
-/// whose own list lacks them or what they're for: its adapter adds this. Empty with none on.
-pub fn listed(spec: &Spec) -> String {
+/// whose own list lacks them or what they're for: its adapter adds this, without those it `has`
+/// already. Empty with none on.
+pub fn listed(spec: &Spec, has: &[Value]) -> String {
     let lines: String = (on_for(&crate::data_of(spec), scope(spec)).iter())
-        .filter(|i| i["kind"] == "skill")
+        .filter(|i| i["kind"] == "skill" && !has.iter().any(|h| h["name"] == i["name"]))
         .map(|i| {
             let (mut said, all) = (String::new(), plain_str(&i["description"]));
             for word in all.split_whitespace() {
@@ -281,17 +282,6 @@ pub fn with_secrets(data: &Path, all: &mut [Value]) {
     }
 }
 
-/// Where `brigadier tool-server` keeps what a local server lists: by its command, arguments and
-/// the names of its env, never their values, and its project, as a server may list by its folder.
-pub fn lists_file(spec: &Spec, server: &Value) -> PathBuf {
-    let env: Vec<&String> = (server["env"].as_object().into_iter().flatten())
-        .map(|(k, _)| k)
-        .collect();
-    let what = json!([server["command"], server["args"], env, scope(spec)]).to_string();
-    let name = crate::adapters::sha1(what.as_bytes());
-    (dir(&crate::data_of(spec)).join("lists")).join(format!("{name}.json"))
-}
-
 fn plain_str(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
@@ -307,30 +297,6 @@ pub struct Kit {
     /// Each server on: its item, a local one's `env` its secrets, a remote one's `to` and
     /// `headers` what the agent reaches it at and with.
     pub servers: Vec<Value>,
-}
-
-/// Whether an agent that has its own copy of this library server keeps it, env and sign-in: one
-/// found on this machine [D721], or one only each agent signs in to [wave4 D2045].
-pub fn keeps(server: &Value) -> bool {
-    server["sign_in"] == "cli" || server["found"].is_array()
-}
-
-/// The library servers an agent is given, and the names of its own servers that go off for them
-/// [D407]; a server only each agent signs in to yields to the agent's own copy [wave4 D2045].
-pub fn split(servers: &[Value], own: &[Value]) -> (Vec<Value>, Vec<String>) {
-    let (mut given, mut off) = (vec![], vec![]);
-    for s in servers {
-        let mine = own.iter().filter(|o| same(o, s));
-        let names: Vec<String> = mine
-            .filter_map(|o| o["name"].as_str().map(String::from))
-            .collect();
-        if keeps(s) && !names.is_empty() {
-            continue;
-        }
-        off.extend(names);
-        given.push(s.clone());
-    }
-    (given, off)
 }
 
 /// The project whose library `spec` reads: its own, else a skill run's caller's (`scope`) [D62].

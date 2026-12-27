@@ -40,9 +40,7 @@ impl Call<'_> {
 pub(super) fn parse(args: &[String]) -> Result<Call<'_>, Value> {
     let cmd = args.first().map_or("help", String::as_str);
     let Some((guide, values, plain)) = spec(cmd).filter(|_| COMMANDS.contains(&cmd)) else {
-        return Err(refuse(&format!(
-            "`brigadier {cmd}` isn't a command you can run. `brigadier help` lists yours."
-        )));
+        return Err(super::unknown(cmd));
     };
     let wrong = |why: &str| refuse(&form::taught(why, guide, args));
     let mut call = Call {

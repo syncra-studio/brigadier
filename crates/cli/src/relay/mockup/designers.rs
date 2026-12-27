@@ -287,7 +287,8 @@ fn begin(
             Ok(())
         },
     )?;
-    let brief = words::designer(&b, &folder, &app, said, &format!("{of}{marked}"));
+    let on = core::standing::extensions::on(data);
+    let brief = words::designer(&b, &folder, &app, said, &format!("{of}{marked}"), &on);
     let flags = |k: &str| match k {
         "--title" => Some(b.title.clone()),
         // A design needs a strong model that thinks: the Write code job, at high.

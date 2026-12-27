@@ -111,13 +111,6 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     if c["interrupt"] == true {
         inbox::withdraw(server, state);
     }
-    if let Some(names) = c["redial"].as_array() {
-        for name in names.iter().filter_map(Value::as_str) {
-            let path = format!("/api/experimental/mcp/{name}/connect");
-            let _ = server.request("POST", &path, &Value::Null);
-        }
-        return Ok(());
-    }
     if veto::before(server, state, c)? {
         return Ok(());
     }

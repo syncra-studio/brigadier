@@ -1,4 +1,5 @@
-//! An Antigravity worker's fences and its own agy folder, which makes agy ask Brigadier first.
+//! A session's own agy folder, which holds its hooks and no tool server, and a worker's fences, which
+//! make agy ask Brigadier first.
 
 use super::super::cli_home;
 use super::control::{account_flags, own};
@@ -6,13 +7,15 @@ use crate::Spec;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// `agy acp`'s folder flags: a worker's own folder, else an isolated account's home, if any.
+const TOKEN: &str = "antigravity-oauth-token";
+
+/// `agy acp`'s folder flags: the session's own folder, or for a run with none, an added account's
+/// home, if any.
 pub fn run_flags(spec: &Spec, resume: Option<&str>) -> Result<Vec<String>, String> {
-    let fences = fences(&spec.dir);
-    if fences.is_empty() {
+    if spec.dir.as_os_str().is_empty() {
         return Ok(account_flags(spec));
     }
-    let home = worker_home(spec, &fences, resume)?;
+    let home = session_home(spec, &fences(&spec.dir), resume)?;
     Ok(vec![
         "--gemini-dir".into(),
         home.display().to_string(),
@@ -21,84 +24,199 @@ pub fn run_flags(spec: &Spec, resume: Option<&str>) -> Result<Vec<String>, Strin
     ])
 }
 
-/// A worker's own agy folder, in its session folder, as each start leaves it: agy reads only the
-/// settings.json there, and ignores `--settings`. Its login, rule files and `config` (MCP servers,
-/// skills, hooks) are its account's; its settings a copy where agy asks before every command and
-/// every write in a fenced folder, and allows none by rule, so the worker guard judges each.
-fn worker_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
+/// The session's own agy folder, as each start leaves it. Its login, rule files and skills are its
+/// account's; its hooks Brigadier's, then the user's; its tool servers none, as every agent reaches
+/// them through `brigadier mcp`, a plugin's too. agy reads only the settings.json there, and ignores
+/// `--settings`.
+fn session_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
     let from = cli_home(spec, ".gemini", "");
     let home = crate::os::unindex(&spec.dir, "antigravity");
-    let app = home.join("antigravity-acp");
-    std::fs::create_dir_all(&app)
-        .map_err(|e| format!("Antigravity worker couldn't create {}: {e}", app.display()))?;
-    for name in ["AGENTS.md", "GEMINI.md", "config"] {
-        let (to, at) = (from.join(name), home.join(name));
-        if to.exists() && at.symlink_metadata().is_err() {
-            #[cfg(unix)]
-            let _ = std::os::unix::fs::symlink(&to, &at);
-            #[cfg(windows)]
-            let _ = match to.is_dir() {
-                true => crate::os::junction(&to, &at),
-                false => std::fs::hard_link(&to, &at),
-            };
-        }
+    let (app, config) = (home.join("antigravity-acp"), home.join("config"));
+    let made = |p: &Path, r: std::io::Result<()>| {
+        r.map_err(|e| format!("Antigravity couldn't set up {}: {e}", p.display()))
+    };
+    // An older worker's `config` is a link to the user's own, never to be written through.
+    if config.is_symlink() {
+        made(&config, unlink(&config))?;
     }
-    if let Some(token) = own(&from, "antigravity-oauth-token") {
-        let _ = std::fs::copy(token, app.join("antigravity-oauth-token"));
+    for dir in [&app, &config] {
+        made(dir, std::fs::create_dir_all(dir))?;
     }
-    let mut settings = read_settings(&from)?;
-    settings["toolPermission"] = "request-review".into();
-    settings["enableTerminalSandbox"] = false.into();
-    if !settings["permissions"].is_object() {
-        settings["permissions"] = json!({});
+    for name in [
+        "AGENTS.md",
+        "GEMINI.md",
+        "config/skills",
+        "config/skills.json",
+        "config/config.json",
+        "config/.migrated",
+    ] {
+        link(&from.join(name), &home.join(name));
     }
-    let rules = &mut settings["permissions"];
-    let mut ask: Vec<Value> = rules["ask"].as_array().cloned().unwrap_or_default();
-    ask.extend(
-        fences
-            .iter()
-            .map(|f| format!("write_file({})", f.display()).into()),
-    );
-    ask.push("command(*)".into());
-    rules["ask"] = ask.into();
-    rules.as_object_mut().map(|r| r.remove("allow"));
-    let dst = app.join("settings.json");
-    crate::write_atomic(&dst, settings.to_string().as_bytes())
-        .map_err(|e| format!("Antigravity worker couldn't save {}: {e}", dst.display()))?;
+    let skills = ["antigravity-acp", "antigravity-cli"].map(|a| from.join(a).join("skills"));
+    if let Some(skills) = skills.iter().find(|p| p.is_dir()) {
+        link(skills, &app.join("skills"));
+    }
+    login(&from, &home, &app)?;
+    for (at, body) in [
+        (
+            config.join("hooks.json"),
+            super::hooks::file(&from.join("config")),
+        ),
+        (config.join("mcp_config.json"), json!({"mcpServers": {}})),
+        (app.join("settings.json"), settings(&from, fences)?),
+    ] {
+        made(&at, crate::write_atomic(&at, body.to_string().as_bytes()))?;
+    }
     if let Some(id) = resume {
         migrate_resume(spec, &from, &app, id)?;
     }
     Ok(home)
 }
 
-/// Reads the account's `settings.json`, stripping any UTF-8 BOM as `agy` does and surfacing read
-/// or parse errors instead of silently discarding account settings.
+/// Links `at` to `to`, over a link that leads elsewhere: the account before a switch's. A file's on
+/// Windows is a hard link, told by which file it is.
+fn link(to: &Path, at: &Path) {
+    let id = crate::os::file_id;
+    if match std::fs::read_link(at) {
+        Ok(was) => was != to,
+        Err(_) => cfg!(windows) && at.is_file() && id(at) != id(to),
+    } {
+        let _ = unlink(at);
+    }
+    if to.exists() && at.symlink_metadata().is_err() {
+        #[cfg(unix)]
+        let _ = std::os::unix::fs::symlink(to, at);
+        #[cfg(windows)]
+        let _ = match to.is_dir() {
+            true => crate::os::junction(to, at),
+            false => std::fs::hard_link(to, at),
+        };
+    }
+}
+
+/// Removes a link, never what it leads to; Windows removes one to a folder as a folder.
+fn unlink(at: &Path) -> std::io::Result<()> {
+    std::fs::remove_file(at).or_else(|e| std::fs::remove_dir(at).map_err(|_| e))
+}
+
+/// Copies the account's sign-in, unless the session's own copy is that account's and as fresh: agy
+/// refreshes it in place. A switch that can't replace the last account's is the error, never a start
+/// on that one.
+fn login(from: &Path, home: &Path, app: &Path) -> Result<(), String> {
+    let (dst, mark) = (app.join(TOKEN), home.join("login-from"));
+    let account = from.display().to_string();
+    let same = std::fs::read_to_string(&mark).is_ok_and(|was| was == account);
+    let at = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+    let src = own(from, TOKEN);
+    if same {
+        if let Some(src) = src.filter(|src| at(src) > at(&dst)) {
+            let _ = std::fs::copy(src, &dst);
+        }
+        return Ok(());
+    }
+    // The mark goes first, so a switch that fails halfway is done again, whichever account is next.
+    for old in [&mark, &dst] {
+        match std::fs::remove_file(old) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!(
+                    "Antigravity couldn't replace the last account's {}: {e}",
+                    old.display()
+                ));
+            }
+            _ => {}
+        }
+    }
+    if let Some(src) = src {
+        std::fs::copy(&src, &dst)
+            .map_err(|e| format!("Antigravity couldn't copy {}: {e}", src.display()))?;
+    }
+    let _ = std::fs::write(mark, account);
+    Ok(())
+}
+
+/// The account's settings with every tool server denied, so a project's own `.agents` ones, which
+/// agy still starts, give it no tool. A worker's also make agy ask before every command and every
+/// write in a fenced folder, and allow none by rule, so the worker guard judges each.
+fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
+    let mut settings = read_settings(from)?;
+    if !settings["permissions"].is_object() {
+        settings["permissions"] = json!({});
+    }
+    let add = |rules: &mut Value, more: Vec<String>| {
+        let mut all = rules.as_array().cloned().unwrap_or_default();
+        all.extend(more.into_iter().map(Value::from));
+        *rules = all.into();
+    };
+    add(&mut settings["permissions"]["deny"], vec!["mcp(*)".into()]);
+    if fences.is_empty() {
+        return Ok(settings);
+    }
+    settings["toolPermission"] = "request-review".into();
+    settings["enableTerminalSandbox"] = false.into();
+    let writes = (fences.iter()).map(|f| format!("write_file({})", f.display()));
+    let ask = writes.chain(["command(*)".into()]).collect();
+    add(&mut settings["permissions"]["ask"], ask);
+    (settings["permissions"].as_object_mut()).map(|r| r.remove("allow"));
+    Ok(settings)
+}
+
+/// The account's `settings.json`, as `settings` starts from it: one that can't be read or parsed is
+/// the error, never quietly none.
 fn read_settings(from: &Path) -> Result<Value, String> {
     let Some(path) = own(from, "settings.json") else {
         return Ok(json!({}));
     };
-    let raw = std::fs::read(&path)
-        .map_err(|e| format!("Antigravity worker couldn't read {}: {e}", path.display()))?;
-    let body = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&raw);
-    let value: Value = serde_json::from_slice(body)
-        .map_err(|e| format!("Antigravity worker couldn't parse {}: {e}", path.display()))?;
-    if !value.is_object() {
-        return Err(format!(
-            "Antigravity worker expected a JSON object in {}",
+    let value = json_file(&path)?;
+    match value {
+        Value::Null => Ok(json!({})),
+        Value::Object(_) => Ok(value),
+        _ => Err(format!(
+            "Antigravity expected a JSON object in {}",
             path.display()
-        ));
+        )),
     }
-    Ok(value)
 }
 
-/// Copies an existing worker conversation from its previous account store into `app` once, leaving
-/// the source files untouched, so workers created before per-worker folders keep native resume.
+/// One of agy's JSON files, read as agy does, without its UTF-8 BOM; null when it's empty.
+pub(super) fn json_file(path: &Path) -> Result<Value, String> {
+    let raw = std::fs::read(path)
+        .map_err(|e| format!("Antigravity couldn't read {}: {e}", path.display()))?;
+    let body = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&raw);
+    if body.trim_ascii().is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(body)
+        .map_err(|e| format!("Antigravity couldn't parse {}: {e}", path.display()))
+}
+
+/// Removes conversation `id` from the session's own agy folder, which agy's own `clean`, run on the
+/// account's, never sees.
+pub fn forget(spec: &Spec, id: &str) {
+    if spec.dir.as_os_str().is_empty() || !plain(id) {
+        return;
+    }
+    let app = crate::os::unindexed(&spec.dir, "antigravity").join("antigravity-acp");
+    for file in [
+        format!("conversations/{id}.db"),
+        format!("conversations/{id}.db-wal"),
+        format!("conversations/{id}.db-shm"),
+        format!("annotations/{id}.pbtxt"),
+        format!("implicit/{id}.pb"),
+    ] {
+        let _ = std::fs::remove_file(app.join(file));
+    }
+    let _ = crate::os::remove_tree(&app.join("brain").join(id));
+}
+
+/// Whether a conversation's id is safe as a file's name.
+fn plain(id: &str) -> bool {
+    !id.is_empty() && (id.bytes()).all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+/// Copies an existing conversation from its account's store into `app` once, leaving the source files
+/// untouched, so a session from before it had its own folder keeps native resume.
 fn migrate_resume(spec: &Spec, from: &Path, app: &Path, id: &str) -> Result<(), String> {
-    if id.is_empty()
-        || !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-    {
+    if !plain(id) {
         return Ok(());
     }
     let dst_convs = app.join("conversations");
@@ -118,9 +236,8 @@ fn migrate_resume(spec: &Spec, from: &Path, app: &Path, id: &str) -> Result<(), 
     else {
         return Ok(());
     };
-    let fail = |p: &Path, e: std::io::Error| {
-        format!("Antigravity worker couldn't copy {}: {e}", p.display())
-    };
+    let fail =
+        |p: &Path, e: std::io::Error| format!("Antigravity couldn't copy {}: {e}", p.display());
     for (dir, file) in [
         ("annotations", format!("{id}.pbtxt")),
         ("implicit", format!("{id}.pb")),

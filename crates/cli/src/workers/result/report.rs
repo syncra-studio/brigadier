@@ -1,6 +1,7 @@
 //! The text one result writes [D3006]: how it ended, its branch and commits, the diff stat,
 //! uncommitted files, the receipt and the `read` pointer [D3029].
 
+use super::deliver;
 use super::measured::{measured_in, summed_stat};
 use super::review::{self, last_by};
 use super::{Res, open, path_of, standing, take, told};
@@ -372,11 +373,7 @@ pub(in crate::workers) fn write_as(
             whole,
         );
     } else if let Some(s) = last.as_deref() {
-        let body = &s[..s.floor_char_boundary(super::LAST)];
-        text += &match body.len() < s.len() {
-            true => format!("Its words:\n{body}\n[cut at 16 KB]\n"),
-            false => format!("Its words:\n{}\n", s.trim_end()),
-        };
+        text += &format!("Its words:\n{}\n", deliver::ends(s.trim_end(), super::LAST));
     }
     if !direct && error.is_none() {
         // Its turn's screen recordings, from its own start, not its last wake's.

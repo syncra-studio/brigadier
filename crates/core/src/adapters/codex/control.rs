@@ -97,7 +97,7 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
             "\n\n{ASK}\nUse {} for every brigadier command.{}",
             json!(executable),
             // It lists skills by name alone.
-            crate::library::listed(spec)
+            crate::library::listed(spec, &[])
         )
     } else {
         String::new()

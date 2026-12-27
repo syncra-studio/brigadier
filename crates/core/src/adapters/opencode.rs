@@ -46,13 +46,13 @@ impl OpenCode {
         // an instructions file in the session's folder, given as inline config, which OpenCode
         // merges with the user's own and loads beside AGENTS.md.
         let style = spec.dir.join("commit-style.md");
-        if std::fs::write(
-            &style,
-            crate::agent::standing(spec, &control::rule_files(spec)) + SERVERS,
-        )
-        .is_ok()
-        {
-            let config = control::config(spec, &style, &mut env);
+        let config = control::config(spec, &style, &mut env);
+        // Before the lead's or worker's own text, which stays last [D17].
+        let mut rules = control::rule_files(spec);
+        if config["mcp"].is_object() {
+            rules += SERVERS;
+        }
+        if std::fs::write(&style, crate::agent::standing(spec, &rules)).is_ok() {
             env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
         }
         env
@@ -81,7 +81,7 @@ impl OpenCode {
     }
 }
 
-/// Its local tool servers aren't in its own catalog, which it searches first (`control::config`).
+/// Where its catalog holds a server (`control::config`), the rest aren't in it, and it searches it first.
 const SERVERS: &str = "\n\nAn MCP server missing from your own tool catalog is in `brigadier mcp list`: go there first, don't search the catalog for it.";
 
 impl Adapter for OpenCode {
@@ -280,7 +280,9 @@ impl Adapter for OpenCode {
     }
 
     fn encode(&self, spec: &Spec, text: &str) -> String {
-        format!("{}{}\n", control::redial(spec), message(spec, text))
+        // A summary turn's veto goes first [D92].
+        let veto = control::veto(spec).map_or(String::new(), |v| format!("{v}\n"));
+        format!("{veto}{}\n", message(spec, text))
     }
 
     /// Auto as its own per-tool rules [D130].
