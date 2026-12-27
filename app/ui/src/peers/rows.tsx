@@ -109,11 +109,11 @@ export const HopStopRow: FC<{ keep: string; to: PeerRef; text: string; why: stri
     <SentLine keep={keep} text={text} state="stopped">
       <Chat aria-hidden className="mt-0.5 size-4 shrink-0 self-start" />
       <span className="flex min-w-0 flex-wrap items-baseline whitespace-pre">
-        <span data-slot="peer-words" className="flex max-w-fit min-w-0 grow basis-60 items-baseline">
+        <span data-slot="peer-words" className="flex max-w-fit min-w-0 grow basis-80 items-baseline">
           <span className="shrink-0">{sessionSendWords("stopped")}</span>
           <span className="flex max-w-2/5 min-w-0">{to.gone ? <span className="truncate text-row-object">{to.title}</span> : <PeerLink peer={to} />}</span>
           <span className="shrink-0">: </span>
-          <span data-slot="peer-sent-text" className="min-w-0 flex-1 truncate text-row-object">{text.trimStart().split("\n", 1)[0]}</span>
+          <span data-slot="peer-sent-text" className="min-w-12 flex-1 truncate text-row-object">{text.trimStart().split("\n", 1)[0]}</span>
           <span aria-hidden className="shrink-0 text-row-object"> · </span>
         </span>
         <span className="shrink-0">
