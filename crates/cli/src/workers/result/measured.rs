@@ -110,11 +110,21 @@ fn note_step(s: &Value, ran: &mut HashSet<String>, changed: &mut bool) {
 /// job, as its routing names it now.
 fn drove(dir: &Path, spans: &[(u64, u64)], turns: &HashSet<String>, calls: usize) -> String {
     let link: Option<Value> = crate::workers::read_json(&dir.join("worker.json"));
-    let words = ["computer", "simulator", "browser"];
-    let job = (dir.parent().and_then(Path::parent))
-        .and_then(|d| crate::routing::job_for(d, &words))
-        .filter(|j| !j.starts_with('<') && link.is_some_and(|l| l["ran"]["job"] != *j));
-    let Some(job) = job else {
+    let Some(data) = dir.parent().and_then(Path::parent) else {
+        return String::new();
+    };
+    // Each tool can have a job of its own: a worker on any of them is where it belongs.
+    let jobs: Vec<String> = [
+        &["computer"][..],
+        &["simulator", "emulator"],
+        &["browser", "computer"],
+    ]
+    .iter()
+    .filter_map(|words| crate::routing::job_for(data, words))
+    .collect();
+    let Some(job) = (jobs.first()).filter(|j| {
+        !j.starts_with('<') && link.is_some_and(|l| !jobs.iter().any(|on| l["ran"]["job"] == *on))
+    }) else {
         return String::new();
     };
     let (mut ran, mut changed, mut from_saved) = (HashSet::new(), false, false);
