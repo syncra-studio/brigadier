@@ -3,6 +3,7 @@ import type { Frame } from "../../../app/shared/client";
 import { store } from "../../../app/shared/store";
 import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
 import { linkOf, macNow } from "../link";
+import { pieces } from "../pair/pair";
 import { fast, since, snapshot, type Saved } from "./resume";
 
 // A stream can already be shown while connecting. Only start() has seen sign-in finish.
@@ -48,7 +49,7 @@ export function followSide(id: string | null, mac = macNow(), fresh = false) {
   [sideMac, sideN, sideRe, olderRe] = [mac, undefined, 0, 0];
   side.set(id ? { id, session } : null);
   if (!id) return;
-  const re = (sideRe = send(mac, { op: "thread", session: id, side: true, ...since(mac, session) }, (reply) => {
+  const re = (sideRe = send(mac, { op: "thread", session: id, side: true, ...since(mac, session), ...(pieces(mac) && { pieces: true }) }, (reply) => {
     // The stream ended first: the next sign-in follows it again (`start`).
     if (re !== sideRe || mac !== sideMac || side.get()?.id !== id || reply.error === "closed") return;
     if (!reply.ok) return side.set({ id, session: side.get()?.session ?? null, error: reply.error ?? "error" });
@@ -67,6 +68,7 @@ export function applySide(frame: Frame) {
   if (!now.session || sideN === undefined) return;
   if (itemsAt !== now.session.items) itemAt = new Map(now.session.items.map((item, at) => [item.id, at]));
   const session = applyThreadFrame(now.session, frame, now.session.before ?? null, null, itemAt);
+  if (!session) return followSide(now.id, sideMac, true);
   itemsAt = session.items;
   sideN = frame.n;
   const next: Saved = { ...session, n: frame.n };

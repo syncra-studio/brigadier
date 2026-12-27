@@ -62,6 +62,9 @@ export async function keepRoute(pk: string, route: { away?: unknown; addresses?:
 const systems = new Map<string, unknown>();
 const fast = new Set<string>();
 export const fastChats = (pk: string) => fast.has(pk);
+const pieced = new Set<string>();
+/** Whether the computer sends a streaming row's new words alone when asked (`pieces`). */
+export const pieces = (pk: string) => pieced.has(pk);
 const fileAnswers = new Set<string>();
 /** Whether the computer takes files in an answer from here. */
 export const answerFiles = (pk = macNow()) => fileAnswers.has(pk);
@@ -86,6 +89,8 @@ export async function hello(pk: string, verified?: Record<string, any>): Promise
     link.receipts = typeof r.receipts === "string" ? r.receipts : undefined;
     if (r.fastChats === true) fast.add(pk);
     else fast.delete(pk);
+    if (r.pieces === true) pieced.add(pk);
+    else pieced.delete(pk);
     if (r.answerFiles === true) fileAnswers.add(pk);
     else fileAnswers.delete(pk);
     // A computer that says "removed" when it doesn't know this phone: any other refusal from it is retried [phone-polish D184].

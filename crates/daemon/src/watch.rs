@@ -7,7 +7,7 @@ use brigadier_core::fold;
 use brigadier_core::thread::{Saved, Thread};
 use brigadier_core::{check_id, session_dir};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io;
@@ -33,12 +33,36 @@ pub(super) fn made(data: &Path, id: &str, req: &Value, page: &mut Value) {
     }
 }
 
+/// Leaves a frame's growing rows only the words after those already `sent`: `textFrom` is how many
+/// UTF-16 units came before them, as JavaScript counts. Text rewritten, not only grown, goes whole.
+/// One reply and one thought are written at a time, so the last of each kind is held; not by
+/// `streaming`, which a worker's row ends on screen while the reply's words still come.
+fn pieces(frame: &mut Value, sent: &mut HashMap<String, (String, String)>) {
+    for row in frame["items"].as_array_mut().into_iter().flatten() {
+        let kind = row["kind"].as_str().unwrap_or("");
+        let (Some(id), Some(text)) = (row["id"].as_str(), row["text"].as_str()) else {
+            continue;
+        };
+        if kind != "reasoning" && (kind != "message" || row["role"] == "user") {
+            continue;
+        }
+        let was = sent.insert(kind.into(), (id.into(), text.into()));
+        if let Some((_, was)) = was.filter(|(held, was)| held == id && !was.is_empty())
+            && let Some(new) = text.strip_prefix(&was).map(String::from)
+        {
+            row["text"] = new.into();
+            row["textFrom"] = was.encode_utf16().count().into();
+        }
+    }
+}
+
 /// Sends a session's thread, from the store's copy folded to the log's end [D503], then follows
 /// the log and sends what changed, numbered on from the snapshot and tagged with this watch's
 /// request, until `watching` moves past `mine`. A host that died mid-turn writes no frame, so the
 /// live state ends such a turn [D60]; a worker that ended with no note of it lets go of the turn it
 /// held [D336]. Those ends stay in this copy, never saved. The thread is locked while a change is
 /// taken and sent, so an older page never passes it.
+/// A client asking with `pieces` gets a streaming row's new words alone (`pieces`).
 /// With no `mine` it's a peek: the snapshot only, nothing shown or followed.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn watch(
@@ -129,6 +153,11 @@ pub(super) fn watch(
     let mut tabs_at = stamp();
     let mut tabs = brigadier::phone_tabs(data, id, false);
     session["tabs"] = tabs.clone();
+    // The client holds the snapshot's rows, so the first push goes on from them.
+    let mut sent = (req["pieces"] == true).then(HashMap::new);
+    if let Some(sent) = &mut sent {
+        pieces(&mut session, sent);
+    }
     let mut snapshot = json!({"re": re, "ok": true, "n": 0});
     snapshot["session"] = session;
     let page = since.map(|cursor| resume(id, cursor, &mut snapshot));
@@ -217,6 +246,10 @@ pub(super) fn watch(
             n += 1;
             if let Some(page) = &page {
                 lock(page).record(&update, n);
+            }
+            // After the page's fingerprints, which are of whole rows.
+            if let Some(sent) = &mut sent {
+                pieces(&mut update, sent);
             }
             update["n"] = n.into();
             if out.send(tag(update)).is_err() {
