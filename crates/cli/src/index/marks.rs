@@ -143,6 +143,11 @@ pub(super) fn still(e: &super::Entry, dir: &Path, full: bool) -> bool {
     let quiet = cfg!(unix) && e.asleep && !full;
     stamp.claims.is_empty()
         && time(dir) == stamp.dir
+        // Written over in place, these leave their folder's time as it was.
+        && (!full
+            || [PRS_INDEX, PR_SEEN_INDEX].iter().all(|&i| {
+                stamp.files[i].is_none() || file_stamp(&dir.join(MARK_FILES[i])) == stamp.files[i]
+            }))
         && (quiet || fs::metadata(dir.join("log")).map_or(0, |m| m.len()) == *len)
         && (!stamp.peers || at("peers/in") == *peers_in && at("peers/out") == stamp.peers_out)
         && same("results", *results)
