@@ -152,7 +152,7 @@ const placed = new WeakMap<HTMLElement, [HTMLElement, string | undefined, DOMRec
 export function place(box: HTMLElement) {
   const at = box.getBoundingClientRect();
   const rows = [...box.querySelectorAll<HTMLElement>(":scope > * > ul > li")];
-  placed.set(box, rows.map((row) => [row, row.querySelector<HTMLElement>("[data-row-id]")?.dataset.rowId, ((r) => new DOMRect(r.x - at.x, r.y - at.y, r.width, r.height))(row.getBoundingClientRect())]));
+  placed.set(box, rows.map((row) => [row, row.dataset.rowId ?? row.querySelector<HTMLElement>("[data-row-id]")?.dataset.rowId, ((r) => new DOMRect(r.x - at.x, r.y - at.y, r.width, r.height))(row.getBoundingClientRect())]));
 }
 
 /** An open folder's rows came or went: `box` eases from `was` tall to its height now, what's below moving with it. */
