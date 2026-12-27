@@ -21,16 +21,18 @@ pub enum Runs {
 pub fn verb(words: &[String]) -> Option<Runs> {
     let (verb, args) = words.split_first()?;
     let any = |of: &[&str]| args.iter().any(|a| of.contains(&a.trim()));
+    let only = |of: &[&str]| args.iter().all(|a| of.contains(&a.as_str()));
     let action = args.iter().find(|w| !w.starts_with("--"));
     // PowerShell reads curly quotes as quotes: a word with one may be another.
     let odd = cfg!(windows) && !args.iter().all(|a| a.is_ascii());
     Some(match verb.as_str() {
-        "check" if args.iter().all(|a| a == "--list" || a == "--help") => Runs::Nothing,
+        "check" if only(&["--list", "--help"]) => Runs::Nothing,
         "check" => Runs::Line,
         // Only these start it; the rest name, stop or list one.
         "preview" if odd || any(&["--", "--restart"]) => Runs::Line,
-        // `mcp tools` starts the server.
-        "mcp" if action.is_none_or(|a| a != "list") => Runs::Tool,
+        // `mcp tools` starts the server. Only the bare list is free: the daemon takes `--asked` and
+        // its words out, so `--asked list call …` is a call.
+        "mcp" if !only(&["list", "--json", "--help"]) => Runs::Tool,
         "skill" if odd || action.is_some_and(|a| a == "run") => Runs::Ours,
         // At any place: its options may come first.
         "mockup" if odd || any(&["look", "show"]) => Runs::Ours,

@@ -223,14 +223,18 @@ fn unlifted(v: &mut Value) {
 }
 
 /// The account's `config.json` and `projects`, whose grants and policies agy puts before its
-/// settings.json's: copies without what lifts an ask, over the links an older start made.
+/// settings.json's: copies without what lifts an ask, made afresh at each start, so none is left
+/// from the account before a switch's.
 fn grants(from: &Path, config: &Path) -> Result<(), String> {
     let made = |p: &Path, r: std::io::Result<()>| {
         r.map_err(|e| format!("Antigravity couldn't set up {}: {e}", p.display()))
     };
     let projects = config.join("projects");
-    // Only ever a link here goes: a folder with files in it isn't removed.
-    drop(unlink(&projects));
+    // An older start's link must be gone first, or the copies would land in the account's own folder.
+    match unlink(&projects).or_else(|_| std::fs::remove_dir_all(&projects)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => made(&projects, Err(e))?,
+        _ => {}
+    }
     made(&projects, std::fs::create_dir_all(&projects))?;
     let copy = |from: &Path, to: &Path| {
         let mut value = json_file(from)?;

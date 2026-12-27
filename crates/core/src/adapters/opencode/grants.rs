@@ -288,17 +288,20 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
                 .flat_map(|w| w.split(['<', '>']))
                 .all(|w| named_inside(&roots, w))
     };
-    let free = |r: &str, runs: &[&str]| {
+    let free = |r: &str| {
         last(r).is_some_and(|x| {
             let by = text(x, "resource");
-            let judged =
-                super::control::PATHS.contains(&by.as_str()) || runs.contains(&by.as_str());
-            text(x, "effect") == "allow" || judged && paths(r)
+            let mut judged = super::control::PATHS.iter().chain(super::control::RUNS);
+            text(x, "effect") == "allow" || judged.any(|p| *p == by) && paths(r)
         })
     };
-    // Each part of the line `brigadier check` or `preview` runs; one of these inside it asks.
+    // Each part of the line `brigadier check` or `preview` runs; one of these started inside it asks.
     let part = |_: &str, w: std::vec::IntoIter<String>| {
-        (!free(&w.collect::<Vec<_>>().join(" "), &[])).then(String::new)
+        (!free(&w.collect::<Vec<_>>().join(" "))).then(String::new)
+    };
+    let nested = |file: &str, mut w: std::vec::IntoIter<String>| {
+        (file == "brigadier" && w.next().is_some_and(|v| v == "check" || v == "preview"))
+            .then(String::new)
     };
     let ran = |file: &str, w: std::vec::IntoIter<String>| {
         let w: Vec<String> = w.collect();
@@ -308,7 +311,7 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
             _ => return None,
         };
         let line = w[at..].join(" ");
-        crate::adapters::guard::scan(&line, &|_, _| None, Some(&part), 0, cfg!(windows))
+        crate::adapters::guard::scan(&line, &nested, Some(&part), 0, cfg!(windows))
     };
     ask["action"] == "shell"
         && !dir.is_empty()
@@ -316,8 +319,7 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
         && resources.iter().all(|r| {
             let r = r.as_str().unwrap_or("");
             // A part of the command the rules already allow (`; lsof …`) doesn't hold it back.
-            free(r, super::control::RUNS)
-                && crate::adapters::guard::started(r, &ran, 0, cfg!(windows)).is_none()
+            free(r) && crate::adapters::guard::started(r, &ran, 0, cfg!(windows)).is_none()
         })
 }
 
