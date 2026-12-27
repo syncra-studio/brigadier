@@ -3,10 +3,13 @@ import { useSyncExternalStore } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
+import { idleWords } from "../../../../app/shared/blocks";
 import { workKey } from "../../../../app/shared/lines";
+import type { Row } from "../../../../app/shared/rows";
 import { waitsOnWorkers, workHeaderStats } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
 import { pauseClock, useSecond } from "../../../../app/shared/thread-rows";
+import { st as cs } from "../../compose/parts";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { color } from "../../theme";
@@ -23,7 +26,7 @@ AppState.addEventListener("change", (state) => pauseClock(state === "background"
  */
 export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; waiting?: boolean; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
-  const now = useSecond(live);
+  const now = useSecond(live || Boolean(turn.waits));
   const owner = useThreadSession().id;
   // Narrow derived summary: skips re-renders on unrelated list updates.
   const stats = useSyncExternalStore(lists.subscribe, () => {
@@ -46,6 +49,13 @@ export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggl
 
 /** The header of a turn on its way, there with its message so no line shows first [D85]; its clock starts with Rust's turn. */
 export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ id: cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />;
+
+/** An open block's last line while nothing runs: its working word, still, and what it waits on, as the desktop's. */
+export function IdleLine({ turn, row }: { turn: Turn; row: Row | undefined }) {
+  const now = useSecond(Boolean(turn.waits?.jobs));
+  const words = useSyncExternalStore(lists.subscribe, () => idleWords(turn, row, lists.get().rows, now));
+  return <Text numberOfLines={1} style={[cs.muted, { fontVariant: ["tabular-nums"] }]}>{words}</Text>;
+}
 
 const st = StyleSheet.create({
   rule: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%" },

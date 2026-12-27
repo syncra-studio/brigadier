@@ -3,9 +3,8 @@ import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, isLive, workKey } from "../../thread/lines";
-import { headOf, idleWords } from "../../../../shared/blocks";
+import { idleWords } from "../../../../shared/blocks";
 import type { Row } from "../../../../shared/rows";
-import { workingWord } from "../../../../shared/session/turn";
 import { workHeaderWords } from "../../../../shared/words";
 import { type GroupMeta, thoughtTitle } from "../../../../shared/thread-rows";
 import { useSecond } from "../../thread/words";
@@ -30,7 +29,7 @@ const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabul
  */
 export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; waiting?: boolean; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
-  const now = useSecond(live);
+  const now = useSecond(live || Boolean(turn.waits));
   // Only a live turn, or one waiting on them, counts its workers: an earlier turn's header never hears their ticks.
   const thread = useThreadId();
   const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live || waiting ? thread : undefined), thread ?? "");
@@ -101,8 +100,8 @@ export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }
 
 /** An open block's last line while nothing runs: its working word, still, and what it waits on. */
 export function IdleLine({ turn, row }: { turn: Turn; row: Row | undefined }) {
-  const words = idleWords(turn, row, useSecond(Boolean(turn.waits?.jobs)));
-  return words && <p className="max-w-full truncate text-sm leading-5.25 text-muted-foreground tabular-nums">{`${workingWord(headOf(turn))} · ${words}`}</p>;
+  const words = idleWords(turn, row, useFamilyRows(turn.waits?.workers ? row?.id : undefined), useSecond(Boolean(turn.waits?.jobs)));
+  return words && <p className="max-w-full truncate text-sm leading-5.25 text-muted-foreground tabular-nums">{words}</p>;
 }
 
 const WORKING = {

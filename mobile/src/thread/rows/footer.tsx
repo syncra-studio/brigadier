@@ -26,7 +26,7 @@ import { Live, s } from "./parts";
 import { SetupRow } from "./setup";
 import { StartedLine } from "./moments";
 import { ChangeLine, SwitchRow } from "./notices";
-import { PendingHeader } from "./work";
+import { IdleLine, PendingHeader } from "./work";
 import { waitingFor } from "../../../../app/shared/session/composer";
 
 /** The live line in words: "Still starting" quiet, else Thinking with Brigadier's mark. */
@@ -68,6 +68,8 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   // The running turn's own line, the desktop's in its rows: over what's sent since.
   const line = useWorkWord(threadActivity(tail, last, session?.after, row), tail);
   const status = statusLineOf(row);
+  // Its block still open with nothing running: what it waits on, till a message on its way takes the line's place.
+  const idle = session?.after == null && !shown.some((each) => each.stuck === undefined) ? session?.turns.findLast((turn) => !turn.quiet) : undefined;
   let progress: ReactNode;
   if (setup) {
     progress = (
@@ -85,6 +87,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
       </View>
     );
   } else if (line) progress = <LiveLine key="line" line={line} turn={last?.id} />;
+  else if (idle?.waits) progress = <IdleLine turn={idle} row={row} />;
   const activity = (progress || blocked) && (
     <View key="progress" style={{ paddingTop: space(3), gap: space(3) }}>
       {progress}

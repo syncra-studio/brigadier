@@ -260,11 +260,11 @@ function workWords(turn: Turn, work: Work | undefined, now: number, fold?: WorkF
   const going = turn.status === "running" || turn.held;
   const end = going ? now : (turn.endedAt ?? now);
   const ms = fold?.ms ?? work?.ms ?? end - turn.startedAt - (turn.waitedMs ?? 0) - (turn.waitingSince != null ? Math.max(0, end - turn.waitingSince) : 0);
-  if (turn.status === "running" && ms < 1000) return "Working";
+  if ((turn.status === "running" || turn.waits) && ms < 1000) return "Working";
   const kind = fold?.kind ?? foldKind(turn, work);
   // The actions turned down in it, beside the time (D487).
   const denied = fold ? fold.denied : (turn.denied ?? work?.denied);
-  return `${going ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${fold?.silent ? " · no reply needed" : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
+  return `${going || turn.waits ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${fold?.silent ? " · no reply needed" : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
 }
 
 /** Held this long with no word from what holds it, its header says so; no Stop, no limit [D552]. */
@@ -275,22 +275,22 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /**
  * A turn's work header: workWords, with what it waits on, a count per kind ("· 2 workers · 1 subagent running",
- * "· 1 worker paused") [D67, D550, D553], "· waiting for you" [D551] or "· waited for 1m 2s", and "· no activity for
- * 30 min" once held that long with no word from any of them (`heard`: the latest word) [D552]. Ended with no reply, it
- * says why: "· waiting for 2 workers" while it is the latest (`waiting`), else "· no reply needed".
+ * "· 1 worker paused") [D67, D550, D553], "· waiting for you" [D551], "· waiting for 40s" while its open block only waits,
+ * "· waited for 1m 2s" once shut, and "· no activity for 30 min" once held that long with no word from any of them
+ * (`heard`) [D552]. Ended with no reply: "· waiting for 2 workers" as the latest (`waiting`), else "· no reply needed".
  */
 export function workHeaderWords(turn: Turn, work: Work | undefined, now: number, workers: number, paused: number, heard: number, fold?: WorkFold, waiting = false): string {
   const live = turn.status === "running" || Boolean(turn.held);
   const subagents = turn.helpers ?? 0;
   const running = [workers && count(workers, "worker"), subagents && count(subagents, "subagent")].filter(Boolean).join(" · ");
   const { waitingSince, waitsOnLead } = turn;
-  const waitedMs = fold ? fold.waitedMs : turn.waitedMs;
+  const waitedMs = ((fold ? fold.waitedMs : turn.waitedMs) ?? 0) + (turn.waits ? Math.max(0, now - (turn.endedAt ?? now)) : 0);
   return (
     workWords(turn, work, now, fold) +
     (!fold?.waits ? "" : waiting && workers ? ` · waiting for ${count(workers, "worker")}` : " · no reply needed") +
     (live && running ? ` · ${running} running` : "") +
     (live && paused ? ` · ${count(paused, "worker")} paused` : "") +
-    (live && waitingSince != null ? ` · waiting for ${waitsOnLead ? "its lead" : "you"}` : !live && waitedMs !== undefined && waitedMs >= 1000 ? ` · waited for ${duration(waitedMs)}` : "") +
+    (live && waitingSince != null ? ` · waiting for ${waitsOnLead ? "its lead" : "you"}` : !live && waitedMs >= 1000 ? ` · ${turn.waits ? "waiting" : "waited"} for ${duration(waitedMs)}` : "") +
     (turn.held && waitingSince == null && now - heard >= QUIET_MS ? " · no activity for 30 min" : "")
   );
 }

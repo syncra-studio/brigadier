@@ -3,8 +3,9 @@
 import { foldsOf } from "./old-folds";
 import { type Job, jobName, type Row, startedAt } from "./rows";
 import type { Turn, Work, WorkFold } from "./thread";
+import { workingWord } from "./session/turn";
 import { duration, foldKind } from "./words";
-import { liveBackground } from "./workers";
+import { liveBackground, workHeaderStats } from "./workers";
 
 /** The id of a turn's work header, which is also what it toggles. */
 export const workKey = (turnId: string) => `work:${turnId}`;
@@ -70,7 +71,7 @@ function blockOf(turns: readonly Turn[], work: ReadonlyMap<string, Work>): Block
     id: workKey(head),
     kind,
     ms: earlier,
-    waitedMs: open ? undefined : waited,
+    waitedMs: waited,
     folded: some.length ? [some[0]!.folded[0], some.at(-1)!.folded[1]] : [from ?? 0, (from ?? 0) - 1],
     denied: denied || undefined,
     openWhenLatest: kind === "stopped" || kind === "failed",
@@ -122,16 +123,22 @@ const counted = (n: number | undefined, one: string) => (n ? `${n} ${one}${n ===
 const jobWords = (job: Job, now: number) => `${jobName(job)} (${duration(now - startedAt(job))})`;
 
 /**
- * What an open block waits on while nothing runs: "waiting for you", "waiting for 3 workers · 1 subagent", its timer or
- * command by name with its time so far. Null when it waits on nothing.
+ * An open block's last line while nothing runs: its working word and what it waits on, "waiting for you", "waiting for
+ * 3 workers · 1 subagent" (those still at work, by `rows`), its timer or command by name with its time so far. All of
+ * them finished, "all workers finished" until its agent has their results, then the word alone till it wakes.
  */
-export function idleWords(turn: Turn | undefined, row: Pick<Row, "id" | "background" | "watches"> | undefined, now: number): string | null {
+export function idleWords(turn: Turn | undefined, row: Pick<Row, "id" | "background" | "watches"> | undefined, rows: readonly Row[], now: number): string | null {
   const waits = turn?.waits;
   if (!waits) return null;
-  if (waits.you) return "waiting for you";
+  const word = workingWord(headOf(turn));
+  if (waits.you) return `${word} · waiting for you`;
+  const known = waits.workers && rows.some(({ worker }) => worker?.parent === row?.id);
+  const { activeCount, pausedCount } = known ? workHeaderStats(rows, row!.id) : { activeCount: waits.workers, pausedCount: 0 };
   const jobs = waits.jobs ? liveBackground(row) : [];
   const [job] = jobs;
-  const on = [counted(waits.workers, "worker"), counted(waits.subagents, "subagent"), jobs.length === 1 && waits.jobs === 1 && (job!.started || job!.start_us) ? jobWords(job!, now) : counted(waits.jobs, "background task")];
+  const on = [counted(activeCount, "worker"), counted(waits.subagents, "subagent"), jobs.length === 1 && waits.jobs === 1 && (job!.started || job!.start_us) ? jobWords(job!, now) : counted(waits.jobs, "background task")];
   const words = on.filter(Boolean).join(" · ");
-  return words ? `waiting for ${words}` : null;
+  if (words) return `${word} · waiting for ${words}`;
+  if (!waits.workers) return word;
+  return `${word} · ${pausedCount ? `${counted(pausedCount, "worker")} paused` : "all workers finished"}`;
 }
