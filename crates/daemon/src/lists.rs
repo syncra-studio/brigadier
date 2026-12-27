@@ -150,6 +150,11 @@ pub(crate) fn publish(
         .filter(|id| s.rows.contains_key(id.as_str()))
         .cloned()
         .collect();
+    // A watch turned on takes its first look at once: only what's new after that look wakes a chat.
+    let watched = rows.iter().any(|row| {
+        let old = s.rows.get(row["id"].as_str().unwrap_or(""));
+        old.map_or(&Value::Null, |old| &old["prWatch"]) != &row["prWatch"]
+    });
     // The accounts as kept moved (a check, a run's report, an account added or used): readers read
     // them again, from the cache, at once [D213].
     let usage = brigadier::usage::stamp(data);
@@ -243,6 +248,9 @@ pub(crate) fn publish(
     if !seen.is_empty() {
         let seen_refs: Vec<&str> = seen.iter().map(String::as_str).collect();
         prs::turned(&seen_refs);
+    }
+    if watched {
+        prs::poke();
     }
 }
 

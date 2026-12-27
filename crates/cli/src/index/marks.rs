@@ -1,9 +1,11 @@
 //! A session's small files, as its row shows them.
 
 use brigadier_core as core;
+use brigadier_core::fold::{Fold, Live, Owner};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
 type FileStamp = Option<(SystemTime, u64)>;
@@ -32,6 +34,8 @@ const MARK_FILES: [&str; 20] = [
     "background",
     "marks",
 ];
+/// Its folders whose files other sessions' rows show too.
+const SHARED: [&str; 2] = ["workers", "board"];
 const PRS_INDEX: usize = 11;
 const PR_SEEN_INDEX: usize = 12;
 
@@ -43,6 +47,10 @@ const PR_SEEN_INDEX: usize = 12;
 pub(super) struct Stamp {
     dir: Option<SystemTime>,
     files: [FileStamp; MARK_FILES.len()],
+    /// It has a `peers` folder, whose changes don't show in its own time.
+    peers: bool,
+    /// Its workers' records and its Mockups board, which others' rows read (`SHARED`).
+    shared: [Option<SystemTime>; SHARED.len()],
     peers_out: Option<SystemTime>,
     claims: Vec<(String, FileStamp)>,
 }
@@ -60,9 +68,13 @@ fn file_stamp(path: &Path) -> FileStamp {
     Some((meta.modified().ok()?, meta.len()))
 }
 
+fn time(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
 impl Stamp {
     pub(super) fn of(dir: &Path, prev: Option<&super::Entry>) -> Stamp {
-        let dir_at = fs::metadata(dir).and_then(|m| m.modified()).ok();
+        let dir_at = time(dir);
         let files = match prev.and_then(|e| e.rest.as_ref()).map(|r| &r.1) {
             Some(p) if p.dir == dir_at => {
                 let mut f = p.files;
@@ -72,6 +84,7 @@ impl Stamp {
             }
             _ => std::array::from_fn(|i| file_stamp(&dir.join(MARK_FILES[i]))),
         };
+        let peers = dir.join("peers").exists();
         let claims = match fs::metadata(dir.join("repos")).is_ok_and(|m| m.is_dir()) {
             true => core::folder::claims(dir)
                 .into_iter()
@@ -82,10 +95,10 @@ impl Stamp {
         Stamp {
             dir: dir_at,
             files,
-            peers_out: fs::metadata(dir.join("peers/out"))
-                .and_then(|m| m.modified())
-                .ok(),
+            peers_out: time(&dir.join("peers/out")),
             claims,
+            peers,
+            shared: SHARED.map(|p| time(&dir.join(p))),
         }
     }
 
@@ -104,7 +117,7 @@ impl Stamp {
 
 /// Builds the rest key for `dir`, reusing `prev`'s file stamps when `dir`'s mtime is unchanged.
 pub(super) fn key(len: u64, dir: &Path, prev: Option<&super::Entry>) -> super::Key {
-    let at = |p: &str| fs::metadata(dir.join(p)).and_then(|m| m.modified()).ok();
+    let at = |p: &str| time(&dir.join(p));
     (len, Stamp::of(dir, prev), at("peers/in"), at("results"))
 }
 
@@ -113,21 +126,121 @@ pub(super) fn same_rest(e: &mut super::Entry, key: &super::Key) -> bool {
     let Some(rest) = e.rest.as_mut().filter(|r| **r == *key) else {
         return false;
     };
-    rest.1.dir = key.1.dir;
+    (rest.1.dir, rest.1.peers, rest.1.shared) = (key.1.dir, key.1.peers, key.1.shared);
     true
 }
 
-/// Whether archived session `e`, at rest, hasn't moved since its row was worked out, by four reads
-/// in place of them all: asked between full passes, which alone see a claimed repository's PRs.
-pub(super) fn still(e: &super::Entry, dir: &Path) -> bool {
-    let time = |p: &str| fs::metadata(dir.join(p)).and_then(|m| m.modified()).ok();
-    let Some((len, stamp, peers, results)) = e.rest.as_ref().filter(|_| e.archived_settled) else {
+/// Whether session `e`, at rest, hasn't moved since its row was worked out, by a few reads in place
+/// of them all. What it had no file for then comes with its folder's own time; a claimed
+/// repository's PRs don't, so one with claims is looked at whole.
+pub(super) fn still(e: &super::Entry, dir: &Path, full: bool) -> bool {
+    let Some((len, stamp, peers_in, results)) = &e.rest else {
         return false;
     };
-    time("") == stamp.dir
-        && fs::metadata(dir.join("log")).map_or(0, |m| m.len()) == *len
-        && time("peers/in") == *peers
-        && time("results") == *results
+    let at = |p: &str| time(&dir.join(p));
+    let same = |p: &str, was: Option<SystemTime>| was.is_none() || at(p) == was;
+    // A host binds its socket in the folder before it serves; a Windows pipe leaves no file.
+    let quiet = cfg!(unix) && e.asleep && !full;
+    stamp.claims.is_empty()
+        && time(dir) == stamp.dir
+        // Written over in place, these leave their folder's time as it was.
+        && (!full
+            || [PRS_INDEX, PR_SEEN_INDEX].iter().all(|&i| {
+                stamp.files[i].is_none() || file_stamp(&dir.join(MARK_FILES[i])) == stamp.files[i]
+            }))
+        && (quiet || fs::metadata(dir.join("log")).map_or(0, |m| m.len()) == *len)
+        && (!stamp.peers || at("peers/in") == *peers_in && at("peers/out") == stamp.peers_out)
+        && same("results", *results)
+        && (SHARED.iter().zip(stamp.shared)).all(|(p, was)| same(p, was))
+}
+
+/// Whether a session at rest is asleep: nothing its row shows moves with the clock or with git, and
+/// no host lives to write to its log.
+pub(super) fn asleep(m: &Marks, f: &Fold, live: &Live, worker: &Value) -> bool {
+    let over = matches!(
+        worker["kind"].as_str(),
+        None | Some("done" | "merged" | "stopped" | "failed")
+    );
+    live.owner == Owner::Dead
+        && f.limit.is_none()
+        && m.snoozed.is_none()
+        && over
+        && worker["reviewing"] != true
+}
+
+/// shortcut: what neither a file of the data folder nor a wake tells, such as a linked account's
+/// folder unplugged, waits this long in a session asleep; stamp it in `Seen::quiet` if it matters.
+const WHOLE: Duration = Duration::from_secs(60);
+
+/// What the passes saw last, so the next does no more than what changed asks for.
+#[derive(Default)]
+pub(super) struct Seen {
+    /// The session folders' names, listed again when one comes or goes.
+    at: Option<SystemTime>,
+    names: Vec<String>,
+    /// Something moved since the last whole pass began.
+    pub(super) moved: bool,
+    /// When that pass was, and the data folder's and the accounts' times then.
+    whole: Option<(Instant, [Option<SystemTime>; 2])>,
+}
+
+impl Seen {
+    /// Whether this full pass may keep the rows of the sessions asleep: nothing moved since the
+    /// last whole one, no file every row reads did, and `WHOLE` isn't over. If not, it's a whole one.
+    pub(super) fn quiet(&mut self, data: &Path) -> bool {
+        // Its settings, accounts, usage and schedules are each renamed into place there.
+        let now = [time(data), time(&data.join("accounts"))];
+        let quiet =
+            !self.moved && (self.whole).is_some_and(|(at, was)| at.elapsed() < WHOLE && was == now);
+        if !quiet {
+            (self.moved, self.whole) = (false, Some((Instant::now(), now)));
+        }
+        quiet
+    }
+
+    /// `core::sessions`, those with an entry taken as they were: their own look sees them go.
+    pub(super) fn ids(
+        &mut self,
+        data: &Path,
+        full: bool,
+        entries: &BTreeMap<String, super::Entry>,
+    ) -> Vec<String> {
+        let dir = data.join("sessions");
+        // Read before the names, so one made meanwhile shows in the next pass.
+        let at = time(&dir);
+        if full || at.is_none() || at != self.at {
+            let found = fs::read_dir(&dir).into_iter().flatten().flatten();
+            self.names = (found.filter_map(|e| e.file_name().into_string().ok())).collect();
+            self.names.sort();
+            self.at = at;
+        }
+        (self.names.iter())
+            .filter(|id| entries.contains_key(*id) || listed(&dir.join(id)))
+            .cloned()
+            .collect()
+    }
+}
+
+/// Whether a folder is a listed session's, as `core::sessions` says.
+pub(super) fn listed(dir: &Path) -> bool {
+    let warm = [core::WARM, core::CLAIMED, core::SWEPT];
+    dir.join("session.json").exists() && !warm.iter().any(|f| dir.join(f).exists())
+}
+
+/// Ends a dead host's groups the watchdog didn't stop, checked by start time [D60].
+pub(super) fn sweep(since: &mut Option<u64>, f: &Fold, live: &Live, dir: &Path) {
+    if live.owner != Owner::Dead || live.orphans == 0 {
+        *since = None;
+        return;
+    }
+    let now = brigadier_frames::log::now_ms();
+    // Holding the session's lock keeps a host from starting and adopting them mid-sweep.
+    if now - *since.get_or_insert(now) >= super::SWEEP_AFTER_MS
+        && let Ok(Some(_lock)) = brigadier_frames::take_lock(&dir.join("owner.lock"))
+    {
+        core::sweep(f, dir);
+        *since = None;
+    }
 }
 
 /// Marks published by creating or renaming entries in the session folder.
