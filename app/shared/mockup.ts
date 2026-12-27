@@ -30,14 +30,14 @@ export const designOf = ({ id, name, url, shot, w, h, at }: BoardFrame): BoardDe
 export const roundOf = ({ round }: { round?: number }) => Math.max(1, round ?? 0);
 /** A board's designs, of every round or of one. */
 export const directionsOf = (board: Board | null | undefined, round?: number) => (board?.frames ?? []).filter((frame) => frame.kind === "direction" && (!round || roundOf(frame) === round));
-/** The round being drawn: the last one where its stage doesn't say. */
-const drawnRound = (board: Board | null | undefined) => board?.stage?.round || Math.max(1, ...directionsOf(board).map(roundOf));
-/** A board's rounds in order, with the one being drawn. */
-export const roundsOf = (board: Board | null | undefined) => [...new Set([...directionsOf(board).map(roundOf), ...(board?.stage ? [drawnRound(board)] : [])])].sort((a, b) => a - b);
+/** The round being drawn; none has it where all ended. */
+const drawnRound = (board: Board | null | undefined) => board?.rounds?.find((each) => each.state === "drawing")?.round;
+/** A board's rounds in order, one with no design yet too. */
+export const roundsOf = (board: Board | null | undefined) => [...new Set([...directionsOf(board).map(roundOf), ...(board?.rounds ?? []).map(roundOf)])].sort((a, b) => a - b);
 /** The newest of them, the one looked at unless the user chose another. */
 export const lastRound = (board: Board | null | undefined) => roundsOf(board).at(-1) ?? 1;
 /** Whether it is being drawn now. */
-export const isDrawn = (board: Board | null | undefined, round: number) => !!board?.stage && round === drawnRound(board);
+export const isDrawn = (board: Board | null | undefined, round: number) => !!board?.rounds?.some((each) => each.round === round && each.state === "drawing");
 /** The round a card's design is in: a name alone can be in several. */
 export function roundOfDesign(board: Board | null | undefined, { frame, name }: { frame: string; name: string }): number {
   const all = framesOf(board);
@@ -85,13 +85,6 @@ export function drawnAt(designs: readonly Drawn[], step: DrawingStep | null | un
 }
 /** What is done now to the design called `name`, being changed. */
 export const changingStep = (name: string, step: DrawingStep | null | undefined) => drawingStep({ kind: step?.kind ?? "changing", name: step?.name ?? name });
-/** What is done now to one of them, beside its name, so without it; nothing on one left alone. `on`: it is the one of `drawnAt`. */
-export function doingTo(each: Drawn, on: boolean, step: DrawingStep | null | undefined): string | undefined {
-  if (!on && !toCome(each)) return;
-  if (!on || !step) return each.frame && each.coming ? CHANGING : STEPS.drawing;
-  // One that only has the words' place is not what they are about.
-  return drawingStep(step.name || toCome(each) ? { ...step, name: "" } : step).trim();
-}
 
 /** One element of a frame's page, as a pick, a chip, a pin or a reply names it. */
 export type BoardEl = { frame: string; name: string; selector: string };
@@ -218,6 +211,8 @@ export type Board = {
 export type BoardAsk =
   /** Marks the design and starts its builder, in one step; again while it builds changes nothing. Also Try again and Continue. */
   | { verb: "build"; frame: string }
+  /** The round goes on with the designs it has not drawn, after it stopped or failed. `frame`: one of its designs. */
+  | { verb: "continue"; frame: string }
   /** A design's page threw before `ready`, or never started: its agent is told once per `url`, unless the design has a newer page. */
   | { verb: "failed"; frame: string; url: string; error: string }
   | { verb: "seen"; feature: number }

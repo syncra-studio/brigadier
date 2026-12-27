@@ -6,7 +6,6 @@ import { cameUnder, lastHeld } from "../../../shared/arrivals";
 import { lineMaker, numberOf, openedWith, threadActivity, threadSetup, toggleLine, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
-import { useTouched } from "../mockup/bridge";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER } from "./follow";
@@ -65,7 +64,6 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const box = useRef<HTMLDivElement>(null);
   const scrollEl = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
-  const touched = useTouched();
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const open = opened.get(id ?? "") ?? NONE;
   const setOpen = useCallback(
@@ -148,7 +146,6 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   }, [rows, all, frozen, above, shift, letGo]);
   const hasFooter = footer !== undefined && footer !== null && footer !== false;
   const data = rows;
-  const keepMounted = useMemo(() => (touched.size === 0 ? undefined : data.flatMap((line, at) => (touched.has(line.id) ? [at] : []))), [data, touched]);
   const drawnData = useRef(data);
   // The heights Virtua has measured, by the drawn rows' ids.
   const measured = (): Heights | undefined => {
@@ -414,7 +411,6 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             // A row not yet measured is guessed at the shortest a row is drawn (a one-line row with its gap), never at
             // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
             itemSize={54}
-            keepMounted={keepMounted}
             onScrollEnd={letGo}
             // After Virtua drew the rows for the scroll: a row being brought back, drawn now, is put in place.
             onScroll={follow.drawn}

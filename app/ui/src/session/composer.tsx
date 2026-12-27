@@ -39,6 +39,7 @@ import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeO
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
+import { MockupNews } from "../mockup/news";
 import { LatestReply } from "../mockup/reply";
 import { useFeaturesOf, useSession } from "../mockup/board";
 import { LatestReplyView, MiniChatContext } from "./minichat";
@@ -378,6 +379,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             mini && <LatestReplyView id={id} row={row} source={source} working={turning || sending} waits={approval || waiting.questions.length > 0} state={mini} />
           )}
           <SessionWorkersStrip id={id} />
+          {!worker && !compact && <MockupNews session={id} />}
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
           <NamedQueue {...card} canEdit={isBlank} onEdit={edit} />

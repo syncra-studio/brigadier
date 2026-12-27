@@ -3285,17 +3285,6 @@
     }
   }
 }
-/* Room for its name alone: what a Mockups tab is doing stays in its spinner and its hover title. */
-@container session-tab (width < 250px) {
-  .session-tab > [role="tab"] > [data-slot="mockup-doing"][data-long] {
-    display: none;
-  }
-}
-@container session-tab (width < 180px) {
-  .session-tab > [role="tab"] > [data-slot="mockup-doing"] {
-    display: none;
-  }
-}
 /* Too narrow for its title: its icon alone, centred, and no ×, so a click there only ever picks the tab. The front
    one stays wide and keeps its ×. */
 @container session-tab (width < 100px) {
@@ -3304,7 +3293,7 @@
     &::after {
       min-width: 0;
     }
-    & > :is(.tab-title, [data-slot="browser-your-turn"], [data-slot="mockup-doing"]) {
+    & > :is(.tab-title, [data-slot="browser-your-turn"]) {
       display: none;
     }
   }
@@ -4986,10 +4975,6 @@
   background-size: 14px 14px;
   mask-image: var(--dots-sides), var(--dots-ends);
   mask-composite: intersect;
-  /* Only fainter behind the words, which stand above the row's place. */
-  &[data-words] {
-    mask-image: radial-gradient(ellipse 16rem 5rem at 50% calc(50% - var(--spacing) * 4.25), rgb(0 0 0 / 35%), black), var(--dots-sides), var(--dots-ends);
-  }
 }
 /* One design, as tall as its page says or as its picture till then. */
 .design-box {
@@ -5005,9 +4990,11 @@
   position: absolute;
   inset-inline-start: 0;
   top: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 120px;
+  display: grid;
+  grid-template-columns: repeat(attr(data-cols type(<integer>), 1), max-content);
+  align-items: start;
+  /* Between two rows there's room for the lower one's headers. */
+  gap: 300px 120px;
   width: max-content;
   transform-origin: 0 0;
   --zoom: 1;
@@ -5015,17 +5002,18 @@
   --inv: calc(1 / var(--z));
   transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
   /* The build is last in the page, so its own page is never loaded again, and stands beside its design. */
-  reading-flow: flex-visual;
+  reading-flow: grid-order;
   & > .design-place {
     order: attr(data-order type(<integer>), 0);
   }
-  /* What isn't looked at runs on, out of sight, each at its own size. */
-  & > [data-away], &[data-play] > :not([data-playing]) {
+  /* The others run on, out of sight, each at its own size. */
+  &[data-play] > :not([data-playing]) {
     position: absolute;
     visibility: hidden;
   }
   /* A design played has the whole tab at real size, under its bar, and scrolls in itself. */
   &[data-play] {
+    display: flex;
     inset: 0;
     width: auto;
     transform: none;
@@ -5082,6 +5070,13 @@
   &[aria-current] {
     z-index: 1;
   }
+}
+/* An older round's designs, and those another was built over, lie back till they're looked at. */
+.design-place[data-dim]:not([data-playing]) .design-box > :is(img, .overflow-clip) {
+  transition: opacity 300ms;
+}
+.design-place[data-dim]:not([data-playing], :hover, :focus-within) .design-box > :is(img, .overflow-clip) {
+  opacity: var(--opacity-disabled);
 }
 .frame-label {
   position: absolute;
@@ -5188,25 +5183,12 @@
   transform-origin: 0 0;
   &.rounded-surface { border-radius: calc(var(--radius-surface) / var(--zoom)); }
 }
-/* Under another tab the chat stays laid out (shell/tab-views.tsx), so its designs would draw on unseen. Not one still
+/* Under another tab the Mockups tab stays laid out (shell/tab-views.tsx), so its designs would draw on unseen. Not one still
    starting: it has yet to say its height. */
 [data-slot="page-surface"] > [inert] .design-box > :has(> .design-page:not(.opacity-0)) {
   content-visibility: hidden;
 }
-/* Designs' pages run on here while nothing shows them (mockup/bridge.ts): out of sight, each at the size it had. */
-.design-parking {
-  position: fixed;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
-  contain: strict;
-  & > iframe {
-    width: attr(data-w px, 1440px);
-    height: attr(data-h px, 900px);
-  }
-}
-.board-world .design-box, .design-stack > *, .design-row .design-stage:has(> .design-box) {
+.board-world .design-box {
   border-radius: var(--radius-surface);
   background: var(--color-background);
   box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
@@ -5221,107 +5203,28 @@
   /* Its box alone rounds it: a page rounded too is drawn into one picture, which ends 8,192 px down a tall one. */
   & .design-page { border-radius: 0; }
 }
-/* In chat, only the page scales. Its pins and their fields scroll with it at reading size. */
-.design-stack {
+/* A round's cards in the chat: three across, two in a narrow pane; four are two by two. */
+.design-round {
   container-type: inline-size;
-  & > * {
-    position: relative;
-    z-index: 1;
-    margin-inline: auto;
-    align-items: start;
-    overflow: auto;
-    scrollbar-width: none;
-  }
-}
-.design-stack > *, .design-stage {
-  --screen: 900px;
-  --wide: 1440px;
-  &:is([data-width="393"], :has(> [data-width="393"])) {
-    --screen: 852px;
-    --wide: 393px;
-  }
-  --zoom: min(1, 100cqw / var(--wide), var(--tall, 60cqh) / var(--screen));
-  /* One screen, whatever the page's own height: a longer one scrolls in it, a shorter one fills it. */
-  height: calc(var(--screen) * var(--zoom));
-  max-width: calc(var(--wide) * var(--zoom));
-}
-.design-stack .design-box, .design-stage {
-  width: calc(var(--wide) * var(--zoom));
-}
-.design-stack .design-box {
-  flex: none;
-  min-height: 100%;
-}
-.design-row .design-box {
-  min-height: 100%;
-}
-.thread-edge-mask:has(.design-stack, .design-stage) {
-  container-type: size;
-}
-:has(> .design-stage) {
-  container-type: inline-size;
-}
-/* Two designs or more in the chat: cards of one height from the first moment, three across, two by two for four or in a
-   narrower pane, and scrolled sideways in the narrowest. */
-.design-row {
-  --tall: 22rem;
-  container-type: inline-size;
-  &:has(> [data-count="4"]) {
-    --tall: 16rem;
-  }
   & > ul {
-    display: flex;
-    gap: calc(var(--spacing) * 3);
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: none;
-  }
-  & > ul > li {
-    flex: none;
-    width: calc(var(--spacing) * 62);
-    scroll-snap-align: start;
-  }
-  /* One screen of it: the rest is seen side by side. */
-  & .design-stage:has(> .design-box) {
-    overflow: clip;
-    /* What it says when it didn't open is wider than a phone. */
-    &:has(> .design-box > p) {
-      overflow: visible clip;
-    }
-  }
-  & .design-box > p {
-    inset: calc(var(--screen) * var(--zoom) / 2) auto auto 50%;
-    translate: -50% -50%;
-    scale: min(1, 100cqw / 17rem);
-  }
-}
-@container (min-width: 460px) {
-  .design-row > ul {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: calc(var(--spacing) * 4);
-    overflow: visible;
-    & > li {
-      width: auto;
+    gap: calc(var(--spacing) * 3.5) calc(var(--spacing) * 3);
+  }
+}
+@container (min-width: 30rem) {
+  .design-round > ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    &[data-count="4"] > :nth-child(3) {
+      grid-column-start: 1;
     }
   }
 }
-@container (min-width: 580px) {
-  .design-row > ul:not([data-count="2"], [data-count="4"]) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-/* The words over a design while it is changed: they fade in and out. */
-.design-changing {
-  transition: 600ms ease-in-out;
-  transition-property: opacity;
-  @media (prefers-reduced-motion: reduce) {
-    transition-duration: 1ms;
-  }
-  --color-live-text: color-mix(in oklab, var(--color-foreground) 72%, transparent);
-  --color-live-text-highlight: var(--color-foreground);
-  &:not([data-on]) {
-    opacity: 0;
+.design-still {
+  width: 100%;
+  &[data-phone] {
+    width: auto;
+    aspect-ratio: 393 / 852;
   }
 }
 /* A comment on a design, at its part of the way across and down: its tip is the spot. */
@@ -5333,7 +5236,7 @@
 .design-beside {
   left: calc(attr(data-x type(<number>), 0) * 100% + 32px);
   top: clamp(8px, attr(data-y type(<number>), 0) * 100% - 30px, 100% - 60px);
-  &:is([data-inside], .design-stack *) {
+  &[data-inside] {
     max-width: 100%;
     left: clamp(0px, attr(data-x type(<number>), 0) * 100% - 128px, 100% - 256px);
     top: min(attr(data-y type(<number>), 0) * 100% + 8px, 100% - 52px);
