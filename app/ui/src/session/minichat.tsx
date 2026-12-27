@@ -215,7 +215,7 @@ export function MiniChat({ over, session, source = answeringSource, active, body
   const less = { chat: "Only the message box", write: "Only a line", line: "Hide", away: "Hide" }[size];
   const more = { chat: "Whole chat", write: "Whole chat", line: "Write", away: "Write" }[size];
   return (
-    <div ref={tab} className="pointer-events-none absolute inset-0 z-30 overflow-clip">
+    <div ref={tab} className={cx("absolute inset-0 z-30 overflow-clip", held ? "pointer-events-auto" : "pointer-events-none")}>
       <div
         ref={card}
         data-minichat=""
@@ -261,6 +261,7 @@ export function MiniChat({ over, session, source = answeringSource, active, body
         type="button"
         data-minichat=""
         data-on={drawn && away ? "" : undefined}
+        data-held={size === "away" && held ? "" : undefined}
         data-sign={sign?.kind}
         data-x={x + wide / 2}
         aria-label={sign ? `Bring the chat back: ${sign.words}` : "Bring the chat back"}

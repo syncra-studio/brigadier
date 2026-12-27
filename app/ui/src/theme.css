@@ -4992,9 +4992,11 @@
     box-shadow: 0 0 0 2px var(--color-ring);
   }
   &:not([data-on]) {
-    visibility: hidden;
     opacity: 0;
-    pointer-events: none;
+    &:not([data-held]) {
+      visibility: hidden;
+      pointer-events: none;
+    }
   }
 }
 /* On a narrow strip the tools stay, and the words give way. */
