@@ -191,7 +191,7 @@ pub(super) fn acquire_local(
         let guard = lock_turn(&at, name)?;
         let Some(p) = live_at(&at, name) else {
             return Err(io::Error::other(format!(
-                "{lead_id}'s {name} stopped while waiting for a turn. Ask your lead (`brigadier send {lead_id} \"…\"`) to start it again."
+                "{lead_id}'s {name} stopped while waiting for a turn. Only your lead can start it again: ask for that with your question tool."
             )));
         };
         let busy = read_turn(&tpath).filter(|t| t.holder != me && alive(data, &p, t));
@@ -224,8 +224,8 @@ fn busy_error(data: &Path, lead_id: &str, name: &str, held: &Turn) -> io::Error 
     let who = holder_label(data, &held.holder);
     let age = age_words(held.since_ms);
     io::Error::other(format!(
-        "{name} (lead {lead_id}'s preview) is in use by {who} (for {age}). No duplicate copy was started. Retry `brigadier preview {name}` in a moment, or coordinate with `brigadier send {} \"Need {name} when you're done; run brigadier preview {name} --release\"` (it also frees automatically when {}'s turn ends). If blocked, tell your lead: `brigadier send {lead_id} \"{name} is held by {}\"`.",
-        held.holder, held.holder, held.holder
+        "{name} (lead {lead_id}'s preview) is in use by {who} (for {age}). No duplicate copy was started. Retry `brigadier preview {name}` in a moment, or coordinate with `brigadier send {} \"Need {name} when you're done; run brigadier preview {name} --release\"` (it also frees automatically when {}'s turn ends). If that blocks you, say so with your question tool.",
+        held.holder, held.holder
     ))
 }
 
