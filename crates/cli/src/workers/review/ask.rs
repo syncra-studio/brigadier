@@ -203,10 +203,11 @@ pub(crate) fn asked(
         )));
     }
     if link(data, me).is_some() {
-        // Its own ask goes with the switch; once the user wrote to it directly, theirs through it
-        // runs either way, as through its lead below [D48, D53].
+        // Its own ask goes with the switch; in a turn of the user's own, theirs through it runs
+        // either way, as through its lead below [D48, D53].
         let direct = || {
-            core::fold(&core::session_dir(data, me), true).is_ok_and(|f| !f.fold.direct.is_empty())
+            core::fold(&core::session_dir(data, me), true)
+                .is_ok_and(|f| result::told::asking(&f.fold))
         };
         return (of == "session").then(|| match routing::review_on(data) || direct() {
             true => early(

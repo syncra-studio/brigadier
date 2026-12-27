@@ -94,6 +94,23 @@ pub(super) fn turns(f: &core::fold::Fold) -> Vec<String> {
     out
 }
 
+/// Whether the turn open now is the user's own: they started it, a steer of theirs went into it, or
+/// it carries such a turn on. An earlier message of theirs says nothing of a later task.
+pub(in crate::workers) fn asking(f: &core::fold::Fold) -> bool {
+    let Some(t) = &f.turn else {
+        return false;
+    };
+    let now = super::take::on(f, if t.of.is_empty() { &t.id } else { &t.of });
+    let steered = |ts: u64| {
+        ts >= t.delivered.unwrap_or(t.ts)
+            || f.ends.iter().any(|(id, ends)| {
+                ends.iter().any(|e| ts > e.began && ts <= e.at) && super::take::on(f, id) == now
+            })
+    };
+    turns(f).contains(&now)
+        || (f.direct.iter()).any(|d| d["steer"] == true && d["ts"].as_u64().is_some_and(steered))
+}
+
 /// The records still to go to `pid` (of `wid` alone, when named): one that went with an input the
 /// parent's log now has is taken, and an overlap both of whose workers' work is in is dropped.
 fn due(data: &Path, pid: &str, wid: Option<&str>) -> Vec<(std::path::PathBuf, Res)> {
@@ -134,10 +151,13 @@ fn pair(r: &Res) -> Option<&str> {
     (r.how == "notice" && other != r.wid).then_some(other)
 }
 
-/// Whether worker `wid` ended with nothing left to merge, or is gone.
+/// Whether worker `wid` ended with nothing left to merge or commit, or is gone.
 fn landed(data: &Path, wid: &str) -> bool {
-    link(data, wid)
-        .is_none_or(|l| l.last["landed"] == true && !crate::workers::merge::working(data, wid))
+    link(data, wid).is_none_or(|l| {
+        l.last["landed"] == true
+            && !crate::workers::merge::working(data, wid)
+            && crate::workers::overlap::now(data, wid).is_none_or(|t| t.dirty == 0)
+    })
 }
 
 /// The words for the parent: per worker, its messages then its turns' ends, oldest worker first.
