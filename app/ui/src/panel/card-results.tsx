@@ -7,7 +7,7 @@ import { plural } from "../../../shared/words";
 import { CardSection } from "./card";
 import { Rows } from "./source/rows";
 
-/** What the chat's turns made, the newest first, as each answer lists its own; none while there's nothing. */
+/** What the chat's turns made, the newest first; none while there's nothing. */
 export function ResultsCard({ owner }: { owner: string }) {
   const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
   const turns = session?.id === owner ? session.turns : undefined;

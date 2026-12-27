@@ -3,6 +3,7 @@
 //! `host @ search … --kept`.
 
 use super::every::{OPEN, QUIET};
+use crate::ops_run::sessions_with_pr;
 use crate::pace::Pace;
 use crate::{Shared, lock};
 use brigadier_core::{host, projects, spaces};
@@ -99,6 +100,14 @@ pub(super) fn poll(data: &Path, state: &Shared) {
         // One written meanwhile is read now.
         super::poke();
     });
+}
+
+/// The open pull requests a search holds.
+fn open_refs(search: &serde_json::Value) -> HashSet<String> {
+    (search["prs"].as_array().into_iter().flatten())
+        .filter(|p| p["state"] == "open")
+        .filter_map(|p| p["url"].as_str().and_then(host::ref_of))
+        .collect()
 }
 
 fn live_pr_folders_on(data: &Path) -> bool {
@@ -284,9 +293,19 @@ fn refresh(data: &Path, state: &Shared, wrote: bool) -> std::io::Result<u32> {
                 continue;
             }
             let key = host::kept_key(&query, pr.account.as_deref());
+            let was = host::kept_search(&review_dir, &key);
             lock(&PASSES).tried.insert(key, Instant::now());
             // Search one query at a time so one query's partial error never attaches to another folder.
             let found = pr.search_again(&query)?;
+            if let Some(entry) = found.first() {
+                // One no longer open there was merged or closed: a chat still holding it as open would put it back.
+                let now_open = open_refs(entry);
+                for gone in open_refs(&was).difference(&now_open) {
+                    for id in sessions_with_pr(state, gone) {
+                        super::changed(data, &id);
+                    }
+                }
+            }
             if let Some(entry) = found.first()
                 && entry["authIssue"]["kind"] == "rate_limited"
                 && let Some(host) = entry["authIssue"]["host"]

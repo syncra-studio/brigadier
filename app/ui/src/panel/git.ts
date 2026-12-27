@@ -158,18 +158,6 @@ function readTruth(): void {
   });
 }
 
-/** The card's Use this branch and Switch back [D1187]: Rust's refusal in words, or null; the truth is read again. */
-export function fixBranch(verb: "use-branch" | "switch-back"): Promise<string | null> {
-  const target = git.target;
-  if (!target || !("session" in target)) return Promise.resolve(null);
-  return new Promise((done) =>
-    ask({ op: "run", args: sourceArgs(target, verb) }, (reply) => {
-      if (git.target === target) readTruth();
-      done(reply.ok ? null : reply.error === "disconnected" ? "Brigadier isn't connected." : String(reply.error));
-    }),
-  );
-}
-
 /**
  * The card's Update [D6, D7]: Rust fast-forwards the base to its upstream, then rebases the session's branch onto it.
  * Resolves with why the rebase didn't run (null when it did), or Rust's refusal in words; the truth is read again.

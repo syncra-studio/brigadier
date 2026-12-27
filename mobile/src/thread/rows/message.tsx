@@ -29,7 +29,7 @@ import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
-import { MadeCard } from "./made";
+import { MadePictures } from "./made";
 import { Replies } from "./replies";
 import { unmarked } from "../../../../app/shared/find";
 import { useWash, washEach } from "../Find";
@@ -205,13 +205,12 @@ export function AnswerMarks({ time, text: words, at, turn }: { time?: number; te
       {id && sources.length > 0 ? <DialogButton title={sourcesWords(sources.length)} variant="link-blue" size="inline" onPress={() => sheet.set({ id, kind: "sources", reply: sources })} /> : null}
     </View>
   );
-  const made = turn && (turn.results?.length || turn.changes);
-  if (!made && !turn?.replies) return marks;
+  if (!turn?.results?.length && !turn?.replies) return marks;
   return (
     <View style={{ gap: space(1.5) }}>
-      {made ? <MadeCard keep={turn.id} made={turn} /> : null}
+      <MadePictures keep={turn.id} results={turn.results} />
       {marks}
-      {turn?.replies && <Replies replies={turn.replies} />}
+      {turn.replies && <Replies replies={turn.replies} />}
     </View>
   );
 }

@@ -31,9 +31,12 @@ pub(super) fn keeps(dir: &Path, owned: &Owned, branch: &str) -> Option<&'static 
     if owned.on {
         return Some("pr");
     }
-    others(dir)
-        .any(|o| o.repo == owned.repo && o.branch.as_deref() == Some(branch))
-        .then_some("shared")
+    shared(dir, owned, branch).then_some("shared")
+}
+
+/// Whether another session's record names the branch too.
+pub(super) fn shared(dir: &Path, owned: &Owned, branch: &str) -> bool {
+    others(dir).any(|o| o.repo == owned.repo && o.branch.as_deref() == Some(branch))
 }
 
 /// `keeps` for delete's confirm: the session's branch and why delete leaves it, if it does.

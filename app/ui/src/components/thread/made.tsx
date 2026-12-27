@@ -1,19 +1,15 @@
 import type { ReactNode } from "react";
 
 import { openLink, swapped } from "../../browser/links";
-import { useFolderChat, useRow } from "../../daemon";
 import { openIn, OpenRows } from "../../files/open-with";
 import { system } from "../../files/system";
 import { Globe } from "../../icons";
-import { Compare } from "../../icons/review";
 import { RowMenu } from "../../panel/card";
-import { openReview } from "../../panel/open";
-import { Counts, Line, Rows } from "../../panel/source/rows";
+import { Line } from "../../panel/source/rows";
 import { daemonRun } from "../../session/composer";
 import { openAttachment } from "../../shell/tab-store";
 import { openHit } from "../../thread/refs";
-import { FIRST_RESULTS, type Made, MADE_WORDS, type Result, resultKey, resultKind, resultName, underAnswer } from "../../../../shared/session/made";
-import { plural } from "../../../../shared/words";
+import { MADE_WORDS, type Result, resultKind, resultName, underAnswer } from "../../../../shared/session/made";
 import { FileTypeIcon } from "../composer/attachments";
 import { copyWithToast } from "../copy-button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../menu";
@@ -35,7 +31,7 @@ async function saveAs(at: string): Promise<void> {
   if (!(await system.save(at))) showToast("Couldn't save a copy of this file.", { tone: "error" });
 }
 
-/** One thing a turn made: a press opens it in the app, its "…" does the rest. The Summary's row too. */
+/** One thing a turn made: a press opens it in the app, its "…" does the rest. */
 export function ResultLine({ owner, result }: { owner: string; result: Result }) {
   const name = resultName(result);
   const line = (icon: ReactNode, title: string, onClick: Parameters<typeof Line>[0]["onClick"], menu: ReactNode) => (
@@ -61,32 +57,10 @@ export function ResultLine({ owner, result }: { owner: string; result: Result })
   );
 }
 
-/** Under a finished answer: the pictures its turn made, drawn as a reply's own, then its other files and its code edits on one line, which opens Review on that turn. */
-export function MadeCard({ owner, keep, made: { results, changes } }: { owner: string; /** Its answer, for its pictures. */ keep: string; made: Made }) {
-  const { pictures, files } = underAnswer(results);
-  // Review reads a turn from its checkout: a chat in no project has none, nor one on a folder of repos.
-  const project = useRow(owner)?.project;
-  const folderChat = useFolderChat(owner);
+/** Under a finished answer: the pictures its turn made, drawn as a reply's own. */
+export function MadePictures({ owner, keep, results }: { owner: string; /** Its answer, for its pictures. */ keep: string; results?: Result[] }) {
+  const pictures = underAnswer(results);
   const [first, ...more] = pictures;
-  const drawn = first && (more.length ? <ReplyPictures pictures={pictures} owner={owner} keep={keep} /> : <ReplyImage src={first.src} alt={first.alt} owner={owner} keep={keep} />);
-  if (!files.length && !changes) return drawn;
-  return (
-    <>
-      {drawn}
-      <section aria-label={MADE_WORDS.results} className="mt-1.5 flex max-w-card-narrow min-w-0 flex-col rounded-surface border border-code-card-edge bg-code-card p-1">
-        <Rows items={files} fold={FIRST_RESULTS}>
-          {(result) => <ResultLine key={resultKey(result)} owner={owner} result={result} />}
-        </Rows>
-        {changes && (
-          <Line
-            icon={<Compare className="text-muted-foreground" />}
-            end={<Counts added={changes.added ?? 0} removed={changes.removed ?? 0} />}
-            onClick={project && !folderChat ? () => openReview(owner, undefined, changes.scope) : undefined}
-          >
-            Changed {plural(changes.files, "file")}
-          </Line>
-        )}
-      </section>
-    </>
-  );
+  if (!first) return null;
+  return more.length ? <ReplyPictures pictures={pictures} owner={owner} keep={keep} /> : <ReplyImage src={first.src} alt={first.alt} owner={owner} keep={keep} />;
 }

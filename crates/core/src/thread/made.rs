@@ -1,6 +1,6 @@
-//! What a settled turn leaves under its answer: the files it made for the user, its code edits counted,
-//! and where its facts came from, read off its rows and its reply. Whether a file is still there, or a
-//! site still answers, is the reader's to check (`brigadier::made`): the fold reads only the log.
+//! What a settled turn leaves under its answer: the files it made for the user, and where its facts
+//! came from, read off its rows and its reply. Whether a file is still there, or a site still answers,
+//! is the reader's to check (`brigadier::made`): the fold reads only the log.
 
 use super::{Open, Thread};
 use serde_json::{Map, Value, json};
@@ -237,29 +237,6 @@ fn results(edits: &[&Value], named: &Named, since: u64) -> Vec<Value> {
 }
 
 impl Thread {
-    /// Its edits as one line, `scope` what Review opens on: none where the results say it all.
-    fn changed(&self, o: &Open, edits: &[&Value], results: &[Value]) -> Option<Value> {
-        let files: BTreeSet<&str> = edits.iter().filter_map(|c| c["path"].as_str()).collect();
-        if (files.iter()).all(|f| results.iter().any(|r| r["path"] == *f)) {
-            return None;
-        }
-        // No total where one edit's count is unknown.
-        let sum = |k: &str| edits.iter().map(|c| c[k].as_u64()).sum::<Option<u64>>();
-        let mut turns = (self.starts.iter())
-            .filter(|(_, block, ..)| *block == o.id)
-            .map(|(id, ..)| id);
-        let first = turns.next().unwrap_or(&o.id);
-        // One refused before it did anything has no place in the record Review reads.
-        let ran = |id: &&String| self.fold.boundaries.iter().any(|b| b.cid == **id);
-        let last = turns
-            .rfind(ran)
-            .map_or(String::new(), |id| format!("/{id}"));
-        Some(
-            json!({"files": files.len(), "added": sum("added"), "removed": sum("removed"),
-            "scope": format!("turn:{first}{last}")}),
-        )
-    }
-
     /// The links its reply gives (`cited`), then the pages its steps opened. No CLI says which
     /// sentence a page backs, so none is claimed.
     fn drew_on(&self, rows: &[&Value], named: &Named) -> Vec<Value> {
@@ -375,7 +352,7 @@ impl Thread {
         }
     }
 
-    /// A settled turn's results, changes and sources, put on it; `last`: its answer's place in `rows`.
+    /// A settled turn's results and sources, put on it; `last`: its answer's place in `rows`.
     pub(super) fn made(&mut self, o: &Open, rows: &[usize], last: Option<usize>) {
         // Its reply as it reads: a drawing parts it into rows, a step ends it.
         let reply = last.map(|last| {
@@ -397,8 +374,7 @@ impl Thread {
         let results = results(&edits, &named, o.started.saturating_sub(idle));
         let done = self.turns[o.at]["status"] == "done";
         let suggested = o.answers.suggested.clone();
-        let fields = [
-            ("changes", self.changed(o, &edits, &results)),
+        let fields: [(&str, Option<Value>); 3] = [
             ("sources", Some(self.drew_on(&rows, &named).into())),
             ("results", Some(results.into())),
             ("replies", last.filter(|_| done).map(|_| suggested.into())),

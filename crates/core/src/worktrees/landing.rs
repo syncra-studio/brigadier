@@ -1,7 +1,7 @@
 //! Land's part of a session's record [D1028, D1049]: its last landing into the base, which goes
 //! wherever the record goes [D1082], and whether the branch still holds work that never landed.
 
-use super::{GIT_SECS, command, git, has_branch, live, read, setup, write};
+use super::{GIT_SECS, Owned, command, git, has_branch, live, read, setup, write};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io;
@@ -112,10 +112,16 @@ pub fn own_unlanded(dir: &Path) -> io::Result<Option<String>> {
     let Some(owned) = read(dir)? else {
         return Ok(None);
     };
+    let mut all: Vec<String> = on_unlanded(&owned).into_iter().collect();
+    all.extend(super::adopt::unlanded(&owned));
+    Ok((!all.is_empty()).then(|| all.join(", ")))
+}
+
+fn on_unlanded(owned: &Owned) -> Option<String> {
     let repo = Path::new(&owned.repo);
     let Some(branch) = owned.branch.clone().filter(|b| has_branch(repo, b)) else {
         // One archive freed whose base no longer holds it, reset since: delete asks [D181].
-        return Ok(owned.freed.as_ref().and_then(|f| f.unmerged(&owned)));
+        return owned.freed.as_ref().and_then(|f| f.unmerged(owned));
     };
     // What the checkpoint would take.
     let status = |p: &Path| {
@@ -128,9 +134,9 @@ pub fn own_unlanded(dir: &Path) -> io::Result<Option<String>> {
                 .collect::<Vec<_>>(),
         )
     };
-    let dirty = live(&owned).is_some_and(|p| status(p).map_or(true, |s| !s.is_empty()));
+    let dirty = live(owned).is_some_and(|p| status(p).map_or(true, |s| !s.is_empty()));
     let at = format!("refs/heads/{branch}");
-    Ok((dirty
+    (dirty
         || !in_base(
             repo,
             &owned.base,
@@ -138,7 +144,7 @@ pub fn own_unlanded(dir: &Path) -> io::Result<Option<String>> {
             &at,
             owned.landing.as_ref(),
         ))
-    .then_some(branch))
+    .then_some(branch)
 }
 
 /// Whether the session's commits are all in its base, its uncommitted files aside: "Merged into
