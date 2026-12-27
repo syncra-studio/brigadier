@@ -184,11 +184,11 @@ type DesignsProps = {
 
 /** A design in its place in the sheet: live once it has a look, else what it's made from, with its state over it. */
 function Place({ design, size, live, again, children }: { design: RoundDesign; size: { width: number; height: number }; live: boolean; again: boolean; /** The live design. */ children: ReactNode }) {
-  const { frame, is } = design;
+  const { frame, is, from } = design;
   const page = live && hasLook(frame) && !!frame.url;
   return (
     <View style={size}>
-      {page ? children : <View style={[s.design, s.rounded, s.waits, size]}><Dots /><Still design={design} /></View>}
+      {page ? children : <View style={[s.design, s.rounded, s.waits, size]}>{hasLook(frame) || from ? <Still design={design} /> : <Dots />}</View>}
       {isDone(design) || is === "improving" ? null : (
         <View pointerEvents="box-none" style={s.over}>{is === "next" ? <Shimmer style={s.finding}>Finding ideas</Shimmer> : <Over design={design} again={again} />}</View>
       )}

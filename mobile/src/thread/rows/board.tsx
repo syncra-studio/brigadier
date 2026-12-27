@@ -94,7 +94,7 @@ export function Over({ design: { is, at, held, frame }, again }: { design: Round
       {is === "queued" || (works && held) ? <Clock width={12} height={12} color={color.mutedForeground} /> : null}
       {is === "failed" ? <ExclamationMarkCircle width={14} height={14} color={color.destructive} /> : null}
       {works && !held ? <Shimmer style={[s.words, capped(text.xs)]}>{works}</Shimmer> : <Text style={[s.words, is === "failed" && s.failed]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{works ? held : words}</Text>}
-      {works && at ? <Since at={at} /> : null}
+      {works && !held && at ? <Since at={at} /> : null}
       {again ? (
         <Pressable
           accessibilityRole="button"
