@@ -63,13 +63,17 @@ pub(crate) fn next(
         .then(|| l.ran["default_order"].as_array().filter(|a| !a.is_empty()))
         .flatten()
         .cloned();
+    // With Routing off it stays on its model, its job kept for when it's on again.
+    let on = t["on"] == true;
     let mut list = match &default_order {
+        _ if !on => vec![],
         Some(saved) => saved.clone(),
         None => (source.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default(),
     };
     // Never past a model the user named (it has no job) or another agent, as at its start.
     let mine = models::next_agent(&parent, &pf);
-    if source.is_some()
+    if on
+        && source.is_some()
         && super::board_of(&l).is_some()
         && l.asked["agent"].as_str().is_none_or(|a| a == mine)
     {
@@ -77,6 +81,8 @@ pub(crate) fn next(
     }
     let job_id = job.map(|j| str_of(j, "id").to_string());
     let job = job.map(|j| str_of(j, "name").to_string());
+    // The job its hold names.
+    let of = job.as_deref().filter(|_| on);
     let asked_effort = l.ran["asked_effort"].as_str().map(String::from);
     let acc = accounts::load(data);
     let mut u: Option<Value> = None;
@@ -239,7 +245,7 @@ pub(crate) fn next(
         let due = at.max(f.finished).saturating_add(core::reset::waits().0);
         let why = format!("Automatic switching is off; {} is at its limit", out[0]);
         return Ok(Err(Some(json!({
-            "job": job, "why": why, "out": "", "resets": due, "use": Value::Null, "wait": true
+            "job": of, "why": why, "out": "", "resets": due, "use": Value::Null, "wait": true
         }))));
     }
     let mut blocked_agent = false;
@@ -274,7 +280,7 @@ pub(crate) fn next(
             String::new(),
         )
     } else if blocked_agent {
-        let why = match &job {
+        let why = match of {
             Some(j) => {
                 format!("Automatic provider switching is off; {provider} in {j} is at its limit")
             }
@@ -290,14 +296,13 @@ pub(crate) fn next(
                 out.push(name);
             }
         }
-        let why = match &job {
+        let why = match of {
             Some(j) => format!("{j}'s models are at their limit"),
             None => format!("{} is at its limit", out[0]),
         };
         (why, jobs::and(&out))
     };
-    let use_next =
-        blocked_use.unwrap_or_else(|| hold::other(data, &groups, &t, job.as_deref(), &parent, &pf));
-    let hold = json!({"job": job, "why": why, "out": out_text, "resets": resets, "use": use_next});
+    let use_next = blocked_use.unwrap_or_else(|| hold::other(data, &groups, &t, of, &parent, &pf));
+    let hold = json!({"job": of, "why": why, "out": out_text, "resets": resets, "use": use_next});
     Ok(Err(Some(hold)))
 }

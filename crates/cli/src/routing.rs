@@ -18,6 +18,7 @@ mod cache;
 mod hold;
 mod jobs;
 mod now;
+mod off;
 mod pick;
 mod place;
 mod receipt;
@@ -30,6 +31,7 @@ mod words;
 pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
 pub(crate) use jobs::{REVIEW, picked};
 pub(crate) use now::current_now;
+pub(crate) use off::{driver, on, review_on, worded};
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, rooms, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
@@ -53,9 +55,9 @@ fn read(path: &Path) -> Value {
 }
 
 /// The job whose name or line names the first of `words` that one names (custom jobs checked
-/// before seeded defaults), falling back to built-in `quick` for driving and look-ups, else a list of the real jobs to pick from; None when the user has none.
+/// before seeded defaults), falling back to built-in `quick` for driving and look-ups, else a list of the real jobs to pick from; None when the user has none, or Routing is off.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
-    let t = current(data);
+    let t = Some(current(data)).filter(|t| t["on"] == true)?;
     let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
     if let Some(j) = jobs::job_of(jobs, words) {
         return Some(str_of(j, "name").into());
@@ -86,15 +88,8 @@ fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 
-/// Whether Settings › Routing's Adversarial review is on [D3026, C4]: on unless the user turned it
-/// off, so it's on by default; a saved choice stands [beat-competitors D46]. Saved as `reviews`, not
-/// the old `review`, so every install starts on once [beat-competitors D49].
 /// The pick's flag for the switch's reviewer's effort, by its change's size, from its plan's mark.
 pub(crate) const REVIEW_EFFORT: &str = "review-effort";
-
-pub(crate) fn review_on(data: &Path) -> bool {
-    read(&data.join(FILE))["reviews"] != false
-}
 
 /// An effort as the picker words it: "Extra high" for "xhigh", "High" for "high".
 pub(crate) fn level(effort: &str) -> String {
@@ -217,14 +212,14 @@ pub(crate) fn name_of(data: &Path, me: &str, agent: &str, id: &str) -> Option<St
         .map(String::from)
 }
 
-/// The table [C5]: the user's jobs (the seeds until the first save), rules and
-/// review switch.
+/// The table [C5]: the user's jobs (the seeds until the first save), rules, and the switches for
+/// Routing and review.
 fn table(data: &Path, groups: &[Value]) -> Value {
     jobs::scores::use_dir(data);
     let saved = renamed::settled(data, groups);
     let now = jobs::held::settle(&saved, groups);
     json!({"jobs": now.jobs, "news": now.news, "rules": rules_of(&saved),
-        "review": saved["reviews"] != false})
+        "on": saved["on"] != false, "review": saved["reviews"] != false})
 }
 
 /// The table, for agents and results, cached in memory while its input files are unchanged.
@@ -243,7 +238,7 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     let link = crate::workers::link(data, &spec.id);
     if !spec.naked {
         let t = current(data);
-        let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
+        let all = (t["jobs"].as_array().filter(|_| t["on"] == true)).map_or(&[][..], Vec::as_slice);
         spec.lookups = lookups(data, all);
         spec.told.jobs = jobs::pairs(all);
         spec.told.rule_lines = rules::lines(data);
@@ -338,9 +333,9 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
             o.remove("picks"); // the old switch for every job, now each job's `mode`
         }
     }
-    // Left out, the switch stays as it is.
-    let review = v.get("review").unwrap_or(&now["review"]) == true;
-    (out["rules"], out["reviews"]) = (rules.into(), review.into());
+    // Left out, a switch stays as it is.
+    let is = |k: &str| (v.get(k).unwrap_or(&now[k]) == true).into();
+    (out["rules"], out["on"], out["reviews"]) = (rules.into(), is("on"), is("review"));
     if let Some(o) = out.as_object_mut() {
         o.remove("review"); // the old key, no longer read [beat-competitors D49]
     }
@@ -433,6 +428,7 @@ pub(crate) fn why(asked: &Value, ran: &Value, retry: &Value) -> String {
                 None => format!("the first model in {job}"),
             },
         },
+        _ if ran["own"] == true => "the lead's own model".into(),
         _ => "the model asked for".into(),
     };
     let base =
@@ -470,6 +466,9 @@ pub(crate) fn after(
 ) -> Result<Vec<(String, String, Option<String>)>, String> {
     let groups = groups(data, Some(session));
     let t = table(data, &groups);
+    if t["on"] == false {
+        return Err("Routing is off, so work stays on its own agent.".into());
+    }
     let rules = t["rules"].as_array().map_or(&[][..], Vec::as_slice);
     let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
     let job = jobs::by_id(all, jobs::ORCHESTRATE_ID)

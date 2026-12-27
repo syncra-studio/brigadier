@@ -236,7 +236,7 @@ function Simulators() {
 
 const uses = (agent: string, model: string) => ({ agent, model, effort: null });
 const job = (id: string, name: string, what: string, own = false) => ({ id, name, for: what, instructions: "", entries: [uses("agent-a", "model-a"), uses("agent-b", "model-b")], mode: own ? "yours" : "auto", own: own ? [uses("agent-a", "model-a")] : null, on: "coding" });
-const ROUTING: object = { jobs: [job("code", "Code", "Writing and changing code"), job("job-1", "Charts", "Drawing and checking charts", true), job("review", "Review", "Checking finished code")], rules: [], review: true, news: { moved: [], offers: [] }, notes: { review: "" } };
+const ROUTING: object = { on: true, jobs: [job("code", "Code", "Writing and changing code"), job("job-1", "Charts", "Drawing and checking charts", true), job("review", "Review", "Checking finished code")], rules: [], review: true, news: { moved: [], offers: [] }, notes: { review: "" } };
 let routing = ROUTING;
 onRun("routing", (args) => {
   const next = args.slice(1).find((each) => each.startsWith("{"));

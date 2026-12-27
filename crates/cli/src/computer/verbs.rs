@@ -128,7 +128,8 @@ pub fn agent(
     };
     if w.help() {
         guides::mark(data, me, "computer");
-        return json!({"ok": true, "text": HELP});
+        let text = crate::routing::worded(HELP, crate::routing::on(data));
+        return json!({"ok": true, "text": text});
     }
     let Some(here) = holder::begun(me, rows, here) else {
         return refuse("Stopped: no turn of this chat is running.");

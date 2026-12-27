@@ -214,7 +214,9 @@ fn start(data: &Path, id: &str, spec: &Spec, o: &Overnight, first: bool) -> Resu
     if let Some(job) = drives(data, spec, o).filter(|j| first && !j.starts_with('<')) {
         ways.push(vec![("--job", job)]);
     }
-    if let Some(model) = routing::default_model(data, id, &agent) {
+    if !routing::on(data) {
+        ways.push(vec![("pinned", String::new())]); // its own model
+    } else if let Some(model) = routing::default_model(data, id, &agent) {
         ways.push(vec![
             ("--agent", agent),
             ("--model", model),

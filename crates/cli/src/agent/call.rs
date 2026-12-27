@@ -1,6 +1,7 @@
 //! An agent's call as it was typed, checked against its command's guide and flags.
 
 use super::{form, refuse, spec};
+use crate::routing::worded;
 use brigadier_core::agent::COMMANDS;
 use serde_json::Value;
 
@@ -37,12 +38,13 @@ impl Call<'_> {
 }
 
 /// Checks a call against the allowlist: a known command, only its own flags, at most one id.
-pub(super) fn parse(args: &[String]) -> Result<Call<'_>, Value> {
+/// `on`: whether Routing is.
+pub(super) fn parse(args: &[String], on: bool) -> Result<Call<'_>, Value> {
     let cmd = args.first().map_or("help", String::as_str);
     let Some((guide, values, plain)) = spec(cmd).filter(|_| COMMANDS.contains(&cmd)) else {
         return Err(super::unknown(cmd));
     };
-    let wrong = |why: &str| refuse(&form::taught(why, guide, args));
+    let wrong = |why: &str| refuse(&form::taught(why, &worded(guide, on), args));
     let mut call = Call {
         cmd,
         id: None,
@@ -61,7 +63,7 @@ pub(super) fn parse(args: &[String]) -> Result<Call<'_>, Value> {
         } else if cmd == "start" && a == "--row" {
             // Rows became jobs [D388 Q8].
             return Err(refuse(
-                "--row is gone: name a job with --job \"<job>\". brigadier models lists them.",
+                "--row is gone. `brigadier help start` shows what it takes now.",
             ));
         } else if cmd == "send" && call.id.is_some() && call.text.is_none() {
             // A message may start with a dash.
