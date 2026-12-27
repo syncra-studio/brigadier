@@ -14,8 +14,10 @@ const NPM_MISS_TTL: Duration = Duration::from_secs(60);
 
 type Stamp = (PathBuf, u64, std::time::SystemTime);
 type NpmCache = HashMap<(String, String), (Instant, Option<String>)>;
+type CliCache = HashMap<(String, String), String>;
 static MEMORY: OnceLock<Mutex<HashMap<Stamp, String>>> = OnceLock::new();
 static NPM_LATEST: OnceLock<Mutex<NpmCache>> = OnceLock::new();
+static CLI_VER: OnceLock<Mutex<CliCache>> = OnceLock::new();
 
 /// Cached npm dist-tag lookup: avoids spawning `curl` to `registry.npmjs.org` on every agent check.
 pub fn npm_latest(package: &str, tag: &str) -> Option<String> {
@@ -108,15 +110,29 @@ pub fn cli_version_in(data: Option<&Path>, a: &dyn adapters::Adapter) -> String 
         .and_then(|m| m.modified())
         .map(|t| format!("{t:?}"))
         .unwrap_or_default();
+    let key = exe.display().to_string();
+    let mem_key = (key.clone(), mtime.clone());
+    if let Some(v) = CLI_VER
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .get(&mem_key)
+    {
+        return v.clone();
+    }
     let cache = data.map(|d| d.join("versions.json")).unwrap_or_default();
     let mut map: BTreeMap<String, (String, String)> = fs::read(&cache)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    let key = exe.display().to_string();
     if let Some((m, v)) = map.get(&key)
         && *m == mtime
     {
+        CLI_VER
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap()
+            .insert(mem_key, v.clone());
         return v.clone();
     }
     let mut command = std::process::Command::new(&exe);
@@ -132,5 +148,10 @@ pub fn cli_version_in(data: Option<&Path>, a: &dyn adapters::Adapter) -> String 
     let version = stdout.lines().next().unwrap_or("").trim().to_string();
     map.insert(key, (mtime, version.clone()));
     let _ = write_atomic(&cache, &serde_json::to_vec(&map).unwrap_or_default());
+    CLI_VER
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .insert(mem_key, version.clone());
     version
 }

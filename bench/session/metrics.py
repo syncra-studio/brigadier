@@ -15,7 +15,14 @@ raw = sys.argv[1]
 FLOOR = 1
 CHANNELS = ('chat', 'passing', 'peer', 'worker', 'card')
 PLAIN = ('compact', 'plain', 'capped')
+APPS = ('orca', 't3')
 NO_TIME = "working time not measured: the bench starts a codex process for every message and its log holds no times"
+# What an arm spent that its transcripts don't show, checked on the versions BENCHMARKS.md names.
+MISSED = {
+    'orca-claude': "Claude Code's prompt suggestion after every reply, and Orca's chat naming, which no transcript holds: own_tokens and cli_usd, Claude Code's totals at the end, hold them",
+    't3-claude': "one extra Codex call that names the chat, counted nowhere; and whatever own_tokens, T3's own count, holds above tokens: requests in no transcript, most likely Claude Code's prompt suggestions, which came in some runs and not in others",
+    't3-codex': 'T3 names each chat with one extra Codex call that no transcript holds: not counted',
+}
 NO_WRITES = 'the Codex CLI reports no cache writes'
 
 
@@ -120,7 +127,7 @@ def figures(r):
             'passing_from_memory': g((m.get('groups') or {}).get('passing')), 'never_said_from_memory': g((m.get('groups') or {}).get('never')),
             'contradicted': m.get('contradicted'), 'invented': m.get('invented'), 'lost': m.get('lost'),
             'task_accuracy': g(r.get('work')), 'renewals': r.get('renewals'), 'rebirths': r.get('rebirths'), 'compactions': r.get('compactions'),
-            'tokens': r.get('tokens'), 'cli_usd': r.get('usd'), 'wall_minutes': r['ms'] / 60000 if r.get('ms') else None,
+            'tokens': r.get('tokens'), 'own_tokens': r.get('own_tokens'), 'cli_usd': r.get('usd'), 'wall_minutes': r['ms'] / 60000 if r.get('ms') else None,
             'window_before': (r.get('window') or {}).get('before'), 'window_after': (r.get('window') or {}).get('after'),
             'memory_turn_tool_calls': (r.get('tool_calls') or {}).get('memory'), 'hashes_turn_tool_calls': (r.get('tool_calls') or {}).get('hashes'),
             'probe_tool_calls': (r.get('probes') or {}).get('tool_calls'),
@@ -157,15 +164,22 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
     name = os.path.basename(p)[:-6]
     kind, arm, agent, seed = name.split('-')
     r = last(p)
-    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}, 'untested': [], 'renewals_per_seed': [], 'low_renewals': [], 'line': None, 'usd_floor': set()})
+    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}, 'untested': [], 'renewals_per_seed': [], 'low_renewals': [], 'line': None, 'script': {}, 'how': None, 'usd_floor': set()})
     if r is None:
         c['failed'].append({'seed': int(seed), 'error': f'no result line: see raw/{name}.err'})
         continue
     c['model'] = r.get('model') or c['model']
     c['line'] = r.get('line', c['line'])
+    if r.get('script_sha'):
+        c['script'][seed] = r['script_sha']
     log = transcript(name)
     if r.get('parts'):
-        c['usd_floor'] |= floor(r, agent, peak(log))
+        c['usd_floor'] |= floor(r, agent, r.get('largest_request') or peak(log))
+        if f'{arm}-{agent}' in MISSED:
+            c['usd_floor'].add('some of its requests are in no transcript, as named above')
+    if r.get('through') or r.get('switch'):
+        sw = r.get('switch') or {}
+        c['how'] = '; '.join(x for x in (r.get('through') and f"driven through {r['through']}", sw and f"model switch: {sw.get('how') if sw.get('ok') else 'not done, ' + str(sw.get('error'))}") if x)
     for k in ('ran', 'ran_before', 'ran_after'):
         if r.get(k):
             c['ran'].add(r[k])
@@ -183,9 +197,16 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
         continue
     f = figures(r)
     if kind != 'state':
-        f['working_minutes'] = working(log, arm, agent)
+        # Longhaul on a real CLI: from the CLI's own records, the same way in every arm. What Brigadier's log or
+        # the CLI's own turn times give stays beside it, never compared.
+        own = None if arm in APPS else working(log, arm, agent)
+        cli = r.get('working_ms')
+        f['working_minutes'] = cli / 60000 if cli else own
+        if cli:
+            f['own_log_minutes'] = own
     c['renewals_per_seed'].append({'seed': int(seed), 'renewals': f.get('renewals')})
-    if arm in ('skeleton', 'legacy') and (f.get('renewals') or 0) < FLOOR:
+    # A longhaul too short for any renewal to be due has none to miss: its figures count.
+    if arm in ('skeleton', 'legacy') and (f.get('renewals') or 0) < FLOOR and r.get('expect_renewals') != 0:
         c['untested'].append({'seed': int(seed), 'renewals': f.get('renewals'), 'floor': FLOOR})
         continue
     if kind == 'longhaul' and arm == 'skeleton' and r.get('expect_renewals') and (f.get('renewals') or 0) < r['expect_renewals'] / 2:
@@ -196,8 +217,9 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
 out = {'cells': {}}
 for key, c in cells.items():
     names = sorted({k for s in c['seeds'] for k in s})
-    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'line', 'done', 'failed', 'stopped', 'untested', 'low_renewals', 'renewals_per_seed')}, 'ran': sorted(c['ran']), 'usd_floor': sorted(c['usd_floor']),
-                         'time_note': NO_TIME if c['drill'] != 'state' and c['arm'] in PLAIN and c['agent'] == 'codex' else None,
+    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'line', 'script', 'how', 'done', 'failed', 'stopped', 'untested', 'low_renewals', 'renewals_per_seed')}, 'ran': sorted(c['ran']), 'usd_floor': sorted(c['usd_floor']),
+                         'time_note': NO_TIME if c['drill'] != 'state' and c['arm'] in PLAIN and c['agent'] == 'codex' and not any(s.get('working_minutes') for s in c['seeds']) else None,
+                         'missed': MISSED.get(f"{c['arm']}-{c['agent']}"),
                          'tokens_by_kind': c['parts'], 'tokens_by_model': c['by_model'], 'per_seed': c['seeds'],
                          'figures': {k: spread([s.get(k) for s in c['seeds']]) for k in names}}
 # Cells the run planned that never wrote a file: the layer stopped before them.
@@ -210,9 +232,10 @@ out['never_ran'] = [n for n in planned if not os.path.exists(os.path.join(raw, n
 out['comparisons'] = []
 # Continuity: Brigadier today (skeleton) and its old note (legacy) against the plain CLI (compact). State has no plain-CLI
 # arm: Brigadier today against its old note. Longhaul: Brigadier and the CLI held at its line against the CLI as shipped,
-# and Brigadier against that held CLI.
+# Orca and T3 against it too, and Brigadier against that held CLI and against each app.
 for kind, base, arms in (('continuity', 'compact', ['skeleton', 'legacy']), ('state', 'legacy', ['skeleton']),
-                         ('longhaul', 'plain', ['capped', 'skeleton']), ('longhaul', 'capped', ['skeleton'])):
+                         ('longhaul', 'plain', ['capped', 'skeleton', *APPS]), ('longhaul', 'capped', ['skeleton']),
+                         *(('longhaul', app, ['skeleton']) for app in APPS)):
     for agent in sorted({c['agent'] for c in cells.values()}):
         b = out['cells'].get(f'{kind}-{agent}-{base}')
         for arm in arms:
@@ -225,7 +248,7 @@ for kind, base, arms in (('continuity', 'compact', ['skeleton', 'legacy']), ('st
                 continue
             mean = lambda cell, k: spread([f.get(k) for s_, f in zip(cell['done'], cell['per_seed']) if s_ in both])
             diffs = {}
-            for k in sorted((set(a['figures']) & set(b['figures'])) - {'wall_minutes'}):
+            for k in sorted((set(a['figures']) & set(b['figures'])) - {'wall_minutes', 'own_log_minutes'}):
                 x, y = mean(a, k), mean(b, k)
                 if x and y and x['n'] == y['n']:
                     diffs[k] = round(x['mean'] - y['mean'], 4)

@@ -99,7 +99,14 @@ pub(crate) fn prepare_start(data: &Path, args: &[String], warmed: bool) -> io::R
         let picks = account
             .map(|id| BTreeMap::from([(backend.to_string(), id.to_string())]))
             .unwrap_or_default();
-        setup::agents_for(data, &cwd, vec![a], false, &picks)?;
+        let ready = setup::checked_lately(data, &cwd, &[a], &picks)
+            && core::checked::saved(data, &name, &cwd).is_some_and(|c| {
+                (!fixed || c["enabled"] == true)
+                    && (account.is_none() || c["account_usable"] == true)
+            });
+        if !ready {
+            setup::agents_for(data, &cwd, vec![a], false, &picks)?;
+        }
     }
     Ok(())
 }

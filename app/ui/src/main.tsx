@@ -1,6 +1,6 @@
 import { newWindow, useElsewhere, useWindowShows } from "./windows/windows";
 import { PrDialogHost } from "./panel/create-pr";
-import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import { readAccounts, useFreshAccounts } from "./accounts/api";
@@ -34,7 +34,7 @@ import { TabBar } from "./shell/tab-bar";
 import { HOME } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
-import { loadSettings } from "./settings/api";
+import { loadSettings, useSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
 import { listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
@@ -54,6 +54,9 @@ import { DeviceWindowPage, useDeviceWindows } from "./device/places";
 import { installLinks, takeLinks } from "./browser/links";
 import { PeekHost } from "./browser/peek-view";
 import "./theme.css";
+
+// daemon.ts has already attached its message listener: ask main for the pre-connected daemon port now instead of waiting for did-finish-load.
+window.postMessage("daemon-port-ready", window.location.origin);
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
@@ -175,14 +178,10 @@ function App() {
   useEffect(() => {
     if (daemon && !profile.value) loadProfile();
   }, [daemon, profile.value]);
-  // Loaded at start, so a limit line opens with its last words, not after a reload [D460].
+  const settings = useSettings();
+  // Settings shape the first screen's layout, so ask as soon as the daemon connects.
   useEffect(() => {
-    if (daemon) {
-      void readAccounts();
-      loadSettings();
-      // Routing's first paint [D321].
-      preloadRouting();
-    }
+    if (daemon) void loadSettings();
   }, [daemon]);
   // A window held clear for the intro (main's intro.ts) shows at once when this version has already been seen.
   const playsIntro = profile.value && profile.value.intro_version < profile.value.intro_current && hash !== "#states";
@@ -190,10 +189,22 @@ function App() {
   useEffect(() => {
     if (knownNot) void intro.release()?.catch((error: unknown) => console.error(error));
   }, [knownNot]);
-  // The launch screen stays until the first screen has loaded under it: the profile, the sidebar's rows and the open
-  // chat, so the app appears once, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
+  // The launch screen stays until the first screen has loaded under it: the profile, settings, the sidebar's rows and
+  // the open chat, so the app appears once with the right layout, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
   const threadStatus = useThreadStatus();
-  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && (open === null || (threadStatus.startsWith(`${open}\0`) && !threadStatus.endsWith("\0loading"))))));
+  const settingsReady = settings.value !== undefined || settings.error !== undefined;
+  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && settingsReady && (open === null || (threadStatus.startsWith(`${open}\0`) && !threadStatus.endsWith("\0loading"))))));
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (loaded) setShown(true);
+  }, [loaded]);
+  // Loaded once per connection after the first screen is in so these don't compete with first paint, yet a limit line and Routing open warm [D460, D321].
+  useEffect(() => {
+    if (daemon && shown) {
+      void readAccounts();
+      preloadRouting();
+    }
+  }, [daemon, shown]);
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
@@ -416,8 +427,8 @@ const peekRow = (target: EventTarget, wait = 0) => {
 listenToMenu();
 // ⌘, opens Settings, ⌘/ its Keyboard shortcuts [D2013, D2022].
 listenToSettingsKeys();
-// The Review diff's engine loads at idle, so the first diff opened draws at once (the old app's warmCode).
-void import("./review/diff-view").then((view) => view.warmReview());
+// The Review diff's engine loads after start, so it never competes with first load yet the first diff opened draws at once (the old app's warmCode).
+setTimeout(() => void import("./review/diff-view").then((view) => view.warmReview()), 2000);
 
 // `pnpm thread` builds the thread demo in place of the app.
 const Screen = import.meta.env.VITE_SCREEN === "thread" ? lazy(() => import("./thread/demo").then(({ Demo }) => ({ default: Demo }))) : null;

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub mod adopt;
-mod branch;
+pub(crate) mod branch;
 mod copy;
 use branch::has_branch;
 pub use branch::rename_held;
@@ -242,7 +242,9 @@ pub fn create(
             base.to_string(),
         ),
         None => {
-            let commit = git(repo, &["rev-parse", "--verify", "HEAD"])
+            let commit = branch::head_commit(repo)
+                .map(Ok)
+                .unwrap_or_else(|| git(repo, &["rev-parse", "--verify", "HEAD"]))
                 .or_else(|_| err("This project has no commit to start from.".into()))?;
             let name = branch::at(repo).unwrap_or(commit.clone());
             (commit, name)
@@ -256,9 +258,6 @@ pub fn create(
         None => base_commit,
     };
     let (names_lock, branch) = names::reserve(repo, project.branch_prefix.as_deref(), title, None)?;
-    if has_branch(repo, &branch) {
-        return err(format!("A branch {branch} already exists."));
-    }
     crate::worktree_setup::begin(&spec.dir, &branch, &base)?;
     let mut owned = Owned {
         repo: repo.display().to_string(),
@@ -268,7 +267,10 @@ pub fn create(
         ..Default::default()
     };
     write(&spec.dir, &owned)?;
-    let made = make(spec, path, repo, &branch, picks, &mut owned, names_lock).and_then(|()| {
+    let made = make(
+        spec, project, path, repo, &branch, picks, &mut owned, names_lock,
+    )
+    .and_then(|()| {
         owned.failed = false;
         write(&spec.dir, &owned)
     });
@@ -289,8 +291,10 @@ pub fn create(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make(
     spec: &Spec,
+    project: &projects::Project,
     path: &Path,
     repo: &Path,
     branch: &str,
@@ -315,7 +319,14 @@ fn make(
         fs::create_dir_all(up)?;
     }
     let added = slot::add(spec, repo, path, branch, picks);
-    owned.admin = git(path, &["rev-parse", "--path-format=absolute", "--git-dir"]).ok();
+    owned.admin = branch::git_dirs(path)
+        .map(|(git_dir, _)| {
+            brigadier_frames::canonical(&git_dir)
+                .unwrap_or(git_dir)
+                .display()
+                .to_string()
+        })
+        .or_else(|| git(path, &["rev-parse", "--path-format=absolute", "--git-dir"]).ok());
     if let Ok(path) = brigadier_frames::canonical(path) {
         owned.path = Some(path.display().to_string());
     }
@@ -325,7 +336,7 @@ fn make(
         return err("Git did not report the worktree's registration.".into());
     }
     copy::include(repo, path, picks)?;
-    let later = copy::later(spec, path);
+    let later = copy::later(spec, project, path);
     copy::share_built(&spec.dir, repo, &owned.base, path, picks, later)
 }
 

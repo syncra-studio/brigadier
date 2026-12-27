@@ -100,8 +100,10 @@ impl Runner {
                 _ => {}
             }
         }
-        let all = procs::all();
-        groups.retain(|&(pgid, start)| pgid > 0 && !procs::group(&all, pgid, start).is_empty());
+        if !groups.is_empty() {
+            let all = procs::all();
+            groups.retain(|&(pgid, start)| pgid > 0 && !procs::group(&all, pgid, start).is_empty());
+        }
         let runner = Arc::new(Runner {
             dir: dir.to_path_buf(),
             log: Mutex::new(writer),

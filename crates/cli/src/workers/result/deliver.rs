@@ -364,8 +364,13 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     told::with(data, pid, &r.id, &mut notes);
     let texts = [notes.trim_start(), &r.text].into_iter();
     let texts = texts.chain(rest.iter().map(|(_, r)| r.text.as_str()));
+    let sent: Vec<&Res> = [&r]
+        .into_iter()
+        .chain(rest.iter().map(|(_, r)| r))
+        .collect();
+    let others = super::standing::others(data, pid, &sent);
     let texts: Vec<&str> = texts
-        .chain([fold::WAKE])
+        .chain([others.as_str(), fold::WAKE])
         .filter(|t| !t.is_empty())
         .collect();
     let text = texts.join("\n\n");

@@ -3881,15 +3881,14 @@
 }
 
 /* ── Launch screen ──────────────────────────────────────────────────────────────────────────
-   The intro's mark on its graphite (onboarding/): splash.tsx's Splash plays its wave and colour sweep
-   on a timer, a loop at a time, while the app loads. After 3 s a line says why it's still starting;
-   if it can't start the mark stands still, whole and white, over the reason and Try again. Ready,
-   the mark finishes its loop, draining to white, and the screen fades out over the first one [D283]. */
+   The intro's mark on its graphite (onboarding/): fast starts keep index.html's still mark and fade
+   straight out once the first screen paints; slower starts wake splash.tsx's moving mark and after
+   3 s say why it's still starting. If it can't start the mark stands still over the reason and Try again. */
 :root {
   --splash-mark-size: 7rem;
   --splash-line-in: 300ms;
-  --splash-hold: 120ms;
-  --splash-reveal: 220ms;
+  --splash-hold: 0ms;
+  --splash-reveal: 150ms;
 }
 #splash {
   position: fixed;
