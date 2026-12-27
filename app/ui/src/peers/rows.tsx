@@ -7,12 +7,12 @@ import { Chat, Clock } from "../icons";
 import { Markdown } from "../thread/markdown";
 import { AnswerRefs } from "../thread/refs";
 import { OpeningLine } from "../workers/sentence";
-import { type Exchange, exchangeWords, HOPS_STOPPED, type PeerRef, type SessionSendState, sessionSendWords, UNKNOWN_SESSION, type WordPart } from "./words";
+import { type Exchange, exchangeWords, type PeerRef, SEND_ANYWAY, type SessionSendState, sessionSendWords, UNKNOWN_SESSION, type WordPart } from "./words";
 
 /*
  * The sender's rows of its messages to other sessions and its waits for their replies, as the old app's PeerRow and
  * PeerLink [D3014]: one line each, "Sending message to Docs", then "Waiting for Docs to reply", then "Sent message to
- * Docs, waited for its reply". Each name opens that session at the message. Plus the hop limit's row [D2034].
+ * Docs, waited for its reply". Each name opens that session at the message. Plus a stopped message's row [D2034].
  */
 
 /** Opens a session, at a message once it has it. */
@@ -30,7 +30,7 @@ const PeerLink: FC<{ peer: PeerRef }> = ({ peer }) => {
         event.stopPropagation();
         open(peer.session, peer.message);
       }}
-      className="cursor-pointer rounded-control align-bottom text-row-object hover:text-foreground focus-visible:text-foreground focus-visible:focus-ring"
+      className="max-w-full cursor-pointer truncate rounded-control align-bottom text-row-object hover:text-foreground focus-visible:text-foreground focus-visible:focus-ring"
     >
       {peer.title}
     </button>
@@ -100,19 +100,39 @@ export const SessionSentRow: FC<{ keep?: string; to: PeerRef | null; state: Sess
   </SentLine>
 );
 
-/** A message the 9th hop of a chain between sessions would have sent: held, and only the user lets it through [D2034]. */
-export const HopStopRow: FC<{ onSend: () => void; words?: string; busy?: boolean; error?: string }> = ({ onSend, words = HOPS_STOPPED, busy = false, error }) => (
+/**
+ * A message the hop or rate limit held, and only the user lets through [D2034]: "Stopped message to Docs: Can you… ·
+ * 20 messages a minute · Send anyway". Only the name and the message are cut; the rest takes a second line if it must.
+ */
+export const HopStopRow: FC<{ keep: string; to: PeerRef; text: string; why: string; onSend: () => void; busy?: boolean; error?: string }> = ({ keep, to, text, why, onSend, busy = false, error }) => (
   <div>
-    <div data-slot="orchestrator-step" data-kind="message" data-state="hops" className={ROW}>
-      <Chat aria-hidden className="size-4 shrink-0" />
-      <span className="min-w-0 truncate">
-        {words}
-        <span aria-hidden className="text-row-object"> · </span>
-        <button type="button" onClick={onSend} disabled={busy} className="cursor-pointer rounded-control text-strip-foreground hover:text-foreground focus-visible:focus-ring disabled:cursor-default disabled:opacity-50">
-          Send anyway
-        </button>
+    <SentLine keep={keep} text={text} state="stopped">
+      <Chat aria-hidden className="mt-0.5 size-4 shrink-0 self-start" />
+      <span className="flex min-w-0 flex-wrap items-baseline whitespace-pre">
+        <span data-slot="peer-words" className="flex max-w-fit min-w-0 grow basis-60 items-baseline">
+          <span className="shrink-0">{sessionSendWords("stopped")}</span>
+          <span className="flex max-w-2/5 min-w-0">{to.gone ? <span className="truncate text-row-object">{to.title}</span> : <PeerLink peer={to} />}</span>
+          <span className="shrink-0">: </span>
+          <span data-slot="peer-sent-text" className="min-w-0 flex-1 truncate text-row-object">{text.trimStart().split("\n", 1)[0]}</span>
+          <span aria-hidden className="shrink-0 text-row-object"> · </span>
+        </span>
+        <span className="shrink-0">
+          {why}
+          <span aria-hidden className="text-row-object"> · </span>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSend();
+            }}
+            disabled={busy}
+            className="cursor-pointer rounded-control text-strip-foreground hover:text-foreground focus-visible:focus-ring disabled:cursor-default disabled:opacity-50"
+          >
+            {SEND_ANYWAY}
+          </button>
+        </span>
       </span>
-    </div>
+    </SentLine>
     <ErrorLine error={error} />
   </div>
 );

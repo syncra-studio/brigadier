@@ -8,8 +8,8 @@
 //! (`peers/out/<id>.json`) is written first; the receiver's (`peers/in/<id>.json`) under the
 //! receiver's queue lock, which drops a repeat. The daemon's pass finishes any message a restart
 //! cut short and settles each by the receiver's log; one never proven taken is uncertain, and
-//! goes again by itself only after a crash. A chain stops at 8 hops and a sender at 20 a minute; only the user's
-//! Send anyway lets that message through.
+//! goes again by itself only after a crash. A chain stops at 8 hops, a sender at 20 a minute to one of its
+//! workers or to all other chats together; only the user's Send anyway lets that message through.
 
 mod finish;
 mod first;
@@ -35,7 +35,7 @@ use std::thread;
 
 /// The most hops a chain between sessions takes; the 9th stops [D2034].
 const HOPS: u64 = 8;
-/// Proposed: the most messages a session sends in a minute (the old plan's 20).
+/// Proposed: the most messages a session sends in a minute to one own worker, or to all other chats.
 const RATE: usize = 20;
 /// Proposed: the longest message, as the longest reply.
 const MOST: usize = 16 << 10;
@@ -177,8 +177,12 @@ pub(crate) fn send_as(
     let heard = folded.as_ref().map_or(0, |f| f.fold.heard);
     let turn = folded.and_then(|f| f.fold.turn.as_ref().map(|t| t.id.clone()));
     let hop = turn.map_or(0, |t| hops::hop_of_at(data, me, &t, heard)) + 1;
+    // To its own worker: the old lead's "Messaged ‹worker›" row, not a peer's [D3010, D3044].
+    let own = |id: &str| workers::link(data, id).is_some_and(|l| l.parent == me);
+    let worker = own(to);
     let recent = (all::<Out>(data, me, "out").iter())
         .filter(|o| o.state != "stopped" && o.at + 60_000 > now)
+        .filter(|o| o.to == to || !(worker || own(&o.to)))
         .count();
     let why = match () {
         _ if hop > HOPS => Some("hops"),
@@ -207,8 +211,6 @@ pub(crate) fn send_as(
     }
     drop(one);
     let phase = if why.is_some() { "stopped" } else { "sent" };
-    // To its own worker: the old lead's "Messaged ‹worker›" row, not a peer's [D3010, D3044].
-    let worker = workers::link(data, to).is_some_and(|l| l.parent == me);
     note(
         data,
         me,
@@ -216,18 +218,16 @@ pub(crate) fn send_as(
     );
     crash_at("sent");
     open(data, me);
-    match why {
-        Some("hops") => {
-            return refuse(
-                "Stopped: this exchange between sessions reached 8 hops. It waits for the user, who can send it anyway. Don't send it again.",
-            );
-        }
-        Some(_) => {
-            return refuse(
-                "Stopped: you sent 20 messages in the last minute. It waits for the user, who can send it anyway. Put the rest in one message.",
-            );
-        }
-        None => {}
+    let what = match (why, worker) {
+        (None, _) => "",
+        (Some("hops"), _) => "this exchange between sessions reached 8 hops",
+        (_, true) => "you sent this worker 20 messages in the last minute",
+        _ => "you sent 20 messages in the last minute to chats that aren't your workers",
+    };
+    if why.is_some() {
+        return refuse(&format!(
+            "Stopped: {what}. It waits for the user, who can send it anyway. Don't send it again, and put the rest in one message."
+        ));
     }
     if re.is_some_and(|re| waits::answered(data, me, &out, re)) {
         settle_out(data, me, &mut out, "delivered", None);
