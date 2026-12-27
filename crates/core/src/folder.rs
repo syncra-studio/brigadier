@@ -373,22 +373,26 @@ fn inside(home: &Path, path: &Path) -> bool {
         .is_some_and(|a| a.starts_with(home))
 }
 
-/// Claude's edit hook in a folder chat [D494]: a write into the folder itself, a
-/// repo's own checkout, is denied, at every level; its copies are in the session's folder.
-pub fn edit_hook(input: &Value, dir: &Path) -> Option<Value> {
-    let tool = &input["tool_input"];
-    let file = tool["file_path"]
-        .as_str()
-        .or(tool["notebook_path"].as_str())?;
-    let path = Path::new(input["cwd"].as_str().unwrap_or("/")).join(file);
-    let id = dir.file_name()?.to_string_lossy();
+/// Why a write to `paths`, from `cwd`, is refused to session `dir` in a folder chat [D494]: one is
+/// in the folder itself, a repo's own checkout; its copies are in the session's folder.
+pub fn edit_refused(paths: &[String], cwd: &Path, dir: &Path) -> Option<String> {
+    let id = paths.first().and(dir.file_name())?.to_string_lossy();
     let spec = crate::load(dir.parent()?.parent()?, &id).ok()?;
     let home = of(&spec)?.folder;
-    inside(Path::new(&home), &path).then(|| {
-        let why = format!("{home} holds the repos' own checkouts: never edit them there. Run `brigadier repo <name>` and edit your copy in the folder it prints.");
-        json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-            "permissionDecision": "deny", "permissionDecisionReason": why}})
+    (paths.iter().any(|p| inside(Path::new(&home), &cwd.join(p)))).then(|| {
+        format!("{home} holds the repos' own checkouts: never edit them there. Run `brigadier repo <name>` and edit your copy in the folder it prints.")
     })
+}
+
+/// Claude's edit hook: `edit_refused` at every level, for any tool that names a `file_path` too.
+pub fn edit_hook(input: &Value, dir: &Path) -> Option<Value> {
+    let tool = input["tool_name"].as_str().unwrap_or_default();
+    let mut paths = crate::adapters::guard::worker::files(tool, input);
+    let named = ["file_path", "notebook_path"].map(|k| input["tool_input"][k].as_str());
+    paths.extend(named.into_iter().flatten().map(String::from));
+    let why = edit_refused(&paths, Path::new(input["cwd"].as_str().unwrap_or("/")), dir)?;
+    Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+        "permissionDecision": "deny", "permissionDecisionReason": why}}))
 }
 
 /// The git folders of the repos the session claimed, which its copies' commits write to: Codex's
