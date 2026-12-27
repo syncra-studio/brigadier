@@ -11,6 +11,8 @@ use serde_json::Value;
 /// The to-do list's and the work's most, in characters.
 const PLAN: usize = 2_000;
 const WORK: usize = 2_000;
+/// The most of its own promises listed.
+const PROMISES: usize = 4;
 
 /// The agent's own last to-do list, as it wrote it, or nothing.
 pub(in super::super) fn todo(f: &Fold, p: &Past) -> String {
@@ -30,6 +32,31 @@ pub(in super::super) fn todo(f: &Fold, p: &Past) -> String {
         "\n## Your own last to-do list, as you wrote it{when}\n{}",
         fill(plan, PLAN, "they're in the archive")
     )
+}
+
+/// What the agent's closing replies said it would still do, the newest first.
+/// shortcut: English only, and a kept promise stays listed; the to-do list holds the rest.
+fn promised(id: &str, p: &Past) -> String {
+    let said = (p.turns.iter().rev()).filter(|t| t.end == "done");
+    let said = said.filter_map(|t| p.entries.get(t.answer?));
+    let lines = said.flat_map(|e| {
+        let said = e.text.lines().filter(|l| !l.starts_with('#'));
+        let mine = said.flat_map(|l| l.split_inclusive(". ")).filter(|s| {
+            let s = s.replace('\u{2019}', "'").to_lowercase();
+            // An offer waits for the user's word: not a promise.
+            let offer = ["if ", "say ", "tell me", "once you", "when you"];
+            (s.contains("i'll ") || s.contains("i will ")) && !offer.iter().any(|o| s.contains(o))
+        });
+        mine.map(|s| {
+            let s = s.trim().trim_start_matches(['-', '*', '[', ']', ' ']);
+            format!("- {id}#{}: {}\n", e.at, head(s, 160))
+        })
+    });
+    let lines: String = lines.take(PROMISES).collect();
+    match lines.is_empty() {
+        true => lines,
+        false => format!("\n## What you said you'd do, newest first: check each is done\n{lines}"),
+    }
 }
 
 /// What came with the messages, the newest first.
@@ -158,7 +185,7 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
             head(&others, WORK)
         ),
     };
-    let commits = super::super::text::git(&spec.cwd, &["log", "-n", "8", "--format=%H %s"]);
+    let commits = super::super::text::git(&spec.cwd, &["log", "-n", "8", "--format=%h %s"]);
     let commits = match commits.is_empty() {
         true => commits,
         false => format!("\n## Recent commits\n{commits}\n"),
@@ -166,6 +193,7 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
     let slots = [
         note::workers(spec, f, p).0,
         todo(f, p),
+        promised(&spec.id, p),
         work,
         commits,
         delta(spec, p, ctx.was, cap / 2),

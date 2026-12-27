@@ -24,7 +24,7 @@ use crate::{Spec, fold::Fold};
 
 /// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
 type Caps = [usize; 4];
-const LEAN: Caps = [12_000, 54_000, 18_000, 12_000];
+const LEAN: Caps = [12_000, 53_400, 18_000, 12_000];
 /// What fitting never takes a section's cap below: the rules' and live state's core.
 const FLOORS: Caps = [2_000, 0, 0, 1_500];
 
@@ -175,9 +175,13 @@ fn render(
         pinned += "\n(The newest turns:)\n";
     }
     let range = range(id, p);
-    out += &rules(spec, p, rules_cap);
+    let rules = rules(spec, p, rules_cap, bank_cap);
+    let bank_cap = (rules_cap + bank_cap)
+        .saturating_sub(rules.len())
+        .min(bank_cap);
+    out += &rules;
     out += &fact_bank(id, spilled, pin, bank_cap, &range);
-    out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Tool outputs are replaced by 1-line receipts. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
+    out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
     if let Some(b) = spilled.last() {
         out += &format!(
             "(turns 1–{} archived to Fact Bank above; full log oldest first: `{range}`)\n",
@@ -237,7 +241,9 @@ fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<Str
         prev = used;
         // A cap above what its section holds frees nothing: each gives way from what it drew. The
         // fact bank keeps room only for what it holds plus what history can still spill into it.
-        let drawn = lens(&out);
+        let mut drawn = lens(&out);
+        // What the rules borrowed is still the bank's.
+        drawn[1] += drawn[0].saturating_sub(caps[0]);
         let shown: Caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
         let spills = shown[2] > FLOORS[2];
         caps = std::array::from_fn(|i| {

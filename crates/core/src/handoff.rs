@@ -68,7 +68,7 @@ struct Past {
     ran: String,
 }
 
-/// `tails`: a step's output also shows its end, not only its size and reference [D485].
+/// `tails`: a step's output also shows its end, not only its size and reference.
 fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
     let dir = spec.dir.as_path();
     let mut p = Past::default();
@@ -346,8 +346,7 @@ pub fn build(
     ahead: bool,
 ) -> io::Result<String> {
     let id = spec.id.as_str();
-    // An output's end goes only to the same agent's fresh conversation [D485].
-    let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
+    let p = past(spec, true)?;
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);

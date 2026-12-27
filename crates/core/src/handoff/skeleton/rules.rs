@@ -16,7 +16,7 @@ const ASKED_MAX: usize = 600;
 const PIN_MAX: usize = 1_000;
 /// A user message this short is pinned in any language, as are their latest ones, whatever they say.
 const SHORT: usize = 240;
-const LATEST: usize = 2;
+const LATEST: usize = 4;
 
 struct Pin<'a> {
     prefix: String,
@@ -32,9 +32,9 @@ impl Pin<'_> {
             (true, _) | (_, 0) => String::new(),
             (false, q) => format!(" ({})", head(&self.asked, q)),
         };
-        let body = match self.latest.is_some() && b_max >= PIN_MAX {
-            true => self.body.clone(),
-            false => head(&self.body, b_max),
+        let body = match self.latest {
+            Some(_) => self.body.clone(),
+            None => head(&self.body, b_max),
         };
         format!("{}{asked} {body}\n", self.prefix)
     }
@@ -177,14 +177,15 @@ pub(super) fn ruling(text: &str) -> bool {
 /// Section 1, Tier 1: append-only and prefix-stable while within `cap`, no time relative to now.
 /// The worker brief, the opening goal, every `brigadier keep` line, then oldest first every user
 /// message that reads as a rule or correction, is short or is one of the latest (so a rule in any
-/// language stays), and every card answer with the question it answered.
-pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
+/// language stays), and every card answer with the question it answered. Kept lines and the latest
+/// messages take what `cap` has no room for from `lend`, the fact bank's.
+pub(super) fn rules(spec: &Spec, p: &Past, cap: usize, mut lend: usize) -> String {
     let id = spec.id.as_str();
     // A `!` command's output reads as theirs too, but is no word of theirs.
     let mut users = (p.entries.iter()).filter(|e| e.from == "user" && e.who.is_empty());
     let first = users.next();
     let users: Vec<_> = users.collect();
-    let latest = users.len().saturating_sub(LATEST);
+    let (latest, few) = (users.len().saturating_sub(LATEST), users.len() < LATEST);
     let short = |s: &str| !s.trim().is_empty() && s.trim().chars().count() <= SHORT;
     let mut pinned: Vec<(_, Pin)> = (users.into_iter().enumerate())
         .filter(|(i, e)| *i >= latest || short(&e.text) || ruling(&e.text))
@@ -247,14 +248,16 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
             format!("- [kept{t}] {}\n", l.text.trim())
         })
         .collect();
-    let kept_room = kept.iter().map(String::len).sum::<usize>().min(base / 4);
+    // A message this long stays whole while the fact bank can lend the room.
+    let share = (cap / 2 / LATEST).max(PIN_MAX);
+    let whole = (share + lend / LATEST).min(cap.max(share));
     let mut lines = vec![];
     let mut used = 0;
     if let Some(b) = note::brief(spec) {
         let heading = "Your brief from your lead, verbatim:\n";
         let max = match first.is_some() {
             true => base / 2,
-            false => base.saturating_sub(kept_room),
+            false => base,
         };
         let body = upto(&b, max.saturating_sub(heading.len() + 1));
         let line = format!("{heading}{body}\n");
@@ -268,9 +271,12 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
         } else {
             format!(" [files: {}]", e.sent.join(", "))
         };
-        let max = base
-            .saturating_sub(used + kept_room)
-            .min((cap / 4).clamp(512, 4_000));
+        let left = base.saturating_sub(used);
+        // Until `LATEST` more follow it, it's one of the latest itself.
+        let max = match few {
+            true => whole.min(left + lend / LATEST),
+            false => left.min((cap / 4).clamp(512, 4_000)),
+        };
         let body_max = max.saturating_sub(prefix.len() + files.len() + 1);
         let goal = clip(id, e, &words(&spec.dir, e), body_max);
         let line = format!("{prefix}{goal}{files}\n");
@@ -278,24 +284,39 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
             true => line,
             false => format!("{}\n", upto(line.trim_end(), max.saturating_sub(1))),
         };
+        used += line.len();
         lines.push(line);
     }
-    lines.extend(kept);
     let mut out =
         String::from("\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n");
-    if lines.is_empty() && pinned.is_empty() {
+    if lines.is_empty() && kept.is_empty() && pinned.is_empty() {
         out += "(all user messages are in Sections 2–3 below)\n";
     }
-    let left = put(&mut out, &lines, base, id, p);
-    let share = (cap / 2 / LATEST).max(PIN_MAX);
-    fit_latest(&mut pinned, left + room, share, id);
-    put_pinned(&mut out, &pinned, left + room, id, p);
+    out += &lines.concat();
+    lend = lend.saturating_sub(used.saturating_sub(base));
+    let left = put(&mut out, &kept, base.saturating_sub(used) + lend, id, p);
+    let (left, mut lend) = (left.saturating_sub(lend), left.min(lend));
+    let whole = whole.max((left + room) / 3 * 4);
+    fit_latest(&mut pinned, left + room + lend, share, whole, id);
+    let size = |pin: &Pin| pin.latest.map_or(0, |_| pin.render(0, PIN_MAX).len());
+    // The latest cost the older pinned lines no more than a line of `PIN_MAX` each would.
+    lend = lend.min(
+        pinned
+            .iter()
+            .map(|pin| size(pin).saturating_sub(PIN_MAX))
+            .sum(),
+    );
+    let left = left + room + lend;
+    if pinned.iter().map(size).sum::<usize>() > left {
+        pinned.iter_mut().for_each(|pin| pin.latest = None);
+    }
+    put_pinned(&mut out, &pinned, left, id, p);
     out
 }
 
 /// Cuts the user's latest messages only where the pinned lines don't fit `left` bytes with them
-/// whole: to the most that fits, and never under `share` characters each.
-fn fit_latest(pinned: &mut [Pin], left: usize, share: usize, id: &str) {
+/// whole: to the most that fits, from `share` characters each up to `whole`.
+fn fit_latest(pinned: &mut [Pin], left: usize, share: usize, whole: usize, id: &str) {
     let cut = |pin: &Pin, max| pin.latest.map(|e| clip(id, e, &pin.body, max));
     let size = |max| -> usize {
         (pinned.iter())
@@ -306,7 +327,7 @@ fn fit_latest(pinned: &mut [Pin], left: usize, share: usize, id: &str) {
             .sum()
     };
     // `clip` keeps three quarters of its `max` where it cuts.
-    let most = (left / 3 * 4).max(share);
+    let most = (left / 3 * 4).min(whole).max(share);
     let max = super::fit_ceiling(share, most, left, size).unwrap_or(share);
     for pin in pinned {
         pin.body = cut(pin, max).unwrap_or(std::mem::take(&mut pin.body));
@@ -370,10 +391,17 @@ fn put_pinned(out: &mut String, pinned: &[Pin], left: usize, id: &str, p: &Past)
             user_range(id, p)
         )
     };
-    let avail = left.saturating_sub(marker(compact.len()).len());
+    let latest: usize = (pinned.iter().zip(&compact))
+        .filter(|(pin, _)| pin.latest.is_some())
+        .map(|(_, l)| l.len())
+        .sum();
+    let avail = left.saturating_sub(marker(compact.len()).len() + latest);
     let mut head_n = 0;
     let mut head_used = 0;
-    for l in &compact {
+    for (l, pin) in compact.iter().zip(pinned) {
+        if pin.latest.is_some() {
+            break;
+        }
         if head_used + l.len() > avail / 2 && head_n > 0 {
             break;
         }
@@ -391,10 +419,14 @@ fn put_pinned(out: &mut String, pinned: &[Pin], left: usize, id: &str, p: &Past)
             Some(w) if w.len() <= rem => w,
             _ => compact[i].clone(),
         };
-        if line.len() > rem {
-            break;
+        match line.len() <= rem {
+            _ if pinned[i].latest.is_some() => {}
+            true => rem -= line.len(),
+            false => {
+                rem = 0;
+                continue;
+            }
         }
-        rem -= line.len();
         tail.push(line);
     }
     tail.reverse();
