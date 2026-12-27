@@ -1102,6 +1102,10 @@ img[data-opens] {
   animation: fade-start auto var(--ease-enter) both, fade-end auto var(--ease-enter) reverse both;
   animation-timeline: scroll(self inline);
 }
+/* A page that lays its row out as a grid would squeeze each part into a share of one cell. One it hid stays hidden. */
+[data-snap]:not([hidden], [style*="display:none"], [style*="display: none"]) {
+  display: flex !important;
+}
 :where([data-snap] > *) {
   inline-size: calc(var(--spacing) * 64);
   min-inline-size: 0;
