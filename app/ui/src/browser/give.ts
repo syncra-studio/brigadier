@@ -3,7 +3,7 @@ import { showToast } from "../components/toast";
 import { pageQuoteChip } from "../../../shared/chips";
 import { store } from "../../../shared/store";
 import { HOME_DRAFT } from "../session/draft";
-import { unfoldMinichat } from "../session/minichat-place";
+import { raiseMinichat } from "../session/minichat-place";
 import { putBack, putChip } from "../session/side";
 import { CHAT, driveTab, HOME, selectTab, tabsOf, ungroupTabs, userTab } from "../shell/tab-store";
 import { pressShortcut } from "../shortcuts";
@@ -61,7 +61,7 @@ export function openPageChat(session: string): void {
     // Once drawn. Home's field is the page's first, before any in its tabs.
     return void requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-slot=tabbed-main] [data-slot=composer-field] [contenteditable]")?.focus());
   }
-  unfoldMinichat();
+  raiseMinichat("page");
   pageChatFocus.set(session);
   pageChats.set(new Set(pageChats.get()).add(session));
 }

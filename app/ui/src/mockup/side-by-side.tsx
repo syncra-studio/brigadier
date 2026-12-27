@@ -5,7 +5,7 @@ import { type ReactNode, useContext, useEffect, useEffectEvent, useLayoutEffect,
 import { featureId, frameWork, frameWords } from "../../../shared/board";
 import type { CanvasKey, PageMessage } from "../../../shared/design";
 import { type Board, type BoardDesign, type BoardFrame, designOf, directionsOf, isDraft, isDrawn, lastRound, roundOf, roundsOf } from "../../../shared/mockup";
-import { hasLook, isDone, newsOf, type RoundDesign, stillOf } from "../../../shared/rounds";
+import { isDone, newsOf, type RoundDesign, roundDesigns, stillOf } from "../../../shared/rounds";
 import { Button } from "../components/button";
 import { inField } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
@@ -13,18 +13,20 @@ import { EmptyState } from "../components/empty-state";
 import { DrawBoundary } from "../components/thread/error-state";
 import { useDaemonStatus, useThreadStatus } from "../daemon";
 import { ArrowRight, Comment, Expand, ExternalLink, Grid, HandRaised, Minus, Plus, SidebarSpinner } from "../icons";
+import { useChips } from "../panel/chips";
 import { MiniChat } from "../session/minichat";
+import { raiseMinichat } from "../session/minichat-place";
 import { ChatHost } from "../shell/tab-views";
 import { pressOf } from "../shortcuts";
 import { act, answers, seeBoard, seeInApp } from "./acts";
-import { setView, useBoardOf, useViewOf } from "./board";
+import { useBoardOf } from "./board";
 import { designKey, look, type Played, setKey, show, useLook, useShowing } from "./bridge";
 import { useCanvas } from "./canvas";
 import { AskLink, Pins } from "./card";
 import { BuildButton, CopyDesign, PlayDesign } from "./controls";
 import { bring, cam, dragBy, hold, letGo, onCam, zoomBy, zoomTo100 } from "./engine";
 import { LiveDesign } from "./frame";
-import { keepFocus, PlayBar, RoundPicker } from "./over";
+import { canSee, keepFocus, old, PlayTools, RoundPicker, Tool } from "./over";
 import { goOn, isBusy, openRound, Over, useRoundDesigns } from "./round-cards";
 
 type Props = { session: string; feature?: number; active: boolean };
@@ -35,17 +37,14 @@ export const MockupsTab = (props: Props) => (
   </DrawBoundary>
 );
 
-/** Drawn before a design had a page of its own: its address was a server's, long gone. */
-const old = (design: { url: string }) => /^https?:/i.test(design.url);
-/** Whether there's anything to see of it: its page, or its picture. */
-const canSee = (frame: BoardFrame) => hasLook(frame) && ((!!frame.url && !old(frame)) || !!frame.shot);
+/** The zoom's own room at the tab's foot. */
+const ZOOM = 176;
 
 function SideBySide({ session, feature, active }: Props) {
   const board = useBoardOf(session, (each) => each, feature);
   const offline = useDaemonStatus().daemon === null;
   const status = useThreadStatus();
   const host = useContext(ChatHost);
-  const open = useViewOf(session, (view) => view.chat);
   const chat = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
@@ -116,10 +115,36 @@ function SideBySide({ session, feature, active }: Props) {
     if (el) bring({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
   }, [spot, active, playing, world]);
 
-  const start = ({ id, name }: BoardFrame) => (show(set, name), lookAt(round, { round, frame: id, name }));
+  // Playing starts and ends in its place on the canvas: it grows out of it, and goes back in.
+  const boxOf = (index: number) => world.current?.querySelector(`[data-order="${index}"] > .design-box`);
+  const flies = useRef<{ index: number; from: DOMRect } | null>(null);
+  const flyFrom = (index: number) => {
+    const from = boxOf(index)?.getBoundingClientRect();
+    flies.current = from ? { index, from } : null;
+  };
+  useLayoutEffect(() => {
+    const { index, from } = flies.current ?? {};
+    flies.current = null;
+    const box = index !== undefined && boxOf(index);
+    if (!box || !from?.width || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const to = box.getBoundingClientRect();
+    const scale = from.width / to.width, zoom = to.width / (box as HTMLElement).offsetWidth;
+    const cut = Math.max(0, (to.height - from.height / scale) / zoom);
+    box.animate(
+      [
+        { transformOrigin: "0 0", transform: `translate(${(from.left - to.left) / zoom}px, ${(from.top - to.top) / zoom}px) scale(${scale})`, clipPath: `inset(0 0 ${cut}px 0)` },
+        { transformOrigin: "0 0", transform: "none", clipPath: "inset(0)" },
+      ],
+      { duration: playing ? 320 : 240, easing: "cubic-bezier(.22,1,.36,1)" },
+    );
+  }, [playing]);
+
+  const start = ({ id, name }: BoardFrame, of = round) => (show(setKey(session, fid, of), name), lookAt(of, { round: of, frame: id, name }));
   const others = designs.flatMap(({ frame }, index) => (canSee(frame) ? [index] : []));
   const turn = (by: number) => start(designs[others[(others.indexOf(play) + by + others.length) % others.length]!]!.frame);
   const stop = () => {
+    flyFrom(play);
+    setTool(null);
     show(set, designs[play]!.frame.name);
     lookAt(round);
     root.current?.focus({ preventScroll: true });
@@ -128,6 +153,17 @@ function SideBySide({ session, feature, active }: Props) {
   // Its design is gone.
   const lost = !!board && !!played && !playing;
   useEffect(() => void (lost && lookAt(round)), [lost]);
+  // The round that took the one played further has it ready.
+  const newer = playing && designs[play]!.later ? roundDesigns(board!, designs[play]!.later!).find((each) => each.frame.from === designs[play]!.frame.id && isDone(each) && canSee(each.frame))?.frame : undefined;
+
+  // A comment waits in the message box: it's brought up to be sent.
+  const over = playing ? "play" : "canvas";
+  const waiting = useChips(session).filter(({ kind }) => kind === "design").length;
+  const waited = useRef(waiting);
+  useEffect(() => {
+    if (active && waiting > waited.current) raiseMinichat(over);
+    waited.current = waiting;
+  }, [waiting, active, over]);
 
   const toggle = (next: "hand" | "comment") => setTool(tool === next ? null : next);
   /** The canvas's own keys, from the tab or from a design's page. */
@@ -149,7 +185,7 @@ function SideBySide({ session, feature, active }: Props) {
     if (!page || page.closest("[inert]") || event.defaultPrevented || event.altKey) return;
     const cmd = event.metaKey || event.ctrlKey;
     const arrow = !cmd && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight");
-    if (playing && !arrow) return;
+    if (playing && !arrow && (cmd || event.key.toLowerCase() !== "c")) return;
     if (!cmd && ((target !== document.body && !page.contains(target)) || inField(target) || target.closest("[role=menu], [role=dialog], [data-minichat]"))) return;
     if (!cmd && event.code === "Space") {
       // A button the keyboard is on takes it.
@@ -197,19 +233,19 @@ function SideBySide({ session, feature, active }: Props) {
   };
 
   return (
-    <div ref={root} data-room="" tabIndex={-1} data-slot="design-side" data-feature={fid} data-title={board?.title ?? ""} data-frame={chosen?.id ?? ""} data-name={chosen?.name ?? ""} className="absolute inset-0 overflow-clip bg-mockup-stage outline-none">
+    <div ref={root} data-room="" tabIndex={-1} data-slot="design-side" data-feature={fid} data-title={board?.title ?? ""} data-frame={chosen?.id ?? ""} data-name={chosen?.name ?? ""} className="@container absolute inset-0 overflow-clip bg-mockup-stage outline-none">
       {board && some && (
-        <div ref={pane} {...drag} className={cx("board-stage absolute inset-x-0 bottom-0 select-none", playing ? "top-11 z-30 bg-mockup-stage" : "top-0", dragging ? "cursor-grabbing" : held && "cursor-grab")}>
+        <div ref={pane} {...drag} className={cx("board-stage absolute inset-0 select-none", dragging ? "cursor-grabbing" : held && "cursor-grab")}>
           <div ref={world} data-play={playing || undefined} data-cols={cols} className={cx("board-world", (held || dragging) && "pointer-events-none")}>
             {designs.map((each, index) => {
               const { frame, is, later } = each;
               const design = designOf(frame), on = index === at, seen = canSee(frame), done = isDone(each) && seen;
               const older = round !== last && is !== "building";
               return (
-                <section key={`${round}:${frame.id}`} aria-label={frame.name || "A design to come"} aria-current={on || undefined} data-order={index} data-dim={older || is === "passed" || undefined} data-playing={index === play ? (board.screen ?? "desktop") : undefined} data-width={widthOf(board, frame)} className="design-place" onPointerDownCapture={() => point(index)}>
+                <section key={`${round}:${frame.id}`} aria-label={frame.name || "A design to come"} aria-current={on || undefined} data-order={index} data-dim={older || is === "passed" || undefined} data-playing={index === play ? (board.screen ?? "desktop") : undefined} data-commenting={(index === play && commenting) || undefined} data-width={widthOf(board, frame)} className="design-place" onPointerDownCapture={() => point(index)}>
                   <Head name={frame.name} faint={is === "queued" && !each.from} says={is === "improving" && <span role="status" className="frame-status shimmer truncate" data-shimmer="">Improving</span>} on={on} onClick={() => point(index)}>
                     {done && <span className="frame-copy"><CopyDesign shot={design.shot} /></span>}
-                    {done && <span className="frame-play"><PlayDesign onClick={() => start(frame)} /></span>}
+                    {done && <span className="frame-play"><PlayDesign onClick={() => (flyFrom(index), start(frame))} /></span>}
                     {done && <span className="frame-build"><BuildButton session={session} board={board} design={design} quiet={older} disabled={offline || isDraft(board, frame.id) || (isBusy(board) && is !== "building" && is !== "built")} /></span>}
                   </Head>
                   {seen ? (
@@ -220,10 +256,11 @@ function SideBySide({ session, feature, active }: Props) {
                       design={design}
                       screen={board.screen ?? "desktop"}
                       offline={offline || !frame.url || old(frame)}
-                      playing={index === play}
+                      // Commented on, it's as tall as it is and scrolls in the tab, its comments with it.
+                      playing={index === play && !commenting}
                       onMessage={(message) => hear(index, message)}
                     >
-                      {!playing && <Pins session={session} board={board} design={design} live={() => frames.current.get(frame.id) ?? null} commenting={commenting && done} active={on} onDone={() => setTool(null)} />}
+                      {(!playing || (index === play && commenting)) && <Pins session={session} board={board} design={design} live={() => frames.current.get(frame.id) ?? null} commenting={commenting && done} active={on} onDone={() => setTool(null)} />}
                       {!playing && <Marks design={each} again={next?.frame === frame.id ? next.again : undefined} onLater={() => openRound(session, board, later!, board.frames.find((one) => one.from === frame.id && one.round === later)?.name)} />}
                     </LiveDesign>
                   ) : (
@@ -249,24 +286,28 @@ function SideBySide({ session, feature, active }: Props) {
       )}
       {some && !playing && <ZoomPill onFit={fit} />}
       {rounds.length > 1 && !playing && <RoundPicker rounds={rounds} round={round} drawing={rounds.find((each) => isDrawn(board, each))} onChange={(to) => to !== round && ((seenAt.current = null), lookAt(to))} />}
-      {playing && <PlayBar name={designs[play]!.frame.name} round={rounds.length > 1 ? round : undefined} onStep={others.length > 1 ? turn : undefined} onClose={stop} />}
-      <div className="contents" inert={playing}>
-        <MiniChat
-          session={session}
-          active={active}
-          open={open}
-          onOpenChange={(next) => setView(session, { chat: next })}
-          bodyRef={chat}
-          onEscapeBefore={() => (playing ? (stop(), true) : tool !== null && (setTool(null), true))}
-          onFoldReply={() => setView(session, { reading: null })}
-          tools={some && (
-            <>
-              <Tool label="Hand" press="H" on={tool === "hand"} onClick={() => toggle("hand")}><HandRaised /></Tool>
-              <Tool label="Comment" press="C" on={commenting} disabled={offline} onClick={() => toggle("comment")}><Comment /></Tool>
-            </>
-          )}
-        />
-      </div>
+      <MiniChat
+        over={over}
+        session={session}
+        active={active}
+        bodyRef={chat}
+        keep={some && !playing ? ZOOM : 0}
+        news={newer && "Changed as you asked"}
+        onEscape={() => (tool !== null ? (setTool(null), true) : playing && (stop(), true))}
+        tools={playing ? (
+          <PlayTools board={board!} frame={designs[play]!.frame} commenting={commenting} offline={offline} onPlay={start} onComment={() => toggle("comment")} onClose={stop} />
+        ) : some && (
+          <>
+            <Tool label="Hand" press="H" on={tool === "hand"} onClick={() => toggle("hand")}><HandRaised /></Tool>
+            <Tool label="Comment" press="C" on={commenting} disabled={offline} onClick={() => toggle("comment")}><Comment /></Tool>
+          </>
+        )}
+        end={playing && (newer ? (
+          <Button size="sm" className="min-w-18 rounded-capsule" onMouseDown={keepFocus} onClick={() => start(newer, designs[play]!.later)}>See it</Button>
+        ) : (
+          <BuildButton session={session} board={board!} design={designOf(designs[play]!.frame)} disabled={offline || isDraft(board!, designs[play]!.frame.id) || (isBusy(board!) && designs[play]!.is !== "building" && designs[play]!.is !== "built")} />
+        ))}
+      />
       <AskLink session={session} link={link} onDone={() => setLink(null)} />
     </div>
   );
@@ -297,14 +338,10 @@ const Head = ({ name, faint, says, on = false, onClick, children }: { name: stri
   </div>
 );
 
-const Tool = ({ label, press, on, disabled, onClick, children }: { label: string; press: string; on: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) => (
-  <button type="button" aria-label={label} aria-pressed={on} title={`${label}  ${press}`} disabled={disabled} onMouseDown={keepFocus} onClick={onClick} className={cx("tool-btn cursor-pointer focus-visible:focus-ring disabled:opacity-disabled", on && "tool-on")}>{children}</button>
-);
-
 function ZoomPill({ onFit }: { onFit: () => void }) {
   const percent = useSyncExternalStore(onCam, () => Math.round(cam.z * 100));
   return (
-    <div onMouseDown={keepFocus} className="canvas-chrome end-3 bottom-3 flex items-center gap-0.5 p-1 text-xs">
+    <div onMouseDown={keepFocus} className="canvas-chrome end-3 bottom-3 canvas-zoom flex items-center gap-0.5 p-1 text-xs">
       <button type="button" className="tool-btn size-7 cursor-pointer focus-visible:focus-ring" aria-label="Zoom out" title={`Zoom out  ${pressOf("CmdOrCtrl+-")}`} onClick={() => zoomBy(1 / 1.25)}><Minus /></button>
       <button type="button" className="w-11 cursor-pointer rounded-control text-center text-muted-foreground tabular-nums hover:text-foreground focus-visible:focus-ring" title={`100%  ${pressOf("CmdOrCtrl+0")}`} onClick={zoomTo100}>{percent}%</button>
       <button type="button" className="tool-btn size-7 cursor-pointer focus-visible:focus-ring" aria-label="Zoom in" title={`Zoom in  ${pressOf("CmdOrCtrl+=")}`} onClick={() => zoomBy(1.25)}><Plus /></button>

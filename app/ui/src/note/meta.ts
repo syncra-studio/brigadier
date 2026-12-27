@@ -48,8 +48,8 @@ export function keepCaretClear(scroller: HTMLElement | null, root: HTMLElement |
   if (!caret.bottom) return;
   const view = scroller.getBoundingClientRect();
   let move = Math.max(0, caret.bottom + CARET_CLEARANCE_PX - view.bottom);
-  // The chat, or the ball it's folded into. Its box keeps a margin of its own around what shows.
-  const chat = scroller.closest("[data-slot=note-with-chat]")?.querySelector("[data-minichat]:not([data-folded]), .minichat-ball[data-folded]")?.getBoundingClientRect();
+  // The chat, or its edge while it's put away.
+  const chat = scroller.closest("[data-slot=note-with-chat]")?.querySelector(".minichat:not([data-size=away]), .minichat-edge[data-on]")?.getBoundingClientRect();
   // The line being typed runs from the page's left to the caret.
   if (chat?.height && chat.left < caret.left + CARET_CLEARANCE_PX && chat.right > root.getBoundingClientRect().left) {
     const [top, bottom] = [chat.top - CARET_CLEARANCE_PX / 2, chat.bottom + CARET_CLEARANCE_PX / 2];
