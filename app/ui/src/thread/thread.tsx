@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
@@ -18,6 +18,9 @@ import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { cx } from "../components/cx";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
+import { IdleLine } from "../components/thread/work";
+import { SessionOfThread } from "../accounts/limit";
+import { useOnItsWay } from "../session/sent";
 import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
 import { useWorkWord } from "../../../shared/thread-rows";
@@ -188,6 +191,10 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // suppressed when Rust's state has its own card or status line [D170, D327].
   const row = useRow(session?.id ?? id);
   const line = useWorkWord(threadActivity(tail, last, after, row), tail);
+  // Its block still open with nothing running: what it waits on, till a message on its way takes the line's place; unknown while disconnected.
+  const offline = useContext(SessionOfThread)?.offline;
+  const onItsWay = useOnItsWay(session?.id ?? id ?? "");
+  const idle = after === null && !line && !offline && !onItsWay ? turnList?.findLast((turn) => !turn.quiet) : undefined;
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const space = useMemo(() => store(0), []);
@@ -428,6 +435,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             {after !== null && <Newer after={after} newer={source.newer} />}
             {/* Under a steer as far as a row is (rows.tsx): its actions lie in that gap. */}
             {line && <div className={tail?.type === "item" && tail.item.kind === "message" && tail.item.steer ? "pt-6" : "pt-3"}><LiveLine line={line} turn={last?.status === "running" || last?.held ? last.id : undefined} /></div>}
+            {idle?.waits && <div className="pt-3 empty:hidden"><IdleLine turn={idle} row={row} /></div>}
             {/* With no rows yet, the footer is the first row, with a first row's gap (rows.tsx). */}
             {/* SentBubbles adds 20 above its first bubble. Match a steer's 24 or a new turn's 32. */}
             {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${!rows.length ? "pt-8" : running && follow.pending ? "pt-1" : "pt-3"} empty:hidden`}>{footer}</div>}

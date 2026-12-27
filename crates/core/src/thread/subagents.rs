@@ -67,7 +67,7 @@ impl Thread {
     /// more, its time still its own end's [D328, D336].
     pub fn workers_over(&mut self, over: impl Fn(&str) -> bool) {
         let n = self.fold.workers.len();
-        if !self.held.is_empty() {
+        if !self.held.is_empty() || self.waits() {
             self.fold.workers.retain(|w| !over(w));
         }
         if self.fold.workers.len() < n {
@@ -92,6 +92,7 @@ impl Thread {
             }
         }
         from.children.clear();
+        (0..from.turns.len()).for_each(|at| from.set_waits(at, None));
         for at in from.held.values().map(|(o, _)| o.at).collect::<Vec<_>>() {
             from.turns[at]["helpers"] = 0.into();
         }

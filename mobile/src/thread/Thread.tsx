@@ -434,7 +434,7 @@ function useFindGoTo(id: string, lines: Line[], hidden: number, reach: (at: numb
     if (line?.type === "group" && !line.open && line.item.id !== target.item) return setOpened((was) => new Set(was).add(line.id));
     if (!line) {
       // In a turn's folded work: its folds opened (a shut latest one by dropping its shut key), the next lines hold it.
-      const shut = lines.filter((each) => each.type === "work" && each.open === false && each.turn.id === target.turn);
+      const shut = lines.filter((each) => each.type === "work" && each.open === false && (each.turn.id === target.turn || Boolean(each.parts?.some((part) => part.turn.id === target.turn))));
       if (shut.length) setOpened((was) => openedWith(was, shut.map((each) => each.id), shut));
       else done.current = target.at;
       return;

@@ -3,6 +3,9 @@ import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, isLive, workKey } from "../../thread/lines";
+import { headOf, idleWords } from "../../../../shared/blocks";
+import type { Row } from "../../../../shared/rows";
+import { workingWord } from "../../../../shared/session/turn";
 import { workHeaderWords } from "../../../../shared/words";
 import { type GroupMeta, thoughtTitle } from "../../../../shared/thread-rows";
 import { useSecond } from "../../thread/words";
@@ -94,6 +97,12 @@ export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }
       <Words verb={words} />
     </OpeningRow>
   );
+}
+
+/** An open block's last line while nothing runs: its working word, still, and what it waits on. */
+export function IdleLine({ turn, row }: { turn: Turn; row: Row | undefined }) {
+  const words = idleWords(turn, row, useSecond(Boolean(turn.waits?.jobs)));
+  return words && <p className="max-w-full truncate text-sm leading-5.25 text-muted-foreground tabular-nums">{`${workingWord(headOf(turn))} · ${words}`}</p>;
 }
 
 const WORKING = {

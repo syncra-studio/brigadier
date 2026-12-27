@@ -117,7 +117,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   // The turn's own line then takes this one's place under the same keys, so it doesn't fade in twice.
   const under = own && (
     <View key={activity ? "live" : "progress"} style={{ paddingTop: space(3), gap: space(3) }}>
-      <PendingHeader cid={newest!.cid} />
+      {!last?.waits && <PendingHeader cid={newest!.cid} />}
       <LiveLine key="line" line={own} turn={newest!.cid} />
     </View>
   );

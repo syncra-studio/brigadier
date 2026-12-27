@@ -96,6 +96,11 @@ export type Turn = Made & {
   workStart?: number | null;
   /** Live: its header holds rows folded away; absent from a computer on an older version, whose `kept` leaves out the agent's latest words. */
   liveFolds?: boolean;
+  /** The work block it goes on in, by that block's first turn. */
+  block?: string;
+  /** Ended, what its block stays open on, how many of each; only `since`: nothing any more, its agent about to wake. */
+  waits?: { workers?: number; subagents?: number; jobs?: number; you?: boolean; since?: number };
+  /** How long it stood idle between its wakes, which its clock leaves out. */ idleMs?: number;
 };
 
 /** What a step of work did, provider-neutral. */
