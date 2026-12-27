@@ -1,11 +1,20 @@
-// What floats over the Mockups tab's designs: its rounds to switch between, and the bar of a design played.
-import type { MouseEvent } from "react";
+// What floats over the Mockups tab's designs: its rounds to switch between, and what the chat's strip has for one played.
+import type { MouseEvent, ReactNode } from "react";
 
+import { type Board, type BoardFrame, designOf, roundsOf } from "../../../shared/mockup";
+import { hasLook, isDone, roundDesigns, stillOf } from "../../../shared/rounds";
 import { Button } from "../components/button";
+import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
 import { Segmented } from "../components/segmented";
-import { ChevronDown, ChevronLeft, ChevronRight, SidebarSpinner, X } from "../icons";
+import { ChevronDown, Comment, Grid, SidebarSpinner } from "../icons";
+import { CopyDesign } from "./controls";
+
+/** Drawn before a design had a page of its own: its address was a server's, long gone. */
+export const old = (design: { url: string }) => /^https?:/i.test(design.url);
+/** Whether there's anything to see of it: its page, or its picture. */
+export const canSee = (frame: BoardFrame) => hasLook(frame) && ((!!frame.url && !old(frame)) || !!frame.shot);
 
 /** A click leaves the keyboard where it was, or Space would press the button again. */
 export const keepFocus = (event: MouseEvent) => event.preventDefault();
@@ -41,14 +50,48 @@ export function RoundPicker({ rounds, round, drawing, onChange }: { rounds: read
   );
 }
 
-/** Over a design played. `onStep`: where there are others to turn to. */
-export const PlayBar = ({ name, round, onStep, onClose }: { name: string; round?: number; onStep?: (by: 1 | -1) => void; onClose: () => void }) => (
-  <div onMouseDown={keepFocus} className="absolute inset-x-0 top-0 z-30 flex h-11 items-center gap-1 border-b border-divider bg-card px-2 text-sm">
-    <span title={name} className="min-w-0 truncate ps-2 font-medium">{name}</span>
-    {round && <span className="shrink-0 ps-1 text-muted-foreground">Round {round}</span>}
-    <span className="flex-1" />
-    {onStep && <TooltipIconButton tooltip="Previous design" onClick={() => onStep(-1)}><ChevronLeft /></TooltipIconButton>}
-    {onStep && <TooltipIconButton tooltip="Next design" onClick={() => onStep(1)}><ChevronRight /></TooltipIconButton>}
-    <TooltipIconButton tooltip="Close" onClick={onClose}><X /></TooltipIconButton>
-  </div>
+/** On the chat's strip while a design is played: back to all of them, which one it is, and what to do with it. */
+export function PlayTools({ board, frame, commenting, offline, onPlay, onComment, onClose }: { board: Board; frame: BoardFrame; commenting: boolean; offline: boolean; onPlay: (frame: BoardFrame, round: number) => void; onComment: () => void; onClose: () => void }) {
+  const rounds = roundsOf(board)
+    .toReversed()
+    .map((each) => ({ round: each, frames: roundDesigns(board, each).flatMap((design) => (isDone(design) && canSee(design.frame) ? [design.frame] : [])) }))
+    .filter(({ frames }) => frames.length > 0);
+  const turn = (id: string) => {
+    const to = rounds.find(({ frames }) => frames.some((each) => each.id === id));
+    if (to) onPlay(to.frames.find((each) => each.id === id)!, to.round);
+  };
+  return (
+    <>
+      <TooltipIconButton tooltip="All designs" shortcut="Esc" side="top" size="icon-round" className="size-7!" onMouseDown={keepFocus} onClick={onClose}><Grid /></TooltipIconButton>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="max-w-44 min-w-0 rounded-capsule text-sm! font-medium" />}>
+          <span className="min-w-0 truncate">{frame.name}</span>
+          <ChevronDown />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" sideOffset={14} align="start" className="w-64">
+          <DropdownMenuRadioGroup value={frame.id} onValueChange={turn}>
+            {rounds.map((each) => (
+              <div key={each.round} role="group" aria-label={`Round ${each.round}`}>
+                {rounds.length > 1 && <DropdownMenuLabel variant="heading">Round {each.round}</DropdownMenuLabel>}
+                {each.frames.map((one) => (
+                  <DropdownMenuRadioItem key={one.id} className="py-1.5" value={one.id}>
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span className="h-7 w-11 shrink-0 overflow-clip rounded-sm bg-fill">{stillOf(one) && <img src={stillOf(one)} alt="" className="size-full object-cover object-top" />}</span>
+                      <span className="min-w-0 truncate">{one.name}</span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </div>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <span className="minichat-wide flex"><CopyDesign shot={designOf(frame).shot} /></span>
+      <span className="minichat-comment flex"><Tool label="Comment" press="C" on={commenting} disabled={offline} onClick={onComment}><Comment /></Tool></span>
+    </>
+  );
+}
+
+export const Tool = ({ label, press, on, disabled, onClick, children }: { label: string; press: string; on: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) => (
+  <button type="button" aria-label={label} aria-pressed={on} title={`${label}  ${press}`} disabled={disabled} onMouseDown={keepFocus} onClick={onClick} className={cx("tool-btn cursor-pointer focus-visible:focus-ring disabled:opacity-disabled", on && "tool-on")}>{children}</button>
 );

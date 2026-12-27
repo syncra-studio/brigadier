@@ -6,6 +6,7 @@ import { COLUMN, PlusButton } from "../components/composer/composer";
 import { type Draft } from "../components/composer/draft";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
+import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { holdRuns, releaseRuns, sideSource, useDaemonProjects, useDaemonStatus, usePicks, useRow, useRows } from "../daemon";
 import { ArrowUp } from "../icons";
@@ -14,7 +15,8 @@ import { ChatCompose } from "../icons/tab";
 import { ago } from "../panel/words";
 import { ArrivingBubbles, useArriving } from "../peers/live";
 import { daemonRun, failure, SessionComposer } from "../session/composer";
-import { MiniChat, MiniChatContext, type MiniChatState } from "../session/minichat";
+import { MiniChat, MiniChatContext } from "../session/minichat";
+import { raiseMinichat } from "../session/minichat-place";
 import { asGroups } from "../session/model";
 import { SentBubbles, useSending } from "../session/sent";
 import { putBack } from "../session/side";
@@ -76,9 +78,6 @@ export function NoteWithChat({
   onChat: (id: string) => void;
   children: (ask: (draft: Draft) => void) => ReactNode;
 }) {
-  const [chatOpen, setChatOpen] = useState(false);
-  const [reading, setReading] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState<string | null>(null);
   // A new chat's id while Rust makes it: its composer shows at once, sending once it's in.
   const [starting, setStarting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,8 +108,8 @@ export function NoteWithChat({
   const projectArgs = of === HOME && project ? ["--project", project] : [];
   const pick = of !== HOME ? [] : model ? [...modelArgs(model), ...projectArgs] : null;
 
-  // Closed, the chat shows only its composer, so what went wrong in one opens it.
-  const fail = (why: string) => (setError(why), chat && setChatOpen(true));
+  // What went wrong is told in the chat's thread, or over the composer of one not made yet: pulled up to there.
+  const fail = (why: string) => (setError(why), raiseMinichat("note", chat ? "chat" : "write"));
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.
   const open = (how?: "--new" | { reopen: string }, then?: (chat: string) => void) => {
     setWanted(true);
@@ -151,16 +150,7 @@ export function NoteWithChat({
   }, [modelsLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const id = starting ?? chat;
-  const miniState: MiniChatState = useMemo(
-    () => ({
-      open: chatOpen,
-      reading,
-      dismissed,
-      onRead: setReading,
-      onDismiss: (replyId) => (setDismissed(replyId), setReading(null)),
-    }),
-    [chatOpen, reading, dismissed],
-  );
+  const source = useMemo(() => sideSource(id ?? "", id !== null && id === chat && active), [id, chat, active]);
 
   const startAndFocus = () => {
     setFocusComposer((n) => n + 1);
@@ -171,44 +161,40 @@ export function NoteWithChat({
   const tools =
     earlier.length > 0 || chat ? (
       <>
-        {earlier.length > 0 && <ChatHistory earlier={earlier} onOpen={(reopen) => open({ reopen })} />}
+        {earlier.length > 0 && <ChatHistory earlier={earlier} onOpen={(reopen) => (raiseMinichat("note", "chat"), open({ reopen }))} />}
         {chat && (
-          <button
-            type="button"
-            aria-label="New chat"
-            title="New chat"
+          <TooltipIconButton
+            tooltip="New chat"
+            side="top"
+            size="icon-round"
+            className="size-7!"
             onClick={() => {
+              raiseMinichat("note");
               setFocusComposer((n) => n + 1);
               open("--new");
             }}
-            className="tool-btn cursor-pointer focus-visible:focus-ring"
           >
             <ChatCompose />
-          </button>
+          </TooltipIconButton>
         )}
       </>
     ) : undefined;
 
   return (
     <div data-slot="note-with-chat" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      {children((draft) => open(undefined, (chatId) => putBack(chatId, "", true, draft)))}
-      <MiniChatContext.Provider value={miniState}>
+      {children((draft) => (raiseMinichat("note"), open(undefined, (chatId) => putBack(chatId, "", true, draft))))}
+      <MiniChatContext.Provider value={true}>
         <MiniChat
+          over="note"
           session={id ?? undefined}
-          attached
+          source={source}
           active={active}
-          open={chatOpen}
-          onOpenChange={setChatOpen}
           ignoreOutsideField={false}
-          onFoldReply={() => setReading(null)}
-          onToggle={() => {
-            if (!id && !offline) open();
-            setChatOpen((was) => !was);
-          }}
           tools={tools}
+          empty="Ask about this note"
         >
           {id ? (
-            <ChatThread key={id} id={id} made={id === chat} active={active} offline={offline} error={error} focusTick={focusComposer} />
+            <ChatThread key={id} id={id} source={source} made={id === chat} offline={offline} error={error} focusTick={focusComposer} />
           ) : (
             <IdleNoteComposer error={error} offline={offline} onStart={startAndFocus} />
           )}
@@ -222,7 +208,7 @@ export function NoteWithChat({
 function IdleNoteComposer({ error, offline, onStart }: { error: string | null; offline: boolean; onStart: () => void }) {
   return (
     <>
-      <div data-slot="thread-empty" className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center text-sm text-quiet-foreground">
+      <div data-slot="thread-empty" className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center text-sm text-quiet-foreground">
         Ask anything about this note.
       </div>
       <div className="w-full shrink-0 px-scrollbar pb-3">
@@ -276,12 +262,12 @@ function ChatHistory({ earlier, onOpen }: { earlier: ReturnType<typeof useEarlie
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <button type="button" aria-label="History" title="History" className="tool-btn cursor-pointer focus-visible:focus-ring">
+          <TooltipIconButton tooltip="History" side="top" size="icon-round" className="size-7!">
             <History />
-          </button>
+          </TooltipIconButton>
         }
       />
-      <DropdownMenuContent side="top" align="start" className="note-menu w-64">
+      <DropdownMenuContent side="top" sideOffset={14} align="start" className="note-menu w-64">
         {earlier.map((row) => (
           <DropdownMenuItem key={row.id} className="note-menu-item" onClick={() => onOpen(row.id)}>
             <span className="min-w-0 flex-1 truncate">{row.title || "Chat"}</span>
@@ -295,11 +281,10 @@ function ChatHistory({ earlier, onOpen }: { earlier: ReturnType<typeof useEarlie
 
 /**
  * The chat's thread over its composer, inside `.minichat`: followed live beside the session's own thread while its tab
- * is the one shown (`active`). `made`: Rust has made it; until then the composer alone, sending once it's in.
+ * is the one shown (`source`). `made`: Rust has made it; until then the composer alone, sending once it's in.
  */
-function ChatThread({ id, made, active, offline, error, focusTick }: { id: string; made: boolean; active: boolean; offline: boolean; error: string | null; focusTick: number }) {
+function ChatThread({ id, source, made, offline, error, focusTick }: { id: string; source: ReturnType<typeof sideSource>; made: boolean; offline: boolean; error: string | null; focusTick: number }) {
   const row = useRow(id);
-  const source = useMemo(() => sideSource(id, made && active), [id, made, active]);
   const shown = useSyncExternalStore(source.subscribe, source.get);
   const failed = useSyncExternalStore(source.subscribe, source.error);
   const sending = useSending(id);

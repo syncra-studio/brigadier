@@ -6,7 +6,6 @@ import { createPortal } from "react-dom";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { X } from "../icons";
-import { setView, useViewOf } from "../mockup/board";
 import { MiniChat } from "../session/minichat";
 import { ChatHost } from "../shell/tab-views";
 import { keysOf, matches } from "../shortcuts";
@@ -43,7 +42,6 @@ export function PageChat({ ready, ...props }: Props & { ready: boolean }) {
 /** Apart from the portal's owner, so its claim on the chat ends, and the chat goes home, before its place leaves the page. */
 function Floating({ owner, area, active, onClose }: Props & { onClose: () => void }) {
   const host = useContext(ChatHost);
-  const open = useViewOf(owner, (view) => view.chat);
   const wants = useSyncExternalStore(pageChatFocus.subscribe, pageChatFocus.get) === owner;
   const chat = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState<BrowserBounds | null>(null);
@@ -83,13 +81,11 @@ function Floating({ owner, area, active, onClose }: Props & { onClose: () => voi
       className={cx("mockup-over pointer-events-none absolute overflow-clip", !shows && "undrawn")}
     >
       <MiniChat
+        over="page"
         session={owner}
         active={active}
-        open={open}
-        onOpenChange={(next) => setView(owner, { chat: next })}
         bodyRef={chat}
-        onFoldReply={() => setView(owner, { reading: null })}
-        tools={<TooltipIconButton tooltip="Close chat" shortcut={keysOf("ask-page")[0]} onClick={onClose}><X /></TooltipIconButton>}
+        tools={<TooltipIconButton tooltip="Close chat" shortcut={keysOf("ask-page")[0]} side="top" size="icon-round" className="size-7!" onClick={onClose}><X /></TooltipIconButton>}
       />
     </div>
   );
