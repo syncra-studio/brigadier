@@ -2666,6 +2666,10 @@
   --foot-room: calc(var(--spacing) * 13.5 + var(--foot-float) * 1.25);
   padding-bottom: var(--foot-room);
 }
+/* While a chat jumps up it, so its rows slide past instead of being held still. */
+[data-space-list][data-unanchored] {
+  overflow-anchor: none;
+}
 .sidebar-column [data-space-list] {
   --edge-size-bottom: 3rem;
   scroll-padding-bottom: calc(var(--foot-room) + var(--edge-size-bottom));

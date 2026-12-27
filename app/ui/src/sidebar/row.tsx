@@ -1,5 +1,5 @@
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import { memo, type MouseEvent, type ReactNode, useState } from "react";
+import { cloneElement, memo, type MouseEvent, type ReactElement, type ReactNode, useInsertionEffect, useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
@@ -13,6 +13,7 @@ import { ArchiveRowAction } from "../sessions/archive";
 import { useMark } from "../session/turn";
 import { ModelLine } from "../session/model";
 import { RowMenuItems } from "./menu";
+import { grab } from "./motion";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
 import { markGlyph, tintOf as sharedTint } from "../../../shared/sidebar";
 import { SIDEBAR_WORDS } from "../../../shared/words";
@@ -286,6 +287,48 @@ export const SessionRowItem = memo(function SessionRowItem({
     </ContextMenu>
   );
 });
+
+/** Whether a chat's row is pointed at, focused, dragged or has its menu open, so it can't be made again. */
+const inUse = (id: string) =>
+  [...document.querySelectorAll(`li[data-row-id="${CSS.escape(id)}"]`)].some((row) => row === grab.el || row.matches(":hover, :focus-within, [data-popup-open], :has([data-popup-open])"));
+
+/**
+ * A list's chats and folders, each keyed by its id. For a row that comes up past others React takes out and puts back
+ * every one it passed, all drawn anew; a chat that comes up past many is made again instead, unless it's in use.
+ */
+export function Rows({ children }: { children: ReactElement[] }) {
+  const last = useRef({ at: new Map<string, number>(), made: new Map<string, number>() }).current;
+  const ids = children.map((each) => String(each.key));
+  // What React would move: those now after one they were before.
+  let [most, passed] = [-1, 0];
+  for (const id of ids) {
+    const was = last.at.get(id) ?? most;
+    if (was < most) passed++;
+    else most = was;
+  }
+  // Those that came up instead.
+  const up: string[] = [];
+  if (passed) {
+    let least = Infinity;
+    for (const id of ids.toReversed()) {
+      const was = last.at.get(id) ?? least;
+      if (was > least) up.push(id);
+      else least = was;
+    }
+  }
+  const again = up.length * 4 <= passed ? up.filter((id) => !inUse(id)) : [];
+  for (const id of again) last.made.set(id, (last.made.get(id) ?? 0) + 1);
+  // Scrolled down, the list stays there and its rows slide past, as when all were put back: the browser would hold them still.
+  // Before any layout effect, as one may lay the list out.
+  useInsertionEffect(() => {
+    const list = again.length && document.querySelector(`li[data-row-id="${CSS.escape(again[0]!)}"]`)?.closest<HTMLElement>("[data-space-list]");
+    if (!list) return;
+    list.toggleAttribute("data-unanchored", true);
+    requestAnimationFrame(() => requestAnimationFrame(() => list.toggleAttribute("data-unanchored", false)));
+  });
+  last.at = new Map(ids.map((id, at) => [id, at]));
+  return children.map((each, at) => (each.type === SessionRowItem && last.made.has(ids[at]!) ? cloneElement(each, { key: `${ids[at]}:${last.made.get(ids[at]!)}` }) : each));
+}
 
 function RowCard({ row, project, title, words }: { row: SessionRow; project: Project | undefined; title: string; words: string | null }) {
   return (
