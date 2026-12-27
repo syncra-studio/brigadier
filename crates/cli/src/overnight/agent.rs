@@ -3,6 +3,7 @@
 //! The agent that then uses the result says here what it saw (`handover`).
 
 use super::{handover, no, sentence};
+use crate::agent::form::{listed, taught};
 use crate::agent::refuse;
 use crate::workers;
 use brigadier_core::overnight::{Decision, Left, Overnight, change, load};
@@ -16,30 +17,32 @@ pub(crate) const HELP: &str = include_str!("help.txt");
 const FLAGS: [&str; 6] = ["--item", "--may", "--why", "--other", "--left", "--picture"];
 
 pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
-    if args.len() < 2 || args.iter().any(|a| a == "--help") {
+    if args.iter().any(|a| a == "--help") {
         return json!({"ok": true, "text": HELP});
     }
     let mut call = Call {
         said: vec![],
         flags: vec![],
     };
-    let mut rest = args[2..].iter().map(|a| a.trim());
+    let mut rest = args.iter().skip(2).map(|a| a.trim());
     while let Some(a) = rest.next() {
         match a {
             "" | "--json" => {}
             a if FLAGS.contains(&a) => match rest.next() {
                 Some(v) if !v.is_empty() => call.flags.push((a, v)),
-                _ => return refuse(&format!("{a} needs a value.")),
+                _ => return refuse(&taught(&format!("{a} needs a value."), HELP, args)),
             },
             a if a.starts_with("--") => {
-                return refuse(&format!(
-                    "`{a}` isn't an option. `brigadier help overnight` shows them."
-                ));
+                let why = format!("`brigadier overnight` doesn't take `{a}`.");
+                return refuse(&taught(&why, HELP, args));
             }
             a => call.said.push(a),
         }
     }
-    let (act, dir) = (args[1].as_str(), core::session_dir(data, me));
+    let (act, dir) = (
+        args.get(1).map_or("", |a| a.as_str()),
+        core::session_dir(data, me),
+    );
     let said = match workers::link(data, me) {
         Some(l) if act == "tried" => handover::tried(data, me, &l, &call),
         Some(_) => Err(no("Overnight is your lead's: report to it as you do.")),
@@ -51,9 +54,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             "ready" => ready(data, me, &call),
             "decided" => decided(&dir, &call),
             "done" => done(data, me, &dir, &call),
-            _ => Err(no(
-                "Not an Overnight command. `brigadier help overnight` lists them.",
-            )),
+            _ => Err(no(&listed("Not an Overnight command.", HELP, "overnight"))),
         },
     };
     crate::queue::wake::now();

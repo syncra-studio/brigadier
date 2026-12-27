@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
+use crate::agent::form::taught;
 use crate::agent::refuse;
 
 pub(super) struct Words<'a> {
@@ -14,28 +15,27 @@ pub(super) struct Words<'a> {
 
 pub(super) fn words(args: &[String]) -> Result<Words<'_>, Value> {
     let mut w = Words {
-        verb: args.get(1).map_or("help", String::as_str),
+        verb: args.get(1).map_or("", String::as_str),
         rest: vec![],
         values: HashMap::new(),
         flags: HashSet::new(),
     };
+    let wrong = |why: &str| refuse(&taught(why, super::HELP, args));
     let mut it = args.iter().skip(2).map(String::as_str);
     while let Some(a) = it.next() {
         match a {
             "--window" | "--query" | "--pages" | "--stdin" | "--at" | "--region" | "--asked" => {
                 let v = it
                     .next()
-                    .ok_or_else(|| refuse(&format!("{a} needs a value.")))?;
+                    .ok_or_else(|| wrong(&format!("{a} needs a value.")))?;
                 w.values.insert(a, v);
             }
             "--full" | "--menus" | "--double" | "--right" | "--submit" | "--json" | "--help" => {
                 w.flags.insert(a);
             }
             _ if a.starts_with("--") => {
-                return Err(refuse(&format!(
-                    "`{a}` isn't an option of `brigadier computer {}`. `brigadier computer --help` lists them.",
-                    w.verb
-                )));
+                let why = format!("`brigadier computer {}` doesn't take `{a}`.", w.verb);
+                return Err(wrong(&why));
             }
             _ => w.rest.push(a),
         }

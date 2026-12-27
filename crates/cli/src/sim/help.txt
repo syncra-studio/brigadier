@@ -6,7 +6,8 @@ Quick start:
   3. brigadier sim run 'tap "Sign in" --expect "Welcome"' 'type "Email" "a@b.co"' 'wait "Inbox"'
   4. brigadier sim shutdown                            what you booted, once you're done; its view closes too
 
-Who runs what: a chat's lead runs the lifecycle, app and read verbs itself and holds nothing by them, so its workers drive at once: list, boot, shutdown, create, delete, erase, install, uninstall, launch, terminate, apps, show, hide, release, snapshot, screenshot, logs. A worker drives the screen and conditions: tap, double-tap, type, credentials, fill, key, swipe, pinch, twist, run, wait, alert, open, set, permission, location, push, appearance, status-bar, clipboard, add-media, record. Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
+A chat's lead may run the Devices verbs, the Apps verbs but open, snapshot, screenshot and logs; the rest only when the user told it to drive itself.
+Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
 
 Devices:
   brigadier sim list                          name, OS, booted|booting|shut down, who has it, UDID or AVD name

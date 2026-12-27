@@ -67,8 +67,12 @@ static CACHE: LazyLock<(Mutex<HashMap<String, Slot>>, Condvar)> =
 /// The caller's side. `ask` sends one `check` call to the daemon.
 pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value>) -> Value {
     let words: Vec<&str> = args[1..].iter().map(String::as_str).collect();
-    if words.is_empty() || words.contains(&"--help") {
+    if words.contains(&"--help") {
         return json!({"ok": true, "text": HELP});
+    }
+    if words.is_empty() {
+        let why = crate::agent::form::taught("Say what to run.", HELP, &["check"]);
+        return json!({"ok": false, "error": why});
     }
     let cmd = words.join(" ");
     let here = match env::current_dir().and_then(brigadier_frames::canonical) {
@@ -293,7 +297,7 @@ pub fn daemon(
         ),
         "--list" => list(Path::new(a(2))),
         _ => {
-            json!({"ok": false, "error": "`brigadier check \"<command>\"` runs a check; `brigadier help checks` says how."})
+            json!({"ok": false, "error": "Use `brigadier check \"<command>\"`."})
         }
     }
 }

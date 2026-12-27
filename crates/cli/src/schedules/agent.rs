@@ -2,6 +2,7 @@
 //! the user asks, through the app's own `schedule` command, so every check stays in one place.
 
 use super::{Run, Schedule, When, local, read};
+use crate::agent::form::{listed, taught};
 use crate::agent::refuse;
 use brigadier_core as core;
 use brigadier_frames::log;
@@ -41,17 +42,16 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     let takes = match verb {
         "edit" => 3,
         "add" | "on" | "off" | "run" | "delete" => 2,
-        _ => return refuse("Not a schedule command. `brigadier schedule --help` shows them."),
+        _ => return refuse(&listed("Not a schedule command.", HELP, "schedule")),
     };
     if words.len() != takes {
-        return refuse(&format!(
-            "`brigadier schedule {verb}` takes {}. `brigadier schedule --help` shows how.",
-            match verb {
-                "edit" => "an id and JSON",
-                "add" => "JSON",
-                _ => "an id",
-            }
-        ));
+        let takes = match verb {
+            "edit" => "an id and JSON",
+            "add" => "JSON",
+            _ => "an id",
+        };
+        let why = format!("`brigadier schedule {verb}` takes {takes}.");
+        return refuse(&taught(&why, HELP, args));
     }
     if crate::workers::link(data, me).is_some() {
         return refuse("Only a lead changes schedules, and only when the user asks.");
@@ -67,7 +67,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             Ok(v @ Value::Object(_)) => v,
             _ => {
                 return refuse(&format!(
-                    "{verb}'s JSON must be an object, as `brigadier schedule --help` shows."
+                    "{verb} takes one JSON object, such as '{{\"name\":\"Morning check-in\"}}'."
                 ));
             }
         };
@@ -121,7 +121,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
                 None => {
                     let Some(msg) = message else {
                         return refuse(
-                            "`add` needs \"message\" (what each run sends). `brigadier schedule --help` shows how.",
+                            "`add` needs \"message\": '{\"name\":\"…\",\"when\":{…},\"message\":\"<what each run sends>\"}'.",
                         );
                     };
                     match start_from(data, &spec, &msg) {

@@ -9,7 +9,9 @@ pub const HELP: &str = "MOCKUPS: sets of designs the user tries, comments on and
 
 brigadier mockup draw \"<set>\" --level 0|1|2 --count <n> \"<words>\"   a new set
 brigadier mockup draw \"<set>\" --design \"<name>\"… \"<words>\"        its next round
-brigadier mockup build <design>     brigadier mockup list
+brigadier mockup continue \"<set>\"
+brigadier mockup build <design>
+brigadier mockup list
 
 1) Before a new set, ask both on one question card, before any research. Skip one only if the user's words in this chat answer it.
    - How many directions? One, Three, Five (--count)

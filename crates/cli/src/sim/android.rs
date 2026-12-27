@@ -351,8 +351,12 @@ fn keycode(name: &str) -> Option<String> {
 /// The helper's input requests (touch, keys, button), sent through `input` on the kept shell.
 pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
     let n = |v: &Value| format!("{}", v.as_f64().unwrap_or(0.0).round() as i64);
-    let none =
-        |what: &str| format!("Not sent: there's no {what} key on Android: brigadier sim --help.");
+    let none = |what: &str| {
+        super::wrong(
+            &format!("Not sent: there's no {what} key on Android."),
+            "key",
+        )
+    };
     match req["op"].as_str() {
         Some("touch") => {
             let p = req["points"].as_array().cloned().unwrap_or_default();

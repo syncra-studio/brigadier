@@ -31,15 +31,15 @@ pub const HELP: &str = "brigadier preview [--all] [--json]
 brigadier preview <name> [--restart] [--front] [--keychain] [--json] [-- <command>]
 brigadier preview <name> --stop | --release
 
+A worker shares its lead's running copy, in turn: `brigadier preview <name>` takes your turn on it and
+--release ends it, as your turn's end does. Only the lead starts, restarts or stops it, as below.
+
 Runs a dev server or test app as your worktree's one <name> (web, app, api…), in the background.
 If it already runs, you get that one back: its URL, log and owner, never a second copy. --restart
 stops it, waits till it's gone, then starts <command>, else its last, on the same data; --stop stops
 it and deletes its data; with neither and no command, it says how it is. Alone, it lists your
 previews and the ones other sessions run in your worktree (and a worker's lead's running ones):
 name, running or not, URL, owner and log; --all adds every session's running ones.
-Workers share their lead's running test copy in turn instead of starting a second copy. Run
-`brigadier preview <name>` to take a turn on your lead's running copy, and `--release` when done (or
-it frees when your turn ends); only the lead starts, restarts or stops its copy.
 It gets a free port of its own in $PORT, and its own BRIGADIER_DATA; quote the command so its
 $PORT is the preview's: brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its
 log. It stops when your task ends, and its BRIGADIER_DATA goes with it.
@@ -137,8 +137,12 @@ pub(crate) fn hold_in(
             "--restart" | "--stop" | "--release" | "--json" | "--front" | "--keychain"
         )
     }) {
-        return Err(io::Error::other(format!(
-            "`{odd}` isn't an option of `brigadier preview`. `brigadier preview --help` shows its options."
+        let why = format!("`brigadier preview` doesn't take `{odd}`.");
+        let said: Vec<&str> = (["preview", "name", odd].into_iter())
+            .chain(flags.iter().map(String::as_str))
+            .collect();
+        return Err(io::Error::other(crate::agent::form::taught(
+            &why, HELP, &said,
         )));
     }
     if let Some(reply) = share::intercept(dir, name, flags, &command)? {

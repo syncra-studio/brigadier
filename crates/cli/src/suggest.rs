@@ -12,8 +12,12 @@ const MOST_CHARS: usize = 80;
 
 pub(super) fn agent(data: &Path, id: &str, args: &[String]) -> Value {
     let said = args.iter().filter(|a| *a != "--json");
-    if args.iter().any(|a| a == "--help") || said.clone().next().is_none() {
+    if args.iter().any(|a| a == "--help") {
         return json!({"ok": true, "text": HELP});
+    }
+    if said.clone().next().is_none() {
+        let why = crate::agent::form::taught("Give one to three replies.", HELP, &["suggest"]);
+        return json!({"ok": false, "error": why});
     }
     match suggest(data, id, said) {
         Ok(text) => json!({"ok": true, "text": text}),

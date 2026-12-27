@@ -44,6 +44,14 @@ fn sees(verb: &str) -> bool {
     SEES.split(' ').any(|a| a == verb)
 }
 
+/// A verb there isn't, or none: the ones there are.
+pub(super) fn unknown(verb: &str) -> String {
+    let why = format!("There's no `{verb}`. ");
+    let why = if verb.is_empty() { "" } else { &why };
+    let all = format!("{ACTS} {SEES}").replace(' ', ", ");
+    format!("{why}`brigadier sim` takes {all}; `brigadier sim <verb> --help` shows one.")
+}
+
 pub(super) struct Words<'a> {
     pub verb: &'a str,
     pub rest: Vec<&'a str>,
@@ -86,7 +94,8 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
                 w.flag.push((f, v));
             }
             f if f.starts_with("--") && f != "--errors" => {
-                return Err(format!("No flag {f}: brigadier sim --help."));
+                let why = format!("Not sent: there's no flag {f}.");
+                return Err(super::wrong(&why, w.verb));
             }
             v if w.verb.is_empty() => w.verb = v,
             v => w.rest.push(v),
@@ -119,7 +128,7 @@ pub(super) fn run(
     };
     // An unknown verb is answered as one, before a lead is told to hand driving to a worker.
     if !acts(w.verb) && !sees(w.verb) {
-        return refuse(&format!("No verb `{}`: brigadier sim --help.", w.verb));
+        return refuse(&unknown(w.verb));
     }
     if let Some(line) = line.filter(|_| !place::LEADS.contains(&w.verb)) {
         return refuse(line);
@@ -361,7 +370,7 @@ fn on_device(
         w.rest
             .get(i)
             .copied()
-            .ok_or(format!("Not sent: give {what}: brigadier sim --help."))
+            .ok_or_else(|| super::wrong(&format!("Not sent: give {what}."), w.verb))
     };
     match w.verb {
         "shutdown" => {

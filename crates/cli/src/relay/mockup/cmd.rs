@@ -3,6 +3,7 @@
 
 use super::build::By;
 use super::{designers, gate, pages, plain};
+use crate::agent::form::{listed, taught};
 use crate::agent::refuse;
 use crate::workers;
 use brigadier_core::board::{self, Board};
@@ -66,13 +67,13 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
     let mut rest = args.iter().skip(1).map(String::as_str);
     while let Some(a) = rest.next() {
         if VALUES.contains(&a) {
-            out.values
-                .push((a, rest.next().ok_or_else(|| format!("{a} needs a value."))?));
+            let why = format!("{a} needs a value.");
+            let v = rest.next().ok_or_else(|| taught(&why, super::HELP, args))?;
+            out.values.push((a, v));
         } else if a == "--json" {
         } else if a.starts_with("--") && !a.contains(char::is_whitespace) {
-            return Err(format!(
-                "`{a}` isn't an option of `brigadier mockup`. `brigadier help mockup` shows its options."
-            ));
+            let why = format!("`brigadier mockup` doesn't take `{a}`.");
+            return Err(taught(&why, super::HELP, args));
         } else {
             out.words.push(a.trim());
         }
@@ -124,8 +125,10 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         "look" | "show" => page().and_then(|p| look(data, &owner, me, p, &a)),
         "building" | "built" => super::build::shown(data, &owner, me, rest, verb == "built"),
         "resolve" => resolve(data, &owner, me, rest, more),
-        other => Err(format!(
-            "No `brigadier mockup {other}`. `brigadier help mockup` lists them."
+        other => Err(listed(
+            &format!("There's no `{other}`."),
+            super::HELP,
+            "mockup",
         )),
     };
     match done {
