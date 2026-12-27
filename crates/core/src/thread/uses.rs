@@ -92,7 +92,7 @@ impl Thread {
         let id = crate::images::plain(&format!("{at}-{:016x}", hash.finish()));
         row["picture"] = id.as_str().into();
         if brigadier_frames::log::now_ms().saturating_sub(at) < 24 * 60 * 60 * 1000 {
-            self.looks.push((id, path));
+            self.looks.push(super::draw::Kept::Picture(id, path));
         }
     }
 

@@ -8,7 +8,7 @@ import { defineConfig, type Plugin } from "vite";
 const drawKit: Plugin = {
   name: "draw-kit",
   generateBundle() {
-    for (const name of ["kit.css", "kit.js"]) this.emitFile({ type: "asset", fileName: `draw/${name}`, source: readFileSync(new URL(`../shared/draw/${name}`, import.meta.url)) });
+    for (const name of ["kit.css", "kit.js", "live.js"]) this.emitFile({ type: "asset", fileName: `draw/${name}`, source: readFileSync(new URL(`../shared/draw/${name}`, import.meta.url)) });
   },
 };
 

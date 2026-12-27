@@ -32,20 +32,25 @@ One to three pictures only to look at: ![name](/full/path.png) in the reply, nev
 
 THE STEPS
 
-1) Start:   brigadier draw start "Loan calculator"
+1) Most drawings need only this page. Read one more part only for a form, a picture, a mockup of a product or chart marks of
+   your own: brigadier draw help forms, pictures, screens or charts.
+2) Start:   brigadier draw start "Loan calculator"
    A form:  brigadier draw start "Book a room" --ask "Book it"
-   Only once you have your facts: one started and never shown stays in the chat as failed. It prints an id, such as d1, and the
-   file to write. With --ask, the app puts a button with those words, and Skip, under your page. The answers come as the
-   user's message.
-2) Read the one part your drawing needs: brigadier draw help forms, pictures, charts (also for timelines, and for
-   a tool with a chart in it) or screens (a mockup of a product).
-3) Write your HTML to the file.
-4) Show:    brigadier draw show d1 --text "Monthly cost of a car loan, 489 for 25,000 over 5 years"
-   --text says in one or two sentences what it shows, for places that can't draw.
-   The first show is only for you: the user sees nothing yet. You get pictures of it as it will stand in the chat, on a
-   phone and in the full view, and what is wrong with it. Look at them as a demanding designer would, and redraw what is weakest.
-5) Show it again, the same command. Now it is in the chat. Never end your turn before that.
-   An answered form can't change. Anything else you can fix and show again.
+   Only once you have your facts: one started and never drawn stays in the chat as failed. It prints an id, such as d1. With
+   --ask, the app puts a button with those words, and Skip, under your page. The answers come as the user's message.
+3) Write the page in your reply, right away, in a block marked with that id:
+
+   ```drawing d1
+   <style>…</style>
+   <h3>…</h3> …
+   <script>…</script>
+   ```
+
+   The user sees it grow as you write, so keep this order: the style, short; then the HTML from top to bottom, whole and right
+   without the script, its first numbers in it; the script last. No file, no show, no look at it first. Picture it before you
+   write: does one thing lead, is the width filled, are the numbers right?
+4) End with one or two sentences. An answered form can't change. Anything else you can fix: change the page.html it was kept
+   in and run brigadier draw show d1. That also gives pictures of it, and what is wrong with it: only for a complex one.
 
 THE ROOM IT HAS
 

@@ -4,17 +4,22 @@ import type { Item, Session, Turn, Work } from "./thread";
  * A thread push put into the rows held, for both apps' stores: `before` and `after` are the held pages' ends (null
  * for none), `at` each held row's place, kept up to date. A row older than the pages held, or newer than an island's,
  * comes with its page, and an older turn with it; under an island a new turn does too, unless its last block goes on in it, so the turns stay in order.
- * Null when a row's new words alone (`textFrom`) don't go on from the text held: the caller asks for a fresh thread.
+ * Null when a row's new words alone (`textFrom`, a drawing's page `pageFrom`) don't go on from those held: the caller asks for a fresh thread.
  */
 export function applyThreadFrame(session: Session, frame: Record<string, any>, before: number | null, after: number | null, at = new Map(session.items.map((item, i) => [item.id, i]))): Session | null {
   const items = frame.items.length ? session.items.slice() : session.items;
-  for (const { textFrom, ...item } of frame.items as (Item & { textFrom?: number })[]) {
+  for (const { textFrom, pageFrom, ...item } of frame.items as (Item & { textFrom?: number; pageFrom?: number })[]) {
     const i = at.get(item.id);
     if (i === undefined && before !== null && item.n !== undefined && item.n < before) continue;
     if (i === undefined && after !== null && item.n !== undefined && item.n >= after) continue;
     const held = textFrom === undefined ? "" : (items[i ?? -1] as { text?: string | null } | undefined)?.text;
     if (textFrom !== undefined && held?.length !== textFrom) return null;
     if (held && "text" in item) item.text = held + item.text;
+    if (pageFrom !== undefined && item.kind === "drawing") {
+      const drawn = (items[i ?? -1] as { page?: string } | undefined)?.page;
+      if (drawn?.length !== pageFrom) return null;
+      item.page = drawn + item.page;
+    }
     if (i === undefined) at.set(item.id, items.push(item) - 1);
     else items[i] = item;
   }

@@ -391,6 +391,8 @@ const NO_PEERS = "<script>delete window.RTCPeerConnection; delete window.webkitR
 // What the page's own scroller takes, as `inner` in the thread has it, stays the page's.
 const WHEEL = '<script>addEventListener("wheel", (e) => e.defaultPrevented || e.ctrlKey || e.shiftKey || (e.deltaY < 0 && e.composedPath().some((n) => n.scrollTop > 0)) || parent.postMessage({ brigadier: 1, type: "wheel", x: e.deltaX, y: e.deltaY }, "*"), { passive: true })</script>';
 const DRAWING_HEAD = "<!doctype html>" + NO_PEERS + '<meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script>' + WHEEL + "</head><body>";
+// Empty: what its agent has written so far is told it, and it draws that (app/shared/draw/live.js).
+const LIVE = DRAWING_HEAD.replace("</head><body>", '<script src="live.js"></script></head><body inert></body></html>');
 
 // A tool's own page, a stranger's: the policy names every host it may reach, and none is this app's.
 // Its wheel is the thread's where nothing in the page scrolls that way.
@@ -420,7 +422,7 @@ const PREVIEW = "<!doctype html>" + NO_PEERS + '<script>addEventListener("messag
  * board frame's own page at `mockup://<session>/<frame>/page` from `board/<frame>/page.html`, with the files beside it at
  * `mockup://<session>/<frame>/<name>`: each sandboxed, with the helper before anything of its own. A drawing's page is at
  * `mockup://<session>/<drawing>/<revision>`, with no network: the kit and the theme's tokens, then the fragment kept at
- * `sessions/<session>/drawings/<drawing>/<revision>.html`. A tool's own page is at `mockup://<session>/<app card>/page`,
+ * `sessions/<session>/drawings/<drawing>/<revision>.html`; one still being written is at `live`. A tool's own page is at `mockup://<session>/<app card>/page`,
  * with only the hosts its server declared (mcp/app.rs) open to it. A reply's code previews in
  * `mockup://<any>/preview/page`, which reads no file.
  */
@@ -428,12 +430,13 @@ export function serveMockupPages(dataDir: string, uiDist: string, theme: string)
   const tokens = `:root {\n  color-scheme: ${/^:root \{\s*color-scheme: (\w+);/m.exec(theme)![1]};${/^@theme static \{([\s\S]*?)^\}/m.exec(theme)![1]}}`;
   const drawn = async (session: string, drawing: string, name: string): Promise<Response> => {
     if (name === "theme.css") return new Response(tokens, { headers: { ...HEADERS, "Content-Type": ASSETS.css! } });
-    const kit = name === "kit.css" || name === "kit.js";
+    if (name === "live") return new Response(LIVE, { headers: { ...HEADERS, "Content-Type": HTML } });
+    const kit = /^(kit|live)\.\w+$/.test(name);
     if (!kit && !/^[1-9]\d{0,8}$/.test(name)) return new Response(null, { status: 404 });
     const file = kit ? path.join(uiDist, "draw", name) : path.join(dataDir, "sessions", session, "drawings", drawing, `${name}.html`);
     const text = await readFile(file, "utf8").catch(() => null);
     if (text === null) return new Response(null, { status: 404 });
-    return new Response(kit ? text : `${DRAWING_HEAD}${text}</body></html>`, { headers: { ...HEADERS, "Content-Type": kit ? ASSETS[name.slice(4)]! : HTML } });
+    return new Response(kit ? text : `${DRAWING_HEAD}${text}</body></html>`, { headers: { ...HEADERS, "Content-Type": kit ? ASSETS[name.split(".")[1]!]! : HTML } });
   };
   const appPage = async (session: string, card: string): Promise<Response> => {
     const kept = (name: string) => readFile(path.join(dataDir, "sessions", session, "apps", card, name), "utf8");

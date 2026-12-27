@@ -566,11 +566,13 @@
   };
   /** Makes the page's attributes work, also on parts a script builds later. */
   const wired = new WeakSet();
+  /** Its agent still writes it (live.js): nothing in it is moved or read yet. */
+  const whole = () => locked || !document.body.inert;
   const wire = () => {
     // A row several lines high: its parts stand in columns of that many.
     for (const row of document.querySelectorAll("[data-snap][data-rows]")) {
       const parts = [...row.children];
-      if (wired.has(row) || !parts.length) continue;
+      if (wired.has(row) || !parts.length || !whole()) continue;
       wired.add(row);
       const lines = Math.max(1, Number(row.dataset.rows) || 1);
       for (let at = 0; at < parts.length; at += lines) {
@@ -588,7 +590,7 @@
       delete tabs[index];
     });
     for (const el of document.querySelectorAll("[data-tip]:not([tabindex])")) if (el.tabIndex < 0 && !el.closest("a, button, label")) el.tabIndex = 0;
-    document.querySelectorAll("[data-ease]").forEach(easeText);
+    if (whole()) document.querySelectorAll("[data-ease]").forEach(easeText);
   };
 
   /** Where something is drawn: words, pictures, controls, and what has a ground of its own. */
@@ -714,7 +716,7 @@
     // A page the app has put out of view has nothing visible to read.
     if (!document.body.checkVisibility()) return;
     arrange();
-    if (locked) return;
+    if (locked || !whole()) return;
     restore(controls());
     pressAgain();
     const found = controls();
