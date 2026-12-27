@@ -197,7 +197,7 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
         continue
     f = figures(r)
     if kind != 'state':
-        # Longhaul on Claude or Codex: from the CLI's own transcript, the same way in every arm. What Brigadier's log or
+        # Longhaul on a real CLI: from the CLI's own records, the same way in every arm. What Brigadier's log or
         # the CLI's own turn times give stays beside it, never compared.
         own = None if arm in APPS else working(log, arm, agent)
         cli = r.get('working_ms')
