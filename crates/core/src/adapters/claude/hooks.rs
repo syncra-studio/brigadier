@@ -16,6 +16,17 @@ pub fn no_skill(input: &Value, data: &Path) -> Option<String> {
         .then(|| format!("Not here: {}", no_driving("skill", &on(data))))
 }
 
+/// A skill the user switched off since the session's launch, which linked it, is refused.
+pub fn skill_off(input: &Value, dir: &Path) -> Option<String> {
+    let name = (input["tool_name"] == "Skill").then(|| input["tool_input"]["skill"].as_str())??;
+    let data = dir.parent()?.parent()?;
+    let spec = crate::load(data, dir.file_name()?.to_str()?).ok()?;
+    let why = crate::library::hidden(data, crate::library::scope(&spec)).why(name)?;
+    Some(format!(
+        "The skill {name:?} is {why} in Settings › Plugins."
+    ))
+}
+
 /// Why a command that drives the user's apps is refused, with the way that stays behind while
 /// computer use is on [D929].
 pub fn refusal(data: &Path) -> String {

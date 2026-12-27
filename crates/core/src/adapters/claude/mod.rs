@@ -294,7 +294,7 @@ impl Adapter for Claude {
         commands::fixed(cwd, run)
     }
     fn runs_skill(&self, spec: &Spec, name: &str) -> bool {
-        commands::runs_skill(Path::new(&spec.cwd), name)
+        commands::runs_skill(spec, name)
     }
     fn relayed(&self) -> &'static [&'static str] {
         &["code-review"]
