@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { FlatList, type LayoutChangeEvent, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { KeyboardChatScrollView } from "react-native-keyboard-controller";
 import Reanimated, { type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -28,6 +28,7 @@ import { cameUnder } from "../../../app/shared/arrivals";
 import { useRaised } from "../../../app/shared/offer-state";
 import { type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows, Marking } from "./Find";
+import { useFollow } from "./follow";
 import { setSight, sightOf } from "./design";
 import { useSeen } from "./seen";
 import { SessionOfThread, ThreadItems, useThreadContext } from "./session-context";
@@ -212,16 +213,9 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
     const anchor = id !== undefined && y !== undefined ? { id, offset: from.current - y } : back?.anchor;
     rememberThreadPlace(mac, session, atEnd.current ? undefined : { from: from.current, rows: seen.current + 1, opened, away, anchor });
   }, [mac]);
-  const end = () => Math.max(0, height.current - view.current + inset.current);
-  const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
   const reveal = useReveal(list, true, inset, from, follow, pad, head);
   const field = useRef(reveal);
   field.current = reveal;
-  // At the newest row as the inset changes (the composer measured, or grown, after the list): still there after.
-  const onInset = useCallback((e: { top: number; bottom: number }) => {
-    inset.current = e.bottom;
-    if (atEnd.current && !field.current.typing()) toEnd();
-  }, []);
   const [opening] = useState(() => ({ x: 0, y: from.current }));
   const room = useAnimatedStyle(() => ({ height: pad.value }));
   // Hidden only till it first stands at its end, or at the row it was left on.
@@ -238,12 +232,23 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
     target.current = undefined;
     setPlaced(true);
   }), []);
-  const place = () => {
-    if (height.current <= 0 || view.current <= 0) return;
-    const waits = !placed && target.current !== undefined && data.some((line) => line.id === target.current?.id);
-    if (atEnd.current || (!placed && !waits)) toEnd();
-    if (!placed && !waits) setPlaced(true);
-  };
+  const scroll = useFollow({
+    list,
+    atEnd,
+    follow,
+    from,
+    height,
+    view,
+    inset,
+    live: session.after == null,
+    placed,
+    waits: () => target.current !== undefined && data.some((line) => line.id === target.current?.id),
+    typing: () => field.current.typing(),
+    onPlaced: () => setPlaced(true),
+    setReading,
+    setAway,
+    setScrolled,
+  });
   // The spacer over the first row: room left there means the page before fits too, drawn at once.
   const onRoom = (e: LayoutChangeEvent) => {
     const left = e.nativeEvent.layout.height;
@@ -305,6 +310,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
   );
   const newest = useCallback(() => {
     field.current.leave();
+    scroll.reset();
     follow.current = atEnd.current = true;
     setAway(false);
     setReading(false);
@@ -314,8 +320,8 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
     // From an island find went to: the newest rows again.
     if (session.after != null) return latest();
     if (lines.length - hidden > PAGE * 2) return setStart(lines[lines.length - PAGE]!.id);
-    list.current?.scrollToOffset({ offset: end(), animated: true });
-  }, []);
+    list.current?.scrollToOffset({ offset: scroll.end(), animated: true });
+  }, [scroll.end, scroll.reset]);
   const page = useSyncExternalStore(historyPage.subscribe, historyPage.get);
   const loading = hidden > 0 || session.before == null || page === "idle" ? null : page === "error"
     ? <DialogButton title="Retry older messages" variant="soft" onPress={earlier} />
@@ -341,7 +347,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
   const datedRef = useRef(new Set<string>());
   datedRef.current = useMemo(() => new Set(days.split("\n")), [days]);
   const renderRow = useCallback(({ item }: { item: Line }) => <Row line={item} onToggle={toggle} dated={datedRef.current.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
-  const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} offset={lift} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, lift, frozen, onInset]);
+  const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} offset={lift} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={scroll.onInset} />, [opening, lift, frozen, scroll.onInset]);
   return (
     <View style={styles.fill}>
       <Reveal value={reveal.reveal}><FlatList
@@ -382,32 +388,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
         // newest: a tall sent bubble leaves only the footer in sight, and holding that would scroll past every row.
         maintainVisibleContentPosition={fills && !(news.under && atEnd.current) ? { minIndexForVisible: 0 } : undefined}
         alwaysBounceVertical={false}
-        onScroll={({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
-          from.current = e.contentOffset.y;
-          const left = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height + inset.current;
-          // Initial inset changes also emit scroll events. Only a drag, Find or a focused field leaves the newest row.
-          if (!placed || follow.current) return;
-          // An island's end isn't the newest: the rows after it load in place.
-          atEnd.current = session.after == null && left < 40;
-          setReading(!atEnd.current);
-          setAway(left > AWAY);
-        }}
-        // The list taller or shorter keeps the newest row in sight (the keyboard insets it instead).
-        onLayout={(e: LayoutChangeEvent) => {
-          view.current = e.nativeEvent.layout.height;
-          place();
-        }}
-        onContentSizeChange={(_w: number, h: number) => {
-          height.current = h;
-          // A field typed in stays in sight as it grows, over the newest row.
-          if (!reveal.typing() && (atEnd.current || !placed)) place();
-          // Rows that come in under a reader who scrolled up move nothing, so no scroll event says they're there.
-          if (placed && !follow.current && !atEnd.current) setAway(h - from.current - view.current + inset.current > AWAY);
-        }}
-        onScrollBeginDrag={() => {
-          follow.current = false;
-          setScrolled(true);
-        }}
+        {...scroll.handlers}
         onStartReached={scrolled ? earlier : undefined}
         onStartReachedThreshold={0.5}
         // Under an island find went to: the rows after it, a page at a time.
@@ -467,8 +448,6 @@ export function useLift() {
   return Math.max(0, useSafeAreaInsets().bottom - 8);
 }
 
-/** How far from the newest row, in points, the jump back to it shows. */
-const AWAY = 200;
 /** The rows the list opens with, and adds at a time as the reader scrolls up. */
 const PAGE = 12;
 
