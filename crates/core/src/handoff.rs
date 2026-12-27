@@ -127,11 +127,12 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             summary = item["origin"] == "summary";
         }
         // An Overnight decision is noted whenever its night settles, inside a summary turn too.
+        let ts = item["ts"].as_u64().unwrap_or(0);
         if let Some(d) = records::decided(item, &at) {
+            p.answered.insert(at.clone(), ts);
             p.answers.push(d);
         }
         p.named.extend(repos::named(item));
-        let ts = item["ts"].as_u64().unwrap_or(0);
         if item["kind"] == "plan" {
             p.plan = Some((at.clone(), ts));
         }

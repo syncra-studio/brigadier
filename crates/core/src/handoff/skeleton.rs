@@ -8,12 +8,14 @@ mod bank;
 mod blocks;
 mod fact;
 mod live;
+mod recovery;
 mod rules;
 
 use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
 use self::live::live;
 pub(super) use self::live::todo;
+pub(super) use self::recovery::recovery;
 use self::rules::{rules, user_range};
 use super::Past;
 use super::text::{head_lines, tail_lines};
@@ -22,11 +24,6 @@ use crate::{Spec, fold::Fold};
 /// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
 type Caps = [usize; 4];
 const LEAN: Caps = [12_000, 54_000, 18_000, 12_000];
-/// A post-compaction recovery's, and its most in tokens (about 18 KB).
-const RECOVERY_CAPS: Caps = [6_000, 4_000, 8_000, 8_000];
-const RECOVERY: usize = 6_000;
-/// What a recovery says when its compaction came while a turn ran, the turn going on after it.
-const MID_TURN: &str = "\nThis compaction came mid-turn, and the turn goes on. Every earlier tool output, and every image or screenshot read before it, is now a one-line receipt below and no longer in context: re-read any file or image you need before you inspect, describe or ask the user about it. Carry on with the active turn's goal, and keep every commitment made in reply to the user's last message.\n";
 /// What fitting never takes a section's cap below: the rules' and live state's core.
 const FLOORS: Caps = [2_000, 0, 0, 1_500];
 
@@ -285,59 +282,4 @@ fn ends(text: &str, max: usize) -> String {
     let start = head_lines(text, max / 2).trim_end();
     let end = tail_lines(text, max / 2);
     format!("{start}\n...[middle cut; `brigadier read` has it whole]...\n{end}")
-}
-
-/// Post-compaction recovery block, for any agent: never reads any CLI's compaction summary text.
-/// It carries Tier 1 (every rule, kept line and card answer), the fact bank's newest turns, the
-/// user's last turn and the last two turns verbatim, however many worker or session turns came
-/// since, and the live state with its file and check index; at most `RECOVERY`
-/// tokens, and half the room a fresh hand-off has, so it never fills the
-/// conversation back up to its next compaction.
-pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
-    let id = spec.id.as_str();
-    let b = crate::rebirth::backend(spec, f);
-    let ctx = Context {
-        why: "",
-        from: "",
-        to: b,
-        model: None,
-        last: &serde_json::Value::Null,
-        pending: "",
-        ahead: false,
-        was: None,
-    };
-    let room = super::room::room(spec, f, b, None, "") / 2;
-    let all = blocks(spec, p);
-    let n = all.len().saturating_sub(2);
-    let last_user = all.iter().rposition(|b| b.user);
-    let range = range(id, p);
-    let mid = if f.turn.is_some() { MID_TURN } else { "" };
-    let draw = |[rules_cap, bank_cap, hist_cap, live_cap]: Caps| {
-        let (spilled, mut recent) = split_history(&all[n..], hist_cap);
-        let mut cut = n + spilled.len();
-        // The user's last turn, with the promises made in it, stays whole in its own share: worker
-        // reports and session messages since never push it out.
-        let pin = last_user.filter(|&u| u < cut);
-        let mut pinned = String::new();
-        if let Some(u) = pin {
-            let turn = ends(&all[u].text, hist_cap / 2);
-            let (spilled, rest) = split_history(&all[n..], hist_cap.saturating_sub(turn.len()));
-            (cut, recent) = (n + spilled.len(), rest);
-            pinned = format!("(The user's last turn and your replies in it:)\n{turn}");
-            if cut > u + 1 {
-                let (a, b) = (all[u + 1].turn, all[cut - 1].turn);
-                pinned += &format!("\n(Turns {a}–{b} since are in the Fact Bank above.)\n");
-            }
-            pinned += "\n(The newest turns:)\n";
-        }
-        format!(
-            "[Brigadier, after this compaction: session {id}'s rules, the facts of its older turns, its last turns and live state; `brigadier read {id} --note` shows all of it.]\n{mid}{}{}\n=== 3. THE LAST TURNS, VERBATIM ===\n{pinned}{recent}{}",
-            rules(spec, p, rules_cap),
-            fact_bank(id, &all[..cut], pin, bank_cap, &range),
-            live(spec, f, p, &ctx, live_cap)
-        )
-    };
-    fit(room.min(RECOVERY), RECOVERY_CAPS, draw).unwrap_or_else(|| {
-        format!("[Brigadier, after this compaction: `brigadier read {id} --note` shows session {id}'s rules, conversation and live state.]")
-    })
 }

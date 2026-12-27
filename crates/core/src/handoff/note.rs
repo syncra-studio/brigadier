@@ -33,11 +33,15 @@ const CUT: &str = "\n(The rest of this part was cut to fit the note: `brigadier 
 /// Said in the note's first line [D33].
 pub(super) const START: &str = "Look at \"Before you go on\" at the end first, then do the next step. `brigadier` is yours at any time for anything this note doesn't hold: `brigadier read` gives the user's words and workers' results, `brigadier sessions` where each worker stands, `brigadier notes` and `brigadier search` the decisions, `brigadier help` the rest. Find a specific fact with `brigadier search` or `brigadier read";
 
+/// A worker's link to its lead, or none for any other session.
+pub(super) fn link(spec: &Spec) -> Option<serde_json::Value> {
+    let link = std::fs::read(spec.dir.join("worker.json")).ok()?;
+    serde_json::from_slice(&link).ok()
+}
+
 /// The brief a worker started from, its lead's words, from its link [plan D3006].
 pub(super) fn brief(spec: &Spec) -> Option<String> {
-    let link = std::fs::read(spec.dir.join("worker.json")).ok()?;
-    let link: serde_json::Value = serde_json::from_slice(&link).ok()?;
-    Some(link["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())
+    Some(link(spec)?["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())
 }
 
 /// The user's words [D32, D40]: the pointer to them alone, within `max` bytes. A worker's
@@ -225,7 +229,7 @@ pub(super) fn replies(spec: &Spec, p: &Past, end: usize) -> String {
 }
 
 /// Who answered for the user [O50].
-fn by(by: &str) -> &str {
+pub(super) fn by(by: &str) -> &str {
     match by {
         "parent" => "your lead",
         "relayed" => "the user, through your lead",

@@ -108,7 +108,12 @@ pub(super) fn section(
         out += &format!("- {older} older: `brigadier sessions`\n");
     }
 
-    // What waits on the user now: the turn's cards and approvals, and kept cards.
+    out + &now(spec, f, to)
+}
+
+/// What waits on the user now: the turn's cards and approvals, and kept cards; what it runs on, and
+/// its subagents still running.
+pub(super) fn now(spec: &Spec, f: &Fold, to: Option<(&str, Option<&str>)>) -> String {
     // Only the user's: a request routed to a parent, a reviewer or Brigadier isn't theirs to answer.
     let asks =
         (f.turn.as_ref()).map_or(0, |t| t.asks.values().filter(|r| r["to"].is_null()).count());
@@ -123,7 +128,7 @@ pub(super) fn section(
         (None, None) => String::new(),
     };
     let open = asks + f.kept.len();
-    out += &format!(
+    let mut out = format!(
         "\n## You now\n- Cards and approvals of yours waiting on the user: {}\n",
         match open {
             0 => "none".to_string(),

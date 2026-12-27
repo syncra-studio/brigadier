@@ -85,7 +85,7 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
 }
 
 /// The turn that took the user's newest words (`at`) and was done: its last reply's reference.
-fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
+pub(super) fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
     let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.iter().any(|t| t == at));
     done.and_then(|t| t.texts.last())
 }
@@ -302,35 +302,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
             .map_or(String::new(), |(_, m)| format!(". Newest message: {m}"));
         out += &format!("- Newest from the user: {words}{message}\n");
     }
-
-    let jobs = open::jobs(spec, f);
-    let mut listed: Vec<String> = jobs
-        .iter()
-        .take(JOBS)
-        .map(|j| open::job(j, p.end))
-        .collect();
-    if jobs.len() > JOBS {
-        listed.push(format!("and {} more", jobs.len() - JOBS));
-    }
-    let listed = if listed.is_empty() {
-        "none".into()
-    } else {
-        listed.join("; ")
-    };
-    out += &format!("- Your own background jobs still running: {listed}\n");
-    let all = open::commands(spec);
-    let mut commands: Vec<String> = (all.iter().take(JOBS))
-        .map(|(line, t)| format!("`{line}` (`brigadier terminal read {t}`)"))
-        .collect();
-    if all.len() > JOBS {
-        commands.push(format!("and {} more", all.len() - JOBS));
-    }
-    if !commands.is_empty() {
-        out += &format!(
-            "- The user's `!` commands still running, each telling you when it ends: {}\n",
-            commands.join("; ")
-        );
-    }
+    out += &running(spec, f, p);
 
     let steps = f
         .plan
@@ -347,6 +319,39 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
         ),
         None => "- Your to-do list: none\n".into(),
     };
+    out
+}
+
+/// What it left running: its own background jobs, and the user's `!` commands.
+pub(super) fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
+    let jobs = open::jobs(spec, f);
+    let mut listed: Vec<String> = jobs
+        .iter()
+        .take(JOBS)
+        .map(|j| open::job(j, p.end))
+        .collect();
+    if jobs.len() > JOBS {
+        listed.push(format!("and {} more", jobs.len() - JOBS));
+    }
+    let listed = if listed.is_empty() {
+        "none".into()
+    } else {
+        listed.join("; ")
+    };
+    let mut out = format!("- Your own background jobs still running: {listed}\n");
+    let all = open::commands(spec);
+    let mut commands: Vec<String> = (all.iter().take(JOBS))
+        .map(|(line, t)| format!("`{line}` (`brigadier terminal read {t}`)"))
+        .collect();
+    if all.len() > JOBS {
+        commands.push(format!("and {} more", all.len() - JOBS));
+    }
+    if !commands.is_empty() {
+        out += &format!(
+            "- The user's `!` commands still running, each telling you when it ends: {}\n",
+            commands.join("; ")
+        );
+    }
     out
 }
 
