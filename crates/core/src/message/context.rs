@@ -279,12 +279,9 @@ pub(crate) fn due(spec: &Spec, f: &Fold, file: &'static str, text: &str) -> bool
             || !f.resume.contains_key(b)
             || crate::rebirth::renews(spec, f)
             || (f.child.is_none() && crate::rebirth::lost(spec, f, None)));
-    // Sent isn't read: only its agent's own reply says so, or the turn it's in still waits for it.
+    // Sent isn't read: only its agent's own reply says so, as a Resume may send it again.
     let cid = was["cid"].as_str().unwrap_or("");
-    let read = match f.replies.get(cid) {
-        Some(r) => r["error"].is_null(),
-        None => f.turn.is_some() && f.acking.contains_key(cid),
-    };
+    let read = (f.replies.get(cid)).is_some_and(|r| r["error"].is_null());
     if fresh || !read || was["epoch"] != epoch(f).as_str() {
         was = Value::Null;
     }
