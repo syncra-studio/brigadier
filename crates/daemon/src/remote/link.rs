@@ -416,7 +416,8 @@ pub(super) fn forward(
             || frame["items"].is_array()
             || frame["session"].is_object()
             || frame["thread"].is_string()
-            || frame["cursor"].is_string());
+            || frame["cursor"].is_string()
+            || frame["output"].is_string());
     if !out.reply(id, t, frame, pack, done) {
         return Err("gateway gone".into());
     }
