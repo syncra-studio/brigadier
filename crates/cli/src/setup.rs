@@ -189,13 +189,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     crate::tabs::terminal::sweep(data);
                     return done;
                 }
-                // Add project's: `find`, `nearby`, `inspect <path>`, `clone <url|owner/name> --to <dest> [--github [--account <login>]] --id <id>`, `init <dest> [--here] --id <id>`, `github`, `identity`.
+                // Add project's: `find`, `inspect <path>`, `clone <url|owner/name> --to <dest> [--github [--account <login>]] --id <id>`, `init <dest> [--here] --id <id>`, `github`, `identity`.
                 "identity" => {
                     let opt = |key| flag(args, key);
                     return repos::identity(data, opt("--to"), opt("--name"), opt("--email"));
                 }
-                "find" => return Ok(json!({"ok": true, "repos": repos::find(data)?})),
-                "nearby" => return Ok(json!({"ok": true, "repos": core::nearby::nearby(data)?})),
+                "find" => return Ok(json!({"ok": true, "repos": kept::repos(data)?})),
                 "inspect" => {
                     return Ok(json!({"ok": true, "check": repos::inspect(data, arg(2))?}));
                 }
@@ -216,14 +215,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     return Ok(json!({"ok": true, "project": project}));
                 }
                 "github" => return Ok(json!({"ok": true, "github": kept::github(data)?})),
-                // Onboarding opening: both lists read now, so its Projects step has them [D627].
+                // Onboarding opening: both slow reads done now, so its Projects step has them [D627].
                 "warm" => {
                     kept::warm(data);
                     return Ok(json!({"ok": true}));
                 }
                 _ => {}
             }
-            let mut reply = kept::history(data)?;
+            let mut reply = kept::local(data)?;
             reply["ok"] = true.into();
             Ok(reply)
         }
