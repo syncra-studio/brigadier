@@ -116,6 +116,9 @@ pub fn agent(
         args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help" || a == "-h");
     if help {
         let verb = args.get(1 + usize::from(args.get(1).is_some_and(|v| v == "help")));
+        if verb.is_none() {
+            crate::relay::guides::mark(data, me, "sim");
+        }
         return serde_json::json!({"ok": true, "text": usage(verb.map(String::as_str))});
     }
     if !crate::mods::simulators_on(data) {

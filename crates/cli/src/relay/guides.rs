@@ -50,7 +50,7 @@ pub(crate) fn once(data: &Path, me: &str, key: &str) -> bool {
     let Ok(f) = core::fold(&dir, true) else {
         return false;
     };
-    let epoch = json!([f.fold.generation, f.fold.compactions]);
+    let epoch = json!([f.fold.generation, f.fold.compactions, f.fold.rewinds.len()]);
     let path = dir.join(SENT);
     let was: Value = (fs::read(&path).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -69,7 +69,11 @@ pub(crate) fn once(data: &Path, me: &str, key: &str) -> bool {
 
 /// `me` just read the whole help of `key`: its card would only say it again.
 pub(crate) fn mark(data: &Path, me: &str, key: &str) {
-    once(data, me, key);
+    if matches!(key, "browser" | "computer" | "sim")
+        || (key == "draw" && core::answer::enabled(data))
+    {
+        once(data, me, key);
+    }
 }
 
 /// Adds `key`'s card to the words of a call that went through, the first time. A `--json` reply has

@@ -211,7 +211,10 @@ pub fn run(
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),
-        Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
+        Some("browser") if help => {
+            crate::relay::guides::mark(data, me, "browser");
+            return json!({"ok": true, "text": crate::browser::HELP});
+        }
         Some("offer") if !help => return crate::offer::agent(data, me, args),
         Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
@@ -262,6 +265,9 @@ pub fn run(
             None if call.cmd == "help" => full_help.as_deref().unwrap_or(HELP),
             None => spec(call.cmd).map_or(HELP, |(h, ..)| h),
         };
+        if let Some(k) = call.id {
+            crate::relay::guides::mark(data, me, k);
+        }
         let text = extensions::render(text, &extensions::on(data));
         return json!({"ok": true, "text": text});
     }
