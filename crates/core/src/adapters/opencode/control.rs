@@ -67,58 +67,47 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
     // Every launch is naked, a lead's too [D58]: none of the user's own servers, the library
     // alone, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
-    // The library's local servers start on first use through `brigadier mcp`, as on Claude and
-    // Codex [D209]: OpenCode starts every one it's given with the session, and keeps it.
-    if let Some(kit) = crate::library::kit(spec, &[], true) {
-        // The user's own config alone: a project's names programs, and the naked launch reads none.
-        let user = super::super::home_path(".config/opencode");
-        let own = super::commands::mcp_servers(&user);
-        library(&mut config, &kit, &own);
-    }
+    // Its servers are reached through `brigadier mcp`, as on Claude and Codex [D209].
+    library(spec, &mut config);
     naked::guard(spec, &mut config);
     config
 }
 
 /// The library [D2043]: its skills' folder, which outranks the user's own of a name
-/// (opencode.ai/docs/skills#precedence), its local servers by their Brigadier names, and the
-/// user's own copy of each server off for this session (opencode.ai/docs/mcp-servers) [D407].
-fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
-    // After a skill run's own folder, which the library mustn't replace [D60].
-    let mut skills = config["skills"].as_array().cloned().unwrap_or_default();
-    skills.push(json!(kit.skills));
-    config["skills"] = skills.into();
+/// (opencode.ai/docs/skills#precedence), and of its servers only one each agent signs in to
+/// itself, which OpenCode reaches at its url with its own sign-in [D209, wave4 D2045].
+fn library(spec: &Spec, config: &mut Value) {
+    if let Some(kit) = crate::library::kit(spec, &[], false) {
+        // After a skill run's own folder, which the library mustn't replace [D60].
+        let mut skills = config["skills"].as_array().cloned().unwrap_or_default();
+        skills.push(json!(kit.skills));
+        config["skills"] = skills.into();
+    }
+    // A run with no tools gets no server [D771].
+    if spec.opts.contains_key("no_tools") {
+        return;
+    }
+    // The user's own config alone: a project's names programs, and the naked launch reads none.
+    let own = super::commands::mcp_servers(&super::super::home_path(".config/opencode"));
     let mut mcp = serde_json::Map::new();
-    let (mut given, off) = crate::library::split(&kit.servers, own);
-    // `brigadier mcp` reaches the local ones.
-    given.retain(|s| crate::adapters::guard::browser::competes(s).is_none() && s["to"].is_string());
-    // The user's own copy a found server yields to, its env and headers too: the naked launch
-    // reads no config of theirs [D62, D64].
-    let kept = own.iter().filter(|o| {
-        o["url"].is_string()
-            && (kit.servers.iter()).any(|s| crate::library::keeps(s) && crate::library::same(o, s))
-            && crate::adapters::guard::browser::competes(o).is_none()
-    });
-    for o in kept {
-        let entry = json!({"type": "remote", "url": o["url"], "headers": o["headers"].as_object().cloned().unwrap_or_default()});
-        // Read twice (its folder is the user's), the first of a name stands.
-        mcp.entry(o["name"].as_str().unwrap_or("").to_string())
-            .or_insert(entry);
-    }
-    for s in &given {
-        let name = crate::library::named(s["name"].as_str().unwrap_or(""));
-        // A remote one through the proxy, its own OAuth off; one only each agent signs in to keeps it.
-        let mut remote = json!({"type": "remote", "url": s["to"], "headers": s["headers"]});
-        if s["sign_in"] != "cli" {
-            remote["oauth"] = false.into();
+    let on = crate::library::on_for(&crate::data_of(spec), crate::library::scope(spec));
+    for s in (on.iter()).filter(|i| i["kind"] == "server" && i["sign_in"] == "cli") {
+        // The user's own copy keeps its name, which its sign-in is saved by, and its headers.
+        let mine = (own.iter()).find(|o| o["url"].is_string() && crate::library::same(o, s));
+        let at = mine.unwrap_or(s);
+        if at["url"].is_string() && crate::adapters::guard::browser::competes(at).is_none() {
+            let name = at["name"].as_str().unwrap_or("");
+            let name = mine.map_or_else(|| crate::library::named(name), |_| name.into());
+            let headers = at["headers"].as_object().cloned().unwrap_or_default();
+            mcp.insert(
+                name,
+                json!({"type": "remote", "url": at["url"], "headers": headers}),
+            );
         }
-        mcp.insert(name, remote);
     }
-    for name in off {
-        // Off whether its entry is replaced or merged: a stub that never connects.
-        let off = json!({"type": "local", "command": ["true"], "disabled": true});
-        mcp.insert(name, off);
+    if !mcp.is_empty() {
+        config["mcp"] = json!({ "servers": mcp });
     }
-    config["mcp"] = json!({ "servers": mcp });
 }
 
 /// A model from its server's list, as the old app read it: its name, its variants as its efforts,
@@ -229,18 +218,6 @@ pub fn rules(spec: &Spec) -> Value {
         .map(|k| rule("skill", k["name"].as_str().unwrap_or(""), "deny"))
         .collect();
     let folder = folder.chain(off);
-    // osascript to System Events or an app, and cliclick, drive the user's apps in front of them;
-    // `brigadier computer` stays behind (proposed) [D929]. OpenCode checks each part of a pipe:
-    // a bare osascript reads its script from a pipe or a heredoc, unseen.
-    let drive = [
-        "*osascript*System Events*",
-        "*osascript*tell app*",
-        "*osascript*Application(*",
-        "*osascript*Application (*",
-        "osascript",
-        "*cliclick*",
-    ];
-    let folder = folder.chain(drive.map(|c| rule("shell", c, "deny")));
     if spec.level.as_deref() == Some("full") {
         return [rule("*", "*", "allow")]
             .into_iter()
@@ -472,16 +449,4 @@ pub(super) fn update_args(exe: Option<&std::path::Path>) -> Option<&'static [&'s
     } else {
         &["upgrade"]
     })
-}
-
-/// The servers the session's proxy couldn't connect OpenCode to, to connect again ahead of the
-/// message: it never dials a failed one again itself.
-/// A summary turn's veto goes first too [D92].
-pub fn redial(spec: &Spec) -> String {
-    let names = crate::library::unreached(spec);
-    let veto = veto(spec).map_or(String::new(), |v| format!("{v}\n"));
-    match names.is_empty() {
-        true => veto,
-        false => format!("{}\n{veto}", json!({"redial": names})),
-    }
 }
