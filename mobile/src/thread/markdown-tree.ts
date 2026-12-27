@@ -1,7 +1,7 @@
 // What a reply's markdown needs of its tree and source before Markdown.tsx draws it, and what its parts share.
 import { Children, createContext, isValidElement, type ReactElement, type ReactNode } from "react";
 import type { TextStyle } from "react-native";
-import { fenceWalk, type Node, textOf } from "../../../app/shared/markdown";
+import { type definitionsOf, fenceWalk, type Node, textOf, withDefinitions } from "../../../app/shared/markdown";
 import { picturesMeet } from "../../../app/shared/picture-rows";
 import type { Named } from "../compose/parts";
 import { type Hit, hitsIn, washEach } from "./Find";
@@ -118,7 +118,7 @@ const HIDDEN = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+|>\s*)+(?:`{3}|~{3})|<!--/;
  * Splits a block's long lists into parts of a few items, so one still being written parses only its last part. Only
  * where the parts surely draw as the whole does: a list that turns out unclear stays in one, as does what follows it.
  */
-export function splitLists(block: string): Part[] {
+function splitLists(block: string): Part[] {
   const whole = [{ text: block }];
   // A footnote is drawn at its part's end, so its list stays whole.
   if (block.includes("[^")) return whole;
@@ -189,6 +189,11 @@ export function splitLists(block: string): Part[] {
   close();
   return cut(lines, parts);
 }
+/** What `definitionsOf` found that Markdown takes as one too: other words after a `[label]:` are drawn, at the end of each part given them. */
+const DEFINED = /^\[\^|^\[[^\]]+\]:\s*(?:<[^>]*>|\S+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/;
+/** A reply's blocks as they're drawn, each with the link definitions it names from elsewhere. */
+export const partsOf = (blocks: string[], definitions: ReturnType<typeof definitionsOf>): Part[] =>
+  (definitions.every(([, line]) => DEFINED.test(line)) ? blocks.flatMap(splitLists) : blocks.map((text): Part => ({ text }))).map((part) => ({ ...part, text: withDefinitions(part.text, definitions) }));
 const cut = (lines: string[], parts: (Omit<Part, "text"> & { at: number })[]): Part[] => parts.map(({ at, ...part }, index) => ({ ...part, text: lines.slice(at, parts[index + 1]?.at).join("\n") }));
 /** Gives a list's part the whole list's number and spacing. */
 export const asWhole = ({ start, loose }: Pick<Part, "start" | "loose">) => (tree: { children: { type: string; start?: number | null; spread?: boolean | null }[] }) => {

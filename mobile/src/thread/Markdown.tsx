@@ -6,7 +6,7 @@ import * as Clipboard from "expo-clipboard";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
+import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE } from "../../../app/shared/markdown";
 import { mathInText, mathOf, writtenMath } from "../../../app/shared/math";
 import { designCommentAt } from "../../../app/shared/chips";
 import { copyWords } from "../../../app/shared/code";
@@ -33,7 +33,7 @@ import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
 import { ViewImage } from "./view-image";
 import { type Hit, Mark, useWash, washEach, washHits } from "./Find";
-import { asWhole, box, boxOf, collapse, Depth, elements, Look, markHits, nodeHits, splitBlocks, splitLists, tagOf } from "./markdown-tree";
+import { asWhole, box, boxOf, collapse, Depth, elements, Look, markHits, nodeHits, partsOf, splitBlocks, tagOf } from "./markdown-tree";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** Where a fence still being written ends inside the active chunk (-1: none), isolated so finished blocks never re-render on tokens. */
 const OpenEnd = createContext(-1);
@@ -405,9 +405,8 @@ export const Markdown = memo(function Markdown({ text, keep, style, bubble = fal
     // One ending on a fence's closing line is left as written, as the desktop leaves a code block.
     const fenced = /(^|\n)[ \t>]*(`{3,}|~{3,})[ \t]*$/.test(split[last]!.trimEnd());
     if (streaming && !open && !fenced) split[last] = settle(split[last]!);
-    const definitions = definitionsOf(source);
-    const parts = split.flatMap(splitLists);
-    return { blocks: parts.map((part) => ({ ...part, text: withDefinitions(part.text, definitions) })), openEnd: open ? parts.at(-1)!.text.replace(/[\s>]+$/, "").length : -1 };
+    const parts = partsOf(split, definitionsOf(source));
+    return { blocks: parts, openEnd: open ? parts.at(-1)!.text.replace(/[\s>]+$/, "").length : -1 };
   }, [source, streaming]);
   const wash = useWash(keep);
   const washes = washEach(wash ? blocks.map((block) => unmarked(block.text)) : [], wash);
