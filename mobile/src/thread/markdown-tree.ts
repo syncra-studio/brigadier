@@ -114,6 +114,8 @@ const MARKED = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 const RULE = /^ {0,3}([-*])[ \t]*(?:\1[ \t]*){2,}$/;
 // An item whose first line opens a fence, which fenceWalk doesn't see, or an html comment, which may hold anything.
 const HIDDEN = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+|>\s*)+(?:`{3}|~{3})|<!--/;
+// A link definition, whose address or label may run over lines: which of two wins is the whole block's to say.
+const DEFINES = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*\[(?:\\.|[^[\]\\])+\]:/m;
 /**
  * Splits a block's long lists into parts of a few items, so one still being written parses only its last part. Only
  * where the parts surely draw as the whole does: a list that turns out unclear stays in one, as does what follows it.
@@ -121,7 +123,7 @@ const HIDDEN = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+|>\s*)+(?:`{3}|~{3})|<!--/;
 function splitLists(block: string): Part[] {
   const whole = [{ text: block, from: 0 }];
   // A footnote is drawn at its part's end, so its list stays whole.
-  if (block.includes("[^")) return whole;
+  if (block.includes("[^") || DEFINES.test(block)) return whole;
   const lines = block.split("\n");
   const walk = fenceWalk();
   const parts: (Omit<Part, "text" | "from"> & { at: number })[] = [{ at: 0 }];
