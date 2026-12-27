@@ -47,8 +47,8 @@ THE STEPS
    ```
 
    The user sees it grow as you write, so keep this order: the style, short; then the HTML from top to bottom, whole and right
-   without the script, its first numbers in it; the script last. No file, no show, no look at it first. Picture it before you
-   write: does one thing lead, is the width filled, are the numbers right?
+   without the script, its first numbers in it; the script last. No file, no show, no look at it first. Don't draft it
+   in your thoughts: once you know what leads and its numbers, write. The user waits and sees nothing till you do.
 4) End with one or two sentences. An answered form can't change. Anything else you can fix: change the page.html it was kept
    in and run brigadier draw show d1. That also gives pictures of it, and what is wrong with it: only for a complex one.
 
