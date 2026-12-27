@@ -79,6 +79,9 @@ pub(super) struct State {
     held: Vec<Value>,
     /// Deny reasons for agy's next prompt, apart from `held`: Stop drops them.
     pub(super) notes: Vec<Value>,
+    /// The hint for each command naming what a `brigadier` command covers, by its call's id, till
+    /// agy can read it; empty for one that was refused.
+    pub(super) hints: HashMap<String, String>,
     /// Steers agy hasn't read yet, oldest first: held, or sent and waiting for its next step.
     steers: Vec<steer::Steer>,
     /// A model step runs: output came since its last usage report.
@@ -173,6 +176,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ask_card: None,
         held: vec![],
         notes: vec![],
+        hints: HashMap::new(),
         steers: vec![],
         step_open: false,
         stopped: false,

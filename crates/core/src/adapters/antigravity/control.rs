@@ -299,6 +299,10 @@ fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
     if decision == "allowSession" {
         line["grant"] = r.clone();
     }
+    // A command turned down never ran: it gets no hint.
+    if !allowed {
+        line["denied"] = r["tool"].clone();
+    }
     let why = msg["reason"].as_str().map_or("", str::trim);
     if !allowed && !why.is_empty() {
         line["after"] = denied(msg).into();

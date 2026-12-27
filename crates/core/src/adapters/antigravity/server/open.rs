@@ -5,7 +5,8 @@ use super::super::models::{auth_needed, placeholder};
 use super::{Shared, WAIT, call, emit, notices, reply};
 use crate::adapters::s;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// How long the session's open may take: agy starts its MCP servers first.
 pub(super) const OPEN: u64 = 120;
@@ -78,6 +79,9 @@ pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
             st.grants = grants.clone();
         }
     }
+    if !supports_append && o["systemAppend"].is_string() {
+        outdated(Path::new(s(o, &["dir"])));
+    }
     if let Err(e) = apply_settings(state, o) {
         reply(cid, Some(e.clone()), None);
         return Err(e);
@@ -94,6 +98,18 @@ pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
         reply(cid, None, Some(&level));
     }
     Ok(())
+}
+
+/// Tells the user, once per chat, that this agy can't take our start text; the chat goes on.
+fn outdated(dir: &Path) {
+    let text = "The installed Antigravity is too old to take Brigadier's instructions, so this agent works without them. Update it with `agy update`, then start a new chat.";
+    let note =
+        json!({"op": "note", "data": {"event": "account", "id": "no_start_text", "text": text}});
+    let told = brigadier_frames::wire::connect(&dir.join("s"), Duration::from_secs(3))
+        .and_then(|mut host| host.call(&note));
+    if let Err(e) = told {
+        eprintln!("Antigravity: {text} ({e})");
+    }
 }
 
 pub(super) fn config_val(opened: &Value, id: &str) -> Option<String> {
