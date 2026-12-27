@@ -33,6 +33,7 @@ export function useAnswering({ draftKey, answer, run }: Answering) {
   useEffect(() => {
     if (!sent) return;
     if (cid === sent.id && !sent.seen) put(draftKey, { ...sent, seen: true, error: undefined });
+    else if (cid !== undefined && cid !== sent.id) put(draftKey, undefined);
     else if (cid === undefined && sent.seen) put(draftKey, undefined);
   }, [sent, cid, draftKey]);
 
@@ -54,7 +55,10 @@ export function useAnswering({ draftKey, answer, run }: Answering) {
     answer: shown,
     send: run ? (next: Omit<Sent, "at" | "error" | "seen">) => { if (free()) void send({ ...next, at: Date.now() }); } : undefined,
     /** Sends the same answer again, under its own id: one that did arrive isn't taken twice. */
-    retry: run && sent?.error ? () => void send({ ...sent, error: undefined }) : undefined,
+    retry: run && sent?.error ? () => {
+      const now = sents.get(draftKey);
+      if (!answer && now?.error && !now.seen) void send({ ...now, error: undefined });
+    } : undefined,
     /** Back to the open drawing, with what was filled in. */
     edit: () => put(draftKey, undefined),
   };

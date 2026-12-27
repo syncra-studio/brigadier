@@ -12,13 +12,29 @@ const START_MS = 10_000;
 const SPOKEN_START_MS = 30_000;
 
 const SIZES = "drawing-sizes";
-/** What a page filled in, and its height, by drawing: a frame that comes back starts from them, the heights also after a restart. */
-const states = new Map<string, string>();
-const sizes = new Map<string, { px: number }>(Object.entries(JSON.parse(localStorage.getItem(SIZES) ?? "{}")));
-function keep<T>(map: Map<string, T>, key: string, value: T) {
+const STATES = "drawing-states";
+function load<T>(at: string): Map<string, T> {
+  try {
+    return new Map(Object.entries(JSON.parse(localStorage.getItem(at) ?? "{}")));
+  } catch {
+    return new Map();
+  }
+}
+/** What a page filled in, and its height, by drawing: both come back when its frame does, also after a restart. */
+const states = load<string>(STATES);
+const sizes = load<{ px: number }>(SIZES);
+function keep<T>(map: Map<string, T>, at: string, key: string, value: T, max = 200) {
   map.delete(key);
   map.set(key, value);
-  if (map.size > 200) map.delete(map.keys().next().value!);
+  while (map.size > max) map.delete(map.keys().next().value!);
+  for (;;) {
+    try {
+      return localStorage.setItem(at, JSON.stringify(Object.fromEntries(map)));
+    } catch {
+      if (map.size <= 1) return;
+      map.delete(map.keys().next().value!);
+    }
+  }
 }
 
 /** As high as most drawings are, and as one still being written is at the least. */
@@ -123,14 +139,13 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, liv
       else {
         // Grown by what the user does in it: it stays under their pointer, as a row they open does.
         if (said.px !== height && document.activeElement === ref.current) hold();
-        keep(sizes, keptBy, { px: said.px });
-        localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries(sizes)));
+        keep(sizes, SIZES, keptBy, { px: said.px });
         setHeight(said.px);
         setMost(Math.max(most, said.px));
       }
       setMeasured(true);
       onSaid(said);
-    } else if (said.type === "state") keep(states, keptBy, said.state);
+    } else if (said.type === "state") keep(states, STATES, keptBy, said.state, 50);
     // The thread hears it as over any other row: it scrolls by itself, but its listeners don't hear a frame's wheel.
     else if (said.type === "wheel") over || ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaX: said.x, deltaY: said.y, bubbles: true }));
     else if (said.type === "escape") over && onClose();

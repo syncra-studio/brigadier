@@ -59,7 +59,7 @@ export function DrawingRow({ item }: Row) {
   // Where it can be answered from: not a fork's copy, nor with no connection.
   const able = at && !at.offline && !item.inherited ? at.id : undefined;
   const key = JSON.stringify([session, drawing]);
-  const { answer, send, retry, edit } = useAnswering({ draftKey: key, answer: item.answer, run: able ? run : undefined });
+  const { answer, send, retry, edit } = useAnswering({ draftKey: key, answer: item.answer, run: at && !item.inherited ? run : undefined });
   const [broken, setBroken] = useState(0);
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
@@ -71,6 +71,7 @@ export function DrawingRow({ item }: Row) {
   const [begun, setBegun] = useState(false);
   const src = `mockup://${session}/${drawing}/${live ? "live" : rev}`;
   const [large, setLarge] = useState(false);
+  if (answer && large) setLarge(false);
   const hold = useContext(KeptHold);
   const frame = useRef<HTMLIFrameElement>(null);
 
