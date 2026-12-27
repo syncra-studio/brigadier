@@ -80,10 +80,13 @@ pub fn steer_turn(
     let images = msg.images;
     // A steer is a message as a send is: Overnight's line leads it, and counts as told once in.
     let night = core::overnight::line(&spec.dir, origin);
-    let agent = match &night {
-        Some(line) => format!("{line}\n\n{}", msg.agent),
-        None => msg.agent,
-    };
+    // The note on the user's screen ends it, as a send.
+    let f = (origin == "user").then(|| core::fold(&spec.dir, true).ok());
+    let screen = (f.flatten()).and_then(|f| {
+        core::message::context::tail(spec, &f.fold, origin, &msg.agent, Some(priority))
+    });
+    let parts = [night.as_ref(), Some(&msg.agent), screen.as_ref()];
+    let agent = (parts.into_iter().flatten().cloned().collect::<Vec<_>>()).join("\n\n");
     let reply = written(data, &spec.id, req, false, |f| {
         let running = f.turn.as_ref().is_some_and(|t| t.began);
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().steer);
@@ -114,7 +117,12 @@ pub fn steer_turn(
                 Ok(m)
             }
         }
-    })?;
+    });
+    if screen.is_some() {
+        let ok = reply.as_ref().is_ok_and(|r| r["ok"] == true);
+        core::message::context::told(&spec.dir, ok, Some(cid));
+    }
+    let reply = reply?;
     if night.is_some() && reply["ok"] == true {
         core::overnight::told(&spec.dir);
     }

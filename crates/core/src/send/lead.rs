@@ -1,7 +1,7 @@
 //! What a turn's message starts with, for its agent only: the record keeps what the user wrote
 //! [D109, D127].
 
-use crate::{Spec, fold::Fold};
+use crate::{Spec, fold::Fold, message::context::command};
 
 /// The message as led, if it is, and Overnight's line alone, for a fresh conversation's hand-off.
 pub(super) fn led(
@@ -27,10 +27,8 @@ pub(super) fn led(
         (Some(line), all) if !all.is_empty() => Some(join(line, all)),
         _ => led,
     };
-    // What the user sees in the app, at the end only, so all before it stays cached; never after a
-    // command, whose words are its arguments.
-    let tail = (!command(text)).then(|| crate::message::context::tail(spec, f, origin));
-    match tail.flatten() {
+    // What the user sees in the app, at the end only, so all before it stays cached.
+    match crate::message::context::tail(spec, f, origin, text, None) {
         Some(tail) => (
             Some(format!("{}\n\n{tail}", led.as_deref().unwrap_or(text))),
             night,
@@ -39,17 +37,13 @@ pub(super) fn led(
     }
 }
 
-/// A slash command, not a path: its first word is `/name`, with no `/` after the first.
-fn command(text: &str) -> bool {
-    let word = text.split_whitespace().next().unwrap_or("");
-    word.strip_prefix('/')
-        .is_some_and(|name| !name.is_empty() && !name.contains('/'))
-}
-
 /// Overnight's line counts as told once a message that carried it went through: a refused or
 /// failed one leaves the reminder and the next message to carry it.
 pub(super) fn told(spec: &Spec, origin: &str, reply: &serde_json::Value) {
-    crate::message::context::told(&spec.dir, reply["ok"] == true);
+    // Only the user's messages carry the screen's note: another's never settles it.
+    if origin == "user" {
+        crate::message::context::told(&spec.dir, reply["ok"] == true, None);
+    }
     if reply["ok"] == true && crate::overnight::line(&spec.dir, origin).is_some() {
         crate::overnight::told(&spec.dir);
     }
