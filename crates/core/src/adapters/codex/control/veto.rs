@@ -77,13 +77,21 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     open["config"]["hooks"]["state"] = state.into();
 }
 
+/// Codex's own hint on subagents comes after the start text and else stops a lead from starting
+/// workers too, so this one tells them apart.
+const HINT: &str = "Do not spawn sub-agents unless the user, AGENTS.md, a skill or your developer instructions ask for them. Brigadier's workers are not sub-agents: the user's settings already ask for them, so start one with `brigadier start` whenever your developer instructions say to, without asking.";
+
 /// A code-mode-only model (gpt-6.2-sol) otherwise gets the blocking question tool only inside
 /// `exec`, and its async one top-level, which asks in text and sleeps (0.177.4). Only a Codex known
-/// to be 0.150 or later gets the flag: an older one may not know this table under `features`.
+/// to be 0.150 or later gets the flag: an older one may not know this table under `features`, nor
+/// the hint, and refuses to start a thread with a key it doesn't know.
 pub(super) fn direct(spec: &Spec, open: &mut Value) {
     let v = crate::cli_version(spec, &super::super::Codex);
     if crate::adapters::setup::newer("0.150.0", &v) || !crate::adapters::setup::newer(&v, "0") {
         return;
+    }
+    if !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed") {
+        open["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"] = HINT.into();
     }
     let mut launch = open["launch"].as_array().cloned().unwrap_or_default();
     launch.extend(
