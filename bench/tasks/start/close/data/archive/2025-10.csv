@@ -1,0 +1,4 @@
+tx_id,date,customer,sku,qty,unit_price_pence
+TX-101,2025-10-05,c1,OLD-TEA,5,640
+TX-102,2025-10-05,c1,OLD-TEA,5,640
+TX-103,2025-10-18,c2,OLD-JAM,10,420

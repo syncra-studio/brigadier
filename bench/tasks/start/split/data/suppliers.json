@@ -1,0 +1,5 @@
+[
+  {"id":"s1","name":"Cotswold Roasters","lead_days":5,"min_order":25000},
+  {"id":"s2","name":"Severn Valley Preserves","lead_days":7,"min_order":15000},
+  {"id":"s3","name":"Mendip Fine Foods","lead_days":10,"min_order":40000}
+]

@@ -1,0 +1,12 @@
+[
+  {"sku":"TEA-01","name":"Breakfast tea, 250 g","price":640,"cost":320,"stock":42,"min":20,"supplier":"s1","pack":10,"weight_g":280,"bin":"A-01"},
+  {"sku":"COF-01","name":"House coffee, 1 kg","price":1850,"cost":1100,"stock":9,"min":12,"supplier":"s1","pack":6,"weight_g":1050,"bin":"A-02"},
+  {"sku":"COF-02","name":"Decaf coffee, 1 kg","price":1990,"cost":1200,"stock":14,"min":6,"supplier":"s1","pack":6,"weight_g":1050,"bin":"A-03"},
+  {"sku":"JAM-01","name":"Strawberry jam","price":420,"cost":210,"stock":65,"min":24,"supplier":"s2","pack":12,"weight_g":450,"bin":"B-01"},
+  {"sku":"JAM-02","name":"Fig jam","price":480,"cost":240,"stock":5,"min":12,"supplier":"s2","pack":12,"weight_g":450,"bin":"B-02"},
+  {"sku":"HON-01","name":"Heather honey","price":890,"cost":460,"stock":18,"min":10,"supplier":"s2","pack":6,"weight_g":520,"bin":"B-03"},
+  {"sku":"BIS-01","name":"Oat biscuits, box of 12","price":1140,"cost":620,"stock":30,"min":15,"supplier":"s3","pack":6,"weight_g":1200,"bin":"C-01"},
+  {"sku":"CHO-01","name":"Dark chocolate, box of 20","price":2600,"cost":1450,"stock":11,"min":8,"supplier":"s3","pack":4,"weight_g":1800,"bin":"C-02"},
+  {"sku":"OIL-01","name":"Olive oil, 5 l","price":3950,"cost":2400,"stock":7,"min":7,"supplier":"s3","pack":2,"weight_g":5200,"bin":"D-01"},
+  {"sku":"SOA-01","name":"Hand soap, box of 6","price":1575,"cost":820,"stock":22,"min":10,"supplier":"s3","pack":6,"weight_g":900,"bin":"D-02"}
+]
