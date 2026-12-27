@@ -41,7 +41,7 @@ pub(super) use take::{finishing, step};
 pub use told::{shell as told_shell, take as told_take, take_shell};
 
 /// The most of its last message a result carries [D3006].
-const LAST: usize = 4 << 10;
+const LAST: usize = 16 << 10;
 
 /// How long a turn that ended with silent background work still running waits for that work to
 /// wake it before reporting (e.g. a dev server left running); active background work (emitting

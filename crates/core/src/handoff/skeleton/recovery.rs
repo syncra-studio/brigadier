@@ -5,7 +5,8 @@
 use super::super::text::{clock, head_lines, tail_lines};
 use super::super::{Past, board, estimate, note, open, pointers, records, room, skills, state};
 use super::blocks::{clean, peer_body, receipt, words};
-use super::live::shares;
+use super::fact::{FactOpen, report};
+use super::live::{checks, shares};
 use super::rules::ruling;
 use super::waiting;
 use crate::archive::Entry;
@@ -19,6 +20,13 @@ const LEAST: usize = 4_000;
 /// left out may take.
 const STATE: usize = 2_000;
 const LEFT_OUT: usize = 400;
+/// What the newest messages share, and the user's opening goal gets, however much came since.
+const NEWEST: usize = 800;
+const GOAL: usize = 400;
+/// The most Overnight's line may take: what the user said yes to has no limit of its own.
+const NIGHT: usize = 1_000;
+/// How many of the newest checks and worker reports get a line each.
+const RECENT: usize = 3;
 /// The most one decision may take, and what a long one is cut to before the oldest are left out.
 const LONG: usize = 1_000;
 const SHORT: usize = 240;
@@ -53,7 +61,7 @@ struct Said {
     label: String,
     asked: String,
     text: String,
-    /// What it always gets, as one of the newest messages.
+    /// What it always gets, as one of the newest messages or the opening goal.
     sure: Option<usize>,
 }
 
@@ -72,7 +80,7 @@ impl Said {
 }
 
 /// Every decision, newest first, but the message that `brought` the brief; `last`, the newest
-/// messages, always get their room.
+/// messages, always get their room, as does the user's first when no brief says the goal.
 fn said(
     spec: &Spec,
     p: &Past,
@@ -108,21 +116,31 @@ fn said(
         text: cut(text, LONG),
         sure: None,
     });
+    let goal = (p.entries.iter()).find(|e| lead.is_none() && by_user(e));
     let messages = (p.entries.iter())
         .filter(|e| by_user(e) || from_lead(e, lead))
         .filter(|e| brought.is_none_or(|b| b.at != e.at))
         .map(|e| {
             let text = body(spec, e);
             let user = e.from == "user";
+            let who = match (user, goal.is_some_and(|g| g.at == e.at)) {
+                (true, true) => "user, their opening goal",
+                (true, _) => "user",
+                _ => "your lead",
+            };
+            let sure = match last.iter().any(|l| l.at == e.at) {
+                true => Some(NEWEST / last.len()),
+                false => goal.filter(|g| g.at == e.at).map(|_| GOAL),
+            };
             Said {
                 rank: if !user || ruling(&text) { 2 } else { 3 },
                 ts: e.ts,
                 at: e.at.clone(),
                 user,
-                label: format!("#{} {}", e.at, if user { "user" } else { "your lead" }),
+                label: format!("#{} {who}", e.at),
                 asked: String::new(),
                 text: cut(&text, LONG),
-                sure: (last.iter().any(|l| l.at == e.at)).then(|| 800 / last.len()),
+                sure,
             }
         });
     let mut all: Vec<Said> = kept.chain(answers).chain(messages).collect();
@@ -155,8 +173,17 @@ pub(super) fn body(spec: &Spec, e: &Entry) -> String {
 fn decided(id: &str, all: &[Said], end: u64, max: usize) -> String {
     let size = |i: usize, most: usize| len(&all[i].line(end, most));
     let mut most: Vec<Option<usize>> = all.iter().map(|s| s.sure).collect();
-    let sure = (0..all.len()).filter_map(|i| Some(size(i, all[i].sure?)));
-    let mut left = max.saturating_sub(LEFT_OUT + sure.sum::<usize>());
+    let sure = |most: &[Option<usize>]| -> usize {
+        (0..all.len()).filter_map(|i| Some(size(i, most[i]?))).sum()
+    };
+    // Those sure of their room share what there is when it's short.
+    let room = max.saturating_sub(LEFT_OUT);
+    if sure(&most) > room {
+        let each = room / most.iter().flatten().count().max(1);
+        let each = each.saturating_sub(60).max(80);
+        (most.iter_mut().flatten()).for_each(|m| *m = each.min(*m));
+    }
+    let mut left = room.saturating_sub(sure(&most));
     for rank in 0..4 {
         let mine: Vec<usize> = (0..all.len())
             .filter(|&i| all[i].rank == rank && all[i].sure.is_none())
@@ -213,8 +240,8 @@ fn decided(id: &str, all: &[Said], end: u64, max: usize) -> String {
     out
 }
 
-/// The newest messages, where the turn stood, and the last thing that came in from anyone else
-/// but those in `waiting`.
+/// The newest messages, where the turn stood, the last thing another session said since, and the
+/// newest worker reports and checks, but nothing from those in `waiting`.
 fn here(
     spec: &Spec,
     f: &Fold,
@@ -249,24 +276,43 @@ fn here(
     }
     let after = last.iter().map(|e| records::key(&e.at)).max();
     let since = (p.entries.iter())
-        .rfind(|e| {
-            matches!(e.from, "worker" | "peer")
-                && !from_lead(e, lead)
-                && !waiting.iter().any(|w| w.0 == e.who)
-        })
+        .rfind(|e| e.from == "peer" && !from_lead(e, lead) && !waiting.iter().any(|w| w.0 == e.who))
         .filter(|e| after.is_none_or(|l| records::key(&e.at) > l));
     if let Some(e) = since {
-        let what = match e.from {
-            "worker" => "From worker",
-            _ => "From session",
-        };
         out += &format!(
-            "- {what} {} since then, the newest (#{}, {}): {}\n",
+            "- From session {} since then, the newest (#{}, {}): {}\n",
             e.who,
             e.at,
             clock(e.ts, p.end),
             cut(&body(spec, e), 300)
         );
+    }
+    // One message may bring several workers' reports, the oldest first.
+    let reports = (p.entries.iter().rev())
+        .filter(|e| e.from == "worker" && !waiting.iter().any(|w| w.0 == e.who))
+        .flat_map(|e| match report(e) {
+            FactOpen::Worker { items, .. } => items.into_iter().rev().map(|i| (e, i)).collect(),
+            _ => vec![],
+        });
+    let reports: Vec<_> = reports.take(RECENT).collect();
+    if !reports.is_empty() {
+        out += "- The newest worker reports, the newest first:\n";
+    }
+    for (e, (head, words)) in reports {
+        out += &format!(
+            "  - #{}, {}: {} {}\n",
+            e.at,
+            clock(e.ts, p.end),
+            cut(&head, 120),
+            cut(&words, 160)
+        );
+    }
+    let checks = checks(&spec.id, p);
+    if !checks.is_empty() {
+        out += "- Your newest checks, the newest first:\n";
+    }
+    for (cmd, verdict) in checks.iter().rev().take(RECENT) {
+        out += &format!("  - `{}`: {verdict}\n", cut(cmd, 100));
     }
     if let Some(e) = p.entries.iter().rfind(|e| e.from == "agent") {
         let at = clock(e.ts, p.end);
@@ -385,6 +431,19 @@ pub(in super::super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     );
     if f.turn.is_some() {
         top += MID_TURN;
+        // Said once a conversation: between turns the next message says them again itself.
+        let reads = spec.opts.get("reads").map(String::as_str);
+        let note = (spec.opts.get("note")).map(|n| crate::message::notes::lead(n, reads));
+        let night = crate::overnight::load(&spec.dir).lead().map(|l| match len(&l) > NIGHT {
+            true => format!(
+                "{} (\"…\" marks where it's cut: `brigadier search \"overnight ready\" --in {id}` finds all you may do alone; read it before you do any of it.)",
+                cut(&l, NIGHT)
+            ),
+            false => l,
+        });
+        for line in [note, night] {
+            top += &line.map_or(String::new(), |l| format!("{l}\n"));
+        }
     }
     top += "\n## Decided, the newest first: a newer line wins over an older one\n";
     let here = here(spec, f, p, &last, lead, &waiting::list(spec, p, lead));
@@ -392,7 +451,9 @@ pub(in super::super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let state: usize = now.iter().map(|s| s.len()).sum();
     let draw = |most: usize| {
         let left = most.saturating_sub(len(&top) + len(&here) + len(&rest));
-        let mut room = left.saturating_sub(state.min(STATE));
+        // The newest messages and the goal go before the state.
+        let least = left.min(LEFT_OUT + NEWEST + GOAL);
+        let mut room = left.saturating_sub(state.min(STATE)).max(least);
         let brief = brief.as_ref().map_or(String::new(), |b| {
             let at = brought.map_or(String::new(), |e| format!(" (#{})", e.at));
             let head =

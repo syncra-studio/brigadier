@@ -48,6 +48,32 @@ fn sent(spec: &Spec, p: &Past) -> String {
     )
 }
 
+/// What each step of session `id` ran with `brigadier check`, by any path to it, with its last
+/// verdict and where that is, the newest last.
+pub(super) fn checks(id: &str, p: &Past) -> Vec<(String, String)> {
+    let mut checks = Vec::<(String, String)>::new();
+    for (i, e) in p.entries.iter().enumerate() {
+        if e.from != "tool" {
+            continue;
+        }
+        // One step has one verdict, however many it ran.
+        let cmd = head(&crate::adapters::checks(&e.text).join("; "), 160);
+        if cmd.is_empty() {
+            continue;
+        }
+        let (verdict, ref_at) = match p.outcomes.get(&i) {
+            Some(("error", done_at)) => ("failed", done_at.as_str()),
+            Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
+            Some(("done", _)) if e.out.is_empty() => ("finished (no output)", e.at.as_str()),
+            Some(("done", _)) => ("finished with output", e.at.as_str()),
+            _ => ("not finished", e.at.as_str()),
+        };
+        checks.retain(|(c, _)| *c != cmd);
+        checks.push((cmd, format!("{verdict} [ref: {id}#{ref_at}]")));
+    }
+    checks
+}
+
 /// The File & Git Delta Index: each check's last verdict, then every file the session's steps
 /// changed, newest change first, each with that change's reference; within `max` characters.
 fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
@@ -59,27 +85,14 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
             .find_map(|b| f.strip_prefix(b)?.strip_prefix('/'));
         rel.unwrap_or(f).to_string()
     };
-    let (mut files, mut checks) = (Vec::<(String, &str)>::new(), Vec::<(String, String)>::new());
-    for (i, e) in p.entries.iter().enumerate() {
+    let mut files = Vec::<(String, &str)>::new();
+    for e in &p.entries {
         for f in e.files.iter().map(|f| rel(f)) {
             files.retain(|(x, _)| *x != f);
             files.push((f, &e.at));
         }
-        let Some(at) = e.text.find("brigadier check ").filter(|_| e.from == "tool") else {
-            continue;
-        };
-        let line = e.text[at..].lines().next().unwrap_or("");
-        let cmd = head(line.split("\",").next().unwrap_or(line), 160).replace("\\\"", "\"");
-        let (verdict, ref_at) = match p.outcomes.get(&i) {
-            Some(("error", done_at)) => ("failed", done_at.as_str()),
-            Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
-            Some(("done", _)) if e.out.is_empty() => ("finished (no output)", e.at.as_str()),
-            Some(("done", _)) => ("finished with output", e.at.as_str()),
-            _ => ("not finished", e.at.as_str()),
-        };
-        checks.retain(|(c, _)| *c != cmd);
-        checks.push((cmd, format!("{verdict} [ref: {id}#{ref_at}]")));
     }
+    let checks = checks(id, p);
     if files.is_empty() && checks.is_empty() {
         return String::new();
     }

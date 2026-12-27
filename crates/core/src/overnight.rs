@@ -244,7 +244,7 @@ pub fn line(dir: &Path, origin: &str) -> Option<String> {
 }
 
 /// Whether the agent of `spec` doesn't know `line` yet: another Overnight says even the same anew.
-pub(crate) fn due(spec: &crate::Spec, f: &crate::fold::Fold, line: &str) -> bool {
+pub fn due(spec: &crate::Spec, f: &crate::fold::Fold, line: &str) -> bool {
     let text = format!("{} {line}", load(&spec.dir).on);
     crate::message::context::marks::due(spec, f, "overnight-told.json", &text)
 }
