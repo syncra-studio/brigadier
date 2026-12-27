@@ -181,6 +181,10 @@ pub fn find(data: &Path, history: &[PathBuf]) -> io::Result<Vec<Value>> {
         if read >= MAX_FOLDERS || Instant::now() >= deadline {
             break;
         }
+        // Even resolving a path in a protected folder may ask; what a link leads to is checked below.
+        if !usable(&dir) {
+            continue;
+        }
         // `~/code` and `~/Code` are one folder on a case-insensitive disk.
         let Ok(dir) = brigadier_frames::canonical(&dir) else {
             continue;
@@ -201,6 +205,9 @@ pub fn find(data: &Path, history: &[PathBuf]) -> io::Result<Vec<Value>> {
                 continue;
             }
             let path = entry.path();
+            if !usable(&path) {
+                continue;
+            }
             if path.join(".git").is_dir() {
                 found.push(path);
             } else if depth > 1 && !SKIPPED.contains(&name.as_ref()) {
