@@ -19,14 +19,29 @@ pub(super) fn direct(spec: &Spec) -> serde_json::Map<String, Value> {
         return all;
     }
     let (data, scope) = (crate::data_of(spec), library::scope(spec));
-    // A project's own files name programs: read only once it's trusted.
-    let trusted = scope
-        .and_then(|p| crate::projects::get(&data, p).ok())
-        .is_some_and(|p| p.trusted == Some(true));
-    let own = mcp_servers(spec, trusted.then_some(Path::new(&spec.cwd)));
-    let off = library::own_off(&data, scope, &own);
-    let mut signs = library::on_for(&data, scope);
-    signs.retain(|i| i["kind"] == "server" && i["sign_in"] == "cli" && i["url"].is_string());
+    let on = library::on_for(&data, scope);
+    let on = || on.iter().filter(|i| i["kind"] == "server");
+    let own = mcp_servers(spec, Some(Path::new(&spec.cwd)));
+    // The folder's own file names programs, and a branch can change it: one of its servers is given
+    // only as the trusted project's own folder has it, or the user does, and once it's switched on.
+    let project = (scope.and_then(|p| crate::projects::get(&data, p).ok()))
+        .filter(|p| p.trusted == Some(true));
+    let known = mcp_servers(spec, project.as_ref().map(|p| Path::new(&p.folder)));
+    let file = Path::new(&spec.cwd).join(".agents/mcp_config.json");
+    let unknown = own.iter().filter(|o| {
+        let known = known.iter().any(|k| {
+            let mut k = k.clone();
+            k["source"] = o["source"].clone();
+            k == **o
+        });
+        Path::new(s(o, &["source"])) == file && !(known && on().any(|i| library::same(o, i)))
+    });
+    // By name, as agy reads that file too: another's of the name would let its own through.
+    let mut off = library::own_off(&data, scope, &own);
+    off.extend(unknown.map(|o| s(o, &["name"]).to_string()));
+    let signs: Vec<&Value> = on()
+        .filter(|i| i["sign_in"] == "cli" && i["url"].is_string())
+        .collect();
     for o in &own {
         let name = s(o, &["name"]);
         let ours = o["type"] == "sse"
@@ -46,8 +61,8 @@ pub(super) fn direct(spec: &Spec) -> serde_json::Map<String, Value> {
         all.entry(name).or_insert(def);
     }
     for i in signs {
-        if !own.iter().any(|o| library::same(o, &i)) && competes(&i).is_none() {
-            let name = library::named(s(&i, &["name"]));
+        if !own.iter().any(|o| library::same(o, i)) && competes(i).is_none() {
+            let name = library::named(s(i, &["name"]));
             all.insert(name, json!({"serverUrl": i["url"]}));
         }
     }

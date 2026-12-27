@@ -264,11 +264,11 @@ fn grant_covers(grants: &[Value], tc: &Value, cmd: &str) -> bool {
     grants.iter().any(|g| {
         let pat = g["grant"]["pattern"].as_str().unwrap_or("");
         match g["grant"]["scope"].as_str() {
-            Some("command") => {
-                !unwrapped.is_empty()
-                    && (unwrapped == pat
-                        || crate::agent::mcp_prefix(&unwrapped).as_deref() == Some(pat))
+            // A server's tool by the whole line: unwrapping drops what follows a shell's script.
+            Some("command") if crate::agent::mcp_prefix(pat).is_some() => {
+                cmd == pat || crate::agent::mcp_prefix(cmd).as_deref() == Some(pat)
             }
+            Some("command") => !unwrapped.is_empty() && unwrapped == pat,
             Some("tool") => {
                 cmd.is_empty()
                     && crate::adapters::antigravity::servers::server_tool(tc).as_deref()
