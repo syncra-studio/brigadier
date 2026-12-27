@@ -6,6 +6,7 @@ use super::super::text::{head, upto};
 use super::super::{Past, note, records};
 use super::blocks::{clip, words};
 use crate::Spec;
+use crate::archive::Entry;
 
 /// Minimum body length (in characters) Section 1 water-fills pinned rules down to before dropping,
 /// and how many newest rules/answers stay whole while older lines shrink.
@@ -17,22 +18,25 @@ const PIN_MAX: usize = 1_000;
 const SHORT: usize = 240;
 const LATEST: usize = 2;
 
-struct Pin {
+struct Pin<'a> {
     prefix: String,
     asked: String,
     body: String,
-    /// The most of its body shown while nothing has to shrink.
-    max: usize,
+    /// One of the user's latest messages, its body whole until `fit_latest` knows its room.
+    latest: Option<&'a Entry>,
 }
 
-impl Pin {
+impl Pin<'_> {
     fn render(&self, q_max: usize, b_max: usize) -> String {
         let asked = match (self.asked.is_empty(), q_max) {
             (true, _) | (_, 0) => String::new(),
             (false, q) => format!(" ({})", head(&self.asked, q)),
         };
-        let b_max = if b_max < PIN_MAX { b_max } else { self.max };
-        format!("{}{asked} {}\n", self.prefix, head(&self.body, b_max))
+        let body = match self.latest.is_some() && b_max >= PIN_MAX {
+            true => self.body.clone(),
+            false => head(&self.body, b_max),
+        };
+        format!("{}{asked} {body}\n", self.prefix)
     }
 }
 
@@ -176,7 +180,8 @@ fn ruling(text: &str) -> bool {
 /// language stays), and every card answer with the question it answered.
 pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     let id = spec.id.as_str();
-    let mut users = p.entries.iter().filter(|e| e.from == "user");
+    // A `!` command's output reads as theirs too, but is no word of theirs.
+    let mut users = (p.entries.iter()).filter(|e| e.from == "user" && e.who.is_empty());
     let first = users.next();
     let users: Vec<_> = users.collect();
     let latest = users.len().saturating_sub(LATEST);
@@ -184,19 +189,18 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     let mut pinned: Vec<(_, Pin)> = (users.into_iter().enumerate())
         .filter(|(i, e)| *i >= latest || short(&e.text) || ruling(&e.text))
         .map(|(i, e)| {
-            // The latest ones whole, within the share pinned lines always have.
-            let max = match i >= latest {
-                true => (cap / 2 / LATEST).max(PIN_MAX),
-                false => PIN_MAX,
+            let said = words(&spec.dir, e);
+            let said = match i >= latest {
+                true => said.trim_end().to_string(),
+                false => clip(id, e, &said, PIN_MAX).replace('\n', " "),
             };
-            let said = clip(id, e, &words(&spec.dir, e), max).replace('\n', " ");
             (
                 records::key(&e.at),
                 Pin {
                     prefix: format!("- [{id}#{} user]", e.at),
                     asked: String::new(),
                     body: said,
-                    max,
+                    latest: (i >= latest).then_some(e),
                 },
             )
         })
@@ -220,12 +224,12 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
                 prefix: format!("- [{id}#{at} answer{who}]"),
                 asked,
                 body: head(text.trim(), PIN_MAX),
-                max: PIN_MAX,
+                latest: None,
             },
         ));
     }
     pinned.sort_by_key(|(ord, _)| *ord);
-    let pinned: Vec<Pin> = pinned.into_iter().map(|(_, pin)| pin).collect();
+    let mut pinned: Vec<Pin> = pinned.into_iter().map(|(_, pin)| pin).collect();
     let pinned_full: usize = pinned
         .iter()
         .map(|pin| pin.render(ASKED_MAX, PIN_MAX).len())
@@ -283,8 +287,30 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
         out += "(all user messages are in Sections 2–3 below)\n";
     }
     let left = put(&mut out, &lines, base, id, p);
+    let share = (cap / 2 / LATEST).max(PIN_MAX);
+    fit_latest(&mut pinned, left + room, share, id);
     put_pinned(&mut out, &pinned, left + room, id, p);
     out
+}
+
+/// Cuts the user's latest messages only where the pinned lines don't fit `left` bytes with them
+/// whole: to the most that fits, and never under `share` characters each.
+fn fit_latest(pinned: &mut [Pin], left: usize, share: usize, id: &str) {
+    let cut = |pin: &Pin, max| pin.latest.map(|e| clip(id, e, &pin.body, max));
+    let size = |max| -> usize {
+        (pinned.iter())
+            .map(|pin| match cut(pin, max) {
+                Some(body) => pin.prefix.len() + body.len() + 2,
+                None => pin.render(ASKED_MAX, PIN_MAX).len(),
+            })
+            .sum()
+    };
+    // `clip` keeps three quarters of its `max` where it cuts.
+    let most = (left / 3 * 4).max(share);
+    let max = super::fit_ceiling(share, most, left, size).unwrap_or(share);
+    for pin in pinned {
+        pin.body = cut(pin, max).unwrap_or(std::mem::take(&mut pin.body));
+    }
 }
 
 /// Renders `pinned` within `left` bytes: full verbatim when it fits, then trims card questions

@@ -25,42 +25,51 @@ const TAKES: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 /// How long a finished result waits, from the first one, for the lead's other workers'.
 const GROUP_MS: u64 = 60_000;
 
-/// The most the results of one message carry together, and what a cut one keeps of its words.
+/// The most the results of one message come to together, and the least of its words a cut one
+/// keeps: under that only the command that reads them stays.
 const BATCH: usize = 8 << 10;
-const LEAST: usize = 200;
+const LEAST: usize = 40;
+const WORDS: &str = "\nIts words:\n";
+const CUT: &str = "\n[cut]";
 
-/// The texts of `rs` for one message: past `BATCH` the longest worker's own words are cut first,
-/// the oldest of equals, each with the command that reads the rest. Nothing else of a result goes.
-pub(super) fn capped(rs: &[&Res]) -> Vec<String> {
+/// The texts of `rs` for one message, which has `beside` more bytes of Brigadier's own: past
+/// `BATCH` the longest worker's own words are cut first, the oldest of equals, each with the
+/// command that reads the rest. Nothing else of a result goes.
+pub(super) fn capped(rs: &[&Res], beside: usize) -> Vec<String> {
     let mut texts: Vec<String> = rs.iter().map(|r| r.text.clone()).collect();
     loop {
-        let over = texts.iter().map(String::len).sum::<usize>();
+        // Each with the blank line that joins it to the next.
+        let over = beside + texts.iter().map(|t| t.len() + 2).sum::<usize>();
         let over = over.saturating_sub(BATCH);
         let longest = (rs.iter().enumerate())
             .filter_map(|(i, r)| Some((i, words(&texts[i], &r.wid)?)))
             .max_by_key(|(i, w)| (w.len(), Reverse(rs[*i].at)))
-            .filter(|(_, w)| over > 0 && w.len() > LEAST + 64);
+            .filter(|_| over > 0);
         let Some((i, w)) = longest else {
             return texts;
         };
         // Half at most each time, so results of one length are cut alike.
         let keep = (w.len() / 2).max(w.len().saturating_sub(over + 64));
         let (t, wid) = (&texts[i], &rs[i].wid);
-        let end = t.floor_char_boundary(w.start + keep.max(LEAST));
         let rest = |whole| super::standing::rest(wid, whole);
-        let tail = t[w.end..].replacen(&rest(true), &rest(false), 1);
-        texts[i] = format!("{}\n[cut]{tail}", &t[..end]);
+        let tail = t[w.end..].strip_prefix(CUT).unwrap_or(&t[w.end..]);
+        let tail = tail.replacen(&rest(true), &rest(false), 1);
+        texts[i] = match keep < LEAST {
+            true => format!("{}{tail}", &t[..w.start - WORDS.len()]),
+            false => format!("{}{CUT}{tail}", &t[..t.floor_char_boundary(w.start + keep)]),
+        };
     }
 }
 
-/// Where a result's text holds its worker's own words, before its recordings and its last lines.
+/// Where a result's text holds its worker's own words, before a cut's mark, its recordings and its
+/// last lines.
 fn words(text: &str, wid: &str) -> Option<Range<usize>> {
-    let lead = "\nIts words:\n";
-    let start = text.find(lead)? + lead.len();
+    let start = text.find(WORDS)? + WORDS.len();
     let last = |whole| text[start..].rfind(&format!("\n{}", super::standing::rest(wid, whole)));
     let end = start + last(true).max(last(false))?;
     let played = text[start..end].rfind("\nIts screen recordings: ");
-    Some(start..played.map_or(end, |at| start + at))
+    let end = played.map_or(end, |at| start + at);
+    Some(start..start + text[start..end].trim_end_matches(CUT).len())
 }
 
 /// Whether what's due waits for more: only finished ones, the first under `GROUP_MS` old, and
@@ -407,7 +416,7 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         .chain(rest.iter().map(|(_, r)| r))
         .collect();
     let others = super::standing::others(data, pid, &sent);
-    let capped = capped(&sent);
+    let capped = capped(&sent, others.len());
     let texts: Vec<&str> = [notes.trim_start()]
         .into_iter()
         .chain(capped.iter().map(String::as_str))
