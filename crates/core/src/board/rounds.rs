@@ -69,6 +69,9 @@ impl Board {
     /// Starts the next round.
     pub fn begin(&mut self, at: u64, free: bool) -> u32 {
         let round = self.last_round() + 1;
+        if self.phase == "designed" {
+            self.phase = "designing".into();
+        }
         self.rounds.push(Round {
             round,
             at,
@@ -80,14 +83,11 @@ impl Board {
     }
 
     /// Ends the round being drawn with what it has, `ready` to build from now: none is no `ready`
-    /// round. The comments its worker had are done with it, or open again. Which it was.
+    /// round. The comments its worker had are done where their design was redrawn, or all were new;
+    /// else open again. Which it was.
     pub fn end(&mut self, state: &str) -> Option<Round> {
         let round = self.going()?.round;
-        // What wasn't redrawn yet answers no comment.
-        let due: Vec<String> = (self.round_designs(round))
-            .filter(|f| !f.seen())
-            .filter_map(|f| f.from.clone())
-            .collect();
+        let fresh = !self.going()?.free && self.round_designs(round).all(|f| f.from.is_none());
         self.clear(round);
         for f in self.frames.iter_mut().filter(|f| f.drawn_in(round)) {
             f.state = "ready".into();
@@ -96,18 +96,22 @@ impl Board {
             "ready" if self.round_designs(round).next().is_none() => "failed",
             state => state,
         };
-        let built = |f: &str| (self.frames.iter()).any(|b| b.id == f && b.kind == "built");
-        let its: Vec<usize> = (0..self.pins.len())
-            .filter(|&i| self.pins[i].state == "working" && !built(&self.pins[i].frame))
+        let redrawn: Vec<String> = (self.round_designs(round))
+            .filter_map(|f| f.from.clone())
             .collect();
-        for i in its {
-            let done = state == "ready" && !due.contains(&self.pins[i].frame);
-            self.pins[i].state = if done { "done" } else { "open" }.into();
-        }
+        self.answered(|f| state == "ready" && (fresh || redrawn.iter().any(|r| r == f)));
         self.list_rounds();
         let r = self.rounds.iter_mut().find(|r| r.round == round)?;
         r.state = state.into();
         Some(r.clone())
+    }
+
+    /// The comments the set's worker has: done on the designs `done` holds for, open again on others.
+    pub fn answered(&mut self, done: impl Fn(&str) -> bool) {
+        let built = |f: &str| (self.frames.iter()).any(|b| b.id == f && b.kind == "built");
+        for p in (self.pins.iter_mut()).filter(|p| p.state == "working" && !built(&p.frame)) {
+            p.state = if done(&p.frame) { "done" } else { "open" }.into();
+        }
     }
 
     /// Takes out what `round` has that can't be seen yet.

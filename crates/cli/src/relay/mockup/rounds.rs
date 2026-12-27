@@ -105,6 +105,8 @@ pub(super) fn start(
                     same: true,
                 };
             }
+            // Its worker hears again those that are still asked for.
+            b.answered(|_| false);
             b.clear(n);
             if let Some(r) = b.rounds.iter_mut().find(|r| r.round == n) {
                 (r.at, r.free) = (now_ms(), false);
@@ -119,9 +121,6 @@ pub(super) fn start(
     };
     for w in &wants {
         b.add_design(round, &w.name, w.from.as_deref());
-    }
-    if b.phase == "designed" {
-        b.phase = "designing".into();
     }
     Started {
         round,
@@ -162,6 +161,10 @@ pub(super) fn join(
     let its = |a: &board::Agent| a.id == me && matches!(a.state.as_str(), "working" | "idle");
     if b.going().is_none() && !c.kept && b.on("", "designer").is_some_and(its) {
         b.begin(now_ms(), true);
+        // At work again, so a Stop reaches it.
+        if let Some(a) = b.agent_mut(me) {
+            (a.state, a.line) = ("working".into(), "Drawing".into());
+        }
     }
     let Some(r) = b.going().cloned() else {
         return Ok(vec![
@@ -228,7 +231,7 @@ pub(super) fn join(
 }
 
 /// Keeps the source of the designs whose round has ended.
-fn sources(dir: &Path, b: &mut Board) {
+pub(super) fn sources(dir: &Path, b: &mut Board) {
     let going = b.going().map(|r| r.round);
     let bare = |f: &Frame| {
         f.kind == "direction"
@@ -251,7 +254,7 @@ fn sources(dir: &Path, b: &mut Board) {
 }
 
 /// Once no set is being drawn, the pictures its worker took for itself go.
-fn clear_looks(dir: &Path, b: &Board) {
+pub(super) fn clear_looks(dir: &Path, b: &Board) {
     if b.all().any(|b| b.going().is_some()) {
         return;
     }

@@ -1,6 +1,7 @@
 //! Ending a board's agents, by the board's own Stop or one's End: the board shows it at once, then
 //! their turns end.
 
+use super::rounds;
 use brigadier_core::board::{self, Agent, Board, Frame};
 use brigadier_core::{self as core};
 use std::collections::BTreeSet;
@@ -9,9 +10,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Ends the turns at work, nothing else: pages, their servers and idle agents stay. The round being
-/// drawn ends with what can be seen. Adds the agents stopped. `only`: that one
+/// drawn ends with what can be seen, its source kept. Adds the agents stopped. `only`: that one
 /// agent.
-pub(super) fn mark(b: &mut Board, only: Option<&str>, stopped: &mut Vec<String>) {
+pub(super) fn mark(dir: &Path, b: &mut Board, only: Option<&str>, stopped: &mut Vec<String>) {
     let (live, at): (Vec<String>, Vec<String>) = (b.agents.iter())
         .filter(|a| at_work(a))
         .filter(|a| only.is_none_or(|w| w == a.id))
@@ -20,18 +21,22 @@ pub(super) fn mark(b: &mut Board, only: Option<&str>, stopped: &mut Vec<String>)
     // The set's worker, or the chat's own agent, stops drawing the round.
     if only.is_none_or(|w| b.on("", "designer").is_some_and(|a| a.id == w)) {
         b.end("stopped");
+        rounds::sources(dir, b);
     }
     halted(b, live, |f| only.is_none() || at.contains(f), stopped);
 }
 
 /// Stops only `frame`'s live agents on `b`: a design's whole round, while it's drawn.
-pub(super) fn mark_frame(b: &mut Board, frame: &str, stopped: &mut Vec<String>) {
+pub(super) fn mark_frame(dir: &Path, b: &mut Board, frame: &str, stopped: &mut Vec<String>) {
     let round = b.frame(frame).filter(|f| f.kind == "direction");
     let round = round.map(Frame::nth_round);
     if round.is_some() && b.going().map(|r| r.round) == round {
         match b.on("", "designer").map(|a| a.id.clone()) {
-            Some(w) => return mark(b, Some(&w), stopped),
-            None => drop(b.end("stopped")),
+            Some(w) => return mark(dir, b, Some(&w), stopped),
+            None => {
+                b.end("stopped");
+                rounds::sources(dir, b);
+            }
         }
     }
     let live: Vec<String> = (b.agents.iter())
@@ -129,7 +134,7 @@ pub(crate) fn ending<T>(data: &Path, lead: &str, wid: &str, halt: impl FnOnce() 
     }
     let marked = board::update_on(&dir, on, |b| {
         let mut live = Vec::new();
-        mark(b, Some(wid), &mut live);
+        mark(&dir, b, Some(wid), &mut live);
         (!live.is_empty()).then_some(()).ok_or_else(String::new)
     });
     if marked.is_err() {
