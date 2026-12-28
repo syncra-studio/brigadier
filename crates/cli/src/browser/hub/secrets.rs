@@ -2,7 +2,7 @@
 //! sub-profiles (`subprofile`) for `brigadier browser`. Secrets stay inside Rust and travel only
 //! to Electron's main process on an approved fill; agents receive only opaque ids and receipts.
 
-use super::cards::{Card, Heard, page, page_site, put_up};
+use super::cards::{Card, Heard, before, page, page_site, put_up};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
@@ -272,6 +272,9 @@ fn fill_credential(
             }
             read["page"].clone()
         };
+        if let Some(heard) = before(&Some(fill_key.clone()), &page(&on)) {
+            return heard;
+        }
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)
         } else {
