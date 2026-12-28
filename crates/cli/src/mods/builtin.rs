@@ -1,4 +1,4 @@
-//! Brigadier's own optional integrations surfaced in Extensions:
+//! Brigadier's own optional integrations surfaced in Plugins:
 //! Mockups, Voice, Computer Use (macOS/Windows), and Simulators (iOS & Android).
 
 use brigadier_core::mods::{self, State, mockups_on, simulators_on};

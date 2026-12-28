@@ -40,7 +40,7 @@ const PHASE_BEGAN = 1;
 const PHASE_CHANGED = 4;
 const PHASE_ENDED = 8;
 const PHASE_CANCELLED = 16;
-/** Where the app's own swipe goes: the main area, and a sheet over it (Notes, Scheduled, Settings, Extensions). */
+/** Where the app's own swipe goes: the main area, and a sheet over it (Notes, Scheduled, Settings, Plugins). */
 const SWIPED = ".content-card, [data-sheet]";
 /** What a two finger scroll moves every way itself, or has its own swipe: a web page, the tab strip, the Mockups tab, a device's screen. */
 const MOVES = 'webview, .brigadier-agent-frame, .session-tab-list, .board-stage, [data-pane="device"]';

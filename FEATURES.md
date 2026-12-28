@@ -16,7 +16,7 @@ says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) show
 - [Overnight](#overnight)
 - [Scheduled](#scheduled)
 - [Pull requests and git](#pull-requests-and-git)
-- [Extensions](#extensions)
+- [Plugins](#plugins)
 - [Terminal, notes and files](#terminal-notes-and-files)
 - [Spaces, windows and many repos](#spaces-windows-and-many-repos)
 - [The chat](#the-chat)
@@ -296,7 +296,7 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - Developer tools: drop an .app or .apk on a view to install and start it, and grant, revoke or reset an
   app's permissions.
 - Every simulator and emulator on your machine lives in one shared pool with per-session views and clear
-  in-use handoffs; create or delete devices in **Extensions › Simulators**.
+  in-use handoffs; create or delete devices in **Plugins › Simulators**.
 - Android sets up with one Install button in about 4 minutes: no Android Studio, no JDK.
 - Works with every agent you run in Brigadier. iOS needs an Apple silicon Mac with Xcode; Android runs
   on Mac, Windows and Linux.
@@ -375,14 +375,17 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 - Each session has ten ports of its own (`BRIGADIER_PORT` to +9), so parallel dev servers never meet.
 - Nothing commits on its own: every git step is yours to click or ask for.
 
-## Extensions
+## Plugins
 
-Add it once, every agent has it. **Extensions** opens as one sheet from a
-favorites tile or ⌘K: **Built in** (**Voice**, **Computer Use**, **Simulators**, **Mockups** and **Phone
-Connections**), **Yours** (your shared library of **Skills** and **MCPs**, grouped under All projects and
-per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
+Add it once, every agent has it. **Plugins** opens as one page from a favorites tile or ⌘K, with one
+search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and what comes with Brigadier: **Mockups**,
+**Voice**, **Computer Use**, **Simulators** and **Phone Connections**) and **Browse** (new ones to add).
+[Plugins](https://brigadier.sh/docs/plugins)
 
-- Brigadier's own **Extensions** install on demand into Brigadier's own `mods/` folder and remove cleanly with
+- A plugin is one row with one switch for its skills, servers and hooks, for every agent and account, in all
+  projects or only the ones you tick. Click any row to see what is inside, where it works and who made it.
+- Paste a link, a server's address, a folder or a command, and Brigadier works out what it is.
+- What comes with Brigadier installs on demand into Brigadier's own `mods/` folder and removes cleanly with
   zero leftover files or CLI config edits. If an agent tries Computer Use or Simulators while it's off,
   the chat row offers **Install** or **Turn on** right in place.
 - Every agent shares one library of skills and MCP servers; workers start lean and pull in a skill or MCP
@@ -394,7 +397,7 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   every running session.
 - Use the connectors you added in your agents' own accounts, once you turn on **Connectors from your agent accounts** in
   **Settings › Behavior**.
-- Brings in the skills and MCP servers your agents already have. Browse extensions, the MCP Registry and
+- Brings in the skills and MCP servers your agents already have. Search the MCP Registry and
   skills.sh in the app.
 
 ## Terminal, notes and files

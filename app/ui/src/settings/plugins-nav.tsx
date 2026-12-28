@@ -1,43 +1,26 @@
-import { useSyncExternalStore } from "react";
-
 import { Cursor, Phone, Plug, Plugin } from "../icons";
 import { Mic } from "../icons/browser";
 import { Grid } from "../icons/tab";
 import { store } from "../onboarding/api";
 import { openSettingsRoute } from "./shell";
 
-/* What the Extensions sheet shows and the way to add it is on, which the composer's Browse and add set too. */
+/* What the Plugins sheet shows: open, its filter, the row opened in it, and whether it was asked for its Browse, which
+ * the composer's Browse and add does. */
 
-// "mcp": the main window's sheet's MCP servers, a service's server among them.
-export type Show = "all" | "service" | "skill" | "server" | "extension" | "mcp";
-export type Way = "catalog" | "folder" | "server";
-type View = { show: Show; add: Way | null };
+/** The one filter: everything, or one kind of it. */
+export type Show = "all" | "plugin" | "skill" | "server";
 
-let view: View = { show: "all", add: null };
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+export const sheet = store<{ open: boolean; detail: string | null; show: Show; browse: boolean }>({ open: false, detail: null, show: "all", browse: false });
 
-export const capsView = (): View => view;
-export const useCapsView = () => useSyncExternalStore(subscribe, () => view);
-export function setCapsView(change: Partial<View>): void {
-  view = { ...view, ...change };
-  for (const listener of listeners) listener();
-}
-
-/** The main window's Extensions sheet (plugins-sheet): open, and the detail of the `plugins/<detail>` route it shows. */
-export const sheet = store<{ open: boolean; detail: string | null }>({ open: false, detail: null });
-/** Opens the sheet at a `plugins` route, on Add's `way` where given; under Skills for a skill, else MCP servers unless it last
- *  showed Skills. */
-export function openExtensionsSheet(route: string, way?: string): void {
+/** Opens the sheet at a `plugins/<detail>` route, that row open and in view; `at` "catalog" brings Browse into view. */
+export function openExtensionsSheet(route: string, at?: string, show: Show = "all"): void {
   const detail = route.startsWith("plugins/") ? decodeURIComponent(route.slice("plugins/".length)) : null;
-  const skill = detail?.startsWith("skill:") || (!detail?.startsWith("server:") && view.show === "skill");
-  setCapsView({ add: (way as Way | undefined) ?? null, show: skill ? "skill" : "mcp" });
-  sheet.set({ open: true, detail });
+  sheet.set({ open: true, detail, show, browse: at === "catalog" });
 }
 
-/** Opens the Extensions sheet, on Add's `way` where given: in the main window, brought forward from a device's. */
-export function openExtensions(way?: Way): void {
-  openSettingsRoute("plugins", undefined, way);
+/** Opens the Plugins sheet, on Browse where asked: in the main window, brought forward from a device's. */
+export function openExtensions(at?: "catalog"): void {
+  openSettingsRoute("plugins", undefined, at);
 }
 
 const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {

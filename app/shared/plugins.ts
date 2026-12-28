@@ -50,12 +50,31 @@ export type Item = {
   /** A skill's folders of the user's own, which Remove leaves. */
   folders?: string[];
   set?: string | null;
+  /** The agent's plugin a found server came with, whose switch covers it (`AgentPlugin.name`). */
+  plugin?: string | null;
+};
+
+/** A plugin the agents have on this computer, with what is inside; one switch covers all of it. */
+export type AgentPlugin = {
+  /** `plugin:<name>`. */
+  key: string;
+  name: string;
+  description: string;
+  maker?: string | null;
+  version?: string | null;
+  on: boolean;
+  scope: Scope;
+  /** The agents that have it, by label: it works in those only. */
+  agents: string[];
+  skills: { name: string; line: string }[];
+  /** What it runs by itself, and in which agent. */
+  hooks: { agent: string; event: string; command: string }[];
 };
 
 /** The page's line. */
-export const PLUGINS_LINE = "What your agents can use, in every project or only some.";
+export const PLUGINS_LINE = "What your agents can use, in every chat you start.";
 
-/** The page's groups, for Settings search; the page and its sidebar draw these words. */
+/** The page's filters, for ⌘K. */
 export const PLUGINS_ROWS = {
   skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
   server: { label: "MCP servers", description: "MCP servers every agent can use, in every project or only some" },
