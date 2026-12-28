@@ -5,6 +5,7 @@ mod accounts;
 pub mod agent;
 mod answers;
 pub mod archived;
+mod args;
 mod attach;
 pub mod browser;
 pub mod cards;
@@ -72,6 +73,7 @@ pub use brigadier_core::title;
 /// process of its own (a `!` command's end).
 pub static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+use args::arg;
 use attach::book::unsent;
 use brigadier_core::{self as core, adapters, fold};
 use brigadier_frames::{log, procs};
@@ -170,12 +172,6 @@ pub(crate) fn parts(args: &[String]) -> io::Result<Value> {
 
 fn has(args: &[String], name: &str) -> bool {
     args.iter().any(|a| a == name)
-}
-
-fn arg(args: &[String], i: usize) -> io::Result<&str> {
-    args.get(i)
-        .map(String::as_str)
-        .ok_or_else(|| io::Error::other(USAGE))
 }
 
 fn call_fn<'a>(data: &'a Path, id: &'a str) -> impl Fn(Value) -> io::Result<Value> + 'a {
