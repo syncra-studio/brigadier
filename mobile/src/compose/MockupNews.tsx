@@ -37,7 +37,7 @@ export function MockupNews({ id, board, news }: Shown & { id: string }) {
   const working = works(news);
   const doing = designs.find(({ is }) => is === "building");
   const at = doing?.at ?? board.rounds?.find((each) => each.round === round)?.at;
-  const words = newsWords(news, designs);
+  const words = newsWords(board, news, designs);
   return (
     <View accessibilityLabel="Mockups" style={s.row}>
       {working ? <Spin><SidebarSpinner width={14} height={14} color={color.foreground} /></Spin> : seen.length > 0 ? (

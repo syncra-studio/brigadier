@@ -60,7 +60,7 @@ function Row({ session, board, news }: { session: string; board: Board; news: Ne
         </span>
       ) : now === "failed" ? <ExclamationMarkCircle className="mx-1 size-icon-md shrink-0 text-destructive" /> : <Stop className="mx-1 size-icon-md shrink-0" />}
       <span role="status" className="flex min-w-0 items-center gap-1.5">
-        <span className={cx("truncate", now === "ready" ? "font-medium" : working && "shimmer")} data-shimmer={working ? "" : undefined}>{newsWords(news, designs)}</span>
+        <span className={cx("truncate", now === "ready" ? "font-medium" : working && "shimmer")} data-shimmer={working ? "" : undefined}>{newsWords(board, news, designs)}</span>
         {now === "ready" && <span aria-hidden className="size-1.5 shrink-0 rounded-capsule bg-link" />}
         {now === "drawing" && !one && <span className="shrink-0 text-muted-foreground tabular-nums">{seen.length} of {designs.length}</span>}
         {working && !!at && <Since at={at} />}

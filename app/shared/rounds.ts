@@ -5,7 +5,7 @@ import { type Board, type BoardAgent, type BoardFrame, designOf, directionsOf, i
 import type { DrawingStep } from "./rows";
 import { onHand, type Worker } from "./workers";
 
-/** `next`: its name is still being thought of. `passed`: another of its round is the one built. */
+/** `next`: one of several whose names are still being thought of. `passed`: another of its round is the one built. */
 export type DesignIs = "next" | "queued" | "drawing" | "changing" | "improving" | "ready" | "stopped" | "failed" | "building" | "built" | "passed";
 /** `at`: since when it is worked on. `held`: why that stands still. `from`: the design whose look stands in till its own is there. `later`: the round that took it further. */
 export type RoundDesign = { frame: BoardFrame; is: DesignIs; at?: number; held?: string; from?: BoardFrame; later?: number };
@@ -14,6 +14,14 @@ export type RoundDesign = { frame: BoardFrame; is: DesignIs; at?: number; held?:
 export const hasLook = (frame: BoardFrame) => frame.state === "ready" || !!frame.good;
 /** The rounds worth turning to: not an older one that ended with nothing to see. */
 export const roundsShown = (board: Board | null | undefined) => roundsOf(board).filter((round) => round === lastRound(board) || isDrawn(board, round) || directionsOf(board, round).some(hasLook));
+/** A round's heading: its set's title, then quietly the round, once there are more, and how one with nothing to see `ended`. `label`: what's read out. */
+export function roundHead(board: Board, round: number): { title: string; rest: string; ended: string; label: string } {
+  const ended = roundsShown(board).includes(round) ? "" : directionsOf(board, round).some((frame) => stateOf(board, frame) === "failed") ? "Failed" : "Stopped";
+  const [title, ...rest] = [board.title, (!board.title || lastRound(board) > 1) && `Round ${round}`, ended].filter(Boolean) as [string, ...string[]];
+  return { title, rest: rest.join(" · "), ended, label: [board.title, `round ${round}`].filter(Boolean).join(", ") };
+}
+/** What a design is called: one with no name yet goes by its set, or, of several, by what is going on. */
+export const nameOf = (board: Board, { frame, is }: RoundDesign) => frame.name || (is === "next" ? "Finding ideas" : board.title || `Round ${roundOf(frame)}`);
 /** Whether it is done, to use and to build. */
 export const isDone = ({ is }: RoundDesign) => is === "ready" || is === "building" || is === "built" || is === "passed";
 /** Its picture for a card in the chat: the whole one where it has no small one. */
@@ -25,7 +33,7 @@ export const drawerOf = (board: Board | null | undefined): BoardAgent | undefine
 export function roundDesigns(board: Board, round: number, step?: DrawingStep | null, held?: string): RoundDesign[] {
   const frames = directionsOf(board, round);
   const shown = roundsShown(board);
-  const named = frames.some(({ name }) => name);
+  const named = frames.length === 1 || frames.some(({ name }) => name);
   const open = frames.filter(({ state }) => state === "drawing");
   const now = open.find(({ name }) => name && name === step?.name) ?? open.find((frame) => !hasLook(frame));
   // One starts as the one before it is there.
@@ -65,8 +73,8 @@ export function newsOf(board: Board): News | null {
 /** Whether what is made now has its worker's own row in the chat's live work, which says so already. */
 export const hasRow = (board: Board, { now }: News, workers: readonly Worker[]) => (now === "drawing" || now === "building") && board.agents.some(({ id }) => workers.some((worker) => worker.id === id && onHand(worker)));
 /** News in words. */
-export function newsWords({ round, now }: News, designs: readonly RoundDesign[]): string {
-  const one = designs.length === 1 ? designs[0]!.frame.name : "";
+export function newsWords(board: Board, { round, now }: News, designs: readonly RoundDesign[]): string {
+  const one = designs.length === 1 ? nameOf(board, designs[0]!) : "";
   switch (now) {
     case "building":
       return `Building ${designs.find(({ is }) => is === "building")?.frame.name ?? ""}`;
@@ -77,6 +85,6 @@ export function newsWords({ round, now }: News, designs: readonly RoundDesign[])
     case "stopped":
       return `Round ${round} was stopped`;
     case "failed":
-      return `${designs.find(({ is }) => is === "failed")?.frame.name || `Round ${round}`} couldn’t be drawn`;
+      return `${designs.find(({ is }) => is === "failed")?.frame.name || one || `Round ${round}`} couldn’t be drawn`;
   }
 }

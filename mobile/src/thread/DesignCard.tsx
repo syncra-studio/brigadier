@@ -6,7 +6,7 @@ import Animated from "react-native-reanimated";
 import { type BuildSays, buildOf, features } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
 import { type Board, type BoardDesign, designOf, isDraft, roundOf, roundOfDesign } from "../../../app/shared/mockup";
-import { hasLook, isDone, type RoundDesign } from "../../../app/shared/rounds";
+import { hasLook, isDone, nameOf, type RoundDesign } from "../../../app/shared/rounds";
 import { failure } from "../../../app/shared/session/run";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Play as PlayIcon, Plus } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
@@ -248,7 +248,7 @@ export function Designs({ board, round, designs, set, onRound }: DesignsProps) {
     );
   });
 
-  const name = design.name || "Finding ideas";
+  const name = nameOf(board, designs[at]!);
   // The row is one line while a short name fits beside everything else in it, else the capsule has a line of its own.
   const scale = Math.min(fontScale, ROW_TEXT);
   const row = Math.min(room, s.row.maxWidth);
@@ -312,7 +312,7 @@ export function Designs({ board, round, designs, set, onRound }: DesignsProps) {
         <Menu
           anchor={menu}
           value={frame.id}
-          options={designs.map((each) => ({ value: each.frame.id, label: each.frame.name || "Finding ideas", hint: HINT[each.is] }))}
+          options={designs.map((each) => ({ value: each.frame.id, label: nameOf(board, each), hint: HINT[each.is] }))}
           onClose={() => setMenu(null)}
           onPick={(frame) => (setMenu(null), haptic.select(), turn(frame))}
         />
