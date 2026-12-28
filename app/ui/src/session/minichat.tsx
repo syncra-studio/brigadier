@@ -131,11 +131,11 @@ export function MiniChat({ over, session, source = answeringSource, active, body
 
   const drag = (event: ReactPointerEvent<HTMLElement>) => {
     dragged.current = false;
-    if (event.button !== 0) return;
+    // A menu opened from the strip is drawn outside it, but its presses still come here.
+    if (event.button !== 0 || !event.currentTarget.contains(event.target as Node)) return;
     // Held from the press on, by what was pressed so its click stays: a live design under the pointer never takes it.
     const el = (event.target as Element).closest<HTMLElement>("button") ?? event.currentTarget;
     const { clientX, clientY, pointerId } = event;
-    if (!event.currentTarget.contains(el)) return;
     el.setPointerCapture(pointerId);
     const from = { h, x };
     let axis: "x" | "y" | null = null;
@@ -238,7 +238,7 @@ export function MiniChat({ over, session, source = answeringSource, active, body
             event.preventDefault();
             event.stopPropagation();
           }}
-          onDoubleClick={(event) => !(event.target as Element).closest("button:not(.minichat-grip)") && slideMinichat(0)}
+          onDoubleClick={(event) => event.currentTarget.contains(event.target as Node) && !(event.target as Element).closest("button:not(.minichat-grip)") && slideMinichat(0)}
         >
           <button type="button" className="minichat-grip" aria-label="Pull the chat up or down, or slide it. The arrow keys do it too" onKeyDown={arrows} onClick={() => (size === "chat" ? go("line") : step(1))} />
           {tools}
