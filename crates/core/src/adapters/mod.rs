@@ -182,7 +182,7 @@ pub trait Adapter: Sync {
     fn mark(&self) -> Option<&'static str> {
         None
     }
-    /// First-run card copy: plain name for newcomers, requirement line, and connected note.
+    /// First-run card copy: plain name for newcomers, requirement line, connected note; its pages.
     fn onboarding(&self) -> links::Onboarding {
         links::Onboarding::default()
     }

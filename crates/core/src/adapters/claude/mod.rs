@@ -79,6 +79,8 @@ impl Adapter for Claude {
             plain_label: Some("Claude"),
             requirement: Some("Needs a paid Claude plan"),
             connected_note: None,
+            docs: Some("https://code.claude.com/docs/en/quickstart"),
+            changelog: Some("https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"),
         }
     }
 

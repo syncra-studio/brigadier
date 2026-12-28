@@ -131,6 +131,8 @@ impl Adapter for OpenCode {
             connected_note: Some(
                 "Some free models may use your chats to improve them. Keep private things out of them.",
             ),
+            docs: Some("https://opencode.ai/docs"),
+            changelog: Some("https://github.com/sst/opencode/releases"),
         }
     }
 

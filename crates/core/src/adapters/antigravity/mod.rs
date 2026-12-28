@@ -77,6 +77,8 @@ impl Adapter for Antigravity {
             plain_label: Some("Google Gemini"),
             requirement: Some("Free with a Google account"),
             connected_note: None,
+            docs: Some("https://antigravity.google/docs/cli/reference"),
+            changelog: Some("https://antigravity.google/docs/changelog"),
         }
     }
 

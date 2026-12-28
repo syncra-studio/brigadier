@@ -94,6 +94,8 @@ impl Adapter for Codex {
             plain_label: Some("ChatGPT"),
             requirement: Some("Needs ChatGPT Plus or higher"),
             connected_note: None,
+            docs: Some("https://developers.openai.com/codex/cli"),
+            changelog: Some("https://github.com/openai/codex/releases"),
         }
     }
 
