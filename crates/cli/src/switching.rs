@@ -7,7 +7,7 @@ pub mod rebirth;
 pub mod reconnect;
 
 use crate::accounts::{accounts_of, agent, change, load, save};
-use crate::owner;
+use crate::{flag, owner};
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
 use brigadier_core::{self as core, Spec, fold};
@@ -18,11 +18,6 @@ use serde_json::{Value, json};
 use std::fs::File;
 use std::io;
 use std::path::Path;
-
-fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    let i = args.iter().position(|a| a == name)?;
-    args.get(i + 1).map(String::as_str)
-}
 
 /// How long an account that hit its limit is skipped by an automatic pick when its CLI gave no
 /// reset time: 5 hours, the shortest plan window (proposed).
