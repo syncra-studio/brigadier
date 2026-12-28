@@ -3,7 +3,7 @@
 //! before another profile than the session's. A lookup gives a few titles and addresses, with no
 //! sign-in's secrets in them. A temporary sub-profile isn't in the registry, so it's never listed.
 
-use super::cards::{self, CARDS, Card};
+use super::cards::{self, Card, Heard};
 use super::parse::Words;
 use super::{HUB, asks, lock, secrets, who};
 use crate::agent::{ago, cap, refuse};
@@ -15,8 +15,7 @@ use brigadier_core::message::context::shown::{address, title};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
 /// The most one lookup gives.
 const MOST: usize = 20;
@@ -258,50 +257,29 @@ fn allowed(
         return Err(heard);
     }
     let id = format!("browser-{}", &core::adapters::uuid()[..8]);
-    let request = json!({"id": id, "action": "browser", "outlives": true, "reason": question, "body": body, "grant": null});
-    let (to, answer) = mpsc::channel();
-    lock(&CARDS).insert(
-        id.clone(),
-        Card {
-            data: data.into(),
-            session: me.into(),
-            key,
-            site: None,
-            approved: born,
-            question: question.into(),
-            tab: String::new(),
-            waiter: Some(to),
-        },
-    );
-    let note =
-        json!({"event": "browser", "item": {"kind": "approval", "id": id, "request": request}});
-    if let Err(e) = crate::owner::call(data, me, json!({"op": "note", "data": note})) {
-        lock(&CARDS).remove(&id);
-        return Err(refuse(&format!("The user couldn't be asked: {e}")));
+    let request = json!({"reason": question, "body": body, "grant": null});
+    let card = Card {
+        data: data.into(),
+        session: me.into(),
+        key,
+        site: None,
+        approved: born,
+        question: question.into(),
+        tab: String::new(),
+        waiter: None,
+    };
+    match cards::put_up(&id, card, request, here) {
+        Ok(Heard::Yes(_)) => Ok(()),
+        Ok(Heard::No(why, by)) => Err(json!({"ok": true, "text": cards::no(by, question, &why)})),
+        Ok(Heard::Gone) => Err(refuse(
+            "The question went before the user answered, so nothing was done.",
+        )),
+        Ok(Heard::Waiting) => Err(crate::cards::waiting(
+            question,
+            "on a yes, make this same call once more; it holds for this session.",
+        )),
+        Err(e) => Err(refuse(&format!("The user couldn't be asked: {e}"))),
     }
-    let until = Instant::now() + crate::cards::WAIT;
-    while here() && Instant::now() < until {
-        match answer.recv_timeout(Duration::from_millis(500)) {
-            Ok((true, ..)) => return Ok(()),
-            Ok((false, why, by)) => {
-                return Err(json!({"ok": true, "text": cards::no(by, question, &why)}));
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err(refuse(
-                    "The question went before the user answered, so nothing was done.",
-                ));
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-    }
-    // Its answer still counts: it comes as a message.
-    if let Some(card) = lock(&CARDS).get_mut(&id) {
-        card.waiter = None;
-    }
-    Err(crate::cards::waiting(
-        question,
-        "on a yes, make this same call once more; it holds for this session.",
-    ))
 }
 
 /// The user's profiles, as (id, name): none being deleted, and no email in a name.

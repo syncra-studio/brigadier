@@ -199,14 +199,10 @@ pub(in crate::sim) fn fill(
             waited: true,
         };
         lock(&CARDS).insert(id.clone(), card);
-        let request = json!({"id": id, "action": "simulator", "outlives": true, "reason": question,
+        let request = json!({"reason": question,
             "body": format!("Brigadier types `{}` straight into {}; the agent never sees the secret.", item.label, d.name),
             "grant": grants.then(|| json!({"scope": "site", "pattern": on}))});
-        if let Err(e) = note(
-            data,
-            me,
-            json!({"kind": "approval", "id": id, "request": request}),
-        ) {
+        if let Err(e) = crate::cards::raise(data, me, &id, request) {
             lock(&CARDS).remove(&id);
             return Err(format!("The user couldn't be asked: {e}"));
         }
@@ -358,11 +354,6 @@ fn text(v: Value) -> String {
     v["text"].as_str().unwrap_or_default().to_string()
 }
 
-fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
-    let data_of = json!({"event": "simulator", "item": item});
-    crate::owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
-}
-
 /// Session `session` was deleted: its fill cards, which outlive a turn, and its answers go.
 pub(in crate::sim) fn ended(session: &str) {
     lock(&CARDS).retain(|_, c| c.session != session);
@@ -398,11 +389,8 @@ pub(in crate::sim) fn answered(
     }
     // Left up by a daemon before this one: nothing is filled.
     let said = mine.map(|_| if allow { "approved" } else { "denied" });
-    note(
-        data,
-        id,
-        json!({"kind": "resolved", "id": request, "decision": said, "by": control["by"]}),
-    )?;
+    let how = json!({"decision": said, "by": control["by"]});
+    crate::cards::settle(data, id, request, how)?;
     let Some(card) = lock(&CARDS).remove(request) else {
         return Ok(json!({"ok": true}));
     };

@@ -13,7 +13,8 @@ use super::still::windows_app;
 #[cfg(not(windows))]
 use super::{Sess, Words};
 use super::{holder, lock, refuse, still};
-use crate::owner;
+pub(super) use crate::cards::level;
+use crate::cards::{raise, settle};
 use brigadier_core::{self as core, adapters};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -61,28 +62,6 @@ pub(super) fn shown(text: &str) -> String {
 
 pub(super) fn name(app: &Path) -> String {
     shown(&app.file_stem().unwrap_or_default().to_string_lossy())
-}
-
-/// Whether session `me` is at Ask now, and its running turn: its saved level, held to Ask in a
-/// folder that isn't trusted. What can't be read is Ask.
-pub(super) fn level(data: &Path, me: &str) -> (bool, Option<String>) {
-    let Ok(spec) = core::load(data, me) else {
-        return (true, None);
-    };
-    let Ok(f) = core::fold(&spec.dir, true) else {
-        return (true, None);
-    };
-    let turn = f.fold.turn.as_ref();
-    let backend = turn.map_or(f.fold.backend.as_str(), |t| t.backend.as_str());
-    let backend = if backend.is_empty() {
-        &spec.backend
-    } else {
-        backend
-    };
-    let held = core::projects::held(data, &spec);
-    let level = adapters::get(backend).map(|a| core::level(&spec, a, held));
-    let asks = !matches!(level, Some(Ok(Some("auto" | "full"))));
-    (asks, turn.map(|t| t.id.clone()))
 }
 
 pub(super) fn born(data: &Path, chat: &str) -> Option<u64> {
@@ -302,11 +281,6 @@ pub(super) fn new_id() -> String {
     format!("computer-{}", &adapters::uuid()[..8])
 }
 
-pub(super) fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
-    let data_of = json!({"event": "computer", "item": item});
-    owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
-}
-
 /// The card, in its session's thread; gone again if it can't be.
 fn show(id: &str) -> io::Result<()> {
     let (data, session, app) = match lock(&ASKS).cards.get(id) {
@@ -318,13 +292,9 @@ fn show(id: &str) -> io::Result<()> {
     let reason = format!("Use {} on your computer?", name(&app));
     #[cfg(not(windows))]
     let reason = format!("Use {} on your Mac?", name(&app));
-    let request = json!({"id": id, "action": "computer", "outlives": true, "reason": reason,
+    let request = json!({"reason": reason,
         "body": format!("Reads, clicks and types in it for the rest of this chat.\n{path}"), "input": path});
-    let shown = note(
-        &data,
-        &session,
-        json!({"kind": "approval", "id": id, "request": request}),
-    );
+    let shown = raise(&data, &session, id, request);
     if shown.is_err() {
         lock(&ASKS).cards.remove(id);
     }
@@ -367,8 +337,7 @@ pub(in crate::computer) fn forget() {
         std::mem::take(&mut a.cards)
     };
     for (id, c) in cards {
-        let settled = json!({"kind": "resolved", "id": id});
-        thread::spawn(move || note(&c.data, &c.session, settled));
+        thread::spawn(move || settle(&c.data, &c.session, &id, json!({})));
     }
 }
 
@@ -408,9 +377,8 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
         // Left up by a daemon before this one, its call gone: nothing is allowed.
         (None, _) => Value::Null,
     };
-    let settled =
-        json!({"kind": "resolved", "id": request, "decision": decision, "by": control["by"]});
-    if let Err(e) = note(data, id, settled) {
+    let how = json!({"decision": decision, "by": control["by"]});
+    if let Err(e) = settle(data, id, request, how) {
         if let Some(c) = lock(&ASKS).cards.get_mut(request) {
             c.answering = false;
         }
