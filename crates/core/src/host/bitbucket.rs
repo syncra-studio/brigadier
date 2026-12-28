@@ -57,19 +57,8 @@ pub(super) fn bb_review_decision(bb: &Value) -> Option<&'static str> {
     }
 }
 
-/// Fetches commit build statuses for `sha` on Bitbucket and shapes them into check items.
-#[allow(dead_code)]
-pub(super) fn fetch_checks(auth: &BbAuth, repo: &Repo, sha: &str) -> Vec<Value> {
-    checks::fetch_checks(auth, repo, sha)
-}
-
 pub(super) fn fetch_checks_for_pr(auth: &BbAuth, repo: &Repo, bb: &Value) -> ChecksRead {
     checks::fetch_checks_for_pr(auth, repo, bb)
-}
-
-#[allow(dead_code)]
-pub(super) fn checks_from_statuses(val: &Value) -> Vec<Value> {
-    checks::checks_from_statuses(val)
 }
 
 /// Builds a `prs.json` row from a Bitbucket PR object + optional head commit checks.

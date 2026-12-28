@@ -266,11 +266,6 @@ pub(super) fn fetch_checks_for_iid(repo: &Repo, iid: u64) -> ChecksRead {
     fetch_checks_read(repo, iid, None)
 }
 
-#[allow(dead_code)]
-pub(super) fn fetch_checks(repo: &Repo, iid: u64) -> Vec<Value> {
-    fetch_checks_read(repo, iid, None).items
-}
-
 fn gl_same_repo(mr: &Value) -> Option<bool> {
     let target = mr["target_project_id"].as_u64()?;
     if mr.get("source_project_id").is_some_and(Value::is_null) {

@@ -149,11 +149,6 @@ pub(super) fn gl_view_state(mr: &Value) -> &'static str {
     }
 }
 
-#[allow(dead_code)]
-pub(super) fn fetch_checks(repo: &Repo, iid: u64) -> Vec<Value> {
-    checks::fetch_checks(repo, iid)
-}
-
 pub(super) fn fetch_checks_for_mr(repo: &Repo, mr: &Value) -> ChecksRead {
     checks::fetch_checks_for_mr(repo, mr)
 }

@@ -7,11 +7,6 @@ use crate::adapters::iso_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-#[allow(dead_code)]
-pub(super) fn fetch_checks(auth: &BbAuth, repo: &Repo, sha: &str) -> Vec<Value> {
-    fetch_checks_at(auth, &repo.host, &repo.path, sha).items
-}
-
 pub(super) fn fetch_checks_for_pr(auth: &BbAuth, repo: &Repo, bb: &Value) -> ChecksRead {
     let sha = bb["source"]["commit"]["hash"].as_str().unwrap_or("");
     if sha.is_empty() {
@@ -78,14 +73,6 @@ fn fetch_checks_at(auth: &BbAuth, host: &str, repo_path: &str, sha: &str) -> Che
         );
     }
     ChecksRead::ok(items)
-}
-
-#[allow(dead_code)]
-pub(super) fn checks_from_statuses(val: &Value) -> Vec<Value> {
-    let Some(values) = val["values"].as_array() else {
-        return Vec::new();
-    };
-    checks_from_status_slice(values)
 }
 
 fn status_sort_key(s: &Value) -> (bool, Option<&str>) {
