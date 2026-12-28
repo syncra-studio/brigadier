@@ -2,17 +2,15 @@
 //! sub-profiles (`subprofile`) for `brigadier browser`. Secrets stay inside Rust and travel only
 //! to Electron's main process on an approved fill; agents receive only opaque ids and receipts.
 
-use super::cards::{CARDS, Card, Heard, page, page_site, put_up};
+use super::cards::{Card, Heard, page, page_site, put_up};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
 use crate::browser::vault::{self, access};
-use crate::owner as host_owner;
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -266,65 +264,36 @@ fn fill_credential(
         let grant = (grants && !site.is_empty()).then(|| json!({"scope": "site", "pattern": site}));
         let id = format!("browser-{}", &core::adapters::uuid()[..8]);
         let request = json!({
-            "id": id,
-            "action": "browser",
-            "outlives": true,
             "reason": question,
             "body": format!("Brigadier types `{}` directly into the page; the agent never sees the secret.", item.label),
             "grant": grant,
             "tab": tab,
         });
-        let (to, answer) = mpsc::channel();
-        lock(&CARDS).insert(
-            id.clone(),
-            Card {
-                data: data.into(),
-                session: me.into(),
-                key: Some(fill_key.clone()),
-                site: (grants && !site.is_empty()).then(|| site.clone()),
-                approved: json!({"credId": item.id, "label": item.label, "site": site, "url": on["url"], "generation": on["generation"]}),
-                question: question.clone(),
-                tab: tab.clone(),
-                waiter: Some(to),
-            },
-        );
-        let note =
-            json!({"event": "browser", "item": {"kind": "approval", "id": id, "request": request}});
-        if let Err(e) = host_owner::call(data, me, json!({"op": "note", "data": note})) {
-            lock(&CARDS).remove(&id);
-            return refuse(&format!("Could not ask permission to fill: {e}"));
-        }
-        let until = Instant::now() + crate::cards::WAIT;
-        let mut granted_now = false;
-        while here() && Instant::now() < until {
-            match answer.recv_timeout(Duration::from_millis(500)) {
-                Ok((true, _, _)) => {
-                    lock(&HUB.grants).remove(&fill_key);
-                    granted_now = true;
-                    break;
-                }
-                Ok((false, why, who_said)) => {
-                    vault::record_activity(
-                        data,
-                        &agent_name,
-                        &item.id,
-                        &item.label,
-                        &site,
-                        "denied",
-                    );
-                    return json!({"ok": true, "text": super::cards::no(who_said, &question, &why)});
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    return refuse("The page changed before the fill was approved.");
-                }
-                Err(RecvTimeoutError::Timeout) => {}
+        let asked = Card {
+            data: data.into(),
+            session: me.into(),
+            key: Some(fill_key.clone()),
+            site: (grants && !site.is_empty()).then(|| site.clone()),
+            approved: json!({"credId": item.id, "label": item.label, "site": site, "url": on["url"], "generation": on["generation"]}),
+            question: question.clone(),
+            tab: tab.clone(),
+            waiter: None,
+        };
+        match put_up(&id, asked, request, here) {
+            Ok(Heard::Yes(_)) => {
+                lock(&HUB.grants).remove(&fill_key);
             }
-        }
-        if !granted_now {
-            if let Some(card) = lock(&CARDS).get_mut(&id) {
-                card.waiter = None;
+            Ok(Heard::No(why, who_said)) => {
+                vault::record_activity(data, &agent_name, &item.id, &item.label, &site, "denied");
+                return json!({"ok": true, "text": super::cards::no(who_said, &question, &why)});
             }
-            return crate::cards::waiting(&question, "call fill again once approved.");
+            Ok(Heard::Gone) => {
+                return refuse("The page changed before the fill was approved.");
+            }
+            Ok(Heard::Waiting) => {
+                return crate::cards::waiting(&question, "call fill again once approved.");
+            }
+            Err(e) => return refuse(&format!("Could not ask permission to fill: {e}")),
         }
         if card {
             match page_site(data, me, &tab, &item.kind, here) {
