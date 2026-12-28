@@ -12,15 +12,15 @@
 use super::fetch_windows::{APP, OFFLINE, Pin, pin, unpack, verify};
 use super::start::{launch, open_helper, start_guard};
 use super::{lock, on};
-use crate::download::sweep;
-use serde_json::Value;
-use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
-use std::process::Command;
+use crate::download::seal as pin;
+use crate::download::{Pinned, Words, install, pinned, sweep};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use std::{fs, process, thread};
+use std::{fs, thread};
 
+const NAME: &str = "Brigadier Computer Use";
 #[cfg(not(windows))]
 const APP: &str = "Brigadier Computer Use.app";
 #[cfg(not(windows))]
@@ -40,44 +40,8 @@ const FIRST: Duration = Duration::from_secs(90);
 #[cfg(not(windows))]
 type Pin = String;
 
-struct Manifest {
-    url: String,
-    sha256: String,
-    pin: Pin,
-    size: u64,
-}
-
-/// This build's helper as computer-use.json says, read from the daemon's real build folder, not
-/// through `bin/current`, which a newer build may move. Read each time: a reinstall of the same
-/// build from another package pins another zip (install.rs). None in a build without one.
-fn manifest() -> Option<Manifest> {
-    let me = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
-    let m: Value =
-        serde_json::from_slice(&fs::read(me.with_file_name("computer-use.json")).ok()?).ok()?;
-    let sha256 = m["sha256"].as_str()?.to_ascii_lowercase();
-    // It names a folder.
-    if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    // It goes into a code requirement.
-    #[cfg(not(windows))]
-    let cdhash = m["cdhash"].as_str()?.to_ascii_lowercase();
-    #[cfg(not(windows))]
-    if cdhash.len() != 40 || !cdhash.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    #[cfg(windows)]
-    let files = pin(&m)?;
-    let size = m["size"].as_u64().filter(|s| *s > 0)?;
-    Some(Manifest {
-        url: m["url"].as_str()?.into(),
-        sha256,
-        #[cfg(not(windows))]
-        pin: cdhash,
-        #[cfg(windows)]
-        pin: files,
-        size,
-    })
+fn manifest() -> Option<Pinned<Pin>> {
+    pinned("computer-use.json", pin)
 }
 
 enum State {
@@ -153,9 +117,9 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
         // download leaves the last build's helper as it was, as it only replaces it once checked.
         #[cfg(not(windows))]
         let done =
-            download(&data, &m).and_then(|()| verify(&app, &m.pin).inspect_err(|_| remove(&app)));
+            download(&data, &m).and_then(|()| verify(&app, &m.seal).inspect_err(|_| remove(&app)));
         #[cfg(windows)]
-        let done = download(&data, &m).and_then(|()| verify(&app, &m.pin));
+        let done = download(&data, &m).and_then(|()| verify(&app, &m.seal));
         #[cfg(windows)]
         let done = super::fetch_windows::after_changed(done);
         #[cfg(windows)]
@@ -226,74 +190,38 @@ pub fn started(data: &Path) {
     }
 }
 
-fn download(data: &Path, m: &Manifest) -> Result<(), String> {
+fn download(data: &Path, m: &Pinned<Pin>) -> Result<(), String> {
     let dir = data.join("computer");
     #[cfg(windows)]
     super::fetch_windows::cache_root(&dir)?;
-    let part = dir.join(format!(".part-{}", process::id()));
-    let stage = dir.join(format!(".stage-{}", process::id()));
-    let done = unpacked(&dir, &part, &stage, m);
-    let _ = fs::remove_file(&part);
-    let _ = fs::remove_dir_all(&stage);
-    if done.is_ok() {
-        sweep(&dir, &m.sha256);
-    }
-    done
-}
-
-fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), String> {
-    // shortcut: room for the zip and its app at 3× the zip, unmeasured; measure if it ever falls short.
-    let need = m.size * 4;
-    let no_space = format!(
-        "Not enough disk space to download Brigadier Computer Use: it needs {} MB free.",
-        need.div_ceil(1_000_000)
-    );
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    if brigadier_core::os::free_bytes(dir).is_some_and(|free| free < need) {
-        return Err(no_space);
-    }
-    let z = crate::download::Zip {
-        name: "Brigadier Computer Use",
-        url: &m.url,
-        size: m.size,
-        sha256: &m.sha256,
+    let words = Words {
+        name: NAME,
         offline: OFFLINE,
         mismatch: MISMATCH,
-        no_space: &no_space,
     };
-    crate::download::zip(&z, part, &|got| {
+    let progress = |got| {
         if let State::Running { done, .. } = &mut *lock(&FETCH) {
             *done = got;
         }
-    })?;
-    #[cfg(windows)]
-    unpack(part, stage, &no_space)?;
-    #[cfg(not(windows))]
-    let ditto = Command::new("/usr/bin/ditto")
-        .args(["-x", "-k"])
-        .arg(part)
-        .arg(stage)
-        .output();
-    #[cfg(not(windows))]
-    match ditto {
-        Ok(o) if o.status.success() => {}
-        Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
-        _ => return Err("Couldn't unpack Brigadier Computer Use. Try again.".into()),
-    }
-    verify(&stage.join(APP), &m.pin)?;
-    #[cfg(not(windows))]
-    return replace(dir, &stage.join(APP), &m.sha256);
-    #[cfg(windows)]
-    let dest = dir.join(&m.sha256);
-    // One there without its app is broken (emptied by hand, a removal cut off): this one takes its
-    // place, or every launch would find none and download again.
-    #[cfg(windows)]
-    if !dest.join(APP).is_dir() {
-        let _ = fs::remove_dir_all(&dest).or_else(|_| fs::remove_file(&dest));
-        fs::rename(stage, &dest).map_err(|e| e.to_string())?;
-    }
-    #[cfg(windows)]
-    Ok(())
+    };
+    install(&dir, &words, m, &progress, &|part, stage, no_space| {
+        #[cfg(windows)]
+        unpack(part, stage, no_space)?;
+        #[cfg(not(windows))]
+        crate::download::unpack(NAME, part, stage, no_space)?;
+        verify(&stage.join(APP), &m.seal)?;
+        #[cfg(not(windows))]
+        return replace(&dir, &stage.join(APP), &m.sha256);
+        #[cfg(windows)]
+        let dest = dir.join(&m.sha256);
+        // One there without its app is broken (emptied by hand, a removal cut off): this one takes
+        // its place, or every launch would find none and download again.
+        #[cfg(windows)]
+        match dest.join(APP).is_dir() {
+            true => Ok(()),
+            false => crate::download::place(stage, &dest),
+        }
+    })
 }
 
 /// Where this build's helper is: one path for every build on macOS, a folder per zip on Windows.
@@ -336,7 +264,7 @@ pub(super) fn remove(app: &Path) {
 #[cfg(not(windows))]
 fn replace(dir: &Path, new: &Path, sha256: &str) -> Result<(), String> {
     let app = dir.join(APP);
-    let old = dir.join(format!(".old-{}", process::id()));
+    let old = dir.join(format!(".old-{}", std::process::id()));
     if app.exists() {
         fs::rename(&app, &old).map_err(|e| e.to_string())?;
     }
@@ -351,7 +279,7 @@ fn replace(dir: &Path, new: &Path, sha256: &str) -> Result<(), String> {
 
 /// The cached helper is still the one this build pins.
 pub(super) fn cached(app: &Path) -> Result<(), String> {
-    verify(app, &manifest().ok_or(MISMATCH)?.pin)
+    verify(app, &manifest().ok_or(MISMATCH)?.seal)
 }
 
 /// The app is whole, the very code the build pinned by its cdhash, and signed as this daemon is:
