@@ -44,15 +44,25 @@ static LOOKED: Mutex<Option<HashMap<String, (Instant, bool)>>> = Mutex::new(None
 type Family = Arc<Vec<(String, BTreeSet<String>)>>;
 static FAMILY: Mutex<Option<HashMap<String, (Instant, Family)>>> = Mutex::new(None);
 
-/// What worker `wid` touches, from its worktree and its claimed repos' now: none without a branch.
+/// What worker `wid` touches, from its worktree and its claimed repos' now: none without a branch,
+/// nor while its worktree is still being made, when every file not there yet reads as deleted.
 pub(crate) fn now(data: &Path, wid: &str) -> Option<Touched> {
     let dir = core::session_dir(data, wid);
+    let making = |dir: &Path| {
+        core::worktree_setup::setup_state(dir, false)["steps"][0]["state"] == "running"
+    };
+    if making(&dir) {
+        return None;
+    }
     let own = core::worktrees::lands(&dir).ok().flatten();
     let mut t = match own.filter(|l| l.branch.is_some()) {
         Some(l) => one(&core::load(data, wid).ok()?.cwd, l, "")?,
         None => Touched::default(),
     };
     for (name, rec) in core::folder::claims(&dir) {
+        if making(&rec) {
+            continue;
+        }
         let (Some(l), Some(cwd)) = (
             core::worktrees::lands(&rec).ok().flatten(),
             core::worktrees::folder(&rec),

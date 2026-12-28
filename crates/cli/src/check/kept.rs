@@ -23,7 +23,8 @@ pub(super) fn record(cmd: &str, exit: i64, dir: &Path) {
     let top = top_and_head(dir);
     let tree = (top.as_ref()).and_then(|(t, ..)| lost::fingerprint(t).ok().flatten());
     let head = top.map(|(_, h, _)| h);
-    let line = json!({"cmd": cmd, "exit": exit, "head": head, "tree": tree, "ts": now_ms()});
+    let line =
+        json!({"cmd": cmd, "exit": exit, "head": head, "tree": tree, "dir": dir, "ts": now_ms()});
     let file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -32,17 +33,47 @@ pub(super) fn record(cmd: &str, exit: i64, dir: &Path) {
 }
 
 /// The exit session folder `dir` recorded for each of `cmds` from `from` to `to` (ms), each its
-/// latest: the first failure's, else 0. None unless every one is recorded.
-pub fn recorded(dir: &Path, cmds: &[String], from: u64, to: u64) -> Option<i64> {
-    let text = std::fs::read_to_string(dir.join(RECORD)).ok()?;
-    let runs: Vec<Value> = (text.lines())
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .filter(|r: &Value| r["ts"].as_u64().is_some_and(|t| (from..=to).contains(&t)))
-        .collect();
+/// latest: the first failure's, else 0. None unless every one is recorded. `timed`: those are one
+/// line's own times, so as many runs as it has checks are its, though its shell filled in what they
+/// name (`brigadier check "$t"`).
+pub fn recorded(dir: &Path, cmds: &[String], from: u64, to: u64, timed: bool) -> Option<i64> {
+    let runs = runs(dir, from, to);
     let exit =
         |cmd: &String| runs.iter().rev().find(|r| r["cmd"] == cmd.as_str())?["exit"].as_i64();
-    let exits = (cmds.iter()).map(exit).collect::<Option<Vec<i64>>>()?;
+    let named = (cmds.iter()).map(exit).collect::<Option<Vec<i64>>>();
+    let exits = match named {
+        None if timed && runs.len() >= cmds.len() => {
+            (runs.iter().map(|r| r["exit"].as_i64())).collect::<Option<_>>()?
+        }
+        named => named?,
+    };
     (!exits.is_empty()).then(|| exits.into_iter().find(|&e| e != 0).unwrap_or(0))
+}
+
+/// The checks session folder `dir` recorded up to `to` (ms) on the very code `cwd`'s checkout holds
+/// now, each by its command with its latest exit there. None of a tree with uncommitted edits.
+pub fn recorded_now(dir: &Path, cwd: &Path, to: u64) -> Vec<(String, i64)> {
+    let tree = top_and_head(cwd).and_then(|(top, ..)| lost::fingerprint(&top).ok().flatten());
+    let Some(tree) = tree else {
+        return vec![];
+    };
+    let mut last: Vec<Value> = vec![];
+    for r in runs(dir, 0, to).into_iter().filter(|r| r["tree"] == *tree) {
+        last.retain(|l| l["cmd"] != r["cmd"] || l["dir"] != r["dir"]);
+        last.push(r);
+    }
+    (last.iter())
+        .filter_map(|r| Some((r["cmd"].as_str()?.to_string(), r["exit"].as_i64()?)))
+        .collect()
+}
+
+/// Session folder `dir`'s recorded runs that ended from `from` to `to` (ms), oldest first.
+fn runs(dir: &Path, from: u64, to: u64) -> Vec<Value> {
+    (std::fs::read_to_string(dir.join(RECORD)).unwrap_or_default())
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter(|r: &Value| r["ts"].as_u64().is_some_and(|t| (from..=to).contains(&t)))
+        .collect()
 }
 
 /// `check --list`: the checks kept for `dir`'s commit, for a lead or reviewer before it reports [D23].
@@ -164,7 +195,8 @@ pub fn kept_for_worker(dir: &Path, wid: &str, cmds: &[String]) -> Option<i64> {
 /// commit now in its repository, those that fail at this commit, each as it's named and with its
 /// output's end: as kept for that commit, else run here. One that never passed on work already in
 /// this commit says nothing of it: it was mistyped, broken before, or passed only on an unmerged
-/// branch. `session`: whose folder has their logs.
+/// branch. Nor does one run under settings its worker made for itself (`seen::own`): run here,
+/// without them, it fails whatever the work. `session`: whose folder has their logs.
 /// shortcut: what this daemon remembers, so a day, and only since it last started.
 pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)> {
     /// When it ran, its exit and its output's end.
@@ -182,6 +214,7 @@ pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)>
         for s in cache.values() {
             if let Slot::Done {
                 exit: 0,
+                own: false,
                 by: who,
                 top: its,
                 head,
@@ -202,6 +235,7 @@ pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)>
         for s in cache.values() {
             if let Slot::Done {
                 exit,
+                own: false,
                 output,
                 at,
                 head,

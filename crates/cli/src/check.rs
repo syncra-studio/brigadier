@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod kept;
 mod seen;
-pub use kept::{broke, kept_at, kept_for, kept_for_worker, recorded};
+pub use kept::{broke, kept_at, kept_for, kept_for_worker, recorded, recorded_now};
 use kept::{list, record};
 use seen::seen;
 
@@ -49,6 +49,7 @@ enum Slot {
         output: String,
         /// Its whole output, in the runner's session folder: gone with that session.
         log: String,
+        own: bool, // Whether it ran under build settings its runner made (`seen::own`).
         by: String,
         at: u64,
         top: PathBuf,
@@ -140,6 +141,7 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
                 exit.to_string(),
                 output.clone(),
                 log.clone(),
+                seen::own().to_string(),
             ];
             let mut ended = ask(end.clone());
             // Restarted while it ran, Brigadier forgot this run: the same key means the same snapshot.
@@ -290,6 +292,7 @@ pub fn daemon(
             a(4).parse().unwrap_or(1),
             a(5),
             a(6),
+            a(7) == "true",
         ),
         "--list" => list(Path::new(a(2))),
         _ => {
@@ -409,7 +412,7 @@ fn begin(
     }
 }
 
-fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Value {
+fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str, own: bool) -> Value {
     let (lock, ready) = &*CACHE;
     let ours = |s: Option<&Slot>| matches!(s, Some(Slot::Running { pid: p, by, .. }) if *p == pid && by == me);
     // Held as running till its last snapshot is taken, so no identical one starts meanwhile.
@@ -449,6 +452,7 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
                     exit,
                     output,
                     log: log.into(),
+                    own,
                     by,
                     at,
                     top,

@@ -387,7 +387,9 @@ pub(super) fn measured_in(
             let cmds = || core::adapters::checks(&r.command);
             // Its own run's exit, as its `brigadier check` recorded it while it ran, else as kept for HEAD.
             let from = r.began.max(began);
-            let own = || crate::check::recorded(dir, &cmds(), from, r.at.saturating_add(5_000));
+            let own = || {
+                crate::check::recorded(dir, &cmds(), from, r.at.saturating_add(5_000), r.began > 0)
+            };
             let kept = (r.exit.is_none() && r.only_checks())
                 .then(|| {
                     own()
@@ -399,9 +401,51 @@ pub(super) fn measured_in(
             } else {
                 None
             };
-            format!("{}.\n", r.said_with(to, disk, kept))
+            // An exit nobody knows says nothing of the work: its own checks of its final code do.
+            let now = match r.exit.or(kept) {
+                None if !cwd.is_empty() => crate::check::recorded_now(dir, Path::new(cwd), to),
+                _ => vec![],
+            };
+            match now.is_empty() {
+                true => format!("{}.\n", r.said_with(to, disk, kept)),
+                false => said_now(&now, &r.command),
+            }
         }
         None => "Checks: NONE — no test or build command recorded in this turn.\n".into(),
     };
     (said + "\n", checks)
+}
+
+/// The Checks line of `now`, the checks a worker ran on its final code with their exits, where its
+/// last test's own exit, `last`'s, isn't known.
+fn said_now(now: &[(String, i64)], last: &str) -> String {
+    /// The most checks it names.
+    const NAMED: usize = 6;
+    let cut = |c: &str| c.chars().take(200).collect::<String>();
+    let list = |all: Vec<String>| {
+        let more = all.len().saturating_sub(NAMED);
+        let named = all.into_iter().take(NAMED).collect::<Vec<_>>().join(", ");
+        match more {
+            0 => named,
+            n => format!("{named} and {n} more"),
+        }
+    };
+    let passed: Vec<String> = (now.iter().filter(|(_, e)| *e == 0))
+        .map(|(c, _)| format!("`{}`", cut(c)))
+        .collect();
+    let failed: Vec<String> = (now.iter().filter(|(_, e)| *e != 0))
+        .map(|(c, e)| format!("`{}` (exit {e})", cut(c)))
+        .collect();
+    let (status, ran) = match (passed.is_empty(), failed.is_empty()) {
+        (_, true) => ("PASSED", format!("passed {}", list(passed))),
+        (true, _) => ("FAILED", format!("failed {}", list(failed))),
+        _ => (
+            "FAILED IN PART",
+            format!("failed {}; it passed {}", list(failed), list(passed)),
+        ),
+    };
+    format!(
+        "Checks: {status} — `brigadier check` on its final code {ran}. Its last test command gave no exit of its own, so it isn't counted: `{}`.\n",
+        cut(last.trim())
+    )
 }
