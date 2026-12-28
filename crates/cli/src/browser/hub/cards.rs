@@ -31,7 +31,7 @@ pub(super) struct Card {
     pub(super) waiter: Option<Sender<(bool, String, &'static str)>>,
 }
 
-pub(super) static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
+static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
 /// The calls the user said no to, with the page each was on and what its agent hears again.
 static NOS: LazyLock<Mutex<HashMap<Key, (Value, String)>>> = LazyLock::new(Mutex::default);
 
