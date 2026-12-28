@@ -403,7 +403,7 @@ fn attempt(
     // A fix turn's queue lock is taken before the fence, as a send and a rewind take them [JR-FX2].
     let fix = link.as_ref().filter(|l| l.review["fix"].is_string());
     let queue = fix.map(|_| crate::queue::hold(&spec.dir)).transpose()?;
-    let (_fence, again) = match fenced(data, &spec, id, &ping)? {
+    let (fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
     };
@@ -437,6 +437,8 @@ fn attempt(
     // The turn it carries on reports in place of the one cut, by the log [D2041].
     if reply["ok"] == true && worker && !ran.is_null() {
         let why = ran["fell_back"].as_str().map(String::from);
+        // Its queue lock is never waited on under the fence.
+        drop(fence);
         crate::routing::set_ran(data, id, ran)?;
         let key = format!("moved:{}", log::now_ms());
         crate::accounts::told(data, id, why.as_deref(), &key)?;
