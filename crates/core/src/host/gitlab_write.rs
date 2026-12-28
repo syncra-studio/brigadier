@@ -1,7 +1,7 @@
 //! GitLab (`glab`) MR creation and write mutations via REST v4 [D1030].
 
 use super::create::Create;
-use super::gitlab::{glab_json, viewer};
+use super::gitlab::{glab_json, part, viewer};
 use super::write::Verdict;
 use super::{GH_SECS, Repo, err};
 use crate::adapters::encode;
@@ -41,7 +41,7 @@ pub(super) fn create(
     committed: bool,
     pushed: bool,
 ) -> io::Result<Value> {
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     let title = if c.draft && !c.title.starts_with("Draft:") && !c.title.starts_with("WIP:") {
         format!("Draft: {}", c.title)
     } else {
@@ -111,7 +111,7 @@ pub(super) fn create(
 pub(super) fn comment(repo: &Repo, number: u64, body: &str) -> io::Result<()> {
     let ep = format!(
         "projects/{}/merge_requests/{number}/notes",
-        encode(&repo.path)
+        part(&repo.path)
     );
     let payload = json!({"body": body}).to_string();
     glab_json(&repo.host, "POST", &ep, Some(&payload), GH_SECS)
@@ -123,7 +123,7 @@ pub(super) fn comment_edit(repo: &Repo, number: u64, id: &str, body: &str) -> io
     let nid = parse_note_id(id)?;
     let ep = format!(
         "projects/{}/merge_requests/{number}/notes/{nid}",
-        encode(&repo.path)
+        part(&repo.path)
     );
     let payload = json!({"body": body}).to_string();
     glab_json(&repo.host, "PUT", &ep, Some(&payload), GH_SECS)
@@ -135,7 +135,7 @@ pub(super) fn comment_delete(repo: &Repo, number: u64, id: &str) -> io::Result<(
     let nid = parse_note_id(id)?;
     let ep = format!(
         "projects/{}/merge_requests/{number}/notes/{nid}",
-        encode(&repo.path)
+        part(&repo.path)
     );
     glab_json(&repo.host, "DELETE", &ep, None, GH_SECS)
         .map(drop)
@@ -150,7 +150,7 @@ pub(super) fn react(
     on: bool,
 ) -> io::Result<()> {
     let emoji = gh_to_gl_reaction(content)?;
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     let base = if let Some(nid_str) = subject.strip_prefix("gl_n_") {
         let nid: u64 = nid_str
             .parse()
@@ -217,7 +217,7 @@ pub(super) fn edit(
     if payload.as_object().is_none_or(|o| o.is_empty()) {
         return err("Nothing to change.");
     }
-    let ep = format!("projects/{}/merge_requests/{number}", encode(&repo.path));
+    let ep = format!("projects/{}/merge_requests/{number}", part(&repo.path));
     glab_json(&repo.host, "PUT", &ep, Some(&payload.to_string()), GH_SECS)
         .map(drop)
         .map_err(io::Error::other)
@@ -227,7 +227,7 @@ pub(super) fn reply(repo: &Repo, number: u64, thread: &str, body: &str) -> io::R
     let disc = strip_disc_prefix(thread);
     let ep = format!(
         "projects/{}/merge_requests/{number}/discussions/{}/notes",
-        encode(&repo.path),
+        part(&repo.path),
         encode(disc)
     );
     let payload = json!({"body": body}).to_string();
@@ -240,7 +240,7 @@ pub(super) fn resolve(repo: &Repo, number: u64, thread: &str, resolved: bool) ->
     let disc = strip_disc_prefix(thread);
     let ep = format!(
         "projects/{}/merge_requests/{number}/discussions/{}",
-        encode(&repo.path),
+        part(&repo.path),
         encode(disc)
     );
     let payload = json!({"resolved": resolved}).to_string();
@@ -265,7 +265,7 @@ pub(super) fn pending(
     if !matches!(side.as_str(), "LEFT" | "RIGHT") {
         return err("A side is LEFT or RIGHT.");
     }
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     let mr_ep = format!("projects/{enc}/merge_requests/{number}");
     let mr = glab_json(&repo.host, "GET", &mr_ep, None, GH_SECS).map_err(io::Error::other)?;
     let refs = &mr["diff_refs"];
@@ -290,7 +290,7 @@ pub(super) fn pending(
 }
 
 pub(super) fn review(repo: &Repo, number: u64, verdict: Verdict, body: &str) -> io::Result<()> {
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     match verdict {
         Verdict::Approve => {
             let ep = format!("projects/{enc}/merge_requests/{number}/approve");
@@ -317,7 +317,7 @@ pub(super) fn review_discard() -> io::Result<()> {
 }
 
 pub(super) fn reviewers(repo: &Repo, number: u64, add: bool, who: &[&str]) -> io::Result<()> {
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     let ep = format!("projects/{enc}/merge_requests/{number}");
     let mr = glab_json(&repo.host, "GET", &ep, None, GH_SECS).map_err(io::Error::other)?;
     let mut ids: Vec<u64> = mr["reviewers"]
@@ -357,7 +357,7 @@ pub(super) fn merge(repo: &Repo, number: u64, method: &str, head: &str) -> io::R
     }
     let ep = format!(
         "projects/{}/merge_requests/{number}/merge",
-        encode(&repo.path)
+        part(&repo.path)
     );
     let mut payload = json!({"squash": method == "squash"});
     if head.len() >= 7 && head.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -369,7 +369,7 @@ pub(super) fn merge(repo: &Repo, number: u64, method: &str, head: &str) -> io::R
 }
 
 pub(super) fn update_branch(repo: &Repo, number: u64, head: Option<&str>) -> io::Result<()> {
-    let ep = format!("projects/{}/merge_requests/{number}", encode(&repo.path));
+    let ep = format!("projects/{}/merge_requests/{number}", part(&repo.path));
     // A rebase takes no expected head of its own.
     if let Some(head) = head {
         let mr = glab_json(&repo.host, "GET", &ep, None, GH_SECS).map_err(io::Error::other)?;
@@ -383,7 +383,7 @@ pub(super) fn update_branch(repo: &Repo, number: u64, head: Option<&str>) -> io:
 }
 
 pub(super) fn automerge(repo: &Repo, number: u64, method: Option<&str>) -> io::Result<()> {
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     match method {
         Some(m) => {
             if !matches!(m, "squash" | "merge" | "rebase") {
@@ -411,7 +411,7 @@ pub(super) fn automerge(repo: &Repo, number: u64, method: Option<&str>) -> io::R
 }
 
 pub(super) fn state(repo: &Repo, number: u64, to: &str) -> io::Result<()> {
-    let ep = format!("projects/{}/merge_requests/{number}", encode(&repo.path));
+    let ep = format!("projects/{}/merge_requests/{number}", part(&repo.path));
     match to {
         "close" | "reopen" => {
             let payload = json!({"state_event": to}).to_string();

@@ -5,7 +5,7 @@ mod page;
 use self::page::{CursorState, QueryPlan, StreamPlan, execute_plans, parse_cursor};
 use super::cache;
 use super::gitlab::{
-    gl_draft, gl_merge_state, gl_state, gl_view_state, glab_api, glab_json, no_glab,
+    gl_draft, gl_merge_state, gl_state, gl_view_state, glab_api, glab_json, no_glab, part,
     verified_viewer,
 };
 use super::query::{self, RepoFilter, Role, State};
@@ -237,7 +237,7 @@ pub(super) fn search_repos(
         .map(|r| {
             (
                 r.host.clone(),
-                format!("projects/{}/merge_requests", encode(&r.path)),
+                format!("projects/{}/merge_requests", part(&r.path)),
             )
         })
         .collect();
@@ -344,7 +344,7 @@ pub(super) fn search_account(
                 .map(|p| {
                     (
                         host.to_string(),
-                        format!("projects/{}/merge_requests", encode(p)),
+                        format!("projects/{}/merge_requests", part(p)),
                     )
                 })
                 .collect(),
@@ -356,7 +356,7 @@ pub(super) fn search_account(
 }
 
 pub(super) fn learn(repo: &Repo) -> String {
-    let ep = format!("projects/{}", encode(&repo.path));
+    let ep = format!("projects/{}", part(&repo.path));
     glab_json(&repo.host, "GET", &ep, None, GH_SECS)
         .ok()
         .and_then(|v| v["default_branch"].as_str().map(String::from))
@@ -367,7 +367,7 @@ pub(super) fn learn(repo: &Repo) -> String {
 pub(super) fn users(repo: &Repo, text: &str) -> io::Result<Value> {
     let ep = format!(
         "projects/{}/users?search={}&per_page=20",
-        encode(&repo.path),
+        part(&repo.path),
         encode(text)
     );
     let val = glab_json(&repo.host, "GET", &ep, None, GH_SECS).map_err(io::Error::other)?;
@@ -396,7 +396,7 @@ pub(super) fn stack(pr: &Pr, repo: &Repo, at: &str, number: u64) -> io::Result<V
             k["base"].as_str().filter(|s| !s.is_empty())?.to_string(),
         ))
     });
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     let (head, base) = match cached {
         Some(pair) => pair,
         None => {
@@ -459,7 +459,7 @@ pub(super) fn stack(pr: &Pr, repo: &Repo, at: &str, number: u64) -> io::Result<V
 }
 
 pub(super) fn generated(repo: &Repo, number: u64) -> io::Result<Value> {
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     let ep = format!("projects/{enc}/merge_requests/{number}");
     let mr = glab_json(&repo.host, "GET", &ep, None, GH_SECS).map_err(io::Error::other)?;
     let Some(head) = mr["sha"].as_str() else {
