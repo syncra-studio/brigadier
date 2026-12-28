@@ -44,6 +44,7 @@ pub(super) fn subprofile_partition(id: &str) -> Result<String, Value> {
     Ok(format!("browser-subprofile-{}", sp.id))
 }
 
+const PAUSED: &str = "The tab is paused by the user; try again once handed back.";
 const VAULT_OFF: &str = "Brigadier Vault is off for agents in Settings › Brigadier Vault, so no saved credential can be listed or filled. Ask the user to sign in in this tab, and go on when they say so.";
 
 /// Handles `credentials`, `ask-secret`, `fill`, and `subprofile` when matched; `None` otherwise.
@@ -256,6 +257,21 @@ fn fill_credential(
             && (level == "full"
                 || (grants && (level == "auto" || vault::has_site_grant(data, &item.id, &site)))));
     if !allowed {
+        // A login's card holds the page it's asked on too: without it, the tab's next read took it
+        // down as one for a page it left.
+        let on = if wallet {
+            on
+        } else {
+            let op = json!({"op": "wait", "tab": tab, "ms": 0});
+            let read = held(&owner(data, me), me, &agent_name, &op, here);
+            if read["result"] == "paused" {
+                return refuse(PAUSED);
+            }
+            if read["result"] != "page" || read["stopped"] == true {
+                return super::text::reply(data, me, w, &op, read);
+            }
+            read["page"].clone()
+        };
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)
         } else {
@@ -339,7 +355,7 @@ fn fill_credential(
         );
     }
     if result["result"] == "paused" {
-        return refuse("The tab is paused by the user; try again once handed back.");
+        return refuse(PAUSED);
     }
     vault::record_activity(data, &agent_name, &item.id, &item.label, &site, "filled");
     let field = if wallet { &item.kind } else { field };
