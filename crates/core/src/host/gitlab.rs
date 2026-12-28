@@ -2,19 +2,16 @@
 
 mod checks;
 
-use super::prs::{Key, kept, mark, row_key_for_repo, same_scope, scoped_key, sort};
-use super::reader::reply;
-use super::row::{ChecksRead, Facts, carry_checks, failed_items, health, tally};
+use super::reader::{Reader, reply};
+use super::row::{ChecksRead, Facts, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo, cache, setup, tool};
 use crate::adapters::{encode, iso_ms};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{LazyLock, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
-const MAX_CONCURRENT: usize = 6;
 const VIEWER_TTL: Duration = Duration::from_secs(10 * 60);
 
 static VIEWERS: LazyLock<Mutex<HashMap<String, (String, Instant)>>> = LazyLock::new(Mutex::default);
@@ -222,227 +219,71 @@ pub(super) fn row_from_gl(mr: &Value, checks: Option<&[Value]>) -> Value {
     })
 }
 
-pub(super) fn read_branch_and_touched(
-    pr: &Pr,
-    repo: &Repo,
-    found: Vec<Key>,
-) -> Result<(Vec<Value>, Option<String>), String> {
-    let old = kept(&pr.dir);
-    let chat = pr.branch.is_empty();
-    let scoped = same_scope(&old, repo, chat);
-    let old_rows: Vec<(Key, &Value)> = if scoped || chat {
-        old["prs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|p| scoped || p["url"].as_str().and_then(super::split_pr_url).is_some())
-            .filter_map(|p| row_key_for_repo(p, repo, chat).map(|k| (k, p)))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let numbers: BTreeSet<Key> = old_rows
-        .iter()
-        .filter(|(_, p)| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
-        .map(|(k, _)| k.clone())
-        .chain(found.into_iter().filter_map(|k| scoped_key(k, repo, chat)))
-        .chain(super::create::attached_for(&pr.dir, repo, chat, &old))
-        .collect();
-    let merged_was = |k: &Key| {
-        old_rows
-            .iter()
-            .find(|(ok, p)| ok == k && p["state"] == "merged")
-            .map(|(_, p)| *p)
-    };
+/// GitLab as the shared PR read asks it.
+pub(super) struct GitLab;
 
-    let (open_mrs, merged_mrs, mut missed) = if chat {
-        (Vec::new(), Vec::new(), None)
-    } else {
-        let enc_repo = encode(&repo.path);
-        let enc_branch = encode(&pr.branch);
-        let (open_res, merged_res) = thread::scope(|s| {
-            let o = s.spawn(|| {
-                let ep = format!(
-                    "projects/{enc_repo}/merge_requests?state=opened&source_branch={enc_branch}&per_page=10&order_by=updated_at&sort=desc"
-                );
-                glab_json(&repo.host, "GET", &ep, None, GH_SECS)
-            });
-            let m = s.spawn(|| {
-                let ep = format!(
-                    "projects/{enc_repo}/merge_requests?state=merged&source_branch={enc_branch}&per_page=10&order_by=updated_at&sort=desc"
-                );
-                glab_json(&repo.host, "GET", &ep, None, GH_SECS)
-            });
-            (
-                o.join()
-                    .unwrap_or_else(|_| Err("GitLab open MR read stopped.".into())),
-                m.join()
-                    .unwrap_or_else(|_| Err("GitLab merged MR read stopped.".into())),
-            )
-        });
-        let open_list = open_res?
-            .as_array()
-            .cloned()
-            .ok_or_else(|| "The host didn't list this branch's MRs.".to_string())?;
-        let (merged_list, merged_err) = match merged_res {
-            Ok(v) => (v.as_array().cloned().unwrap_or_default(), None),
-            Err(why) => (Vec::new(), Some(why)),
-        };
-        (open_list, merged_list, merged_err)
-    };
+impl Reader for GitLab {
+    const HOST: &str = "GitLab";
+    const NOUN: &str = "MR";
+    const NUMBER: &str = "/iid";
+    const HEAD: &str = "/sha";
+    const BASE: &str = "/target_branch";
+    const MERGE_COMMIT: &str = "/merge_commit_sha";
 
-    let local_head = (!chat).then(|| pr.local_head()).flatten();
-    let mine_open: Vec<&Value> = open_mrs
-        .iter()
-        .filter(|m| {
-            gl_state(m) == "open" && checks::gl_belongs(m, repo, &pr.branch, local_head.as_deref())
-        })
-        .collect();
-    let exact = |m: &&&Value| checks::gl_exact(m, local_head.as_deref());
-    let open = mine_open
-        .iter()
-        .filter(exact)
-        .find(|m| m["target_branch"] == pr.base)
-        .or_else(|| mine_open.iter().find(|m| m["target_branch"] == pr.base))
-        .or_else(|| mine_open.iter().find(exact))
-        .or_else(|| mine_open.first())
-        .copied();
-    if !chat {
-        super::note_open(&pr.id, &pr.branch, open.and_then(|m| m["iid"].as_u64()));
+    fn open(_: &Pr, _: Option<&str>, _: &Repo) -> Result<Self, String> {
+        Ok(Self)
     }
-    for m in merged_mrs.iter().filter(|m| {
-        gl_state(m) == "merged" && checks::gl_belongs(m, repo, &pr.branch, local_head.as_deref())
-    }) {
-        if let (Some(h), Some(c), Some(b)) = (
-            m["sha"].as_str(),
-            m["merge_commit_sha"].as_str(),
-            m["target_branch"].as_str(),
-        ) {
-            pr.record_merge_oid(h, c, b);
+
+    fn list(&self, repo: &Repo, branch: &str, merged: bool) -> Result<Value, String> {
+        let ep = format!(
+            "projects/{}/merge_requests?state={}&source_branch={}&per_page=10&order_by=updated_at&sort=desc",
+            encode(&repo.path),
+            if merged { "merged" } else { "opened" },
+            encode(branch)
+        );
+        glab_json(&repo.host, "GET", &ep, None, GH_SECS)
+    }
+
+    fn one(&self, repo: &Repo, number: u64) -> Result<Value, String> {
+        let ep = format!("projects/{}/merge_requests/{number}", encode(&repo.path));
+        glab_json(&repo.host, "GET", &ep, None, GH_SECS)
+    }
+
+    fn checks(&self, repo: &Repo, mr: &Value) -> ChecksRead {
+        checks::fetch_checks_for_mr(repo, mr)
+    }
+
+    fn file(
+        &self,
+        repo: &Repo,
+        path: &str,
+        commit: &str,
+    ) -> Result<Result<String, String>, String> {
+        let ep = format!(
+            "projects/{}/repository/files/{}/raw?ref={}",
+            encode(&repo.path),
+            encode(path),
+            encode(commit)
+        );
+        match glab_api(&repo.host, "GET", &ep, None, GH_SECS) {
+            Err(why) if why.contains("404") || why.contains("Not Found") => Ok(Err(why)),
+            read => read.map(Ok),
         }
     }
 
-    let mut to_fetch: Vec<Key> = Vec::new();
-    for k in numbers.iter().rev() {
-        let (r, n) = k;
-        if r.is_none() && open.is_some_and(|m| m["iid"].as_u64() == Some(*n)) {
-            continue;
-        }
-        if merged_was(k).is_none() {
-            to_fetch.push(k.clone());
-        }
+    fn state(mr: &Value) -> &'static str {
+        gl_state(mr)
     }
 
-    let fetched: Vec<(Key, Result<Value, String>)> = thread::scope(|s| {
-        let mut out = Vec::new();
-        for chunk in to_fetch.chunks(MAX_CONCURRENT) {
-            let handles: Vec<_> = chunk
-                .iter()
-                .map(|k| {
-                    let target = match &k.0 {
-                        Some(other) => repo.at(other),
-                        None => repo.clone(),
-                    };
-                    let n = k.1;
-                    s.spawn(move || {
-                        let ep = format!("projects/{}/merge_requests/{n}", encode(&target.path));
-                        (
-                            k.clone(),
-                            glab_json(&target.host, "GET", &ep, None, GH_SECS),
-                        )
-                    })
-                })
-                .collect();
-            for h in handles {
-                if let Ok(item) = h.join() {
-                    out.push(item);
-                }
-            }
-        }
-        out
-    });
-
-    let mut raw_items: Vec<(Repo, Value)> = Vec::new();
-    if let Some(m) = open {
-        raw_items.push((repo.clone(), m.clone()));
-    }
-    let mut rows: Vec<Value> = Vec::new();
-    for k in numbers.iter().rev() {
-        if let Some(was) = merged_was(k) {
-            rows.push(was.clone());
-            continue;
-        }
-        if let Some((_, res)) = fetched.iter().find(|(fk, _)| fk == k) {
-            match res {
-                Ok(val) => {
-                    let target = match &k.0 {
-                        Some(other) => repo.at(other),
-                        None => repo.clone(),
-                    };
-                    raw_items.push((target, val.clone()));
-                }
-                Err(why) => {
-                    let was = old_rows.iter().find(|(ok, _)| ok == k).map(|(_, p)| *p);
-                    if let Some(was) = was {
-                        rows.push(was.clone());
-                        missed.get_or_insert_with(|| why.clone());
-                    }
-                }
-            }
-        }
+    fn belongs(mr: &Value, repo: &Repo, branch: &str, head: Option<&str>) -> bool {
+        checks::gl_belongs(mr, repo, branch, head)
     }
 
-    let home = if chat { repo.at("") } else { repo.clone() };
-    let checked: Vec<(Value, Option<String>, Option<u64>)> = thread::scope(|s| {
-        let mut out = Vec::new();
-        for chunk in raw_items.chunks(MAX_CONCURRENT) {
-            let handles: Vec<_> = chunk
-                .iter()
-                .map(|(target, mr)| {
-                    let home = &home;
-                    s.spawn(move || {
-                        // When this poll began reading the checks it got, for `keep_at`.
-                        let (checks, err, at) = if gl_state(mr) == "open" {
-                            let at = brigadier_frames::log::now_ms();
-                            let read = checks::fetch_checks_for_mr(target, mr);
-                            let at = read.complete.then_some(at);
-                            (read.complete.then_some(read.items), read.error, at)
-                        } else {
-                            (None, None, None)
-                        };
-                        (mark(row_from_gl(mr, checks.as_deref()), home), err, at)
-                    })
-                })
-                .collect();
-            for h in handles {
-                if let Ok(item) = h.join() {
-                    out.push(item);
-                }
-            }
-        }
-        out
-    });
-    for (row, err, checks_at) in checked {
-        if let Some(at) = checks_at {
-            pr.note_checks_read(&row, at);
-        }
-        rows.push(row);
-        if let Some(why) = err {
-            missed.get_or_insert(why);
-        }
+    fn exact(mr: &Value, _: &Repo, head: Option<&str>) -> bool {
+        checks::gl_exact(mr, head)
     }
-    for p in &mut rows {
-        let pk = row_key_for_repo(p, repo, chat);
-        let was = pk
-            .as_ref()
-            .and_then(|pk| old_rows.iter().find(|(ok, _)| ok == pk).map(|(_, o)| *o));
-        if let Some(was) = was {
-            carry_checks(p, was);
-        }
-        if p["state"] == "open" || was.is_some_and(|o| o["live"] == true || o["state"] == "open") {
-            p["live"] = true.into();
-        }
+
+    fn row(mr: &Value, checks: Option<&[Value]>) -> Value {
+        row_from_gl(mr, checks)
     }
-    sort(&mut rows);
-    Ok((rows, missed))
 }

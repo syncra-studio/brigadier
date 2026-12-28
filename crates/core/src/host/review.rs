@@ -4,6 +4,7 @@
 use super::timeline::nodes;
 use super::view::{keep, kept_files, kept_path, kept_view, now_ms};
 use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, setup};
+use super::{bitbucket::Bitbucket, gitlab::GitLab, reader};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
@@ -82,10 +83,10 @@ impl Pr {
         let resolved = self.resolve_repo(other)?;
         match resolved.kind {
             Kind::GitLab => {
-                return super::gitlab_files::sides(self, &resolved, other, number, path);
+                return reader::sides::<GitLab>(self, &resolved, other, number, path);
             }
             Kind::Bitbucket => {
-                return super::bitbucket_files::sides(self, &resolved, other, number, path);
+                return reader::sides::<Bitbucket>(self, &resolved, other, number, path);
             }
             Kind::GitHub => {}
             _ => return err("PR file sides aren't supported on this host yet."),
