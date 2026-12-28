@@ -6,6 +6,7 @@
 //! `settings star NAME ID on|off` stars one in the model picker, kept as `models_starred`.
 
 use brigadier_core::{self as core, adapters};
+use brigadier_frames::system;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::io;
@@ -213,7 +214,7 @@ fn check_path(a: &dyn adapters::Adapter, path: &Path) -> io::Result<()> {
     if !runs {
         return refuse(format!("{shown} isn't a program that can run."));
     }
-    let out = adapters::probe(path, &adapters::home_path(""), &[], &["--version"], 10)
+    let out = adapters::probe(path, &system::home_path(""), &[], &["--version"], 10)
         .map_err(|e| io::Error::other(format!("{shown} didn't run: {e}")))?;
     let first = String::from_utf8_lossy(&out.stdout)
         .lines()

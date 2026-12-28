@@ -8,6 +8,7 @@
 use super::words::diff_note;
 use super::*;
 use brigadier_core::standing::extensions;
+use brigadier_frames::system;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::thread;
@@ -386,7 +387,7 @@ fn recap(data: &Path, sid: &str) -> bool {
     }
     let child = Some(ping["spawn"].as_u64().unwrap_or(0));
     let call = |req| owner::call(data, sid, req);
-    let cid = format!("rt-{}", &adapters::uuid()[..8]);
+    let cid = format!("rt-{}", &system::uuid()[..8]);
     // Not taken, the next message restarts it on them.
     let _ = core::relevel(&spec, &f.fold, child, &call, &cid);
     true
@@ -436,7 +437,7 @@ fn steer_one(data: &Path, sid: &str) -> bool {
         save_state(&path, &state);
         return true;
     }
-    let cid = format!("rt-{}", &adapters::uuid()[..8]);
+    let cid = format!("rt-{}", &system::uuid()[..8]);
     let note = diff_note(data, &state, &now, &all);
     let reply =
         crate::control::steer_turn(data, &spec, &note, &Value::Null, &cid, "system", "next");

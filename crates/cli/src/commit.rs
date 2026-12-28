@@ -5,6 +5,7 @@
 use brigadier_core::adapters::{self, ModelInfo};
 use brigadier_core::fold::Fold;
 use brigadier_core::{self as core, Run, Spec, writer};
+use brigadier_frames::system;
 use serde_json::Value;
 use std::fs;
 use std::io;
@@ -165,7 +166,7 @@ pub(crate) fn written_in(
     };
     let mut run = check(run, &backend)?;
     let ready = |run: &mut Run, a: &dyn adapters::Adapter| {
-        run.cid = Some(adapters::uuid());
+        run.cid = Some(system::uuid());
         run.dir = writer::home(&spec.dir);
         // It only writes a message: none of the user's skills, servers, plugins or hooks, and no
         // tool, which would only end it (writer.rs) [D771] (proposed).

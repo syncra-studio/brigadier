@@ -6,6 +6,7 @@
 
 use super::*;
 use brigadier_core::{adapters, git::needs, writer};
+use brigadier_frames::system;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -218,7 +219,7 @@ fn look(data: &Path, wid: &str) -> Result<(Look, Value), String> {
     (run.model, run.effort) = (Some(model), info.and_then(|m| m.efforts.first().cloned()));
     run.rules = Some(routing::launch);
     let mut run = run.ruled(&pick.agent)?;
-    (run.cid, run.dir, run.naked) = (Some(adapters::uuid()), writer::home(&spec.dir), true);
+    (run.cid, run.dir, run.naked) = (Some(system::uuid()), writer::home(&spec.dir), true);
     run.opts.insert("no_tools".into(), "1".into());
     run.opts.insert("sealed".into(), "1".into());
     (run.level, run.grants) = (a.can().levels.first().map(|l| l.to_string()), vec![]);

@@ -2,7 +2,6 @@
 
 use super::{CredentialActivity, CredentialGrant, GRANT_TTL_MS, MAX_ACTIVITY};
 use super::{load_unlocked, mutate, now_ms, site_of};
-use brigadier_core as core;
 use std::io;
 use std::path::Path;
 
@@ -49,7 +48,7 @@ pub(crate) fn add_site_grant(
             return;
         }
         vault.grants.push(CredentialGrant {
-            id: format!("grant-{}", &core::adapters::uuid()[..10]),
+            id: format!("grant-{}", &brigadier_frames::system::uuid()[..10]),
             item_id: item_id.to_owned(),
             label: label.to_owned(),
             site: target,

@@ -13,6 +13,7 @@ use super::{HOME_DRAFT, arg, flag};
 use brigadier_core::git::{self, Target};
 use brigadier_core::message::{self, MAX_BYTES, draft_of, file_in, is_image, sent};
 use brigadier_core::{self as core, adapters, check_id};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -201,7 +202,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                     // Its folder is new again, so another hover meanwhile leaves it.
                     let _ = fs::File::open(viewed.join(&id))
                         .and_then(|dir| dir.set_modified(std::time::SystemTime::now()));
-                    let tmp = viewed.join(adapters::uuid());
+                    let tmp = viewed.join(system::uuid());
                     fs::File::create(&tmp)
                         .and_then(|mut to| io::copy(&mut from, &mut to))
                         .and_then(|_| fs::rename(&tmp, &file))

@@ -2,7 +2,8 @@
 //! what came of it once its turn is over.
 
 use super::{MIN, Schedule, change, opt, read};
-use brigadier_core::{self as core, adapters, fold::Fold};
+use brigadier_core::{self as core, fold::Fold};
+use brigadier_frames::system;
 use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -102,7 +103,7 @@ impl Schedule {
 
 fn new_session(data: &Path) -> String {
     loop {
-        let id = format!("s-{}", &adapters::uuid()[..8]);
+        let id = format!("s-{}", &system::uuid()[..8]);
         if !core::session_dir(data, &id).exists() {
             return id;
         }

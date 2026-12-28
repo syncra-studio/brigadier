@@ -190,7 +190,10 @@ pub(crate) fn send_as(
         _ => None,
     };
     let mut out = Out {
-        mid: format!("m{}", core::adapters::uuid()[..13].replace('-', "")),
+        mid: format!(
+            "m{}",
+            brigadier_frames::system::uuid()[..13].replace('-', "")
+        ),
         to: to.into(),
         text: text.into(),
         hop,

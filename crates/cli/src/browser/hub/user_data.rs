@@ -256,7 +256,7 @@ fn allowed(
     if let Some(heard) = cards::before(&key, &cards::page(&born)) {
         return Err(heard);
     }
-    let id = format!("browser-{}", &core::adapters::uuid()[..8]);
+    let id = format!("browser-{}", &brigadier_frames::system::uuid()[..8]);
     let request = json!({"reason": question, "body": body, "grant": null});
     let card = Card {
         data: data.into(),

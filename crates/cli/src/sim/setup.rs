@@ -6,7 +6,7 @@
 //! found (jdk.rs), and it goes with Remove. iOS's runtime comes from `xcodebuild -downloadPlatform`.
 
 use super::{android, emulator, fetch, helper, jdk, lock, records, sdk, simctl, verbs};
-use brigadier_core::adapters::setup::jdk_home;
+use brigadier_frames::system::jdk_home;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, Read};
@@ -197,7 +197,7 @@ const CHECKING: fn() -> Value = || json!({"kind": "checking"});
 
 fn rows(data: &Path) -> Value {
     let out = |c: &mut Command| {
-        let o = brigadier_core::adapters::setup::run(c, 30).ok()?;
+        let o = brigadier_frames::system::run(c, 30).ok()?;
         o.status
             .success()
             .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -314,9 +314,8 @@ const TERMS: &str = "https://developer.android.com/studio/terms";
 pub(super) const REPO: &str = "https://dl.google.com/android/repository/repository2-3.xml";
 
 pub(super) fn curl(args: &[&str], secs: u64) -> Result<Vec<u8>, String> {
-    let o =
-        brigadier_core::adapters::setup::run(Command::new("curl").args(["-fsSL"]).args(args), secs)
-            .map_err(|e| format!("Couldn't download: {e}"))?;
+    let o = brigadier_frames::system::run(Command::new("curl").args(["-fsSL"]).args(args), secs)
+        .map_err(|e| format!("Couldn't download: {e}"))?;
     match o.status.success() {
         true => Ok(o.stdout),
         false => Err(

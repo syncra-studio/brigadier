@@ -45,7 +45,7 @@ pub(super) fn ended(data: &Path, key: &str, why: &str, spent: &Value) {
 fn bytes(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
     let mut cmd = core::git::command(Path::new(dir));
     // Long, for a huge diff: running out reads as no duplicate.
-    let out = core::adapters::setup::run(cmd.args(args), 300).ok()?;
+    let out = brigadier_frames::system::run(cmd.args(args), 300).ok()?;
     out.status.success().then_some(out.stdout)
 }
 

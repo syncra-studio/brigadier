@@ -146,7 +146,7 @@ pub fn covers(advertised: &str, server: &str) -> bool {
 
 pub fn random() -> String {
     let mut b = [0u8; 32];
-    brigadier_core::adapters::fill_random(&mut b);
+    brigadier_frames::system::fill_random(&mut b);
     base64url(&b)
 }
 

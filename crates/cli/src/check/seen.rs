@@ -10,7 +10,8 @@ use std::path::Path;
 /// command's programs runs. What a CLI sets for itself in its shell (its markers, locale, pager)
 /// isn't there.
 pub(super) fn seen(cmd: &str) -> String {
-    use brigadier_core::adapters::{all, setup::system_env};
+    use brigadier_core::adapters::all;
+    use brigadier_frames::system::system_env;
     // Not LANG: Brigadier starts every agent with one value, and Codex's shell sets its own (C.UTF-8),
     // so it would only part a Codex reviewer from its Claude author [D149].
     let mut names: Vec<String> = ["HOME", "USER"].map(String::from).into();
@@ -98,7 +99,7 @@ pub(super) fn seen(cmd: &str) -> String {
         }
     });
     let path = env::var_os("PATH").unwrap_or_default();
-    let programs = (brigadier_core::adapters::programs(cmd).into_iter())
+    let programs = (brigadier_frames::commands::programs(cmd).into_iter())
         // Past wrappers and their options (`env A=1`, `timeout 60`), as `programs` reads them.
         .filter_map(|part| {
             let wrapper = |w: &str| {

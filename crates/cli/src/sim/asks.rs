@@ -5,6 +5,7 @@
 use super::lock;
 use crate::cards::{level, raise, settle};
 use brigadier_core::adapters;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
@@ -71,7 +72,7 @@ pub(super) fn ask(
     };
     let id = match up(&lock(&ASKS)) {
         Some(_) => return Err(crate::cards::still(&question(name))),
-        None => format!("simulator-{}", &adapters::uuid()[..8]),
+        None => format!("simulator-{}", &system::uuid()[..8]),
     };
     let card = Card {
         data: data.into(),

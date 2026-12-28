@@ -6,6 +6,7 @@ use crate::{accounts, flag};
 use brigadier_core::adapters::{self, Adapter, setup};
 use brigadier_core::{self as core, SETUP, projects, repos};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ fn agent(name: &str) -> io::Result<&'static dyn Adapter> {
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    let home = adapters::home_path("");
+    let home = system::home_path("");
     match args.first().map(String::as_str).unwrap_or("") {
         // `--cached` never probes: a saved check, or the adapter's static card [D30, D272].
         "agents" if args.get(1).is_some_and(|a| a == "test") => {
@@ -346,7 +347,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                 out["models_off"] = crate::settings::models_off(data, a.name()).into();
                 let newer = latest
                     .as_deref()
-                    .is_some_and(|l| setup::newer(l, &c.version));
+                    .is_some_and(|l| system::newer(l, &c.version));
                 out["outdated"] = newer.into();
                 out["latest"] = latest.into();
                 out["version"] = c.version.into();

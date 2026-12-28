@@ -12,6 +12,7 @@ use super::super::{asks, lock};
 use super::{focused, landed, send, target};
 use crate::browser::vault;
 use brigadier_core::adapters;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
@@ -190,7 +191,7 @@ pub(in crate::sim) fn fill(
         if (lock(&CARDS).values()).any(|c| c.key == key) {
             return Ok(text(crate::cards::still(&question)));
         }
-        let id = format!("simulator-fill-{}", &adapters::uuid()[..8]);
+        let id = format!("simulator-fill-{}", &system::uuid()[..8]);
         let card = Card {
             session: me.into(),
             key: key.clone(),

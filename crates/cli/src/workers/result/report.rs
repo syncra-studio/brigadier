@@ -404,7 +404,10 @@ pub(in crate::workers) fn write_as(
     }
     let tries = l.asked["skill"]["tries"].is_string(); // Overnight's own: it said it with `tried`.
     let res = Res {
-        id: format!("r{}", core::adapters::uuid()[..13].replace('-', "")),
+        id: format!(
+            "r{}",
+            brigadier_frames::system::uuid()[..13].replace('-', "")
+        ),
         wid: wid.into(),
         turn: turn.into(),
         how: how.into(),

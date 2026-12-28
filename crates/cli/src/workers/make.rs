@@ -11,6 +11,7 @@ use super::{
 use crate::{control, models, owner, routing, settings};
 use brigadier_core::{self as core, Spec, adapters, projects};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -141,7 +142,7 @@ pub(crate) fn ours(
             return Err(no);
         }
         let wid = loop {
-            let id = format!("w{}", &adapters::uuid()[..8]);
+            let id = format!("w{}", &system::uuid()[..8]);
             if !core::session_dir(data, &id).exists() {
                 break id;
             }

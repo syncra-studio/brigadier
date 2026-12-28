@@ -438,7 +438,7 @@ fn actions(data: &Path, id: &str, args: &[String]) -> io::Result<Option<Value>> 
     let dir = || match target.and_then(host::qualified) {
         Some((at, _)) => host::dir(data, id)
             .join("ci")
-            .join(core::adapters::encode(&at)),
+            .join(brigadier_frames::system::encode(&at)),
         None => host::dir(data, id),
     };
     // The phone's inbox can open CI for a repository without a session checkout.

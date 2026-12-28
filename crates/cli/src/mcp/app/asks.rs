@@ -4,6 +4,7 @@
 use super::Stop;
 use crate::owner;
 use brigadier_core::{Spec, adapters, draw};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -68,7 +69,7 @@ pub(super) fn ask(
     let me = spec.id.as_str();
     let grant = grant_of(me, server, tool);
     let page = (me.to_string(), card.to_string());
-    let id = format!("app-{}", &adapters::uuid()[..8]);
+    let id = format!("app-{}", &system::uuid()[..8]);
     let (waiter, said) = channel();
     {
         let mut asks = lock();

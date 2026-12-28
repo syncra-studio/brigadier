@@ -7,6 +7,7 @@ use brigadier_core::{
     account::{PROFILE_UNAVAILABLE, account_slot, external_home},
     adapters,
 };
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{fs, io, path::Path};
 
@@ -50,7 +51,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let path = home
         .to_str()
         .ok_or_else(|| io::Error::other("The profile folder must be a UTF-8 path."))?;
-    let cwd = adapters::home_path("");
+    let cwd = system::home_path("");
     let mut run = Run::own_login(&Spec::default());
     run.account = Some((accounts.var.into(), home.clone()));
     let checked = a.check(&run, &exe, &cwd).map_err(io::Error::other)?;
@@ -70,7 +71,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     {
         return Err(io::Error::other("This profile folder is already linked."));
     }
-    let id = format!("a{}", &adapters::uuid()[..8]);
+    let id = format!("a{}", &system::uuid()[..8]);
     let slot = account_slot(data, &id);
     fs::create_dir_all(slot.parent().unwrap())?;
     #[cfg(unix)]

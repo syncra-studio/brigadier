@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use brigadier_core::adapters::setup;
+use brigadier_frames::system;
 
 /// The manifest's bytes out of the APK's zip, through whichever extractor the system has.
 fn manifest(apk: &str) -> Option<Vec<u8>> {
@@ -13,7 +13,7 @@ fn manifest(apk: &str) -> Option<Vec<u8>> {
         ("unzip", &["-p", apk, "AndroidManifest.xml"]),
     ];
     tries.iter().find_map(|(tool, args)| {
-        let o = setup::run(Command::new(tool).args(*args), 30).ok()?;
+        let o = system::run(Command::new(tool).args(*args), 30).ok()?;
         (o.status.success() && o.stdout.len() > 8).then_some(o.stdout)
     })
 }

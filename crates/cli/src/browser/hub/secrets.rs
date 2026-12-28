@@ -7,7 +7,6 @@ use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
 use crate::browser::vault::{self, access};
-use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -129,7 +128,7 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
     }
     let origin = w.values.get("--origin").copied().unwrap_or("");
     let label = w.values.get("--label").copied().unwrap_or("");
-    let id = format!("browser-secret-{}", &core::adapters::uuid()[..8]);
+    let id = format!("browser-secret-{}", &brigadier_frames::system::uuid()[..8]);
     let input = json!({
         "secureForm": true,
         "kind": kind,
@@ -266,7 +265,7 @@ fn fill_credential(
             format!("Fill {} on {site}?", item.label)
         };
         let grant = (grants && !site.is_empty()).then(|| json!({"scope": "site", "pattern": site}));
-        let id = format!("browser-{}", &core::adapters::uuid()[..8]);
+        let id = format!("browser-{}", &brigadier_frames::system::uuid()[..8]);
         let request = json!({
             "reason": question,
             "body": format!("Brigadier types `{}` directly into the page; the agent never sees the secret.", item.label),
@@ -376,7 +375,7 @@ fn subprofile(w: &Words<'_>) -> Value {
                 })
                 .map(|m| m.clamp(1, MAX_TTL_MINS))
                 .unwrap_or(DEFAULT_TTL_MINS);
-            let id = format!("sp-{}", &core::adapters::uuid()[..8]);
+            let id = format!("sp-{}", &brigadier_frames::system::uuid()[..8]);
             map.insert(
                 id.clone(),
                 SubProfile {

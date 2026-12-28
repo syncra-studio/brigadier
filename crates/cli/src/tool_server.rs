@@ -6,6 +6,7 @@
 
 use brigadier_core::{adapters, projects, write_atomic};
 use brigadier_frames::log::now_ms;
+use brigadier_frames::system;
 use brigadier_frames::{procs, spawn};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -148,7 +149,7 @@ fn in_place() -> bool {
 }
 
 fn hash(answer: &Value) -> String {
-    adapters::sha1(answer["result"].to_string().as_bytes())
+    system::sha1(answer["result"].to_string().as_bytes())
 }
 
 fn fresh(at: u64) -> bool {
@@ -370,7 +371,7 @@ impl StandIn {
     /// Gives the agent a tool list, one session at a time for each server: agents that share a
     /// folder write it there at once, and two writing together trip over each other's files.
     fn in_turn(&self, line: &[u8]) {
-        let name = adapters::sha1(json!(self.command).to_string().as_bytes());
+        let name = system::sha1(json!(self.command).to_string().as_bytes());
         let turn = (self.file.parent()).and_then(|dir| projects::lock(dir, &name).ok());
         say(line);
         if turn.is_some() {

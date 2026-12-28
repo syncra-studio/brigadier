@@ -3,6 +3,7 @@ use crate::owner;
 use brigadier_core::adapters::{self, Adapter};
 use brigadier_core::{self as core, Run, SETUP, Spec, session_dir};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -95,7 +96,7 @@ pub fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {
         id: id.into(),
         backend: a.name().into(),
         mode: "pty".into(),
-        cwd: adapters::home_path("").display().to_string(),
+        cwd: system::home_path("").display().to_string(),
         opts: [("setup".to_string(), action.to_string())].into(),
         created: log::now_ms(),
         ..Default::default()

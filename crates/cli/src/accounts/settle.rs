@@ -3,7 +3,8 @@
 use super::{accounts_of, change, check, load, remove_with, save};
 use crate::usage;
 use brigadier_core::account::external_home;
-use brigadier_core::adapters::{self, Adapter};
+use brigadier_core::adapters::Adapter;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{io, path::Path};
 
@@ -36,7 +37,7 @@ pub(crate) fn settle(
     if cancelled && !known {
         return take(None, true);
     }
-    let home = adapters::home_path("").display().to_string();
+    let home = system::home_path("").display().to_string();
     let c = check(a, data, id, &home);
     if c["signed_in"] != true {
         return match !known && c["signed_in"] == false {
