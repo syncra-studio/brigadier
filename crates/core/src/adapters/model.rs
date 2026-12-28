@@ -297,17 +297,6 @@ pub fn versioned(name: &str) -> Option<(String, Vec<u32>)> {
     None
 }
 
-/// What an agent's own subagents keep of the rules, by what its CLI lets Brigadier set [D376].
-#[derive(Clone, Copy, PartialEq)]
-pub enum Subagents {
-    /// Nothing reaches them.
-    Untold,
-    /// They can't run a model a rule bars.
-    Barred,
-    /// They start on the session's model and effort, but its agent can pick another.
-    Defaults,
-}
-
 /// How the user's sign-in pays for running a model, set only by its adapter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Access {
@@ -325,6 +314,21 @@ pub enum Access {
 }
 
 impl Access {
+    /// By a check that says "API key" for a key's sign-in, and names its plan for a subscription's.
+    pub fn of(check: &Value, model: &Value) -> Self {
+        if model["local"] == true {
+            return Self::Local;
+        }
+        if check["how"] == "API key" {
+            return Self::PayPerUse;
+        }
+        match check["plan"].as_str().filter(|p| !p.is_empty()) {
+            Some(p) if is_free_plan(p) => Self::Free,
+            Some(_) => Self::Covered,
+            None => Self::Unknown,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Covered => "covered",

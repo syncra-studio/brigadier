@@ -2,7 +2,7 @@
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, Timing, base_env, cli_home, probe_as, version,
+    Retune, Rewound, base_env, cli_home, files::shell_home, probe_as, version,
 };
 use crate::Spec;
 use crate::fold::Boundary;
@@ -38,7 +38,7 @@ impl Adapter for Codex {
         "Codex"
     }
     fn access(&self, check: &Value, model: &Value) -> super::Access {
-        models::access(check, model)
+        super::Access::of(check, model)
     }
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
     fn glance(&self, models: &[super::ModelInfo]) -> Option<String> {
@@ -53,13 +53,8 @@ impl Adapter for Codex {
         self.glance(models)
     }
 
-    // `agents.default_subagent_*` are defaults its `spawn_agent` overrides [D376].
     fn draws_first(&self) -> bool {
         true
-    }
-
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Defaults
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
@@ -99,6 +94,8 @@ impl Adapter for Codex {
             plain_label: Some("ChatGPT"),
             requirement: Some("Needs ChatGPT Plus or higher"),
             connected_note: None,
+            docs: Some("https://developers.openai.com/codex/cli"),
+            changelog: Some("https://github.com/openai/codex/releases"),
         }
     }
 
@@ -199,10 +196,6 @@ impl Adapter for Codex {
         record::projects(self.name())
     }
 
-    fn per_turn(&self) -> bool {
-        false
-    }
-
     fn warms(&self) -> bool {
         true
     }
@@ -213,22 +206,12 @@ impl Adapter for Codex {
         &["codex-code-mode-host", "node_repl"]
     }
 
-    /// Each line to the helper is one request to its server, applied only once its reply names it.
-    fn acks(&self) -> bool {
-        true
-    }
-
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }
 
     fn can(&self) -> Can {
-        Can {
-            steer: true,
-            stop: true,
-            resume: true,
-            levels: &["ask", "auto", "full"],
-        }
+        Can::ALL
     }
 
     /// Level, model and effort ride on the next `turn/start`, checked with it [D222]; a mapped call's (`control::mapped`).
@@ -299,16 +282,35 @@ impl Adapter for Codex {
         events::parse(line)
     }
 
-    fn timing(&self) -> Timing {
-        Timing {
-            silent_ms: 20_000,
-            stall_ms: 120_000,
-            no_start_ms: 30_000,
-        }
-    }
-
     fn api_host(&self) -> Option<String> {
         Some("api.openai.com:443".into())
+    }
+
+    fn overhead(&self) -> u64 {
+        18_862
+    }
+
+    /// Its mapped call runs it as `review/start`.
+    fn review(&self) -> Option<&'static str> {
+        Some("review")
+    }
+
+    fn reach(&self) -> Option<&'static dyn super::reach::Reach> {
+        Some(&Codex)
+    }
+
+    fn drive(&self, input: &Value) -> Option<Value> {
+        rules::drive(input)
+    }
+
+    /// What lands within 150 ms goes at once [D48].
+    // shortcut: each its own `turn/steer`, back to back; merge them if Codex ever takes them apart.
+    fn gather_ms(&self) -> u64 {
+        150
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        vec![shell_home("CODEX_HOME", ".codex").join("AGENTS.md")]
     }
 
     fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {

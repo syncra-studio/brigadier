@@ -15,7 +15,7 @@ mod updates;
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
-    Rewound, Timing, Who, probe_as, s, version,
+    Rewound, Who, files::shell_home, home_path, probe_as, s, version,
 };
 use crate::Spec;
 use serde_json::Value;
@@ -49,10 +49,6 @@ impl Adapter for Claude {
         true
     }
 
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Barred
-    }
-
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
         ("claude", &[".local/bin"])
     }
@@ -83,6 +79,8 @@ impl Adapter for Claude {
             plain_label: Some("Claude"),
             requirement: Some("Needs a paid Claude plan"),
             connected_note: None,
+            docs: Some("https://code.claude.com/docs/en/quickstart"),
+            changelog: Some("https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"),
         }
     }
 
@@ -161,10 +159,6 @@ impl Adapter for Claude {
         cleanup::projects(self.name())
     }
 
-    fn per_turn(&self) -> bool {
-        false
-    }
-
     /// Its Git file watcher, `git fsmonitor--daemon run` with its locked-down `-c` flags, and the
     /// `sh` that wraps it; a watcher the agent or user starts lacks those flags.
     fn owns(&self, argv: &[String]) -> bool {
@@ -177,9 +171,6 @@ impl Adapter for Claude {
     /// The turn that takes a message or a steer echoes its UUID; an answer or a stop is taken as
     /// written [D66], and so are an answer's images, which go just before it: no turn runs to
     /// echo them till the answer that lets it go on.
-    fn acks(&self) -> bool {
-        true
-    }
     fn acks_control(&self, msg: &Value) -> bool {
         msg["kind"] == "steer" && !msg["request"].is_object()
     }
@@ -274,12 +265,7 @@ impl Adapter for Claude {
     }
 
     fn can(&self) -> Can {
-        Can {
-            steer: true,
-            stop: true,
-            resume: true,
-            levels: &["ask", "auto", "full"],
-        }
+        Can::ALL
     }
 
     fn retune(&self, last: &Spec, next: &Spec) -> Retune {
@@ -316,14 +302,6 @@ impl Adapter for Claude {
 
     fn parse_with(&self, line: &str, state: &mut Value) -> Vec<Event> {
         turn::parse_with(line, state)
-    }
-
-    fn timing(&self) -> Timing {
-        Timing {
-            silent_ms: 20_000,
-            stall_ms: 120_000,
-            no_start_ms: 30_000,
-        }
     }
 
     /// In one conversation, cut at a transcript entry; before the first turn, a new one.
@@ -376,5 +354,29 @@ impl Adapter for Claude {
 
     fn api_host(&self) -> Option<String> {
         Some("api.anthropic.com:443".into())
+    }
+
+    fn overhead(&self) -> u64 {
+        22_759
+    }
+
+    /// Its bundled `/code-review`.
+    fn review(&self) -> Option<&'static str> {
+        Some("code-review")
+    }
+
+    fn reach(&self) -> Option<&'static dyn super::reach::Reach> {
+        Some(&Claude)
+    }
+
+    fn drive(&self, input: &Value) -> Option<Value> {
+        hooks::drive(input)
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        vec![
+            shell_home("CLAUDE_CONFIG_DIR", ".claude").join("CLAUDE.md"),
+            home_path(".claude/CLAUDE.md"),
+        ]
     }
 }

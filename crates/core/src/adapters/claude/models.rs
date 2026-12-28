@@ -4,7 +4,7 @@
 //! as it answers `get_usage` in the same run, the old app's way [D28].
 
 use super::super::{
-    Access, Check, Event, Limit, ModelInfo, Who, cli_home, is_free_plan, iso_ms, mark_superseded, s,
+    Access, Check, Event, Limit, ModelInfo, Who, cli_home, iso_ms, mark_superseded, s,
 };
 use super::commands;
 use crate::Spec;
@@ -22,18 +22,11 @@ pub fn list(spec: &Spec, exe: &Path, cwd: &Path) -> Check {
     listed(spec, exe, cwd).unwrap_or_default()
 }
 
-/// How the user's sign-in pays for running a model, from Claude's status check.
+/// How the user's sign-in pays for running a model: a cloud provider's bills each use too.
 pub fn access(check: &Value, model: &Value) -> Access {
-    if model["local"] == true {
-        return Access::Local;
-    }
-    if matches!(s(check, &["how"]), "API key" | "cloud provider") {
-        return Access::PayPerUse;
-    }
-    match check["plan"].as_str().filter(|p| !p.is_empty()) {
-        Some(p) if is_free_plan(p) => Access::Free,
-        Some(_) => Access::Covered,
-        None => Access::Unknown,
+    match s(check, &["how"]) {
+        "cloud provider" if model["local"] != true => Access::PayPerUse,
+        _ => Access::of(check, model),
     }
 }
 

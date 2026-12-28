@@ -33,11 +33,8 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     if !open(&f) {
         return Ok(());
     }
-    // Codex: what lands within 150 ms goes at once [D48].
-    // shortcut: each its own `turn/steer`, back to back; merge them if Codex ever takes them apart.
-    if f.backend == "codex" {
-        std::thread::sleep(Duration::from_millis(150));
-    }
+    let wait = core::adapters::get(&f.backend).map_or(0, |a| a.gather_ms());
+    std::thread::sleep(Duration::from_millis(wait));
     let spec = core::load(data, pid)?;
     // Under the parent's queue lock, as its own `wait` and its next message take results.
     let _lock = crate::queue::hold(&dir)?;

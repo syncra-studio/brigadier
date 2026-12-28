@@ -154,7 +154,7 @@ fn main() {
         // agent's own part (archived-bench D68).
         let own = args
             .get(2)
-            .and_then(|a| brigadier_core::adapters::drive(a, &input));
+            .and_then(|a| brigadier_core::adapters::get(a)?.drive(&input));
         let hint = || {
             let hint = steer::hint(&command)
                 .filter(|h| !steer::is_sim(h) || brigadier::sim::steers(&command));

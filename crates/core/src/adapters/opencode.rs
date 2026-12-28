@@ -16,7 +16,7 @@ mod server;
 use super::setup::run as bounded;
 use super::{
     Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, ModelInfo, Retune, Rewound,
-    Timing, base_env, home_path, s, sha1, uuid, version,
+    base_env, home_path, s, sha1, uuid, version,
 };
 use crate::Spec;
 use control::{answers, before_2, message, model_ref, rules, stopped};
@@ -98,9 +98,6 @@ impl Adapter for OpenCode {
     fn access(&self, check: &Value, model: &Value) -> super::Access {
         models::access(check, model)
     }
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Defaults
-    }
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
         ("opencode", &[".opencode/bin"])
     }
@@ -134,6 +131,8 @@ impl Adapter for OpenCode {
             connected_note: Some(
                 "Some free models may use your chats to improve them. Keep private things out of them.",
             ),
+            docs: Some("https://opencode.ai/docs"),
+            changelog: Some("https://github.com/sst/opencode/releases"),
         }
     }
 
@@ -228,9 +227,6 @@ impl Adapter for OpenCode {
         })
     }
 
-    fn per_turn(&self) -> bool {
-        false
-    }
     /// Its own inbox is the strip (research/opencode §2) [D65 Q19].
     fn inbox(&self) -> bool {
         true
@@ -238,10 +234,6 @@ impl Adapter for OpenCode {
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]
-    }
-    /// Each line to the helper is one request to its server, applied only once its reply names it.
-    fn acks(&self) -> bool {
-        true
     }
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
@@ -286,12 +278,7 @@ impl Adapter for OpenCode {
 
     /// Auto as its own per-tool rules [D130].
     fn can(&self) -> Can {
-        Can {
-            steer: true,
-            stop: true,
-            resume: true,
-            levels: &["ask", "auto", "full"],
-        }
+        Can::ALL
     }
 
     /// A new model, effort or level goes to the idle session as its own requests, each confirmed
@@ -394,14 +381,6 @@ impl Adapter for OpenCode {
         events
     }
 
-    fn timing(&self) -> Timing {
-        Timing {
-            silent_ms: 20_000,
-            stall_ms: 120_000,
-            no_start_ms: 30_000,
-        }
-    }
-
     /// Its commands' output files, as the session recorded them, only ever in its shell folder;
     /// and the snapshot repo of the session's own worktree. One of a folder others use stays.
     fn external(&self, spec: &Spec, _resume: &str) -> Vec<PathBuf> {
@@ -478,6 +457,19 @@ impl Adapter for OpenCode {
 
     fn landed(&self, spec: &Spec, resume: &str, cut: &Cut, _at: u64) -> Landing {
         rewind::landed(self.exe(), self.env(spec), spec, resume, cut)
+    }
+
+    fn overhead(&self) -> u64 {
+        6_700
+    }
+
+    /// Its server's own command (research/opencode §built-ins).
+    fn review(&self) -> Option<&'static str> {
+        Some("review")
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        vec![home_path(".config/opencode/AGENTS.md")]
     }
 
     fn accepted(&self, _spec: &Spec, resume: &str, cid: &str) -> bool {

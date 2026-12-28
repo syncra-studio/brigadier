@@ -9,11 +9,11 @@ mod worker;
 
 use super::{
     Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Timing,
-    setup::run as bounded,
+    files::shell_home, setup::run as bounded,
 };
 use crate::Spec;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct Antigravity;
 
@@ -31,7 +31,7 @@ impl Adapter for Antigravity {
     }
 
     fn access(&self, check: &Value, model: &Value) -> super::Access {
-        models::access(check, model)
+        super::Access::of(check, model)
     }
 
     fn maker(&self, model: &str) -> Option<&'static str> {
@@ -48,10 +48,6 @@ impl Adapter for Antigravity {
 
     fn plans(&self) -> bool {
         true
-    }
-
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Untold
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
@@ -81,6 +77,8 @@ impl Adapter for Antigravity {
             plain_label: Some("Google Gemini"),
             requirement: Some("Free with a Google account"),
             connected_note: None,
+            docs: Some("https://antigravity.google/docs/cli/reference"),
+            changelog: Some("https://antigravity.google/docs/changelog"),
         }
     }
 
@@ -121,15 +119,7 @@ impl Adapter for Antigravity {
         })
     }
 
-    fn per_turn(&self) -> bool {
-        false
-    }
-
     fn warms(&self) -> bool {
-        true
-    }
-
-    fn acks(&self) -> bool {
         true
     }
 
@@ -152,12 +142,7 @@ impl Adapter for Antigravity {
     }
 
     fn can(&self) -> Can {
-        Can {
-            steer: true,
-            stop: true,
-            resume: true,
-            levels: &["ask", "auto", "full"],
-        }
+        Can::ALL
     }
 
     fn retune(&self, last: &Spec, next: &Spec) -> Retune {
@@ -239,6 +224,15 @@ impl Adapter for Antigravity {
 
     fn api_host(&self) -> Option<String> {
         Some("daily-cloudcode-pa.googleapis.com:443".into())
+    }
+
+    fn overhead(&self) -> u64 {
+        10_016
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        let home = shell_home("GEMINI_HOME", ".gemini");
+        vec![home.join("AGENTS.md"), home.join("GEMINI.md")]
     }
 
     fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {

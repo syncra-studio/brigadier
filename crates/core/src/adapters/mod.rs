@@ -27,8 +27,8 @@ pub use files::{
     user_hooks, uuid, uuid_of,
 };
 pub use model::{
-    Access, Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, is_free_plan,
-    iso_ms, map_effort, mark_superseded, sort_efforts,
+    Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, iso_ms,
+    map_effort, mark_superseded, sort_efforts,
 };
 pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
@@ -87,6 +87,15 @@ pub struct Can {
     pub levels: &'static [&'static str],
 }
 
+impl Can {
+    pub const ALL: Can = Can {
+        steer: true,
+        stop: true,
+        resume: true,
+        levels: &["ask", "auto", "full"],
+    };
+}
+
 /// How a control message reaches the agent: the adapter owns the channel; the host owns the
 /// delivery and its record. A server's HTTP channel is its adapter's helper, which reads these.
 pub enum Delivery {
@@ -138,14 +147,9 @@ pub trait Adapter: Sync {
     fn short_label(&self) -> &'static str {
         self.label()
     }
-    /// How the user's sign-in pays for running `model`, from this adapter's check.
-    fn access(&self, _check: &Value, model: &Value) -> Access {
-        if model["local"] == true {
-            Access::Local
-        } else {
-            Access::Unknown
-        }
-    }
+    /// How the user's sign-in pays for running `model`, from this adapter's check. Stated by each,
+    /// `Access::of` where it fits: a wrong guess spends the user's money.
+    fn access(&self, check: &Value, model: &Value) -> Access;
     /// Its binary, and the folders under HOME its own installer puts it in.
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
         ("", &[])
@@ -178,7 +182,7 @@ pub trait Adapter: Sync {
     fn mark(&self) -> Option<&'static str> {
         None
     }
-    /// First-run card copy: plain name for newcomers, requirement line, and connected note.
+    /// First-run card copy: plain name for newcomers, requirement line, connected note; its pages.
     fn onboarding(&self) -> links::Onboarding {
         links::Onboarding::default()
     }
@@ -240,7 +244,9 @@ pub trait Adapter: Sync {
         vec![]
     }
     /// True when each turn is its own process; false when one child reads every message.
-    fn per_turn(&self) -> bool;
+    fn per_turn(&self) -> bool {
+        false
+    }
     /// True when a turn can name its working folder: its agent opens before a new chat's worktree is
     /// made, and the first turn moves it there [D202].
     fn warms(&self) -> bool {
@@ -263,7 +269,7 @@ pub trait Adapter: Sync {
     /// True when a written input isn't applied until the agent's own reply names its command id
     /// (`Event::Reply`, from `spec.cid`); false when writing it is delivery [D222].
     fn acks(&self) -> bool {
-        false
+        true
     }
     /// The same for a control message (a steer, an answer, a stop): some agents reply to only some.
     fn acks_control(&self, _msg: &Value) -> bool {
@@ -302,14 +308,8 @@ pub trait Adapter: Sync {
     fn parse_with(&self, line: &str, _state: &mut Value) -> Vec<Event> {
         self.parse(line)
     }
-    fn can(&self) -> Can {
-        Can {
-            steer: false,
-            stop: false,
-            resume: true,
-            levels: &[],
-        }
-    }
+    /// Stated by each: a level its CLI doesn't keep to would run past the user's approvals.
+    fn can(&self) -> Can;
     /// How an idle child running at `last` takes `next` before the next message.
     fn retune(&self, _last: &Spec, _next: &Spec) -> Retune {
         Retune::Restart
@@ -368,7 +368,13 @@ pub trait Adapter: Sync {
     fn own_skill_wins(&self) -> bool {
         false
     }
-    fn timing(&self) -> Timing;
+    fn timing(&self) -> Timing {
+        Timing {
+            silent_ms: 20_000,
+            stall_ms: 120_000,
+            no_start_ms: 30_000,
+        }
+    }
     /// Files and folders this backend wrote outside the session folder for this session only, by
     /// exact path. Delete removes them entirely.
     fn external(&self, _spec: &Spec, _resume: &str) -> Vec<PathBuf> {
@@ -421,7 +427,7 @@ pub trait Adapter: Sync {
     }
     /// Its CLI's reach to MCP servers it holds a sign-in for [D27]; None: none.
     fn reach(&self) -> Option<&'static dyn reach::Reach> {
-        reach::of(self.name())
+        None
     }
     /// The cheapest of `models`, its last check's list, for the message writer, by its own reading of them; `current` is
     /// the session's model. None: it can't tell, so the writer uses the session's model at its lowest effort (proposed, D1163) [D1029].
@@ -447,14 +453,27 @@ pub trait Adapter: Sync {
     fn draws_first(&self) -> bool {
         false
     }
-    /// What its CLI lets the rules make of its own subagents [D376].
-    fn subagents(&self) -> Subagents {
-        Subagents::Untold
+    /// What its CLI adds to a fresh conversation by itself, at its least, in tokens: its own system
+    /// prompt and tools, the first reading of a one-word input in a folder with no instruction
+    /// files, as a live run read it [repo-merge D94; design rev 3 §2.6].
+    fn overhead(&self) -> u64;
+    /// The name of its CLI's own code review command, the user's `/review` [D47]; None: it has none.
+    fn review(&self) -> Option<&'static str> {
+        None
     }
-    /// The model a launch of `spec` runs, where it names one when none is picked [D376].
-    fn runs(&self, spec: &Spec) -> Option<String> {
-        spec.model.clone()
+    /// The shell guard's part for it, its `brigadier hook drive <agent>`: what its CLI needs to run
+    /// a line of `brigadier` commands as one alone (archived-bench D68).
+    fn drive(&self, _input: &Value) -> Option<Value> {
+        None
     }
+    /// How long workers' results that land together wait for each other before they go into its
+    /// running turn (ms).
+    fn gather_ms(&self) -> u64 {
+        0
+    }
+    /// The user's global rule files its CLI reads, its account's home first, as this shell has it
+    /// [D51, D58]. A project's go by the same names.
+    fn user_rules(&self) -> Vec<PathBuf>;
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {
         None
@@ -472,16 +491,6 @@ pub fn all() -> [&'static dyn Adapter; 5] {
         &opencode::OpenCode,
         &antigravity::Antigravity,
     ]
-}
-
-/// The shell guard's part for one agent, its `brigadier hook drive <agent>`: what its CLI needs to
-/// run a line of `brigadier` commands as one alone (archived-bench D68).
-pub fn drive(agent: &str, input: &Value) -> Option<Value> {
-    match agent {
-        "claude" => claude::hooks::drive(input),
-        "codex" => codex::rules::drive(input),
-        _ => None,
-    }
 }
 
 pub fn get(name: &str) -> Option<&'static dyn Adapter> {

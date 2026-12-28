@@ -2,8 +2,9 @@
 //! doesn't load itself, printed whole for it to follow [D58, D64]. It runs in the caller's own
 //! shell: its folder, and its CLI's home as its launch set it (an added account's) [D51].
 
-use brigadier_core::{self as core, adapters::home_path};
+use brigadier_core as core;
 use serde_json::{Value, json};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// An `@path` a rule file names is part of it, as Claude Code reads it; this many files deep.
@@ -44,21 +45,14 @@ pub fn run(args: &[String]) -> Value {
     json!({"ok": true, "text": text})
 }
 
-/// Claude Code's (its account's home first), Codex's and OpenCode's.
+/// Every agent's.
 fn global() -> Vec<PathBuf> {
-    let home =
-        |var: &str, dir: &str| std::env::var_os(var).map_or_else(|| home_path(dir), PathBuf::from);
-    vec![
-        home("CLAUDE_CONFIG_DIR", ".claude").join("CLAUDE.md"),
-        home_path(".claude/CLAUDE.md"),
-        home("CODEX_HOME", ".codex").join("AGENTS.md"),
-        home_path(".config/opencode/AGENTS.md"),
-        home("GEMINI_HOME", ".gemini").join("AGENTS.md"),
-        home("GEMINI_HOME", ".gemini").join("GEMINI.md"),
-    ]
+    (core::adapters::all().iter())
+        .flat_map(|a| a.user_rules())
+        .collect()
 }
 
-/// The project's, from its repo root down to `cwd`.
+/// The project's, from its repo root down to `cwd`: in each folder, a file of each global one's name.
 fn project(cwd: &Path) -> Vec<PathBuf> {
     let root = (cwd.ancestors())
         .find(|d| d.join(".git").exists())
@@ -68,8 +62,14 @@ fn project(cwd: &Path) -> Vec<PathBuf> {
         .take_while(|d| d.starts_with(root))
         .collect();
     dirs.reverse();
+    let mut names: Vec<OsString> = vec![];
+    for name in global().iter().filter_map(|f| f.file_name()) {
+        if !names.iter().any(|n| n == name) {
+            names.push(name.into());
+        }
+    }
     (dirs.iter())
-        .flat_map(|d| ["CLAUDE.md", "AGENTS.md", "GEMINI.md"].map(|n| d.join(n)))
+        .flat_map(|d| names.iter().map(|n| d.join(n)))
         .collect()
 }
 

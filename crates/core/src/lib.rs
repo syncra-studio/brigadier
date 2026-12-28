@@ -179,9 +179,8 @@ impl Spec {
         let Some(check) = self.rules else {
             return Ok(self.clone());
         };
-        let model = adapters::get(agent).map_or(self.model.clone(), |a| a.runs(self));
         let (data, effort) = (data_of(self), self.effort.as_deref());
-        let ruled = check(&data, &self.cwd, agent, model.as_deref(), effort)?;
+        let ruled = check(&data, &self.cwd, agent, self.model.as_deref(), effort)?;
         Ok(Spec {
             effort: ruled.effort.clone().or(self.effort.clone()),
             ruled,

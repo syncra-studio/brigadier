@@ -124,8 +124,9 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     // note's to carry on (Codex's runs as `review/start`, a task of its own): the stricter level
     // runs that command again [D47, D91].
     let backend = served["backend"].as_str().unwrap_or(&spec.backend);
-    let review = core::adapters::review::command(backend, "", "", None, "")
-        .map(|(name, _)| format!("command:{name}"));
+    let review = core::adapters::get(backend)
+        .and_then(|a| a.review())
+        .map(|name| format!("command:{name}"));
     // Picked from the menu, or typed out in full (D219).
     let typed = (served["text"].as_str())
         .and_then(|t| t.trim_start().strip_prefix('/')?.split_whitespace().next())
