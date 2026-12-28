@@ -303,6 +303,12 @@ impl Adapter for Codex {
         rules::drive(input)
     }
 
+    /// What lands within 150 ms goes at once [D48].
+    // shortcut: each its own `turn/steer`, back to back; merge them if Codex ever takes them apart.
+    fn gather_ms(&self) -> u64 {
+        150
+    }
+
     fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
         let names = spawned(self, spec, resume);
         let mut paths = rollouts(

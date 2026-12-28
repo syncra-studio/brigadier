@@ -466,6 +466,11 @@ pub trait Adapter: Sync {
     fn drive(&self, _input: &Value) -> Option<Value> {
         None
     }
+    /// How long workers' results that land together wait for each other before they go into its
+    /// running turn (ms).
+    fn gather_ms(&self) -> u64 {
+        0
+    }
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {
         None
