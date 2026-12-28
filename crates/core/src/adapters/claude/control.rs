@@ -132,9 +132,10 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
 /// shortcut: the 20k and 13k are Claude Code 2.1.336's (`rVr`, `wKe`); recheck if it fires off C.
 /// A worker or helper, its turns seconds apart, caches at the 5-minute rate (`FORCE_PROMPT_CACHING_5M`).
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
-    if let Some(window) = compact_window(spec) {
-        env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), window.to_string()));
-    }
+    env.push((
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(),
+        compact_window(spec).to_string(),
+    ));
     if spec.naked {
         env.push(("FORCE_PROMPT_CACHING_5M".into(), "1".into()));
     }
@@ -149,10 +150,9 @@ pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
     }
 }
 
-/// `own`'s compaction window; a summary turn has none: its CLI compacts only at its own window [D31].
-fn compact_window(spec: &Spec) -> Option<u64> {
-    let net = || (crate::rebirth::net(spec, "claude") + 33_000).max(100_000);
-    (!spec.opts.contains_key("summary")).then(net)
+/// `own`'s compaction window [D31].
+fn compact_window(spec: &Spec) -> u64 {
+    (crate::rebirth::net(spec, "claude") + 33_000).max(100_000)
 }
 
 /// TodoWrite is deferred; `ENABLE_TOOL_SEARCH=false` loads it but costs 16-31k tokens [D250].
@@ -179,7 +179,6 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
             {"matcher": format!("^(Bash|Skill|{}mcp__.*)$", if spec.dir.join("worker.json").exists() { "Edit|MultiEdit|Write|NotebookEdit|" } else { "" }), "hooks": [{"type": "command", "command": drive, "timeout": 600}]}]},
         "permissions": {"allow": allow}});
-    super::veto::add(spec, &mut settings, &me);
     let step = super::hooks::step(&spec.dir, &hook("step claude"));
     settings["hooks"]["PostToolBatch"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
     // After each compaction, its own safety net's too, the note's facts it may drop go back in [session-design-research D101].

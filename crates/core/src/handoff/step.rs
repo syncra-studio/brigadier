@@ -1,6 +1,5 @@
-//! Continuation instruction for `## Next`, shared by deterministic skeleton renewals and the
-//! legacy note so cut, switched, stopped, forked, and limit handoffs tell the fresh conversation
-//! what to resume and what not to repeat.
+//! Continuation instruction for `## Next`, so cut, switched, stopped, forked, and limit handoffs
+//! tell the fresh conversation what to resume and what not to repeat.
 
 use super::Past;
 use serde_json::Value;

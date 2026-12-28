@@ -12,7 +12,6 @@ mod tools;
 mod trust;
 mod turn;
 mod updates;
-pub mod veto;
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,

@@ -105,11 +105,7 @@ pub fn switch(
     let lost = (f.resume.get(to.backend)).is_some_and(|r| a.lost(&run, r));
     let fresh = to.backend != from || !same || why == "unresumable" || summary || lost;
     let began = std::time::Instant::now();
-    // Written under the switch's guard, which then goes on from the note.
-    let mut len = ping["len"].as_u64();
-    if summary && let Ok(Some(l)) = crate::summary::settle(spec, f, call, len) {
-        len = Some(l);
-    }
+    let len = ping["len"].as_u64();
     // The message the CLI refused outright goes again only on proof: its limit, after delivery,
     // before any work. Peer requests, including a lead's brief, keep their sender on replay.
     let last_origin = last["origin"].as_str().unwrap_or("");
@@ -202,7 +198,6 @@ pub fn switch(
         Err(e) => return json!({"ok": false, "error": e.clone(), "message": e}),
     };
     let mut setup = adapters::setup(&run);
-    crate::summary::stamp(&run, to.backend, &mut setup);
     crate::send::setup::marks(spec, held, &mut setup);
     let resume = (!fresh)
         .then(|| f.resume.get(to.backend).map(String::as_str))

@@ -163,8 +163,8 @@ fn config(st: &mut State, u: &Value) {
 
 /// The mode agy says it runs in: out of Auto, the level is Ask again.
 fn mode(st: &mut State, id: &str) {
-    // A summary or sealed turn runs in default mode on purpose.
-    if id.is_empty() || st.summary || st.sealed {
+    // A sealed turn runs in default mode on purpose.
+    if id.is_empty() || st.sealed {
         return;
     }
     st.current_mode = id.into();

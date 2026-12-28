@@ -273,11 +273,6 @@ pub trait Adapter: Sync {
     fn steer_waits_for_ack(&self) -> bool {
         false
     }
-    /// Compactions before rebirth: 0 under skeleton renewal (mid-turn auto-compaction stays on as
-    /// a safety net whose one compaction renews at once: `rebirth::step`), or 2 in legacy note mode.
-    fn compactions(&self) -> u64 {
-        if crate::handoff::skeleton::on() { 0 } else { 2 }
-    }
     /// How long its reply to an input may take (proposed).
     fn confirm_ms(&self) -> u64 {
         10_000
