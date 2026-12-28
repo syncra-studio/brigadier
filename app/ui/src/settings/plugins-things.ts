@@ -81,14 +81,15 @@ export function thingsOf({ items, plugins = [], catalog }: Plugins): Thing[] {
     const kind = inside.length > 1 ? "plugin" : first.kind;
     const entry = entries.find((each) => each.id === (first.kind === "server" ? first.catalog : (first.with ?? (kind === "skill" ? first.catalog : null))));
     const group = kind === "plugin" && !servers.length;
+    const repo = group && first.with?.includes("/") ? id : null;
     return {
       id: group ? `skillset:${id}` : first.key,
       kind,
       name: entry?.name ?? (group ? titled(id.split("/").pop()!) : first.name),
       line: entry?.line ?? (group ? skills.map((each) => each.name).join(", ") : sentence(first.description) || plain(first.detail)),
       about: entry?.about ?? (group ? "" : first.description),
-      maker: entry?.maker,
-      source: first.detail,
+      maker: entry?.maker ?? (repo && id.split("/")[0]),
+      source: group ? (repo ? `https://github.com/${id}` : "") : first.detail,
       logo: entry?.id ?? (kind === "skill" ? first.catalog : null),
       icon: first.icon,
       on: inside.some((each) => each.on),
