@@ -474,7 +474,7 @@ impl Adapter for OpenCode {
     }
 
     fn user_rules(&self) -> Vec<PathBuf> {
-        vec![home_path(".config/opencode/AGENTS.md")]
+        Vec::from_iter(control::global_rules())
     }
 
     fn keeps_memory(&self) -> bool {

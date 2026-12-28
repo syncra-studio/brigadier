@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 /// An `@path` a rule file names is part of it, as Claude Code reads it; this many files deep.
 const HOPS: usize = 5;
 
+/// Where the rules the user wrote for every agent are.
+const BOX: &str = "Settings › Behavior";
+
 /// Whole, never capped: a rule isn't cut to fit a limit.
 pub fn run(args: &[String]) -> Value {
     if args.iter().any(|a| a == "--help") {
@@ -26,8 +29,8 @@ pub fn run(args: &[String]) -> Value {
     let mut text = String::new();
     // What the user wrote for every agent in Settings › Behavior comes first.
     if let Some(rules) = core::standing::own_rules() {
-        text += &format!("## The user's global rules (Settings › Behavior)\n\n{rules}\n\n");
-        seen.push(("Settings › Behavior".into(), rules));
+        text += &format!("## The user's global rules ({BOX})\n\n{rules}\n\n");
+        seen.push((BOX.into(), rules));
     }
     // Each as its Behavior switch says, as at launch [D26].
     for (head, key, list) in [
@@ -78,16 +81,20 @@ fn project(cwd: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// One file under its heading, once by path and by words, then each existing `@path` it names.
+/// One file under its heading, once by path and by words (the box's own aren't printed twice), then each existing `@path` it names.
 fn add(text: &mut String, seen: &mut Vec<(PathBuf, String)>, head: &str, f: &Path, hops: usize) {
     let Ok(words) = std::fs::read_to_string(f) else {
         return;
     };
     let real = f.canonicalize().unwrap_or_else(|_| f.into());
-    if words.trim().is_empty() || seen.iter().any(|(p, w)| *p == real || *w == words) {
+    // The box's links aren't followed, so a file that says the same still has its own read.
+    let (boxed, files): (Vec<_>, Vec<_>) = seen.iter().partition(|(p, _)| p == Path::new(BOX));
+    if words.trim().is_empty() || files.iter().any(|(p, w)| *p == real || *w == words) {
         return;
     }
-    *text += &format!("## {head} ({})\n\n{}\n\n", f.display(), words.trim());
+    if !boxed.iter().any(|(_, w)| w == words.trim()) {
+        *text += &format!("## {head} ({})\n\n{}\n\n", f.display(), words.trim());
+    }
     seen.push((real, words.clone()));
     if hops == 0 {
         return;

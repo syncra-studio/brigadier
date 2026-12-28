@@ -3,7 +3,7 @@
 // sheet's bar, inset-grouped sections (a bold heading over a rounded group of rows, a grey footer under it), a row's
 // label and line with its control at the end. A choice is iOS's own menu picker; a switch the kit's, as buttons are
 // [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
-import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { disabled as off, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
@@ -236,11 +236,14 @@ export const st = StyleSheet.create({
   mono: { ...text.xs, color: color.mutedForeground, fontFamily: mono },
 });
 
-/** A saved text value, kept locally while editing; Save sends only the user's explicit change. */
+/** A saved text value, kept locally while editing; Save sends only the user's explicit change, and one refused is back to try again. */
 export function TextSetting({ label, value, line, placeholder, maxLength, error, multiline, draft, secure, onSave }: { label: string; value: string; line?: string; placeholder?: string; maxLength?: number; error?: string; multiline?: boolean; draft?: boolean; secure?: boolean; onSave: (value: string) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
+  const sent = useRef<string | null>(null);
+  // What was typed since the save stays.
+  useEffect(() => void (error && setTyped((now) => now ?? sent.current)), [error]);
   return <Row label={label} line={line} error={error} below={<View style={{ gap: space(2) }}>
     <Input label={label} placeholder={placeholder} maxLength={maxLength} value={draft ? value : typed ?? value} onChange={draft ? onSave : setTyped} multiline={multiline} secure={secure} autoCapitalize="none" autoCorrect={false} />
-    {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => { const next = typed; setTyped(null); onSave(next); }} /> : null}
+    {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => { const next = typed; sent.current = next; setTyped(null); onSave(next); }} /> : null}
   </View>} />;
 }

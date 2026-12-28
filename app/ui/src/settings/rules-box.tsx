@@ -8,18 +8,19 @@ import { ErrorLine } from "../components/error-line";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { CARD_SURFACE } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
-import { type Agent, errorText, run, useAgents } from "../onboarding/api";
+import { type Agent, errorText, run, store, useAgents } from "../onboarding/api";
 import { type Settings, setSetting } from "./api";
 import { SwitchRow, useSave } from "./general";
 import { AgentTile } from "./plugins-marks";
 
 const AUTOSAVE_MS = 800;
 const SAVED_MS = 2000;
+const every = new Intl.ListFormat("en");
 
-/** An agent's own rules file from the user's home folder, as Rust found it. */
-type RulesFile = { agent: string; path: string; text: string };
+/** An agent's own rules file from the user's home folder, and every agent that reads it, as Rust found them. */
+type RulesFile = { agents: string[]; path: string; text: string };
 
-/** Settings › Behavior's box: the rules every agent reads, their switch, and the files only one agent reads. */
+/** Settings › Behavior's box: the rules every agent reads, their switch, and the agents' own files. */
 export function RulesBox({ settings }: { settings: Settings }) {
   const agents = useAgents().list ?? [];
   const on = settings.global_rules;
@@ -73,11 +74,11 @@ export function RulesBox({ settings }: { settings: Settings }) {
       <div className="settings-rows flex flex-col *:not-first:last:flex-1">
         <SwitchRow row={CONFIGURATION_WORDS.global_rules} checked={on} save={rules} onChange={(next) => setSetting("global_rules", next)} />
         {(files.length > 0 || filesError) && (
-          <SettingsRow label="Each agent’s own file" description="Only that agent reads it" error={filesError} className="@max-card-narrow:flex-col @max-card-narrow:items-start">
+          <SettingsRow label="Each agent’s own file" description="Only its agents read it" error={filesError} className="@max-card-narrow:flex-col @max-card-narrow:items-start">
             {files.length > 0 && (
-              <span className={cx("flex max-w-64 flex-wrap gap-1.5 transition-opacity @card-narrow:justify-end", !on && "opacity-disabled")}>
+              <span className={cx("flex max-w-72 flex-wrap gap-1.5 transition-opacity @card-narrow:justify-end", !on && "opacity-disabled")}>
                 {files.map((file) => (
-                  <FileChip key={file.path} file={file} agent={agents.find((each) => each.name === file.agent)} onAdd={on ? () => text.includes(file.text) || type([text.trimEnd(), file.text].filter(Boolean).join("\n")) : undefined} />
+                  <FileChip key={file.path} file={file} agents={agents.filter((each) => file.agents.includes(each.name))} onAdd={on ? () => text.includes(file.text) || type([text.trimEnd(), file.text].filter(Boolean).join("\n")) : undefined} />
                 ))}
               </span>
             )}
@@ -88,59 +89,57 @@ export function RulesBox({ settings }: { settings: Settings }) {
   );
 }
 
+/** The words not saved yet and why, kept past the page: a save that fails as it goes shows when it's back. */
+const box = store<{ draft: string | null; error: string | null; saved: boolean }>({ draft: null, error: null, saved: false });
+const put = (change: Partial<ReturnType<typeof box.get>>) => box.set({ ...box.get(), ...change });
+
+function saveBox() {
+  const { draft } = box.get();
+  if (draft === null) return;
+  put({ error: null });
+  setSetting("rules_text", draft).then(
+    () => put({ saved: true, error: null, ...(box.get().draft === draft && { draft: null }) }),
+    (cause) => put({ error: errorText(cause) }),
+  );
+}
+
 /** The box's words, saved by themselves once typing pauses and when the page goes; `saved` for a moment after. */
 function useRulesText(kept: string) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const latest = useRef({ draft, kept });
-  latest.current = { draft, kept };
-  const save = () => {
-    const { draft, kept } = latest.current;
-    if (draft === null) return;
-    setError(null);
-    if (draft === kept) return setDraft(null);
-    setSetting("rules_text", draft).then(
-      () => {
-        setDraft((now) => (now === draft ? null : now));
-        setSaved(true);
-      },
-      (cause) => setError(errorText(cause)),
-    );
-  };
+  const { draft, error, saved } = box.use();
   useEffect(() => {
     if (draft === null) return;
-    setSaved(false);
-    const timer = setTimeout(save, AUTOSAVE_MS);
+    put({ saved: false });
+    const timer = setTimeout(saveBox, AUTOSAVE_MS);
     return () => clearTimeout(timer);
   }, [draft]);
   useEffect(() => {
     if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), SAVED_MS);
+    const timer = setTimeout(() => put({ saved: false }), SAVED_MS);
     return () => clearTimeout(timer);
   }, [saved]);
   // Leaving the page saves what was typed.
-  useEffect(() => save, []);
-  return { text: draft ?? kept, type: setDraft, saved, error };
+  useEffect(() => saveBox, []);
+  return { text: draft ?? kept, type: (draft: string) => put({ draft }), saved, error };
 }
 
-/** One agent's file: opens to what it says, which can join the rules every agent reads. */
-function FileChip({ file: { path, text }, agent, onAdd }: { file: RulesFile; agent?: Agent; onAdd?: () => void }) {
+/** An agent's own file: opens to what it says, which can join the rules every agent reads. */
+function FileChip({ file: { path, text }, agents, onAdd }: { file: RulesFile; agents: Agent[]; onAdd?: () => void }) {
   const [open, setOpen] = useState(false);
   const name = path.slice(path.lastIndexOf("/") + 1);
+  const readers = every.format(agents.map((each) => each.label));
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={agent ? `${agent.label}’s ${name}` : name}
+        aria-label={readers ? `${readers}’s ${name}` : name}
         className="inline-flex h-control-sm cursor-pointer items-center gap-2 rounded-capsule border border-divider bg-fill-faint px-2.5 text-label hover:bg-fill-subtle focus-visible:focus-ring data-popup-open:bg-fill-active"
       >
-        {agent?.mark && <span aria-hidden className="grid size-icon-sm place-items-center svg:size-full" dangerouslySetInnerHTML={{ __html: agent.mark }} />}
+        {agents.map((each) => each.mark && <span key={each.name} aria-hidden className="grid size-icon-sm place-items-center svg:size-full" dangerouslySetInnerHTML={{ __html: each.mark }} />)}
         {name}
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={path} className="w-80">
         <div className="flex max-h-80 flex-col gap-3 p-3">
           <div className="flex flex-col gap-0.5">
-            <span className="text-label font-medium">Only {agent?.label ?? "its agent"} reads this file</span>
+            <span className="text-label font-medium">Only {readers || "its agent"} {agents.length > 1 ? "read" : "reads"} this file</span>
             <span className="text-xs break-all text-quiet-foreground">{path}</span>
           </div>
           <p className="min-h-0 overflow-y-auto text-sm break-words whitespace-pre-line">{text}</p>

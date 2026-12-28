@@ -76,7 +76,8 @@ fn rules(spec: &Run) -> (String, Vec<String>, Option<usize>) {
     (text, fallbacks, cap)
 }
 
-fn global_rules(home: &dyn Fn(&str) -> PathBuf) -> Option<PathBuf> {
+/// The one global rule file Codex reads: its home's override, else its AGENTS.md.
+pub(super) fn global_rules(home: &dyn Fn(&str) -> PathBuf) -> Option<PathBuf> {
     [home("AGENTS.override.md"), home("AGENTS.md")]
         .into_iter()
         .find(|p| p.is_file())
