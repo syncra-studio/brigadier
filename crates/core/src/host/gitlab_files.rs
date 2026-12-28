@@ -1,9 +1,8 @@
 //! GitLab (`glab`) MR changed files diffs [D1030].
 
-use super::gitlab::glab_paginated;
+use super::gitlab::{glab_paginated, part};
 use super::view::{keep, kept_path, kept_view, now_ms};
 use super::{Pr, Repo, err};
-use crate::adapters::encode;
 use serde_json::{Value, json};
 use std::io;
 
@@ -16,7 +15,7 @@ pub(super) fn files(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> i
     }
     let ep = format!(
         "projects/{}/merge_requests/{number}/diffs?per_page=100",
-        encode(&repo.path)
+        part(&repo.path)
     );
     let diffs = glab_paginated(&repo.host, &ep, FILES_SECS).map_err(io::Error::other)?;
     let files: Vec<Value> = diffs

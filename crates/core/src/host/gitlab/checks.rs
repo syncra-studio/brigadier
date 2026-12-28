@@ -2,8 +2,8 @@
 
 use super::super::row::{ChecksRead, same_commit};
 use super::super::{GH_SECS, Repo, split_pr_url};
-use super::glab_json;
-use crate::adapters::{encode, iso_ms};
+use super::{glab_json, part};
+use crate::adapters::iso_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -126,7 +126,7 @@ fn pipeline_check(pipe: &Value, bucket: &'static str, state: &'static str) -> Va
 /// Fetches MR pipeline checks, preserving fetched items while carrying completeness and any
 /// transport error or partial/stale problem note.
 fn fetch_checks_read(repo: &Repo, iid: u64, mr: Option<&Value>) -> ChecksRead {
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     let pipe_ep = format!("projects/{enc}/merge_requests/{iid}/pipelines?per_page=5");
     let pipes = match glab_json(&repo.host, "GET", &pipe_ep, None, GH_SECS) {
         Ok(v) => v,

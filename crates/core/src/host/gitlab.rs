@@ -20,6 +20,12 @@ pub(super) fn no_glab() -> String {
     "glab isn't installed, or signed in to an account that can read this repository.".into()
 }
 
+/// `text` as one part of a GitLab address: its slashes too, so a project in groups or a file in
+/// folders stays one part.
+pub(super) fn part(text: &str) -> String {
+    encode(text).replace('/', "%2F")
+}
+
 /// One `glab api` call to its end, `args` naming its method and path.
 fn glab(host: &str, args: &[&str], body: Option<&str>, secs: u64) -> Result<Vec<u8>, String> {
     let bin = cache::find_cli("glab").ok_or_else(no_glab)?;
@@ -237,7 +243,7 @@ impl Reader for GitLab {
     fn list(&self, repo: &Repo, branch: &str, merged: bool) -> Result<Value, String> {
         let ep = format!(
             "projects/{}/merge_requests?state={}&source_branch={}&per_page=10&order_by=updated_at&sort=desc",
-            encode(&repo.path),
+            part(&repo.path),
             if merged { "merged" } else { "opened" },
             encode(branch)
         );
@@ -245,7 +251,7 @@ impl Reader for GitLab {
     }
 
     fn one(&self, repo: &Repo, number: u64) -> Result<Value, String> {
-        let ep = format!("projects/{}/merge_requests/{number}", encode(&repo.path));
+        let ep = format!("projects/{}/merge_requests/{number}", part(&repo.path));
         glab_json(&repo.host, "GET", &ep, None, GH_SECS)
     }
 
@@ -261,8 +267,8 @@ impl Reader for GitLab {
     ) -> Result<Result<String, String>, String> {
         let ep = format!(
             "projects/{}/repository/files/{}/raw?ref={}",
-            encode(&repo.path),
-            encode(path),
+            part(&repo.path),
+            part(path),
             encode(commit)
         );
         match glab_api(&repo.host, "GET", &ep, None, GH_SECS) {
