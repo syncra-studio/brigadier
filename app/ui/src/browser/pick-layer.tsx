@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
@@ -6,11 +6,10 @@ import { ArrowUp } from "../icons";
 import { useChips } from "../panel/chips";
 import { HOME } from "../shell/tab-store";
 import { useBrowserDev } from "./dev";
-import { DesignCard, type DesignDraft } from "./pick-design";
 import { followLayout } from "./follow";
 import type { BrowserBounds } from "./layer";
 import { useBrowserPage } from "./pages";
-import { describe, failed, keepPick, pickEsc, pickOff, type Scroll, scrollOf, type Spot, spotAt, takePick, type Taken, wheelOn } from "./pick";
+import { failed, holdPick, keepPick, pickedOn, pickEsc, pickOff, type Place, placesOf, type Scroll, type Spot, spotAt, takePick, type Taken, wheelOn } from "./pick";
 import { peek } from "./peek";
 import { type PagePick, pickNumber } from "../../../shared/chips";
 
@@ -24,7 +23,10 @@ const PILL_HEIGHT = 72;
 const PILL_WIDTH = 294;
 const PILL_GAP = 10;
 
-type Draft = { box: BrowserBounds; scroll: Scroll; name: string; taken: Promise<Taken> };
+/** How long after the last move the pins still look where the page is, in milliseconds. */
+const GLIDE_MS = 250;
+
+type Draft = { box: BrowserBounds; scroll: Scroll; name: string; spot: Spot | null; taken: Promise<Taken> };
 
 const boundsOf = (element: HTMLElement): BrowserBounds => {
   const rect = element.getBoundingClientRect();
@@ -50,7 +52,14 @@ function dragged(start: { x: number; y: number }, at: { x: number; y: number }):
   return { x: Math.min(at.x, start.x), y: Math.min(at.y, start.y), width: Math.abs(at.x - start.x), height: Math.abs(at.y - start.y) };
 }
 
-const sizeLabel =(box: BrowserBounds, zoom: number) => `${Math.round(box.width / zoom)}×${Math.round(box.height / zoom)}`;
+/** What of `box` shows in `within`, null for nothing. */
+function shownIn(box: BrowserBounds, within: BrowserBounds): BrowserBounds | null {
+  const x = Math.max(box.x, within.x), y = Math.max(box.y, within.y);
+  const width = Math.min(box.x + box.width, within.x + within.width) - x, height = Math.min(box.y + box.height, within.y + within.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+}
+
+const sizeLabel = (box: BrowserBounds, zoom: number) => `${Math.round(box.width / zoom)}×${Math.round(box.height / zoom)}`;
 
 /** The pill under a new pick: its number and name, and "Add a note for the agent…"; Enter keeps it, Esc drops it. */
 function NotePill({ at, room, number, title, onSave, onCancel }: { at: BrowserBounds; room: BrowserBounds; number: number; title: ReactNode; onSave: (note: string) => void; onCancel: () => void }) {
@@ -60,7 +69,7 @@ function NotePill({ at, room, number, title, onSave, onCancel }: { at: BrowserBo
   const top = below + PILL_HEIGHT <= room.height ? below : at.y - PILL_GAP - PILL_HEIGHT >= 0 ? at.y - PILL_GAP - PILL_HEIGHT : Math.max(0, room.height - PILL_HEIGHT - PILL_GAP);
   const stop = { onPointerUp: (event: ReactPointerEvent) => event.stopPropagation(), onPointerDown: (event: ReactPointerEvent) => event.stopPropagation() };
   return (
-    <div {...stop} data-slot="browser-pick-note" data-left={Math.max(PILL_GAP, Math.min(at.x, room.width - Math.min(PILL_WIDTH, room.width - PILL_GAP * 2) - PILL_GAP))} data-top={top} className="note-at pick-note-box absolute z-10 flex w-mockup-note flex-col gap-1">
+    <div {...stop} data-slot="browser-pick-note" data-left={Math.max(PILL_GAP, Math.min(at.x, room.width - Math.min(PILL_WIDTH, room.width - PILL_GAP * 2) - PILL_GAP))} data-top={top} className="note-at pick-note-box absolute z-40 flex w-mockup-note flex-col gap-1">
       <span className="flex items-center gap-1.5 self-start rounded-control bg-mockup-pin px-1.5 py-0.5 text-2xs font-medium text-primary shadow-mockup-pin">
         <span className="font-bold">{number}</span>
         {title}
@@ -118,7 +127,7 @@ function Pin({ box, number, note }: { box: BrowserBounds; number: number; note: 
  * the picks waiting in the chat show as numbered pins. The wheel still scrolls the page.
  */
 export function PickLayer({ id, owner, area, active }: { id: string; owner: string; area: RefObject<HTMLElement | null>; active: boolean }) {
-  const { picking, pickReady, deviceScale, mode } = useBrowserDev(id);
+  const { picking, pickReady, deviceScale } = useBrowserDev(id);
   const page = useBrowserPage(id);
   const scale = (page?.zoom ?? 1) * (deviceScale || 1);
   const session = owner.startsWith(HOME) ? HOME : owner;
@@ -127,33 +136,52 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
   const [spot, setSpot] = useState<Spot | null>(null);
   const [drag, setDrag] = useState<BrowserBounds | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [design, setDesign] = useState<DesignDraft | null>(null);
   const [scroll, setScroll] = useState<Scroll>({ x: 0, y: 0 });
+  /** Where what was picked is on screen, by its chip. */
+  const [places, setPlaces] = useState<ReadonlyMap<string, Place>>(new Map());
   const frame = useRef<HTMLDivElement>(null);
   const down = useRef<{ x: number; y: number } | null>(null);
   const reading = useRef(false);
   const clicking = useRef(false);
-  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // While main's picker starts, the layer covers the page and Esc and Done end Pick, but nothing asks the page.
+  /** Till when the pins look where the page is; 0: they aren't looking. */
+  const gliding = useRef(0);
+  // While main's picker starts, the layer covers the page and Esc ends Pick, but nothing asks the page.
   const on = picking && active;
 
-  // Release the debugger when switching away from this tab so background tabs never keep CDP attached.
-  useEffect(() => {
-    if (!active && picking) pickOff(id);
-  }, [active, picking, id]);
+  const picks = chips.flatMap((chip) => (chip.kind === "pick" && chip.pick.tab === id && chip.pick.url === page?.url ? [{ id: chip.id, pick: chip.pick }] : []));
+
+  // Only while its tab is in front: Pick stays on behind another, but lets go of the page.
+  useEffect(() => (on ? holdPick(id) : undefined), [on, id]);
 
   // Drop stale draft/spot if the page navigates while picking.
   useEffect(() => {
     setSpot(null);
     setDraft(null);
-    setDesign(null);
   }, [page?.url]);
 
-  // Switching between Comment and Design drops what either had open.
-  useEffect(() => {
-    setDraft(null);
-    setDesign(null);
-  }, [mode]);
+  // The pins stay on what they were put on as the page moves under them, and for as long as it glides on.
+  const known = useEffectEvent(() => picks.flatMap(({ id }) => { const on = pickedOn.get(id); return on ? [{ id, on }] : []; }));
+  const follow = async () => {
+    const looking = gliding.current > 0;
+    gliding.current = performance.now() + GLIDE_MS;
+    if (looking) return;
+    let last = "";
+    try {
+      while (performance.now() < gliding.current) {
+        const all = known(), now = await placesOf(id, all.map((each) => each.on)), said = JSON.stringify(now);
+        if (said !== last) {
+          last = said;
+          gliding.current = performance.now() + GLIDE_MS;
+          setScroll(now.scroll);
+          setPlaces(new Map(all.map((each, at) => [each.id, now.places[at] ?? null])));
+        }
+        await new Promise(requestAnimationFrame);
+      }
+    } catch {
+      // Pick let go of the page.
+    }
+    gliding.current = 0;
+  };
 
   // Over the page's area, wherever it goes; not while the tab is behind another or under a dialog.
   useEffect(() => {
@@ -168,31 +196,29 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
 
   useEffect(() => {
     if (!on) {
-      clearTimeout(settle.current);
       setSpot(null);
       setDrag(null);
       setDraft(null);
-      setDesign(null);
       return;
     }
-    frame.current?.focus({ preventScroll: true });
-    if (pickReady) void scrollOf(id).then(setScroll, () => {});
-    return () => clearTimeout(settle.current);
-  }, [on, pickReady, id, bounds !== null]);
+    // Its note has the keyboard while it's written.
+    if (!draft) frame.current?.focus({ preventScroll: true });
+  }, [on, id, bounds !== null, draft === null]);
+  // A pick more or less, or the page's area another size: they are looked for again.
+  useEffect(() => void (on && pickReady && follow()), [on, pickReady, id, scale, picks.length, bounds?.width, bounds?.height]);
 
   // Esc cancels an open draft first, then exits Pick mode (unless a menu/dialog is open above).
   useEffect(() => {
     if (!on) return;
     const esc = () => {
-      if (!draft && !design) return pickOff(id);
+      if (!draft) return pickOff(id);
       setDraft(null);
-      setDesign(null);
     };
     pickEsc.set(id, esc);
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (document.querySelector("[role=menu], [role=dialog], [role=alertdialog], [data-slot=popover-content]")) return;
-      if (draft || design) event.preventDefault();
+      if (draft) event.preventDefault();
       esc();
     };
     addEventListener("keydown", onKey);
@@ -200,10 +226,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       removeEventListener("keydown", onKey);
       pickEsc.delete(id);
     };
-  }, [on, id, draft, design]);
-
-  // The tab goes: Pick lets go of its page.
-  useEffect(() => () => pickOff(id), [id]);
+  }, [on, id, draft]);
 
   const layer = document.getElementById("brigadier-agent-layer");
   if (!on || !bounds || !layer) return null;
@@ -220,7 +243,8 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       (found) => {
         reading.current = false;
         setSpot(found);
-        if (found) setScroll(found.scroll);
+        // Moved by itself, or by its own script.
+        if (found && (found.scroll.x !== scroll.x || found.scroll.y !== scroll.y)) void follow();
       },
       (error: unknown) => {
         reading.current = false;
@@ -228,28 +252,29 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       },
     );
   };
-  const begin = (box: BrowserBounds, name: string, node: number | null, at = scroll) => {
-    const taken = takePick(id, node, box, bounds);
+  /** A pick of what's at a spot, or of a drawn `box` with that at its middle. */
+  const begin = (found: Spot | null, drawn?: BrowserBounds) => {
+    const box = drawn ?? found?.box;
+    if (!box) return;
+    const taken = takePick(id, drawn ? null : found!.node, box, bounds);
     // Read at once; a failure shows when the note is kept.
     taken.catch(() => {});
-    setDraft({ box, scroll: at, name, taken });
-  };
-  const designOf = (found: Spot) => {
-    const picked = describe(id, found.node);
-    // Read at once, as it was before any edit; a failure shows when the edit is added.
-    picked.catch(() => {});
-    setDraft(null);
-    setDesign({ node: found.node, name: found.name, box: found.box, scroll: found.scroll, picked });
+    setDraft({ box, scroll: found?.scroll ?? scroll, name: drawn ? "Area" : found!.name, spot: found, taken });
   };
   const keep = (note: string) => {
     if (!draft) return;
-    const { box, scroll: at, taken } = draft;
+    const { box, scroll: at, spot: on, taken } = draft;
     setDraft(null);
-    void taken.then((read) => keepPick(id, read, { box, scroll: at, zoom: scale, room: bounds }, note)).catch(failed);
+    void taken.then((read) => keepPick(id, read, { box, scroll: at, zoom: scale, room: bounds, spot: on }, note)).catch(failed);
   };
 
-  const picks = chips.flatMap((chip) => (chip.kind === "pick" && chip.pick.tab === id && chip.pick.url === page?.url ? [{ id: chip.id, pick: chip.pick }] : []));
-  const onScreen = (pick: PagePick): BrowserBounds => ({ x: (pick.box.x - scroll.x) * scale, y: (pick.box.y - scroll.y) * scale, width: pick.box.width * scale, height: pick.box.height * scale });
+  // On its element, as far as that shows; else, as once its page has loaded again, where it was on the page.
+  const onScreen = (chip: string, { box }: PagePick): BrowserBounds | null => {
+    const from = pickedOn.get(chip)?.from, now = places.get(chip);
+    const size = { width: box.width * scale, height: box.height * scale };
+    if (!now) return { x: (box.x - scroll.x) * scale, y: (box.y - scroll.y) * scale, ...size };
+    return shownIn(from ? { x: now.box.x + from.x * scale, y: now.box.y + from.y * scale, ...size } : now.box, now.within);
+  };
   return createPortal(
     <div
       ref={frame}
@@ -259,7 +284,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       {...placed(bounds)}
       className="mockup-over pointer-events-auto absolute cursor-crosshair overflow-hidden outline-none"
       onPointerMove={(event) => {
-        if (draft || design || !pickReady) return;
+        if (draft || !pickReady) return;
         const at = local(event);
         const start = down.current;
         const box = start && dragged(start, at);
@@ -271,29 +296,24 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
         if (!start) look(at);
       }}
       onPointerDown={(event) => {
-        if (draft || design || !pickReady || event.button !== 0) return;
+        if (draft || !pickReady || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         down.current = local(event);
       }}
       onPointerUp={(event) => {
         const start = down.current;
         down.current = null;
-        if (!start || draft || design || clicking.current) return;
+        if (!start || draft || clicking.current) return;
         // From where it lifted, not the last drawn drag: a quick one lifts before it draws.
-        const box = dragged(start, local(event));
-        if (box) {
-          setDrag(null);
-          if (box.width >= BOX_LEAST && box.height >= BOX_LEAST) begin(box, "Area", null);
-          return;
-        }
+        const box = dragged(start, local(event)) ?? undefined;
+        if (box && (box.width < BOX_LEAST || box.height < BOX_LEAST)) return setDrag(null);
         // What is under the click itself, not the last hover read, which may be of another or not back yet.
         clicking.current = true;
-        void spotAt(id, start.x, start.y).then((found) => {
+        const at = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : start;
+        void spotAt(id, at.x, at.y).then((found) => {
           clicking.current = false;
-          if (!found) return;
-          setScroll(found.scroll);
-          if (mode === "design") designOf(found);
-          else begin(found.box, found.name, found.node, found.scroll);
+          setDrag(null);
+          begin(found, box);
         }, (error) => {
           clicking.current = false;
           lost(error);
@@ -301,18 +321,18 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       }}
       onPointerLeave={() => setSpot(null)}
       onWheel={(event) => {
-        if (draft || design) return;
+        if (draft) return;
         const at = local(event);
         wheelOn(id, { ...at, deltaX: event.deltaX, deltaY: event.deltaY });
         setSpot(null);
-        clearTimeout(settle.current);
-        settle.current = setTimeout(() => void scrollOf(id).then(setScroll, () => {}), 180);
+        void follow();
       }}
     >
-      {picks.map(({ id: chip, pick }) => (
-        <Pin key={chip} box={onScreen(pick)} number={pickNumber(chips, chip)} note={pick.note} />
-      ))}
-      {spot && !draft && !design && !drag && (
+      {picks.map(({ id: chip, pick }) => {
+        const box = onScreen(chip, pick);
+        return box && <Pin key={chip} box={box} number={pickNumber(chips, chip)} note={pick.note} />;
+      })}
+      {spot && !draft && !drag && (
         <Outline
           box={spot.box}
           label={
@@ -324,21 +344,6 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
         />
       )}
       {drag && <Outline box={drag} label={sizeLabel(drag, scale)} />}
-      {design && (
-        <>
-          <Outline box={design.box} />
-          <DesignCard
-            key={design.node}
-            id={id}
-            draft={design}
-            room={bounds}
-            zoom={scale}
-            number={chips.filter((chip) => chip.kind === "pick").length + 1}
-            onBox={(box) => setDesign((was) => was && { ...was, box })}
-            onClose={() => setDesign(null)}
-          />
-        </>
-      )}
       {draft && (
         <>
           <Outline box={draft.box} />

@@ -199,8 +199,8 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   plaintext passwords, controlled by **Sign in automatically**, **Ask every time**, or **Pause for me**.
   Payment cards, CAPTCHAs and OAuth popups stay safely gated at every level, and an agent types into a password field
   itself only at Auto and Full access.
-- **Seamless user ↔ agent handoffs.** One-click **Give to Brigadier**, **Take over** whenever you like
-  and **Done, hand it back** (with an optional note), a browser activity rail above the composer, and
+- **Seamless user ↔ agent handoffs.** **Give to Brigadier** from a tab's menu, **Take over** whenever
+  you like and **Done, hand it back** (with an optional note), a browser activity rail above the composer, and
   silent in-place handoff lines in the thread. Taking over stops the agent at once, and handing back always
   wakes it. A tab that waits for you marks its chat and notifies you, and you can answer an agent's browser
   approvals on the page you're watching.
@@ -222,7 +222,8 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   nothing takes about a quarter of a second; one that loads a page or starts requests waits for them.
 - **Screenshot** puts the visible area or the whole page into the chat, or copies it. **Pick** outlines
   what you hover—resolving React, Vue, and Svelte component names and `file:line` locations on any live
-  browser tab—so you can click an element or drag a box and add a note. Password fields are painted out of
+  browser tab—so you can click an element or drag a box and add a note. The chat
+  floats over the page with your picks in it, ready to send. Password fields are painted out of
   every picture.
 - Swipe sideways on the trackpad to go Back and Forward, over frames inside the page too. A PDF opens in its tab.
 - The keys, links and menus of any browser: ⌘R, ⌘P, zoom and DevTools act on the page in front, ⌘-click opens a link
@@ -232,8 +233,6 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - A link that opens another app, such as a meeting or an email, always asks you first.
 - Live agent cursor animates across scripted clicks, focus, fill, key presses and scrolls without slowing
   agents down.
-- **Design mode.** Pick an element on a page and change its size, color, spacing or corners right there, then add a note
-  for the agent to make it so in the code.
 - **Ask about the page.** ⌘E (Ctrl+E) opens the chat over the page you're on. Select words there and pick **Ask Brigadier**
   from the right-click menu to put them in your message. The agent knows which page and tab you mean, and still does when you
   go to the Chat tab. On Home, both take you to its composer instead.

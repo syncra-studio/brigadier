@@ -10,7 +10,7 @@ import { BrowserWindow, webContents, WebContentsView, type IpcMainInvokeEvent, t
 
 import { assertGuestAlive, handleFromApp, mapCrashError, PAGE_CRASHED } from "./appPage";
 import { beforeDevTools, devToolsEnded, devToolsOpen } from "./browserAgent";
-import { crop, describePicked, design, pickOff, pickOn, scrollOf, shot, spotAt, wheel } from "./browserPick";
+import { crop, describePicked, pickOff, pickOn, type PickedNode, placesOf, shot, spotAt, wheel } from "./browserPick";
 
 /** The session of DevTools' front ends, in memory: it isn't a profile and holds nothing of one. */
 const FRONT_PARTITION = "brigadier-devtools";
@@ -58,9 +58,8 @@ async function openDevTools(sender: WebContents, guest: WebContents, bounds: Bou
   view.webContents.once("destroyed", () => devToolsEnded(guest));
   placeFront(guest.id, bounds);
   window.contentView.addChildView(view);
-  // DevTools takes the debugger: Pick ends first, Design's edits put back and the debugger let go; the app hears it
-  // as its next ask fails.
-  await pickOff(guest);
+  // DevTools takes the debugger: Pick ends first; the app hears it as its next ask fails.
+  pickOff(guest);
   await beforeDevTools(guest);
   // If guest was destroyed, crashed, or DevTools was closed while awaiting, clean up instead of attaching.
   if (guest.isDestroyed() || guest.isCrashed() || view.webContents.isDestroyed() || fronts.get(guest.id) !== entry) {
@@ -141,9 +140,7 @@ type Args = {
   node?: number;
   whole?: boolean;
   copy?: boolean;
-  styles?: Record<string, string>;
-  text?: string;
-  end?: "restore" | "keep";
+  nodes?: PickedNode[];
 };
 
 const SAFE_CRASHED_DEVTOOLS = new Set(["place", "close", "pickOff"]);
@@ -175,15 +172,14 @@ export function installBrowserDevtools(): void {
           if (devToolsOpen(guest) || fronts.has(guest.id)) throw new Error("devtools_open");
           return await pickOn(guest);
         case "pickOff":
-          return await pickOff(guest).then(() => null);
+          pickOff(guest);
+          return null;
         case "spot":
           return await spotAt(guest, args.x ?? 0, args.y ?? 0, deviceScaleOf(guest.id));
         case "describe":
           return await describePicked(guest, args.node ?? 0);
-        case "design":
-          return await design(guest, args.node ?? 0, deviceScaleOf(guest.id), args.styles, args.text, args.end);
-        case "scroll":
-          return await scrollOf(guest);
+        case "places":
+          return await placesOf(guest, args.nodes ?? [], deviceScaleOf(guest.id));
         case "wheel":
           wheel(guest, { x: args.x ?? 0, y: args.y ?? 0, deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 });
           return null;
