@@ -5,7 +5,7 @@ import { createContext, type KeyboardEvent, type PointerEvent as ReactPointerEve
 import { inField } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { ChevronDown, SidebarSpinner } from "../icons";
+import { Minus, SidebarSpinner } from "../icons";
 import { ChevronUp } from "../icons/thread";
 import { keepFocus } from "../mockup/over";
 import type { Source } from "../thread/thread";
@@ -58,8 +58,9 @@ type Props = {
 };
 
 export function MiniChat({ over, session, source = answeringSource, active, bodyRef, tools, end, keep: kept = 0, news, empty = "Do anything", ignoreOutsideField = true, onEscape, children }: Props) {
-  const { at, sizes } = useMinichatPlace();
+  const { at, sizes, back } = useMinichatPlace();
   const size = sizes[over];
+  const down = !!back[over];
   const { words, sign } = useMinichatWords({ session, source, size, active, news, empty });
   const tab = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -69,6 +70,7 @@ export function MiniChat({ over, session, source = answeringSource, active, body
   const [tall, setTall] = useState(TALL);
   const [held, setHeld] = useState<{ h: number; x: number } | null>(null);
   const dragged = useRef(false);
+  const [pressed, setPressed] = useState(false);
 
   useLayoutEffect(() => {
     let field: HTMLElement | null = null;
@@ -127,14 +129,15 @@ export function MiniChat({ over, session, source = answeringSource, active, body
     if (next === "write" || next === "chat") requestAnimationFrame(() => card.current?.querySelector<HTMLElement>(FIELD)?.focus({ preventScroll: true }));
     else if (body.current?.contains(document.activeElement) || next === "away") tab.current?.parentElement?.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
   };
-  const step = (by: 1 | -1) => go(sizeBy(size, by));
+  /** The one chevron: up to the whole chat, then down again the way it came. */
+  const step = () => go(sizeBy(size, down ? -1 : 1));
 
   const drag = (event: ReactPointerEvent<HTMLElement>) => {
     dragged.current = false;
-    // A menu opened from the strip is drawn outside it, but its presses still come here.
-    if (event.button !== 0 || !event.currentTarget.contains(event.target as Node)) return;
-    // Held from the press on, by what was pressed so its click stays: a live design under the pointer never takes it.
-    const el = (event.target as Element).closest<HTMLElement>("button") ?? event.currentTarget;
+    if (event.button !== 0) return;
+    // Held from the press on, with the whole tab shielded: a live design under the pointer never takes it.
+    setPressed(true);
+    const el = event.currentTarget;
     const { clientX, clientY, pointerId } = event;
     el.setPointerCapture(pointerId);
     const from = { h, x };
@@ -164,6 +167,7 @@ export function MiniChat({ over, session, source = answeringSource, active, body
     const drop = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("lostpointercapture", drop);
+      setPressed(false);
       setHeld(null);
       if (!axis) return;
       const to = Math.abs(now.x - middle) < NEAR ? middle : now.x - GAP < NEAR ? GAP : last - now.x < NEAR ? last : now.x;
@@ -212,10 +216,9 @@ export function MiniChat({ over, session, source = answeringSource, active, body
   };
 
   const away = size === "away" && !held;
-  const less = { chat: "Only the message box", write: "Only a line", line: "Hide", away: "Hide" }[size];
-  const more = { chat: "Whole chat", write: "Whole chat", line: "Write", away: "Write" }[size];
+  const next = down ? (size === "chat" ? "Only the message box" : "Only a line") : size === "write" ? "Whole chat" : "Write";
   return (
-    <div ref={tab} className={cx("absolute inset-0 z-30 overflow-clip", held ? "pointer-events-auto" : "pointer-events-none")}>
+    <div ref={tab} className={cx("absolute inset-0 z-30 overflow-clip", pressed ? "pointer-events-auto" : "pointer-events-none")}>
       <div
         ref={card}
         data-minichat=""
@@ -230,25 +233,16 @@ export function MiniChat({ over, session, source = answeringSource, active, body
         inert={away}
         className="minichat pointer-events-auto text-sm"
       >
-        <div
-          className="minichat-strip"
-          onPointerDown={drag}
-          onClickCapture={(event) => {
-            if (!dragged.current || event.detail === 0) return;
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          onDoubleClick={(event) => event.currentTarget.contains(event.target as Node) && !(event.target as Element).closest("button:not(.minichat-grip)") && slideMinichat(0)}
-        >
-          <button type="button" className="minichat-grip" aria-label="Pull the chat up or down, or slide it. The arrow keys do it too" onKeyDown={arrows} onClick={() => (size === "chat" ? go("line") : step(1))} />
+        <div className="minichat-strip">
+          <button type="button" className="minichat-grip" aria-label="Pull the chat up or down, or slide it. The arrow keys do it too" onPointerDown={drag} onKeyDown={arrows} onClick={(event) => (dragged.current && event.detail > 0) || step()} />
           {tools}
-          <button type="button" onMouseDown={keepFocus} tabIndex={size === "chat" ? -1 : undefined} onClick={() => size !== "chat" && step(1)} data-short={end ? "" : undefined} className="minichat-words flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-start outline-none focus-visible:focus-ring">
+          <button type="button" onMouseDown={keepFocus} tabIndex={size === "chat" ? -1 : undefined} onClick={() => size !== "chat" && go(sizeBy(size, 1))} data-short={end ? "" : undefined} className="minichat-words flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-start outline-none focus-visible:focus-ring">
             {words}
           </button>
           {end}
           <span className="flex shrink-0 items-center ps-1">
-            <TooltipIconButton tooltip={less} shortcut={size === "chat" || size === "write" ? "Esc" : undefined} side="top" size="icon-round" className="size-7! text-muted-foreground" onMouseDown={keepFocus} onClick={() => step(-1)}><ChevronDown /></TooltipIconButton>
-            <TooltipIconButton tooltip={more} side="top" size="icon-round" className="size-7! text-muted-foreground" onMouseDown={keepFocus} disabled={size === "chat"} onClick={() => step(1)}><ChevronUp /></TooltipIconButton>
+            <TooltipIconButton tooltip={next} shortcut={down ? "Esc" : undefined} side="top" size="icon-round" className="size-7! text-muted-foreground" onMouseDown={keepFocus} onClick={step}><ChevronUp className={cx("transition-transform motion-reduce:transition-none", down && "rotate-180")} /></TooltipIconButton>
+            <TooltipIconButton tooltip="Minimize" side="top" size="icon-round" className="size-7! text-muted-foreground" onMouseDown={keepFocus} onClick={() => go("away")}><Minus className="size-icon-md" /></TooltipIconButton>
           </span>
         </div>
         <div className="minichat-body" data-box={box} inert={size === "line" && !held}>

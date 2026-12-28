@@ -1,7 +1,7 @@
 // What floats over the Mockups tab's designs: its rounds to switch between, and what the chat's strip has for one played.
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
-import { type Board, type BoardFrame, designOf, roundsOf } from "../../../shared/mockup";
+import { type Board, type BoardFrame, roundsOf } from "../../../shared/mockup";
 import { hasLook, isDone, roundDesigns, stillOf } from "../../../shared/rounds";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -9,7 +9,6 @@ import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
 import { Segmented } from "../components/segmented";
 import { ChevronDown, ChevronLeft, ChevronRight, Comment, Grid, SidebarSpinner } from "../icons";
-import { CopyDesign } from "./controls";
 
 /** Drawn before a design had a page of its own: its address was a server's, long gone. */
 export const old = (design: { url: string }) => /^https?:/i.test(design.url);
@@ -50,7 +49,7 @@ export function RoundPicker({ rounds, round, drawing, onChange }: { rounds: read
   );
 }
 
-/** On the chat's strip while a design is played: back to all of them, the ones beside it in its round, which one it is, and what to do with it. */
+/** On the chat's strip while a design is played: back to all of them, commenting on it, and which one it is, between the ones beside it in its round. */
 export function PlayTools({ board, frame, comment, onPlay, onTurn, onClose }: { board: Board; frame: BoardFrame; comment: CommentToolProps; onPlay: (frame: BoardFrame, round: number) => void; /** Undefined with nothing to turn to. */ onTurn?: (by: 1 | -1) => void; onClose: () => void }) {
   const rounds = roundsOf(board)
     .toReversed()
@@ -60,16 +59,15 @@ export function PlayTools({ board, frame, comment, onPlay, onTurn, onClose }: { 
     const to = rounds.find(({ frames }) => frames.some((each) => each.id === id));
     if (to) onPlay(to.frames.find((each) => each.id === id)!, to.round);
   };
+  const arrow = (tooltip: string, shortcut: string, by: 1 | -1, icon: ReactNode) =>
+    onTurn && <span className="minichat-wide flex"><TooltipIconButton tooltip={tooltip} shortcut={shortcut} side="top" size="icon-round" className="size-7!" onMouseDown={keepFocus} onClick={() => onTurn(by)}>{icon}</TooltipIconButton></span>;
   return (
     <>
       <TooltipIconButton tooltip="All designs" shortcut="Esc" side="top" size="icon-round" className="size-7!" onMouseDown={keepFocus} onClick={onClose}><Grid /></TooltipIconButton>
-      {/* Before the name, so they stay under the pointer whatever its length. */}
-      {onTurn && (
-        <span className="minichat-wide flex">
-          <TooltipIconButton tooltip="Previous design" shortcut="←" side="top" size="icon-round" className="size-7!" onMouseDown={keepFocus} onClick={() => onTurn(-1)}><ChevronLeft /></TooltipIconButton>
-          <TooltipIconButton tooltip="Next design" shortcut="→" side="top" size="icon-round" className="size-7!" onMouseDown={keepFocus} onClick={() => onTurn(1)}><ChevronRight /></TooltipIconButton>
-        </span>
-      )}
+      <span className="mx-0.5 h-4 w-px shrink-0 bg-divider" />
+      <span className="minichat-comment flex"><CommentTool {...comment} /></span>
+      {arrow("Previous design", "←", -1, <ChevronLeft />)}
+      {/* As wide whatever its name (theme.css), so the arrow after it stays under the pointer. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="max-w-44 min-w-0 rounded-capsule text-sm! font-medium" />}>
           <span className="min-w-0 truncate">{frame.name}</span>
@@ -93,8 +91,7 @@ export function PlayTools({ board, frame, comment, onPlay, onTurn, onClose }: { 
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <span className="minichat-wide flex"><CopyDesign shot={designOf(frame).shot} /></span>
-      <span className="minichat-comment flex"><CommentTool {...comment} /></span>
+      {arrow("Next design", "→", 1, <ChevronRight />)}
     </>
   );
 }
