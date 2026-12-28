@@ -107,7 +107,7 @@ pub(super) fn slug(path: &str) -> bool {
     slug_part(a) && slug_part(b) && parts.all(slug_part)
 }
 
-fn valid_host(host: &str) -> bool {
+pub(super) fn valid_host(host: &str) -> bool {
     if !host.contains('.') && !host.contains(':') {
         return false;
     }

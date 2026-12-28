@@ -14,11 +14,12 @@ mod into;
 use into::lock;
 
 use super::{Link, link, read_json, write_json};
+use crate::control::enter;
 use brigadier_core as core;
 use brigadier_frames::log;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -56,7 +57,7 @@ pub(crate) struct State {
 }
 
 /// Workers whose merge runs now, off the daemon's loop: one at a time each.
-static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static RUNNING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn read(dir: &Path) -> State {
     read_json(&dir.join(FILE)).unwrap_or_default()
@@ -150,16 +151,12 @@ pub(super) fn pass(data: &Path, wid: &str) {
     if s.state != "waiting_lead" && !conflict && !cut {
         return;
     }
-    if !RUNNING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(HashSet::new)
-        .insert(wid.into())
-    {
+    let Some(going) = enter(&RUNNING, wid.to_string()) else {
         return;
-    }
+    };
     let (data, wid) = (data.to_path_buf(), wid.to_string());
     std::thread::spawn(move || {
+        let _going = going;
         // A cut queue's line still held is a merge under way in another process.
         let free = || link(&data, &wid).is_some_and(|l| line(&data, &l, false).is_ok());
         if conflict {
@@ -167,8 +164,6 @@ pub(super) fn pass(data: &Path, wid: &str) {
         } else if !working(&data, &wid) && (!cut || free()) && !unchanged(&data, &wid, &s) {
             attempt(&data, &wid, "pass");
         }
-        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
-        running.get_or_insert_with(HashSet::new).remove(&wid);
     });
 }
 

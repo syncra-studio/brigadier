@@ -105,7 +105,8 @@ fn run(
     run_unlocked(command, args, secs, stop)
 }
 
-fn run_unlocked(
+/// Runs git to its end, its own words the error when it fails; takes no lock.
+pub(super) fn run_unlocked(
     mut command: std::process::Command,
     args: &[&str],
     secs: u64,

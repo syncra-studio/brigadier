@@ -298,11 +298,12 @@ pub(crate) fn due(data: &Path, wid: &str) {
     {
         return;
     }
-    if !GOING.lock().unwrap().insert(wid.into()) {
+    let Some(going) = crate::control::enter(&GOING, wid.to_string()) else {
         return;
-    }
+    };
     let (data, wid) = (data.to_path_buf(), wid.to_string());
     std::thread::spawn(move || {
+        let _going = going;
         let ok = match resume(&data, &wid) {
             Ok(v) => v["ok"] == true,
             Err(e) => {
@@ -326,7 +327,6 @@ pub(crate) fn due(data: &Path, wid: &str) {
                     _ => 300,
                 });
         }
-        GOING.lock().unwrap().remove(&wid);
     });
 }
 

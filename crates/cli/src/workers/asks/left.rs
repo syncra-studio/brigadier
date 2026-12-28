@@ -5,6 +5,7 @@
 //! again on the same conversation, its worktree, freed with it, back first. Its worktree's build
 //! output goes at once.
 
+use crate::control::enter;
 use crate::owner;
 use crate::sessions;
 use crate::tabs::terminal;
@@ -13,12 +14,11 @@ use brigadier_core as core;
 use brigadier_frames::{log, procs, take_lock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// `left.json` in the worker's folder.
@@ -160,7 +160,7 @@ fn here(data: &Path, wid: &str) -> bool {
 /// in a while as long as something still holds it.
 /// `young`: quiet for less than `IDLE`, while a slot keeps its build output for the next worker.
 fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
-    static BUSY: AtomicBool = AtomicBool::new(false);
+    static BUSY: Mutex<BTreeSet<()>> = Mutex::new(BTreeSet::new());
     /// When it was looked at, by its log's length then; None: done.
     type Looked = HashMap<String, (Value, Option<Instant>)>;
     static LOOKED: Mutex<Option<Looked>> = Mutex::new(None);
@@ -175,11 +175,15 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
         return;
     }
     looked.insert(wid.into(), (items.clone(), Some(Instant::now())));
-    if !parent_idle(data, wid) || BUSY.swap(true, Ordering::SeqCst) {
+    if !parent_idle(data, wid) {
         return;
     }
+    let Some(going) = enter(&BUSY, ()) else {
+        return;
+    };
     let (data, wid, items) = (data.to_path_buf(), wid.to_string(), items.clone());
     std::thread::spawn(move || {
+        let _going = going;
         // Kept for its lead's next worker till its close [D15], looked at again meanwhile.
         match unbuilt_if(&data, &wid, young) {
             Ok(false) => {}
@@ -195,7 +199,6 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
                 looked.get_or_insert_default().insert(wid, (items, None));
             }
         }
-        BUSY.store(false, Ordering::SeqCst);
     });
 }
 

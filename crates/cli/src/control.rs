@@ -22,7 +22,7 @@ mod level;
 mod origin;
 mod steer;
 use given::{beside, with};
-pub(crate) use going::enter;
+pub(crate) use going::{Going, enter};
 pub use going::{hush, repeats};
 pub use level::level;
 pub(crate) use level::{held_level, live, relevel};
