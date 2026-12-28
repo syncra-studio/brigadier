@@ -473,21 +473,14 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
 /// The checkout's top folder, its HEAD and its repository (the git folder its worktrees share), for
 /// a folder in it.
 fn top_and_head(dir: &Path) -> Option<(PathBuf, String, PathBuf)> {
-    let out = spawn::git()
-        .arg("-C")
-        .arg(dir)
-        .args([
-            "rev-parse",
-            "--path-format=absolute",
-            "--show-toplevel",
-            "--git-common-dir",
-            "HEAD",
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
-    let text = String::from_utf8(out.stdout).ok()?;
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--git-common-dir",
+        "HEAD",
+    ];
+    let text = crate::workers::git(&dir.to_string_lossy(), &args)?;
     let mut lines = text.lines();
     let top = brigadier_frames::canonical(lines.next()?).ok()?;
     let repo = brigadier_frames::canonical(lines.next()?).ok()?;

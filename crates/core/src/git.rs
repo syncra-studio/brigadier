@@ -31,6 +31,7 @@ mod viewed;
 pub mod watch;
 mod watch_fs;
 
+pub use crate::worktrees::command;
 pub use viewed::{read_file, read_shown};
 
 /// Proposed: a read gives up after this, so a hung git never holds its watch.

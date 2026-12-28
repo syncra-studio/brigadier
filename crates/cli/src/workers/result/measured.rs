@@ -1,24 +1,13 @@
 //! What a result says Brigadier measured: the turn's time, computer calls and its last test or
 //! build.
 
+use crate::workers::git;
 use brigadier_core::{self as core};
 use brigadier_frames::log;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::time::UNIX_EPOCH;
 use std::{fs, path::Path};
-
-fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let out = brigadier_frames::spawn::git()
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
-}
 
 /// Its own commits' changes, summed, where others' work merged into it makes one diff hold theirs
 /// too: their `--numstat` lines, and a `--shortstat` line of them.

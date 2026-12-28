@@ -202,27 +202,10 @@ pub(super) fn git(dir: &str, args: &[&str]) -> Option<String> {
     }
 }
 
-/// Git in `dir`, as `family::git`: its exit code, output and error.
+/// Git in `dir`, which may write, so with its usual locks: its exit code, output and error.
 fn run(dir: &str, args: &[&str]) -> Option<(i32, String, String)> {
-    let mut cmd = brigadier_frames::spawn::git();
-    for k in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-    ] {
-        cmd.env_remove(k);
-    }
-    cmd.env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        ])
-        .arg("-C")
-        .arg(dir)
-        .args(args);
+    let mut cmd = core::git::command(Path::new(dir));
+    cmd.args(args);
     let out = core::adapters::setup::run(&mut cmd, 60).ok()?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
     Some((out.status.code()?, text(&out.stdout), text(&out.stderr)))
