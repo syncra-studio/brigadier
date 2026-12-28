@@ -1,43 +1,67 @@
 // The canvas under the Mockups tab's designs: how they stand on it, and what moves it.
 import { type PointerEvent as ReactPointerEvent, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
-import { atHome, attach, detach, dragBy, fitTo, hold, letGo, panBy, zoomBy } from "./engine";
+import { atHome, attach, detach, dragBy, fitTo, hold, letGo, panBy, roomIn, type Size, zoomBy } from "./engine";
 
 /** Pointer travel before a press becomes a drag, ignoring click jitter. */
 const DRAG_PX = 5;
 /** Room over the designs for their headers. */
 const HEAD = 56;
 
-/** Between two designs, and between two rows of them: the theme's. */
+/** Between two designs, and between two rows of them at least: the theme's. */
 const GAP = 120, ROW = 300;
-/** As many beside each other as shows them largest in a pane of `w` by `h`. */
-function columnsFor(count: number, size: { w: number; h: number }, w: number, h: number): number {
-  const zoom = (cols: number) => Math.min(w / (cols * (size.w + GAP)), h / (Math.ceil(count / cols) * (size.h + ROW)));
-  return Array.from({ length: count }, (_, at) => at + 1).reduce((best, cols) => (zoom(cols) > zoom(best) * 1.02 ? cols : best), 1);
+/** Between two rows on the screen: room for the lower one's names, which are the screen's size. */
+const NAMES = 48;
+/** How much larger more rows must show the designs than one row does: up to four desktop ones then keep their row as short drafts turn tall. */
+const CLEARLY = 1.6;
+/** How `count` designs, the tallest `tall`, stand in `room`: how many beside each other, 0 for all in one row, and what's between rows. */
+function gridOf(count: number, size: Size, tall: number, room: Size): { cols: number; row: number } {
+  const zoom = (cols: number) => {
+    const rows = Math.ceil(count / cols), high = rows * tall + HEAD;
+    // One row shows its first screens, more are seen whole.
+    const down = rows === 1 ? room.h / (size.h + HEAD) : Math.min(room.h / (high + (rows - 1) * ROW), (room.h - (rows - 1) * NAMES) / high);
+    return Math.min(1, Math.max(0.02, Math.min(room.w / (cols * (size.w + GAP) - GAP), down)));
+  };
+  const best = Array.from({ length: count }, (_, at) => at + 1).reduce((most, cols) => (zoom(cols) > zoom(most) ? cols : most), 1);
+  return zoom(best) > zoom(count) * CLEARLY ? { cols: best, row: Math.max(ROW, Math.ceil(NAMES / zoom(best))) } : { cols: 0, row: ROW };
 }
 
-/** The canvas under the designs: the engine's stage and world, and what moves them. `what` is what's on it: `count` places of a size. */
-export function useCanvas(on: boolean, canvas: string, what: string, count: number, size: { w: number; h: number }, tool: "hand" | "comment" | null) {
+/** The canvas under the designs: the engine's stage and world, and what moves them. `what` is what's on it: `count` places, their first screens of a size, some still `coming`. */
+export function useCanvas(on: boolean, canvas: string, what: string, count: number, size: Size, coming: boolean, tool: "hand" | "comment" | null) {
   const pane = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const [space, setSpace] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [cols, setCols] = useState(1);
+  const [cols, setCols] = useState(0);
+  const [row, setRow] = useState(ROW);
+  /** The canvas and the pane it was last laid out for. */
+  const laid = useRef("");
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   // Used since the last fit: a design that grows from a click in it stays where it is.
   const used = useRef(false);
   const held = space || tool === "hand";
 
-  const fit = (dur?: number) => {
+  const fit = (dur?: number, across = cols) => {
     used.current = false;
     const { offsetWidth: w, offsetHeight: h } = world.current!;
     const rounds = pane.current!.parentElement!.querySelector<HTMLElement>("[data-rounds]");
-    fitTo({ x: 0, y: -HEAD, w, h: h + HEAD }, dur, rounds ? rounds.offsetLeft + rounds.offsetWidth : 0);
+    const one = !across || across >= count;
+    // One still to come is likely a tall page: at the top from the start, the row stays there as it lands.
+    fitTo({ x: 0, y: -HEAD, w, h: one && coming ? Infinity : h + HEAD }, dur, rounds ? rounds.offsetLeft + rounds.offsetWidth : 0, one ? Math.min(h, size.h) + HEAD : undefined);
   };
   const refit = useEffectEvent(() => atHome() && fit(0));
+  const grid = () => gridOf(count, size, Math.max(size.h, ...Array.from(world.current!.children, (el) => (el as HTMLElement).offsetHeight)), roomIn(pane.current!));
   const lay = useEffectEvent(() => {
-    const el = pane.current!;
-    if (el.clientWidth && el.clientHeight) setCols(columnsFor(count, size, el.clientWidth - 80, el.clientHeight - 240));
+    const { clientWidth: w, clientHeight: h } = pane.current!;
+    const at = `${canvas} ${w} ${h}`;
+    // Once the user has moved, only another canvas or another size of the pane lays it out again.
+    if (!w || !h || (laid.current === at && (used.current || !atHome()))) return;
+    laid.current = at;
+    const next = grid();
+    if (next.cols === cols && next.row === row) return void refit();
+    setCols(next.cols);
+    setRow(next.row);
   });
 
   // Only the shown area's canvas has the camera.
@@ -46,12 +70,7 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
     if (!on || !el || !world.current) return;
     attach(canvas, el, world.current);
     lay();
-    refit();
-    const sizes = new ResizeObserver((entries) => {
-      if (used.current && entries.every((entry) => entry.target !== el)) return;
-      lay();
-      refit();
-    });
+    const sizes = new ResizeObserver(() => lay());
     sizes.observe(el);
     sizes.observe(world.current);
     const wheel = (event: WheelEvent) => {
@@ -78,7 +97,13 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
   }, [on, canvas]);
   // Another set, or a build beside it, fits too while the user hasn't moved.
   useLayoutEffect(() => void (on && lay()), [on, what]);
-  useLayoutEffect(() => void (on && refit()), [on, what, cols]);
+  useLayoutEffect(() => void (on && refit()), [cols, row]);
+  // The user's own Fit lays out what came since they moved, too.
+  const fitAll = () => {
+    const next = grid();
+    flushSync(() => (setCols(next.cols), setRow(next.row)));
+    fit(undefined, next.cols);
+  };
 
   const end = (thrown: boolean) => {
     if (thrown && drag.current?.moved) letGo();
@@ -86,7 +111,7 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
     setDragging(false);
   };
   return {
-    pane, world, cols, fit: () => fit(), used, setSpace, held, dragging,
+    pane, world, cols: cols || count, row, fit: fitAll, used, setSpace, held, dragging,
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
       const at = event.target as Element;
       if (event.button > 1) return;
