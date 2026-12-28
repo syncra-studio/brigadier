@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::thread;
 
-static SYNCING: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
+static SYNCING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 /// Last `routing.json` stamp observed per session id in this daemon process.
 static CHECKED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
 /// The same for the effort caps, kept apart so a steer that has to wait never asks for them again.
@@ -321,17 +321,12 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         }
     }
     for (sid, lead) in targets {
-        {
-            let mut syncing = SYNCING.lock().unwrap();
-            if !syncing
-                .get_or_insert_with(BTreeSet::new)
-                .insert(sid.clone())
-            {
-                continue;
-            }
-        }
+        let Some(going) = crate::control::enter(&SYNCING, sid.clone()) else {
+            continue;
+        };
         let data = data.to_path_buf();
         thread::spawn(move || {
+            let _going = going;
             let had = (CAPPED.lock().unwrap().as_ref()).and_then(|m| m.get(&sid).copied());
             let capped = had == Some(cur) || recap(&data, &sid);
             if capped {
@@ -345,7 +340,6 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
                 seen.get_or_insert_with(BTreeMap::new)
                     .insert(sid.clone(), cur);
             }
-            SYNCING.lock().unwrap().as_mut().map(|s| s.remove(&sid));
         });
     }
 }

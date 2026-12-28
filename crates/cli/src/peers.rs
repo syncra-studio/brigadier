@@ -424,7 +424,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 static COUNTING: Mutex<()> = Mutex::new(());
 static OPEN: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
 /// Senders a pass runs for now.
-static PASSING: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
+static PASSING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// Senders with messages on disk, read once at the daemon's first use.
 fn known(data: &Path) -> BTreeSet<String> {
@@ -472,11 +472,9 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         if finish::parked(&id, rows) {
             continue;
         }
-        let mut passing = PASSING.lock().unwrap();
-        if !passing.get_or_insert_with(BTreeSet::new).insert(id.clone()) {
+        let Some(going) = control::enter(&PASSING, id.clone()) else {
             continue;
-        }
-        drop(passing);
+        };
         let states: BTreeMap<String, String> = (rows.iter())
             .map(|(k, r)| (k.clone(), r["state"].as_str().unwrap_or("").to_string()))
             .collect();
@@ -484,6 +482,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         let epoch = finish::wake_gen();
         let data = data.to_path_buf();
         thread::spawn(move || {
+            let _going = going;
             match finish::finish(&data, &id, &states, &stamps) {
                 Ok(Some(waiting)) if !waiting.is_empty() => {
                     finish::park(&id, waiting, &stamps, epoch)
@@ -494,7 +493,6 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
                     eprintln!("brigadierd: messages from {id}: {e}");
                 }
             }
-            PASSING.lock().unwrap().as_mut().map(|p| p.remove(&id));
         });
     }
 }

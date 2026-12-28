@@ -104,13 +104,9 @@ fn full(data: &Path, l: &mut Link, wid: &str, why: &str) {
 }
 
 fn spawn(data: &Path, wid: &str, turn: &str) {
-    if !LOOKING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(wid.into())
-    {
+    let Some(going) = crate::control::enter(&LOOKING, wid.to_string()) else {
         return;
-    }
+    };
     let (data, wid, turn) = (data.to_path_buf(), wid.to_string(), turn.to_string());
     std::thread::spawn(move || {
         // A bug in it is a failed look, never a result held for good.
@@ -120,10 +116,7 @@ fn spawn(data: &Path, wid: &str, turn: &str) {
             Err(why) => (Look::Not(why), Value::Null),
         };
         let _ = std::panic::catch_unwind(|| apply(&data, &wid, &turn, look, &at));
-        LOOKING
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&wid);
+        drop(going);
         // The pass looks at a held worker again only when its row changes: its result goes now.
         let _ = result::write_ended(&data, &wid, false);
     });
