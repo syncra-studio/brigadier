@@ -338,12 +338,7 @@ fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()
     // One waiter at a time (the CLI's and the daemon's, started meanwhile): the next finds it ended.
     let dir = core::session_dir(data, &format!("{TERM}{cmd}"));
     fs::create_dir_all(&dir)?;
-    let one = (fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true))
-    .open(dir.join("end.lock"))?;
-    one.lock()?;
+    let _one = brigadier_frames::wait_lock(&dir.join("end.lock"))?;
     let kept = {
         let _sweep = lock_sweep(data)?;
         over(data, sid, cmd, failed)?

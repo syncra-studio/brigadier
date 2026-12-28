@@ -8,7 +8,6 @@
 use crate::{arg, flag, models, owner, queue, title};
 use brigadier_core::{self as core, Spec, fold::Fold};
 use serde_json::{Value, json};
-use std::fs::OpenOptions;
 use std::io;
 use std::path::Path;
 
@@ -28,12 +27,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return Err(io::Error::other("A session can't start itself."));
     }
     // One run of an operation at a time, per source.
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(src.dir.join("side.lock"))?;
-    lock.lock()?;
+    let _lock = brigadier_frames::wait_lock(&src.dir.join("side.lock"))?;
     let (intent, done) = records(&src.dir, target)?;
     if let Some(done) = done {
         return Ok(reply(target, &done));

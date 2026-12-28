@@ -8,7 +8,7 @@ use brigadier_core::adapters::{self, Adapter};
 use brigadier_core::{Spec, writer};
 use brigadier_frames::log;
 use serde_json::{Value, json};
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -52,12 +52,7 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
         opts: [("test_prompt".into(), String::new())].into(),
         ..Default::default()
     };
-    let active = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("writer.lock"))?;
-    active.lock()?;
+    let active = brigadier_frames::wait_lock(&dir.join("writer.lock"))?;
     // Clean up any prior leftover records before starting.
     for (_, _, id, paths) in writer::left(&dir) {
         let _ = writer::remove(a, &run, &id, &paths);

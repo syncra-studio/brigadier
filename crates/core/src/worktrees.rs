@@ -6,7 +6,7 @@ use crate::adapters::setup;
 pub use crate::worktree_setup::{SCRIPT_FILES, Startup, setup_state, wrap};
 use crate::{Spec, ids, projects, session_dir, write_atomic};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -152,13 +152,7 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
 
 /// One create, archive, restore or delete at a time per session.
 pub fn lock(dir: &Path) -> io::Result<File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("worktree.lock"))?;
-    file.lock()?;
-    Ok(file)
+    brigadier_frames::wait_lock(&dir.join("worktree.lock"))
 }
 
 fn read(dir: &Path) -> io::Result<Option<Owned>> {

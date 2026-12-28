@@ -4,19 +4,13 @@ use super::new_cid;
 use crate::owner;
 use brigadier_core::{self as core, Spec, adapters};
 use serde_json::{Value, json};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
 use std::path::Path;
 
 /// Held while its level changes, so the user's pick and a night's own never cross.
 pub(crate) fn held_level(dir: &Path) -> io::Result<File> {
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("level.lock"))?;
-    lock.lock()?;
-    Ok(lock)
+    brigadier_frames::wait_lock(&dir.join("level.lock"))
 }
 
 /// The session's permission level: a running turn takes it at once [D166], else its next turn start [D129, D170].

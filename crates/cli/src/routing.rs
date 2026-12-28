@@ -9,7 +9,7 @@ use crate::{models, owner, settings, usage};
 use brigadier_core::{self as core, Spec, adapters, fold::Fold};
 use brigadier_frames::log;
 use serde_json::{Value, json};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -117,14 +117,7 @@ pub(crate) fn capital(word: &str) -> String {
 
 /// One lock over the data dir for every pick and the table's change.
 fn lock(data: &Path) -> io::Result<fs::File> {
-    fs::create_dir_all(data)?;
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(data.join("routing.lock"))?;
-    file.lock()?;
-    Ok(file)
+    core::projects::lock(data, "routing.lock")
 }
 
 /// Proposed: an instance only the CLI or daemon drives was never checked, so no job has a model.

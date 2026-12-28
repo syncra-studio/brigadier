@@ -50,7 +50,7 @@ use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -214,13 +214,7 @@ pub(crate) fn place(data: &Path, id: &str) -> (String, u64) {
 /// Held while a family's count is read and a start reserved, so parallel starts can't pass the
 /// limit; and while its delete is recorded.
 pub(crate) fn family_lock(data: &Path, root: &str) -> io::Result<fs::File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(core::session_dir(data, root).join("family.lock"))?;
-    file.lock()?;
-    Ok(file)
+    brigadier_frames::wait_lock(&core::session_dir(data, root).join("family.lock"))
 }
 
 pub(crate) const CLOSING: &str = "family-delete.json";

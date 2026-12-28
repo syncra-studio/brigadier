@@ -154,13 +154,7 @@ impl Store {
     }
 
     pub(super) fn lock(&self) -> io::Result<File> {
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.dir.join("rewind.lock"))?;
-        file.lock()?;
-        Ok(file)
+        brigadier_frames::wait_lock(&self.dir.join("rewind.lock"))
     }
 
     /// Shared lock on `rewind.lock` so concurrent readers (`read`, `diff`, `modes`, `holds_many`)
