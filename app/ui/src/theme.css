@@ -2914,6 +2914,10 @@
 :root:is([data-fullscreen], [data-platform="win32"], [data-platform="linux"]) {
   --spacing-toggle-start: var(--spacing-window-inset);
 }
+/* Full screen has no caption buttons to clear. */
+:root[data-fullscreen] {
+  --spacing-caption: 0px;
+}
 
 /* Sidebar toggle after the traffic lights, Back and Forward flushed to the sidebar's end (and docked beside the toggle
    with Search after them while hidden) [D34 D265 D297]. */
