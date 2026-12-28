@@ -43,7 +43,7 @@ else:
     m['deaths_with_cause'] = ratio(t19['with_cause'], t19['deaths'])
     m['routing'] = {**ratio(t21['followed'], t21['starts']), 'measures': 'workers started with the routing\'s agent, model and effort'}
 m['drills'] = {}
-for d in ['l2', 'summary', 'handoff', 'asks']:
+for d in ['l2', 'handoff', 'asks']:
     v = next((x for x in reversed(l2 if d == 'l2' else lines(d)) if 'verdict' in x), None)
     m['drills'][d] = {'pass': None, 'error': f'no verdict: see raw/{d}.err'} if v is None else {'pass': v['pass'], 'checked': v['checked'], 'failed': v['failed']}
 asks = next((x for x in reversed(lines('asks')) if 'handoff_ok' in x), None)

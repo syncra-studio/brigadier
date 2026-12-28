@@ -15,7 +15,7 @@ use fit::{lull_base, window_to};
 use serde_json::{Value, json};
 
 /// Whether agents get their CLI's to-do tool, whose list the hand-off carries [D104, D116];
-/// `BRIGADIER_NO_TODO` turns it off for the drill's comparison.
+/// `BRIGADIER_NO_TODO` turns it off.
 pub fn todo() -> bool {
     std::env::var_os("BRIGADIER_NO_TODO").is_none()
 }

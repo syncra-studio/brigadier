@@ -10,10 +10,10 @@ const todo = (r) => {
 }
 // Until the lead is in a turn (state busy), up to ms.
 export async function working(s, ms = 120000, id = s.lead) { const t = Date.now(); while (Date.now() - t < ms) { if (BUSY.has(s.inst.state(id))) return true; await sleep(2000) } return false }
-// Renewals come on their own: a low line and no compaction first (as drills/drill.mjs forces them).
+// Renewals come on their own: a low line (as drills/drill.mjs forces them).
 // The line sits above a fresh conversation's context (up to ~30k with workers: a line below it renews forever, see
 // raw/_renewal-loop-*), and a long paste from the owner carries the lead over it, so it renews right after that turn.
-export const RENEW = (agent) => ({ BRIGADIER_REBIRTH_AT: '36000', BRIGADIER_COMPACTIONS: '0' })
+export const RENEW = (agent) => ({ BRIGADIER_REBIRTH_AT: '36000' })
 const TOPICS = ['sync retries', 'the onboarding copy', 'icon sizes', 'the beta list', 'offline mode', 'the pricing page', 'crash reports', 'keyboard shortcuts', 'dark mode', 'the release train']
 const paste = (seed) => Array.from({ length: 260 }, (_, i) => { const t = TOPICS[(i * 7 + seed) % TOPICS.length]; return `${i + 1}. We talked about ${t} again (round ${seed}.${i}). Nobody decided anything new; the open points stay with whoever raised them, and we look at ${t} at the next meeting once the numbers from last week are in.` }).join('\n')
 export async function renew(s, seed = 1) {
