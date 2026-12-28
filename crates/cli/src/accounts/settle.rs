@@ -1,6 +1,6 @@
 //! An added account settled once its sign-in closed, whichever screen closed it [D218, D221].
 
-use super::{STORE, accounts_of, check, load, remove_with, save};
+use super::{accounts_of, change, check, load, remove_with, save};
 use crate::usage;
 use brigadier_core::account::external_home;
 use brigadier_core::adapters::{self, Adapter};
@@ -92,8 +92,7 @@ pub(crate) fn settle(
 
 /// Keeps a settle's word for an agent's accounts, shown for 10 min by every screen [D221].
 pub(crate) fn noted(data: &Path, agent: &str, text: &str) -> io::Result<()> {
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     v["notes"][agent] = json!({"text": text, "at": brigadier_frames::log::now_ms()});
     save(data, &v)
 }

@@ -1,6 +1,6 @@
 //! The computer's login of an agent with accounts, taken out of Brigadier and added back [#1056].
 
-use super::{STORE, free, load, save};
+use super::{change, free, save};
 use brigadier_core::{self as core, adapters::Adapter};
 use serde_json::{Value, json};
 use std::{io, path::Path};
@@ -82,8 +82,7 @@ pub(super) fn with_added(data: &Path, id: &str, check_only: bool) -> io::Result<
 /// Takes agent `a`'s computer login out of Brigadier (`off`) or adds it back (`accounts add A
 /// --login`) [#1056].
 pub(super) fn set(data: &Path, a: &dyn Adapter, off: bool) -> io::Result<Value> {
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     match off {
         true => v["logins_off"][a.name()] = brigadier_frames::log::now_ms().into(),
         false => {

@@ -120,7 +120,7 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
             pick(json!({"source": e["source"], "skill": e["skill"]})),
         );
     }
-    let held = library::items(data);
+    let held = library::saved_items(data)?;
     let skills: Vec<&str> = (e["skills"].as_array().into_iter().flatten())
         .map(|s| str(&s["skill"]))
         .filter(|s| !held.iter().any(|i| i["kind"] == "skill" && i["name"] == *s))
