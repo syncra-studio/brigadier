@@ -419,6 +419,9 @@ window.addEventListener("message", (event) => {
   };
 });
 
+// One that can't start never answers: the launch screen says why, until one does.
+window.brigadier?.onDaemonFailed?.((why) => view.daemon || set({ refused: why }));
+
 /** Asks for a page or an island of the open thread; its answer is dropped once the rows held start over. */
 function page(request: object, done: (result: Paged) => void): void {
   const [id, re, run] = [thread?.id, threadRe, rowsRun];

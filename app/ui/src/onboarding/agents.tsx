@@ -25,7 +25,9 @@ const startingRuns = store<Readonly<Record<string, SetupAction>>>({});
 const verifyingRuns = store<Readonly<Record<string, boolean>>>({});
 // Window-wide poll & close dedup so dual-mounted `UpdatesRow` + Settings/Onboarding never fire duplicate 2s polls or closes.
 const pollRefs = new Map<string, { refs: number; timer: number }>();
-const closingRuns = store<Readonly<Record<string, boolean>>>({});
+/** Each agent whose run is being closed, and whether the user cancelled it or it was over. */
+type Closing = "cancelled" | "over";
+const closingRuns = store<Readonly<Record<string, Closing>>>({});
 
 /**
  * What drives an agent's card: its install or sign-in run, checked again while it goes and closed once it ends well,
@@ -67,9 +69,9 @@ export function useAgentSetup(list: Agent[] | undefined, online: unknown) {
   }, [endedKey]);
 
   // Closed, then the agent is checked again, live; `verify`: it counts as verifying until that check is in.
-  const close = (name: string, verify = false) => {
+  const close = (name: string, verify = false, why: Closing = "over") => {
     if (closingRuns.get()[name]) return Promise.resolve();
-    closingRuns.set({ ...closingRuns.get(), [name]: true });
+    closingRuns.set({ ...closingRuns.get(), [name]: why });
     if (verify) verifyingRuns.set({ ...verifyingRuns.get(), [name]: true });
     return run(["setup", name, "close"])
       .then(
@@ -189,6 +191,13 @@ export function AgentsStep({
     else void close(name);
   };
   useEffect(() => () => left.current.forEach((name) => closeOnce(name)), []);
+  // So is a sign-in the app was quit on: its run outlives the app, and would hide an agent that's ready without it.
+  const swept = useRef(false);
+  useEffect(() => {
+    if (!online || !list || swept.current) return;
+    swept.current = true;
+    for (const { name, setup } of list) if (setup?.running && setup.action === "sign-in" && !starting[name]) void close(name);
+  }, [online, list]);
   const ready = agents.filter((agent) => agent.models?.length && !untested[agent.name] && !failed[agent.name] && !running.includes(agent));
 
   useEffect(() => {
@@ -203,7 +212,7 @@ export function AgentsStep({
       }
       if (agent.setup || state === "checking" || state === "install") continue;
       setThenSignIn((names) => new Set([...names].filter((name) => name !== agent.name)));
-      if (state === "signIn") void begin(agent, "sign-in");
+      if (state === "signIn" && !agent.sign_in_prompts) void begin(agent, "sign-in");
     }
   }, [list, thenSignIn, starting, failed, waiting, finishing]);
 
@@ -217,13 +226,15 @@ export function AgentsStep({
 
   const act = (agent: Agent, action: "install" | "sign-in") => {
     forget(agent);
+    // This step shows no terminal, so a sign-in that asks in one would wait unseen: Settings has it. Here it's checked again.
+    if (action === "sign-in" && agent.sign_in_prompts) return void checkOne(agent.name);
     if (action === "install") setThenSignIn((names) => new Set(names).add(agent.name));
     void begin(agent, action);
   };
 
   const cancel = (name: string) => {
     setThenSignIn((names) => new Set([...names].filter((each) => each !== name)));
-    void close(name);
+    void close(name, false, "cancelled");
   };
 
   // Its test prompt, once for how it stands now; one that didn't answer says why on its card, this step drawn again too.
@@ -297,7 +308,7 @@ export function AgentsStep({
                   online={online}
                   plain={plain}
                   starting={Boolean(agent && starting[agent.name])}
-                  closing={Boolean(agent && closing[agent.name])}
+                  closing={closing[agent.name]}
                   settingUp={handingOff(agent)}
                   retrying={Boolean(agent && checking.has(agent.name))}
                   failed={failed[agent.name] ?? (untested[agent.name] && "Didn't answer its test prompt")}
@@ -332,13 +343,13 @@ const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background px-3 t
  * An agent's card, our shape [D616]: its mark at the top, then its name (with its docs) over how it
  * stands, and the one thing it needs next. Installed, it takes its own surface, by the name its adapter gives.
  */
-export function AgentCard({ agent, online, plain = false, starting, closing = false, settingUp = false, retrying, failed, testing = false, glass = false, onAction, onCancel, onRetry, onRetest }: {
+export function AgentCard({ agent, online, plain = false, starting, closing, settingUp = false, retrying, failed, testing = false, glass = false, onAction, onCancel, onRetry, onRetest }: {
   agent: Agent | undefined;
   online: boolean;
   /** First-run newcomer mode: use each provider's plain name where it has one. */
   plain?: boolean;
   starting: boolean;
-  closing?: boolean;
+  closing?: Closing | undefined;
   /** Install ended cleanly and onboarding is handing straight over to sign-in. */
   settingUp?: boolean;
   retrying: boolean;
@@ -450,14 +461,14 @@ export function AgentCard({ agent, online, plain = false, starting, closing = fa
             variant={null}
             size={null}
             aria-label={glass ? `Cancel connecting ${label}` : `Cancel ${installing ? "installing" : "signing in to"} ${label}`}
-            disabled={starting || closing}
+            disabled={starting || Boolean(closing)}
             onClick={onCancel}
             className={cx(CARD_BUTTON, "group")}
           >
             <span className="grid">
               <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.75 group-enabled:group-hover:invisible">
                 <Spinner className="size-3.25 animate-spin" />
-                {closing ? "Cancelling…" : installing ? (glass ? "Setting up…" : "Installing…") : updating ? "Updating…" : "Signing in…"}
+                {closing === "cancelled" ? "Cancelling…" : installing ? (glass ? "Setting up…" : "Installing…") : updating ? "Updating…" : "Signing in…"}
               </span>
               <span aria-hidden className="invisible col-start-1 row-start-1 group-enabled:group-hover:visible">
                 Cancel

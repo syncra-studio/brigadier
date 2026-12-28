@@ -40,6 +40,8 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
     };
   }, [name, online]);
   const st = stateOf(agent);
+  // This card shows no terminal, so a sign-in that asks in one would wait unseen: Settings has it.
+  const signsIn = agent?.sign_in && !agent.sign_in_prompts;
   // Picking "Set up <Agent>" already asked to set it up: once the fresh check answers, start install or sign-in and chain install into sign-in.
   useEffect(() => {
     if (!name || !online || !agent || checked !== name || error || starting[name]) return;
@@ -49,7 +51,7 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
         autoStarted.current = name;
         setChained(name);
         void begin(agent, "install");
-      } else if (st === "signIn" && agent.sign_in) {
+      } else if (st === "signIn" && signsIn) {
         autoStarted.current = name;
         void begin(agent, "sign-in");
       } else if (st === "running" || st === "ready") {
@@ -64,7 +66,7 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
     }
     if (agent.setup || st === "checking" || st === "install") return;
     setChained(null);
-    if (st === "signIn" && agent.sign_in) void begin(agent, "sign-in");
+    if (st === "signIn" && signsIn) void begin(agent, "sign-in");
   }, [name, online, agent, checked, error, st, starting, failed, chained]);
   const ready = name !== null && st === "ready";
   useEffect(() => {
@@ -83,18 +85,19 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
             agent={shown}
             online={Boolean(online)}
             starting={Boolean(who && starting[who])}
-            closing={Boolean(who && closing[who])}
+            closing={who ? closing[who] : undefined}
             settingUp={handingOff}
             retrying={Boolean(who && checking.has(who))}
             failed={who ? failed[who] : undefined}
             onAction={(action) => {
               if (!agent) return;
+              if (action === "sign-in" && !signsIn) return void checkOne(agent.name);
               if (action === "install") setChained(agent.name);
               void begin(agent, action);
             }}
             onCancel={() => {
               setChained(null);
-              if (name) void close(name);
+              if (name) void close(name, false, "cancelled");
             }}
             onRetry={() => name && void checkOne(name)}
           />
