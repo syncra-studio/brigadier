@@ -473,6 +473,10 @@ impl Adapter for OpenCode {
         vec![home_path(".config/opencode/AGENTS.md")]
     }
 
+    fn keeps_memory(&self) -> bool {
+        false
+    }
+
     fn accepted(&self, _spec: &Run, resume: &str, cid: &str) -> bool {
         record::took(resume, cid)
     }

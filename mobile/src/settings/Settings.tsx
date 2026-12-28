@@ -4,9 +4,10 @@
 // Keyboard shortcuts (no keyboard), Archived (the sessions list's own dock), Routing and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, Link, MagnifyingGlassSmSearch, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
+import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, Link, MagnifyingGlassSmSearch, RobotHead, SettingsCog } from "../../../app/ui/src/icons";
 import { Bell, Phone } from "../../../app/ui/src/icons/settings";
 import { Lock } from "../../../app/ui/src/icons/browser";
+import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
@@ -15,7 +16,7 @@ import { useDown } from "../compose/Live";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
-import { Browser, ComputerUse, General, Git, Notifications, Permissions, Vault } from "./General";
+import { Behavior, Browser, ComputerUse, General, Git, Notifications, Vault } from "./General";
 import { Project, Projects } from "./Projects";
 import { Chevron, Found, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId, requireWords } from "../Lock";
@@ -43,7 +44,7 @@ import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity
 
 export type At =
   /** `row`: the row, by its label, the page opens at. */
-  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" | "unlimited"; row?: string }
+  | { page: "home" | "general" | "notifications" | "behavior" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" | "unlimited"; row?: string }
   | { page: "agent"; name: string }
   | { page: "project"; id: string };
 export type Go = (at: At) => void;
@@ -59,7 +60,7 @@ const GROUPS = [
     { page: "projects", label: "Projects", Icon: Folder },
   ],
   [
-    { page: "permissions", label: "Permissions", Icon: ShieldTerminal },
+    { page: "behavior", label: "Behavior", Icon: SettingsSlider },
     { page: "git", label: "Git", Icon: Branch },
   ],
   [
@@ -108,7 +109,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go, ...
         {at.page === "home" ? <Home computers={computers} go={go} {...connection} /> : null}
         {at.page === "general" ? <General /> : null}
         {at.page === "notifications" ? <Notifications /> : null}
-        {at.page === "permissions" ? <Permissions /> : null}
+        {at.page === "behavior" ? <Behavior /> : null}
         {at.page === "providers" ? <Providers go={go} /> : null}
         {at.page === "agent" ? <Agent name={at.name} /> : null}
         {at.page === "git" ? <Git /> : null}
@@ -158,10 +159,9 @@ function Home({ computers, go, paired, onConnect }: Connection & { computers: Re
   const notifyFinished = NOTIFY_FINISHED.find((each) => each.value === now?.notify_finished)?.label;
   const vaultAccess = VAULT_AGENT_ACCESS.find((each) => each.value === now?.vault_agent_access)?.label;
   const lineOf = (page: string) =>
-    page === "general" ? awake && `Awake: ${awake}`
+    page === "general" ? [level, awake && `Awake: ${awake}`].filter(Boolean).join(" · ")
     : page === "notifications" ? now && [notifyFinished, now.sound ? "Sound on" : "Sound off"].filter(Boolean).join(" · ")
     : page === "projects" ? projects.length > 0 && `${projects.length} ${projects.length === 1 ? "project" : "projects"}`
-    : page === "permissions" ? level
     : page === "git" ? now && [commitStyle, now.branch_prefix].filter(Boolean).join(" · ")
     : page === "browser" ? now && `Links open in ${LINK_TARGETS.find((each) => each.value === now.web_links_in)?.label ?? "Brigadier's browser"}`
     : page === "vault" ? now && (now.vault_enabled ? (vaultAccess ?? "On") : "Off")

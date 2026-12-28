@@ -12,7 +12,7 @@ type PageId = Exclude<At["page"], "agent" | "project" | "home" | "unlimited">;
 
 /** Each page's old names and rows. A row the computer doesn't have now still opens its page. */
 const ROWS: Record<PageId, () => { formerly?: readonly string[]; rows: readonly SettingsRowCopy[] }> = {
-  general: () => ({ rows: [{ label: "Your name", description: "What Brigadier calls you", section: "Thread" }, GENERAL_WORDS.chatLayout, GENERAL_WORDS.a2ui, GENERAL_WORDS.keepAwake, GENERAL_WORDS.lidClosed] }),
+  general: () => ({ formerly: ["Permissions"], rows: [{ label: "Your name", description: "What Brigadier calls you", section: "Thread" }, GENERAL_WORDS.permission, GENERAL_WORDS.chatLayout, GENERAL_WORDS.keepAwake, GENERAL_WORDS.lidClosed] }),
   notifications: () => ({
     formerly: ["Alerts", "Sound"],
     rows: [
@@ -23,7 +23,7 @@ const ROWS: Record<PageId, () => { formerly?: readonly string[]; rows: readonly 
   }),
   providers: () => ({ formerly: ["Accounts", "Switching", "Models"], rows: [{ ...AT_LIMIT, section: "Fallback" }] }),
   projects: () => ({ rows: [] }),
-  permissions: () => ({ formerly: ["Configuration", "Rules", "Hooks", "Memory"], rows: Object.values(CONFIGURATION_WORDS) }),
+  behavior: () => ({ formerly: ["Configuration", "Rules", "Hooks", "Memory"], rows: Object.values(CONFIGURATION_WORDS) }),
   git: () => ({ formerly: ["Commits", "Pull requests", "Branches"], rows: Object.values(GIT_ROWS).map((row) => (row.section === "Git" ? { ...row, section: "Messages" } : row)) }),
   computerUse: () => ({ rows: Object.values(isMac() ? COMPUTER_USE_ROWS : WINDOWS_COMPUTER_USE_ROWS) }),
   browser: () => ({ rows: [BROWSER_ROWS.webLinks, BROWSER_ROWS.localLinks, BROWSER_ROWS.agentBrowser, BROWSER_ROWS.agentTabCleanup] }),

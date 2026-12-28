@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { Button } from "../components/button";
+import { LEVELS, PermissionPicker } from "../components/composer/pickers";
 import { cx } from "../components/cx";
 import { Input } from "../components/input";
 import { Select } from "../components/select";
@@ -31,8 +32,9 @@ const percentOf = (done: number, total: number) => Math.min(99, Math.floor((done
 /** The General page's rows, for the page and for Settings search (the old app's words). */
 export const GENERAL_ROWS = {
   name: { label: "Your name", description: "What Brigadier calls you", section: "Thread" },
+  permission: GENERAL_WORDS.permission,
+  ...Object.fromEntries(LEVELS.map(({ level, label, detail }) => [level, { label, description: detail, section: GENERAL_WORDS.permission.label }])),
   chatLayout: GENERAL_WORDS.chatLayout,
-  a2ui: GENERAL_WORDS.a2ui,
   livePrFolders: GENERAL_WORDS.livePrFolders,
   keepAwake: GENERAL_WORDS.keepAwake,
   lidClosed: GENERAL_WORDS.lidClosed,
@@ -137,14 +139,17 @@ function ReplayRow() {
   );
 }
 
-/** How the thread is laid out, one choice for both settings, applied at once [D914, D915]. */
+/** Your name, new chats' permission level, and how the thread is laid out, one choice for both its settings, applied at once [D914, D915]. */
 function ThreadSection({ settings }: { settings: Settings }) {
   const save = useSave();
-  const drawings = useSave();
+  const permission = useSave();
   return (
     <SettingsSection title="Thread">
       <SettingsCard>
         <NameRow />
+        <SettingsRow label={GENERAL_ROWS.permission.label} description={GENERAL_ROWS.permission.description} error={permission.error}>
+          <PermissionPicker select={GENERAL_ROWS.permission.label} value={settings.default_level} onChange={(level) => permission.run(() => setSetting("default_level", level))} />
+        </SettingsRow>
         <SettingsRow label={GENERAL_ROWS.chatLayout.label} description={GENERAL_ROWS.chatLayout.description} error={save.error}>
           <ChatLayoutChoice
             label={GENERAL_ROWS.chatLayout.label}
@@ -155,7 +160,6 @@ function ThreadSection({ settings }: { settings: Settings }) {
             }}
           />
         </SettingsRow>
-        <SwitchRow row={GENERAL_ROWS.a2ui} checked={settings.a2ui !== false} save={drawings} onChange={(on) => setSetting("a2ui", on)} />
       </SettingsCard>
     </SettingsSection>
   );
@@ -297,15 +301,19 @@ export function SwitchRow({
   disabled,
   save,
   onChange,
+  children,
 }: {
   row: { label: string; description: string };
   checked: boolean;
   disabled?: boolean;
   save: ReturnType<typeof useSave>;
   onChange: (on: boolean) => Promise<unknown>;
+  /** What it hands over, before the switch. */
+  children?: ReactNode;
 }) {
   return (
     <SettingsRow label={row.label} description={row.description} error={save.error}>
+      {children}
       <Switch aria-label={row.label} checked={checked} disabled={disabled} onCheckedChange={(on) => save.run(() => onChange(on))} />
     </SettingsRow>
   );

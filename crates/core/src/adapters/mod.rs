@@ -468,6 +468,10 @@ pub trait Adapter: Sync {
     /// The user's global rule files its CLI reads, its account's home first, as this shell has it
     /// [D51, D58]. A project's go by the same names.
     fn user_rules(&self) -> Vec<PathBuf>;
+    /// Whether its CLI keeps notes of its own between chats, which the `memory` setting turns on.
+    fn keeps_memory(&self) -> bool {
+        true
+    }
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {
         None

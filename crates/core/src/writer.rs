@@ -107,14 +107,14 @@ pub fn asks(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// One of Settings › Git's values as saved (the CLI's `settings` owns the keys and defaults); None unset.
+/// One of Settings' values as saved (the CLI's `settings` owns the keys and defaults); None unset.
 pub fn git_setting(key: &str) -> Option<String> {
     let saved = fs::read(crate::data_dir().join("settings.json")).unwrap_or_default();
     let saved: Value = serde_json::from_slice(&saved).unwrap_or_default();
     saved[key].as_str().map(String::from)
 }
 
-/// A Configuration switch: on unless turned off [D26].
+/// A Behavior switch: on unless turned off [D26].
 pub fn switch(key: &str) -> bool {
     git_setting(key).as_deref() != Some("false")
 }

@@ -19,7 +19,7 @@ export type Agent = {
   /** Its release notes page, the update menu's "What's new". */
   changelog?: string | null;
   /** Off: left out of new sessions, onboarding and switching; its sessions keep working [D2079]. */
-  enabled: boolean;
+  enabled: boolean; /** It keeps notes of its own between chats. */ memory?: boolean;
   /** The command its Update runs, as typed; none: it can't be updated from here [D2082]. */
   update: string | null;
   /** Its models hidden from new sessions' pickers [D2082]. */
