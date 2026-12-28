@@ -187,16 +187,17 @@ impl Adapter for OpenCode {
                 false => Err(said + &String::from_utf8_lossy(&out.stderr)),
             }
         };
+        let cwd = &models::folder(cwd)?;
+        models::settle(exe, cwd, &self.keys(), &version)?;
         // Each takes a second or two: asked side by side.
         let local = |id: &str| LOCAL.iter().any(|p| id.starts_with(&format!("{p}/")));
-        let (bin, at, keys) = (exe.to_path_buf(), cwd.to_path_buf(), self.keys());
+        let (bin, at, keys) = (exe.to_path_buf(), cwd.clone(), self.keys());
         let models = std::thread::spawn(move || models::list(&bin, &at, &keys, &local));
         let ask = ["auth", "list", "--format", "json", "--standalone"];
         let auth = text(&ask);
         let models = models.join().map_err(|_| "model list panicked")?;
-        // On OpenCode's first run, two at once race through its setup and one exits early: asked again alone.
         let auth = auth.or_else(|_| text(&ask))?;
-        let models = models.or_else(|_| models::list(exe, cwd, &self.keys(), &local))?;
+        let models = models::filled(models, || models::list(exe, cwd, &self.keys(), &local))?;
         let auth: Value =
             serde_json::from_str(&auth[auth.find('[').unwrap_or(0)..]).unwrap_or_default();
         let saved: Vec<&str> = auth
@@ -211,6 +212,10 @@ impl Adapter for OpenCode {
             })
             .map(|p| s(p, &["name"]))
             .collect();
+        // Its free models need no account: none at all is a list it couldn't fetch, not a sign-in to ask for.
+        if models.is_empty() && saved.is_empty() {
+            return Err("OpenCode listed no models. Check your internet, then try again.".into());
+        }
         // Listing `opencode-go/` proves nothing about a paid plan (free accounts list it too),
         // so `who.plan` stays None until OpenCode reports real subscription proof.
         Ok(Check {
