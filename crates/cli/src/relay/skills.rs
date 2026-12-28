@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 pub(crate) const NEVER: [&str; 4] = ["ultrareview", "logout", "config", "design-consent"];
 
 /// Each item: its name, description, the agents it runs on (`on`), and each one's kind and file
-/// (`by`); `path`, the first file, for `brigadier skill <name>`.
+/// (`by`); `path`, the first file, for `brigadier skill <name>`; `yours`, the user's own, first.
 pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let spec = core::load(data, me).ok();
     // The agent running the caller, a switch it waits for not yet; none for a terminal outside
@@ -41,7 +41,7 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
             let by: serde_json::Map<String, Value> = (agents.clone())
                 .map(|a| (a.name().into(), json!({"kind": "skill", "path": path})))
                 .collect();
-            json!({"name": i["name"], "path": path, "on": by.keys().collect::<Vec<_>>(), "by": by})
+            json!({"name": i["name"], "path": path, "on": by.keys().collect::<Vec<_>>(), "by": by, "yours": true})
         })
         .collect();
     let library = all.len();

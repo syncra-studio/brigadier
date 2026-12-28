@@ -294,12 +294,25 @@ pub fn unwrap_shell(command: &str) -> String {
             Some(q @ ('\'' | '"')) => rest[1..].find(q).map(|i| i + 2),
             _ => rest.find(char::is_whitespace),
         };
-        match arg_end.and_then(|i| rest[i..].trim_start().strip_prefix("&&")) {
+        // A folder that itself runs something is part of the command.
+        let plain = arg_end.filter(|&i| {
+            !rest[..i].contains([';', '|', '&', '<', '>', '`']) && !rest[..i].contains("$(")
+        });
+        match plain.and_then(|i| rest[i..].trim_start().strip_prefix("&&")) {
             Some(next) => c = next.trim_start(),
             None => break,
         }
     }
     c.to_string()
+}
+
+/// The line to ask about and to hold an allow to: the unwrapped command, or the whole line where
+/// more follows a shell's script, which unwrapping drops.
+pub fn asked_line(command: &str) -> String {
+    match script(command.trim()) {
+        Some((true, body)) if words(body).len() != 1 => command.trim().into(),
+        _ => unwrap_shell(command),
+    }
 }
 
 /// The script a shell runs: (whether the shell is a POSIX one, what follows its `-c`, `-lc`,

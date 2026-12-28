@@ -491,7 +491,7 @@ fn request(state: &Shared, mut v: Value) {
             return write(st, json!({"id": rid, "error": error}));
         }
     }
-    if let Some(decision) = covered(&st.grants, &method, p) {
+    if let Some(decision) = covered(&st.grants, &mut st.items, &method, p) {
         return write(st, json!({"id": rid, "result": {"decision": decision}}));
     }
     v["id"] = id_of(&st.nonce, &rid).into();

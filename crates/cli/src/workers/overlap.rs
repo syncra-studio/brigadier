@@ -44,15 +44,25 @@ static LOOKED: Mutex<Option<HashMap<String, (Instant, bool)>>> = Mutex::new(None
 type Family = Arc<Vec<(String, BTreeSet<String>)>>;
 static FAMILY: Mutex<Option<HashMap<String, (Instant, Family)>>> = Mutex::new(None);
 
-/// What worker `wid` touches, from its worktree and its claimed repos' now: none without a branch.
+/// What worker `wid` touches, from its worktree and its claimed repos' now: none without a branch,
+/// nor while its worktree is still being made, when every file not there yet reads as deleted.
 pub(crate) fn now(data: &Path, wid: &str) -> Option<Touched> {
     let dir = core::session_dir(data, wid);
+    let making = |dir: &Path| {
+        core::worktree_setup::setup_state(dir, false)["steps"][0]["state"] == "running"
+    };
+    if making(&dir) {
+        return None;
+    }
     let own = core::worktrees::lands(&dir).ok().flatten();
     let mut t = match own.filter(|l| l.branch.is_some()) {
         Some(l) => one(&core::load(data, wid).ok()?.cwd, l, "")?,
         None => Touched::default(),
     };
     for (name, rec) in core::folder::claims(&dir) {
+        if making(&rec) {
+            continue;
+        }
         let (Some(l), Some(cwd)) = (
             core::worktrees::lands(&rec).ok().flatten(),
             core::worktrees::folder(&rec),
@@ -156,8 +166,8 @@ fn refresh(data: &Path, wid: &str) {
 }
 
 /// Tells worker `wid`'s lead, and it and each live sibling that touches one of `files` too, once
-/// per pair and file: the lead as a worker's note reaches it, each worker in the turn it runs,
-/// else with its next input, so a finished or paused one isn't woken.
+/// per pair and file: the lead with its next input, never woken (`told::notice`), each worker in
+/// the turn it runs, else with its next input, so a finished or paused one isn't woken.
 fn tell(data: &Path, wid: &str, files: &[String]) {
     static TELLING: Mutex<()> = Mutex::new(());
     let Some(l) = super::link(data, wid) else {
@@ -194,14 +204,14 @@ fn tell(data: &Path, wid: &str, files: &[String]) {
             out
         };
         let text = format!(
-            "Workers {} ({wid}) and {} ({other}) both changed the same files, so their branches may conflict:{}\nBrigadier tells both. Step in only if one should leave a file to the other: `brigadier send <id> \"…\"`.\n\nOnly you see this, never the user. It waits for no reply: go on with what you were doing.",
+            "[Workers {} ({wid}) and {} ({other}) both changed the same files, so their branches may conflict:{}\nBrigadier tells both. Step in only if one should leave a file to the other: `brigadier send <id> \"…\"`.]",
             l.title,
             o.title,
             list(&|(mine, its)| format!("{mine} in {wid}, {its} in {other}")),
         );
         let key = format!("overlap-{}-{nth}", wid.min(other));
-        let kept = super::asks::write(data, &l, wid.max(other), (&key, "", "written"), text, "")
-            .and_then(|()| write_json(&path, &told));
+        let kept = super::result::told::notice(data, &l.parent, wid.max(other), &key, &text)
+            .and_then(|_| write_json(&path, &told));
         drop(one);
         if let Err(e) = kept {
             eprintln!("brigadierd: telling {} of an overlap: {e}", l.parent);

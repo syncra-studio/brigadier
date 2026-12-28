@@ -4,6 +4,7 @@
 
 use super::shell::{ended, plain};
 use super::{live, start, tail, terminals};
+use crate::agent::form::taught;
 use brigadier_core::{self as core, TERM};
 use serde_json::{Value, json};
 use std::fs;
@@ -57,9 +58,7 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
             ),
         },
         Some("open") => open(data, me, flag("--run").copied()),
-        _ => refuse(
-            "`brigadier terminal` takes list, read <id> or open. `brigadier terminal --help` shows how.",
-        ),
+        _ => refuse(&taught("Not a terminal command.", HELP, &["terminal"])),
     }
 }
 

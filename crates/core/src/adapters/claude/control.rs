@@ -175,7 +175,8 @@ pub fn standing(spec: &Run) -> Vec<String> {
     // `claude`: the hook may allow a line of `brigadier` commands, which Codex's can't (archived-bench D68).
     let drive = hook("drive claude");
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
-    let allow: Vec<String> = agent_rules().map(|r| format!("Bash({r})")).collect();
+    let own = agent_rules().map(|r| format!("Bash({r})"));
+    let allow: Vec<String> = own.chain(super::mcp::skill_reads(spec)).collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
             {"matcher": format!("^(Bash|Skill|{}mcp__.*)$", if spec.dir.join("worker.json").exists() { "Edit|MultiEdit|Write|NotebookEdit|" } else { "" }), "hooks": [{"type": "command", "command": drive, "timeout": 600}]}]},
@@ -206,7 +207,9 @@ pub fn standing(spec: &Run) -> Vec<String> {
         // Its own lines go before the lead's or worker's text, whose reply line stays last [D17].
         crate::agent::standing(
             spec,
-            &(super::trust::rules(spec) + if crate::rebirth::todo() { load } else { "" }),
+            &(super::trust::rules(spec)
+                + if crate::rebirth::todo() { load } else { "" }
+                + &super::mcp::listed(spec)),
         ),
         "--settings".into(),
         settings.to_string(),
@@ -240,10 +243,11 @@ fn widen(rule: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// Each agent command's rule; `mcp call` and `tools` follow the level [D3023], browser its card.
+/// Each agent command's rule; what can run something else, the hook judges by its line [D3023].
 fn agent_rules() -> impl Iterator<Item = String> {
-    (crate::agent::COMMANDS.iter()).map(|c| match *c {
+    (crate::agent::COMMANDS.iter().filter(|c| **c != "skill")).map(|c| match *c {
         "mcp" => "brigadier mcp list:*".to_string(),
+        "mockup" => "brigadier mockup draw:*".to_string(),
         c => format!("brigadier {c}:*"),
     })
 }

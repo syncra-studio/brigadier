@@ -27,50 +27,8 @@ pub(super) fn seen(cmd: &str) -> String {
             .flat_map(|a| a.keys())
             .filter(|k| !homes.contains(&k.as_str())),
     );
-    // Job counts and our own rustc wrapper only schedule work, never change a check's result:
-    // ignoring them keeps leads and workers sharing the same check cache on the same commit.
-    let scheduling = |k: &str| {
-        matches!(
-            k,
-            "CARGO_BUILD_JOBS"
-                | "RAYON_NUM_THREADS"
-                | "BRIGADIER_BUDGET_HELD"
-                | "BRIGADIER_RUSTC_INNER"
-        )
-    };
     // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
     // result under others isn't this check's. No CLI sets these in its shell, so sharing holds.
-    let build = |k: &str| {
-        let k = k.to_ascii_uppercase();
-        if scheduling(&k) {
-            return false;
-        }
-        ["FLAGS", "_OPTIONS", "_OPTS", "_ENV"]
-            .iter()
-            .any(|s| k.ends_with(s))
-            || [
-                "CARGO_",
-                "RUST",
-                "NODE_",
-                "NPM_CONFIG_",
-                "PNPM_",
-                "YARN_",
-                "PYTHON",
-                "PIP_",
-                "GO",
-                "JAVA_",
-                "GRADLE_",
-                "MAVEN_",
-                "CC",
-                "CXX",
-                "CI",
-                "SDKROOT",
-                "DEVELOPER_DIR",
-                "MACOSX_DEPLOYMENT_TARGET",
-            ]
-            .iter()
-            .any(|p| k.starts_with(p))
-    };
     names.extend(env::vars_os().filter_map(|(k, _)| k.into_string().ok().filter(|k| build(k))));
     names.sort();
     names.dedup();
@@ -129,6 +87,62 @@ pub(super) fn seen(cmd: &str) -> String {
         });
     let all: String = vars.chain(programs).collect();
     hex([all.as_bytes()])
+}
+
+/// Whether a variable is a build or test setting that can change a check's result.
+fn build(k: &str) -> bool {
+    let k = k.to_ascii_uppercase();
+    // Job counts and our own rustc wrapper only schedule work, never change a check's result:
+    // ignoring them keeps leads and workers sharing the same check cache on the same commit.
+    if matches!(
+        &*k,
+        "CARGO_BUILD_JOBS"
+            | "RAYON_NUM_THREADS"
+            | "BRIGADIER_BUDGET_HELD"
+            | "BRIGADIER_RUSTC_INNER"
+    ) {
+        return false;
+    }
+    ["FLAGS", "_OPTIONS", "_OPTS", "_ENV"]
+        .iter()
+        .any(|s| k.ends_with(s))
+        || [
+            "CARGO_",
+            "RUST",
+            "NODE_",
+            "NPM_CONFIG_",
+            "PNPM_",
+            "YARN_",
+            "PYTHON",
+            "PIP_",
+            "GO",
+            "JAVA_",
+            "GRADLE_",
+            "MAVEN_",
+            "CC",
+            "CXX",
+            "CI",
+            "SDKROOT",
+            "DEVELOPER_DIR",
+            "MACOSX_DEPLOYMENT_TARGET",
+        ]
+        .iter()
+        .any(|p| k.starts_with(p))
+}
+
+/// Whether the caller exported a build setting that names a file in its own temp folder, such as a
+/// compiler it wrote there for another system (`CC_x86_64_unknown_linux_gnu`): the same command
+/// without it isn't this check. Where the output goes (`CARGO_TARGET_DIR`) changes no result.
+/// shortcut: one it exported that names nothing there goes unseen; compare with its agent's own
+/// environment if one shows up.
+pub(super) fn own() -> bool {
+    let tmp = env::var("TMPDIR").unwrap_or_default();
+    let tmp = tmp.trim_end_matches('/');
+    !tmp.is_empty()
+        && env::vars_os().any(|(k, v)| {
+            let k = k.to_string_lossy();
+            build(&k) && k != "CARGO_TARGET_DIR" && v.to_string_lossy().contains(tmp)
+        })
 }
 
 /// Drops only standalone job/jobserver flags from `MAKEFLAGS`/`MFLAGS`/`CARGO_MAKEFLAGS`,

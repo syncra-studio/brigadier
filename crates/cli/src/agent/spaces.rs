@@ -3,6 +3,7 @@
 //! commands (crate::spaces), so every check, lock and tidy stays in one place. A change answers
 //! `changed`, and the daemon pushes the lists before the reply.
 
+use super::form::{listed, taught};
 use super::{refuse, str_of};
 use brigadier_core::projects;
 use brigadier_core::spaces::{self, Saved};
@@ -47,6 +48,15 @@ impl Args<'_> {
             .filter_map(|&(n, v)| (n == k).then_some(v))
             .collect()
     }
+    /// What a wrong call gets: `why`, and the form it was after.
+    fn wrong(&self, why: &str) -> Value {
+        let flags = self.values.iter().map(|&(k, _)| k);
+        let said: Vec<&str> = (["spaces"].into_iter())
+            .chain(self.words.iter().copied())
+            .chain(flags)
+            .collect();
+        refuse(&taught(why, HELP, &said))
+    }
 }
 
 fn parse(args: &[String]) -> Result<Args<'_>, Value> {
@@ -59,7 +69,7 @@ fn parse(args: &[String]) -> Result<Args<'_>, Value> {
         if VALUES.contains(&a) {
             let v = rest
                 .next()
-                .ok_or_else(|| refuse(&format!("{a} needs a value.")))?;
+                .ok_or_else(|| refuse(&taught(&format!("{a} needs a value."), HELP, args)))?;
             out.values.push((a, v));
             // `--fold <project> on|off`: its project, then its state.
             if a == "--fold" {
@@ -72,9 +82,8 @@ fn parse(args: &[String]) -> Result<Args<'_>, Value> {
             out.values.push((a, ""));
         } else if a == "--json" {
         } else if a.starts_with("--") {
-            return Err(refuse(&format!(
-                "`{a}` isn't an option of `brigadier spaces`. `brigadier spaces --help` shows them."
-            )));
+            let why = format!("`brigadier spaces` doesn't take `{a}`.");
+            return Err(refuse(&taught(&why, HELP, args)));
         } else {
             out.words.push(a);
         }
@@ -118,7 +127,18 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
                 "`brigadier spaces show` takes one space, by id or name.",
             )),
             (s, None) => view.show(&view.space(s)?),
-            _ => Err(refuse("`brigadier spaces --help` shows its commands.")),
+            _ => {
+                // A worker only looks: the first two forms.
+                let reads = HELP
+                    .match_indices('\n')
+                    .nth(1)
+                    .map_or(HELP, |(at, _)| &HELP[..at]);
+                let guide = match crate::workers::link(data, me) {
+                    Some(_) => reads,
+                    None => HELP,
+                };
+                Err(refuse(&listed("Not a spaces command.", guide, "spaces")))
+            }
         };
     }
     if let Some(l) = crate::workers::link(data, me) {
@@ -132,11 +152,7 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
         )));
     }
     let word = |i: usize, what: &str| {
-        (a.words.get(i).copied()).ok_or_else(|| {
-            refuse(&format!(
-                "Name the {what}. `brigadier spaces --help` shows how."
-            ))
-        })
+        (a.words.get(i).copied()).ok_or_else(|| a.wrong(&format!("Name the {what}.")))
     };
     let mut calls: Vec<Vec<String>> = vec![];
     let mut call = |words: &[&str]| calls.push(words.iter().map(|w| w.to_string()).collect());
@@ -273,15 +289,11 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
             }
         }
         _ => {
-            return Err(refuse(
-                "`brigadier spaces --help` shows the folder commands.",
-            ));
+            return Err(a.wrong("Not a folder command."));
         }
     };
     if calls.is_empty() {
-        return Err(refuse(
-            "Nothing to change: `brigadier spaces --help` shows the options.",
-        ));
+        return Err(a.wrong("Nothing to change."));
     }
     let mut rev = Value::Null;
     for c in &calls {

@@ -5,6 +5,7 @@ use super::{
     Pending, Shared, ask, elicitation, emit, notify, question, reply, settle, steer,
     updates::flush_buffers, write_rpc,
 };
+use crate::adapters::antigravity::hooks;
 use serde_json::{Value, json};
 use std::thread;
 use std::time::Duration;
@@ -129,6 +130,7 @@ fn interrupt(state: &Shared) {
     super::perm::cancel(&mut st);
     st.flush_held = false;
     st.notes.clear();
+    hooks::clear(&st.session_dir);
     st.asked = false;
     st.pending_ask = None;
     if let Some(card) = st.ask_card.take() {
@@ -165,15 +167,19 @@ fn answer(state: &Shared, c: &Value, cid: &str) {
         st.elicit = None;
     }
     st.awaiting.remove(&super::perm::rid_str(&rid));
-    if let Some(after) = c["after"].as_str() {
-        st.notes.push(json!({"type": "text", "text": after}));
+    match c["after"].as_str() {
+        Some(said) if c["said"] == true => st.notes.push(json!({"type": "text", "text": said})),
+        // Before the reply, so agy's next step finds it.
+        Some(why) => hooks::inject(&st.session_dir, why),
+        None => {}
     }
     let sent = write_rpc(
         &mut st,
         json!({"jsonrpc": "2.0", "id": rid, "result": result}),
     );
     // agy rejects a follow-up session/prompt until its answered waiter finishes tearing down;
-    // flush held blocks (images, steers, deny reasons) once agy emits the next progress event.
+    // flush held blocks (images, steers, an answer in the user's own words) once agy emits the next
+    // progress event.
     let held = !st.held.is_empty() || !st.notes.is_empty() || steer::unsent(&st);
     if sent.is_ok() && held && st.elicit.is_none() && st.awaiting.is_empty() {
         st.flush_held = true;

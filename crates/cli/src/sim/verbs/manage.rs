@@ -179,7 +179,8 @@ pub(super) fn run(
         simctl::settle(here, &d.udid)?;
     }
     let arg = |what: &str| {
-        (w.rest.first().copied()).ok_or(format!("Not sent: give {what}: brigadier sim --help."))
+        (w.rest.first().copied())
+            .ok_or_else(|| crate::sim::wrong(&format!("Not sent: give {what}."), w.verb))
     };
     let u = d.udid.as_str();
     let control = |v: Value| {

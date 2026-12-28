@@ -1,6 +1,7 @@
 //! The text one result writes [D3006]: how it ended, its branch and commits, the diff stat,
 //! uncommitted files, the receipt and the `read` pointer [D3029].
 
+use super::deliver;
 use super::measured::{measured_in, summed_stat};
 use super::review::{self, last_by};
 use super::{Res, open, path_of, standing, take, told};
@@ -180,17 +181,11 @@ pub(in crate::workers) fn write_as(
         let from = start.as_deref().filter(|_| merged).unwrap_or(base);
         let ahead = mine(&cwd, start.as_deref(), &format!("{from}..HEAD")).len();
         commits = if merged { made } else { ahead };
-        let n = match merged {
-            true => format!("{made} commits of its own"),
-            false => format!("{ahead} commits of its own not in {base}"),
+        // How many it made is on its merge line above.
+        text += &match commits {
+            0 => format!("Its branch {branch}, from {base}.\n"),
+            _ => format!("Its commits: `git log --oneline {from}..{branch}`\n"),
         };
-        let extra = match commits {
-            0 => String::new(),
-            _ => format!(
-                " (commit subjects omitted; run `git log --oneline {from}..{branch}` to inspect)"
-            ),
-        };
-        text += &format!("Its branch {branch}, from {base}: {n}{extra}\n");
         // Its own changes: from where it forked, the base's upstream when it rebased onto that [D456].
         // With no commits of its own, none: a merge's diff is others' work [O18 N2].
         let own = match (merged, commits) {
@@ -237,12 +232,11 @@ pub(in crate::workers) fn write_as(
                 .map(|p| p.cwd)
                 .unwrap_or_default();
             let why = if git(&to, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some() {
-                format!("{to} is mid-merge")
+                format!(": {to} is mid-merge")
             } else {
-                crate::workers::merge::why(data, wid)
-                    .unwrap_or_else(|| format!("{ahead} commits of its own {base} doesn't have"))
+                crate::workers::merge::why(data, wid).map_or(String::new(), |w| format!(": {w}"))
             };
-            top += &format!("Merged into {base}: no, {why}.\n");
+            top += &format!("Merged into {base}: no, {ahead} commits of its own{why}.\n");
             merge = format!("unmerged={base}");
         }
     }
@@ -258,13 +252,8 @@ pub(in crate::workers) fn write_as(
         let from = fork(&at, &base);
         let start = (core::worktrees::lands(&rec).ok().flatten()).map(|l| l.base_commit);
         let made = mine(&at, start.as_deref(), &format!("{from}..HEAD")).len();
-        let extra = match made {
-            0 => String::new(),
-            _ => format!(" (commit subjects omitted; git log: `brigadier read {wid}`)"),
-        };
-        text += &format!(
-            "In {name}, its branch {branch}, from {base}: {made} commits of its own{extra}\n"
-        );
+        text +=
+            &format!("In {name}, its branch {branch}, from {base}: {made} commits of its own\n");
         let dirty = git_lines(&at, &["status", "--porcelain"], 20);
         if !dirty.is_empty() {
             text += &format!("Uncommitted in {name}:\n  {}\n", dirty.join("\n  "));
@@ -368,7 +357,13 @@ pub(in crate::workers) fn write_as(
         );
     }
     if how == "refused" {
-        text += "Its provider's safety checks stopped it and it isn't coming back; sent again, it's likely refused again. Ask the user, or give the work to another agent: `brigadier start --job \"<job>\" --agent <another> --title \"<name>\" \"<brief>\"`.\n";
+        let job = match crate::routing::on(data) {
+            true => "--job \"<job>\" ",
+            false => "",
+        };
+        text += &format!(
+            "Its provider's safety checks stopped it and it isn't coming back; sent again, it's likely refused again. Ask the user, or give the work to another agent: `brigadier start {job}--agent <another> --title \"<name>\" \"<brief>\"`.\n"
+        );
     }
     // A review's batch is a pick of its reviewer's words, never the whole.
     let whole = last.as_ref().is_some_and(|s| s.len() <= super::LAST) && review::batch(l).is_none();
@@ -385,11 +380,7 @@ pub(in crate::workers) fn write_as(
             whole,
         );
     } else if let Some(s) = last.as_deref() {
-        let body = &s[..s.floor_char_boundary(super::LAST)];
-        text += &match body.len() < s.len() {
-            true => format!("Its words:\n{body}\n[cut at 16 KB]\n"),
-            false => format!("Its words:\n{}\n", s.trim_end()),
-        };
+        text += &format!("Its words:\n{}\n", deliver::ends(s.trim_end(), super::LAST));
     }
     if !direct && error.is_none() {
         // Its turn's screen recordings, from its own start, not its last wake's.

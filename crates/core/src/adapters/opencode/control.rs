@@ -61,61 +61,49 @@ pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String
         }
         config["agent"] = json!({"general": agent, "explore": agent});
     }
-    // Every launch is naked, a lead's too [D58]: none of the user's own servers, the library
-    // alone, the CLI's own built-in skills and commands kept [D60, D62].
+    // Every launch is naked, a lead's too [D58]: none of the user's own servers or
+    // skills, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
-    // The library's local servers start on first use through `brigadier mcp`, as on Claude and
-    // Codex [D209]: OpenCode starts every one it's given with the session, and keeps it.
-    if let Some(kit) = crate::library::kit(spec, &[], true) {
-        // The user's own config alone: a project's names programs, and the naked launch reads none.
-        let user = brigadier_frames::system::home_path(".config/opencode");
-        let own = super::commands::mcp_servers(&user);
-        library(&mut config, &kit, &own);
-    }
+    // Most servers are reached through `brigadier mcp`, as on Claude and Codex [D209].
+    library(spec, &mut config);
     naked::guard(spec, &mut config);
     config
 }
 
-/// The library [D2043]: its skills' folder, which outranks the user's own of a name
-/// (opencode.ai/docs/skills#precedence), its local servers by their Brigadier names, and the
-/// user's own copy of each server off for this session (opencode.ai/docs/mcp-servers) [D407].
-fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
-    // After a skill run's own folder, which the library mustn't replace [D60].
-    let mut skills = config["skills"].as_array().cloned().unwrap_or_default();
-    skills.push(json!(kit.skills));
-    config["skills"] = skills.into();
+/// The library's remote servers [D2043] that each agent signs in to itself, and the user's own copy of a found one, whose legacy SSE, `${VAR}` and sign-in only
+/// OpenCode reaches [D209, D721, wave4 D2045].
+fn library(spec: &Spec, config: &mut Value) {
+    // A run with no tools gets no server [D771].
+    if spec.opts.contains_key("no_tools") {
+        return;
+    }
+    // The user's own config alone: a project's names programs, and the naked launch reads none.
+    let own =
+        super::commands::mcp_servers(&brigadier_frames::system::home_path(".config/opencode"));
     let mut mcp = serde_json::Map::new();
-    let (mut given, off) = crate::library::split(&kit.servers, own);
-    // `brigadier mcp` reaches the local ones.
-    given.retain(|s| crate::adapters::guard::browser::competes(s).is_none() && s["to"].is_string());
-    // The user's own copy a found server yields to, its env and headers too: the naked launch
-    // reads no config of theirs [D62, D64].
-    let kept = own.iter().filter(|o| {
-        o["url"].is_string()
-            && (kit.servers.iter()).any(|s| crate::library::keeps(s) && crate::library::same(o, s))
-            && crate::adapters::guard::browser::competes(o).is_none()
-    });
-    for o in kept {
-        let entry = json!({"type": "remote", "url": o["url"], "headers": o["headers"].as_object().cloned().unwrap_or_default()});
-        // Read twice (its folder is the user's), the first of a name stands.
-        mcp.entry(o["name"].as_str().unwrap_or("").to_string())
-            .or_insert(entry);
-    }
-    for s in &given {
-        let name = crate::library::named(s["name"].as_str().unwrap_or(""));
-        // A remote one through the proxy, its own OAuth off; one only each agent signs in to keeps it.
-        let mut remote = json!({"type": "remote", "url": s["to"], "headers": s["headers"]});
-        if s["sign_in"] != "cli" {
-            remote["oauth"] = false.into();
+    let on = crate::library::on_for(&crate::data_of(spec), crate::library::scope(spec));
+    for s in on.iter().filter(|i| i["kind"] == "server") {
+        let cli = s["sign_in"] == "cli";
+        // The user's own copy keeps its name, which its sign-in is saved by, and its headers.
+        let mine = (own.iter()).find(|o| {
+            (cli || s["found"].is_array()) && o["url"].is_string() && crate::library::same(o, s)
+        });
+        let Some(at) = mine.or(cli.then_some(s)) else {
+            continue;
+        };
+        if at["url"].is_string() && crate::adapters::guard::browser::competes(at).is_none() {
+            let name = at["name"].as_str().unwrap_or("");
+            let name = mine.map_or_else(|| crate::library::named(name), |_| name.into());
+            let headers = at["headers"].as_object().cloned().unwrap_or_default();
+            mcp.insert(
+                name,
+                json!({"type": "remote", "url": at["url"], "headers": headers}),
+            );
         }
-        mcp.insert(name, remote);
     }
-    for name in off {
-        // Off whether its entry is replaced or merged: a stub that never connects.
-        let off = json!({"type": "local", "command": ["true"], "disabled": true});
-        mcp.insert(name, off);
+    if !mcp.is_empty() {
+        config["mcp"] = json!({ "servers": mcp });
     }
-    config["mcp"] = json!({ "servers": mcp });
 }
 
 /// A model from its server's list, as the old app read it: its name, its variants as its efforts,
@@ -188,6 +176,9 @@ pub(super) const PATHS: &[&str] = &["* /*", "* ~*", "*..*"];
 #[cfg(windows)]
 pub(super) const PATHS: &[&str] = &["*/*", "*~*", "*..*", "*:*", "*%*%*", "*$*", "*`*"];
 
+/// Auto's rules for a `brigadier` line that runs another: the helper answers it by that one (`inside`).
+pub(super) const RUNS: &[&str] = &["*brigadier*check*", "*brigadier*preview*--*"];
+
 /// A level as its permission rules, the last match winning [D175]. Ask (proposed): it reads,
 /// searches, asks questions and keeps its to-do list freely [D116], and asks before anything else
 /// and before reading secrets. Auto, on OpenCode's own per-tool rules: it also edits, runs commands,
@@ -243,14 +234,18 @@ pub fn rules(spec: &Spec) -> Value {
     for tmp in super::grants::folders(spec) {
         all.push(rule("external_directory", &format!("{tmp}/*"), "allow"));
     }
+    let skills = crate::library::skill_folders(spec);
+    all.extend((skills.iter()).map(|s| rule("external_directory", &format!("{s}/*"), "allow")));
     if spec.level.as_deref() == Some("auto") {
         all.extend(["edit", "shell", "webfetch", "subagent"].map(|a| rule(a, "*", "allow")));
         // OpenCode checks only a command's folder (cd), not the paths it names: a command naming
         // one asks, and the helper answers it when each resolves inside the project or a folder
         // it may write (`inside`).
-        all.extend(PATHS.iter().map(|p| rule("shell", p, "ask")));
+        all.extend(PATHS.iter().chain(RUNS).map(|p| rule("shell", p, "ask")));
         all.extend(RISKY.split('|').map(|c| rule("shell", c, "ask")));
     }
+    // A skill is read, not changed: only a file outside the project goes by its full path here.
+    all.extend((skills.iter()).map(|s| rule("edit", &format!("{s}/*"), "ask")));
     all.extend(super::grants::drawings(spec));
     all.extend(secrets);
     all.extend(folder);
@@ -445,14 +440,4 @@ pub(super) fn update_args(exe: Option<&std::path::Path>) -> Option<&'static [&'s
     } else {
         &["upgrade"]
     })
-}
-
-/// The servers the session's proxy couldn't connect OpenCode to, to connect again ahead of the
-/// message: it never dials a failed one again itself.
-pub fn redial(spec: &Spec) -> String {
-    let names = crate::library::unreached(spec);
-    match names.is_empty() {
-        true => String::new(),
-        false => format!("{}\n", json!({"redial": names})),
-    }
 }

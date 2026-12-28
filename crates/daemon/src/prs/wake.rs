@@ -198,7 +198,7 @@ pub(super) fn check(data: &Path, state: &Shared, id: &str, read: &Value) {
     }
     if !lines.is_empty() {
         let text = format!(
-            "The user asked Brigadier to wake you when a pull request of this session needs you. New since the last look:\n{}\nRead it on its host, then do what it needs within what the user has allowed.",
+            "[Brigadier] The user asked to have you woken when a pull request of this session needs you. New since the last look:\n{}\nRead it on its host, then do what it needs within what the user has allowed.",
             lines.join("\n")
         );
         let cid = format!("pr-watch-{:016x}", hash.finish());

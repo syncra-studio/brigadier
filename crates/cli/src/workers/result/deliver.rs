@@ -23,6 +23,17 @@ const TAKES: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 /// How long a finished result waits, from the first one, for the lead's other workers'.
 const GROUP_MS: u64 = 60_000;
 
+/// The start and the end of `s` in `max` bytes, as a message ends with its checks, its caveats and
+/// what it left undone.
+pub(super) fn ends(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.into();
+    }
+    let start = &s[..s.floor_char_boundary(max / 2)];
+    let end = &s[s.ceil_char_boundary(s.len() - max / 2)..];
+    format!("{start}\n[cut here]\n{end}")
+}
+
 /// Whether what's due waits for more: only finished ones, the first under `GROUP_MS` old, and
 /// another worker of the parent's still working. `at` is on disk, so a restart keeps the minute.
 fn gathers<'a>(data: &Path, pid: &str, due: impl Iterator<Item = &'a Res>) -> bool {
@@ -362,14 +373,14 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     // What the user told its workers meanwhile goes first, as it came first [D303].
     let mut notes = String::new();
     told::with(data, pid, &r.id, &mut notes);
-    let texts = [notes.trim_start(), &r.text].into_iter();
-    let texts = texts.chain(rest.iter().map(|(_, r)| r.text.as_str()));
     let sent: Vec<&Res> = [&r]
         .into_iter()
         .chain(rest.iter().map(|(_, r)| r))
         .collect();
     let others = super::standing::others(data, pid, &sent);
-    let texts: Vec<&str> = texts
+    let texts: Vec<&str> = [notes.trim_start()]
+        .into_iter()
+        .chain(sent.iter().map(|r| r.text.as_str()))
         .chain([others.as_str(), fold::WAKE])
         .filter(|t| !t.is_empty())
         .collect();

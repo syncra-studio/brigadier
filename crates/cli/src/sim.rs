@@ -113,15 +113,16 @@ pub fn agent(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let help =
-        args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help" || a == "-h");
+        args.get(1).is_some_and(|v| v == "help") || args.iter().any(|a| a == "--help" || a == "-h");
     if help {
         let verb = args.get(1 + usize::from(args.get(1).is_some_and(|v| v == "help")));
+        if verb.is_none_or(|v| v.starts_with('-')) {
+            crate::relay::guides::mark(data, me, "sim");
+        }
         return serde_json::json!({"ok": true, "text": usage(verb.map(String::as_str))});
     }
     if !crate::mods::simulators_on(data) {
-        return crate::agent::refuse(
-            "Not sent: Simulators isn't on. If the task needs it: `brigadier offer sim ios|android --why \"…\"`.",
-        );
+        return crate::agent::refuse("Not sent: Simulators isn't on.");
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     use crate::routing::asked;
@@ -131,6 +132,11 @@ pub fn agent(
     let lead = asked::is_lead(data, me);
     let args = asked::without_asked(args);
     verbs::run(data, me, &args[1..], rows, here, (lead, line.as_deref()))
+}
+
+/// What a wrong `brigadier sim <verb> …` gets: `why`, and the verb's form.
+fn wrong(why: &str, verb: &str) -> String {
+    crate::agent::form::taught(why, HELP, &["sim", verb])
 }
 
 /// `brigadier sim <verb> --help`: the help's lines for that verb and the notes on it; the whole
@@ -160,7 +166,7 @@ fn usage(verb: Option<&str>) -> String {
         }
     }
     if out.is_empty() {
-        return format!("No verb `{verb}`: `brigadier sim --help` lists them.");
+        return verbs::unknown(verb);
     }
     let drives = "tap double-tap type key swipe pinch twist wait run";
     let drives = drives.split(' ').any(|v| v == verb);

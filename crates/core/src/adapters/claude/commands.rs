@@ -1,7 +1,7 @@
 //! Claude Code's own commands and skills, from its init line and its folders [D164, D2098].
 
 use super::super::{Event, cli_home};
-use crate::Run;
+use crate::{Run, Spec};
 use brigadier_frames::system::{home_path, s};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -134,10 +134,14 @@ pub fn locate(run: &Run, list: &mut [Value]) {
     let roots = roots(Some(Path::new(&run.cwd)), Some(run));
     for each in list {
         let (kind, name) = (s(each, &["kind"]), s(each, &["name"]));
-        // A library skill's link from its launch, kept though the skill it points at was removed since.
-        let link = run.dir.join("plugins/.claude/skills").join(name);
-        let link = (kind == "skill" && link.is_symlink()).then(|| link.join("SKILL.md"));
-        if let Some(path) = file_of(&roots, kind, name).or(link) {
+        // A linked one's own file, as the link goes with its session.
+        let link = || std::fs::read_link(kit(run).join(".claude/skills").join(name)).ok();
+        let linked = || {
+            link()
+                .filter(|_| kind == "skill")
+                .map(|d| d.join("SKILL.md"))
+        };
+        if let Some(path) = file_of(&roots, kind, name).or_else(linked) {
             each["path"] = json!(path);
         }
     }
@@ -152,6 +156,58 @@ fn kept() -> PathBuf {
 /// built in, and only its init line tells them apart [D160].
 fn kept_skills() -> PathBuf {
     crate::data_dir().join("agents/claude.skills")
+}
+
+pub(super) fn built_in_skills() -> Vec<String> {
+    (std::fs::read(kept_skills()).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// The folder a launch adds for the user's skills, linked in its `.claude/skills`.
+pub(super) fn kit(spec: &Spec) -> PathBuf {
+    spec.dir.join("skill-kit")
+}
+
+/// Whether a session runs `name`, one of `library::skills`, itself: its plugin's, its project's
+/// own, or one its last launch linked, as its next will before a first.
+pub(super) fn runs_skill(spec: &Run, name: &str) -> bool {
+    if name.contains(':') {
+        return (super::mcp::plugin_skills(spec).iter()).any(|k| k["name"] == name);
+    }
+    let links = kit(spec).join(".claude/skills");
+    own(Path::new(&spec.cwd), name) || !links.exists() || links.join(name).exists()
+}
+
+/// The skill or command a session's Claude starts as `name`: its folder's name, else the one its
+/// file gives it; `skill-kit:` leads a linked one's whose name another has
+/// (code.claude.com/docs/en/skills).
+pub(super) fn started(spec: &Run, name: &str) -> Option<Value> {
+    let name = name.strip_prefix("skill-kit:").unwrap_or(name);
+    let links = std::fs::read_dir(kit(spec).join(".claude/skills"));
+    let links = links.into_iter().flatten().flatten().map(|l| {
+        json!({"name": l.file_name().to_string_lossy(), "kind": "skill", "path": l.path().join("SKILL.md")})
+    });
+    let mut all: Vec<Value> = links.collect();
+    all.extend(fixed(Some(Path::new(&spec.cwd)), Some(spec)));
+    let called = |k: &&Value| {
+        let text = std::fs::read_to_string(s(k, &["path"])).unwrap_or_default();
+        k["kind"] == "skill" && crate::library::called(&text) == Some(name)
+    };
+    (all.iter().find(|k| k["name"] == name))
+        .or_else(|| all.iter().find(called))
+        .cloned()
+}
+
+/// Whether the project of a session in `cwd` has its own skill `name`.
+pub(super) fn own(cwd: &Path, name: &str) -> bool {
+    let mut folders = super::super::files::up_to_repo(cwd);
+    folders.any(|d| {
+        d.join(".claude/skills")
+            .join(name)
+            .join("SKILL.md")
+            .is_file()
+    })
 }
 
 /// Whether its `initialize` answer calls `name` built in.
@@ -185,9 +241,7 @@ pub fn lent(mut list: Vec<Value>) -> Vec<Value> {
         list.retain(|row| row["kind"] == "skill");
         return list;
     }
-    let skills: Vec<String> = (std::fs::read(kept_skills()).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let skills = built_in_skills();
     list.retain(|row| {
         let name = s(row, &["name"]);
         !built_in(&builtin, name) || row["kind"] == "skill" || skills.iter().any(|k| k == name)
@@ -247,10 +301,17 @@ pub fn fixed(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
     }
     // shortcut: only user-scope plugins, as `plugin:skill`; a project-scope one's enabling isn't read.
     let home = run.map_or_else(|| home_path(".claude"), |s| cli_home(s, ".claude", ""));
-    let installed = std::fs::read(home.join("plugins/installed_plugins.json")).unwrap_or_default();
-    let installed: Value = serde_json::from_slice(&installed).unwrap_or_default();
-    let plugins =
-        (installed["plugins"].as_object().into_iter().flatten()).flat_map(|(key, all)| {
+    let read = |file: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(home.join(file)).unwrap_or_default())
+            .unwrap_or_default()
+    };
+    let installed = read("plugins/installed_plugins.json");
+    let user = read("settings.json");
+    // `disableAllHooks` keeps their plugins out of a launch too (`hooks::add`).
+    let on = |key: &str| user["disableAllHooks"] != true && user["enabledPlugins"][key] == true;
+    let plugins = (installed["plugins"].as_object().into_iter().flatten())
+        .filter(|(key, _)| on(key))
+        .flat_map(|(key, all)| {
             let at = (all.as_array().into_iter().flatten()).find(|i| i["scope"] == "user");
             let name = key.split('@').next().unwrap_or(key);
             at.map(|i| {

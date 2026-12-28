@@ -1,6 +1,7 @@
 //! The session's grants as Codex's own session answers [D193, D247].
 
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// Whether this command can be allowed for the session. Codex now lists a saved rule instead of a
 /// session answer for most commands, but still honours the session answer, and only that one stays
@@ -14,7 +15,30 @@ pub(super) fn can_grant(p: &Value) -> bool {
 
 /// Codex's answer for a request a session grant covers, as its own session answer so it caches it
 /// as well [D193, D247]. A command by its exact words and folder, as Codex keys its own cache.
-pub(super) fn covered(grants: &[Value], method: &str, p: &Value) -> Option<&'static str> {
+/// `items`: this turn's, by id.
+pub(super) fn covered(
+    grants: &[Value],
+    items: &mut HashMap<String, Value>,
+    method: &str,
+    p: &Value,
+) -> Option<&'static str> {
+    // On Ask, Codex runs a command it was allowed in its sandbox first, where `brigadier` can't
+    // reach Brigadier and does nothing, then asks again to run it outside: the yes was for that.
+    let extra = [
+        "networkApprovalContext",
+        "additionalPermissions",
+        "approvalId",
+    ];
+    if method == "item/commandExecution/requestApproval"
+        && p["command"].as_str().and_then(crate::agent::runs).is_some()
+        && extra.iter().all(|k| p[k].is_null())
+    {
+        let id = p["itemId"].as_str().unwrap_or("").to_string();
+        let asked = json!([p["threadId"], p["command"], p["cwd"]]);
+        if items.insert(id, asked.clone()) == Some(asked) {
+            return Some("accept");
+        }
+    }
     if method == "item/commandExecution/requestApproval" && p["canGrant"] != true {
         return None;
     }

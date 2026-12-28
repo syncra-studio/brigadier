@@ -1,6 +1,7 @@
 //! The records' turns [repo-merge D86, D59; rev 2 §4.1], and how each ended.
 
 use super::estimate::tokens;
+use super::head;
 
 /// One turn: the messages it took, the agent's words in it, and how it ended.
 #[derive(Default)]
@@ -183,4 +184,48 @@ pub(super) fn tool_out(id: &str, at: &str, o: &str, tails: bool) -> String {
         out += &format!("  it ends:\n    …{end}\n");
     }
     out
+}
+
+/// What a failed step's output says went wrong, on one line: its first line, or where that only
+/// gives an exit code or a frame around the output, the line that names the error, else the last.
+pub(super) fn failure(text: &str) -> String {
+    let frame = |l: &str| {
+        let low = l.to_lowercase();
+        let code = low.trim_end_matches(|c: char| c == '.' || c.is_ascii_digit());
+        low.ends_with(':')
+            || code.ends_with(" code ")
+            || low.starts_with("duration: ")
+            || low.contains("output was truncated")
+    };
+    let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines().next().unwrap_or("");
+    let names = |l: &&str| {
+        let low = l.to_lowercase();
+        [
+            "error",
+            "fatal",
+            "fail",
+            "denied",
+            "not found",
+            "not recognized",
+            "no such",
+            "cannot",
+            "can't",
+        ]
+        .iter()
+        .any(|w| low.contains(w))
+    };
+    let told = || lines().skip(1).filter(|l| !frame(l));
+    match told()
+        .find(names)
+        .or_else(|| told().last())
+        .filter(|_| frame(first))
+    {
+        Some(why) => format!(
+            "{}: {}",
+            head(first, 60).trim_end_matches(['.', ':']),
+            head(why, 200)
+        ),
+        None => head(first, 200),
+    }
 }

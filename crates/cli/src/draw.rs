@@ -2,6 +2,7 @@
 //! user's answer or skip, and a page that failed to run.
 
 use crate::answers;
+use crate::relay::guides;
 use brigadier_core::{self as core, Spec, answer, draw, thread::Thread};
 use serde_json::{Value, json};
 use std::fs;
@@ -41,14 +42,17 @@ fn wrong<T>(why: impl Into<String>) -> io::Result<T> {
 
 /// An agent's own. An answer or a skip is only the user's press in the app, so none is taken here.
 pub(super) fn agent(data: &Path, id: &str, args: &[String]) -> Value {
+    let guide = || {
+        guides::once(data, id, "draw");
+        json!({"ok": true, "text": GUIDE})
+    };
     let done = match args {
-        [] => return json!({"ok": true, "text": GUIDE}),
-        [arg] if arg == "help" => return json!({"ok": true, "text": GUIDE}),
+        [arg] if arg == "help" => return guide(),
         [arg, name] if arg == "help" => {
             let part = PARTS.iter().find(|(part, _)| part == name);
-            return json!({"ok": true, "text": part.map_or(GUIDE, |(_, text)| text)});
+            return part.map_or_else(guide, |(_, text)| json!({"ok": true, "text": text}));
         }
-        _ if args.iter().any(|a| a == "--help") => return json!({"ok": true, "text": GUIDE}),
+        _ if args.iter().any(|a| a == "--help") => return guide(),
         [verb, title] if verb == "start" => start(data, id, title, None),
         [verb, title, flag, ask] if verb == "start" && flag == "--ask" => {
             start(data, id, title, Some(ask))
@@ -58,7 +62,7 @@ pub(super) fn agent(data: &Path, id: &str, args: &[String]) -> Value {
             show(data, id, drawing, Some(text))
         }
         _ => wrong(
-            "Use `brigadier draw start \"<title>\" [--ask \"<send label>\"]`, then write the page in your reply as it says. `brigadier draw show <id> [--text \"<plain summary>\"]` shows one again after you changed its file. `brigadier draw help` has the guide.",
+            "Use `brigadier draw start \"<title>\" [--ask \"<send label>\"]`, then write the page in your reply as it says. `brigadier draw show <id> [--text \"<plain summary>\"]` shows one again after you changed its file.",
         ),
     };
     done.unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
@@ -157,13 +161,11 @@ fn start(data: &Path, id: &str, title: &str, ask: Option<&str>) -> io::Result<Va
         return Err(e);
     }
     let file = draw::page(&spec.dir, &drawing);
-    // Whole with the chat's first only: it's long, and each one would fill the agent's context. The
-    // others give what makes one good, its first part.
-    let guide = match (drawing.as_str(), GUIDE.split_once("WHEN TO DRAW")) {
-        ("d1", _) | (_, None) => GUIDE.into(),
-        (_, Some((good, _))) => format!(
-            "{good}The rules, the kit and examples are in `brigadier draw help`, and in `brigadier draw help forms`, `pictures`, `charts` or `screens`: read them again if they are no longer above."
-        ),
+    // Whole once in each conversation, and again after a compaction: it's long, and each one would
+    // fill the agent's context.
+    let guide = match guides::once(data, id, "draw") {
+        true => GUIDE,
+        false => "Kit rules already shown in this context; `brigadier draw help` if needed.",
     };
     let text = format!(
         "Drawing {drawing} has its place in the chat. Write its page in your reply itself, in a block that starts and ends just so:\n\n```drawing {drawing}\n<style>…</style>\n…its HTML…\n<script>…</script>\n```\n\nThe user sees it grow as you write it, never its HTML. Write it only there: no file, and no other command. After it, one or two sentences.\nIt's then kept in {}: to fix it, change that file and run `brigadier draw show {drawing}`.\n\n{guide}",

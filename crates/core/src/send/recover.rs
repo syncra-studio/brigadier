@@ -11,7 +11,7 @@ use brigadier_frames::{log, procs};
 use serde_json::{Value, json};
 
 /// What Resume sends with nothing waiting: the user's own visible Continue, as they'd type it in the CLI [D196].
-const CONTINUE: &str = "Continue";
+pub(super) const CONTINUE: &str = "Continue";
 
 /// What Resume said after the user's Stop before D196, the old app's line, still read in older logs [D2022].
 pub(crate) const RESUME: &str = "[The user stopped you, then asked you to resume. Continue their request from where you left off.]";

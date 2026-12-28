@@ -1,39 +1,49 @@
-brigadier start --job "<job>" --title "<up to three words>" "<brief>" [--brief "…"] [--agent A] [--effort E] [--json]
-brigadier start --model M --title "<up to three words>" "<brief>" [--agent A] [--effort E] [--json]
+[on] brigadier start --job "<job>" --title "<up to three words>" "<brief>" [--brief "…"] [--agent A] [--effort E] [--json]
+[off] brigadier start --title "<up to three words>" "<brief>" [--brief "…"] [--agent A] [--effort E] [--json]
+brigadier start --model M --title "<up to three words>" "<brief>" [--images] [--agent A] [--effort E] [--json]
 brigadier start --retry <id> "<what failed>" [--title T] [--json]
 brigadier start --reviewing <id>|session ["<brief>"] [--agent A] [--model M] [--again] [--title T] [--json]
 
-Starts a worker in its own worktree off your branch, with just its brief. Call it a worker. If the
-user asks for a new session, use `brigadier new`. Start returns at once. When the worker finishes,
-its result comes to you by itself: how it ended, its checks, whether it merged and its review, then
-its branch and commits, then its own words. So end your turn.
+Starts a worker in its own worktree off your branch, with just its brief, and returns at once. Your
+uncommitted edits aren't in its worktree. It commits on its own branch, and Brigadier merges that into
+yours after any review, one worker at a time. Its result comes to you by itself: how it ended, its
+checks, whether it merged or why not, its review, its branch and commits, then its own words.
 Its questions, and its permission prompts unless you run on Ask, come to you the same way, never to
 the user: judge each and answer with `brigadier send <id>#<request> --allow`, `--deny "<reason>"` or your
 answer as the message; the user's own answer, once they gave it to you, with `--user "<answer>"`,
 their yes or no to a card with `--allow --user` or `--deny "<reason>" --user`.
-Every start names a job, or a model. A job runs on the user's list for it (Settings › Routing): the
-first model with an account that has room; the next only when one is out of quota or can't run, and the
-worker's thread says so. Pick the job whose line fits; `brigadier models` lists them.
-Pass --effort low|medium|high|max to match the task's difficulty: low for small or mechanical work,
-medium for typical tasks, high for complex or risky work, max for the hardest deep reasoning. When a
-model is on Auto in Settings › Routing, your effort runs (mapped cleanly to that model's levels); when
-the user pinned a model's effort there, their pick wins.
---model is for a model the user asked for in this session: it runs that model, never replaced. One
-they didn't ask for runs on the first job holding it, in that job's order. Never pass --agent on your own:
-it overrides Settings › Routing. Use --agent only when a worker's safety check refused, or when the user
-explicitly asked for that agent in this session (with --asked "<their words, as they wrote them>").
-A job whose models are all out of quota holds the worker for the user.
---retry is for wrong work: a fresh worker on the failed one's first brief, on its job: the same model one
-effort up, or once more where it has no more, then the job's next model, at most two steps, then the user
-decides. One blocked or cut off isn't wrong: once it can go on, `brigadier send <id>` carries it on. After
-a passing failure or a cut, --retry runs on the same pick again.
---reviewing starts a review, only when the user asks for one, on the user's Review job, on another agent and
-company than the author's; --agent and --model pick it, from another company than the author's too. <id> reviews your worker's work: its findings go to that worker for one fix pass and
-you hear once, after it. session reviews your own plan or merged work, given in the brief: you get its findings,
-at most five, or "no findings", or "incomplete" and why. It commits nothing. A change under review or reviewed
-already isn't reviewed twice. Only when the user asks for it again, add --again. `brigadier help reviews` says more.
 
---title, required, names the worker in the user's team list and in its result: up to three words on what this one does that its siblings don't ("Fix account labels"), never the tool it uses. The full task goes in its brief.
+[on] --job runs on the user's list for it (Settings › Routing): the first model with an account that has room,
+[on] the next only when one is out of quota or can't run, and the worker's thread says so. With all out of
+[on] quota, it holds the worker for the user. `brigadier models` lists the jobs.
+[off] A worker runs on your own agent, model and effort; out of quota, it's held for the user.
+--effort low|medium|high|max: low for small or mechanical work, medium for typical tasks, high for complex
+[on] or risky work, max for the hardest reasoning. A model's effort the user pinned in Settings wins.
+[off] or risky work, max for the hardest reasoning.
+[on] --model is for a model the user asked for in this session: it runs that one, never replaced. One they
+[on] didn't ask for runs on the first job holding it, in that job's order.
+[off] --model is for a model the user asked for in this session: it runs that one, never replaced.
+[on] --agent overrides Settings › Routing: only when a worker's safety check refused, or when the user asked for
+[off] --agent is for another agent than yours: only when a worker's safety check refused, or when the user asked for
+that agent in this session (with --asked "<their words, as they wrote them>").
+[on] --images: with a model that makes images (`brigadier models` marks them), no job; the brief gives full paths
+[off] --images: with a model that makes images (`brigadier models` marks them); the brief gives full paths
+of images to edit. The image shows in the user's chat; copy it elsewhere only when asked.
+[on] --retry is for wrong work: a fresh worker on the failed one's first brief, on its job: the same model one
+[on] effort up, or once more where it has no more, then the job's next model, at most two steps, then the user
+[off] --retry is for wrong work: a fresh worker on the failed one's first brief: the same model one effort up,
+[off] or once more where it has no more, then the user
+decides. After a passing failure or a cut, it runs on the same pick again. One blocked or cut off isn't
+wrong: once it can go on, `brigadier send <id>` carries it on.
+[on] --reviewing starts a review, only when the user asks for one, on their Review job, by another agent and
+[off] --reviewing starts a review, only when the user asks for one, by another agent and
+company than the author's; --agent and --model may pick it, within that. <id> reviews your worker's work: the findings go
+to that worker for one fix pass and you hear once, after it. session reviews your own plan or merged work,
+given in the brief: you get at most five findings, "no findings", or "incomplete" and why. --again only when
+the user asks for a second review of the same change. `brigadier help reviews` says more.
+
+--title names the worker in the user's list and in its result: what this one does that its siblings don't
+("Fix account labels"), never the tool it uses.
 Write each worker's brief for someone new, a line each:
 Goal: the outcome for the user, one sentence. Not the steps.
 Acceptance: how you and it will know it's done: a command that passes, a screen that shows it, a review.
@@ -41,11 +51,5 @@ Own: the files or folders only this worker changes.
 Shared: what other parts rely on (an interface, a file format, a name): use it as written; change it only by asking you.
 Don't touch: files, behaviour and the user's rules that bind this part.
 Context: what you know that it would otherwise rediscover: paths, what was tried and failed, where the user's words are.
+Workers start no workers of their own, so give each a part it does itself. They reach MCP servers through `brigadier mcp`, so such a job can go to one too.
 --brief, on your first start for a task: the brief for the whole task, at most 2,500 characters, a line each: the goal; the user's rules; the riskiest part; the interfaces the parts share and who owns each; how each ask is checked. Every later worker gets it under its own brief; `start --brief ""` alone prints it.
-Only you start workers and reviews: your workers start none of their own, so give each a part it does itself.
-Your uncommitted edits aren't in its worktree. It commits on its own branch, and once any review finishes Brigadier merges it into yours automatically, one worker at a time; its result says if it merged, or why not.
-Send a light follow-up or fix in the same files and goal to its warm worker (`brigadier send`): idle under 5 min, while its cache is warm, light context, never reborn; `brigadier sessions` shows each one's. It keeps what it read, so it needn't read it again. Start a fresh one for a new goal, after a merge, when it's cold (idle 5 min or more; its agent closes at 65), compacted or its context is heavy, and at each new phase: code, then a fresh QA worker, then one that watches the PR.
-It reaches MCP servers through `brigadier mcp`, on Brigadier's one sign-in, so such a job can go to it too.
-Do small work yourself, code changes of a few files with their checks too; start no worker for it. A worker is for any task or phase that fits one of the user's jobs and isn't tiny, named or not: finding an unknown cause goes to the job for that first, its fix then to the job that fits the fix. It is also for independent parallel parts, a long job (a build, a live run, long research or an audit), work needing its own worktree or another agent, driving a page (a flow, forms, a UI test){drive}, each on the job that covers it; a quick look at a page stays in your own `brigadier browser` tab. There is no cap on how many workers run at once: when a task has 5, 8 or more clean independent parts on separate files, start a worker for each in parallel instead of bunching them into 3 or 4; Brigadier's machine-wide build budget shares cores across them so heavy compiles wait their turn. Your own subagents suit read-only look-ups. If the user says who does a job, that wins.
---images: on a model that makes images (`brigadier models` marks them), no job; the brief gives full paths
-of images to edit. The image shows in the user's chat; copy it elsewhere only when asked.

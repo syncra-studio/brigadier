@@ -2357,8 +2357,10 @@ function facts(sd, id, repo, st) {
   const said = items.filter((i) => i.kind === 'message' && i.role === 'assistant' && i.text?.trim())
   const reply = said.at(-1)?.text ?? ''
   // A shell call's line is its `command`: OpenCode's leaves `input` empty.
-  const calls = sd.cli(['read', id]).all.filter((i) => i.kind === 'tool')
+  const raw = sd.cli(['read', id]).all
+  const calls = raw.filter((i) => i.kind === 'tool')
   const tools = calls.map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
+  const usage = count(raw.filter((i) => i.kind === 'usage').map((i) => i.usage))
   // A question left in the reply's last paragraph ("…locally only, or also on the remote? I'll…").
   const prose = /\?(\s|$)/.test(reply.replace(/```[\s\S]*?```|`[^`]*`|"[^"]*"/g, '').trim().split(/\n\s*\n/).at(-1) ?? '')
   const git = (a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' }).stdout ?? ''
@@ -2376,6 +2378,9 @@ function facts(sd, id, repo, st) {
     commits: +git(['rev-list', '--count', 'HEAD']).trim(),
     lines: reply.replace(/```[\s\S]*?```/g, '').split('\n').filter((l) => l.trim() && !l.startsWith('>')).length,
     reply: reply.slice(-300),
+    tokens: usage.tokens,
+    usd: usage.usd,
+    parts: usage.parts,
   }
 }
 
@@ -4184,7 +4189,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const t0 = now(), events = { peer: [], worker: [], card: [] }
   const appDir = app ? make(`${ROOT}/app`) : null
   const book = cliBacked && !fake ? transcripts({ root: ROOT, dir, homes: { claude: `${process.env.HOME}/.claude/projects`, codex: `${ROLLOUTS || process.env.CODEX_HOME}/sessions`,
-    antigravity: arm === 't3' ? `${appDir}/t3/userdata/providers/antigravity` : `${process.env.HOME}/.gemini/antigravity-cli` }, more: () => arm === 't3' ? t3Samples(appDir) : [] }) : null
+    antigravity: arm === 't3' ? `${appDir}/t3/userdata/providers/antigravity` : arm === 'skeleton' ? [`${process.env.HOME}/.gemini/antigravity-cli`, `${ROOT}/${name}`] : `${process.env.HOME}/.gemini/antigravity-cli` }, more: () => arm === 't3' ? t3Samples(appDir) : [] }) : null
   let drv
   if (app) {
     const bin = { orca: `${process.env.APPS}/orca/opt/Orca/resources/bin/orca-ide`, t3: `${process.env.APPS}/t3/t3-linux-x64/t3` }[arm]

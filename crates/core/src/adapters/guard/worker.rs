@@ -298,7 +298,7 @@ fn redirected<'a>(at: &'a Path, words: &'a [String]) -> impl Iterator<Item = Pat
 /// The files a write tool names: Claude's, OpenCode's and Antigravity's file (and the `locations`
 /// ACP gives it), an MCP move's two, and those a patch (Codex's `apply_patch`, OpenCode's) adds, updates, moves or
 /// deletes.
-fn files(tool: &str, call: &Value) -> Vec<String> {
+pub fn files(tool: &str, call: &Value) -> Vec<String> {
     let input = &call["tool_input"];
     let t = tool.to_lowercase();
     if ![

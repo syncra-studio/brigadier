@@ -103,6 +103,41 @@ pub(super) fn elsewhere(part: &Value) -> Option<String> {
     ))
 }
 
+/// What tells the agent to read the skill `name`, which the user picked or typed: none where it
+/// runs that one itself, as it does its bundled ones and a skill run its own.
+fn read(spec: &Spec, name: &str, to: Option<&str>) -> Option<String> {
+    let all = match spec.opts.contains_key("skill") {
+        true => vec![],
+        false => crate::library::skills(spec),
+    };
+    (all.iter()).find(|k| k["name"] == name && k["bundled"] != true)?;
+    let f = crate::fold(&spec.dir, true).ok()?.fold;
+    let agent = crate::adapters::get(to.unwrap_or(crate::rebirth::next(spec, &f)));
+    (!agent.is_some_and(|a| a.runs_skill(&crate::Run::own_login(spec), name))).then(|| {
+        format!("[the user asks for the skill {name}: read it with `brigadier skill {name}` and follow it, the words after its name as its arguments]")
+    })
+}
+
+/// What goes with a command chip this agent doesn't run itself.
+pub(super) fn told(spec: &Spec, part: &Value, to: Option<&str>) -> Option<String> {
+    let skill = || read(spec, part["id"].as_str()?.strip_prefix("skill:")?, to);
+    elsewhere(part).or_else(skill)
+}
+
+/// The same for a skill typed out at the start of what the agent reads, unless that's a command of
+/// the agent's own.
+pub(super) fn typed_skill(spec: &Spec, mut m: super::Message, to: Option<&str>) -> super::Message {
+    if !m.commands.is_empty() {
+        return m;
+    }
+    let words = m.agent.trim_start().strip_prefix('/').map(String::from);
+    let name = (words.as_deref()).and_then(|w| w.split_whitespace().next());
+    if let Some(note) = name.and_then(|name| read(spec, name, to)) {
+        m.agent = format!("{}\n{note}", words.unwrap_or_default());
+    }
+    m
+}
+
 /// One of the agent's own: a command, skill or prompt its list gave.
 pub(super) fn native(part: &Value) -> bool {
     let own = matches!(part["type"].as_str(), Some("command" | "skill" | "prompt"));
@@ -121,7 +156,7 @@ fn login_picked(f: &crate::Fold, backend: &str) -> bool {
 /// `to`: the agent a send names, over the one picked for the next turn.
 pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Result<Vec<Value>> {
     let chips: Vec<&Value> = (parts["parts"].as_array().into_iter().flatten())
-        .filter(|p| native(p))
+        .filter(|p| native(p) && told(spec, p, to).is_none())
         .enumerate()
         .filter(|(at, p)| *at == 0 || p["type"] == "skill")
         .map(|(_, p)| p)

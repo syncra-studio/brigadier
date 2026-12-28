@@ -16,6 +16,27 @@ pub fn no_skill(input: &Value, data: &Path) -> Option<String> {
         .then(|| format!("Not here: {}", no_driving("skill", &on(data))))
 }
 
+/// A skill the user switched off since the session's launch, which linked it, is refused: called by
+/// the Skill tool, or typed as `/name`, which passes no tool call.
+pub fn skill_off(input: &Value, dir: &Path) -> Option<String> {
+    let name = match input["hook_event_name"] == "UserPromptExpansion" {
+        true => &input["command_name"],
+        false if input["tool_name"] == "Skill" => &input["tool_input"]["skill"],
+        false => return None,
+    };
+    let data = dir.parent()?.parent()?;
+    let spec = Run::own_login(&crate::load(data, dir.file_name()?.to_str()?).ok()?);
+    let skill = super::commands::started(&spec, name.as_str()?)?;
+    let (name, hidden) = (
+        skill["name"].as_str()?,
+        crate::library::hidden(data, crate::library::scope(&spec)),
+    );
+    let why = hidden.has(&skill).then(|| hidden.why(name))??;
+    Some(format!(
+        "The skill {name:?} is {why} in Settings › Plugins."
+    ))
+}
+
 /// Why a command that drives the user's apps is refused, with the way that stays behind while
 /// computer use is on [D929].
 pub fn refusal(data: &Path) -> String {
@@ -23,14 +44,19 @@ pub fn refusal(data: &Path) -> String {
 }
 
 /// Claude Code's Auto asks its classifier about any compound, past the allow rules; a line of only
-/// agent commands is allowed as one alone is (archived-bench D68).
+/// agent commands is allowed as one alone is (archived-bench D68). On Ask, `default`, one that runs
+/// something else asks.
 pub fn drive(input: &Value) -> Option<Value> {
     // Claude's shell, never an MCP tool whose arguments merely have a `command`.
     if input["tool_name"] != "Bash" {
         return None;
     }
     let line = input["tool_input"]["command"].as_str()?;
-    crate::adapters::guard::line::calls(line)
+    let auto = matches!(
+        input["permission_mode"].as_str(),
+        Some("auto" | "bypassPermissions")
+    );
+    crate::adapters::guard::line::calls(line, auto)
         .then(|| serde_json::json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"}))
 }
 
@@ -101,11 +127,10 @@ fn fence(spec: &Spec, settings: &mut Value, drive: &str) {
 
 /// Adds the shell guard to `settings`, and the user's hooks after Brigadier's.
 pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
-    fence(
-        spec,
-        settings,
-        &format!("{} hook drive claude", quote(&me.display().to_string())),
-    );
+    let drive = format!("{} hook drive claude", quote(&me.display().to_string()));
+    fence(spec, settings, &drive);
+    settings["hooks"]["UserPromptExpansion"] =
+        serde_json::json!([{"hooks": [{"type": "command", "command": drive, "timeout": 600}]}]);
     // Every command Claude runs passes `hook shell` as it runs, so a hook's rewrite of it, from any
     // settings, is checked too: hooks run side by side on the call as it was [D28, D65 Q10].
     // `--settings` outranks the project's own `env`. Linux runs the device guard for Android.

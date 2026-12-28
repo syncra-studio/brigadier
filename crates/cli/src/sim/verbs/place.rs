@@ -115,9 +115,9 @@ pub(super) fn after_boot(data: &Path, lead: bool, me: &str, udid: &str, rows: &[
             who(data, rows, me, me, &h)
         ),
         (true, None) => {
-            let job = crate::routing::job_for(data, &["simulator", "emulator"]).unwrap_or_default();
+            let job = crate::routing::driver(data, &["simulator", "emulator"]).unwrap_or_default();
             format!(
-                "It's attached to this session. Driving it is a worker's: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\"."
+                "It's attached to this session. Driving it is a worker's: brigadier start {job}--title \"<name>\" \"<brief>\"."
             )
         }
         (false, _) => "It's attached to this session; brigadier sim install <app> next.".into(),

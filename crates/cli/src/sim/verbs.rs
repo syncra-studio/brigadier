@@ -6,7 +6,8 @@
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::{act, asks, droid, emulator, helper, holder, lock, records};
-use crate::agent::refuse;
+use crate::agent::{cap, refuse};
+use crate::relay::guides;
 mod boot;
 mod known;
 mod list;
@@ -42,6 +43,14 @@ fn acts(verb: &str) -> bool {
 
 fn sees(verb: &str) -> bool {
     SEES.split(' ').any(|a| a == verb)
+}
+
+/// A verb there isn't, or none: the ones there are.
+pub(super) fn unknown(verb: &str) -> String {
+    let why = format!("There's no `{verb}`. ");
+    let why = if verb.is_empty() { "" } else { &why };
+    let all = format!("{ACTS} {SEES}").replace(' ', ", ");
+    format!("{why}`brigadier sim` takes {all}; `brigadier sim <verb> --help` shows one.")
 }
 
 pub(super) struct Words<'a> {
@@ -86,7 +95,8 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
                 w.flag.push((f, v));
             }
             f if f.starts_with("--") && f != "--errors" => {
-                return Err(format!("No flag {f}: brigadier sim --help."));
+                let why = format!("Not sent: there's no flag {f}.");
+                return Err(super::wrong(&why, w.verb));
             }
             v if w.verb.is_empty() => w.verb = v,
             v => w.rest.push(v),
@@ -119,7 +129,7 @@ pub(super) fn run(
     };
     // An unknown verb is answered as one, before a lead is told to hand driving to a worker.
     if !acts(w.verb) && !sees(w.verb) {
-        return refuse(&format!("No verb `{}`: brigadier sim --help.", w.verb));
+        return refuse(&unknown(w.verb));
     }
     if let Some(line) = line.filter(|_| !place::LEADS.contains(&w.verb)) {
         return refuse(line);
@@ -129,8 +139,8 @@ pub(super) fn run(
         _ => text,
     });
     match done {
-        Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
-        Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),
+        Ok(text) if w.json => json!({"ok": true, "result": cap(&text)}),
+        Ok(text) => guides::append(data, me, "sim", json!({"ok": true, "text": cap(&text)})),
         Err(e) => refuse(&act::plain(e)),
     }
 }
@@ -361,7 +371,7 @@ fn on_device(
         w.rest
             .get(i)
             .copied()
-            .ok_or(format!("Not sent: give {what}: brigadier sim --help."))
+            .ok_or_else(|| super::wrong(&format!("Not sent: give {what}."), w.verb))
     };
     match w.verb {
         "shutdown" => {

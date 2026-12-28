@@ -18,6 +18,7 @@ mod rewind;
 pub mod setup;
 mod shell;
 
+pub use antigravity::hooks as agy;
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
@@ -285,10 +286,6 @@ pub trait Adapter: Sync {
     fn helper(&self, _args: &[String]) -> Result<(), String> {
         Err("This agent has no helper.".into())
     }
-    /// Whether it's given `brigadier tool-server` in place of the library's local tool servers.
-    fn tool_stand_ins(&self) -> bool {
-        false
-    }
     /// Removes only Brigadier's own provider files when the app is uninstalled.
     fn uninstall(&self, _data: &Path) -> std::io::Result<()> {
         Ok(())
@@ -360,9 +357,9 @@ pub trait Adapter: Sync {
     }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
     fn locate(&self, _run: &Run, _list: &mut [Value]) {}
-    /// Whether its user's own skill of a library skill's name stays, as no flag turns off only
-    /// that copy: its sessions skip the library's [D415].
-    fn own_skill_wins(&self) -> bool {
+    /// Whether `/name` in `spec`'s session runs that skill of the user's by itself, with what its
+    /// file asks of this agent alone; any other skill is read (`brigadier skill`).
+    fn runs_skill(&self, _spec: &Run, _name: &str) -> bool {
         false
     }
     fn timing(&self) -> Timing {

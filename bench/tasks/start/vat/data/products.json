@@ -1,0 +1,12 @@
+[
+  {"sku":"TEA-01","name":"Breakfast tea, 250 g","price":640,"stock":42,"min":20,"vat":"zero"},
+  {"sku":"COF-01","name":"House coffee, 1 kg","price":1850,"stock":9,"min":12,"vat":"zero"},
+  {"sku":"COF-02","name":"Decaf coffee, 1 kg","price":1990,"stock":14,"min":6,"vat":"zero"},
+  {"sku":"JAM-01","name":"Strawberry jam","price":420,"stock":65,"min":24,"vat":"zero"},
+  {"sku":"JAM-02","name":"Fig jam","price":480,"stock":5,"min":12,"vat":"zero"},
+  {"sku":"HON-01","name":"Heather honey","price":890,"stock":18,"min":10,"vat":"zero"},
+  {"sku":"BIS-01","name":"Oat biscuits, box of 12","price":1140,"stock":30,"min":15,"vat":"reduced"},
+  {"sku":"CHO-01","name":"Dark chocolate, box of 20","price":2600,"stock":11,"min":8,"vat":"standard"},
+  {"sku":"OIL-01","name":"Olive oil, 5 l","price":3950,"stock":7,"min":7,"vat":"reduced"},
+  {"sku":"SOA-01","name":"Hand soap, box of 6","price":1575,"stock":22,"min":10,"vat":"standard"}
+]

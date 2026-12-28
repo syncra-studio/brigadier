@@ -1,10 +1,9 @@
-//! Antigravity CLI launch config, stdin commands for its ACP helper, MCP discovery, and skills.
+//! Antigravity CLI launch config, stdin commands for its ACP helper, and skills.
 
 use super::super::{Delivery, base_env, cli_home, denied, files, stopped};
 use crate::Run;
 use brigadier_frames::system::{home_path, s};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Environment for `agy acp`: disables background self-update, and keeps extra Brigadier accounts
@@ -107,7 +106,8 @@ pub fn account_flags(spec: &Run) -> Vec<String> {
     ]
 }
 
-/// `agy`'s Auto sandbox can't run `brigadier`: told so, it doesn't try there first.
+/// `agy`'s Auto sandbox can't run `brigadier`, and Brigadier's hook lifts it only for a line of plain
+/// `brigadier` calls: not `check`, `preview`, `mcp call` or a line with another program in it.
 const UNBOXED: &str = "Run each `brigadier` command as its own call with `BypassSandbox` true: it can't run in your sandbox.";
 
 /// First stdin message to `brigadier helper antigravity`: opens or resumes the ACP session.
@@ -117,18 +117,24 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
         // Its own advice is to ask yes/no in plain text, so its question tool is named.
         let ask = include_str!("../../standing/antigravity-ask.txt");
         let extra = format!("{}\n\n{ask}\n\n{UNBOXED}", rule_files(spec));
+        // It loads the ones in the project's folders itself, and no flag stops it.
+        let cwd = Path::new(&spec.cwd);
+        let top = files::up_to_repo(cwd).last().unwrap_or(cwd);
+        let mut has = fixed_commands(Some(cwd), Some(spec));
+        has.retain(|k| (k["path"].as_str()).is_some_and(|p| Path::new(p).starts_with(top)));
+        let extra = extra + &crate::library::listed(spec, &has);
         let text = crate::agent::standing(spec, &extra);
         (!text.trim().is_empty()).then_some(text)
     } else {
         None
     };
-    let mcp = library_mcp(spec);
     let mut open = json!({
         "cwd": spec.cwd,
         "dir": spec.dir.display().to_string(),
         "level": spec.level.as_deref().unwrap_or("ask"),
         "sealed": spec.opts.contains_key("sealed"),
-        "mcpServers": mcp,
+        // None here: `brigadier mcp` reaches them, and its own folder names the rest (`servers::direct`).
+        "mcpServers": [],
     });
     if let Some(id) = resume {
         open["resume"] = id.into();
@@ -308,6 +314,8 @@ fn answer(spec: &Run, msg: &Value) -> Result<Value, String> {
         let words = asked(r, msg);
         line["after"] =
             format!("Your question's answer, in other words than its options:\n{words}").into();
+        // The user's own words, so they go as theirs; a deny's reason goes as the system's.
+        line["said"] = true.into();
     }
     Ok(line)
 }
@@ -355,82 +363,6 @@ fn question_result(cli: &Value, msg: &Value) -> Value {
         Some(opt) => json!({"outcome": {"outcome": "selected", "optionId": opt["optionId"]}}),
         None => json!({"outcome": {"outcome": "cancelled"}}),
     }
-}
-
-/// Reads user & workspace MCP server configs from `~/.gemini/config/mcp_config.json` and
-/// `<folder>/.agents/mcp_config.json`.
-pub fn mcp_servers(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
-    let home = cli_home(spec, ".gemini", "config/mcp_config.json");
-    let mut paths = vec![];
-    if let Some(dir) = folder {
-        paths.push(dir.join(".agents/mcp_config.json"));
-    }
-    paths.push(home);
-    let mut found = vec![];
-    for path in paths {
-        let raw: Value = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        let src = path.display().to_string();
-        for (name, def) in raw["mcpServers"].as_object().into_iter().flatten() {
-            if def["disabled"] == true {
-                continue;
-            }
-            let mut d = def.clone();
-            d["name"] = name.as_str().into();
-            d["source"] = src.as_str().into();
-            found.push(d);
-        }
-    }
-    found
-}
-
-/// Formats Brigadier's library MCP servers for ACP `session/new.mcpServers`, skipping any name
-/// already loaded by the user's profile config so `agy` doesn't duplicate them as `<name>_<hash>`.
-fn library_mcp(spec: &Run) -> Vec<Value> {
-    let Some(kit) = crate::library::kit(spec, &[], true) else {
-        return vec![];
-    };
-    let own = mcp_servers(spec, Some(Path::new(&spec.cwd)));
-    let existing: BTreeSet<String> = own
-        .iter()
-        .filter_map(|s| s["name"].as_str().map(String::from))
-        .collect();
-    let mut out = vec![];
-    for s in &kit.servers {
-        let name = crate::library::named(s["name"].as_str().unwrap_or(""));
-        if name.is_empty()
-            || existing.contains(&name)
-            || super::super::guard::browser::competes(s).is_some()
-        {
-            continue;
-        }
-        if let Some(url) = s["to"].as_str().or_else(|| s["url"].as_str()) {
-            let headers: Vec<Value> = s["headers"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter_map(|(k, v)| Some(json!({"name": k, "value": v.as_str()? })))
-                .collect();
-            out.push(json!({"type": "http", "name": name, "url": url, "headers": headers}));
-        } else if let Some(cmd) = s["command"].as_str() {
-            let mut args = s["args"].as_array().cloned().unwrap_or_default();
-            let env: Vec<Value> = s["env"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter_map(|(k, v)| Some(json!({"name": k, "value": v.as_str()? })))
-                .collect();
-            // Brigadier's stand-in starts the real one on first use.
-            args.insert(0, json!(cmd));
-            args.insert(0, json!(crate::library::lists_file(spec, s)));
-            args.insert(0, "tool-server".into());
-            let cmd = json!(brigadier_frames::beside("brigadier"));
-            out.push(json!({"name": name, "command": cmd, "args": args, "env": env}));
-        }
-    }
-    out
 }
 
 /// Built-in commands + discovered skills from project and global Antigravity folders.

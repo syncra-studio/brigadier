@@ -1,0 +1,10 @@
+[
+  {"id":"P-001","order":1001,"date":"2026-01-20","customer":"c1","amount":7540},
+  {"id":"P-002","order":1002,"date":"2026-02-01","customer":"c5","amount":4200},
+  {"id":"P-003","order":1003,"date":"2026-02-10","customer":"c2","amount":9576},
+  {"id":"P-004","order":1004,"date":"2026-02-18","customer":"c3","amount":17935},
+  {"id":"P-005","order":1006,"date":"2026-03-10","customer":"c6","amount":16848},
+  {"id":"P-006","order":1007,"date":"2026-03-15","customer":"c4","amount":20870},
+  {"id":"P-007","order":1008,"date":"2026-03-18","customer":"c1","amount":10280},
+  {"id":"P-008","order":1010,"date":"2026-03-29","customer":"c2","amount":11258}
+]

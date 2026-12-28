@@ -11,6 +11,8 @@ use serde_json::Value;
 /// The to-do list's and the work's most, in characters.
 const PLAN: usize = 2_000;
 const WORK: usize = 2_000;
+/// The most of its own promises listed.
+const PROMISES: usize = 4;
 
 /// The agent's own last to-do list, as it wrote it, or nothing.
 fn todo(f: &Fold, p: &Past) -> String {
@@ -32,6 +34,31 @@ fn todo(f: &Fold, p: &Past) -> String {
     )
 }
 
+/// What the agent's closing replies said it would still do, the newest first.
+/// shortcut: English only, and a kept promise stays listed; the to-do list holds the rest.
+fn promised(id: &str, p: &Past) -> String {
+    let said = (p.turns.iter().rev()).filter(|t| t.end == "done");
+    let said = said.filter_map(|t| p.entries.get(t.answer?));
+    let lines = said.flat_map(|e| {
+        let said = e.text.lines().filter(|l| !l.starts_with('#'));
+        let mine = said.flat_map(|l| l.split_inclusive(". ")).filter(|s| {
+            let s = s.replace('\u{2019}', "'").to_lowercase();
+            // An offer waits for the user's word: not a promise.
+            let offer = ["if ", "say ", "tell me", "once you", "when you"];
+            (s.contains("i'll ") || s.contains("i will ")) && !offer.iter().any(|o| s.contains(o))
+        });
+        mine.map(|s| {
+            let s = s.trim().trim_start_matches(['-', '*', '[', ']', ' ']);
+            format!("- {id}#{}: {}\n", e.at, head(s, 160))
+        })
+    });
+    let lines: String = lines.take(PROMISES).collect();
+    match lines.is_empty() {
+        true => lines,
+        false => format!("\n## What you said you'd do, newest first: check each is done\n{lines}"),
+    }
+}
+
 /// What came with the messages, the newest first.
 fn sent(spec: &Spec, p: &Past) -> String {
     let id = spec.id.as_str();
@@ -48,6 +75,32 @@ fn sent(spec: &Spec, p: &Past) -> String {
     )
 }
 
+/// What each step of session `id` ran with `brigadier check`, by any path to it, with its last
+/// verdict and where that is, the newest last.
+pub(super) fn checks(id: &str, p: &Past) -> Vec<(String, String)> {
+    let mut checks = Vec::<(String, String)>::new();
+    for (i, e) in p.entries.iter().enumerate() {
+        if e.from != "tool" {
+            continue;
+        }
+        // One step has one verdict, however many it ran.
+        let cmd = head(&brigadier_frames::commands::checks(&e.text).join("; "), 160);
+        if cmd.is_empty() {
+            continue;
+        }
+        let (verdict, ref_at) = match p.outcomes.get(&i) {
+            Some(("error", done_at)) => ("failed", done_at.as_str()),
+            Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
+            Some(("done", _)) if e.out.is_empty() => ("finished (no output)", e.at.as_str()),
+            Some(("done", _)) => ("finished with output", e.at.as_str()),
+            _ => ("not finished", e.at.as_str()),
+        };
+        checks.retain(|(c, _)| *c != cmd);
+        checks.push((cmd, format!("{verdict} [ref: {id}#{ref_at}]")));
+    }
+    checks
+}
+
 /// The File & Git Delta Index: each check's last verdict, then every file the session's steps
 /// changed, newest change first, each with that change's reference; within `max` characters.
 fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
@@ -59,27 +112,14 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
             .find_map(|b| f.strip_prefix(b)?.strip_prefix('/'));
         rel.unwrap_or(f).to_string()
     };
-    let (mut files, mut checks) = (Vec::<(String, &str)>::new(), Vec::<(String, String)>::new());
-    for (i, e) in p.entries.iter().enumerate() {
+    let mut files = Vec::<(String, &str)>::new();
+    for e in &p.entries {
         for f in e.files.iter().map(|f| rel(f)) {
             files.retain(|(x, _)| *x != f);
             files.push((f, &e.at));
         }
-        let Some(at) = e.text.find("brigadier check ").filter(|_| e.from == "tool") else {
-            continue;
-        };
-        let line = e.text[at..].lines().next().unwrap_or("");
-        let cmd = head(line.split("\",").next().unwrap_or(line), 160).replace("\\\"", "\"");
-        let (verdict, ref_at) = match p.outcomes.get(&i) {
-            Some(("error", done_at)) => ("failed", done_at.as_str()),
-            Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
-            Some(("done", _)) if e.out.is_empty() => ("finished (no output)", e.at.as_str()),
-            Some(("done", _)) => ("finished with output", e.at.as_str()),
-            _ => ("not finished", e.at.as_str()),
-        };
-        checks.retain(|(c, _)| *c != cmd);
-        checks.push((cmd, format!("{verdict} [ref: {id}#{ref_at}]")));
     }
+    let checks = checks(id, p);
     if files.is_empty() && checks.is_empty() {
         return String::new();
     }
@@ -98,7 +138,7 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
 
 /// Each slot within its fair share of `max`: one that needs less gives the rest to the others, so
 /// no long slot cuts off those after it.
-fn shares(slots: &[String], max: usize) -> String {
+pub(super) fn shares(slots: &[String], max: usize) -> String {
     let mut caps: Vec<usize> = slots.iter().map(String::len).collect();
     let (mut left, mut open): (usize, Vec<usize>) = (max, (0..slots.len()).collect());
     while !open.is_empty() {
@@ -145,7 +185,7 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
             head(&others, WORK)
         ),
     };
-    let commits = super::super::text::git(&spec.cwd, &["log", "-n", "8", "--format=%H %s"]);
+    let commits = super::super::text::git(&spec.cwd, &["log", "-n", "8", "--format=%h %s"]);
     let commits = match commits.is_empty() {
         true => commits,
         false => format!("\n## Recent commits\n{commits}\n"),
@@ -153,6 +193,7 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
     let slots = [
         note::workers(spec, f, p),
         todo(f, p),
+        promised(&spec.id, p),
         work,
         commits,
         delta(spec, p, ctx.was, cap / 2),
@@ -166,24 +207,18 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
         tail += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
     }
     tail += &pointers::section(&spec.id, p, note::CONVERSATIONS);
-    let step = match ctx.why {
-        "" => String::new(),
-        why => {
-            let s = super::super::step::next(
-                &spec.id,
-                p,
-                why,
-                ctx.last,
-                &branch,
-                ctx.pending,
-                ctx.ahead,
-            );
-            format!("{s}\n")
-        }
-    };
-    tail += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
+    let step = super::super::step::next(
+        &spec.id,
+        p,
+        ctx.why,
+        ctx.last,
+        &branch,
+        ctx.pending,
+        ctx.ahead,
+    );
+    tail += &format!("\n## Next\n{}{step}\n", state::next(spec, f, p));
     tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
-    // Core live state (newest words, background jobs, open cards, current agent/model) stays
+    // Core live state (background jobs, open cards, current agent/model) stays
     // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.
     let to = (!ctx.to.is_empty()).then_some((ctx.to, ctx.model));
     let core_raw = state::section(spec, f, p) + &board::section(spec, f, p, to);

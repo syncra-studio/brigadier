@@ -65,7 +65,6 @@ mod suggest;
 mod switching;
 pub mod table;
 mod tabs;
-pub mod tool_server;
 pub mod usage;
 pub mod voice;
 pub mod workers;

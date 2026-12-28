@@ -132,7 +132,8 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
             let wid = r["wid"].as_str()?;
             // Its newest record, written before its delivery, says it ended, unless it's a question
             // it asked and waits on (O50).
-            // shortcut: a worker told again after a result reads as done.
+            // shortcut: a worker told again after a result reads as done; a note says it runs
+            // (`state::now`), a restart's timing doesn't.
             let back = newest(&ends, wid).is_some()
                 || newest(&results, wid).is_none()
                     && entries.iter().any(|e| e.from == "worker" && e.who == wid);

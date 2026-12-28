@@ -285,7 +285,7 @@ impl<'a> Facts<'a> {
             (head(&text.join(" | "), REPLY), at.clone())
         });
         let reasoning = (!thought.is_empty()).then(|| {
-            let shown: Vec<String> = (thought.iter().rev().take(4).rev())
+            let shown: Vec<String> = (thought.iter().rev().take(3).rev())
                 .map(|(l, _)| head(l, 200))
                 .collect();
             head(&shown.join(" / "), REASONING)

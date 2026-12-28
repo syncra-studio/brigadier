@@ -1,6 +1,6 @@
 //! Live routing CRUD sync to running and idle lead sessions:
 //! - `stamp()` detects `routing.json` updates for daemon live-push and cross-window UI refresh.
-//! - `jobs-told.json` per lead session tracks `{ told, rules, sent }` (the jobs and rules it knows)
+//! - `jobs-told.json` per lead session tracks `{ told, off, rules, sent }` (the jobs and rules it knows)
 //!   reconciled against the folded log so failed sends or rewinds never drop an update.
 //! - `pass()` steers concise diffs into active mid-turn leads via `control::steer_turn(..., "next")`,
 //!   and gives every running turn, a worker's too, the rules' effort caps at once.
@@ -82,9 +82,12 @@ pub(super) fn list(v: &Value, k: &str) -> Vec<Value> {
     v[k].as_array().cloned().unwrap_or_default()
 }
 
-/// What a lead has to know: its startable jobs, the rules in words, and the extensions that are on.
+/// What a lead has to know: its startable jobs, or that Routing is `off`, the rules in words, and
+/// the extensions that are on.
 fn known(data: &Path, all: &[Value]) -> Value {
-    json!({"told": snapshot(all), "rules": rules::lines(data), "ext": extensions::on(data)})
+    let on = super::on(data);
+    let told = if on { snapshot(all) } else { vec![] };
+    json!({"told": told, "off": !on, "rules": rules::lines(data), "ext": extensions::on(data)})
 }
 
 /// A worker's: only the extensions it may use.
@@ -102,7 +105,8 @@ pub(super) fn unheard(state: &Value, now: &Value) -> Vec<Value> {
 /// Whether `state` (or its `sent`) already holds `now`; one from before rules knew of none.
 fn knows(state: &Value, now: &Value) -> bool {
     let same = |k: &&str| list(state, k) == list(now, k);
-    ["told", "rules"].iter().all(same) && unheard(state, now).is_empty()
+    let off = |v: &Value| v["off"] == true;
+    off(state) == off(now) && ["told", "rules"].iter().all(same) && unheard(state, now).is_empty()
 }
 
 /// `now` with every extension heard of before: one turned off and on again isn't told twice.
@@ -210,7 +214,7 @@ fn settled(data: &Path, sid: &str, state: &mut Value) -> bool {
         } else {
             "jobs"
         };
-        state["told"] = sent[jobs].clone();
+        (state["told"], state["off"]) = (sent[jobs].clone(), sent["off"].clone());
         if sent["rules"].is_array() {
             state["rules"] = sent["rules"].clone();
         }

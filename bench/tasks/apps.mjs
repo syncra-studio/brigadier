@@ -1,5 +1,16 @@
 // The four apps, each driven as its user would, behind one shape: send(text), busy(), open() (what waits for the person),
 // answer(item, text), said() (its last words), folder() (the finished code), end().
+//
+// Full access is set in every app in its own way so no app sits inside a sandbox another isn't in:
+// - Plain Claude:       --permission-mode bypassPermissions --allow-dangerously-skip-permissions
+// - Plain Codex:        trusted folder in $CODEX_HOME/config.toml + approvalPolicy: 'never', sandbox: 'danger-full-access'
+//                       on thread/start (and thread/settings/update) + sandboxPolicy: { type: 'dangerFullAccess' } on turn/start
+// - Plain Antigravity:  --dangerously-skip-permissions (init event + DB step 14 record always-proceed)
+// - Brigadier:          settings.json default_level: 'full' + `brigadier start --level full` (session.json records level: 'full')
+// - Orca:               `orca-ide agent launch` starts Claude (bypassPermissions), Codex (danger-full-access/never) and Antigravity (always-proceed) as shipped
+// - T3:                 `orchestration.launchThread` passes runtimeMode: 'full-access' (recorded in statev2.sqlite)
+// Each chat's CLI/app record is checked by records.mjs + run.mjs so r.proven passes only when recorded settings match,
+// fails when they conflict (NOT AS ASKED), and stays null (not shown) when nothing recorded them.
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -18,12 +29,11 @@ function lines(bin, args, cwd, on) {
   return { write: (o) => p.stdin.write(`${JSON.stringify(o)}\n`), kill: () => p.kill() }
 }
 
-// Claude Code as shipped: only the model and the effort are named. Its terminal starts in auto mode, print mode doesn't,
-// so that one is named too (code.claude.com/docs/en/permission-modes.md).
+// Claude Code at full access: bypassPermissions with the CLI's own flag that allows it.
 function claude({ bin, dir, model, effort }) {
   let going = false, said = '', error = null
   const items = new Map()
-  const p = lines(bin, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', '--permission-mode', 'auto', '--model', model, '--effort', effort], dir, (m) => {
+  const p = lines(bin, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', '--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions', '--model', model, '--effort', effort], dir, (m) => {
     if (m.gone) { error = m.gone; going = false }
     if (m.type === 'system' && m.subtype === 'init') going = true
     if (m.type === 'result') { going = false; said = m.result ?? said; if (m.is_error) error = said || String(m.errors) }
@@ -37,11 +47,15 @@ function claude({ bin, dir, model, effort }) {
   }
 }
 
-// Codex as shipped, over the server its own apps use: the folder trusted, as its first question asks; the rest its own.
-async function codex({ bin, dir, model, effort, night }) {
+// Codex at full access over app-server: the folder trusted in config.toml (app-server ignores `-c projects…`),
+// approvalPolicy never, and danger-full-access / dangerFullAccess so nothing runs in a sandbox.
+async function codex({ bin, dir, model, effort, night, homes }) {
+  const codexHome = homes.codex.slice(0, -'/sessions'.length), cfg = `${codexHome}/config.toml`, header = `[projects.${JSON.stringify(dir)}]`
+  fs.mkdirSync(codexHome, { recursive: true })
+  if (!fs.existsSync(cfg) || !fs.readFileSync(cfg, 'utf8').includes(header)) fs.appendFileSync(cfg, `\n${header}\ntrust_level = "trusted"\n`)
   let n = 0, turn = false, said = '', error = null, thread
   const waits = new Map(), items = new Map()
-  const p = lines(bin, ['-c', `projects.${JSON.stringify(dir)}.trust_level="trusted"`, 'app-server'], dir, (m) => {
+  const p = lines(bin, ['app-server'], dir, (m) => {
     if (m.gone) { error = m.gone; turn = false; for (const w of waits.values()) w(new Error(m.gone)); return }
     if (!m.method) { waits.get(m.id)?.(m.error ? new Error(m.error.message) : null, m.result); waits.delete(m.id); return }
     const q = m.params ?? {}
@@ -59,20 +73,52 @@ async function codex({ bin, dir, model, effort, night }) {
   const call = (method, params) => new Promise((res, rej) => { waits.set(++n, (e, r) => (e ? rej(e) : res(r))); p.write({ id: n, method, params }) })
   await call('initialize', { clientInfo: { name: 'bench', version: '1' }, capabilities: { experimentalApi: true } })
   p.write({ method: 'initialized' })
-  thread = (await call('thread/start', { cwd: dir, model })).thread.id
+  thread = (await call('thread/start', { cwd: dir, model, approvalPolicy: 'never', sandbox: 'danger-full-access' })).thread.id
   return {
     send: async (text) => {
       turn = true; error = null
       // Its /goal: the terminal sets it on the thread, which then works on by itself.
-      if (night) { await call('thread/settings/update', { threadId: thread, model, effort }); await call('thread/goal/set', { threadId: thread, objective: text, status: 'active' }) } else await call('turn/start', { threadId: thread, input: [{ type: 'text', text }], model, effort })
+      if (night) { await call('thread/settings/update', { threadId: thread, model, effort, approvalPolicy: 'never', sandbox: 'danger-full-access' }); await call('thread/goal/set', { threadId: thread, objective: text, status: 'active' }) } else await call('turn/start', { threadId: thread, input: [{ type: 'text', text }], model, effort, approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } })
     },
     busy: () => turn, open: () => [...items.values()], said: () => said, error: () => error, end: p.kill,
     answer: (i, text) => { items.delete(i.id); p.write({ id: i.id, result: i.kind === QUESTION ? { answers: Object.fromEntries(i.questions.map((x) => [x.id, { answers: [text] }])) } : i.method === 'item/permissions/requestApproval' ? { permissions: i.asked, scope: 'turn' } : { decision: 'accept' } }) },
   }
 }
 
+// Antigravity at full access: stream-json headless mode with --dangerously-skip-permissions.
+function antigravity({ bin, dir, model, effort }) {
+  let going = false, said = '', error = null, permMode = null
+  const p = lines(bin, ['--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--effort', effort, '--dangerously-skip-permissions'], dir, (m) => {
+    if (m.gone) { error = m.gone; going = false }
+    if (m.event === 'init' && m.init?.permission_mode) permMode = m.init.permission_mode
+    if (m.event === 'result') {
+      going = false
+      said = m.result?.response ?? said
+      if (m.result?.status && m.result.status !== 'SUCCESS') error = `${m.result.status}: ${String(m.result.error ?? m.result.finished_reason ?? '').slice(0, 300)}`
+    }
+  })
+  return {
+    send: (text) => { going = true; error = null; p.write({ event: 'user', message: { content: text } }) },
+    busy: () => going, open: () => [], said: () => said, error: () => error, end: p.kill, answer: () => {},
+    permissions: () => (permMode ? [permMode] : []),
+  }
+}
+
+function t3Level(folder) {
+  let db
+  try {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+    db = new DatabaseSync(`${folder}/t3/userdata/statev2.sqlite`, { readOnly: true, timeout: 5000 })
+    const modes = new Set()
+    for (const tbl of ['orchestration_v2_projection_threads', 'provider_session_runtime', 'projection_threads']) {
+      try { for (const r of db.prepare(`SELECT DISTINCT runtime_mode FROM ${tbl} WHERE runtime_mode IS NOT NULL`).all()) modes.add(r.runtime_mode) } catch {}
+    }
+    return modes.size ? [...modes].sort().join(',') : null
+  } catch { return null } finally { try { db?.close() } catch {} }
+}
+
 export async function plain(c) {
-  const a = await (c.agent === 'claude' ? claude : codex)(c)
+  const a = await ({ claude, codex, antigravity }[c.agent])(c)
   return { ...a, folder: () => c.dir, send: (text) => a.send(c.night && c.agent === 'claude' ? `/goal ${text}` : text) }
 }
 
@@ -92,7 +138,7 @@ export async function rival(c) {
       if (a.asked() && !a.answered()) wait([{ question: t }], send)
     }, (e) => { error = String(e.message ?? e); if (/asks for something/.test(error)) items.set(++n, { id: n, kind: PERMISSION, text: error }) }).finally(() => { going = false })
   }
-  return { send: (text) => send(c.night ? `/goal ${text}` : text), busy: () => going, open: () => [...items.values()], said: () => said, error: () => error ?? a.failed(), folder: () => c.dir, end: () => a.end(), answer: (i, text) => { items.delete(i.id); i.then?.(text) } }
+  return { send: (text) => send(c.night ? `/goal ${text}` : text), busy: () => going, open: () => [...items.values()], said: () => said, error: () => error ?? a.failed(), folder: () => c.dir, level: () => (c.app === 't3' ? t3Level(c.folder) : null), end: () => a.end(), answer: (i, text) => { items.delete(i.id); i.then?.(text) } }
 }
 
 // Orca by night: the CLI's /goal, typed into the terminal Orca opens it in. A first prompt can't carry it, as Codex takes
@@ -119,7 +165,8 @@ function orcaGoal(c, a) {
   }
 }
 
-// Brigadier as a fresh install: nothing set but the CLI's place, the folder added and trusted, the model and effort picked.
+// Brigadier as a fresh install, at full access (default_level: 'full' + --level full so lead and workers all run unrestricted):
+// nothing else set but the CLI's place, the folder added and trusted, the model and effort picked.
 // The real app is open beside it: agents' browser, drawings and mockups run in its window.
 // Only the cell's own CLI is signed in, so every worker and reviewer is of the same maker as in the other apps.
 export async function brigadier(c) {
@@ -129,14 +176,18 @@ export async function brigadier(c) {
   fs.mkdirSync(inst.data, { recursive: true, mode: 0o700 }); fs.mkdirSync(`${inst.root}/bin`)
   if (c.agent === 'codex') {
     fs.writeFileSync(`${inst.root}/bin/codex`, `#!/bin/sh\nexport CODEX_HOME='${c.homes.codex.slice(0, -'/sessions'.length)}'\nexec '${c.bin}' "$@"\n`, { mode: 0o755 })
+  } else if (c.agent === 'antigravity') {
+    inst.env.CODEX_HOME = `${inst.home}/.codex`
+    const from = `${process.env.HOME}/.gemini`
+    if (fs.existsSync(from)) fs.symlinkSync(from, `${inst.home}/.gemini`)
   } else {
     inst.env.CODEX_HOME = `${inst.home}/.codex`
     const from = `${process.env.HOME}/.claude/.credentials.json`
     fs.mkdirSync(`${inst.home}/.claude`, { recursive: true })
     if (fs.existsSync(from)) fs.symlinkSync(from, `${inst.home}/.claude/.credentials.json`)
   }
-  // In place before the first start, so no other CLI on this machine is ever run.
-  fs.writeFileSync(`${inst.data}/settings.json`, JSON.stringify({ agent_paths: { ...c.others, [c.agent]: c.agent === 'codex' ? `${inst.root}/bin/codex` : c.bin } }))
+  // In place before the first start, so no other CLI on this machine is ever run and every worker inherits full access.
+  fs.writeFileSync(`${inst.data}/settings.json`, JSON.stringify({ default_level: 'full', agent_paths: { ...c.others, [c.agent]: c.agent === 'codex' ? `${inst.root}/bin/codex` : c.bin } }))
   inst.daemon()
   for (let i = 0; i < 100 && !fs.existsSync(`${inst.data}/daemon.sock`); i++) await sleep(100)
   const listed = () => { inst.b(['agents'], 180000); return inst.b(['models', '--fresh'], 180000).out.groups?.find((g) => g.provider === c.agent)?.models?.length > 0 }
@@ -155,7 +206,7 @@ export async function brigadier(c) {
     inst,
     send: (text) => {
       const cid = `o-${n++}`
-      const r = inst.b(sent++ ? ['send', lead, text, '--cid', cid] : ['start', lead, '--backend', c.agent, '--project', project, '--model', c.model, '--effort', c.effort, '--text', text, '--cid', cid, ...(c.app === 'overnight' ? ['--overnight'] : [])]).out
+      const r = inst.b(sent++ ? ['send', lead, text, '--cid', cid] : ['start', lead, '--backend', c.agent, '--project', project, '--model', c.model, '--effort', c.effort, '--level', 'full', '--text', text, '--cid', cid, ...(c.app === 'overnight' ? ['--overnight'] : [])]).out
       if (!r.ok) throw new Error(`Brigadier took no message: ${r.message ?? r.error}`)
     },
     busy: () => BUSY.has(inst.state(lead)) || inst.workers(lead).some((w) => BUSY.has(inst.state(w.wid))) || overnight()?.state === 'night',
@@ -175,6 +226,7 @@ export async function brigadier(c) {
     said: () => (inst.thread(lead).items ?? []).findLast((i) => i.kind === 'message' && i.role === 'assistant' && i.text?.trim())?.text ?? '',
     error: () => ((inst.thread(lead).items ?? []).some((i) => i.kind === 'switch' && i.reason === 'usage-limit') ? 'usage limit' : null),
     folder: () => read(`${inst.data}/sessions/${lead}/session.json`)?.cwd ?? c.dir,
+    level: () => read(`${inst.data}/sessions/${lead}/session.json`)?.level ?? null,
     // Its log has the id of its conversation from the start; its saved thread only once a turn has ended.
     workers: () => inst.workers(lead).map((w) => { try { return fs.readFileSync(`${inst.data}/sessions/${w.wid}/log`, 'latin1') } catch { return '' } }).join(''),
     overnight, end: () => inst.down(),

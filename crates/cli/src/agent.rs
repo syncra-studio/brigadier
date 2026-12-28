@@ -4,6 +4,8 @@
 //! level, changes a session or prints a secret. Every wait has a timeout, and every reply is
 //! capped with a hint to read less.
 
+mod call;
+pub(crate) mod form;
 mod keep;
 pub(crate) mod list;
 pub(crate) mod new;
@@ -12,7 +14,8 @@ mod sessions;
 mod spaces;
 pub(crate) mod wait;
 use crate::{models, peers, relay::mockup, workers};
-use brigadier_core::{self as core, agent::COMMANDS, standing::extensions};
+use brigadier_core::{self as core, standing::extensions};
+use call::{Call, parse};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -31,7 +34,7 @@ use core::agent::HELP;
 fn spec(cmd: &str) -> Option<crate::relay::Spec> {
     Some(match cmd {
         "sessions" => (
-            "brigadier sessions [--limit N] [--space <space>] [--json]\n\nFirst your own state in one line: agent, model, effort, account, level, context used, compactions, cards waiting on the user, subagents running, your space and folder. Then how many workers you started and how many run, then the sessions: yours, marked (you), then each of your workers with where it stands (one in review is not delivered to you yet), its outcome (Failed, Merged into main, Finished · not merged…), the model it ran on and why, and its review, then the rest, each newest first: id, title, agent and model, state, last change. 20 by default, at most 100. With more than one space, each says its space; --space lists only that space's, by id or name (`brigadier spaces` lists them).",
+            "brigadier sessions [--limit N] [--space <space>] [--json]\n\nFirst your own state in one line: agent, model, effort, account, level, context used, compactions, cards waiting on the user, subagents running, your space and folder. Then how many workers you started and how many run, then the sessions, newest first: yours, marked (you); each of your workers with where it stands (one in review is not delivered to you yet), its outcome (Failed, Merged into main, Finished · not merged…), its model and why, and its review; then every other one, with its id, title, agent and model, state and last change. A worker can read and message only its lead and the lead's workers. 20 by default, at most 100. With more than one space, each says its space; --space lists only that one's, by id or name (`brigadier spaces` lists them).",
             &["--limit", "--space"],
             &[],
         ),
@@ -67,12 +70,12 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
             &["--fork", "--branch"],
         ),
         "stop" => (
-            "brigadier stop <id> [--json]\n\nStops a worker you started. Other sessions are the user's: you can't stop them.",
+            "brigadier stop <id> [--json]\n\nStops a worker or a skill's run you started. You can't stop any other session.",
             &[],
             &[],
         ),
         "models" => (
-            "brigadier models [--json]\n\nThe agents, models and efforts the user lets you use; the default effort is marked *. Then the user's jobs and rules, which `start --job` follows.",
+            "brigadier models [--json]\n\nThe agents, models and efforts the user lets you use; the default effort is marked *.\n[on] Then the user's jobs and rules, which `start --job` follows.",
             &[],
             &[],
         ),
@@ -95,91 +98,38 @@ pub(crate) fn refuse(message: &str) -> Value {
     json!({"ok": false, "error": message})
 }
 
-/// The checked call: the command, its id if it takes one, its flags' values, and its plain flags.
-struct Call<'a> {
-    cmd: &'a str,
-    id: Option<&'a str>,
-    /// `send`'s message, after its id.
-    text: Option<&'a str>,
-    values: Vec<(&'a str, &'a str)>,
-    flags: Vec<&'a str>,
-}
-
-impl Call<'_> {
-    fn value(&self, name: &str) -> Option<&str> {
-        self.values
-            .iter()
-            .find_map(|&(k, v)| (k == name).then_some(v))
-    }
-    fn has(&self, name: &str) -> bool {
-        self.flags.contains(&name)
-    }
-    fn number(&self, name: &str, default: u64, max: u64) -> Result<u64, Value> {
-        // `--around 0` opens the one reference alone.
-        let min = u64::from(name != "--around");
-        match self.value(name).map(str::parse::<u64>) {
-            None => Ok(default),
-            Some(Ok(n)) if n >= min => Ok(n.min(max)),
-            _ => Err(refuse(&format!(
-                "{name} takes a whole number from {min} to {max}."
-            ))),
+/// What a worker hears of a command that is its lead's, in place of its guide.
+fn leads(cmd: &str) -> Option<&'static str> {
+    Some(match cmd {
+        "new" => "Only a lead starts a session for the user.",
+        "suggest" => "Only a lead suggests replies. Go on without.",
+        "mockup" => {
+            "Only your lead draws, continues and builds mockups. Your brief has any mockup command that is yours."
         }
-    }
+        "overnight" => "Overnight is your lead's: report to it as you do.",
+        _ => return None,
+    })
 }
 
-/// Checks a call against the allowlist: a known command, only its own flags, at most one id.
-fn parse(args: &[String]) -> Result<Call<'_>, Value> {
-    let cmd = args.first().map_or("help", String::as_str);
-    let Some((_, values, plain)) = spec(cmd).filter(|_| COMMANDS.contains(&cmd)) else {
-        return Err(refuse(&format!(
-            "`brigadier {cmd}` isn't a command you can run. `brigadier help` lists yours."
-        )));
-    };
-    let mut call = Call {
-        cmd,
-        id: None,
-        text: None,
-        values: vec![],
-        flags: vec![],
-    };
-    let mut rest = args.iter().skip(1).map(String::as_str);
-    while let Some(a) = rest.next() {
-        if values.contains(&a) {
-            let v = rest
-                .next()
-                .ok_or_else(|| refuse(&format!("{a} needs a value.")))?;
-            call.values.push((a, v));
-        } else if plain.contains(&a) || matches!(a, "--json" | "--help") {
-            call.flags.push(a);
-            call.values.push((a, ""));
-        } else if cmd == "start" && a == "--row" {
-            // Rows became jobs [D388 Q8].
-            return Err(refuse(
-                "--row is gone: name a job with --job \"<job>\". brigadier models lists them.",
-            ));
-        } else if cmd == "send" && call.id.is_some() && call.text.is_none() {
-            // A message may start with a dash.
-            call.text = Some(a);
-        } else if a.starts_with('-') || call.id.is_some() {
-            return Err(refuse(&format!(
-                "`{a}` isn't an option of `brigadier {cmd}`. `brigadier {cmd} --help` shows its options."
-            )));
-        } else {
-            call.id = Some(a);
-        }
-    }
-    Ok(call)
+fn unknown(cmd: &str) -> Value {
+    refuse(&format!(
+        "`brigadier {cmd}` isn't a command you can run. `brigadier help` lists yours."
+    ))
 }
 
-/// The help of an extension's command (`sim --help`, `help sim`) while it isn't on: none of its words.
+/// An extension's command while it isn't on: its help says so, any other call is refused as one there
+/// isn't, in `parse`'s words.
 pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
     let at = |i: usize| args.get(i).map_or("", String::as_str);
-    let asks =
-        args.len() == 1 || at(1) == "help" || args.iter().any(|a| a == "--help" || a == "-h");
+    let asks = args.len() == 1
+        || at(0) == "help"
+        || at(1) == "help"
+        || args.iter().any(|a| a == "--help" || a == "-h");
     let command = if at(0) == "help" { at(1) } else { at(0) };
-    let text = "That isn't on here. `brigadier help features` says what you can offer the user.";
-    (extensions::off(data, command) && (asks || at(0) == "help"))
-        .then(|| json!({"ok": true, "text": text}))
+    extensions::off(data, command).then(|| match asks {
+        true => json!({"ok": true, "text": format!("`brigadier {command}` isn't on here.")}),
+        false => unknown(command),
+    })
 }
 
 pub fn run(
@@ -190,6 +140,18 @@ pub fn run(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let help = args.iter().any(|a| a == "--help");
+    let at = |i: usize| args.get(i).map_or("", String::as_str);
+    let topic = if at(0) == "help" { at(1) } else { at(0) };
+    let asks = help || at(0) == "help";
+    if let Some(no) = leads(topic)
+        && (asks || matches!(topic, "new" | "suggest"))
+        && workers::link(data, me).is_some()
+    {
+        return match asks {
+            true => json!({"ok": true, "text": no}),
+            false => refuse(no),
+        };
+    }
     match args.first().map(String::as_str) {
         Some("mockup") if !help => return mockup::agent(data, me, args),
         Some("a2ui" | "draw") => return crate::answers::agent(data, me, args),
@@ -211,7 +173,10 @@ pub fn run(
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),
-        Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
+        Some("browser") if help => {
+            crate::relay::guides::mark(data, me, "browser");
+            return json!({"ok": true, "text": crate::browser::HELP});
+        }
         Some("offer") if !help => return crate::offer::agent(data, me, args),
         Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
@@ -219,8 +184,14 @@ pub fn run(
         Some("preview") if !help => return crate::preview::daemon(data, me, args),
         _ => {}
     }
-    let call = match parse(args) {
+    let on = crate::routing::on(data);
+    let call = match parse(args, on) {
         Ok(c) => c,
+        // Every form of `start` is its lead's.
+        Err(e) if at(0) == "start" => {
+            let no = workers::lead::help(data, me, None, "start");
+            return no.map_or(e, |no| refuse(&no));
+        }
         Err(e) => return e,
     };
     if call.has("--help") || call.cmd == "help" {
@@ -236,8 +207,8 @@ pub fn run(
             })
         });
         let mine = workers::lead::help(data, me, call.id, call.cmd);
-        let full_help =
-            (call.id.is_none() && call.cmd == "help" && mine.is_none()).then(|| list::text(data));
+        let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none())
+            .then(|| list::text(data, false));
         let features = (call.id == Some("features")).then(|| crate::offer::features(data, me));
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),
@@ -262,7 +233,11 @@ pub fn run(
             None if call.cmd == "help" => full_help.as_deref().unwrap_or(HELP),
             None => spec(call.cmd).map_or(HELP, |(h, ..)| h),
         };
-        let text = extensions::render(text, &extensions::on(data));
+        if let Some(k) = call.id {
+            crate::relay::guides::mark(data, me, k);
+        }
+        let text = crate::routing::worded(text, on);
+        let text = extensions::render(&text, &extensions::on(data));
         return json!({"ok": true, "text": text});
     }
     // A plain flag reads as an empty value; a repeated one, as its values one a line (`--ref`).
@@ -272,6 +247,21 @@ pub fn run(
             .collect();
         (!all.is_empty()).then(|| all.join("\n"))
     };
+    let wrong = |why: &str| {
+        let guide = spec(call.cmd).map_or("", |s| s.0);
+        refuse(&form::taught(why, &crate::routing::worded(guide, on), args))
+    };
+    let without = |flags: &[&str]| call.id.is_none() && flags.iter().all(|f| value(f).is_none());
+    match call.cmd {
+        "search" if without(&["--file"]) => return wrong("Say what to search for."),
+        "repo" if without(&[]) => return wrong("Name the repo."),
+        "start" if without(&["--retry", "--reviewing", "--brief"]) => {
+            let no = workers::lead::help(data, me, None, "start");
+            let no = no.map(|no| refuse(&no));
+            return no.unwrap_or_else(|| wrong("It needs a brief: what to do, in quotes."));
+        }
+        _ => {}
+    }
     if call.cmd == "start" {
         let mut reply = workers::start(data, me, call.id.unwrap_or(""), &value);
         // No email in what the agent reads, as its context goes to its provider [D46].
@@ -301,10 +291,10 @@ pub fn run(
     let takes_id = matches!(call.cmd, "read" | "send" | "wait" | "stop");
     let id = match (takes_id, call.id) {
         (true, None) if call.cmd != "wait" => {
-            return refuse(&format!("`brigadier {}` needs a session id.", call.cmd));
+            return wrong(&format!("`brigadier {}` needs a session id.", call.cmd));
         }
         (false, Some(extra)) => {
-            return refuse(&format!("`brigadier {}` takes no {extra:?}.", call.cmd));
+            return wrong(&format!("`brigadier {}` takes no {extra:?}.", call.cmd));
         }
         (_, id) => id.unwrap_or(""),
     };
@@ -469,7 +459,10 @@ fn models(data: &Path, me: &str) -> Value {
     if agents.is_empty() {
         text += "No agents are available.\n";
     }
-    let routing = crate::routing::current_now(data);
+    let routing = match crate::routing::on(data) {
+        true => crate::routing::current_now(data),
+        false => json!({"on": false}),
+    };
     text += &crate::routing::said(data, &routing);
     json!({"ok": true, "agents": agents, "routing": routing, "text": text})
 }

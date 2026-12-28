@@ -163,7 +163,7 @@ function Rerun({ id, state }: Shown) {
 }
 
 const plugin = (name: string, more: Partial<Plugin> = {}): Plugin =>
-  ({ key: name, kind: "server", name, description: "Reads and writes issues.", detail: "https://mcp.example.com", on: true, scope: "all", status: null, sign_in: null, signed_in: null, agents: ["Agent A"], note: null, ...more }) as Plugin;
+  ({ key: name, kind: "server", name, description: "Reads and writes issues.", detail: "https://mcp.example.com", on: true, scope: "all", status: null, sign_in: null, signed_in: null, agents: ["Agent A"], ...more }) as Plugin;
 const RemovePlugin = ({ state }: Shown) => {
   const item = state === "skill" ? plugin("Release notes", { kind: "skill", detail: "/srv/skills/release-notes", folders: ["~/skills/release-notes"] }) : plugin("Issue tracker");
   return <Opens label="Remove">{(open, setOpen) => open && <RemoveDialog item={item} onRemove={() => setOpen(false)} onClose={() => setOpen(false)} />}</Opens>;
@@ -236,7 +236,7 @@ function Simulators() {
 
 const uses = (agent: string, model: string) => ({ agent, model, effort: null });
 const job = (id: string, name: string, what: string, own = false) => ({ id, name, for: what, instructions: "", entries: [uses("agent-a", "model-a"), uses("agent-b", "model-b")], mode: own ? "yours" : "auto", own: own ? [uses("agent-a", "model-a")] : null, on: "coding" });
-const ROUTING: object = { jobs: [job("code", "Code", "Writing and changing code"), job("job-1", "Charts", "Drawing and checking charts", true), job("review", "Review", "Checking finished code")], rules: [], review: true, news: { moved: [], offers: [] }, notes: { review: "" } };
+const ROUTING: object = { on: true, jobs: [job("code", "Code", "Writing and changing code"), job("job-1", "Charts", "Drawing and checking charts", true), job("review", "Review", "Checking finished code")], rules: [], review: true, news: { moved: [], offers: [] }, notes: { review: "" } };
 let routing = ROUTING;
 onRun("routing", (args) => {
   const next = args.slice(1).find((each) => each.startsWith("{"));

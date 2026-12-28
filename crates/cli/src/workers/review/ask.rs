@@ -1,6 +1,6 @@
-//! A review's start: by the switch when a worker's job ends, or at once when the worker asks with
-//! `brigadier start --reviewing session` [D48]; its closing "Review: wanted" line still asks at
-//! the end [D54]. One review, one fix pass.
+//! A review's start: by the switch when a worker's job ends, or at once when the user asks, their
+//! lead (`--reviewing <id>`) or the worker itself (`--reviewing session`) [D48, D53]. One review,
+//! one fix pass.
 
 use super::*;
 
@@ -49,7 +49,7 @@ pub(super) fn begin(
     // Its author's own ask passes the size floor [D48].
     let need = match asked {
         Some(who) => Need::Review(who.into()),
-        None => task::needs(data, wid, turn, &spans, f, &out),
+        None => task::needs(data, wid, &spans, f, &out),
     };
     match need {
         Need::Review(why) => {
@@ -105,8 +105,8 @@ pub(crate) fn early(data: &Path, wid: &str, anew: bool, who: &str) -> Value {
     // Asked again while one runs, or after one this turn: that review [native-harness §reviews].
     let by = r["by"].as_str().unwrap_or("its reviewer");
     match r["state"].as_str() {
-        // Let pass or not run is no review: asked for, it runs.
-        None | Some("off" | "skipped") => {}
+        // Let pass, not run or only looked at is no review: asked for, it runs.
+        None | Some("off" | "skipped" | "glancing") => {}
         Some("done") if anew || again(&l, &r, &turn, &f) => {}
         Some("done") => {
             let line = r["line"].as_str().unwrap_or("reviewed");
@@ -173,7 +173,12 @@ pub(super) fn follow(
     let more = !r["ended"].is_object()
         || task::spans(data, wid, &r["reviewed"]).iter().any(after)
         || !task::outside(data, wid, f, since).is_empty();
-    if !more {
+    // Reviews off starts none by itself: the later work counts as decided, as below the size floor.
+    let off = more && !routing::review_on(data);
+    if off && r["verdict"] == "nothing" {
+        l.review["verdict"] = "skipped".into();
+    }
+    if !more || off {
         (l.review["early"], l.review["ended"]) = (false.into(), Value::Null);
         let _ = save(data, wid, l);
         return Some(how);
@@ -203,15 +208,21 @@ pub(crate) fn asked(
         )));
     }
     if link(data, me).is_some() {
-        // Its own ask goes with the switch; the user's, below, runs either way [D48, D53].
-        return (of == "session").then(|| match routing::review_on(data) {
-            true => early(
-                data,
-                me,
-                flags("--again").is_some(),
-                "its author asked for one",
-            ),
-            false => refuse("Reviews are off in Settings › Routing: none runs."),
+        // Its own ask goes with the switch; in a turn of the user's own, theirs through it runs
+        // either way, as through its lead below [D48, D53].
+        return (of == "session").then(|| {
+            let direct = core::fold(&core::session_dir(data, me), true)
+                .is_ok_and(|f| result::told::asking(&f.fold));
+            if !direct && !routing::review_on(data) {
+                return refuse(
+                    "Reviews are off in Settings › Routing: one runs only when the user asks you for it.",
+                );
+            }
+            let who = match direct {
+                true => "the user asked for one",
+                false => "its author asked for one",
+            };
+            early(data, me, flags("--again").is_some(), who)
         });
     }
     (of != "session").then(|| match link(data, &of).filter(|w| w.parent == me) {

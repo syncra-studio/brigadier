@@ -1,14 +1,16 @@
 //! Per-turn rendering and deterministic receipts for skeleton hand-off packets.
 
 use super::super::Past;
-use super::super::records::key;
-use super::super::text::head;
+use super::super::records::{failure, key};
+use super::super::text::{head, tail};
 use super::fact::{Fact, FactOpen, Facts, LONG_FACT, report};
 use crate::Spec;
 use crate::archive::Entry;
 
 /// The most files a turn's fact line, or a run of collapsed steps, names.
 const NAMES: usize = 8;
+/// The newest steps whose output's end is shown.
+const ENDS: usize = 3;
 /// History's verbatim ceilings per message: user or peer, assistant, worker report.
 const VERBATIM: (usize, usize, usize) = (8_000, 4_000, 3_000);
 /// Picture endings a step's line may name: its receipt keeps the path whole.
@@ -82,7 +84,7 @@ pub(super) fn names(cwd: &str, steps: &[&Entry], seen: &str) -> String {
 }
 
 /// Strips Brigadier's `[From session …]` wrapper and wake instruction from a peer message.
-fn peer_body(who: &str, text: &str) -> String {
+pub(super) fn peer_body(who: &str, text: &str) -> String {
     let body = text
         .starts_with(crate::agent::PEER_HEAD)
         .then(|| text.split_once("]\n\n").or_else(|| text.split_once("]\n")))
@@ -98,16 +100,25 @@ fn peer_body(who: &str, text: &str) -> String {
 
 /// Compact output summary for a skeleton receipt: drops the redundant `whole output: brigadier
 /// read ...` pointer (since `[ref: ...]` is already at the end of the line) and truncated tails.
-fn brief_out(out: &str) -> String {
+/// `ends`: with the output's end.
+fn brief_out(out: &str, ends: bool) -> String {
     let o = clean(out);
     if o.is_empty() {
         return o;
     }
     if let Some((size, _)) = o.split_once("; whole output:") {
         let size = size.strip_prefix("returned ").unwrap_or(size).trim();
-        return format!(" ({size})");
+        // An end that is one long word is a file's bytes, not words.
+        let end = o.split_once("it ends: ").map(|(_, end)| end);
+        return match end.filter(|e| ends && e.contains(' ')) {
+            Some(end) => format!(
+                " ({size}; it ends: …{})",
+                tail(end.trim_start_matches('…'), 160)
+            ),
+            None => format!(" ({size})"),
+        };
     }
-    format!(" -> {}", head(&o, 160))
+    format!(" -> {}", head(&o, if ends { 200 } else { 160 }))
 }
 
 /// Whether a tool step should stay explicit rather than collapsing into a read/shell summary.
@@ -124,12 +135,18 @@ fn keep_step(e: &Entry, outcome: Option<&str>) -> bool {
 }
 
 /// Flushes a contiguous run of tool entries, collapsing runs of 3+ older routine read/shell steps
-/// into one line while preserving edits, failures, images, key commands, and the newest 4 steps.
+/// into one line while preserving edits, failures, images, key commands, and the newest 3 steps.
+/// The last `ENDS` steps since the newest message that set a task show their output's end.
 fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &Entry)>) {
     if buf.is_empty() {
         return;
     }
-    let tail_from = buf.len().saturating_sub(4);
+    let tail_from = buf.len().saturating_sub(3);
+    let task = (p.entries.iter())
+        .rposition(|e| e.from == "peer" || e.from == "user" && e.who.is_empty())
+        .unwrap_or(0);
+    let steps = (p.entries.iter().enumerate().skip(task).rev()).filter(|(_, e)| e.from == "tool");
+    let last = steps.take(ENDS).last().map_or(usize::MAX, |(i, _)| i);
     let mut skipped: Vec<&Entry> = vec![];
     let emit_skipped = |cur: &mut String, skipped: &mut Vec<&Entry>| {
         if skipped.len() >= 3 {
@@ -145,7 +162,7 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
             );
         } else {
             for e in skipped.iter() {
-                *cur += &receipt(spec, e);
+                *cur += &receipt(spec, e, false);
             }
         }
         skipped.clear();
@@ -157,7 +174,15 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
             .is_some_and(|(_, n)| matches!(n.from, "error" | "cut" | "stopped" | "led"));
         if i >= tail_from || next_err || keep_step(e, outcome) {
             emit_skipped(cur, &mut skipped);
-            *cur += &receipt(spec, e);
+            let mut line = receipt(spec, e, orig >= last);
+            // A step that failed beside others: the line above isn't its own.
+            if let Some(&step) = p.failed.get(&orig).filter(|_| e.from == "error")
+                && i.checked_sub(1).is_none_or(|i| buf[i].0 != step)
+            {
+                let ran = head(p.entries[step].text.lines().next().unwrap_or(""), 80);
+                line = line.replacen("failed: ", &format!("failed: `{ran}`: "), 1);
+            }
+            *cur += &line;
         } else {
             skipped.push(e);
         }
@@ -168,7 +193,7 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
 
 /// One-line deterministic receipt for a tool step: what it ran, the files it changed, and its
 /// compact output size with one reference that opens it whole; a step that didn't finish says how.
-fn receipt(spec: &Spec, e: &Entry) -> String {
+pub(super) fn receipt(spec: &Spec, e: &Entry, ends: bool) -> String {
     let (id, cwd) = (spec.id.as_str(), spec.cwd.as_str());
     let first = rel(cwd, e.text.lines().next().unwrap_or(""));
     let files: Vec<&str> = e.files.iter().map(|f| rel(cwd, f)).collect();
@@ -177,7 +202,7 @@ fn receipt(spec: &Spec, e: &Entry) -> String {
     } else {
         format!(" (changed {})", files.join(", "))
     };
-    let out = brief_out(&e.out);
+    let out = brief_out(&e.out, ends);
     let status = match e.from {
         "error" => "failed",
         "cut" => "cut off by Brigadier",
@@ -208,11 +233,11 @@ fn receipt(spec: &Spec, e: &Entry) -> String {
             );
         }
     };
-    format!(
-        "- {status}: {}{changed} [ref: {id}#{}]\n",
-        head(first, 200),
-        e.at
-    )
+    let first = match e.from {
+        "error" => failure(&e.text),
+        _ => head(first, 200),
+    };
+    format!("- {status}: {first}{changed} [ref: {id}#{}]\n", e.at)
 }
 
 /// A rendered history chunk tied to its turn number and its archived fact line.
@@ -260,8 +285,10 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
         .filter(|(_, e)| e.from != "summary")
         .collect();
     let last_idx = entries.len().saturating_sub(1);
+    let opens = |e: &Entry| matches!(e.from, "user" | "peer" | "worker");
+    let newest = entries.iter().rposition(|(_, e)| opens(e)).unwrap_or(0);
     for (idx, &(orig, e)) in entries.iter().enumerate() {
-        if matches!(e.from, "user" | "peer" | "worker") || turn == 0 {
+        if opens(e) || turn == 0 {
             flush_tools(spec, p, &mut cur, &mut tools);
             flush(&mut out, turn, &mut cur, std::mem::take(&mut facts), user);
             turn += 1;
@@ -291,6 +318,13 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
         let text = match e.from {
             "user" | "peer" => words(&spec.dir, e),
             _ => e.text.clone(),
+        };
+        // How to end a turn that a later one followed is spent.
+        let text = match e.from {
+            "peer" | "worker" if idx < newest => {
+                text.replace(crate::fold::WAKE, "").trim_end().into()
+            }
+            _ => text,
         };
         match e.from {
             "user" => {
@@ -324,7 +358,12 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
                         .lines()
                         .any(|l| l.starts_with("Worker ") && l.contains(&tag) && l.ends_with("):"));
                 let body = if ask {
+                    // The footer's older words, then today's.
                     let core = text.split("\nJudge it yourself").next().unwrap_or(&text);
+                    let core = core
+                        .split("\nAnswer: `brigadier send ")
+                        .next()
+                        .unwrap_or(core);
                     clip(id, e, core, 400)
                 } else {
                     clip(id, e, &text, worker_max)

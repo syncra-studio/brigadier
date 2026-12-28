@@ -38,6 +38,7 @@ mod words;
 
 use super::{Fail, HUB, lock, tool};
 use crate::agent::refuse;
+use crate::relay::guides;
 pub use act::{ANY, idle};
 use act::{act, key, need, token};
 use apps::{apps, find, menu_path};
@@ -110,8 +111,7 @@ struct Sess {
     page: Option<lane::Page>,
 }
 
-pub(super) const OFF: &str =
-    "Computer use is off. If the task needs it: `brigadier offer computer --why \"…\"`.";
+pub(super) const OFF: &str = "Computer use is off.";
 
 static SESSIONS: LazyLock<Mutex<HashMap<String, Sess>>> = LazyLock::new(Mutex::default);
 
@@ -127,7 +127,9 @@ pub fn agent(
         Err(e) => return e,
     };
     if w.help() {
-        return json!({"ok": true, "text": HELP});
+        guides::mark(data, me, "computer");
+        let text = crate::routing::worded(HELP, crate::routing::on(data));
+        return json!({"ok": true, "text": text});
     }
     let Some(here) = holder::begun(me, rows, here) else {
         return refuse("Stopped: no turn of this chat is running.");
@@ -146,7 +148,10 @@ pub fn agent(
     match verb {
         // JSON keeps the words under `result`: a reply with `text` prints as plain text.
         Ok(text) if w.flags.contains("--json") => json!({"ok": true, "result": cap(&text)}),
-        Ok(text) => json!({"ok": true, "text": cap(&text)}),
+        Ok(text) => {
+            let reply = json!({"ok": true, "text": cap(&text)});
+            guides::append(data, me, "computer", reply)
+        }
         Err(e) => e,
     }
 }
@@ -208,10 +213,13 @@ fn checked(
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
     if !VERBS.contains(&w.verb) {
-        return Err(refuse(&format!(
-            "`brigadier computer {}` isn't a command. `brigadier computer --help` lists them.",
-            w.verb
-        )));
+        let why = format!("`brigadier computer` has no `{}`.", w.verb);
+        let why = if w.verb.is_empty() {
+            "Name a command."
+        } else {
+            &why
+        };
+        return Err(refuse(&crate::agent::form::listed(why, HELP, "computer")));
     }
     if !super::on(data) {
         return Err(off_refusal(data));

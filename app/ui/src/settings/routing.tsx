@@ -7,7 +7,10 @@ import type { ModelGroup } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
+import { SettingsCard } from "../components/settings-card";
+import { SettingsRow } from "../components/settings-row";
 import { Skeleton } from "../components/skeleton";
+import { Switch } from "../components/switch";
 import { showToast } from "../components/toast";
 import { useDaemon } from "../daemon";
 import { Plus, Shuffle } from "../icons";
@@ -215,54 +218,62 @@ function RoutingPage({ table, settled, groups, change }: { table: Routing; settl
 
   return (
     <>
-      <News
-        rows={rows}
-        table={table}
-        groups={groups}
-        does={{
-          back: ({ job }, from) =>
-            void change(({ jobs, news }) => ({ news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, entries: first(from, each.entries) } : each)) }), {
-              said: `${job.name} is back on ${nameOf(groups, from)}`,
-              news: { job: job.id, answer: "back" },
-            }),
-          read: ({ job }) => void change(({ news }) => ({ news: without(news, job.id) }), { news: { job: job.id, answer: "ok" } }),
-          take: ({ job }, entry) =>
-            void change(({ jobs, news }) => ({ news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, own: first(entry, each.own ?? each.entries) } : each)) }), {
-              said: `${job.name} now starts with ${nameOf(groups, entry)}`,
-              news: { job: job.id, answer: "take" },
-            }),
-          dismiss: ({ job }) => void change(({ news }) => ({ news: without(news, job.id) }), { said: `${job.name} stays as you set it`, news: { job: job.id, answer: "dismiss" } }),
-        }}
-      />
-      <SettingsSection
-        title="Jobs"
-        setting={ROUTING_ROWS.jobs.label}
-        actions={
-          <Button variant="soft" size="sm" data-slot="new-job" disabled={full} onClick={() => write(null)}>
-            {!full && <Plus aria-hidden />}
-            {full ? `${MAX_JOBS} jobs is the most` : "New job"}
-          </Button>
-        }
-      >
-        <Orders
+      <SettingsCard>
+        <SettingsRow {...ROUTING_ROWS.on}>
+          <Switch aria-label={ROUTING_ROWS.on.label} checked={table.on} onCheckedChange={(on) => void change(() => ({ on }), { said: on ? "Routing is on" : "Routing is off" })} />
+        </SettingsRow>
+      </SettingsCard>
+      {/* Off, the jobs wait as they are; the rules hold either way. */}
+      <div inert={!table.on} className={cx("flex flex-col gap-6", !table.on && "opacity-disabled")}>
+        <News
           rows={rows}
+          table={table}
           groups={groups}
-          rules={table.rules}
-          open={open}
-          onOpen={setOpen}
           does={{
-            review,
-            words: write,
-            entries: ({ job, shown }, own) => void edit(job, { own, mode: "yours" }, shown.yours ? `${job.name} changed` : `${job.name} is your order now`),
-            mode: (job, mode) => void edit(job, mode === "auto" ? AUTO : { mode }, mode === "auto" ? `Brigadier picks for ${job.name}` : `${job.name} is back to your order`),
+            back: ({ job }, from) =>
+              void change(({ jobs, news }) => ({ news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, entries: first(from, each.entries) } : each)) }), {
+                said: `${job.name} is back on ${nameOf(groups, from)}`,
+                news: { job: job.id, answer: "back" },
+              }),
+            read: ({ job }) => void change(({ news }) => ({ news: without(news, job.id) }), { news: { job: job.id, answer: "ok" } }),
+            take: ({ job }, entry) =>
+              void change(({ jobs, news }) => ({ news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, own: first(entry, each.own ?? each.entries) } : each)) }), {
+                said: `${job.name} now starts with ${nameOf(groups, entry)}`,
+                news: { job: job.id, answer: "take" },
+              }),
+            dismiss: ({ job }) => void change(({ news }) => ({ news: without(news, job.id) }), { said: `${job.name} stays as you set it`, news: { job: job.id, answer: "dismiss" } }),
           }}
         />
-      </SettingsSection>
-      {table.jobs.some((job) => job.mode === "auto") && (
-        <p className="text-xs text-pretty text-quiet-foreground">
-          Brigadier's picks follow public benchmarks matched to each job. When another model is clearly ahead, its jobs switch and you're told here. Work already running keeps its model.
-        </p>
-      )}
+        <SettingsSection
+          title="Jobs"
+          setting={ROUTING_ROWS.jobs.label}
+          actions={
+            <Button variant="soft" size="sm" data-slot="new-job" disabled={full} onClick={() => write(null)}>
+              {!full && <Plus aria-hidden />}
+              {full ? `${MAX_JOBS} jobs is the most` : "New job"}
+            </Button>
+          }
+        >
+          <Orders
+            rows={rows}
+            groups={groups}
+            rules={table.rules}
+            open={open}
+            onOpen={setOpen}
+            does={{
+              review,
+              words: write,
+              entries: ({ job, shown }, own) => void edit(job, { own, mode: "yours" }, shown.yours ? `${job.name} changed` : `${job.name} is your order now`),
+              mode: (job, mode) => void edit(job, mode === "auto" ? AUTO : { mode }, mode === "auto" ? `Brigadier picks for ${job.name}` : `${job.name} is back to your order`),
+            }}
+          />
+        </SettingsSection>
+        {table.jobs.some((job) => job.mode === "auto") && (
+          <p className="text-xs text-pretty text-quiet-foreground">
+            Brigadier's picks follow public benchmarks matched to each job. When another model is clearly ahead, its jobs switch and you're told here. Work already running keeps its model.
+          </p>
+        )}
+      </div>
       <Rules rules={table.rules} groups={groups} onSave={(rules) => change(() => ({ rules }), { said: rules.length > table.rules.length ? "Rule added" : "Rule removed" })} />
 
       <JobDialog open={writing} {...words} taken={taken} onDone={(typed) => void finish(typed)} onDelete={() => setDeleting(words.job)} />

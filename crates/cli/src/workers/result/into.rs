@@ -10,7 +10,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-/// Past this a result goes as its first lines and the command that reads the rest [D65 Q13].
+/// Past this an ask goes as its first and last lines and the command that reads it all [D65 Q13].
 const LONG: usize = 4_000;
 const LINES: usize = 30;
 
@@ -81,35 +81,21 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// A long result as its first lines and how to read it all [D48, D65 Q13]. For a worker ask, keep
-/// the trailing answer commands and privacy rule intact.
+/// A long ask with its middle left out: its trailing answer commands and privacy rule stay intact.
+/// A result goes as it is: its worker's words were held to `LAST` as it was written.
 fn short(r: &Res) -> String {
-    if r.text.len() <= LONG {
+    if r.how != "asks" || r.text.len() <= LONG {
         return r.text.clone();
     }
     let lines: Vec<&str> = r.text.lines().collect();
     if lines.len() <= LINES {
         return r.text.clone();
     }
-    if r.how == "asks" {
-        let head = lines[..LINES - 12].join("\n");
-        let tail = lines[lines.len() - 12..].join("\n");
-        let omitted = r.text.len().saturating_sub(head.len() + tail.len());
-        return format!(
-            "{head}\n\n[{omitted} characters omitted: `brigadier read {}` reads the whole ask.]\n\n{tail}",
-            r.wid
-        );
-    }
-    let head: Vec<&str> = lines.into_iter().take(LINES).collect();
+    let head = lines[..LINES - 12].join("\n");
+    let tail = lines[lines.len() - 12..].join("\n");
+    let omitted = r.text.len().saturating_sub(head.len() + tail.len());
     format!(
-        "{}\n\n[{} more characters: `brigadier read {}` reads the whole result.]",
-        head.join("\n"),
-        r.text.len()
-            - head
-                .iter()
-                .map(|l| l.len() + 1)
-                .sum::<usize>()
-                .min(r.text.len()),
+        "{head}\n\n[{omitted} characters omitted: `brigadier read {}` reads the whole ask.]\n\n{tail}",
         r.wid
     )
 }

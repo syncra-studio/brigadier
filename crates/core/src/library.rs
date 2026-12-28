@@ -1,7 +1,7 @@
 //! The library [D2043, D2046]: `library/items.json`, each item with its switch and scope and no
 //! secret, and `library/skills/<name>/` in the Agent Skills format; secrets in the one Keychain
-//! item. Every agent's launch, a naked one's too, gets the items on for its project under
-//! `sessions/<id>/plugins/` [D62].
+//! item. An agent that runs skills itself gets those on for its project linked; any other's start
+//! text lists them (`listed`), and `brigadier skill` and `brigadier mcp` reach them.
 
 pub mod secrets;
 
@@ -66,8 +66,7 @@ pub fn save_removed(data: &Path, keys: &[String]) -> io::Result<()> {
 }
 
 /// The user's switch and scope of found items no agent has right now, by where they were found
-/// [D721]: `{"<key> <found> <from>": {on?, scope?}}`.
-/// Read only to be changed and saved again.
+/// [D721]: `{"<key> <found> <from>": {on?, scope?}}`. Read only to be changed and saved again.
 pub fn switches(data: &Path) -> io::Result<serde_json::Map<String, Value>> {
     saved(&dir(data).join("switches.json"))
 }
@@ -257,6 +256,197 @@ pub fn on_for(data: &Path, project: Option<&str>) -> Vec<Value> {
     all
 }
 
+/// The `description:` of a SKILL.md's front matter, on one line; a `>` or `|` block's lines joined.
+pub fn described(text: &str) -> String {
+    let mut lines = front(text).lines();
+    let Some(first) = lines.find_map(|l| l.strip_prefix("description:")) else {
+        return String::new();
+    };
+    let first = first.trim();
+    let d = match first.starts_with(['>', '|']) {
+        true => (lines
+            .take_while(|l| l.starts_with([' ', '\t']))
+            .map(str::trim))
+        .collect::<Vec<_>>()
+        .join(" "),
+        false => first.trim_matches(['"', '\'']).to_string(),
+    };
+    d.chars().take(200).collect()
+}
+
+fn front(text: &str) -> &str {
+    let inside = text
+        .strip_prefix("---")
+        .and_then(|t| t.split("\n---").next());
+    inside.unwrap_or("")
+}
+
+/// The skills `spec`'s session can read, each its `name` and `path`: the library's on for its
+/// project, then its folder's own and plugins', whichever `agent` keeps them, less those held off.
+pub fn skills(spec: &Spec) -> Vec<Value> {
+    let (data, project) = (crate::data_of(spec), scope(spec));
+    let hidden = hidden(&data, project);
+    let mut all: Vec<Value> = (on_for(&data, project).into_iter())
+        .filter(|i| i["kind"] == "skill")
+        .collect();
+    for i in &mut all {
+        i["path"] = json!(Path::new(plain_str(&i["path"])).join("SKILL.md"));
+    }
+    // An untrusted project's folder is never read [D166].
+    let home = crate::standing::rules::home(spec).0;
+    let folder = (!crate::projects::held(&data, spec)).then_some(home.as_path());
+    // A plugin's go with the user's switch for their plugins [D43].
+    let plugins = crate::adapters::user_hooks();
+    for a in crate::adapters::all() {
+        for mut k in a.fixed_commands(folder, None) {
+            let plugin = plain_str(&k["name"]).contains(':');
+            if k["kind"] == "skill" && !hidden.has(&k) && (plugins || !plugin) {
+                k["agent"] = a.name().into();
+                all.push(k);
+            }
+        }
+    }
+    unique(&mut all);
+    all
+}
+
+/// The folders of `skills`, whose other files a session reads without asking, as its text names them.
+pub fn skill_folders(spec: &Spec) -> std::collections::BTreeSet<String> {
+    (skills(spec).iter())
+        .filter_map(|k| Path::new(k["path"].as_str()?).parent().map(PathBuf::from))
+        .flat_map(|p| [brigadier_frames::canonical(&p).ok(), Some(p)])
+        .flatten()
+        .map(|p| p.display().to_string())
+        .collect()
+}
+
+/// The `name:` of a SKILL.md's front matter, which may differ from its folder's.
+pub fn called(text: &str) -> Option<&str> {
+    let name = front(text).lines().find_map(|l| l.strip_prefix("name:"))?;
+    Some(name.trim().trim_matches(['"', '\''])).filter(|n| !n.is_empty())
+}
+
+/// Whether a skill says only the user starts it, in its front matter or beside it.
+pub fn only_asked(path: &Path, text: &str) -> bool {
+    let beside = path.parent().map(|d| d.join("agents"));
+    front(text)
+        .lines()
+        .any(|l| l.trim() == "disable-model-invocation: true" || l.ends_with("autoinvoke: false"))
+        || (beside
+            .and_then(|d| fs::read_dir(d).ok())
+            .into_iter()
+            .flatten())
+        .flatten()
+        .filter_map(|f| fs::read_to_string(f.path()).ok())
+        .any(|t| t.contains("allow_implicit_invocation: false"))
+}
+
+/// The most characters `listed` says of skills and of servers with what each is for, then of the
+/// rest of each by name: some 1,400 tokens in all, however many the user has.
+pub const SKILLS: usize = 3000;
+const SERVERS: usize = 1000;
+pub const NAMES: usize = 1200;
+
+/// Whether `spec`'s launch gets the user's skills and servers: not the message writer's (not in the
+/// session's own folder), nor a run with no tools.
+pub fn reaches(spec: &Spec) -> bool {
+    spec.dir == crate::session_dir(&crate::data_of(spec), &spec.id)
+        && !spec.opts.contains_key("no_tools")
+}
+
+/// The characters each of `n` skills or servers gets to say what it's for, `most` in all.
+pub fn width(most: usize, n: usize) -> usize {
+    (most / n.max(1)).clamp(110, 240)
+}
+
+/// The user's skills and tool servers on for `spec`'s project, for its start text, less those its
+/// agent `has` in a list of its own. Empty with none on.
+pub fn listed(spec: &Spec, has: &[Value]) -> String {
+    if !reaches(spec) {
+        return String::new();
+    }
+    let data = crate::data_of(spec);
+    let mut skills: Vec<(u8, String, String)> = vec![];
+    for k in self::skills(spec) {
+        // Another agent's bundled ones run on it alone.
+        if (k["bundled"] == true && k["agent"] != *spec.backend)
+            || has.iter().any(|h| h["name"] == k["name"])
+        {
+            continue;
+        }
+        let (name, path) = (plain_str(&k["name"]), Path::new(plain_str(&k["path"])));
+        let text = fs::read_to_string(path).unwrap_or_default();
+        if only_asked(path, &text) {
+            continue;
+        }
+        let said = Some(plain_str(&k["description"]).to_string()).filter(|d| !d.is_empty());
+        let said = said.unwrap_or_else(|| described(&text));
+        // The project's own first, then the user's everywhere, a plugin's, and by name an agent's own.
+        let (at, said) = match k["bundled"] == true {
+            true => (3, String::new()),
+            false if name.contains(':') => (2, said),
+            false => ((k["scope"]["all"] == true).into(), said),
+        };
+        skills.push((at, name.to_string(), said));
+    }
+    skills.sort_by_key(|k| k.0);
+    let skills: Vec<_> = skills.into_iter().map(|(_, name, d)| (name, d)).collect();
+    let servers: Vec<(String, String)> = (on_for(&data, scope(spec)).iter())
+        .filter(|i| i["kind"] == "server")
+        .filter(|i| crate::adapters::guard::browser::competes(i).is_none())
+        .map(|i| {
+            let said = Some(plain_str(&i["description"])).filter(|d| !d.is_empty());
+            let said = said.or_else(|| host(plain_str(&i["url"]))).unwrap_or("");
+            (plain_str(&i["name"]).to_string(), said.to_string())
+        })
+        .collect();
+    let mut text = String::new();
+    if !skills.is_empty() {
+        text += "\nSkills, each read first with `brigadier skill <name>`:";
+        text += &rows(&skills, SKILLS, "brigadier skill");
+    }
+    if !servers.is_empty() {
+        text += "\nTool servers, each one's tools from `brigadier mcp tools <server>`:";
+        text += &rows(&servers, SERVERS, "brigadier mcp list");
+    }
+    if !text.is_empty() {
+        let own = "\n\nThe user's own; use one that fits the task without being told.";
+        text.insert_str(0, own);
+    }
+    text
+}
+
+/// A line for each of `all` with what it's for while `most` holds them, then the rest by name.
+fn rows(all: &[(String, String)], most: usize, list: &str) -> String {
+    let width = width(most, all.len());
+    let (mut lines, mut names, mut left) = (String::new(), vec![], 0);
+    for (name, said) in all {
+        let mut line = format!("\n- {name}: ");
+        for word in said.split_whitespace() {
+            if line.chars().count() + word.chars().count() >= width {
+                line += "…";
+                break;
+            }
+            line += word;
+            line += " ";
+        }
+        if !said.is_empty() && lines.len() + line.len() <= most {
+            lines += line.trim_end();
+        } else if names.iter().map(|n: &&str| n.len() + 2).sum::<usize>() < NAMES {
+            names.push(name);
+        } else {
+            left += 1;
+        }
+    }
+    if !names.is_empty() {
+        lines += &format!("\n- also: {}", names.join(", "));
+    }
+    if left > 0 {
+        lines += &format!(", and {left} more in `{list}`");
+    }
+    lines
+}
+
 /// Each server's secrets as its `env`, from the Keychain item, read only where one has any.
 pub fn with_secrets(data: &Path, all: &mut [Value]) {
     let secret = |i: &Value| i["secrets"].as_array().is_some_and(|s| !s.is_empty());
@@ -271,56 +461,8 @@ pub fn with_secrets(data: &Path, all: &mut [Value]) {
     }
 }
 
-/// Where `brigadier tool-server` keeps what a local server lists: by its command, arguments and
-/// the names of its env, never their values, and its project, as a server may list by its folder.
-pub fn lists_file(spec: &Spec, server: &Value) -> PathBuf {
-    let env: Vec<&String> = (server["env"].as_object().into_iter().flatten())
-        .map(|(k, _)| k)
-        .collect();
-    let what = json!([server["command"], server["args"], env, scope(spec)]).to_string();
-    let name = brigadier_frames::system::sha1(what.as_bytes());
-    (dir(&crate::data_of(spec)).join("lists")).join(format!("{name}.json"))
-}
-
 fn plain_str(v: &Value) -> &str {
     v.as_str().unwrap_or("")
-}
-
-/// What a launch gets of the library [D2031, D2043].
-pub struct Kit {
-    /// `sessions/<id>/plugins`, beside the host's own files there.
-    pub dir: PathBuf,
-    /// Its folder of skill links, `.claude/skills` so an added folder takes it whole [D2044].
-    pub skills: PathBuf,
-    /// The skills linked there, by name.
-    pub names: Vec<String>,
-    /// Each server on: its item, a local one's `env` its secrets, a remote one's `to` and
-    /// `headers` what the agent reaches it at and with.
-    pub servers: Vec<Value>,
-}
-
-/// Whether an agent that has its own copy of this library server keeps it, env and sign-in: one
-/// found on this machine [D721], or one only each agent signs in to [wave4 D2045].
-pub fn keeps(server: &Value) -> bool {
-    server["sign_in"] == "cli" || server["found"].is_array()
-}
-
-/// The library servers an agent is given, and the names of its own servers that go off for them
-/// [D407]; a server only each agent signs in to yields to the agent's own copy [wave4 D2045].
-pub fn split(servers: &[Value], own: &[Value]) -> (Vec<Value>, Vec<String>) {
-    let (mut given, mut off) = (vec![], vec![]);
-    for s in servers {
-        let mine = own.iter().filter(|o| same(o, s));
-        let names: Vec<String> = mine
-            .filter_map(|o| o["name"].as_str().map(String::from))
-            .collect();
-        if keeps(s) && !names.is_empty() {
-            continue;
-        }
-        off.extend(names);
-        given.push(s.clone());
-    }
-    (given, off)
 }
 
 /// The project whose library `spec` reads: its own, else a skill run's caller's (`scope`) [D62].
@@ -328,100 +470,6 @@ pub fn scope(spec: &Spec) -> Option<&str> {
     spec.project
         .as_deref()
         .or(spec.opts.get("scope").map(String::as_str))
-}
-
-/// The library for a launch of `spec`, a naked one's too [D62], its skills linked by their plain
-/// names but those in `skip` (the agent's own copy wins there, D415), its servers only when
-/// `servers` (an agent that reaches them only through `brigadier mcp` gets none, D209); None for
-/// the message writer's (not in the session's own folder), a run with no tools (the queue's
-/// judge), or nothing on.
-pub fn kit(spec: &Spec, skip: &[String], servers: bool) -> Option<Kit> {
-    let data = crate::data_of(spec);
-    if spec.dir != crate::session_dir(&data, &spec.id) || spec.opts.contains_key("no_tools") {
-        return None;
-    }
-    let dir = spec.dir.join("plugins");
-    // Only its own files: the links go, never what they point at [D35].
-    let _ = fs::remove_dir_all(dir.join(".claude"));
-    let mut all = on_for(&data, scope(spec));
-    all.retain(|i| servers || i["kind"] != "server");
-    let own_skills = project_skills(&data, spec);
-    if all.is_empty() && own_skills.is_empty() {
-        return None;
-    }
-    let skills = dir.join(".claude/skills");
-    fs::create_dir_all(&skills).ok()?;
-    let mut names = vec![];
-    for k in all.iter().filter(|i| i["kind"] == "skill") {
-        let name = plain_str(&k["name"]);
-        if !skip.iter().any(|s| s == name)
-            && link_dir(Path::new(plain_str(&k["path"])), &skills.join(name)).is_ok()
-        {
-            names.push(name.to_string());
-        }
-    }
-    for (name, path) in own_skills {
-        if !skip.iter().any(|s| s == &name)
-            && !names.contains(&name)
-            && link_dir(&path, &skills.join(&name)).is_ok()
-        {
-            names.push(name);
-        }
-    }
-    // A remote server goes through this session's proxy, which holds its sign-in or key; one only
-    // each agent signs in to goes as it is [wave4 D2043, D2045]. No proxy, none of them.
-    let proxy: Value = fs::read(dir.join("proxy.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    all.retain_mut(|i| {
-        let Some(url) = i["url"].as_str().map(String::from) else {
-            return true;
-        };
-        (i["to"], i["headers"]) = match (i["sign_in"] == "cli", proxy["port"].as_u64()) {
-            (true, _) => (url.into(), json!({})),
-            (false, Some(port)) => (
-                format!(
-                    "http://127.0.0.1:{port}/mcp/{}",
-                    named(plain_str(&i["name"]))
-                )
-                .into(),
-                json!({"Authorization": format!("Bearer {}", plain_str(&proxy["secret"]))}),
-            ),
-            (false, None) => return false,
-        };
-        true
-    });
-    with_secrets(&data, &mut all);
-    let servers = all.into_iter().filter(|i| i["kind"] == "server");
-    Some(Kit {
-        dir,
-        skills,
-        names,
-        servers: servers.collect(),
-    })
-}
-
-/// A trusted project's own skills for a session in a scratch folder of its own, whose CLI finds none
-/// there: those its agent would load in the project's folder, but any the library holds off.
-fn project_skills(data: &Path, spec: &Spec) -> Vec<(String, PathBuf)> {
-    let (folder, native) = crate::standing::rules::home(spec);
-    if native || !crate::projects::trusted(data, spec) {
-        return vec![];
-    }
-    let Some(agent) = crate::adapters::get(&spec.backend) else {
-        return vec![];
-    };
-    let hidden = hidden(data, scope(spec));
-    let top = crate::adapters::up_to_repo(&folder).last();
-    (agent.fixed_commands(Some(&folder), None).iter())
-        .filter(|k| k["kind"] == "skill" && !hidden.has(k))
-        .filter_map(|k| {
-            let dir = Path::new(k["path"].as_str()?).parent()?;
-            (top.is_some_and(|t| dir.starts_with(t)))
-                .then(|| (plain_str(&k["name"]).to_string(), dir.to_path_buf()))
-        })
-        .collect()
 }
 
 /// The servers this session's proxy couldn't connect its CLI to, last it tried (the host's
@@ -432,7 +480,6 @@ pub fn unreached(spec: &Spec) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// A link to a folder: a junction on Windows, which needs no Developer Mode.
 /// A skill run's skill (`opts["skill"]`, its SKILL.md) linked alone into `into` by its folder's
 /// name, for a naked child whose own folders may not hold it (a library one, a project's left out)
 /// [D60]; `into` once linked. Only its own link goes, never what it points at [D35].
@@ -444,6 +491,7 @@ pub fn run_skill(spec: &Spec, into: &Path) -> Option<PathBuf> {
     Some(into.to_path_buf())
 }
 
+/// A link to a folder: a junction on Windows, which needs no Developer Mode.
 pub fn link_dir(target: &Path, link: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, link);

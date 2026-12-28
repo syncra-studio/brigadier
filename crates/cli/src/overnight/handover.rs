@@ -185,17 +185,38 @@ pub(super) fn next(data: &Path, id: &str, spec: &Spec, o: &Overnight) -> io::Res
     })
 }
 
+/// The user's job for driving what the result is used in, as its lead is told it: a simulator or the
+/// desktop where that's on and its builder or a part names it, else a browser.
+fn drives(data: &Path, spec: &Spec, o: &Overnight) -> Option<String> {
+    let mut told = routing::told(data, spec).told;
+    let mut text = o.over.as_ref().map_or(String::new(), |v| v.said.clone());
+    for at in o.open() {
+        text += &format!("\n{}", o.items[at].title);
+    }
+    let text = text.to_lowercase();
+    let on = |id: &str| told.on.iter().any(|x| x == id);
+    let id = if on("simulators") && (text.contains("simulator") || text.contains("emulator")) {
+        "simulators"
+    } else if on("computer-use") && text.contains("desktop") && page(&spec.dir).is_none() {
+        "computer-use"
+    } else {
+        "browser"
+    };
+    told.drive.remove(id)
+}
+
 /// A fresh agent on what's still to try, in the session's own folder: on the user's job for driving
-/// a browser, a simulator or the desktop where that has room, else on the session's own agent.
+/// what it's used in where that has room, else on the session's own agent.
 fn start(data: &Path, id: &str, spec: &Spec, o: &Overnight, first: bool) -> Result<(), String> {
     let f = core::fold(&spec.dir, true).map_err(|e| e.to_string())?.fold;
     let agent = models::next_agent(spec, &f).to_string();
     let mut ways: Vec<Vec<(&str, String)>> = vec![];
-    let job = routing::job_for(data, &["browser", "simulator", "computer"]);
-    if let Some(job) = job.filter(|j| first && !j.starts_with('<')) {
+    if let Some(job) = drives(data, spec, o).filter(|j| first && !j.starts_with('<')) {
         ways.push(vec![("--job", job)]);
     }
-    if let Some(model) = routing::default_model(data, id, &agent) {
+    if !routing::on(data) {
+        ways.push(vec![("pinned", String::new())]); // its own model
+    } else if let Some(model) = routing::default_model(data, id, &agent) {
         ways.push(vec![
             ("--agent", agent),
             ("--model", model),
@@ -221,6 +242,9 @@ fn start(data: &Path, id: &str, spec: &Spec, o: &Overnight, first: bool) -> Resu
     }
     Err(why)
 }
+
+/// How the agent that tries it says what it saw of a part.
+pub(super) const TRIED: &str = "brigadier overnight tried <n> works|broken|couldnt \"<what you did and what you saw, in one sentence>\" [--picture <its screenshot's file name>]";
 
 fn brief(spec: &Spec, o: &Overnight) -> String {
     let over = o.over.clone().unwrap_or_default();
@@ -268,7 +292,7 @@ How to open or run it, in its builder's words: {said}{page}
 Use it only where its own users do: a page with `brigadier browser`{extensions}, a command by running it (`brigadier help browser` says how, and so on). Use the last version: what runs or was built may be older than the last change, so unless it follows the files by itself, build it and start your own with `brigadier preview`, under a new name. Go through each part for real, from start to end. Reading code, a build or a passing test isn't using it. Change nothing here: no edit, no commit. Pay, send, publish or delete nothing real{may}. Never ask, not even with `ask-secret`: nobody answers. If the project gives a test card, type it in yourself.
 
 After each part, at once:
-brigadier overnight tried <n> works|broken|couldnt \"<what you did and what you saw, in one sentence>\" [--picture <its screenshot's file name>]
+{TRIED}
 Take a picture of each part that can be seen, with that part in it. `couldnt` is for what can't be tried from here, with why.
 
 Last, once:

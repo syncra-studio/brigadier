@@ -177,7 +177,7 @@ impl Overnight {
         json!({"state": state, "since": self.night().then_some(self.since), "step": step})
     }
 
-    /// What each message of its user's or Brigadier's, and each worker's result, starts with, for its agent only.
+    /// What its agent is told of it now, for its agent only.
     pub fn lead(&self) -> Option<String> {
         if !self.on() {
             return None;
@@ -231,11 +231,16 @@ pub fn any_night(data: &Path) -> bool {
         .any(|id| load(&crate::session_dir(data, id)).night())
 }
 
-/// Overnight's line for a message of this origin, which starts with it: the user's, Brigadier's
-/// and a worker's result.
+/// Overnight's line for a message of this origin: the user's, Brigadier's and a worker's result.
 pub fn line(dir: &Path, origin: &str) -> Option<String> {
     let leads = matches!(origin, "user" | "system") || origin.starts_with("result:");
     leads.then(|| load(dir).lead()).flatten()
+}
+
+/// Whether the agent of `spec` doesn't know `line` yet: another Overnight says even the same anew.
+pub fn due(spec: &crate::Spec, f: &crate::fold::Fold, line: &str) -> bool {
+    let text = format!("{} {line}", load(&spec.dir).on);
+    crate::message::context::marks::due(spec, f, "overnight-told.json", &text)
 }
 
 /// Its agent got its line, in a message that went through.

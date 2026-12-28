@@ -11,6 +11,7 @@ mod acts;
 use super::cards::{self, Card, Heard, Key};
 use super::keys::{key_of, keys, shown_script, web_address};
 use super::{HUB, Words, lock, tab_of};
+use crate::agent::form::{listed, taught};
 use crate::agent::refuse;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -20,19 +21,14 @@ const COVERED: [&str; 4] = ["script", "action", "delete", "send"];
 
 /// The op an agent's words ask of the app; words that say too little or too much are refused.
 pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value, Value> {
+    let wrong = |why: &str| refuse(&taught(why, super::HELP, &["browser", w.action]));
     let one = |what: &str| match w.rest.as_slice() {
         [it] => Ok(it.to_string()),
-        _ => Err(refuse(&format!(
-            "`brigadier browser {}` takes {what}.",
-            w.action
-        ))),
+        _ => Err(wrong(&format!("It takes {what}."))),
     };
     let none = || match w.rest.as_slice() {
         [] => Ok(()),
-        _ => Err(refuse(&format!(
-            "`brigadier browser {}` takes no words.",
-            w.action
-        ))),
+        _ => Err(wrong("It takes no words.")),
     };
     let tab = || tab_of(w, me);
     let declared = match w.values.get("--asks").copied() {
@@ -147,9 +143,8 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
             none().and_then(|()| Ok(json!({"op": "close", "tab": tab()?, "asks": always})))?
         }
         other => {
-            return Err(refuse(&format!(
-                "`brigadier browser {other}` isn't a browser command. `brigadier browser --help` lists them."
-            )));
+            let why = format!("`brigadier browser` has no `{other}`.");
+            return Err(refuse(&listed(&why, super::HELP, "browser")));
         }
     })
 }

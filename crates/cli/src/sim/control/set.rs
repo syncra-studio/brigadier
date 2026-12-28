@@ -53,7 +53,7 @@ pub(in crate::sim) fn set(
 ) -> Result<String, String> {
     let (what, value) = args
         .split_first()
-        .ok_or("Not sent: set <what> <value…>: brigadier sim --help.")?;
+        .ok_or_else(|| crate::sim::wrong("Not sent: say what to set.", "set"))?;
     let what = *what;
     let (mine, other) = match d.android() {
         true => (&ANDROID[..], "Android"),
@@ -61,7 +61,7 @@ pub(in crate::sim) fn set(
     };
     if !ANDROID.contains(&what) && !IOS.contains(&what) {
         return Err(format!(
-            "Not sent: there's no condition {what} to set: brigadier sim --help."
+            "Not sent: there's no condition {what} to set. `brigadier sim set` alone lists them."
         ));
     }
     // `biometric enrolled` is iOS's alone, as is any name this platform lacks.

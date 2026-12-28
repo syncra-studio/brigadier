@@ -11,6 +11,7 @@ mod reason;
 mod setup;
 mod signs;
 
+use crate::agent::form::taught;
 use crate::agent::refuse;
 use crate::routing::asked;
 use brigadier_core::offer::{self, Feature, Field, find};
@@ -191,16 +192,16 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
             "--asked" => &mut quote,
             "--json" => continue,
             a if a.starts_with("--") => {
-                return Err(format!(
-                    "`brigadier offer` doesn't take {a}. `brigadier offer --help` shows how."
-                ));
+                let why = format!("`brigadier offer` doesn't take `{a}`.");
+                return Err(taught(&why, guide::help(), args));
             }
             a => {
                 words.push(a);
                 continue;
             }
         };
-        *into = each.next().ok_or_else(|| format!("{a} needs a value."))?;
+        let why = format!("{a} needs a value.");
+        *into = (each.next()).ok_or_else(|| taught(&why, guide::help(), args))?;
     }
     let (id, target) = match words[..] {
         [id] => (id, ""),
@@ -208,6 +209,7 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         _ => return Err("Use `brigadier offer <feature> [target] --why \"<one line>\"`. `brigadier help features` lists them.".into()),
     };
     let f = find(id)
+        .filter(|f| !off(data, f.id))
         .ok_or_else(|| format!("There's no feature {id}. `brigadier help features` lists them."))?;
     let say = |text: &str| Ok(json!({"ok": true, "text": text}));
     if let Some(why) = (f.cannot)(target) {
@@ -290,9 +292,7 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
     if !f.setup
         && let Some(lack) = lacks(f, &values)
     {
-        return Err(format!(
-            "{lack} Give it in --fields; `brigadier offer --help` shows them."
-        ));
+        return Err(format!("{lack} Give it in --fields: {}.", guide::fields(f)));
     }
     put(
         &card,
@@ -353,6 +353,18 @@ fn here(data: &Path, mut offer: Value) -> Value {
         offer["accept"] = sign_in.accept.into();
     }
     offer
+}
+
+/// Whether feature `id` is a built-in extension that isn't on: agents hear nothing of it.
+fn off(data: &Path, id: &str) -> bool {
+    !match id {
+        "computer" => crate::computer::on(data),
+        "sim" => crate::mods::simulators_on(data),
+        "mockups" => core::mods::mockups_on(data),
+        "dictation" => crate::voice::is_on(data),
+        "phone" => data.join("remote/on").exists(),
+        _ => true,
+    }
 }
 
 /// Whether agents browse outside Brigadier's browser.

@@ -1,6 +1,6 @@
-//! The hand-off's first section, the state now by Brigadier's record [D19, V3s]: the user's newest
-//! words and their files, the session's own workers, what it left running, and its to-do list.
-//! It holds every fact the old Open list did.
+//! The hand-off's state now by Brigadier's record [D19, V3s]: what the session left running, its own
+//! workers, its work, and `## Next`, which opens with the user's newest words and their files. Each
+//! fact is said in one of them only.
 
 use super::open::{self, Standing};
 use super::records::{key, when};
@@ -48,7 +48,7 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
             .collect();
         files.extend(crate::rules::paths(text).into_iter().map(String::from));
         let named = !files.is_empty();
-        // Said twice, in State and Next: a message naming hundreds is pointed at, not copied.
+        // A message naming hundreds is pointed at, not copied.
         let more = files.len().saturating_sub(FILES);
         files.truncate(FILES);
         let files = match (named, more) {
@@ -85,13 +85,13 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
 }
 
 /// The turn that took the user's newest words (`at`) and was done: its last reply's reference.
-fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
+pub(super) fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
     let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.iter().any(|t| t == at));
     done.and_then(|t| t.texts.last())
 }
 
 /// `## Next` opens with the user's newest words, their files to open first [D19], then the old
-/// to-do list to bring up to date, with the workers it names that have finished since [D61].
+/// to-do list to bring up to date, the workers it names by their own section [D61].
 pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
     let mut out = newest(spec, p).map_or(String::new(), |(at, _, words, message, named)| {
         // A turn that took them and was done answered them: no step starts from them again.
@@ -110,38 +110,14 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
         format!("Start from the user's newest words, {words}{message}.{open}\n")
     });
     let steps = (f.plan.written.as_ref().and_then(Value::as_array)).map_or(&[][..], |s| s);
-    let open: Vec<&str> = (steps.iter().filter(|s| s["status"] != "completed"))
-        .filter_map(|s| s["text"].as_str())
-        .collect();
-    if open.is_empty() {
+    let open = (steps.iter().filter(|s| s["status"] != "completed")).count();
+    if open == 0 {
         return out;
     }
-    // Ended: back with a result that isn't a question or a hold, said as it ended; one in review
-    // isn't done.
-    let results = open::results(&spec.dir);
-    let ended = |w: &str| {
-        let r = open::newest(&results, w)
-            .map(|(_, r)| r)
-            .filter(|r| r["how"] != "asks");
-        r.map(|r| format!("{w} ({})", open::ended(&spec.dir.with_file_name(w), r)))
-    };
-    let done: Vec<String> = (open::workers(&spec.dir, &p.entries).into_iter())
-        .filter(|(w, ..)| open.iter().any(|t| t.contains(w.as_str())))
-        .filter(|(_, _, s)| matches!(s, Standing::Back))
-        .filter_map(|(w, ..)| ended(&w))
-        .collect();
-    let done = match done.as_slice() {
-        [] => String::new(),
-        [w] => format!(", and {w}, which it names, has ended"),
-        [rest @ .., last] => format!(
-            ", and {} and {last}, which it names, have ended",
-            rest.join(", ")
-        ),
-    };
     out += &format!(
-        "Your to-do list is the old conversation's (written{}; {} of {} open){done}: bring it up to date before you go on.\n",
+        "Your to-do list is the old conversation's (written{}; {} of {} open): bring it up to date by the state above before you go on.\n",
         pointers::written(p),
-        open.len(),
+        open,
         steps.len()
     );
     out
@@ -155,6 +131,36 @@ pub(super) struct Row {
     pub words: String,
     pub said: String,
     pub running: bool,
+}
+
+/// What the worker in `dir` does now that its records don't say: none when it only runs its first
+/// turn or has no turn of the session's open.
+/// shortcut: one whose new message still waits in its queue reads as done; read the queue if seen.
+fn now(dir: &std::path::Path, back: bool) -> Option<&'static str> {
+    let link = std::fs::read(dir.join("worker.json")).ok()?;
+    let link: Value = serde_json::from_slice(&link).ok()?;
+    if link["paused"] == true {
+        return Some("paused");
+    }
+    let turn = crate::fold(dir, true).ok()?.fold.turn?;
+    let told = |id: &str| (link["report"].as_array()).is_some_and(|r| r.iter().any(|t| t == id));
+    if !told(&turn.id) && !turn.retry_of.as_deref().is_some_and(told) {
+        return None;
+    }
+    if !brigadier_frames::lock_held(&dir.join("owner.lock")) {
+        return (!back).then_some("cut off: its agent is gone");
+    }
+    let to = |who: &str| {
+        turn.asks
+            .values()
+            .any(|a| a["to"].as_str().unwrap_or("") == who)
+    };
+    match () {
+        _ if to("") => Some("waiting on the user"),
+        _ if to("parent") => Some("waiting on your answer"),
+        _ if turn.question.is_some() => Some("waiting on the user"),
+        _ => back.then_some("running again"),
+    }
 }
 
 /// The session's own workers, oldest first, and how many reviews reported to their workers.
@@ -191,7 +197,10 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 running = false;
                 "stopped; no result".into()
             }
-            Standing::Working => "running; its result comes to you by itself".into(),
+            Standing::Working => format!(
+                "{}; its result comes to you by itself",
+                now(&spec.dir.with_file_name(wid), false).unwrap_or("running")
+            ),
             Standing::Reviewed(by) if !back(by) => format!(
                 "finished; its result comes after its review {by} (since {})",
                 at(Some(record(by)), "at")
@@ -206,7 +215,8 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 continue;
             }
             Standing::Back => {
-                running = false;
+                let again = now(&spec.dir.with_file_name(wid), true);
+                running = again.is_some();
                 // Delivered only when the session's log holds the result, given and not held back;
                 // or the lead's own `wait` took it, or its carrier message reached the agent: then
                 // its record was rewritten at that moment.
@@ -234,7 +244,7 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 let how = res.map_or("finished", |x| {
                     open::ended(&spec.dir.with_file_name(wid), x)
                 });
-                match (logged.or(took), res) {
+                let last = match (logged.or(took), res) {
                     (Some(ts), _) => {
                         format!("{how}, result delivered to you at {}", clock(ts, p.end))
                     }
@@ -250,6 +260,12 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                     (None, None) => {
                         format!("{}, no result", r["state"].as_str().unwrap_or("ended"))
                     }
+                };
+                match again {
+                    Some(now) => {
+                        format!("{now}; its next result comes to you by itself; before: {last}")
+                    }
+                    None => last,
                 }
             }
         };
@@ -279,13 +295,18 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
         "\n## State now (from Brigadier's record, {})\n",
         when(p.end)
     );
-    if let Some((_, _, words, message, _)) = &newest(spec, p) {
-        let message = message
-            .as_ref()
-            .map_or(String::new(), |(_, m)| format!(". Newest message: {m}"));
-        out += &format!("- Newest from the user: {words}{message}\n");
-    }
+    out += &running(spec, f, p);
 
+    // A written one is shown whole in its own section.
+    let written = f.plan.written.as_ref().and_then(Value::as_array);
+    if written.is_none_or(|s| s.is_empty()) {
+        out += "- Your to-do list: none\n";
+    }
+    out
+}
+
+/// What it left running: its own background jobs, and the user's `!` commands.
+pub(super) fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
     let jobs = open::jobs(spec, f);
     let mut listed: Vec<String> = jobs
         .iter()
@@ -300,7 +321,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
     } else {
         listed.join("; ")
     };
-    out += &format!("- Your own background jobs still running: {listed}\n");
+    let mut out = format!("- Your own background jobs still running: {listed}\n");
     let all = open::commands(spec);
     let mut commands: Vec<String> = (all.iter().take(JOBS))
         .map(|(line, t)| format!("`{line}` (`brigadier terminal read {t}`)"))
@@ -314,27 +335,10 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
             commands.join("; ")
         );
     }
-
-    let steps = f
-        .plan
-        .written
-        .as_ref()
-        .and_then(Value::as_array)
-        .filter(|s| !s.is_empty());
-    out += &match steps {
-        Some(steps) => format!(
-            "- Your to-do list: written{}; {} of {} items not completed\n",
-            pointers::written(p),
-            steps.iter().filter(|s| s["status"] != "completed").count(),
-            steps.len()
-        ),
-        None => "- Your to-do list: none\n".into(),
-    };
     out
 }
 
-/// The work's state: branch, uncommitted files, files this conversation touched,
-/// under `was` too, a fork's source folder; and the branch, empty outside a git checkout.
+/// The work's state: branch and uncommitted files; and the branch, empty outside a git checkout.
 /// The other repos come apart, bounded by their own count, so they never push this one's out.
 pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String, String) {
     let cwd = spec.cwd.as_str();
@@ -344,39 +348,35 @@ pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String,
         work += &format!("Branch: {branch}\n");
         let dirty = git(cwd, &["status", "--porcelain"]);
         if !dirty.is_empty() {
+            // How much each tracked file's edits add and take, by its path.
+            let stat = git(
+                cwd,
+                &[
+                    "diff",
+                    "--numstat",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "HEAD",
+                ],
+            );
+            let edits: std::collections::HashMap<&str, String> = (stat.lines())
+                .filter_map(|l| l.split_once('\t'))
+                .filter_map(|(a, rest)| Some((a, rest.split_once('\t')?)))
+                .map(|(add, (cut, path))| (path, format!(" +{add} -{cut}")))
+                .collect();
+            let edit = |l: &str| {
+                let path = l.get(3..).unwrap_or("").trim_matches('"');
+                edits.get(path).cloned().unwrap_or_default()
+            };
             work += &format!(
                 "Uncommitted:\n{}",
                 fill(
-                    dirty.lines().map(|l| format!("  {l}\n")),
+                    dirty.lines().map(|l| format!("  {l}{}\n", edit(l))),
                     WORK / 2,
                     "`git status`"
                 )
             );
         }
-    }
-    let since = p.starts.last().map(|(at, _)| at.as_str());
-    let from_here = since
-        .and_then(|s| p.entries.iter().position(|e| e.at == s))
-        .unwrap_or(0);
-    let mut touched: Vec<&str> = vec![];
-    for e in p.entries[from_here..].iter().rev() {
-        for file in &e.files {
-            let base = [Some(spec.cwd.as_str()), was];
-            let rel = base
-                .into_iter()
-                .flatten()
-                .find_map(|b| file.strip_prefix(b)?.strip_prefix('/'));
-            let file = rel.unwrap_or(file);
-            if touched.len() < 15 && !touched.contains(&file) {
-                touched.push(file);
-            }
-        }
-    }
-    if !touched.is_empty() {
-        work += &format!(
-            "Files touched lately, newest first: {}\n",
-            touched.join(", ")
-        );
     }
     (work, super::repos::others(spec, p, was), branch)
 }

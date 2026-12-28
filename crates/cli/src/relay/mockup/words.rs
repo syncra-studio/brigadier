@@ -3,13 +3,16 @@
 
 use super::rounds::Started;
 use brigadier_core::board::{Board, Frame};
+use brigadier_core::standing::extensions;
 
 /// `brigadier help mockup`: all the chat's own agent has to know.
 pub const HELP: &str = "MOCKUPS: sets of designs the user tries, comments on and has built. Each draw is a new round, with its own card in the chat. A worker draws them: never draw, or open its files or pictures, yourself.
 
 brigadier mockup draw \"<set>\" --level 0|1|2 --count <n> \"<words>\"   a new set
 brigadier mockup draw \"<set>\" --design \"<name>\"… \"<words>\"        its next round
-brigadier mockup build <design>     brigadier mockup list
+brigadier mockup continue \"<set>\"
+brigadier mockup build <design>
+brigadier mockup list
 
 1) Before a new set, ask both on one question card, before any research. Skip one only if the user's words in this chat answer it.
    - How many directions? One, Three, Five (--count)
@@ -24,6 +27,11 @@ brigadier mockup build <design>     brigadier mockup list
 4) After a draw, end your turn: you hear when it's ready. Don't wait, and don't describe the designs.
 A question: answer it, change nothing. \"Build this\": run build, never build it yourself. Until then leave the app's code alone.
 ";
+
+/// The forms a worker of a set can run, for a wrong call of its own.
+pub(super) const WORKER: &str = "brigadier mockup look <page> [--width <pixels>] [--click \"<words>\"] [--type \"<text>\"] [--press <key>]
+brigadier mockup building <local address or picture file>
+brigadier mockup built <local address or picture file>";
 
 /// How a page is written, checked and shown: in the drawing worker's brief alone.
 const GUIDE: &str = include_str!("guide.txt");
@@ -140,14 +148,16 @@ pub(super) fn told(b: &Board, now: &Started) -> String {
 }
 
 /// The brief of the worker that draws a set, for the round `of`: with the `change` the user wants
-/// now where designs of it are there.
+/// now where designs of it are there, and the extensions `on`.
 pub(super) fn designer(
     b: &Board,
     folder: &str,
     app: &str,
     change: Option<&str>,
     of: &str,
+    on: &[String],
 ) -> String {
+    let look = extensions::words("look", on).concat();
     let screen = match b.screen.as_str() {
         "phone" => "a phone",
         _ => "a desktop",
@@ -178,7 +188,7 @@ Commit nothing and start no server.
 The user holds each design next to the best product they know, and picks one or none. A safe one fails: today's screen with its parts moved around, a layout any app could have, or a look that is a little off from their own app. So does one that works and that nobody would want.
 They watch an empty card in the chat till the first design is in it, then see each one get better. Don't dawdle, but thinking first is worth the wait.
 
-1) See the app with your own eyes: its code doesn't tell you how it looks. Use the picture the user gave, or today.png beside your pages. Else get one of this screen, or of the screen nearest to it, and keep it there as today.png: `brigadier browser` where the app is served already, `brigadier computer` for a desktop app that is open, a running simulator, or a picture in the project. Only look: click, type and start nothing in the user's own app. Then learn the screen from its own files. With no picture to be had in a few tries, make one: lay the screen out as it is today from its real parts and markup in a today.html, look at it at `--width 1440`, or 393 for a phone, so that only you see it, save that picture as today.png and delete today.html, but keep its code: step 3 is built from it. Of a part you will import, print only its props and one place that uses it; look up a class or a color by its name. Never print a whole stylesheet or a folder of files: it fills your memory, and the user waits minutes while it is cleared.
+1) See the app with your own eyes: its code doesn't tell you how it looks. Use the picture the user gave, or today.png beside your pages. Else get one of this screen, or of the screen nearest to it, and keep it there as today.png: `brigadier browser` where the app is served already{look}, or a picture in the project. Only look: click, type and start nothing in the user's own app. Then learn the screen from its own files. With no picture to be had in a few tries, make one: lay the screen out as it is today from its real parts and markup in a today.html, look at it at `--width 1440`, or 393 for a phone, so that only you see it, save that picture as today.png and delete today.html, but keep its code: step 3 is built from it. Of a part you will import, print only its props and one place that uses it; look up a class or a color by its name. Never print a whole stylesheet or a folder of files: it fills your memory, and the user waits minutes while it is cleared.
 2) Think before you draw, and write it down in a few lines for yourself. Who opens this screen, how often, to do what, and what slows them down today? How do the two or three best products at this same job solve it, and why does that work? Search the web for it if you can. Then give each design one idea that takes a step or a choice away, or shows what the user had to look for. Say in one sentence what is new in it and what the eye goes to first. If the sentence could be \"today's screen, but\", or two designs could share it, find another. An idea the user described above stays theirs: make it as strong as it can be.
 3) First make what always stands around the screen, such as a sidebar and a top bar, in a file of its own that every design uses. Where you laid today's screen out from its real parts, that is this file already: only take out what your designs replace. Hold its picture next to the real one till they match: colors, sizes, spacing, icons. A part of the app you can't import, copy: its markup and classes as they are, never your own version of it.
 4) Draw one at a time, each in a page of its own, named as the design is: \"Waiting for you\" is waiting-for-you.html. Files already in that folder are this set's own: go on from them. A first version is the screen at rest, with its real content. The first look at it is `brigadier mockup look \"{folder}/<its file>.html\"`, with nothing after it: it gives you its picture and puts it in front of the user, who has only an empty card till then. Put right only what is broken in it, then draw the next, till every design is there. What opens, narrow widths and polish come after.

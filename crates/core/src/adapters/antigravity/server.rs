@@ -76,7 +76,7 @@ pub(super) struct State {
     pub(super) ask_card: Option<String>,
     /// What goes to agy once its question is answered, kept across a Stop for the next prompt.
     held: Vec<Value>,
-    /// Deny reasons for agy's next prompt, apart from `held`: Stop drops them.
+    /// Answers in the user's own words, for agy's next prompt, apart from `held`: Stop drops them.
     pub(super) notes: Vec<Value>,
     /// Steers agy hasn't read yet, oldest first: held, or sent and waiting for its next step.
     steers: Vec<steer::Steer>,

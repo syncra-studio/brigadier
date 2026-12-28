@@ -48,25 +48,31 @@ function snapshot(owner: string): Record<string, unknown> {
   const { tabs, active } = tabsOf(owner);
   const tab = tabs.find((t) => t.id === active);
   const page = tab?.kind === "browser" ? browserPage(tab.id) : undefined;
-  if (page) lastPage.set(owner, tab!.id);
-  // On the Chat tab, the page they came from to ask about it, while its tab is open.
-  const left = tab ? undefined : tabs.find((t) => t.kind === "browser" && t.id === lastPage.get(owner));
-  const seen = page ?? (left && browserPage(left.id));
+  const review = tab?.kind === "review" ? shown('[data-slot="review-tab"]') : undefined;
+  const view = {
+    ...(tab?.kind === "file" && { file: fileFocus(tab.target) }),
+    ...(review && { review: { scope: tab?.scope ?? "last", file: topOf(review, '[data-slot="review-file"]')?.getAttribute("data-path") ?? tab?.target, split: review.hasAttribute("data-split") } }),
+  };
+  if (page || view.file || view.review) lastTab.set(owner, { id: tab!.id, ...view });
+  // On the Chat tab, the only one with a composer, the page, file or review they came from to ask about it, while its tab is open.
+  const last = tab ? undefined : lastTab.get(owner);
+  const left = last && tabs.find((t) => t.id === last.id);
+  const seen = page ?? (left?.kind === "browser" ? browserPage(left.id) : undefined);
   const kinds: Record<string, number> = {};
   for (const t of tabs) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
   const dock = dockOf(owner), panel = panelNow(owner);
   const views = viewsOf(owner);
   // The device the user sees: the panel's in front, else one in a corner or its own window.
   const device = (panel.open && panel.device && views.active) || views.pips[0]?.device || views.windows[0]?.device;
-  const review = tab?.kind === "review" ? shown('[data-slot="review-tab"]') : undefined;
   const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? sideFocus() : tab ? undefined : cardFocus(owner);
   return {
     screen: settingsOpen() ? "settings" : "session",
     space: activeSpace(),
     tab: tab ? { id: tab.id, kind: tab.kind, title: page?.title ?? mockup?.title ?? "", target: tab.target ?? "" } : { id: CHAT, kind: "chat" },
     tabs: { count: tabs.length, kinds },
-    ...(tab?.kind === "file" && { file: fileFocus(tab.target) }),
-    ...(review && { review: { scope: tab?.scope ?? "last", file: topOf(review, '[data-slot="review-file"]')?.getAttribute("data-path") ?? tab?.target, split: review.hasAttribute("data-split") } }),
+    ...view,
+    ...(left && last?.file && { file: { ...last.file, away: true } }),
+    ...(left && last?.review && { review: { ...last.review, away: true } }),
     ...(seen && { browser: { tabId: (tab ?? left)!.id, title: seen.title, url: seen.url, loading: seen.loading, failed: !!seen.failed, error: seen.error ?? undefined, tabs: kinds.browser ?? 0, ...(left && { away: true }) } }),
     ...(mockup && { mockup }),
     terminal: { open: dock.open, id: dock.open ? termsOf(owner).front : undefined },
@@ -75,8 +81,8 @@ function snapshot(owner: string): Record<string, unknown> {
   };
 }
 
-/** By session, the browser tab in front last: the user leaves the page for the chat to ask about it. */
-const lastPage = new Map<string, string>();
+/** By session, the page, file or review tab in front last, a file's or review's as it was seen. */
+const lastTab = new Map<string, { id: string; file?: object; review?: object }>();
 
 /** By session, the design its chat showed last: sending "build this" scrolls the card away. */
 const lastSeen = new Map<string, ReturnType<typeof designOf>>();
@@ -112,9 +118,12 @@ export function useFocus(owner: string): void {
       if (told.get(owner) === focus) return;
       ask({ op: "focus_set", session: owner, focus: JSON.parse(focus) }, (reply) => reply.ok && told.set(owner, focus));
     };
+    // From the first change, never put off by the next: typing and a chat that scrolls fire all the time.
     const soon = () => {
-      clearTimeout(timer);
-      timer = setTimeout(publish, WAIT_MS);
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        publish();
+      }, WAIT_MS);
     };
     // Back at the Mac: the phone may have told its own view since (mobile/src/mac/focus.ts), so tell this one again.
     const back = (e: Event) => e.target === window && (told.delete(owner), soon());

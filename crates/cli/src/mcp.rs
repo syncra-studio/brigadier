@@ -225,13 +225,16 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
 }
 
 /// The server `name` names: by its own name, else by the one `mcp list` gives for the name its
-/// plugin has in an agent's own config, `plugin:slack:slack` [D23].
+/// plugin has in an agent's own config, `plugin:slack:slack` [D23], else by its library name, as
+/// the start text gives it (`my-db` for an agent's `my_db`).
 fn named<'a>(all: &'a [Value], name: &str) -> Option<&'a Value> {
     let short = match name.strip_prefix("plugin:") {
         Some(rest) => rest.rsplit(':').next().unwrap_or(rest),
         None => name,
     };
-    (all.iter().find(|s| s["name"] == name)).or_else(|| all.iter().find(|s| s["name"] == short))
+    (all.iter().find(|s| s["name"] == name))
+        .or_else(|| all.iter().find(|s| s["name"] == short))
+        .or_else(|| (all.iter()).find(|s| core::library::key_name(str(&s["name"])) == name))
 }
 
 fn str(v: &Value) -> &str {

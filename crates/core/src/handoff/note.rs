@@ -11,11 +11,15 @@ pub(super) const CONVERSATIONS: usize = 5;
 /// A worker's last words on its line, in characters.
 const SAID: usize = 160;
 
+/// A worker's link to its lead, or none for any other session.
+pub(super) fn link(spec: &Spec) -> Option<serde_json::Value> {
+    let link = std::fs::read(spec.dir.join("worker.json")).ok()?;
+    serde_json::from_slice(&link).ok()
+}
+
 /// The brief a worker started from, its lead's words, from its link [plan D3006].
 pub(super) fn brief(spec: &Spec) -> Option<String> {
-    let link = std::fs::read(spec.dir.join("worker.json")).ok()?;
-    let link: serde_json::Value = serde_json::from_slice(&link).ok()?;
-    Some(link["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())
+    Some(link(spec)?["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())
 }
 
 /// Each of the session's workers on one line, running ones first, then the newest finished,
@@ -51,4 +55,16 @@ pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> String {
         out += &format!("- {reviews} reviews reported to their workers, not you\n");
     }
     out
+}
+
+/// Who answered for the user [O50].
+pub(super) fn by(by: &str) -> &str {
+    match by {
+        "parent" => "your lead",
+        "relayed" => "the user, through your lead",
+        "overnight" | "decided" => "Overnight",
+        "review" => "the reviewer",
+        "brigadier" => "Brigadier",
+        other => other,
+    }
 }

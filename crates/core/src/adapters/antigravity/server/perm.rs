@@ -4,21 +4,17 @@
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::{claude, guard};
-use brigadier_frames::commands::unwrap_shell;
+use crate::adapters::{antigravity::hooks, claude, guard};
+use brigadier_frames::commands::asked_line;
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// The keys agy's tools name a command's folder by.
-const CWD: [&str; 5] = [
-    "Cwd",
-    "cwd",
-    "WorkingDirectory",
-    "working_dir",
-    "workingDir",
-];
+/// The command line a tool's raw input names, if any.
+fn command(raw: &Value) -> Option<&str> {
+    hooks::COMMAND.iter().find_map(|k| raw[*k].as_str())
+}
 
 fn handle_request(st: &mut State, v: Value) {
     let method = s(&v, &["method"]);
@@ -44,10 +40,7 @@ fn handle_request(st: &mut State, v: Value) {
         return;
     }
     // Computer-use (osascript/cliclick) and raw agent CLI spawn guards.
-    let cmd = tc["rawInput"]["CommandLine"]
-        .as_str()
-        .or_else(|| tc["rawInput"]["command"].as_str())
-        .unwrap_or("");
+    let cmd = command(&tc["rawInput"]).unwrap_or("");
     // A device opened, booted or driven past `brigadier sim`, while Simulators is on and the user
     // didn't ask for it; a kill by name.
     let data = st.session_dir.parent().and_then(|p| p.parent());
@@ -57,7 +50,7 @@ fn handle_request(st: &mut State, v: Value) {
     let title = s(tc, &["title"]).split('(').next().unwrap_or("");
     let tool = tc["name"].as_str().unwrap_or(title);
     let mcp = tc["_meta"]["mcpServerName"].is_string();
-    // Its reason, as every other agent hears it, goes as its next prompt, as a user's deny's does.
+    // Its reason goes with agy's next step, as a user's deny's does: the reply here takes none.
     let why = match cmd.is_empty() {
         true => mcp
             .then(|| guard::device::mcp(tool, guard::device::SHELL))
@@ -72,16 +65,19 @@ fn handle_request(st: &mut State, v: Value) {
         let kind = tc["kind"].as_str().unwrap_or(tool);
         let input =
             json!({"tool_name": kind, "tool_input": tc["rawInput"], "locations": tc["locations"]});
-        let cwd = (CWD.iter()).find_map(|k| tc["rawInput"][k].as_str().filter(|c| !c.is_empty()));
-        guard::worker::refused(&input, cmd, Some(&st.session_dir), cwd.map(Path::new))
+        let cwd = (hooks::FOLDER.iter())
+            .find_map(|k| tc["rawInput"][*k].as_str().filter(|c| !c.is_empty()))
+            .map(Path::new);
+        // Then a folder chat's edit in a repo's own checkout [D494].
+        guard::worker::refused(&input, cmd, Some(&st.session_dir), cwd).or_else(|| {
+            let files = guard::worker::files(kind, &input);
+            crate::folder::edit_refused(&files, cwd.unwrap_or(Path::new("/")), &st.session_dir)
+        })
     });
     if let Some(why) = why {
         emit("brigadier.denied", json!({}));
-        st.notes.push(json!({"type": "text", "text": why}));
+        hooks::inject(&st.session_dir, &why);
         respond_perm(st, rid, deny_id);
-        if st.elicit.is_none() && st.awaiting.is_empty() {
-            st.flush_held = true;
-        }
         return;
     }
     // Native questions share session/request_permission with toolCallId starting with `interaction_`.
@@ -96,12 +92,14 @@ fn handle_request(st: &mut State, v: Value) {
         );
         return;
     }
-    // Live Full level, pure `brigadier` CLI calls in Auto, a worker's own edit or any command the
-    // guards passed (its agy asks for every command and each fenced edit) but a tool call through
-    // `brigadier mcp`, which asks as a direct one does, or a session grant.
+    // Live Full level, pure `brigadier` CLI calls (on Ask only those that run nothing else), in Auto
+    // a worker's own edit or any command the guards passed (its agy asks for every command and each
+    // fenced edit) but a tool call through `brigadier mcp`, which asks as a direct one does, or a
+    // session grant.
     let worker = !st.fences.is_empty() && !relays(cmd);
     if st.level == "full"
-        || (st.level == "auto" && !cmd.is_empty() && (worker || guard::line::calls(cmd)))
+        || (st.level == "auto" && !cmd.is_empty() && worker)
+        || guard::line::calls(cmd, st.level == "auto")
         || (st.level == "auto" && fenced(&st.fences, tc))
         || grant_covers(&st.grants, tc, cmd)
     {
@@ -142,8 +140,7 @@ fn relays(cmd: &str) -> bool {
 /// copies in [D56], as every other agent's shell hook makes it: on a thread of its own, so agy's
 /// other messages and a Stop go on. A Stop meanwhile answers it cancelled, and it's never judged.
 pub(super) fn request(state: &super::Shared, v: Value) {
-    let raw = &v["params"]["toolCall"]["rawInput"];
-    let cmd = raw["CommandLine"].as_str().or(raw["command"].as_str());
+    let cmd = command(&v["params"]["toolCall"]["rawInput"]);
     let mut st = state.lock().unwrap();
     let builds =
         v["method"] == "session/request_permission" && cmd.is_some_and(guard::steer::builds);
@@ -196,12 +193,14 @@ pub(super) fn cancel(st: &mut State) {
 }
 
 /// A shell command another guard refuses, with its reason: the user's apps driven in front of
-/// them, an agent's CLI started, a kill by name, a page opened in another browser.
+/// them, an agent's CLI started, a kill by name, a page opened in another browser, a commit that
+/// credits an agent.
 fn guarded(cmd: &str, data: Option<&Path>) -> Option<String> {
     (claude::hooks::drives(cmd).then(|| claude::hooks::refusal(data.unwrap_or(Path::new("")))))
         .or_else(|| guard::starts_agent(cmd).map(|cli| guard::refusal(&cli)))
         .or_else(|| guard::steer::kills(cmd))
         .or_else(|| guard::browser::opens(cmd))
+        .or_else(|| guard::steer::attribution(cmd))
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {
@@ -256,7 +255,7 @@ fn grant_covers(grants: &[Value], tc: &Value, cmd: &str) -> bool {
     let unwrapped = if cmd.is_empty() {
         String::new()
     } else {
-        unwrap_shell(cmd)
+        asked_line(cmd)
     };
     let path = tc["rawInput"]["Path"]
         .as_str()
@@ -266,7 +265,16 @@ fn grant_covers(grants: &[Value], tc: &Value, cmd: &str) -> bool {
     grants.iter().any(|g| {
         let pat = g["grant"]["pattern"].as_str().unwrap_or("");
         match g["grant"]["scope"].as_str() {
+            // A server's tool by the whole line: unwrapping drops what follows a shell's script.
+            Some("command") if crate::agent::mcp_prefix(pat).is_some() => {
+                cmd == pat || crate::agent::mcp_prefix(cmd).as_deref() == Some(pat)
+            }
             Some("command") => !unwrapped.is_empty() && unwrapped == pat,
+            Some("tool") => {
+                cmd.is_empty()
+                    && crate::adapters::antigravity::servers::server_tool(tc).as_deref()
+                        == Some(pat)
+            }
             Some("edits") => {
                 !path.is_empty() && !pat.is_empty() && std::path::Path::new(path).starts_with(pat)
             }
