@@ -95,9 +95,7 @@ pub(super) fn android(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, S
 pub(super) fn reader() -> Option<String> {
     match manifest() {
         Some(m) => m.reader,
-        None => dev_reader()
-            .and_then(|d| fs::read(d).ok())
-            .map(|b| sha256(&b)),
+        None => dev_reader().and_then(|d| download::sha256(&d).ok()),
     }
 }
 
@@ -115,7 +113,7 @@ pub(super) fn reader_file(data: &Path, pin: &str) -> Option<PathBuf> {
     };
     // Not a link: the check and the push read one file.
     let plain = fs::symlink_metadata(&dex).is_ok_and(|e| e.is_file());
-    (plain && sha256(&fs::read(&dex).ok()?) == pin).then_some(dex)
+    (plain && download::sha256(&dex).ok()? == pin).then_some(dex)
 }
 
 const DEX: &str = "brigadier-reader.dex";
@@ -123,14 +121,6 @@ const DEX: &str = "brigadier-reader.dex";
 fn dev_reader() -> Option<PathBuf> {
     let dex = std::env::current_exe().ok()?.with_file_name(DEX);
     (cfg!(debug_assertions) && dex.is_file()).then_some(dex)
-}
-
-fn sha256(b: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(b)
-        .iter()
-        .map(|x| format!("{x:02x}"))
-        .collect()
 }
 
 /// The download's helper inside APP: Brigadier Simulator's on macOS, brigadier-android elsewhere.
@@ -149,7 +139,7 @@ fn sealed(app: &Path, m: &Manifest) -> bool {
     let exe = exe(app);
     // A link could point the check at one file and the launch at another.
     let plain = fs::symlink_metadata(&exe).is_ok_and(|e| e.is_file());
-    plain && fs::read(&exe).is_ok_and(|b| sha256(&b) == m.seal)
+    plain && download::sha256(&exe).is_ok_and(|s| s == m.seal)
 }
 
 enum State {

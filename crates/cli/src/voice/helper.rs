@@ -3,7 +3,6 @@
 
 use crate::download;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
@@ -71,7 +70,7 @@ fn sealed(app: &Path, m: &Pin) -> bool {
     }
     let path = exe(app);
     let plain = fs::symlink_metadata(&path).is_ok_and(|e| e.is_file());
-    plain && fs::read(&path).is_ok_and(|b| sha256_hex(&b) == m.seal)
+    plain && download::sha256(&path).is_ok_and(|s| s == m.seal)
 }
 
 pub(super) fn fetch(root: &Path, offline: &str, mismatch: &str) -> Result<(), String> {
@@ -153,11 +152,4 @@ pub(super) fn resolve(root: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other(
         "Couldn't find brigadier-voice beside brigadier.",
     ))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
