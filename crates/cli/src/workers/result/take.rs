@@ -335,23 +335,22 @@ pub fn unreported(data: &Path, wid: &str, f: &Fold) -> Vec<String> {
 /// it's moved before it's sent, as a rebirth's is, so the message never goes with the report left
 /// behind.
 pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std::io::Result<()> {
-    let Some(mut l) = link(data, wid) else {
-        return Ok(());
-    };
-    if !hands_on(&mut l, f, turn) {
-        return Ok(());
-    }
-    if !l.report.iter().any(|r| r == cid) {
-        l.report.push(cid.into());
-    }
-    if l.review["state"] == "sent" && crate::workers::review::is_fix(&l.review, f, turn) {
-        let mut on = l.review["fix_on"].as_array().cloned().unwrap_or_default();
-        if !on.iter().any(|x| x == cid) {
-            on.push(cid.into());
+    relinked(data, wid, |l| {
+        if !hands_on(l, f, turn) {
+            return false;
         }
-        l.review["fix_on"] = on.into();
-    }
-    write_json(&core::session_dir(data, wid).join("worker.json"), &l)
+        if !l.report.iter().any(|r| r == cid) {
+            l.report.push(cid.into());
+        }
+        if l.review["state"] == "sent" && crate::workers::review::is_fix(&l.review, f, turn) {
+            let mut on = l.review["fix_on"].as_array().cloned().unwrap_or_default();
+            if !on.iter().any(|x| x == cid) {
+                on.push(cid.into());
+            }
+            l.review["fix_on"] = on.into();
+        }
+        true
+    })
 }
 
 /// A switch of `wid` at its fix turn's limit hands over to the message sent since (`fix`), or

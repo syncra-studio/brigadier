@@ -13,7 +13,7 @@ mod into;
 
 use into::lock;
 
-use super::{Link, link, read_json, write_json};
+use super::{Link, link, read_json, relink, write_json};
 use crate::control::enter;
 use brigadier_core as core;
 use brigadier_frames::log;
@@ -428,7 +428,7 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
     if core::session::retired(&dir).is_none() && link(data, wid).is_some() {
         save(&dir, &s);
         if state == "merged" {
-            landed(data, &dir, wid);
+            landed(data, wid);
         }
     }
     drop(in_line);
@@ -476,11 +476,12 @@ fn each(
 }
 
 /// Its worker.json marked landed and merged: its last task's.
-fn landed(data: &Path, dir: &Path, wid: &str) {
-    if let Ok(_queue) = crate::queue::hold(dir)
-        && let Some(mut l) = link(data, wid).filter(|l| l.last["how"].is_string())
-    {
-        (l.last["landed"], l.last["merged"]) = (true.into(), true.into());
-        let _ = write_json(&dir.join("worker.json"), &l);
-    }
+fn landed(data: &Path, wid: &str) {
+    let _ = relink(data, wid, |l| {
+        let ended = l.last["how"].is_string();
+        if ended {
+            (l.last["landed"], l.last["merged"]) = (true.into(), true.into());
+        }
+        ended
+    });
 }

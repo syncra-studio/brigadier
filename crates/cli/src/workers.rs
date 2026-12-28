@@ -140,26 +140,21 @@ pub(crate) fn link(data: &Path, id: &str) -> Option<Link> {
     read_json(&core::session_dir(data, id).join("worker.json"))
 }
 
-/// Changes `wid`'s link under its queue lock, as a parent's message adds its report there.
-pub(crate) fn relink(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> io::Result<()> {
-    let _lock = queue::hold(&core::session_dir(data, wid))?.0;
-    relinked(data, wid, f)
+/// Changes `id`'s link under its queue lock, as every write of it but its first, so none is lost.
+/// `f` says whether to write. Never under a session's fence, which is waited on under this lock.
+pub(crate) fn relink(data: &Path, id: &str, f: impl FnOnce(&mut Link) -> bool) -> io::Result<()> {
+    let _lock = queue::hold(&core::session_dir(data, id))?.0;
+    relinked(data, id, f)
 }
 
 /// The same, for a caller that holds the lock.
-pub(crate) fn relinked(
-    data: &Path,
-    wid: &str,
-    f: impl FnOnce(&mut Link) -> bool,
-) -> io::Result<()> {
-    let dir = core::session_dir(data, wid);
-    let Some(mut l) = link(data, wid) else {
-        return Ok(());
-    };
-    match f(&mut l) {
-        true => write_json(&dir.join("worker.json"), &l),
-        false => Ok(()),
+pub(crate) fn relinked(data: &Path, id: &str, f: impl FnOnce(&mut Link) -> bool) -> io::Result<()> {
+    if let Some(mut l) = link(data, id)
+        && f(&mut l)
+    {
+        write_json(&core::session_dir(data, id).join("worker.json"), &l)?;
     }
+    Ok(())
 }
 
 pub(crate) fn record(data: &Path, pid: &str, wid: &str) -> Option<Record> {
@@ -360,16 +355,18 @@ fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
     // Marked ended before its stop, so nothing sent to it meanwhile goes in [D96]; a finished
     // one keeps how it finished. Its stopped turn's result, if it has one, says more. One that ended
     // at its limit still waits in its row, so its Stop ends that wait.
-    if let Ok(_lock) = queue::hold(&core::session_dir(data, wid))
-        && let Some(mut l) = link(data, wid).filter(|l| {
-            l.paused || l.last.is_null() || l.last["how"] == "limit" || at_work(data, wid, &all)
-        })
-    {
-        l.paused = false;
-        // Who ended it (`who`: whose `brigadier stop`), for its result: one the user's goes quietly [D330].
-        let who = (by == "agent").then_some(top);
-        l.last = row::stopped(&l.last, by, who);
-        write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
+    if let Ok(_lock) = queue::hold(&core::session_dir(data, wid)) {
+        relinked(data, wid, |l| {
+            let open = l.paused || l.last.is_null() || l.last["how"] == "limit";
+            if !open && !at_work(data, wid, &all) {
+                return false;
+            }
+            l.paused = false;
+            // Who ended it (`who`: whose `brigadier stop`), for its result: one the user's goes quietly [D330].
+            let who = (by == "agent").then_some(top);
+            l.last = row::stopped(&l.last, by, who);
+            true
+        })?;
     }
     let pid = parent_of(data, top, wid).unwrap_or_else(|| top.into());
     let line = if by == "agent" { "lead" } else { "user" }; // its line names it [C76]
