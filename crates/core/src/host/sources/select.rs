@@ -1,6 +1,6 @@
 //! Forge account selector parsing, strict GitHub account validation, and query-host matching.
 
-use super::super::{github, hosted_slug, query};
+use super::super::{github, hosted_slug, query, repo::valid_host};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::host) enum Forge {
@@ -40,38 +40,13 @@ fn valid_login(login: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn valid_host(host: &str) -> bool {
-    if host.is_empty() || host.len() > 253 || (!host.contains('.') && !host.contains(':')) {
-        return false;
-    }
-    let (name, port) = match host.rsplit_once(':') {
-        Some((h, p)) => (h, Some(p)),
-        None => (host, None),
-    };
-    if let Some(p) = port
-        && (p.is_empty()
-            || p.len() > 5
-            || !p.bytes().all(|b| b.is_ascii_digit())
-            || p.parse::<u16>().is_err())
-    {
-        return false;
-    }
-    !name.is_empty()
-        && name.split('.').all(|label| {
-            !label.is_empty()
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        })
-}
-
 /// Validates a space or project `github_account`: either a bare GitHub login or a strictly
 /// formatted `github:<host>:<login>` selector. Rejects other forges and malformed values.
 pub fn is_valid_github_account(raw: &str) -> bool {
     if let Some(rest) = raw.strip_prefix("github:") {
-        return rest
-            .rsplit_once(':')
-            .is_some_and(|(host, login)| valid_host(host) && valid_login(login));
+        return rest.rsplit_once(':').is_some_and(|(host, login)| {
+            host.len() <= 253 && valid_host(host) && valid_login(login)
+        });
     }
     valid_login(raw)
 }
