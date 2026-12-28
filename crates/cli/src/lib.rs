@@ -63,6 +63,7 @@ mod start;
 mod storage;
 mod suggest;
 mod switching;
+pub mod table;
 mod tabs;
 pub mod tool_server;
 pub mod usage;
@@ -82,6 +83,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
+use table::Ids;
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter()
@@ -207,18 +209,16 @@ const HOME_DRAFT: &str = "@home";
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let cmd = args.first().map(String::as_str).unwrap_or("");
+    let row = table::row(cmd);
     // Every session id this command names, checked before any path is built from it [D706].
-    let ids = match cmd {
-        "status" | "up" | "archive" => &args[1..],
-        "app" | "draw" => args.get(2..3).unwrap_or_default(),
-        "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
-        | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
-        | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
-        | "storage" | "voice" | "sim" | "pins" | "schedule" | "space" | "folder" | "pick"
-        | "quit" => &[][..],
-        _ => &args[1.min(args.len())..2.min(args.len())],
+    let named = row.map_or(Ids::First, |r| r.ids);
+    let ids = match named {
+        Ids::Zero => &[][..],
+        Ids::All => &args[1..],
+        Ids::Second => args.get(2..3).unwrap_or_default(),
+        Ids::First | Ids::Home | Ids::Homes => args.get(1..2).unwrap_or_default(),
     };
-    let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
+    let home = matches!(named, Ids::Home | Ids::Homes);
     // `host @`: the Code Review page, which names no folder [D159].
     let page = cmd == "host" && args.get(1).is_some_and(|a| a == core::host::REVIEW);
     let checked = |a: &&String| {
@@ -229,9 +229,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             && !page
     };
     for id in ids.iter().filter(checked) {
-        let bare = id
-            .strip_prefix("@home:")
-            .filter(|_| matches!(cmd, "tabs" | "draft"));
+        let bare = id.strip_prefix("@home:").filter(|_| named == Ids::Homes);
         core::check_id(bare.unwrap_or(id))?;
     }
     // A paired device's own draft and files, its slot named last, by the daemon alone [D51].
@@ -240,242 +238,236 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     {
         return attach::slot::run(data, rest, device);
     }
-    match cmd {
-        // A new chat from Home's draft (`--home`) is kept in its book until it settles [C65].
-        "start" => match attach::book::opt(args, "--home") {
-            Some(key) if key == HOME_DRAFT || key.starts_with("@home:") => {
-                start::from_home(data, args, key)
-            }
-            Some(_) => Err(io::Error::other(USAGE)),
-            None => start(data, args),
-        },
-        "warm" => start::warm(data, args),
-        "send" => {
-            let dir = core::session_dir(data, arg(args, 1)?);
-            attach::book::going(&attach::book::Place::Session(dir, None), args, |a| {
-                send(data, a)
-            })
+    row.map_or(unknown as table::Run, |r| r.run)(data, args)
+}
+
+/// A new chat from Home's draft (`--home`) is kept in its book until it settles [C65].
+fn start_chat(data: &Path, args: &[String]) -> io::Result<Value> {
+    match attach::book::opt(args, "--home") {
+        Some(key) if key == HOME_DRAFT || key.starts_with("@home:") => {
+            start::from_home(data, args, key)
         }
-        // The user saw the session up to `at`, the end time its row showed; it only moves on [D173].
-        "seen" => {
-            let (id, at) = (arg(args, 1)?, arg(args, 2)?);
-            let at: u64 = at
-                .parse()
-                .map_err(|_| io::Error::other(format!("bad time {at:?}")))?;
-            core::load(data, id)?;
-            let dir = core::session_dir(data, id);
-            // Mark unread: seen up to the end before its last, so that last one is news again.
-            if has(args, "--unread") {
-                core::write_atomic(&dir.join("seen"), at.to_string().as_bytes())?;
-                return Ok(json!({"ok": true, "at": index::touched(&dir)}));
-            }
-            core::host::opened(&dir)?;
-            let old: u64 = fs::read_to_string(dir.join("seen"))
-                .ok()
-                .and_then(|s| s.trim().parse().ok())
-                .unwrap_or(0);
-            if at > old {
-                core::write_atomic(&dir.join("seen"), at.to_string().as_bytes())?;
-            }
-            Ok(json!({"ok": true, "at": index::touched(&dir)}))
-        }
-        // The user's own marks, one small file each in the session's folder [D185, D186]. Each
-        // answers the folder's time after the write: the row that shows it has `touched` as late.
-        // `pin --at` and `place` are a drag's: the place it was let go in its list, a sort key as
-        // the list's own (pin time, last send). A place holds until the next send moves it up.
-        "rename" | "pin" | "place" | "join" | "snooze" => {
-            let id = arg(args, 1)?;
-            let mut spec = core::load(data, id)?;
-            let dir = core::session_dir(data, id);
-            let key = |at: &str| {
-                at.parse::<u64>()
-                    .map_err(|_| io::Error::other(format!("bad place {at:?}")))
-            };
-            match args[0].as_str() {
-                "rename" => return rename::run(data, args),
-                "pin" if has(args, "--off") => index::clear_mark(&dir, "pinned")?,
-                "pin" => {
-                    let at = flag(args, "--at")
-                        .map(key)
-                        .transpose()?
-                        .unwrap_or_else(log::now_ms);
-                    core::write_atomic(&dir.join("pinned"), at.to_string().as_bytes())?
-                }
-                "place" if has(args, "--off") => index::clear_mark(&dir, "placed")?,
-                // Out of the Inbox's way till `until` (ms), or back now [snooze].
-                "snooze" if has(args, "--off") => index::clear_mark(&dir, "snoozed")?,
-                "snooze" => core::write_atomic(
-                    &dir.join("snoozed"),
-                    key(arg(args, 2)?)?.to_string().as_bytes(),
-                )?,
-                "place" => {
-                    let at = key(arg(args, 2)?)?;
-                    core::write_atomic(
-                        &dir.join("placed"),
-                        format!("{at} {}", log::now_ms()).as_bytes(),
-                    )?
-                }
-                // A chat, with no checkout of its own, joins a project; a session in a repo stays in its own.
-                _ => {
-                    let project = core::projects::get(data, arg(args, 2)?)?;
-                    if Path::new(&spec.cwd) != dir.join("scratch") {
-                        return Err(io::Error::other(
-                            "It works in its own repository, so it stays in its project.",
-                        ));
-                    }
-                    spec.project = Some(project.id);
-                    core::write_atomic(
-                        &dir.join("session.json"),
-                        serde_json::to_string_pretty(&spec)?.as_bytes(),
-                    )?;
-                    // Out of a folder that no longer takes it.
-                    let _ = core::spaces::settle(data);
-                }
-            }
-            Ok(json!({"ok": true, "at": index::touched(&dir)}))
-        }
-        "label" => labels::run(data, args),
-        "draft" if matches!(arg(args, 2), Ok("retry" | "adopt" | "drop")) => {
-            let place = attach::place(data, arg(args, 1)?, None)?;
-            attach::book::ops(&place, args, |a| match a[0].as_str() {
-                "send" => send(data, a),
-                "start" => start(data, a),
-                _ => queue::run(data, a),
-            })
-        }
-        "draft" => attach::kept(data, args, None),
-        // The live card's small picture, sent by this Mac's window alone.
-        "attach" if matches!(arg(args, 2), Ok("live")) => {
-            let dir = core::load(data, arg(args, 1)?)?.dir;
-            core::images::keep_live(&dir, arg(args, 3)?, arg(args, 4)?)?;
-            Ok(json!({"ok": true}))
-        }
-        "attach" | "note" => attach::run(data, args, None),
-        "command" => command::run(data, args),
-        "commands" => commands::run(data, args),
-        "status" => {
-            let all = procs::all();
-            let ids: Vec<String> = if has(args, "--all") {
-                core::sessions(data)
-            } else {
-                args[1..].to_vec()
-            };
-            let mut stdout = io::stdout().lock();
-            for id in &ids {
-                let s = status_of(data, id, &all)
-                    .unwrap_or_else(|e| json!({"id": id, "ok": false, "error": e.to_string()}));
-                if !heard(writeln!(stdout, "{s}"))? {
-                    break;
-                }
-            }
-            Ok(Value::Null)
-        }
-        "quit" if has(args, "--check") => Ok(sessions::quit_check(data)),
-        "quit" => Ok(sessions::quit(data)),
-        "stop" => queue::stop(data, arg(args, 1)?, "user", None).inspect(|_| {
-            workers::still(data, &args[1]);
-            if let Some(l) = workers::link(data, &args[1]) {
-                workers::stop_review(data, &l.parent, &args[1], "user");
-            }
-        }),
-        "workers" => workers::run(data, args),
-        "peers" => peers::run(data, args),
-        "rewind" => rewind::run(data, args),
-        "fork" => fork::run(data, args),
-        "side" => side::run(data, args),
-        "tabs" | "terminal" | "shell" => tabs::run(data, args),
-        "browser" => browser::run(data, args),
-        "computer" => computer::run(data, args),
-        "sim" => sim::run(data, args),
-        "voice" => voice::run(data, args),
-        "mods" => mods::run(data, args),
-        "offer" => offer::app(data, args),
-        "chips" => chips::run(data, args),
-        "queue" if args.get(2).is_some_and(|a| a == "add") => {
-            let dir = core::session_dir(data, arg(args, 1)?);
-            attach::book::going(&attach::book::Place::Session(dir, None), args, |a| {
-                queue::run(data, a)
-            })
-        }
-        "queue" => queue::run(data, args),
-        "recover" => {
-            let id = arg(args, 1)?;
-            let reply = queue::recover(data, id, false)?;
-            // Its agent's reply to what it sent is waited for here, with no lock held [D66].
-            let cid = reply["cid"].as_str().unwrap_or("").to_string();
-            Ok(core::applied(&core::session_dir(data, id), &cid, reply))
-        }
-        "archive" | "restore" | "delete" | "jobs" | "audit" => sessions::run(data, args),
-        "feedback" => feedback::run(data, args),
-        "title" => rename::title(data, args),
-        "level" => control::level(data, args),
-        "overnight" => overnight::run(data, args),
-        "answer" => control::answer(data, args),
-        "app" => mcp::app::run(data, args),
-        "draw" => draw::app(data, args),
-        "up" => (args[1..].iter())
-            .try_for_each(|id| owner::ensure(data, &core::load(data, id)?))
-            .map(|()| json!({"ok": true})),
-        "mockup" => relay::mockup::app(data, args),
-        "owner" => Ok(
-            json!({"pid": owner::pid(data, arg(args, 1)?), "state": format!("{:?}", owner::state(data, arg(args, 1)?))}),
-        ),
-        "read" => out::read(data, arg(args, 1)?, args),
-        // (proposed) A diagnostic: the thread the app draws, from the same fold [D64, D65].
-        "thread" => out::thread(data, arg(args, 1)?),
-        "index" => index::rebuild(data, has(args, "--cold")),
-        "git" => git::run(data, args),
-        "source" => git::source(data, args),
-        "panel" => panel::run(data, args),
-        "host" => host::run(data, args),
-        "agents" | "setup" | "profile" | "projects" | "forges" => setup::run(data, args),
-        "settings" => settings::run(data, args),
-        "routing" => routing::run(data, args),
-        "plugins" => plugins::run(data, args),
-        "pins" => pins::run(data, args),
-        "space" | "folder" => spaces::run(data, args),
-        "schedule" => schedules::run(data, args),
-        "models" | "set" => models::run(data, args),
-        "pick" => models::pick(data, args),
-        "accounts" | "switching" | "switch" | "rebirth" | "reconnect" => accounts::run(data, args),
-        "reset" => accounts::run(data, args),
-        "awake" => settings::awake(data, args),
-        "storage" => storage::run(data, args),
-        "transcript" => {
-            let id = arg(args, 1)?;
-            let spec = core::load(data, id)?;
-            // A tool may be announced at start and again at its end: count it once, by id. Ids are
-            // only unique within a turn (a backend may number them afresh per process).
-            let (mut texts, mut turn, mut tools) = (0u64, 0u64, std::collections::BTreeSet::new());
-            core::read(&spec.dir, |i| match i["kind"].as_str() {
-                Some("text") => texts += 1,
-                Some("turn_start") => turn += 1,
-                // A subagent's own steps are in its own transcript, not the parent's.
-                Some("tool") if i["parent"].is_null() => {
-                    tools.insert((turn, i["id"].as_str().unwrap_or("").to_string()));
-                }
-                _ => {}
-            })?;
-            let tools = tools.len();
-            let f = core::fold(&spec.dir, true)?;
-            let theirs: Vec<Value> = f
-                .fold
-                .resume
-                .iter()
-                .filter_map(|(b, r)| {
-                    adapters::get(b)?
-                        .transcript(&spec, r)
-                        .map(|(x, t)| json!({"backend": b, "texts": x, "tools": t}))
-                })
-                .collect();
-            Ok(json!({"ok": true, "ours": {"texts": texts, "tools": tools}, "theirs": theirs}))
-        }
-        "help" | "--help" | "-h" => Ok(json!({"ok": true, "text": USAGE})),
-        "" => Err(io::Error::other(USAGE)),
-        _ => Err(io::Error::other(format!(
-            "`brigadier {cmd}` isn't a command. `brigadier help` lists them."
-        ))),
+        Some(_) => Err(io::Error::other(USAGE)),
+        None => start(data, args),
     }
+}
+
+fn message(data: &Path, args: &[String]) -> io::Result<Value> {
+    let dir = core::session_dir(data, arg(args, 1)?);
+    attach::book::going(&attach::book::Place::Session(dir, None), args, |a| {
+        send(data, a)
+    })
+}
+
+/// The user saw the session up to `at`, the end time its row showed; it only moves on [D173].
+fn seen(data: &Path, args: &[String]) -> io::Result<Value> {
+    let (id, at) = (arg(args, 1)?, arg(args, 2)?);
+    let at: u64 = at
+        .parse()
+        .map_err(|_| io::Error::other(format!("bad time {at:?}")))?;
+    core::load(data, id)?;
+    let dir = core::session_dir(data, id);
+    // Mark unread: seen up to the end before its last, so that last one is news again.
+    if has(args, "--unread") {
+        core::write_atomic(&dir.join("seen"), at.to_string().as_bytes())?;
+        return Ok(json!({"ok": true, "at": index::touched(&dir)}));
+    }
+    core::host::opened(&dir)?;
+    let old: u64 = fs::read_to_string(dir.join("seen"))
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    if at > old {
+        core::write_atomic(&dir.join("seen"), at.to_string().as_bytes())?;
+    }
+    Ok(json!({"ok": true, "at": index::touched(&dir)}))
+}
+
+/// The user's own marks, one small file each in the session's folder [D185, D186]. Each
+/// answers the folder's time after the write: the row that shows it has `touched` as late.
+/// `pin --at` and `place` are a drag's: the place it was let go in its list, a sort key as
+/// the list's own (pin time, last send). A place holds until the next send moves it up.
+fn mark(data: &Path, args: &[String]) -> io::Result<Value> {
+    let id = arg(args, 1)?;
+    let mut spec = core::load(data, id)?;
+    let dir = core::session_dir(data, id);
+    let key = |at: &str| {
+        at.parse::<u64>()
+            .map_err(|_| io::Error::other(format!("bad place {at:?}")))
+    };
+    match args[0].as_str() {
+        "rename" => return rename::run(data, args),
+        "pin" if has(args, "--off") => index::clear_mark(&dir, "pinned")?,
+        "pin" => {
+            let at = flag(args, "--at")
+                .map(key)
+                .transpose()?
+                .unwrap_or_else(log::now_ms);
+            core::write_atomic(&dir.join("pinned"), at.to_string().as_bytes())?
+        }
+        "place" if has(args, "--off") => index::clear_mark(&dir, "placed")?,
+        // Out of the Inbox's way till `until` (ms), or back now [snooze].
+        "snooze" if has(args, "--off") => index::clear_mark(&dir, "snoozed")?,
+        "snooze" => core::write_atomic(
+            &dir.join("snoozed"),
+            key(arg(args, 2)?)?.to_string().as_bytes(),
+        )?,
+        "place" => {
+            let at = key(arg(args, 2)?)?;
+            core::write_atomic(
+                &dir.join("placed"),
+                format!("{at} {}", log::now_ms()).as_bytes(),
+            )?
+        }
+        // A chat, with no checkout of its own, joins a project; a session in a repo stays in its own.
+        _ => {
+            let project = core::projects::get(data, arg(args, 2)?)?;
+            if Path::new(&spec.cwd) != dir.join("scratch") {
+                return Err(io::Error::other(
+                    "It works in its own repository, so it stays in its project.",
+                ));
+            }
+            spec.project = Some(project.id);
+            core::write_atomic(
+                &dir.join("session.json"),
+                serde_json::to_string_pretty(&spec)?.as_bytes(),
+            )?;
+            // Out of a folder that no longer takes it.
+            let _ = core::spaces::settle(data);
+        }
+    }
+    Ok(json!({"ok": true, "at": index::touched(&dir)}))
+}
+
+fn draft(data: &Path, args: &[String]) -> io::Result<Value> {
+    if matches!(arg(args, 2), Ok("retry" | "adopt" | "drop")) {
+        let place = attach::place(data, arg(args, 1)?, None)?;
+        return attach::book::ops(&place, args, |a| match a[0].as_str() {
+            "send" => send(data, a),
+            "start" => start(data, a),
+            _ => queue::run(data, a),
+        });
+    }
+    attach::kept(data, args, None)
+}
+
+fn attach_file(data: &Path, args: &[String]) -> io::Result<Value> {
+    // The live card's small picture, sent by this Mac's window alone.
+    if matches!(arg(args, 2), Ok("live")) {
+        let dir = core::load(data, arg(args, 1)?)?.dir;
+        core::images::keep_live(&dir, arg(args, 3)?, arg(args, 4)?)?;
+        return Ok(json!({"ok": true}));
+    }
+    attach::run(data, args, None)
+}
+
+fn status(data: &Path, args: &[String]) -> io::Result<Value> {
+    let all = procs::all();
+    let ids: Vec<String> = if has(args, "--all") {
+        core::sessions(data)
+    } else {
+        args[1..].to_vec()
+    };
+    let mut stdout = io::stdout().lock();
+    for id in &ids {
+        let s = status_of(data, id, &all)
+            .unwrap_or_else(|e| json!({"id": id, "ok": false, "error": e.to_string()}));
+        if !heard(writeln!(stdout, "{s}"))? {
+            break;
+        }
+    }
+    Ok(Value::Null)
+}
+
+fn quit(data: &Path, args: &[String]) -> io::Result<Value> {
+    Ok(if has(args, "--check") {
+        sessions::quit_check(data)
+    } else {
+        sessions::quit(data)
+    })
+}
+
+fn stop(data: &Path, args: &[String]) -> io::Result<Value> {
+    queue::stop(data, arg(args, 1)?, "user", None).inspect(|_| {
+        workers::still(data, &args[1]);
+        if let Some(l) = workers::link(data, &args[1]) {
+            workers::stop_review(data, &l.parent, &args[1], "user");
+        }
+    })
+}
+
+fn queued(data: &Path, args: &[String]) -> io::Result<Value> {
+    if args.get(2).is_none_or(|a| a != "add") {
+        return queue::run(data, args);
+    }
+    let dir = core::session_dir(data, arg(args, 1)?);
+    attach::book::going(&attach::book::Place::Session(dir, None), args, |a| {
+        queue::run(data, a)
+    })
+}
+
+fn recover(data: &Path, args: &[String]) -> io::Result<Value> {
+    let id = arg(args, 1)?;
+    let reply = queue::recover(data, id, false)?;
+    // Its agent's reply to what it sent is waited for here, with no lock held [D66].
+    let cid = reply["cid"].as_str().unwrap_or("").to_string();
+    Ok(core::applied(&core::session_dir(data, id), &cid, reply))
+}
+
+fn up(data: &Path, args: &[String]) -> io::Result<Value> {
+    (args[1..].iter())
+        .try_for_each(|id| owner::ensure(data, &core::load(data, id)?))
+        .map(|()| json!({"ok": true}))
+}
+
+fn owner_of(data: &Path, args: &[String]) -> io::Result<Value> {
+    Ok(
+        json!({"pid": owner::pid(data, arg(args, 1)?), "state": format!("{:?}", owner::state(data, arg(args, 1)?))}),
+    )
+}
+
+fn transcript(data: &Path, args: &[String]) -> io::Result<Value> {
+    let id = arg(args, 1)?;
+    let spec = core::load(data, id)?;
+    // A tool may be announced at start and again at its end: count it once, by id. Ids are
+    // only unique within a turn (a backend may number them afresh per process).
+    let (mut texts, mut turn, mut tools) = (0u64, 0u64, std::collections::BTreeSet::new());
+    core::read(&spec.dir, |i| match i["kind"].as_str() {
+        Some("text") => texts += 1,
+        Some("turn_start") => turn += 1,
+        // A subagent's own steps are in its own transcript, not the parent's.
+        Some("tool") if i["parent"].is_null() => {
+            tools.insert((turn, i["id"].as_str().unwrap_or("").to_string()));
+        }
+        _ => {}
+    })?;
+    let tools = tools.len();
+    let f = core::fold(&spec.dir, true)?;
+    let theirs: Vec<Value> = f
+        .fold
+        .resume
+        .iter()
+        .filter_map(|(b, r)| {
+            adapters::get(b)?
+                .transcript(&spec, r)
+                .map(|(x, t)| json!({"backend": b, "texts": x, "tools": t}))
+        })
+        .collect();
+    Ok(json!({"ok": true, "ours": {"texts": texts, "tools": tools}, "theirs": theirs}))
+}
+
+fn usage(_: &Path, _: &[String]) -> io::Result<Value> {
+    Ok(json!({"ok": true, "text": USAGE}))
+}
+
+/// No such command here: `remote` is the daemon's own.
+fn unknown(_: &Path, args: &[String]) -> io::Result<Value> {
+    Err(match args.first().map_or("", String::as_str) {
+        "" => io::Error::other(USAGE),
+        cmd => io::Error::other(format!(
+            "`brigadier {cmd}` isn't a command. `brigadier help` lists them."
+        )),
+    })
 }
 
 /// Removes a file that may already be gone.
