@@ -345,7 +345,8 @@ fn order(dir: &Path, f: &Frame, was: Option<String>) -> String {
 3. Change the real screen in small edits that each leave it working. It fills its window edge to edge and resizes with it: no wrapper that centres it, caps its width or draws a window around it.
 4. Look at it with `brigadier mockup look <its local address>`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.
 5. Compare it with the design's picture. Fix everything that differs in layout, words, components, colours and spacing, and look again until only what you mean to differ does.
-6. Then `brigadier mockup built <its local address or picture file>`. End your turn by naming, in plain words, only what you left different from the design on purpose; if nothing, just say it's built.",
+6. The design is a sketch of one moment, at one width, in one theme and one language. Finish what it leaves out, in its style and by the project's own rules: what each control does and opens, the empty, loading and error states and long text, every width the screen is used at, the keyboard, light and dark, and each language, where the project has them. Go through it from start to end with real clicks and keys, `brigadier mockup look <address> --width <pixels> --click \"<words>\" --press <key>`, and fix what breaks.
+7. Then `brigadier mockup built <its local address or picture file>`. End your turn by naming, in plain words, only what you left different from the design on purpose; if nothing, just say it's built.",
         f.name,
         f.id,
         sources(dir, f)
