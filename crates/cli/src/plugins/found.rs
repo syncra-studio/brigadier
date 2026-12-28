@@ -14,7 +14,7 @@ use std::path::Path;
 /// after (`ask`), outside the library's lock, so nothing waits on a server that doesn't answer.
 pub(super) fn sync(data: &Path) -> io::Result<()> {
     let mut items = library::saved_items(data)?;
-    let all = projects::list(data).unwrap_or_default();
+    let all = projects::list(data)?;
     let mine: Vec<Value> = (items.iter().filter(|i| i["found"].is_null()))
         .cloned()
         .collect();

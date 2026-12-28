@@ -442,8 +442,9 @@ fn remove_skill(data: &Path, mut items: Vec<Value>, at: usize) -> io::Result<()>
     let item = items.remove(at);
     let key = str(&item["key"]);
     let mut gone = library::saved_removed(data)?;
-    // `found::sync` below reads it too: failing there, the skill would be gone already.
+    // `found::sync` below reads them too: failing there, the skill would be gone already.
     library::switches(data)?;
+    projects::list(data)?;
     if !gone.iter().any(|k| k == key) {
         gone.push(key.into());
         library::save_removed(data, &gone)?;
