@@ -1,8 +1,8 @@
 //! Opening a turn, the change lines that precede its message, and the line its end leaves.
 
 use super::{Open, Thread};
-use crate::adapters::s;
 use crate::fold::Turn;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 impl Thread {

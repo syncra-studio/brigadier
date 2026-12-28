@@ -70,7 +70,7 @@ fn google(data: &Path, serial: &str) -> Result<(Read, String, Option<Vec<f64>>),
         .and_then(|sdk| setup::android_cli(data, &sdk))
         .map(|mut c| {
             c.args(["layout", "--flat", &format!("--device={serial}")]);
-            let o = brigadier_core::adapters::setup::run(&mut c, 30)?;
+            let o = brigadier_frames::system::run(&mut c, 30)?;
             let out = String::from_utf8_lossy(&o.stdout).into_owned();
             match out.find('[') {
                 Some(i) if o.status.success() => serde_json::from_str(&out[i..])

@@ -1,8 +1,10 @@
 //! Parses JSON lines emitted by `brigadier helper antigravity` into Brigadier's neutral `Event`s.
 
-use super::super::{Done, Event, Tool, asked_line, change, classify, s, shell_step, unwrap_shell};
+use super::super::{Done, Event, Tool, change, classify, shell_step};
 use super::hooks::{COMMAND, FOLDER};
 use super::servers::server_tool;
+use brigadier_frames::commands::{asked_line, unwrap_shell};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 pub fn parse(line: &str) -> Vec<Event> {

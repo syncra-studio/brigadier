@@ -16,30 +16,12 @@ use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Runs read-only git in `dir` with sanitized env, no hooks/fsmonitor, and a 30s timeout.
+/// Runs read-only git in `dir` by `core::git::command`, with a 30s timeout.
 pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let mut cmd = brigadier_frames::spawn::git();
-    for k in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-    ] {
-        cmd.env_remove(k);
-    }
+    let mut cmd = core::git::command(Path::new(dir));
     // No lock on an index its worker's own git may be using.
-    cmd.env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        ])
-        .arg("-C")
-        .arg(dir)
-        .args(args);
-    let out = core::adapters::setup::run(&mut cmd, 30).ok()?;
+    cmd.env("GIT_OPTIONAL_LOCKS", "0").args(args);
+    let out = brigadier_frames::system::run(&mut cmd, 30).ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())

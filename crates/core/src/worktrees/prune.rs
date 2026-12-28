@@ -100,7 +100,7 @@ pub(super) fn unregister(owned: &Owned) -> io::Result<()> {
 
 /// Canonicalizes `path` even when its leaf (or trailing dirs) was already moved or removed,
 /// by canonicalizing the deepest existing ancestor and rejoining the remaining components.
-fn canonical_existing(path: &Path) -> Option<PathBuf> {
+pub(crate) fn canonical_existing(path: &Path) -> Option<PathBuf> {
     if let Ok(c) = brigadier_frames::canonical(path) {
         return Some(c);
     }

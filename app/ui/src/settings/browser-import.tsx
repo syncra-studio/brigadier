@@ -189,7 +189,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
           ) : list.status === "error" ? (
             <ErrorLine error={list.message} size="sm" className="px-1" />
           ) : list.sources.length === 0 ? (
-            <EmptyState variant="centered" icon={Globe} title="No browsers found" detail="Install one and look again, or import a password manager's file in Settings › Brigadier Vault." />
+            <EmptyState variant="centered" icon={Globe} title="Nothing to import yet" detail="No browser here has anything to bring over. Use one and look again, or import a password manager's file in Settings › Brigadier Vault." />
           ) : (
             <div className="flex flex-col gap-3">
               <BrowserCardGrid glass sources={list.sources} selectedKey={selected?.key ?? null} nowMs={list.atMs} onSelect={setSelectedKey} onConfirm={openFor} />

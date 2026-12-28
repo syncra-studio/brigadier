@@ -4,6 +4,7 @@
  * policy doesn't let it fetch its own files.
  */
 
+import { intro } from "./api";
 import { INTRO_T } from "./intro-canvas";
 
 const GAIN = 1;
@@ -19,6 +20,7 @@ let loading: Promise<{ context: AudioContext; buffer: AudioBuffer }> | null = nu
 /** Starts loading and decoding the sound, so the intro can start with it. Safe to call again. */
 export function preloadWelcomeSound(): Promise<{ context: AudioContext; buffer: AudioBuffer }> {
   loading ??= (async () => {
+    if (!(await intro.canSound())) throw new Error("the speaker is also a microphone");
     const context = new AudioContext();
     try {
       const { default: dataUrl } = await import("./welcome-sound.m4a?inline");

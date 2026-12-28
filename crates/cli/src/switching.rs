@@ -6,8 +6,8 @@ mod pick;
 pub mod rebirth;
 pub mod reconnect;
 
-use crate::accounts::{STORE, accounts_of, agent, load, save};
-use crate::owner;
+use crate::accounts::{accounts_of, agent, change, load, save};
+use crate::{flag, owner};
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
 use brigadier_core::{self as core, Spec, fold};
@@ -19,11 +19,6 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    let i = args.iter().position(|a| a == name)?;
-    args.get(i + 1).map(String::as_str)
-}
-
 /// How long an account that hit its limit is skipped by an automatic pick when its CLI gave no
 /// reset time: 5 hours, the shortest plan window (proposed).
 const SKIP_MS: u64 = 5 * 3600 * 1000;
@@ -31,8 +26,7 @@ const SKIP_MS: u64 = 5 * 3600 * 1000;
 /// `switching --agents on|off`: once every account of an agent is out, move to the next agent, or
 /// wait for the reset [D182]. The confirmation before turning it on is the app's.
 pub fn set(data: &Path, args: &[String]) -> io::Result<Value> {
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     // `--accounts`: a limit moves to the agent's other accounts, off till the user turns it on
     // [session-design-research D100].
     for (k, key) in [("--agents", "agents"), ("--accounts", "move_accounts")] {
@@ -406,9 +400,12 @@ fn attempt(
     if some("gained") || some("lost") {
         target.connections = c;
     }
-    // A fix turn's queue lock is taken before the fence, as a send and a rewind take them [JR-FX2].
+    // The queue lock a fix turn's mark or a worker's save needs is taken before the fence, as a
+    // send and a rewind take them [JR-FX2].
     let fix = link.as_ref().filter(|l| l.review["fix"].is_string());
-    let queue = fix.map(|_| crate::queue::hold(&spec.dir)).transpose()?;
+    let saves = worker && !ran.is_null();
+    let queue = (saves || fix.is_some()).then(|| crate::queue::hold(&spec.dir));
+    let queue = queue.transpose()?;
     let (_fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
@@ -429,7 +426,8 @@ fn attempt(
         let fix = l.review["fix"].as_str().filter(|_| next.is_some());
         crate::workers::handing(data, id, fix)?;
     }
-    drop(queue);
+    // Kept to the save, so a later switch's never comes before it.
+    let _queue = queue.filter(|_| saves);
     // Its limited turn's end, as a send's `before` takes it: this launch is no send, and the
     // daemon's own pass may come only after it, when the next turn has begun.
     core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
@@ -441,9 +439,12 @@ fn attempt(
         crate::queue::late(data, id);
     }
     // The turn it carries on reports in place of the one cut, by the log [D2041].
-    if reply["ok"] == true && worker && !ran.is_null() {
+    if reply["ok"] == true && saves {
         let why = ran["fell_back"].as_str().map(String::from);
-        crate::routing::set_ran(data, id, ran)?;
+        crate::workers::relinked(data, id, |l| {
+            l.ran = ran;
+            true
+        })?;
         let key = format!("moved:{}", log::now_ms());
         crate::accounts::told(data, id, why.as_deref(), &key)?;
     }

@@ -6,7 +6,7 @@ use super::measured::{measured_in, summed_stat};
 use super::review::{self, last_by};
 use super::{Res, open, path_of, standing, take, told};
 use crate::owner;
-use crate::workers::{Link, git, read_json, write_json};
+use crate::workers::{Link, git, relink, write_json};
 use brigadier_core::{self as core};
 use brigadier_frames::log;
 use serde_json::{Value, json};
@@ -311,7 +311,8 @@ pub(in crate::workers) fn write_as(
         });
     if let Some(r) = repeat {
         // Its wake settled all the same (`told`, `over` see the file); a string, read as no result.
-        let _one = review::lock_at(&core::session_dir(data, &l.parent).join("results.lock"))?;
+        let _one =
+            brigadier_frames::wait_lock(&core::session_dir(data, &l.parent).join("results.lock"))?;
         if !path.exists() {
             write_json(&path, &format!("repeats {}", r.id))?;
         }
@@ -394,7 +395,10 @@ pub(in crate::workers) fn write_as(
     }
     let tries = l.asked["skill"]["tries"].is_string(); // Overnight's own: it said it with `tried`.
     let res = Res {
-        id: format!("r{}", core::adapters::uuid()[..13].replace('-', "")),
+        id: format!(
+            "r{}",
+            brigadier_frames::system::uuid()[..13].replace('-', "")
+        ),
         wid: wid.into(),
         turn: turn.into(),
         how: how.into(),
@@ -421,25 +425,22 @@ pub(in crate::workers) fn write_as(
     core::mkdir_in(data, &l.parent, "results")?;
     {
         // The daemon and the parent's own `wait` may both write it: the first one's stands.
-        let _one = review::lock_at(&core::session_dir(data, &l.parent).join("results.lock"))?;
+        let _one =
+            brigadier_frames::wait_lock(&core::session_dir(data, &l.parent).join("results.lock"))?;
         if path.exists() {
             return Ok(());
         }
         write_json(&path, &res)?;
     }
-    let link_path = dir.join("worker.json");
-    if dir.exists()
-        && let Ok(_lock) = crate::queue::hold(&dir)
-        && let Some(mut l) = read_json::<Link>(&link_path)
-    {
+    let _ = relink(data, wid, |l| {
         // With no commits of its own, nothing of its own waits to land: "Finished", not "not merged" [O18 N2].
         let landed = landed || commits == 0;
         l.last = json!({"how": how, "at": res.at, "landed": landed, "merged": merged,
             "commits": commits, "added": added, "removed": removed, "cause": cause,
             "cut": how == "failed" && cut && error.is_none()});
         crate::routing::real(&dir, &mut l.ran);
-        let _ = write_json(&link_path, &l);
-    }
+        true
+    });
     crate::queue::wake::now();
     // Its row says how it ended before its parent hears it: never done in the chat, working beside it.
     crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref().or(error));

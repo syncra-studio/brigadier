@@ -110,10 +110,7 @@ pub(super) fn cap(text: &str) -> String {
     if text.len() <= crate::agent::CAP {
         return text.to_string();
     }
-    let mut to = ROOM;
-    while !text.is_char_boundary(to) {
-        to -= 1;
-    }
+    let to = text.floor_char_boundary(ROOM);
     format!(
         "{}\n[cut: {} more bytes; read less with --query]",
         &text[..to],

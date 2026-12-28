@@ -2,10 +2,10 @@
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, Timing, base_env, cli_home, probe_as, version,
+    Retune, Rewound, base_env, cli_home, files::shell_home, probe_as, version,
 };
-use crate::Spec;
 use crate::fold::Boundary;
+use crate::{Run, Spec};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ impl Adapter for Codex {
         "Codex"
     }
     fn access(&self, check: &Value, model: &Value) -> super::Access {
-        models::access(check, model)
+        super::Access::of(check, model)
     }
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
     fn glance(&self, models: &[super::ModelInfo]) -> Option<String> {
@@ -53,13 +53,8 @@ impl Adapter for Codex {
         self.glance(models)
     }
 
-    // `agents.default_subagent_*` are defaults its `spawn_agent` overrides [D376].
     fn draws_first(&self) -> bool {
         true
-    }
-
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Defaults
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
@@ -99,6 +94,8 @@ impl Adapter for Codex {
             plain_label: Some("ChatGPT"),
             requirement: Some("Needs ChatGPT Plus or higher"),
             connected_note: None,
+            docs: Some("https://developers.openai.com/codex/cli"),
+            changelog: Some("https://github.com/openai/codex/releases"),
         }
     }
 
@@ -144,7 +141,7 @@ impl Adapter for Codex {
 
     /// `codex login status` exits 0 when signed in and says how on stderr. Only the kind of
     /// sign-in is kept: its API-key line shows part of the key.
-    fn check(&self, spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
+    fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
         let out = probe_as(spec, exe, cwd, &[], &["login", "status"], 15)?;
         let said = String::from_utf8_lossy(&out.stderr).to_string()
             + &String::from_utf8_lossy(&out.stdout);
@@ -199,10 +196,6 @@ impl Adapter for Codex {
         record::projects(self.name())
     }
 
-    fn per_turn(&self) -> bool {
-        false
-    }
-
     fn warms(&self) -> bool {
         true
     }
@@ -213,53 +206,43 @@ impl Adapter for Codex {
         &["codex-code-mode-host", "node_repl"]
     }
 
-    /// Each line to the helper is one request to its server, applied only once its reply names it.
-    fn acks(&self) -> bool {
-        true
-    }
-
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }
 
     fn can(&self) -> Can {
-        Can {
-            steer: true,
-            stop: true,
-            resume: true,
-            levels: &["ask", "auto", "full"],
-        }
+        Can::ALL
     }
 
     /// Level, model and effort ride on the next `turn/start`, checked with it [D222]; a mapped call's (`control::mapped`).
-    fn retune(&self, last: &Spec, next: &Spec) -> Retune {
+    fn retune(&self, last: &Run, next: &Run) -> Retune {
         control::mapped::retune(last, next)
     }
 
-    fn retune_live(&self, last: &Spec, next: &Spec) -> Retune {
+    fn retune_live(&self, last: &Run, next: &Run) -> Retune {
         control::mapped::live(last, next)
     }
 
-    fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+    fn control(&self, spec: &Run, msg: &Value) -> Result<Delivery, String> {
         control::control(spec, msg)
     }
 
-    fn command(&self, spec: &Spec, name: &str) -> Result<Delivery, String> {
+    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
         control::command(spec, name)
     }
 
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        control::shared(&Spec::default(), Some(folder))
+        control::shared(&Run::own_login(&Spec::default()), Some(folder))
     }
-    fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
         control::shared(spec, folder)
     }
-    fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
+    fn launched_servers(&self, spec: &Run) -> Vec<Value> {
         control::servers(spec)
     }
 
     /// Its compact, the commands mapped to calls, and its skills, its plugins' too (`control::skills`).
-    fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
+    fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         let skills = control::skills(cwd, run);
         events::own().into_iter().chain(skills).collect()
     }
@@ -267,7 +250,7 @@ impl Adapter for Codex {
         &["imagegen"]
     }
 
-    fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
+    fn launch(&self, spec: &Run, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default();
         let helper = brigadier_frames::beside("brigadier");
         let mut open = control::open(spec, resume);
@@ -277,10 +260,6 @@ impl Adapter for Codex {
             .into_iter()
             .flat_map(|f| f.as_array().cloned().unwrap_or_default()))
         .filter_map(|f| f.as_str().map(String::from));
-        // A rebirth's fresh thread gets the old one's own compaction [archived-bench D55].
-        if let Some(item) = record::compaction(spec, spec.opts.get("reborn_from")) {
-            open["inject"] = json!([item]);
-        }
         let open = json!({"open": open, "grants": spec.grants, "id": spec.cid});
         let lines = [Some(open), text.map(|t| control::turn(spec, t))];
         Launch {
@@ -295,7 +274,7 @@ impl Adapter for Codex {
         }
     }
 
-    fn encode(&self, spec: &Spec, text: &str) -> String {
+    fn encode(&self, spec: &Run, text: &str) -> String {
         format!("{}{}\n", control::redial(spec), control::turn(spec, text))
     }
 
@@ -303,19 +282,38 @@ impl Adapter for Codex {
         events::parse(line)
     }
 
-    fn timing(&self) -> Timing {
-        Timing {
-            silent_ms: 20_000,
-            stall_ms: 120_000,
-            no_start_ms: 30_000,
-        }
-    }
-
     fn api_host(&self) -> Option<String> {
         Some("api.openai.com:443".into())
     }
 
-    fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
+    fn overhead(&self) -> u64 {
+        18_862
+    }
+
+    /// Its mapped call runs it as `review/start`.
+    fn review(&self) -> Option<&'static str> {
+        Some("review")
+    }
+
+    fn reach(&self) -> Option<&'static dyn super::reach::Reach> {
+        Some(&Codex)
+    }
+
+    fn drive(&self, input: &Value) -> Option<Value> {
+        rules::drive(input)
+    }
+
+    /// What lands within 150 ms goes at once [D48].
+    // shortcut: each its own `turn/steer`, back to back; merge them if Codex ever takes them apart.
+    fn gather_ms(&self) -> u64 {
+        150
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        vec![shell_home("CODEX_HOME", ".codex").join("AGENTS.md")]
+    }
+
+    fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         let names = spawned(self, spec, resume);
         let mut paths = rollouts(
             &cli_home(spec, ".codex", ""),
@@ -330,7 +328,7 @@ impl Adapter for Codex {
 
     /// The thread and the Auto reviewers that worked for it, each by its own id; the thread goes
     /// last, so a retry after a failure can still find them [D35].
-    fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
+    fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
         let mut ids = helpers(&cli_home(spec, ".codex", ""), &spawned(self, spec, resume));
         ids.push(resume.to_string());
         for id in &ids {
@@ -340,7 +338,7 @@ impl Adapter for Codex {
     }
 
     /// Its record keeps each message with the id `turn/start` gave it.
-    fn accepted(&self, spec: &Spec, resume: &str, cid: &str) -> bool {
+    fn accepted(&self, spec: &Run, resume: &str, cid: &str) -> bool {
         let found = rollouts(&cli_home(spec, ".codex", ""), &[format!("-{resume}.jsonl")]);
         found.iter().any(|path| {
             std::fs::read_to_string(path).is_ok_and(|all| {
@@ -356,7 +354,7 @@ impl Adapter for Codex {
     }
 
     /// Before the first turn, a new thread; otherwise a fork that ends at the last turn kept.
-    fn rewind(&self, spec: &Spec, _resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
+    fn rewind(&self, spec: &Run, _resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         let Some(kept) = cut.kept else {
             return Ok(Rewound {
                 fresh: true,
@@ -384,18 +382,18 @@ impl Adapter for Codex {
     }
 
     /// Its original never changes: whether or not a fork was made, this cut didn't take.
-    fn landed(&self, spec: &Spec, resume: &str, cut: &Cut, at: u64) -> Landing {
+    fn landed(&self, spec: &Run, resume: &str, cut: &Cut, at: u64) -> Landing {
         if let (Some(kept), Some(exe)) = (cut.kept, self.exe()) {
             models::drop_fork(spec, &exe, Path::new(&spec.cwd), &kept.conv, resume, at);
         }
         Landing::NotApplied
     }
 
-    fn lost(&self, spec: &Spec, resume: &str) -> bool {
+    fn lost(&self, spec: &Run, resume: &str) -> bool {
         record::lost(spec, resume)
     }
 
-    fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
+    fn transcript(&self, spec: &Run, resume: &str) -> Option<(u64, u64)> {
         record::transcript(self, spec, resume)
     }
 
@@ -408,7 +406,7 @@ impl Fork for Codex {
     /// `thread/fork` with the fork's folder as the server's, on the source's account [D1089].
     fn fork(
         &self,
-        spec: &Spec,
+        spec: &Run,
         at: &Boundary,
         _next: Option<&Boundary>,
         cwd: &Path,
@@ -425,13 +423,13 @@ impl Fork for Codex {
         })
     }
 
-    fn forks(&self, spec: &Spec, conv: &str) -> Option<Vec<String>> {
+    fn forks(&self, spec: &Run, conv: &str) -> Option<Vec<String>> {
         models::forks(spec, &self.exe()?, Path::new(&spec.cwd), conv)
     }
 
     fn unfork(
         &self,
-        spec: &Spec,
+        spec: &Run,
         conv: &str,
         before: &[String],
         owned: &BTreeSet<String>,

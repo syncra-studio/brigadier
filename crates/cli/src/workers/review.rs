@@ -55,7 +55,7 @@ pub(super) use line::{held, last_by, said};
 use next::{again, next, past};
 use result::Of;
 use serde_json::{Value, json};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -128,17 +128,7 @@ fn save(data: &Path, id: &str, l: &Link) -> io::Result<()> {
 /// Held while a review moves on, across the daemon's pass and a parent's `wait`; a review's
 /// reservation takes it once, in `make::start` or in the step that starts it, never twice.
 pub(crate) fn lock(data: &Path) -> io::Result<fs::File> {
-    lock_at(&data.join("review.lock"))
-}
-
-pub(super) fn lock_at(path: &Path) -> io::Result<fs::File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
-    file.lock()?;
-    Ok(file)
+    brigadier_frames::wait_lock(&data.join("review.lock"))
 }
 
 /// w185's review note [D2038], into `into`'s log.

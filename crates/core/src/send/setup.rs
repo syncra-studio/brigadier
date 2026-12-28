@@ -3,7 +3,7 @@
 use super::{CONFIRM_WAIT, Call, Running, level};
 use crate::adapters::{self, Delivery, Retune};
 use crate::fold::Fold;
-use crate::{Spec, as_run};
+use crate::{Ready, Spec, as_run};
 use serde_json::{Value, json};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -126,7 +126,7 @@ pub(super) fn idle(spec: &Spec, call: Call, needs_child: bool) -> Result<(u64, F
 /// its agent's own requests where it takes them mid-turn, confirmed and recorded as what the child
 /// runs with; what it takes only with a turn's start or a restart waits for the next message. A
 /// stricter level isn't sent: `rebirth::due` stops the running step and carries on under it [D70].
-pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> Result<(), Value> {
+pub fn relevel(spec: &Ready, f: &Fold, child: Running, call: Call, cid: &str) -> Result<(), Value> {
     let Some(g) = f.given.as_ref() else {
         return Ok(());
     };
@@ -148,21 +148,14 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     let text = |g: &Value, k: &str| g[k].as_str().map(String::from);
     // Under Settings › Routing's rules; a model they bar waits for the turn start that refuses it.
     let hand = |now: &mut Value, level: Option<String>, model, effort| -> Result<(), Value> {
-        let next = Spec {
-            level,
-            model,
-            effort,
-            ..run.clone()
-        };
+        let mut next = run.clone();
+        (next.level, next.model, next.effort) = (level, model, effort);
         let Ok(next) = next.ruled(backend) else {
             return Ok(());
         };
-        let last = Spec {
-            level: text(now, "level"),
-            model: text(now, "model"),
-            effort: text(now, "effort"),
-            ..next.clone()
-        };
+        let mut last = next.clone();
+        (last.level, last.model) = (text(now, "level"), text(now, "model"));
+        last.effort = text(now, "effort");
         if (&last.level, &last.model, &last.effort) == (&next.level, &next.model, &next.effort) {
             return Ok(());
         }
@@ -193,12 +186,12 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
         // A level confirmed now: one an earlier unconfirmed change tried is no longer in doubt.
         if last.level != next.level {
             setup.as_object_mut().map(|o| o.remove("tried"));
-            setup["level"] = took.or(next.level).into();
+            setup["level"] = took.or(next.level.clone()).into();
         }
         if last.model != next.model {
             setup.as_object_mut().map(|o| o.remove("real"));
         }
-        (setup["model"], setup["effort"]) = (next.model.into(), next.effort.into());
+        (setup["model"], setup["effort"]) = (next.model.clone().into(), next.effort.clone().into());
         let note = json!({"op": "note", "data": {"event": "retuned", "setup": setup}});
         call(note).map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
         *now = setup;

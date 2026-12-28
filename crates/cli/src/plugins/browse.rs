@@ -3,8 +3,8 @@
 //! GitHub repo for `add`. Rust makes every request; the page never fetches.
 
 use super::{plain, refuse, str};
-use brigadier_core::adapters::setup;
 use brigadier_core::library;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -33,7 +33,7 @@ fn get(url: &str, max: u64, secs: u64) -> Result<Vec<u8>, String> {
         &max.to_string(),
     ])
     .args(["--", url]);
-    let out = setup::run(&mut c, secs + 5)?;
+    let out = system::run(&mut c, secs + 5)?;
     match out.status.success() {
         true => Ok(out.stdout),
         false => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),

@@ -1,9 +1,9 @@
 //! OpenCode's lines as events: its server's events through the helper [D159], and the shapes its
 //! `run` gives a turn.
 
-use super::super::{
-    Done, Event, Tool, change, classify, counts, question, s, shell_step, under, unwrap_shell,
-};
+use super::super::{Done, Event, Tool, change, classify, counts, question, shell_step, under};
+use brigadier_frames::commands::unwrap_shell;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 /// An error of its API as an event: a full context or no credits by its words, its provider's answer

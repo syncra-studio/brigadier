@@ -12,7 +12,7 @@
 
 use super::{lock_sweep, tail};
 use crate::{arg, owner};
-use brigadier_core::{self as core, Spec, TERM, adapters, session};
+use brigadier_core::{self as core, Run, Spec, TERM, adapters, session};
 use brigadier_frames::log::{self, Reader};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
@@ -231,7 +231,7 @@ fn spawn(
         created: log::now_ms(),
         ..Default::default()
     };
-    let mut env = adapters::base_env(&run, Path::new(&shell), &[]);
+    let mut env = adapters::base_env(&Run::own_login(&run), Path::new(&shell), &[]);
     env.push(("SHELL".into(), shell.clone()));
     env.extend(core::ports::env(&spec.dir));
     // Over pipes Python holds its output back; a dev server's address should show as printed.
@@ -338,12 +338,7 @@ fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()
     // One waiter at a time (the CLI's and the daemon's, started meanwhile): the next finds it ended.
     let dir = core::session_dir(data, &format!("{TERM}{cmd}"));
     fs::create_dir_all(&dir)?;
-    let one = (fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true))
-    .open(dir.join("end.lock"))?;
-    one.lock()?;
+    let _one = brigadier_frames::wait_lock(&dir.join("end.lock"))?;
     let kept = {
         let _sweep = lock_sweep(data)?;
         over(data, sid, cmd, failed)?

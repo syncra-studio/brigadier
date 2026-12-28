@@ -2,11 +2,11 @@
 //! Copies `.worktreeinclude` files [D178] and runs trusted project setup before the first turn
 //! [D166, D202, D211]. `worktree.json` records each owned piece for rollback and delete [D35, D181].
 
-use crate::adapters::setup;
 pub use crate::worktree_setup::{SCRIPT_FILES, Startup, setup_state, wrap};
 use crate::{Spec, ids, projects, session_dir, write_atomic};
+use brigadier_frames::system;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -94,7 +94,7 @@ fn err<T>(message: String) -> io::Result<T> {
 
 /// Git in `dir` and nowhere else: what the environment says about another repository is dropped,
 /// as the old app's runner did, and it never prompts.
-pub(crate) fn command(dir: &Path) -> Command {
+pub fn command(dir: &Path) -> Command {
     command_in(dir, None)
 }
 
@@ -139,7 +139,7 @@ pub(crate) fn with_hooks_in(dir: &Path, path: Option<&std::ffi::OsStr>) -> Comma
 fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
     let mut command = command(dir);
     command.args(args);
-    let out = setup::run(&mut command, checkpoint::secs(args)).map_err(io::Error::other)?;
+    let out = system::run(&mut command, checkpoint::secs(args)).map_err(io::Error::other)?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return err(format!("git {}: {why}", args.join(" ")));
@@ -152,13 +152,7 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
 
 /// One create, archive, restore or delete at a time per session.
 pub fn lock(dir: &Path) -> io::Result<File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("worktree.lock"))?;
-    file.lock()?;
-    Ok(file)
+    brigadier_frames::wait_lock(&dir.join("worktree.lock"))
 }
 
 fn read(dir: &Path) -> io::Result<Option<Owned>> {

@@ -1,7 +1,9 @@
 //! Provider-free pieces shared by every owner of agent processes: the frame log, process facts,
 //! the socket protocol and the runner that holds one session's child.
 
+pub mod atomic;
 pub mod background;
+pub mod commands;
 pub mod forks;
 pub mod log;
 #[cfg(windows)]
@@ -9,6 +11,7 @@ pub mod place;
 pub mod procs;
 pub mod runner;
 pub mod spawn;
+pub mod system;
 #[cfg(windows)]
 pub mod win;
 pub mod wire;
@@ -20,16 +23,28 @@ use std::path::Path;
 /// Takes the lock that makes its holder the only owner of `path`'s folder. The kernel frees it
 /// however the holder dies. None means someone else holds it.
 pub fn take_lock(path: &Path) -> io::Result<Option<File>> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
+    let file = open_lock(path)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(e),
     }
+}
+
+/// Waits for and takes the lock `path`, held until the file is dropped. Never makes its folder, so
+/// a lock in a deleted session's fails.
+pub fn wait_lock(path: &Path) -> io::Result<File> {
+    let file = open_lock(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn open_lock(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
 }
 
 /// True while some process holds the lock. Never takes it for longer than the check.

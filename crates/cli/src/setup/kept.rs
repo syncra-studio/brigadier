@@ -4,6 +4,7 @@
 use brigadier_core::adapters;
 use brigadier_core::host::{self, accounts};
 use brigadier_core::{self as core, projects, repos};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -161,7 +162,7 @@ fn read_history() -> io::Result<Value> {
             .collect::<Vec<_>>()
     });
     // Each folder checked once (the history repeats them), and none macOS asks about.
-    let home = adapters::home_path("");
+    let home = system::home_path("");
     let home = brigadier_frames::canonical(&home).unwrap_or(home);
     let mut checked = BTreeSet::new();
     let roots: BTreeSet<String> = found
@@ -195,7 +196,7 @@ pub(super) fn local(data: &Path) -> io::Result<Value> {
             *count.entry(up).or_default() += 1;
         }
     }
-    let home = adapters::home_path("");
+    let home = system::home_path("");
     let home = brigadier_frames::canonical(&home).unwrap_or(home);
     let parent = (count
         .into_iter()

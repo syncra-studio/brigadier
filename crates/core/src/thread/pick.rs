@@ -1,7 +1,7 @@
 //! A model or agent picked: its line at once [D76]; a switch's divider live till the new model runs [D241].
 
 use super::Thread;
-use crate::adapters::s;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 impl Thread {

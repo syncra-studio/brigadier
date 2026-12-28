@@ -1,9 +1,9 @@
 //! The computer-use guards on every Claude launch [D28], and, as every launch is naked [D58], the
 //! user's own hooks after Brigadier's, and their plugins with their options [D55, D56, D61, D41].
 
-use crate::Spec;
 use crate::adapters::cli_home;
 use crate::standing::extensions::{no_driving, on};
+use crate::{Run, Spec};
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::Path;
@@ -25,7 +25,7 @@ pub fn skill_off(input: &Value, dir: &Path) -> Option<String> {
         false => return None,
     };
     let data = dir.parent()?.parent()?;
-    let spec = crate::load(data, dir.file_name()?.to_str()?).ok()?;
+    let spec = Run::own_login(&crate::load(data, dir.file_name()?.to_str()?).ok()?);
     let skill = super::commands::started(&spec, name.as_str()?)?;
     let (name, hidden) = (
         skill["name"].as_str()?,
@@ -126,7 +126,7 @@ fn fence(spec: &Spec, settings: &mut Value, drive: &str) {
 }
 
 /// Adds the shell guard to `settings`, and the user's hooks after Brigadier's.
-pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
+pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
     let drive = format!("{} hook drive claude", quote(&me.display().to_string()));
     fence(spec, settings, &drive);
     settings["hooks"]["UserPromptExpansion"] =
@@ -208,7 +208,10 @@ exec {} hook shell "$1"
         quote(&me.display().to_string())
     );
     if fs::read_to_string(&path).ok().as_deref() != Some(&body) {
-        let tmp = dir.join(format!(".claude-shell.{}.tmp", crate::adapters::uuid()));
+        let tmp = dir.join(format!(
+            ".claude-shell.{}.tmp",
+            brigadier_frames::system::uuid()
+        ));
         let made = fs::write(&tmp, &body).and_then(|()| executable(&tmp));
         if made.and_then(|()| fs::rename(&tmp, &path)).is_err() {
             let _ = fs::remove_file(&tmp);

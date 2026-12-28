@@ -6,6 +6,7 @@
 
 use super::*;
 use brigadier_core::{adapters, git::needs, writer};
+use brigadier_frames::system;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -123,13 +124,9 @@ fn full(data: &Path, l: &mut Link, wid: &str, why: &str) {
 }
 
 fn spawn(data: &Path, wid: &str, turn: &str) {
-    if !LOOKING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(wid.into())
-    {
+    let Some(going) = crate::control::enter(&LOOKING, wid.to_string()) else {
         return;
-    }
+    };
     let (data, wid, turn) = (data.to_path_buf(), wid.to_string(), turn.to_string());
     std::thread::spawn(move || {
         // A bug in it is a failed look, never a result held for good.
@@ -139,10 +136,7 @@ fn spawn(data: &Path, wid: &str, turn: &str) {
             Err(why) => (Look::Not(why), Value::Null),
         };
         let _ = std::panic::catch_unwind(|| apply(&data, &wid, &turn, look, &at));
-        LOOKING
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&wid);
+        drop(going);
         // The pass looks at a held worker again only when its row changes: its result goes now.
         let _ = result::write_ended(&data, &wid, false);
     });
@@ -242,12 +236,9 @@ fn look(data: &Path, wid: &str) -> Result<(Look, Value), String> {
     let f = core::fold(&spec.dir, true).map_err(|e| e.to_string())?.fold;
     let mut run = core::as_run(&spec, &f, &pick.agent, pick.account.as_deref());
     (run.model, run.effort) = (Some(model), info.and_then(|m| m.efforts.first().cloned()));
-    let mut run = core::Spec {
-        rules: Some(routing::launch),
-        ..run
-    }
-    .ruled(&pick.agent)?;
-    (run.cid, run.dir, run.naked) = (Some(adapters::uuid()), writer::home(&spec.dir), true);
+    run.rules = Some(routing::launch);
+    let mut run = run.ruled(&pick.agent)?;
+    (run.cid, run.dir, run.naked) = (Some(system::uuid()), writer::home(&spec.dir), true);
     run.opts.insert("no_tools".into(), "1".into());
     run.opts.insert("sealed".into(), "1".into());
     (run.level, run.grants) = (a.can().levels.first().map(|l| l.to_string()), vec![]);

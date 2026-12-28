@@ -1,9 +1,10 @@
 //! Add project's and onboarding's GitHub: the repositories every signed-in account sees, and a
 //! clone through gh as the account that sees it [D168, D202, D625, D631].
 
-use super::{GH_SECS, Kind, Repo, accounts, avatars, err, failed, find_cli, setup, token, tool};
+use super::{GH_SECS, Kind, Repo, accounts, avatars, err, failed, find_cli, token, tool};
 use crate::git::{self, Checkout, Target};
 use crate::projects::Project;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
@@ -50,7 +51,7 @@ pub fn clone_github(from: &str, dir: &Path, secs: u64, account: Option<&str>) ->
         None => _ = command.args(["repo", "clone", from]),
     }
     command.arg(dir).args(["--", "--quiet"]);
-    let out = setup::run(&mut command, secs).map_err(io::Error::other)?;
+    let out = system::run(&mut command, secs).map_err(io::Error::other)?;
     match out.status.success() {
         true => Ok(()),
         false => err(failed(&out)),
@@ -63,7 +64,7 @@ pub fn noreply() -> Option<String> {
     let mut command = tool(&gh().ok()?);
     let jq = r#""\(.id)+\(.login)@users.noreply.github.com""#;
     command.args(["api", "--hostname", HOST, "user", "--jq", jq]);
-    let out = setup::run(&mut command, GH_SECS).ok()?;
+    let out = system::run(&mut command, GH_SECS).ok()?;
     let email = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.status.success() && !email.is_empty()).then_some(email)
 }
@@ -144,7 +145,7 @@ fn list(gh: &str, token: Option<String>) -> io::Result<Option<Vec<Value>>> {
             Some(cursor) => command.args(["-f", &format!("after={cursor}")]),
             None => command.args(["-F", "after=null"]),
         };
-        let out = setup::run(&mut command, GH_SECS).map_err(io::Error::other)?;
+        let out = system::run(&mut command, GH_SECS).map_err(io::Error::other)?;
         // gh exits 4 when it needs a sign-in (its `gh help exit-codes`); a token GitHub refuses
         // fails with its own hint to sign in again.
         let refused = String::from_utf8_lossy(&out.stderr).contains("gh auth login");

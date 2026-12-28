@@ -4,9 +4,9 @@
 //! accounts apart [D43].
 
 use crate::{flag, setup, switching, usage};
-use brigadier_core::account::account_slot;
 use brigadier_core::adapters::{self, Adapter, probe_as};
-use brigadier_core::{self as core, SETUP, Spec, account_home};
+use brigadier_core::{self as core, Run, SETUP, Spec, account::account_slot, account_home};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{fs, io, path::Path, sync::Mutex};
 
@@ -23,7 +23,7 @@ pub(crate) use start::{
     session_label, starting, tell, told,
 };
 
-pub(crate) static STORE: Mutex<()> = Mutex::new(());
+static STORE: Mutex<()> = Mutex::new(());
 
 /// `accounts.json`: the extra accounts, whether agents
 /// switch, when each account last hit a limit, for every model or one (`model_key`), and when that
@@ -33,10 +33,17 @@ pub(crate) static STORE: Mutex<()> = Mutex::new(());
 /// when each removed account went (`removed`, by id) [C40], the last settle's note per agent
 /// (`notes`) [D221], and when each agent's computer login was removed (`logins_off`) [#1056].
 pub(crate) fn load(data: &Path) -> Value {
-    let v: Value = fs::read(data.join("accounts.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    shaped(core::library::saved(&data.join("accounts.json")).unwrap_or_default())
+}
+
+/// `load`, to be changed and saved again: held from other changes until the guard drops.
+pub(crate) fn change(data: &Path) -> io::Result<(std::sync::MutexGuard<'static, ()>, Value)> {
+    let one = STORE.lock().unwrap();
+    let v = core::library::saved(&data.join("accounts.json"))?;
+    Ok((one, shaped(v)))
+}
+
+fn shaped(v: Value) -> Value {
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
     let map = |k: &str| v[k].as_object().cloned().unwrap_or_default();
     // An older version's mark for some models only, which shared one time: dropped, as it would read
@@ -109,17 +116,19 @@ pub(crate) fn usable(c: &Value) -> bool {
     core::account::check_json_usable(c)
 }
 
-pub(crate) fn on_account(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Spec {
-    Spec {
+pub(crate) fn on_account(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Run {
+    // No id is the computer's own login.
+    let mut run = Run::own_login(&Spec {
         cwd: cwd.into(),
-        account: (!id.is_empty())
-            .then(|| {
-                a.accounts()
-                    .map(|x| (x.var.to_string(), account_home(data, id)))
-            })
-            .flatten(),
         ..Default::default()
-    }
+    });
+    run.account = (!id.is_empty())
+        .then(|| {
+            a.accounts()
+                .map(|x| (x.var.to_string(), account_home(data, id)))
+        })
+        .flatten();
+    run
 }
 
 /// Serialized check entry saved in `usage.json["<agent>/<id>"]["check"]` for both `accounts::check`
@@ -228,8 +237,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 /// login). `accounts rename <agent> <id> <name>`: names it; emptied, it goes by who signed in
 /// again [D2082].
 fn name_or_use(data: &Path, op: &str, a: &dyn Adapter, id: &str, name: &str) -> io::Result<Value> {
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     if !accounts_of(&v, a.name()).iter().any(|(x, _)| x == id) {
         return Err(io::Error::other(format!("no account {id}")));
     }
@@ -277,7 +285,9 @@ fn add(
         .ok_or_else(|| io::Error::other(format!("{} keeps one login only", a.label())))?;
     a.exe()
         .ok_or_else(|| io::Error::other(format!("{} is not installed", a.label())))?;
-    let id = format!("a{}", &adapters::uuid()[..8]);
+    // Before its home is made, so one that can't be listed leaves none.
+    drop(change(data)?);
+    let id = format!("a{}", &system::uuid()[..8]);
     let home = account_home(data, &id);
     let mut folder = fs::DirBuilder::new();
     folder.recursive(true);
@@ -304,8 +314,7 @@ fn add(
         }
     }
     {
-        let _one = STORE.lock().unwrap();
-        let mut v = load(data);
+        let (_one, mut v) = change(data)?;
         let name: String = name.unwrap_or("").trim().chars().take(60).collect();
         v["accounts"]
             .as_array_mut()
@@ -386,7 +395,7 @@ fn take_away(
     let linked = link::unlinking(data, a, id, &ids)?;
     let c = match (&linked, skip_check) {
         (Some(_), _) | (_, true) => Value::Null,
-        (None, false) => check(a, data, id, &adapters::home_path("").display().to_string()),
+        (None, false) => check(a, data, id, &system::home_path("").display().to_string()),
     };
     if c["signed_in"] == true {
         match (c["kept_apart"] == true, a.accounts(), a.exe()) {
@@ -412,24 +421,21 @@ fn take_away(
     // From here its chats are on the login: their folds drop it at this time, kept before the
     // home goes, so a crash between leaves it said [C40].
     {
-        let _one = STORE.lock().unwrap();
-        let mut v = load(data);
+        let (_one, mut v) = change(data)?;
         v["removed"][id] = brigadier_frames::log::now_ms().into();
         save(data, &v)?;
     }
     // Links are removed, never followed: the history they point at stays.
     match fs::remove_dir_all(&home) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => {
-            let _one = STORE.lock().unwrap();
-            let mut v = load(data);
+            let (_one, mut v) = change(data)?;
             v["removed"].as_object_mut().unwrap().remove(id);
             save(data, &v)?;
             return Err(e);
         }
         _ => {}
     }
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     v["accounts"]
         .as_array_mut()
         .unwrap()
@@ -484,8 +490,7 @@ pub(super) fn free(data: &Path, ids: &[String], using: Vec<&String>) -> io::Resu
 
 /// Sets or clears Remove's mark on added account `id`: this process's id, so a crash's lapses [C40].
 fn mark(data: &Path, id: &str, on: bool) -> io::Result<()> {
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     for e in v["accounts"].as_array_mut().unwrap() {
         if e["id"] == id {
             e["removing"] = on.then(std::process::id).into();

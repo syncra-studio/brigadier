@@ -113,7 +113,7 @@ fn read(spec: &Spec, name: &str, to: Option<&str>) -> Option<String> {
     (all.iter()).find(|k| k["name"] == name && k["bundled"] != true)?;
     let f = crate::fold(&spec.dir, true).ok()?.fold;
     let agent = crate::adapters::get(to.unwrap_or(crate::rebirth::next(spec, &f)));
-    (!agent.is_some_and(|a| a.runs_skill(spec, name))).then(|| {
+    (!agent.is_some_and(|a| a.runs_skill(&crate::Run::own_login(spec), name))).then(|| {
         format!("[the user asks for the skill {name}: read it with `brigadier skill {name}` and follow it, the words after its name as its arguments]")
     })
 }

@@ -8,8 +8,9 @@ use brigadier_core::host::{
     self,
     accounts::{self, Cli},
 };
-use brigadier_core::{SETUP, Spec, session_dir};
+use brigadier_core::{Run, SETUP, Spec, session_dir};
 use brigadier_frames::log::{self, Reader};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::Path;
@@ -188,7 +189,7 @@ fn state(data: &Path, id: &str) -> Value {
         state["device_code"] = code.into();
         // Its page is the link after the code: gh prints a tip with a link of its own before it.
         let at = text.to_ascii_lowercase().find("one-time code").unwrap_or(0);
-        state["code_page"] = tools::code_page(text[at..].as_bytes()).into();
+        state["code_page"] = system::code_page(text[at..].as_bytes()).into();
     }
     state
 }
@@ -213,12 +214,12 @@ fn sign_in(data: &Path, f: &Forge, id: &str) -> io::Result<Value> {
         id: id.into(),
         backend: f.name.into(),
         mode: "pty".into(),
-        cwd: adapters::home_path("").display().to_string(),
+        cwd: system::home_path("").display().to_string(),
         opts: [("setup".to_string(), "sign-in".to_string())].into(),
         created: log::now_ms(),
         ..Default::default()
     };
-    let mut env = adapters::base_env(&spec, &exe, &[]);
+    let mut env = adapters::base_env(&Run::own_login(&spec), &exe, &[]);
     // No questions in its own prompt, no colours or terminal queries: its code and page print at once.
     let quiet = [
         ("GH_PROMPT_DISABLED", "1"),

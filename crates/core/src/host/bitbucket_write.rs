@@ -5,7 +5,7 @@ use super::bitbucket_auth::{BbAuth, api_json, credential, no_bb};
 use super::create::Create;
 use super::write::Verdict;
 use super::{GH_SECS, Pr, Repo, err};
-use crate::adapters::encode;
+use brigadier_frames::system::encode;
 use serde_json::{Value, json};
 use std::io;
 

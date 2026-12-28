@@ -10,10 +10,10 @@ mod process;
 mod share;
 
 use brigadier_core::{self as core, agent::SESSION};
-use brigadier_frames::{procs, spawn};
+use brigadier_frames::{procs, spawn, wait_lock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -154,12 +154,7 @@ pub(crate) fn hold_in(
     // One start of a name per worktree at a time, then per session: a second waits, then finds
     // the first, its own or another session's in the same worktree.
     let _shared = shared_lock(dir, name)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(at.join(format!("{name}.lock")))?;
-    lock.lock()?;
+    let _lock = wait_lock(&at.join(format!("{name}.lock")))?;
     let json = has("--json");
     if let Some((other, p)) = sibling(dir, name) {
         if has("--restart") || has("--stop") {
@@ -233,10 +228,7 @@ pub(crate) fn hold_in(
     // Its port picked and its record kept under the session's one lock, so two names starting at
     // once never pick the same; let go before the wait for it to answer. Its leading `.` keeps
     // it apart from any name's own lock.
-    let mut picking = OpenOptions::new();
-    let picking =
-        (picking.create(true).truncate(false).write(true)).open(at.join(".previews.lock"))?;
-    picking.lock()?;
+    let picking = wait_lock(&at.join(".previews.lock"))?;
     let port = port(dir, name, was.as_ref().map(|p| p.port))?;
     let log = at.join(format!("{name}.log"));
     let out = File::create(&log)?;
@@ -348,13 +340,7 @@ fn shared_lock(dir: &Path, name: &str) -> io::Result<File> {
     let first = (mates(dir).into_iter()).chain([dir.to_path_buf()]).min();
     let at = core::background::tmp(first.as_deref().unwrap_or(dir)).join("previews");
     fs::create_dir_all(&at)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(at.join(format!("{name}.worktree.lock")))?;
-    lock.lock()?;
-    Ok(lock)
+    wait_lock(&at.join(format!("{name}.worktree.lock")))
 }
 
 /// Another session's live `name` in this session's worktree ("Existing worktree").

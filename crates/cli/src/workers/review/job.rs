@@ -43,12 +43,9 @@ pub(super) fn ended(data: &Path, key: &str, why: &str, spent: &Value) {
 
 /// `git` with its output as bytes, a diff's whitespace and binary parts kept.
 fn bytes(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
-    let out = brigadier_frames::spawn::git()
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()?;
+    let mut cmd = core::git::command(Path::new(dir));
+    // Long, for a huge diff: running out reads as no duplicate.
+    let out = brigadier_frames::system::run(cmd.args(args), 300).ok()?;
     out.status.success().then_some(out.stdout)
 }
 

@@ -8,7 +8,7 @@ use brigadier_core::{self as core, fold::Owner};
 use brigadier_frames::{log::now_ms, procs, wire};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -35,13 +35,7 @@ fn turn_path(at: &Path, name: &str) -> PathBuf {
 }
 
 fn lock_turn(at: &Path, name: &str) -> io::Result<File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(at.join(format!("{name}.turn.lock")))?;
-    file.lock()?;
-    Ok(file)
+    brigadier_frames::wait_lock(&at.join(format!("{name}.turn.lock")))
 }
 
 fn read_turn(path: &Path) -> Option<Turn> {

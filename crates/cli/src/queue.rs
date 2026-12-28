@@ -7,11 +7,11 @@ use crate::relay::mockup;
 use crate::{arg, control, flag, index, owner};
 use brigadier_core as core;
 use brigadier_core::fold::{self, Owner};
-use brigadier_frames::{procs, take_lock};
+use brigadier_frames::{procs, take_lock, wait_lock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::Path;
 use std::thread;
@@ -205,12 +205,7 @@ fn change<T>(dir: &Path, f: impl FnOnce(&mut Queue) -> io::Result<T>) -> io::Res
 
 /// Holds the queue still until the guard drops, and says whether anything waits or is being edited.
 pub fn hold(dir: &Path) -> io::Result<(fs::File, bool)> {
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("queue.lock"))?;
-    lock.lock()?;
+    let lock = wait_lock(&dir.join("queue.lock"))?;
     Ok((lock, mine(&read(dir)?)))
 }
 

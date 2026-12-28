@@ -396,7 +396,7 @@ fn keep_picture(data: &Path, me: &str, lead: &Path, file: &str) -> io::Result<Va
             "That picture is blank: take it again, or leave --picture out.",
         ));
     }
-    let id = core::images::plain(&core::adapters::uuid());
+    let id = core::images::plain(&brigadier_frames::system::uuid());
     let name = core::images::keep(lead, &id, &path)?;
     Ok(json!({"attachment": id, "name": name, "width": width, "height": height}))
 }

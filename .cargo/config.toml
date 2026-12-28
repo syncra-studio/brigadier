@@ -1,0 +1,8 @@
+# Windows' programs carry the C runtime themselves: a new PC has no Visual C++ runtime, and the installer brings none.
+# An exported RUSTFLAGS replaces these flags whole; scripts/windows-runtime fails a package that came out without them.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# The same for voice's C++: CMake picks the runtime by this alone. Other systems' CMake ignores it.
+[env]
+CMAKE_ARGS = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"

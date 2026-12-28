@@ -3,7 +3,7 @@
 //! user's own AVDs are used as they are.
 
 use super::simctl::Device;
-use brigadier_core::adapters::setup;
+use brigadier_frames::system;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ pub(super) fn exe(name: &str) -> String {
 
 /// Where Android Studio and Brigadier's Install put the SDK.
 pub(super) fn standard() -> Option<PathBuf> {
-    setup::android_standard()
+    system::android_standard()
 }
 
 /// The SDK in use: `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else the standard folder.
@@ -55,7 +55,7 @@ pub(super) fn adb_exe() -> Result<PathBuf, String> {
 
 /// `adb <args>`'s output, or its words on a failure.
 pub(super) fn adb(args: &[&str], secs: u64) -> Result<String, String> {
-    let o = setup::run(Command::new(adb_exe()?).args(args), secs).map_err(|e| {
+    let o = system::run(Command::new(adb_exe()?).args(args), secs).map_err(|e| {
         match e.starts_with("timed out") {
             true => format!("`adb {}` {e}.", args.first().unwrap_or(&"")),
             false => format!("Couldn't run adb: {e}"),
@@ -238,7 +238,7 @@ pub(super) fn open(serial: &str, url: &str) -> Result<(), String> {
 }
 
 pub(super) fn screenshot(serial: &str, file: &str) -> Result<(), String> {
-    let o = setup::run(
+    let o = system::run(
         Command::new(adb_exe()?).args(["-s", serial, "exec-out", "screencap", "-p"]),
         30,
     )?;

@@ -57,7 +57,7 @@ pub fn check_prefix(prefix: &str) -> io::Result<()> {
     }
     let mut command = brigadier_frames::spawn::git();
     command.args(["check-ref-format", "--branch", &format!("{prefix}session")]);
-    let out = crate::adapters::setup::run(&mut command, 5).map_err(io::Error::other)?;
+    let out = brigadier_frames::system::run(&mut command, 5).map_err(io::Error::other)?;
     if out.status.success() {
         cache.lock().unwrap().insert(prefix.to_string());
         Ok(())

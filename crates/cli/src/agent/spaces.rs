@@ -324,7 +324,7 @@ pub(super) fn space_id(saved: &Saved, word: &str) -> Result<String, Value> {
 /// `sp-<ms>-<rand>`, as the app makes them.
 fn fresh(kind: &str) -> String {
     let ms = brigadier_frames::log::now_ms();
-    format!("{kind}-{ms}-{}", &brigadier_core::adapters::uuid()[..4])
+    format!("{kind}-{ms}-{}", &brigadier_frames::system::uuid()[..4])
 }
 
 /// A space's look from its flags: an emoji or one of the app's icons, never a file.

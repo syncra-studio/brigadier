@@ -156,7 +156,7 @@ fn main() -> io::Result<()> {
     #[cfg(windows)]
     brigadier_frames::win::private_handles();
     #[cfg(windows)]
-    for (key, value) in brigadier_core::adapters::setup::long_paths() {
+    for (key, value) in brigadier_frames::system::long_paths() {
         unsafe { std::env::set_var(key, value) };
     }
     // Before the data folder: an ignored argument started a daemon replacing the live one [D950].

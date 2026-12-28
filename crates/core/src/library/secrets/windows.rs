@@ -100,9 +100,12 @@ pub fn update(data: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> io::
             _ => {}
         }
     } else {
-        let next = path.with_extension("new");
-        fs::write(&next, dpapi(&serde_json::to_vec(&after)?, true)?)?;
-        fs::rename(&next, &path)?;
+        let sealed = dpapi(&serde_json::to_vec(&after)?, true)?;
+        brigadier_frames::atomic::write_atomic_private(
+            &path,
+            &path.with_extension("new"),
+            &sealed,
+        )?;
     }
     match read(data)? == after {
         true => Ok(()),

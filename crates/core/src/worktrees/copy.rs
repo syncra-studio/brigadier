@@ -102,7 +102,7 @@ pub(super) fn carry(dir: &Path) -> io::Result<()> {
             "HEAD",
         ]);
         let out =
-            crate::adapters::setup::run(&mut diff, super::GIT_SECS).map_err(io::Error::other)?;
+            brigadier_frames::system::run(&mut diff, super::GIT_SECS).map_err(io::Error::other)?;
         if !out.status.success() {
             return err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }

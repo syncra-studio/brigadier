@@ -6,6 +6,7 @@
 //! `settings star NAME ID on|off` stars one in the model picker, kept as `models_starred`.
 
 use brigadier_core::{self as core, adapters};
+use brigadier_frames::system;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::io;
@@ -14,11 +15,7 @@ use std::path::Path;
 /// Changes to settings.json one at a time, across threads and processes (per-agent checks run in
 /// several at once); held until dropped.
 pub(super) fn one(data: &Path) -> io::Result<fs::File> {
-    fs::create_dir_all(data)?;
-    let lock = (fs::File::options().create(true).truncate(false).write(true))
-        .open(data.join("settings.lock"))?;
-    lock.lock()?;
-    Ok(lock)
+    core::projects::lock(data, "settings.lock")
 }
 
 const SWITCH: &[&str] = &["true", "false"];
@@ -132,10 +129,15 @@ pub fn choices(key: &str) -> Option<&'static [&'static str]> {
 
 /// Every setting, read or Rust's default for one unset or unknown.
 pub fn read(data: &Path) -> Value {
-    let saved: Value = fs::read(data.join("settings.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    filled(data, saved(data).unwrap_or_default())
+}
+
+/// `settings.json` as it's kept.
+fn saved(data: &Path) -> io::Result<Value> {
+    core::library::saved(&data.join("settings.json"))
+}
+
+fn filled(data: &Path, saved: Value) -> Value {
     let mut all: Map<String, Value> = KEYS
         .iter()
         .map(|(key, choices)| {
@@ -212,7 +214,7 @@ fn check_path(a: &dyn adapters::Adapter, path: &Path) -> io::Result<()> {
     if !runs {
         return refuse(format!("{shown} isn't a program that can run."));
     }
-    let out = adapters::probe(path, &adapters::home_path(""), &[], &["--version"], 10)
+    let out = adapters::probe(path, &system::home_path(""), &[], &["--version"], 10)
         .map_err(|e| io::Error::other(format!("{shown} didn't run: {e}")))?;
     let first = String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -233,7 +235,11 @@ fn check_path(a: &dyn adapters::Adapter, path: &Path) -> io::Result<()> {
 /// user's choice stands from then on. One a job, the images choice or Write with holds stays on.
 pub fn older_off(data: &Path, agent: &str, ids: &[&str]) -> io::Result<()> {
     let _one = one(data)?;
-    let mut saved = read(data);
+    // The agent's check only shows its models, so a failed read never stops it: nothing is saved.
+    let Ok(saved) = saved(data) else {
+        return Ok(());
+    };
+    let mut saved = filled(data, saved);
     saved.as_object_mut().map(|o| o.remove("awake"));
     let seen = saved["older_seen"].as_array().cloned().unwrap_or_default();
     let picked = crate::routing::picked(data, agent);
@@ -286,7 +292,11 @@ pub fn awake(data: &Path, args: &[String]) -> io::Result<Value> {
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let _one = one(data)?;
-    let mut saved = read(data);
+    let mut saved = match args.get(1).map(String::as_str) {
+        // Neither saves `settings.json`.
+        None | Some("awake") => read(data),
+        _ => filled(data, saved(data)?),
+    };
     saved.as_object_mut().map(|o| o.remove("awake"));
     match args {
         [_] => {}

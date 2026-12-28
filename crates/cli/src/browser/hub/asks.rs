@@ -8,17 +8,13 @@
 
 mod acts;
 
-use super::cards::{self, CARDS, Card, Key};
+use super::cards::{self, Card, Heard, Key};
 use super::keys::{key_of, keys, shown_script, web_address};
 use super::{HUB, Words, lock, tab_of};
 use crate::agent::form::{listed, taught};
 use crate::agent::refuse;
-use crate::owner;
-use brigadier_core as core;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, Instant};
 
 /// What a yes for the session lets through on its site.
 const COVERED: [&str; 4] = ["script", "action", "delete", "send"];
@@ -400,51 +396,31 @@ pub(super) fn ask(
     if let Some(heard) = cards::before(&key, &cards::page(asked)) {
         return Err(heard);
     }
-    let id = format!("browser-{}", &core::adapters::uuid()[..8]);
+    let id = format!("browser-{}", &brigadier_frames::system::uuid()[..8]);
     let grant = site.map(|s| json!({"scope": "site", "pattern": s}));
-    let request = json!({"id": id, "action": "browser", "outlives": true, "reason": question, "body": details(op, sensitive, what, url), "grant": grant, "tab": asked["tab"]});
-    let (to, answer) = mpsc::channel();
-    lock(&CARDS).insert(
-        id.clone(),
-        Card {
-            data: data.into(),
-            session: me.into(),
-            key,
-            site: site.map(String::from),
-            approved,
-            question: question.clone(),
-            tab: asked["tab"].as_str().unwrap_or("").into(),
-            waiter: Some(to),
-        },
-    );
-    let note =
-        json!({"event": "browser", "item": {"kind": "approval", "id": id, "request": request}});
-    if let Err(e) = owner::call(data, me, json!({"op": "note", "data": note})) {
-        lock(&CARDS).remove(&id);
-        return Err(refuse(&format!("The user couldn't be asked: {e}")));
-    }
-    let until = Instant::now() + crate::cards::WAIT;
-    while here() && Instant::now() < until {
-        match answer.recv_timeout(Duration::from_millis(500)) {
-            Ok((true, ..)) => return Ok(None),
-            Ok((false, why, who)) => {
-                return Err(json!({"ok": true, "text": cards::no(who, &question, &why)}));
-            }
-            // Its page moved on or closed meanwhile: the card went with it.
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err(refuse(
-                    "The page changed while the user was asked, so nothing was done. Read it again.",
-                ));
-            }
-            Err(RecvTimeoutError::Timeout) => {}
+    let request = json!({"reason": question, "body": details(op, sensitive, what, url), "grant": grant, "tab": asked["tab"]});
+    let card = Card {
+        data: data.into(),
+        session: me.into(),
+        key,
+        site: site.map(String::from),
+        approved,
+        question: question.clone(),
+        tab: asked["tab"].as_str().unwrap_or("").into(),
+        waiter: None,
+    };
+    match cards::put_up(&id, card, request, here) {
+        Ok(Heard::Yes(_)) => Ok(None),
+        Ok(Heard::No(why, who)) => {
+            Err(json!({"ok": true, "text": cards::no(who, &question, &why)}))
         }
+        Ok(Heard::Gone) => Err(refuse(
+            "The page changed while the user was asked, so nothing was done. Read it again.",
+        )),
+        Ok(Heard::Waiting) => Err(crate::cards::waiting(
+            &question,
+            "on a yes, make this same call once more and it goes through, on this page only.",
+        )),
+        Err(e) => Err(refuse(&format!("The user couldn't be asked: {e}"))),
     }
-    // Its answer still counts: it comes as a message.
-    if let Some(card) = lock(&CARDS).get_mut(&id) {
-        card.waiter = None;
-    }
-    Err(crate::cards::waiting(
-        &question,
-        "on a yes, make this same call once more and it goes through, on this page only.",
-    ))
 }

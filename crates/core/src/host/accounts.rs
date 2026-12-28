@@ -4,10 +4,10 @@
 use super::github::{Covered, covered};
 use super::yaml::children;
 use super::{Gh, Kind, Repo, find_cli, reads, sources::github_pick_host, token};
-use crate::Spec;
-use crate::adapters;
 use crate::git::{self, Target, push};
 use crate::projects::{From, Project, account};
+use crate::{Run, Spec};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ pub const BKT: Cli = Cli {
 };
 
 fn read_config(cli: &Cli) -> String {
-    let home = adapters::home_path("");
+    let home = system::home_path("");
     let dirs = (env::var_os(cli.dir_var).map(PathBuf::from).into_iter())
         .chain(env::var_os("XDG_CONFIG_HOME").map(|x| Path::new(&x).join(cli.xdg)))
         .chain(
@@ -391,7 +391,7 @@ pub(super) fn token_key(host: &str) -> &'static str {
 
 /// Apply the project's account to each launch, including agent switches. Refuse a signed-out
 /// pick before a child can inherit gh's active account, and keep the reason in its setup line.
-pub fn launch(spec: &Spec, call: crate::send::Call<'_>, mut req: Value) -> io::Result<Value> {
+pub fn launch(spec: &Run, call: crate::send::Call<'_>, mut req: Value) -> io::Result<Value> {
     match session_env(&crate::data_of(spec), spec) {
         Ok(Some((key, token))) => req["env"][key] = token.into(),
         Ok(None) => {}

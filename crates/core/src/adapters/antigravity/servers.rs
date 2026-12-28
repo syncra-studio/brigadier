@@ -1,7 +1,8 @@
 //! Antigravity's MCP servers: the ones its files name, and those it's given to reach itself.
 
-use super::super::{cli_home, s};
-use crate::Spec;
+use super::super::cli_home;
+use crate::Run;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// `brigadier mcp` can't reach for it. They're the user's own with legacy SSE or a `${VAR}`, and
 /// those only each agent signs in to, the user's own copy where there is one, as its sign-in is
 /// saved by that name [wave4 D2045]. The rest go through `brigadier mcp` [D209].
-pub(super) fn direct(spec: &Spec) -> serde_json::Map<String, Value> {
+pub(super) fn direct(spec: &Run) -> serde_json::Map<String, Value> {
     use crate::{adapters::guard::browser::competes, library};
     let mut all = serde_json::Map::new();
     if ["no_tools", "sealed"]
@@ -71,7 +72,7 @@ pub(super) fn direct(spec: &Spec) -> serde_json::Map<String, Value> {
 
 /// The MCP servers of `<folder>/.agents/mcp_config.json`, the user's
 /// `~/.gemini/config/mcp_config.json` and each of their plugins that's on.
-pub fn mcp_servers(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+pub fn mcp_servers(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
     let read = |p: PathBuf| super::worker::json_file(&p).unwrap_or_default();
     let config = cli_home(spec, ".gemini", "config");
     let mut plugins: Vec<PathBuf> = (std::fs::read_dir(config.join("plugins")).into_iter())
@@ -141,7 +142,7 @@ fn as_plugin(server: &mut Value, dir: &Path, data: &Path) {
 
 /// Where agy keeps the data of the plugin in `dir`: in its own app folder, the one that has some
 /// already, else the one it uses for this account, made as agy makes it.
-fn plugin_data(spec: &Spec, dir: &Path) -> PathBuf {
+fn plugin_data(spec: &Run, dir: &Path) -> PathBuf {
     let mut apps = ["antigravity-cli", "antigravity-acp"];
     if spec.account.is_some() {
         apps.reverse();

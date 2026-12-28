@@ -2,8 +2,9 @@
 
 use crate::owner;
 use brigadier_core as core;
-use brigadier_core::adapters::{Adapter, setup};
+use brigadier_core::adapters::Adapter;
 use brigadier_frames::log::{self, Reader};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
@@ -73,9 +74,9 @@ pub fn run_state(data: &Path, id: &str, agent: Option<&dyn Adapter>) -> Value {
     let said = ended_badly || (action == Some("update") && !exited.is_null());
     // `created` tells this run from one made again under its id after it (remote/settings.rs).
     json!({"id": id, "created": spec.created, "action": action, "running": running, "code": exited["code"],
-        "signal": exited["signal"], "code_page": setup::code_page(&out).filter(|_| shows),
+        "signal": exited["signal"], "code_page": system::code_page(&out).filter(|_| shows),
         "device_code": device_code, "error": error, "prompts": page && agent.is_some_and(|a| a.sign_in_prompts()),
-        "reason": said.then(|| setup::reason(&out)).flatten().map(plain)})
+        "reason": said.then(|| system::reason(&out)).flatten().map(plain)})
 }
 
 /// A run's reason, in our words when there was no network: the downloader's own (curl, PowerShell)

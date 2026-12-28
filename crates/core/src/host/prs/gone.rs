@@ -2,7 +2,6 @@
 
 use super::super::{Gh, Kind, answer, bitbucket_auth, chat, find_cli, gitlab, others, token};
 use super::{Pr, Read, Repo, kept, row_key_for_repo, same_scope};
-use crate::adapters::encode;
 use crate::host::{GH_SECS, NO_GH, sources::github_login_for};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -73,7 +72,8 @@ impl Pr {
             // Signed out, GitLab answers 404 for a private project too.
             Kind::GitLab => {
                 let get = |path: &str| gitlab::glab_json(&repo.host, "GET", path, None, GH_SECS);
-                get(&format!("projects/{}", encode(&repo.path))).is_err_and(|why| missing(&why))
+                get(&format!("projects/{}", gitlab::part(&repo.path)))
+                    .is_err_and(|why| missing(&why))
                     && get("user").is_ok()
             }
             Kind::Bitbucket => {

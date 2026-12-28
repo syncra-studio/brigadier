@@ -215,7 +215,7 @@ fn start(data: &Path, here: &dyn Fn() -> bool, avd: &str, gpu: &str) -> Result<S
             // On Windows the child is only the launcher: its qemu goes with its tree. Elsewhere
             // the launcher becomes qemu.
             #[cfg(windows)]
-            let _ = brigadier_core::adapters::setup::run(
+            let _ = brigadier_frames::system::run(
                 std::process::Command::new("taskkill").args([
                     "/F",
                     "/T",

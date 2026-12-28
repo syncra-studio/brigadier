@@ -62,16 +62,9 @@ fn save(path: &Path, of: &HashMap<(i32, u64), Option<String>>) {
             let _ = writeln!(text, "{pid} {start} {mark}");
         }
     }
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.subsec_nanos());
-    let tmp = path.with_extension(format!("{}-{nonce}.tmp", std::process::id()));
-    if fs::write(&tmp, text)
-        .and_then(|()| fs::rename(&tmp, path))
-        .is_err()
-    {
-        let _ = fs::remove_file(&tmp);
-    }
+    // `clean.rs` sweeps an interrupted one by this name.
+    let tmp = path.with_extension(format!("{}.tmp", brigadier_frames::system::uuid()));
+    let _ = brigadier_frames::atomic::write_atomic_through(path, &tmp, text.as_bytes());
 }
 
 type CachedSightings = ((SystemTime, u64), Vec<(i32, u64)>);

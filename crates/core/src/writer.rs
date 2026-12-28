@@ -4,9 +4,9 @@
 //! happens to it, and forgotten when the reply is in; one that couldn't be is forgotten again by
 //! the session's delete, so nothing it leaves outlives the session [D35].
 
-use crate::Spec;
 use crate::adapters::{Adapter, Event};
 use crate::fold::Fold;
+use crate::{Run, Spec};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
@@ -267,7 +267,7 @@ fn note(dir: &Path, line: &Value) -> Result<(), String> {
 }
 
 /// Removes one writer conversation: the adapter's own forget, then every path it named [D35].
-pub fn remove(a: &dyn Adapter, run: &Spec, id: &str, named: &[String]) -> Result<(), String> {
+pub fn remove(a: &dyn Adapter, run: &Run, id: &str, named: &[String]) -> Result<(), String> {
     crate::check_id(id).map_err(|_| format!("unusual conversation id {id:?}, nothing removed"))?;
     a.forget(run, id)?;
     let paths = (a.external(run, id).into_iter()).chain(named.iter().map(PathBuf::from));
@@ -290,7 +290,7 @@ pub fn remove(a: &dyn Adapter, run: &Spec, id: &str, named: &[String]) -> Result
 /// writer's), as a clean message. `account`: the account id the run is on, "" for the computer's own.
 pub fn write(
     a: &dyn Adapter,
-    run: &Spec,
+    run: &Run,
     account: &str,
     prompt: &str,
     _active: &fs::File,

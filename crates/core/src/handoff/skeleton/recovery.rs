@@ -366,14 +366,14 @@ fn now(spec: &Spec, f: &Fold, p: &Past) -> Vec<String> {
     };
     let waiting = board::now(spec, f, None);
     let waiting = waiting.trim_start_matches("\n## You now\n");
-    let (work, others, _) = state::work(spec, p, None, false);
+    let (work, others, _) = state::work(spec, p, None);
     vec![
         format!(
             "\n## The state now ({})\n{waiting}{}{stop}",
             records::when(p.end),
             state::running(spec, f, p)
         ),
-        note::workers(spec, f, p).0,
+        note::workers(spec, f, p),
         match steps.is_empty() {
             true => String::new(),
             false => todo,

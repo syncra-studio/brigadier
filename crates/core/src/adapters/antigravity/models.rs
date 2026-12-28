@@ -1,12 +1,9 @@
 //! Antigravity CLI probe: short-lived `agy acp` handshake for models, thinking levels, and plan,
 //! plus `agy usage --json` for account quota buckets.
 
-use super::super::{
-    Access, Check, Limit, ModelInfo, Who, is_free_plan, iso_ms, mark_superseded, s,
-    setup::{newer, run as bounded},
-    version,
-};
-use crate::Spec;
+use super::super::{Check, Limit, ModelInfo, Who, mark_superseded, version};
+use crate::Run;
+use brigadier_frames::system::{iso_ms, newer, run as bounded, s};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -61,23 +58,8 @@ pub fn cheap(models: &[ModelInfo]) -> Option<String> {
         .or_else(|| models.first().map(|m| m.id.clone()))
 }
 
-/// How the user's sign-in pays for running a model, from Antigravity's status check.
-pub fn access(check: &Value, model: &Value) -> Access {
-    if model["local"] == true {
-        return Access::Local;
-    }
-    if s(check, &["how"]) == "API key" {
-        return Access::PayPerUse;
-    }
-    match check["plan"].as_str().filter(|p| !p.is_empty()) {
-        Some(p) if is_free_plan(p) => Access::Free,
-        Some(_) => Access::Covered,
-        None => Access::Unknown,
-    }
-}
-
 /// Probes `agy` version, sign-in state, entitled models/efforts, plan tier, and usage limits.
-pub fn check(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
+pub fn check(spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
     let ver = version(exe, cwd)?;
     if !ver.is_empty() && newer(MIN_VERSION, &ver) {
         return Err(format!(
@@ -127,7 +109,7 @@ pub fn check(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
 /// Short-lived `agy acp` `initialize` + `session/new` (+ `session/close`).
 /// Returns `Ok(None)` when unauthenticated (`-32000` / sign-in required).
 fn probe_acp(
-    spec: &Spec,
+    spec: &Run,
     exe: &Path,
     cwd: &Path,
     env: &[(String, String)],
@@ -358,7 +340,7 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
 }
 
 /// Reads raw JSON from `agy usage --json` (1.5.22+).
-fn usage_raw(spec: &Spec, exe: &Path, cwd: &Path) -> Option<Value> {
+fn usage_raw(spec: &Run, exe: &Path, cwd: &Path) -> Option<Value> {
     let fallback = std::env::temp_dir();
     let dir = if cwd.is_dir() {
         cwd

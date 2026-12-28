@@ -3,7 +3,7 @@
 
 use super::{print, session_data};
 use brigadier_core::adapters::{self, claude::hooks, guard, guard::steer};
-use brigadier_core::{folder, summary, worktree_setup};
+use brigadier_core::{folder, worktree_setup};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,9 @@ use std::{env, fs, io, process};
 pub fn run(args: &[String]) -> bool {
     let second = args.get(1).map_or("", String::as_str);
     match args.first().map_or("", String::as_str) {
-        "tool" => tool(),
+        // The summary turn's hook, which an agent launched before 0.2.0 may still run: it passes
+        // every call, as a hook that fails would refuse it.
+        "tool" => drain(),
         "drive" => drive(second),
         #[cfg(unix)]
         "shell" => shell(second),
@@ -38,15 +40,6 @@ fn input() -> Value {
 /// Reads its input to the end: a CLI reports a hook that leaves it unread as failed.
 fn drain() {
     let _ = io::copy(&mut io::stdin(), &mut io::sink());
-}
-
-/// Every tool call's hook on an agent that can veto it: refused while a summary turn runs [D92].
-fn tool() {
-    drain();
-    if let Some(why) = summary::tool_hook(session().as_deref()) {
-        eprintln!("{why}");
-        process::exit(2);
-    }
 }
 
 /// Why any guard refuses the call in `input` (`tool_name`, `tool_input`), whose shell line, if it
@@ -142,7 +135,10 @@ fn drive(agent: &str) {
     // A line of agent commands, chained or piped to a filter, runs as one alone does: each
     // agent's own part (archived-bench D68).
     let hint = || Some(json!({"hookEventName": "PreToolUse", "additionalContext": notes?}));
-    if let Some(hook) = adapters::drive(agent, &input).or_else(hint) {
+    if let Some(hook) = adapters::get(agent)
+        .and_then(|a| a.drive(&input))
+        .or_else(hint)
+    {
         println!("{}", json!({ "hookSpecificOutput": hook }));
     }
 }
@@ -206,9 +202,6 @@ fn agy(event: &str) {
 fn agy_tool(given: &Value) -> Value {
     let deny = |why: &str| json!({"decision": "deny", "reason": why});
     let dir = session();
-    if let Some(why) = summary::tool_hook(dir.as_deref()) {
-        return deny(why);
-    }
     let (name, args) = (
         given["toolCall"]["name"].as_str().unwrap_or_default(),
         &given["toolCall"]["args"],

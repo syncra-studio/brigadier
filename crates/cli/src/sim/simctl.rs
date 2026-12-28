@@ -3,7 +3,7 @@
 //! calls apply their change but don't return for 20 s, so a device is settled before it's used.
 
 use super::{BootError, lock};
-use brigadier_core::adapters::setup;
+use brigadier_frames::system;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::process::Command;
@@ -45,7 +45,7 @@ pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
     }
     let mut c = Command::new("/usr/bin/xcrun");
     c.arg("simctl").args(args);
-    let o = setup::run(&mut c, secs).map_err(|e| match e.as_str() {
+    let o = system::run(&mut c, secs).map_err(|e| match e.as_str() {
         e if e.starts_with("timed out") => format!("`simctl {}` {e}.", args[0]),
         _ => NO_XCODE.into(),
     })?;
@@ -368,7 +368,7 @@ pub(super) fn bundle_of(app: &std::path::Path) -> Option<String> {
     let mut c = Command::new("/usr/bin/plutil");
     c.args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
         .arg(app.join("Info.plist"));
-    let o = setup::run(&mut c, 15).ok()?;
+    let o = system::run(&mut c, 15).ok()?;
     let id = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (o.status.success() && !id.is_empty()).then_some(id)
 }
@@ -384,7 +384,7 @@ fn app_value(udid: &str, bundle: &str, key: &str, format: &str) -> Option<String
     let mut c = Command::new("/usr/bin/plutil");
     c.args(["-extract", key, format, "-o", "-"])
         .arg(std::path::Path::new(dir.trim()).join("Info.plist"));
-    let o = setup::run(&mut c, 15).ok()?;
+    let o = system::run(&mut c, 15).ok()?;
     let v = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (o.status.success() && !v.is_empty()).then_some(v)
 }
@@ -439,7 +439,7 @@ pub(super) fn apps(udid: &str) -> Result<Value, String> {
     let apps = run(&["listapps", udid], 30)?;
     let mut command = Command::new("/usr/bin/plutil");
     command.args(["-convert", "json", "-o", "-", "-"]);
-    let out = setup::run_fed(
+    let out = system::run_fed(
         &mut command,
         15,
         &std::sync::atomic::AtomicBool::new(false),

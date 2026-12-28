@@ -1,9 +1,10 @@
 //! OpenCode's own commands and skills for the session's folder, as its V2 API lists them, printed
 //! as one line for the adapter; its compact, which runs at once, first [D164, D2009, D2011].
 
-use super::super::{Delivery, encode, home_path};
+use super::super::Delivery;
 use super::http::Server;
 use super::server::say;
+use brigadier_frames::system::{encode, home_path};
 use serde_json::{Value, json};
 
 /// Its compact, which runs at once: all of its list it has before it lists the rest [D2098].
@@ -66,7 +67,7 @@ fn file(dir: &str, name: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Its compact, as `POST /api/session/{id}/compact` [D2011].
-pub(super) fn command(spec: &crate::Spec, name: &str) -> Result<Delivery, String> {
+pub(super) fn command(spec: &crate::Run, name: &str) -> Result<Delivery, String> {
     match name {
         "compact" => Ok(Delivery::Stdin(format!(
             "{}\n",

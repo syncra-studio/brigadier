@@ -4,7 +4,7 @@ use crate::{Spec, check_id, ids, load, write_atomic};
 use brigadier_frames::log::now_ms;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 pub mod icon;
@@ -180,13 +180,7 @@ pub fn change<T>(
 /// Waits for and takes the data folder's lock `name`, held until the file is dropped.
 pub fn lock(data: &Path, name: &str) -> io::Result<fs::File> {
     fs::create_dir_all(data)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(data.join(name))?;
-    lock.lock()?;
-    Ok(lock)
+    brigadier_frames::wait_lock(&data.join(name))
 }
 
 /// `profile.json`'s plain paths as records (proposed): each resolved to its main checkout, or

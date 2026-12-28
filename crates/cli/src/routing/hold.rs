@@ -6,6 +6,7 @@ mod go;
 use super::place::{account_for, fell_back, place};
 use super::receipt::label;
 use super::*;
+use brigadier_frames::system;
 use go::go;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
@@ -67,7 +68,7 @@ pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
         return Ok(());
     }
     if let Some(at) = hold["resets"].as_u64().filter(|_| hold["wait"] == true) {
-        let id = format!("hold-{}", &adapters::uuid()[..8]);
+        let id = format!("hold-{}", &system::uuid()[..8]);
         let note = json!({"event": "hold", "phase": "waiting", "id": id, "why": hold["why"],
             "choice": format!("Wait until {}", clock(at)), "resets": at, "use": hold["use"], "job": hold["job"]});
         return owner::call(data, wid, json!({"op": "note", "data": note})).map(|_| ());
@@ -79,7 +80,7 @@ pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
 /// Writes a hold's card, replacing any standing one in the same note (the fold keeps the last),
 /// so no moment has none: its id, and the words its parent is told.
 fn draw(data: &Path, wid: &str, hold: &Value) -> io::Result<(String, String)> {
-    let id = format!("hold-{}", &adapters::uuid()[..8]);
+    let id = format!("hold-{}", &system::uuid()[..8]);
     // A card drawn again keeps its first one's word on whether the reset was known.
     let known = hold["resets"].as_u64().filter(|_| hold["guessed"] != true);
     let until = hold["resets"].as_u64().unwrap_or(log::now_ms() + SKIP_MS);
@@ -298,11 +299,12 @@ pub(crate) fn due(data: &Path, wid: &str) {
     {
         return;
     }
-    if !GOING.lock().unwrap().insert(wid.into()) {
+    let Some(going) = crate::control::enter(&GOING, wid.to_string()) else {
         return;
-    }
+    };
     let (data, wid) = (data.to_path_buf(), wid.to_string());
     std::thread::spawn(move || {
+        let _going = going;
         let ok = match resume(&data, &wid) {
             Ok(v) => v["ok"] == true,
             Err(e) => {
@@ -326,7 +328,6 @@ pub(crate) fn due(data: &Path, wid: &str) {
                     _ => 300,
                 });
         }
-        GOING.lock().unwrap().remove(&wid);
     });
 }
 
@@ -350,11 +351,12 @@ pub(super) fn resume(data: &Path, wid: &str) -> io::Result<Value> {
 }
 
 /// A worker's `ran` after a move within its job or the user's call on its hold [D2037, D2041].
-pub(crate) fn set_ran(data: &Path, wid: &str, ran: Value) -> io::Result<()> {
-    let mut l = workers::link(data, wid).ok_or_else(|| io::Error::other("not a worker"))?;
-    l.ran = ran;
-    workers::write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
-    Ok(())
+fn set_ran(data: &Path, wid: &str, ran: Value) -> io::Result<()> {
+    workers::link(data, wid).ok_or_else(|| io::Error::other("not a worker"))?;
+    workers::relink(data, wid, |l| {
+        l.ran = ran;
+        true
+    })
 }
 
 /// The model its CLI said a worker's pick runs, by its own id, kept on its `ran` once: a move

@@ -1,10 +1,12 @@
 //! Handles incoming ACP requests: `elicitation/create` forms go to their own module, and
-//! `session/request_permission`: summary/sealed veto, D28
+//! `session/request_permission`: sealed veto, D28
 //! computer-use, agent-spawn, device and kill-by-name guards, native `interaction_*` questions, live Full/Auto grants,
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::{antigravity::hooks, asked_line, claude, guard, s};
+use crate::adapters::{antigravity::hooks, claude, guard};
+use brigadier_frames::commands::asked_line;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -31,11 +33,8 @@ fn handle_request(st: &mut State, v: Value) {
     let allow_id = pick_option(&opts, &["allow_once", "allow_always"]).unwrap_or("allow");
     let deny_id = pick_option(&opts, &["reject_once", "reject_always"]).unwrap_or("deny");
 
-    // Summary or sealed turn: deterministically veto every tool call without touching user config.
-    if st.summary
-        || st.sealed
-        || (!st.session_dir.as_os_str().is_empty() && crate::summary::running(&st.session_dir))
-    {
+    // Sealed turn: deterministically veto every tool call without touching user config.
+    if st.sealed {
         emit("brigadier.denied", json!({}));
         respond_perm(st, rid, deny_id);
         return;

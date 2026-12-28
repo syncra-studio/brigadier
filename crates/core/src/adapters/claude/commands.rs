@@ -1,7 +1,8 @@
 //! Claude Code's own commands and skills, from its init line and its folders [D164, D2098].
 
-use super::super::{Event, cli_home, home_path, s};
-use crate::Spec;
+use super::super::{Event, cli_home};
+use crate::{Run, Spec};
+use brigadier_frames::system::{home_path, s};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -103,7 +104,7 @@ pub fn commands(v: &Value) -> Option<Event> {
 /// Where it keeps skills and commands, in the old app's order: the project's `.claude` folders, from
 /// the session's up to its repo's root, then the account's home (its CLAUDE_CONFIG_DIR), else
 /// ~/.claude (registry skills.rs, plugins/resolve.rs) [D2098].
-fn roots(cwd: Option<&Path>, run: Option<&Spec>) -> Vec<PathBuf> {
+fn roots(cwd: Option<&Path>, run: Option<&Run>) -> Vec<PathBuf> {
     let home = run.map_or_else(
         || home_path(".claude"),
         |spec| cli_home(spec, ".claude", ""),
@@ -129,7 +130,7 @@ fn file_of(roots: &[PathBuf], kind: &str, name: &str) -> Option<PathBuf> {
 
 /// Each listed skill's or command's file, the project's before the account's; it looks in every
 /// folder from the session's up to its repo's root.
-pub fn locate(run: &Spec, list: &mut [Value]) {
+pub fn locate(run: &Run, list: &mut [Value]) {
     let roots = roots(Some(Path::new(&run.cwd)), Some(run));
     for each in list {
         let (kind, name) = (s(each, &["kind"]), s(each, &["name"]));
@@ -170,7 +171,7 @@ pub(super) fn kit(spec: &Spec) -> PathBuf {
 
 /// Whether a session runs `name`, one of `library::skills`, itself: its plugin's, its project's
 /// own, or one its last launch linked, as its next will before a first.
-pub(super) fn runs_skill(spec: &Spec, name: &str) -> bool {
+pub(super) fn runs_skill(spec: &Run, name: &str) -> bool {
     if name.contains(':') {
         return (super::mcp::plugin_skills(spec).iter()).any(|k| k["name"] == name);
     }
@@ -181,7 +182,7 @@ pub(super) fn runs_skill(spec: &Spec, name: &str) -> bool {
 /// The skill or command a session's Claude starts as `name`: its folder's name, else the one its
 /// file gives it; `skill-kit:` leads a linked one's whose name another has
 /// (code.claude.com/docs/en/skills).
-pub(super) fn started(spec: &Spec, name: &str) -> Option<Value> {
+pub(super) fn started(spec: &Run, name: &str) -> Option<Value> {
     let name = name.strip_prefix("skill-kit:").unwrap_or(name);
     let links = std::fs::read_dir(kit(spec).join(".claude/skills"));
     let links = links.into_iter().flatten().flatten().map(|l| {
@@ -264,7 +265,7 @@ pub fn keep(commands: &Value) {
 
 /// Before its first init line: its builtin commands as its last check listed them, then the commands and skills its
 /// folders hold, each by name once, as the old app scanned them [D2098].
-pub fn fixed(cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
+pub fn fixed(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
     let builtin = described();
     let mut list: Vec<Value> = (builtin.iter())
         .filter(|c| c["builtin"] != false)

@@ -161,7 +161,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             return fail(s, id, &re, fresh::NEEDS);
         };
         s.streams.get_mut(&id).unwrap().screen = None;
-        let token = brigadier_core::adapters::uuid();
+        let token = brigadier_frames::system::uuid();
         let live = Arc::new(AtomicBool::new(true));
         let (to, from) = mpsc::sync_channel(1);
         let (actions, jobs) = mpsc::sync_channel::<Action>(64);

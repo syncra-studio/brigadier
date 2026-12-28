@@ -309,6 +309,8 @@ jobs:
           # The simulator and voice downloads are the ones the app pins.
           test "$(sha256sum out/Brigadier-Simulator-*-x64-win.zip | cut -d' ' -f1)" = "$(node -p "require('./out/win-unpacked/resources/bin/simulator.json').sha256")"
           test "$(sha256sum out/Brigadier-Voice-*-x64-win.zip | cut -d' ' -f1)" = "$(node -p "require('./out/win-unpacked/resources/bin/voice.json').sha256")"
+          # The installer, what it installs and the three downloads, as they were zipped, start on a PC without Visual C++'s runtime.
+          node scripts/windows-runtime out/*.exe out/win-unpacked target/pkg/x64
           (cd out/win-unpacked && find . | sort) | tee out/contents-win.txt | grep -E '\.exe$|THIRD_PARTY|LICENSE|icons|app-update'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
