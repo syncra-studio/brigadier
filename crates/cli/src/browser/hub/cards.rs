@@ -33,6 +33,8 @@ pub(super) struct Card {
 static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
 /// The calls the user said no to, with the page each was on and what its agent hears again.
 static NOS: LazyLock<Mutex<HashMap<Key, (Value, String)>>> = LazyLock::new(Mutex::default);
+/// The page each tab's agent was last shown there.
+static READ: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Mutex::default);
 
 /// The page a call is on, by its address and load: a card's and a no's hold there only.
 pub(super) fn page(v: &Value) -> Value {
@@ -153,8 +155,15 @@ fn withdraw(gone: &dyn Fn(&Card) -> bool) {
     }
 }
 
+/// The page the last read of `tab` found, null with none since it closed or stopped at a sign-in.
+pub(super) fn last_read(tab: &str) -> Value {
+    lock(&READ).get(tab).cloned().unwrap_or_default()
+}
+
 /// A read of `tab` found page `now`: a card for a page it left goes.
 pub(super) fn moved(tab: &str, now: &Value) {
+    let read = json!({"url": now["url"], "generation": now["generation"]});
+    lock(&READ).insert(tab.into(), read);
     let on = page(now);
     withdraw(&|c| c.tab == tab && page(&c.approved) != on);
 }
@@ -162,6 +171,7 @@ pub(super) fn moved(tab: &str, now: &Value) {
 /// `tab` closed, or stopped at a sign-in: its cards and noes go.
 pub(super) fn closed(tab: &str) {
     withdraw(&|c| c.tab == tab);
+    lock(&READ).remove(tab);
     lock(&NOS).retain(|(_, t, _), _| t != tab);
 }
 

@@ -2,7 +2,7 @@
 //! sub-profiles (`subprofile`) for `brigadier browser`. Secrets stay inside Rust and travel only
 //! to Electron's main process on an approved fill; agents receive only opaque ids and receipts.
 
-use super::cards::{Card, Heard, before, page, page_site, put_up};
+use super::cards::{Card, Heard, before, last_read, page, page_site, put_up};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
@@ -44,7 +44,6 @@ pub(super) fn subprofile_partition(id: &str) -> Result<String, Value> {
     Ok(format!("browser-subprofile-{}", sp.id))
 }
 
-const PAUSED: &str = "The tab is paused by the user; try again once handed back.";
 const VAULT_OFF: &str = "Brigadier Vault is off for agents in Settings › Brigadier Vault, so no saved credential can be listed or filled. Ask the user to sign in in this tab, and go on when they say so.";
 
 /// Handles `credentials`, `ask-secret`, `fill`, and `subprofile` when matched; `None` otherwise.
@@ -235,7 +234,8 @@ fn fill_credential(
             Err(e) => return e,
         }
     } else {
-        (vault::site_of(&item.origin), Value::Null)
+        // Never read again for this: a new read would make a ref good for a control the agent never saw.
+        (vault::site_of(&item.origin), last_read(&tab))
     };
     let agent_name = who(data, me);
     // A payment card asks every time, at every level, and its yes holds on the page it was given on.
@@ -257,21 +257,6 @@ fn fill_credential(
             && (level == "full"
                 || (grants && (level == "auto" || vault::has_site_grant(data, &item.id, &site)))));
     if !allowed {
-        // A login's card holds the page it's asked on too: without it, the tab's next read took it
-        // down as one for a page it left.
-        let on = if wallet {
-            on
-        } else {
-            let op = json!({"op": "wait", "tab": tab, "ms": 0});
-            let read = held(&owner(data, me), me, &agent_name, &op, here);
-            if read["result"] == "paused" {
-                return refuse(PAUSED);
-            }
-            if read["result"] != "page" || read["stopped"] == true {
-                return super::text::reply(data, me, w, &op, read);
-            }
-            read["page"].clone()
-        };
         if let Some(heard) = before(&Some(fill_key.clone()), &page(&on)) {
             return heard;
         }
@@ -358,7 +343,7 @@ fn fill_credential(
         );
     }
     if result["result"] == "paused" {
-        return refuse(PAUSED);
+        return refuse("The tab is paused by the user; try again once handed back.");
     }
     vault::record_activity(data, &agent_name, &item.id, &item.label, &site, "filled");
     let field = if wallet { &item.kind } else { field };
