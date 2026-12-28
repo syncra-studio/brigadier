@@ -1,7 +1,7 @@
 //! The account a session's backend runs on [D51].
 
 use crate::fold::Fold;
-use crate::{Spec, adapters, check_id, data_dir};
+use crate::{Ready, Run, Spec, adapters, check_id, data_dir};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -35,7 +35,7 @@ pub fn gone(data: &Path, id: &str) -> bool {
 pub const PROFILE_UNAVAILABLE: &str = "The linked profile folder is unavailable.";
 
 /// Keep the selected identity when its profile goes offline, and refuse to launch on it.
-pub(crate) fn require_available(spec: &Spec) -> Result<(), &'static str> {
+pub(crate) fn require_available(spec: &Run) -> Result<(), &'static str> {
     if spec
         .account
         .as_ref()
@@ -253,7 +253,7 @@ pub fn unlinked_home(dir: &Path, id: &str) -> PathBuf {
 
 /// `as_run` for removing a recorded conversation's files: an unlinked profile's are still where
 /// it ran, which its session kept [D35].
-pub fn as_cleanup(spec: &Spec, f: &Fold, backend: &str, account: &str) -> Spec {
+pub fn as_cleanup(spec: &Spec, f: &Fold, backend: &str, account: &str) -> Run {
     let mut run = as_run(spec, f, backend, Some(account));
     let kept = (run.account.is_none() && check_id(account).is_ok())
         .then(|| std::fs::read_to_string(unlinked_home(&spec.dir, account)).ok())
@@ -321,10 +321,12 @@ pub fn keep_homes(src: &Path, fork: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The spec `backend` runs with now: the account and model its last switch set [D51]. `account`
+/// What `backend` runs with now: the account and model its last switch set [D51]. `account`
 /// overrides the current one (a recorded conversation's, for delete); "" is the computer's login.
-pub fn as_run(spec: &Spec, f: &Fold, backend: &str, account: Option<&str>) -> Spec {
-    let mut run = spec.clone();
+pub fn as_run(spec: impl Into<Ready>, f: &Fold, backend: &str, account: Option<&str>) -> Run {
+    let spec = &spec.into();
+    // Its account is set just below, from the log's.
+    let mut run = Run::own_login(spec);
     // A session saved as "pty" launches as chat like any other [D293, D295].
     run.mode = "pipe".into();
     let id = account.or_else(|| f.accounts.get(backend).map(String::as_str));
@@ -375,11 +377,11 @@ pub(crate) fn unavailable_login() -> Value {
 
 /// For a first message or its recovery, use exactly the login the user chose.
 pub(crate) fn first_run(
-    spec: &Spec,
+    spec: &Ready,
     f: &Fold,
     backend: &str,
     retry_of: Option<&str>,
-) -> Option<Spec> {
+) -> Option<Run> {
     // Only while it's still on that login: a switch (a limit's) moves it on for good.
     let on = |id: &str| f.accounts.get(backend).map_or("", String::as_str) == id;
     let account = spec.start_account.as_deref().filter(|id| {

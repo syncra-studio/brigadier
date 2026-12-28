@@ -2,9 +2,9 @@
 
 use super::{accounts_of, agent, check, load, on_account, usable};
 use crate::{switching, usage};
-use brigadier_core::Spec;
 use brigadier_core::account::external_home;
 use brigadier_core::adapters::{self, Adapter};
+use brigadier_core::{Run, Spec};
 use serde_json::{Value, json};
 use std::{io, path::Path};
 
@@ -54,7 +54,7 @@ pub(crate) fn label_facts(data: &Path) -> (Value, Value) {
 }
 
 /// An explicit account never falls back to a different login.
-pub(crate) fn for_account(data: &Path, a: &dyn Adapter, id: &str, cwd: &Path) -> io::Result<Spec> {
+pub(crate) fn for_account(data: &Path, a: &dyn Adapter, id: &str, cwd: &Path) -> io::Result<Run> {
     if !id.is_empty() {
         brigadier_core::check_id(id)?;
     }
@@ -295,7 +295,7 @@ pub(crate) fn told(data: &Path, id: &str, why: Option<&str>, key: &str) -> std::
 /// What Home's agent check and test prompt run as: the account new chats start on now, its Use
 /// pick or login placed as routing places it, as the picker names it (`accounts list`'s `now`)
 /// [D182, D2082], using kept account state with no redundant pre-check CLI spawn.
-pub(crate) fn check_as_cached(data: &Path, a: &dyn Adapter, cwd: &Path) -> (String, Spec) {
+pub(crate) fn check_as_cached(data: &Path, a: &dyn Adapter, cwd: &Path) -> (String, Run) {
     let v = load(data);
     let base = base(data, &v, a.name());
     let id = crate::routing::starts_on(data, a, "", &base, "", false, &|_| true);
@@ -303,13 +303,11 @@ pub(crate) fn check_as_cached(data: &Path, a: &dyn Adapter, cwd: &Path) -> (Stri
     if !id.is_empty() && super::link::unavailable(data, a.name(), &id).is_none() {
         return (id.clone(), on_account(a, data, &id, &cwd_str));
     }
-    (
-        String::new(),
-        Spec {
-            cwd: cwd_str,
-            ..Default::default()
-        },
-    )
+    let spec = Spec {
+        cwd: cwd_str,
+        ..Default::default()
+    };
+    (String::new(), Run::own_login(&spec))
 }
 
 /// The check kept for `a` on `account` in `cwd`; unpicked, the one of the account new chats start

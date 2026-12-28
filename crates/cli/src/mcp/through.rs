@@ -3,7 +3,7 @@
 //! Accounts' order, checked at once under one deadline; a direct call before a helper turn, then
 //! that order [D37]. None: one line naming where to sign in, within the deadline [D25].
 
-use brigadier_core::Spec;
+use brigadier_core::Run;
 use brigadier_core::adapters::{self, Adapter, reach::Hold, reach::SignIn};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ static CANCELLED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 pub(crate) struct Way {
     pub agent: &'static dyn Adapter,
     pub account: String,
-    pub spec: Spec,
+    pub spec: Run,
     pub name: String,
     /// The account's name in Settings › Accounts, "" the computer's own login.
     pub shown: String,
@@ -35,7 +35,7 @@ pub(crate) struct Way {
 pub(crate) fn pick(data: &Path, cwd: &str, server: &Value) -> Result<Way, String> {
     let until = Instant::now() + CHECK;
     let v = crate::accounts::load(data);
-    let each: Vec<(&'static dyn Adapter, String, String, Spec)> = (crate::accounts::agents())
+    let each: Vec<(&'static dyn Adapter, String, String, Run)> = (crate::accounts::agents())
         .filter(|a| a.reach().is_some() && a.exe().is_some())
         .flat_map(|a| {
             (crate::accounts::accounts_of(&v, a.name()).into_iter()).map(move |(id, shown)| {
@@ -188,7 +188,7 @@ pub(crate) fn sign_in(data: &Path, server: &Value, agent: &str) -> std::io::Resu
             // A click again starts afresh: one left waiting on a browser closed is stopped, as
             // the page's Cancel stops it.
             let _ = crate::setup::close(data, &id);
-            let mut setup = crate::setup::setup_spec(a, &id, "sign-in");
+            let mut setup = Run::own_login(&crate::setup::setup_spec(a, &id, "sign-in"));
             setup.account = spec.account;
             let env = adapters::base_env(&setup, &exe, &a.keys());
             let argv = std::iter::once(exe.display().to_string())

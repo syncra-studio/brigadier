@@ -259,7 +259,7 @@ fn listed(
     a: &dyn adapters::Adapter,
     project: Option<&str>,
     cwd: Option<&Path>,
-    run: Option<&core::Spec>,
+    run: Option<&core::Run>,
 ) -> Vec<Value> {
     let kept = kept(data, a.name(), project).and_then(|at| fs::read(at).ok());
     (kept.and_then(|b| serde_json::from_slice(&b).ok()))

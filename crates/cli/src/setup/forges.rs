@@ -8,7 +8,7 @@ use brigadier_core::host::{
     self,
     accounts::{self, Cli},
 };
-use brigadier_core::{SETUP, Spec, session_dir};
+use brigadier_core::{Run, SETUP, Spec, session_dir};
 use brigadier_frames::log::{self, Reader};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -218,7 +218,7 @@ fn sign_in(data: &Path, f: &Forge, id: &str) -> io::Result<Value> {
         created: log::now_ms(),
         ..Default::default()
     };
-    let mut env = adapters::base_env(&spec, &exe, &[]);
+    let mut env = adapters::base_env(&Run::own_login(&spec), &exe, &[]);
     // No questions in its own prompt, no colours or terminal queries: its code and page print at once.
     let quiet = [
         ("GH_PROMPT_DISABLED", "1"),

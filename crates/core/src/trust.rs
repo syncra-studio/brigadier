@@ -12,7 +12,7 @@
 
 use crate::adapters::{self, Adapter};
 use crate::projects::{self, Project};
-use crate::{Spec, data_of};
+use crate::{Run, data_of};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -314,7 +314,7 @@ fn keep(records: &mut Records, id: &str, entries: Vec<Entry>) {
 
 /// Before a turn: require the profile's folder and give its CLI the project's trust answer.
 /// Refuse an untrusted turn if the answer cannot be written [D182].
-pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
+pub fn ensure(spec: &Run, a: &dyn Adapter) -> Result<(), String> {
     crate::account::require_available(spec)?;
     let Some((var, trust)) = a.accounts().and_then(|x| Some((x.var, x.trust?))) else {
         return Ok(());

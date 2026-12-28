@@ -6,7 +6,7 @@
 
 use super::super::reach::{Connectors, Hold, Reach, SignIn};
 use super::super::{Adapter, cli_home, home_path, probe_as};
-use crate::Spec;
+use crate::{Run, Spec};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Instant;
@@ -19,7 +19,7 @@ const DIRECTORY: &str = "anthropic-plugin-directory";
 impl Reach for super::Claude {
     /// Its config for this account has the server (a plugin's, with the plugin's own client), and
     /// `claude mcp get` says it's connected: no model, no secret printed.
-    fn holds(&self, spec: &Spec, server: &Value, until: Instant) -> Hold {
+    fn holds(&self, spec: &Run, server: &Value, until: Instant) -> Hold {
         let cwd = Path::new(&spec.cwd);
         let own = super::mcp::profile(spec, Some(cwd));
         let named = own.iter().find(|s| crate::library::same(s, server));
@@ -59,7 +59,7 @@ impl Reach for super::Claude {
 
     /// The server's official plugin installed for the account if its config hasn't the server yet,
     /// then `claude mcp login`, which takes only a terminal [D72].
-    fn sign_in(&self, spec: &Spec, server: &Value, until: Instant) -> Result<SignIn, String> {
+    fn sign_in(&self, spec: &Run, server: &Value, until: Instant) -> Result<SignIn, String> {
         let exe = self.exe().ok_or("Claude Code isn't installed.")?;
         let named = || {
             let own = super::mcp::profile(spec, None);
@@ -92,9 +92,9 @@ impl Reach for super::Claude {
     }
 
     /// Those its config names; none, or an account last checked as one with none: why.
-    fn connectors(&self, spec: Option<&Spec>) -> Connectors {
+    fn connectors(&self, spec: Option<&Run>) -> Connectors {
         let mut names = connectors(spec);
-        let own = Spec::default();
+        let own = Run::own_login(&Spec::default());
         let spec = spec.unwrap_or(&own);
         let id = (spec.account.as_ref()).map_or(Some(""), |(_, home)| home.file_name()?.to_str());
         let data = crate::data_of(spec);
@@ -130,7 +130,7 @@ impl Reach for super::Claude {
 /// those it ever connected; the default account's with no session.
 // shortcut: one never connected yet isn't named, so it isn't denied either; read Claude's own
 // list if it ever writes one.
-fn connectors(spec: Option<&Spec>) -> Vec<String> {
+fn connectors(spec: Option<&Run>) -> Vec<String> {
     let config = match spec.filter(|s| s.account.is_some()) {
         Some(s) => cli_home(s, ".claude", ".claude.json"),
         None => home_path(".claude.json"),
@@ -153,7 +153,7 @@ fn connectors(spec: Option<&Spec>) -> Vec<String> {
 /// allow rule (code.claude.com/docs/en/agent-sdk/mcp#connection-timing). The grant only spares a
 /// second ask: the user's level already let the caller's `brigadier mcp call` run.
 pub(super) fn launch(
-    spec: &Spec,
+    spec: &Run,
     cwd: &Path,
     name: &str,
     argv: &mut Vec<String>,

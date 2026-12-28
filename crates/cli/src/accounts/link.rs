@@ -3,7 +3,7 @@
 use super::{agent, change, kept_apart, save};
 use brigadier_core::{self as core, adapters::Adapter};
 use brigadier_core::{
-    Spec,
+    Run, Spec,
     account::{PROFILE_UNAVAILABLE, account_slot, external_home},
     adapters,
 };
@@ -51,11 +51,9 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .to_str()
         .ok_or_else(|| io::Error::other("The profile folder must be a UTF-8 path."))?;
     let cwd = adapters::home_path("");
-    let spec = Spec {
-        account: Some((accounts.var.into(), home.clone())),
-        ..Default::default()
-    };
-    let checked = a.check(&spec, &exe, &cwd).map_err(io::Error::other)?;
+    let mut run = Run::own_login(&Spec::default());
+    run.account = Some((accounts.var.into(), home.clone()));
+    let checked = a.check(&run, &exe, &cwd).map_err(io::Error::other)?;
     if checked.signed_in != Some(true) || !kept_apart(a, "external", &checked.how) {
         return Err(io::Error::other(format!(
             "Sign in to {} in this folder from your terminal first.",
@@ -160,7 +158,7 @@ pub(super) fn hand_off(data: &Path, a: &dyn Adapter, chats: &[String]) {
             let f = core::fold(&spec.dir, true)?.fold;
             // As it runs now: the session's own model, effort and fast tier where none was set since.
             let run = core::as_run(&spec, &f, a.name(), None);
-            let Some(model) = run.model.or(default.map(String::from)) else {
+            let Some(model) = run.model.clone().or(default.map(String::from)) else {
                 return Err(io::Error::other("no model to start it on"));
             };
             let note = json!({"event": "setup", "backend": a.name(), "model": model,

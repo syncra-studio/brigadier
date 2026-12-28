@@ -443,13 +443,15 @@ fn transcript(data: &Path, args: &[String]) -> io::Result<Value> {
     })?;
     let tools = tools.len();
     let f = core::fold(&spec.dir, true)?;
+    // Read on the computer's own login, whichever account the session ran on.
+    let run = core::Run::own_login(&spec);
     let theirs: Vec<Value> = f
         .fold
         .resume
         .iter()
         .filter_map(|(b, r)| {
             adapters::get(b)?
-                .transcript(&spec, r)
+                .transcript(&run, r)
                 .map(|(x, t)| json!({"backend": b, "texts": x, "tools": t}))
         })
         .collect();

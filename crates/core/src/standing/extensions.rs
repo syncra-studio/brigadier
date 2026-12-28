@@ -2,7 +2,7 @@
 //! `<id>|<place>|<words>` line each, beside the one check of whether it's installed and on. One
 //! that isn't adds no words anywhere.
 
-use crate::{Spec, mods};
+use crate::{Run, mods};
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -106,7 +106,7 @@ fn kept(dir: &Path) -> (PathBuf, Map<String, Value>) {
 
 /// Just before a launch: a conversation resumed on `backend` keeps the extensions its first launch
 /// named, so its text and prompt cache hold whatever was turned on or off since.
-pub fn pin(run: &mut Spec, backend: &str, resumed: bool) {
+pub fn pin(run: &mut Run, backend: &str, resumed: bool) {
     let (path, mut kept) = kept(&run.dir);
     let before = kept.clone();
     let was = kept.get(backend).filter(|_| resumed);

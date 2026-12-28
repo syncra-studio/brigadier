@@ -6,7 +6,7 @@ use super::{Call, Running, send};
 use crate::account::{first_run, unavailable_login};
 use crate::fold::{self, Fold, Live};
 use crate::message::{Message, again};
-use crate::{Spec, adapters, as_run, sweep};
+use crate::{Ready, Spec, adapters, as_run, sweep};
 use brigadier_frames::{log, procs};
 use serde_json::{Value, json};
 
@@ -52,7 +52,7 @@ fn due(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) -> bool {
 /// [D339, D54, D58]; a death's also settles the steers its gone child never confirmed [D66]. A
 /// message a crash left unproven is recovered instead, as a person's Recover would.
 /// `now`: the user's Try again.
-pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -> Value {
+pub fn reconnect(spec: &Ready, f: &Fold, child: Running, call: Call, now: bool) -> Value {
     let Some(due) = fold::reconnect(f, now) else {
         return json!({"ok": false, "error": "not_due"});
     };
@@ -119,7 +119,7 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
 /// continues through the backend's resume id. `more`: what goes with the user's Resume [D329].
 /// `waiting`: a message of the user's waits to go next, which carries a stopped turn on alone [D196].
 pub fn recover(
-    spec: &Spec,
+    spec: &Ready,
     f: &Fold,
     live: &Live,
     child: Running,
@@ -315,7 +315,7 @@ fn followed(mut msg: Message, more: &Message) -> Message {
 /// carries on a turn a switch cut [D66].
 #[allow(clippy::too_many_arguments)]
 pub fn with_back(
-    spec: &Spec,
+    spec: &Ready,
     f: &Fold,
     child: Running,
     call: Call,
@@ -339,7 +339,7 @@ pub fn with_back(
 
 /// Steers a gone child never confirmed, outside any turn: each settled by its agent's record, and
 /// those it never took sent again, once, with Resume's held results [D66, D329].
-fn left(spec: &Spec, f: &Fold, child: Running, call: Call, more: &Message) -> Value {
+fn left(spec: &Ready, f: &Fold, child: Running, call: Call, more: &Message) -> Value {
     let back = match unconfirmed(spec, f, child, call) {
         Ok(back) => back,
         Err(reply) => return reply,
@@ -358,7 +358,7 @@ fn left(spec: &Spec, f: &Fold, child: Running, call: Call, more: &Message) -> Va
 
 /// Its agent's record shows it took `cid` before it was cut off: noted as such, and its turn goes
 /// on in the same Recover, never sending it twice [D66].
-fn taken(spec: &Spec, child: Running, call: Call, more: &Message, cid: &str) -> Value {
+fn taken(spec: &Ready, child: Running, call: Call, more: &Message, cid: &str) -> Value {
     let took = json!({"event": "confirmed", "cid": cid, "how": "accepted"});
     let cut = json!({"event": "interrupted", "reason": {"accepted": cid}});
     for note in [took, cut] {
@@ -391,7 +391,7 @@ fn unsent(last: &Value) -> fold::Turn {
 
 /// The turn's own message again, with Resume's held results, under a new id that names it [D54].
 fn resend(
-    spec: &Spec,
+    spec: &Ready,
     f: &Fold,
     child: Running,
     call: Call,

@@ -2,7 +2,7 @@
 //! documented list, paged, with each model's efforts; and its thread delete [D35].
 
 use super::super::{Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
-use crate::Spec;
+use crate::Run;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -31,7 +31,7 @@ struct Server {
 
 impl Server {
     /// Started and initialized within `deadline`; None when it wouldn't.
-    fn start(spec: &Spec, exe: &Path, cwd: &Path, deadline: Instant) -> Option<Server> {
+    fn start(spec: &Run, exe: &Path, cwd: &Path, deadline: Instant) -> Option<Server> {
         let mut child = brigadier_frames::spawn::windowless(exe)
             .args(["app-server"])
             .env_clear()
@@ -107,7 +107,7 @@ impl Drop for Server {
 
 /// Runs `work` against an app-server of its own; None when it wouldn't start. Bounded to `secs` in all.
 fn short_lived<T>(
-    spec: &Spec,
+    spec: &Run,
     exe: &Path,
     cwd: &Path,
     secs: u64,
@@ -130,7 +130,7 @@ const IDLE: Duration = Duration::from_secs(5);
 /// One request to the pooled server for `spec`'s Codex and home, started if none is; one that
 /// stops answering is ended and the request tried once more on a fresh one. None when none would start.
 fn pooled(
-    spec: &Spec,
+    spec: &Run,
     exe: &Path,
     cwd: &Path,
     method: &str,
@@ -181,7 +181,7 @@ fn reaper() {
 
 /// Its models, the default first, who is signed in (`account/read`, which hands out no token) and
 /// its usage limits (`account/rateLimits/read`); None when the probe failed. Bounded to `secs` in all.
-pub fn list(spec: &Spec, exe: &Path, cwd: &Path, secs: u64) -> Option<Check> {
+pub fn list(spec: &Run, exe: &Path, cwd: &Path, secs: u64) -> Option<Check> {
     let found = short_lived(spec, exe, cwd, secs, |call| {
         let (mut models, mut cursor) = (vec![], Value::Null);
         loop {
@@ -312,7 +312,7 @@ fn keep_tier(models: &[Value]) {
 /// done now, or one of its two "unknown thread" answers, given only with no row and no rollout left.
 /// A spawned agent's row goes in the one transaction with its root's [D35, D244]. Anything else
 /// keeps the session, to try again.
-pub fn delete(spec: &Spec, exe: &Path, cwd: &Path, thread: &str) -> Result<(), String> {
+pub fn delete(spec: &Run, exe: &Path, cwd: &Path, thread: &str) -> Result<(), String> {
     match pooled(spec, exe, cwd, "thread/delete", json!({"threadId": thread})) {
         Some(Ok(_)) => Ok(()),
         Some(Err(e)) if e.starts_with("thread not found") || e.starts_with("no rollout found") => {
@@ -327,7 +327,7 @@ pub fn delete(spec: &Spec, exe: &Path, cwd: &Path, thread: &str) -> Result<(), S
 
 /// A new thread holding `conv` up to its completed turn `turn`, inclusive; `conv` itself is left
 /// as it was, so the same message can be rewound to again [D384]. No answer can't say it wasn't made.
-pub fn fork(spec: &Spec, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Result<String, Failed> {
+pub fn fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Result<String, Failed> {
     let params = json!({"threadId": conv, "lastTurnId": turn, "excludeTurns": true});
     let made = short_lived(spec, exe, cwd, 30, |call| {
         call("thread/fork", params).map_err(|e| (e.starts_with("Codex didn't answer"), e))
@@ -344,7 +344,7 @@ pub fn fork(spec: &Spec, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Resu
 /// A fork that was never heard about goes, so nothing is left behind unrecorded [D35]. Only what
 /// Brigadier forked goes: a fork made elsewhere isn't ours to delete. The original is untouched
 /// either way; a list that fails, or names no originator, can leave one fork, which nothing resumes.
-pub fn drop_fork(spec: &Spec, exe: &Path, cwd: &Path, conv: &str, resume: &str, at: u64) {
+pub fn drop_fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, resume: &str, at: u64) {
     let found = short_lived(spec, exe, cwd, 30, |call| {
         let page = call("thread/list", json!({"limit": 50})).ok()?;
         let made = (page["data"]
@@ -365,7 +365,7 @@ pub fn drop_fork(spec: &Spec, exe: &Path, cwd: &Path, conv: &str, resume: &str, 
 }
 
 /// The threads forked from `conv` that Brigadier made, on Codex's newest page.
-pub fn forks(spec: &Spec, exe: &Path, cwd: &Path, conv: &str) -> Option<Vec<String>> {
+pub fn forks(spec: &Run, exe: &Path, cwd: &Path, conv: &str) -> Option<Vec<String>> {
     short_lived(spec, exe, cwd, 30, |call| {
         let page = call("thread/list", json!({"limit": 50})).ok()?;
         let all = page["data"].as_array()?.iter();

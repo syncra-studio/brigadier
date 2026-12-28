@@ -1,7 +1,7 @@
 //! Native MCP connection details for Settings › Plugins: which provider profile has each server.
 
 use super::{folders_of, str};
-use brigadier_core::{self as core, Spec, adapters, library, projects::Project};
+use brigadier_core::{self as core, Run, Spec, adapters, library, projects::Project};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -32,7 +32,7 @@ fn same(server: &Value, item: &Value) -> bool {
 
 /// An agent's profiles: the computer's login (id `""`), then each added account's, each as a
 /// launch on it, with its name.
-pub(super) fn of(data: &Path, agent: &dyn adapters::Adapter) -> Vec<(String, String, Spec)> {
+pub(super) fn of(data: &Path, agent: &dyn adapters::Adapter) -> Vec<(String, String, Run)> {
     let store = crate::accounts::load(data);
     let mut all = vec![];
     for (id, name) in crate::accounts::accounts_of(&store, agent.name()) {
@@ -48,11 +48,9 @@ pub(super) fn of(data: &Path, agent: &dyn adapters::Adapter) -> Vec<(String, Str
                 Some((profile.var.to_string(), core::account_home(data, &id)))
             }
         };
-        let spec = Spec {
-            account,
-            ..Spec::default()
-        };
-        all.push((id, name, spec));
+        let mut run = Run::own_login(&Spec::default());
+        run.account = account;
+        all.push((id, name, run));
     }
     all
 }
@@ -113,7 +111,7 @@ pub(super) fn settings(
 /// `/mcp`'s list for a chat on `agent` [#904]: each server its profile and folder hold, then the
 /// library's on for its project, each with the connection the chat uses, as Plugins says one:
 /// agent · profile, host · source (a URL by its host alone [D110, D112]).
-pub fn servers(data: &Path, agent: &str, run: &Spec, project: Option<&str>) -> Vec<Value> {
+pub fn servers(data: &Path, agent: &str, run: &Run, project: Option<&str>) -> Vec<Value> {
     let Some(agent) = adapters::get(agent) else {
         return vec![];
     };

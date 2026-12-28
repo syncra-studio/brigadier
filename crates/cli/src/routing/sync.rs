@@ -376,10 +376,11 @@ fn recap(data: &Path, sid: &str) -> bool {
     if let Some(level) = given["level"].as_str() {
         spec.level = Some(level.into());
     }
+    let mut spec = core::Ready::from(&spec);
     spec.rules = Some(launch);
     // With nothing picked since, the effort it started with is its own: `relevel` reads only a pick's.
     let run = core::as_run(&spec, &f.fold, &backend, None);
-    if let (Some(model), Some(effort)) = (run.model, run.effort) {
+    if let (Some(model), Some(effort)) = (run.model.clone(), run.effort.clone()) {
         f.fold.models.insert(backend.clone(), model);
         f.fold.efforts.insert(backend, effort);
     }

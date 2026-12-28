@@ -3,7 +3,7 @@
 pub mod extensions;
 pub mod rules;
 
-use crate::Spec;
+use crate::Ready;
 use crate::agent::LINE;
 
 /// The standing text's parts, each one where its rule can't live in a tool, a check or the
@@ -43,7 +43,7 @@ pub struct Told {
 /// line, a folder chat's repos [D494], the command list and the rule files its CLI doesn't load
 /// (`rules`, the adapter's) [D11], then the lead's prompt or a worker's, last. Every launch is
 /// naked; the text is chosen by role [D58].
-pub fn standing(spec: &Spec, rules: &str) -> String {
+pub fn standing(spec: &Ready, rules: &str) -> String {
     // A run with no tools (the message writer, the queue's judge) gets the commit style alone: the
     // rest is about tools it hasn't, and would only end it (proposed) [D771].
     // A connector's helper too: its call's answer is its tool's own output, and the lead's or a

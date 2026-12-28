@@ -434,7 +434,7 @@ impl Takes {
             .unwrap_or(&spec.backend);
         let model = match picked {
             Some(p) => Some(p.model.clone()),
-            None => crate::as_run(spec, &f, name, None).model,
+            None => crate::as_run(spec, &f, name, None).model.clone(),
         };
         // As its CLI's list last said, in any folder it was checked in: the session's account's own
         // list, else the one kept before lists were per account.

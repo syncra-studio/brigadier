@@ -3,7 +3,7 @@
 //! sign-in step, and its call, direct or as a cheap helper's turn. Read through the CLI's own
 //! status commands, never its stored secrets.
 
-use crate::Spec;
+use crate::Run;
 use serde_json::Value;
 use std::time::Instant;
 
@@ -38,14 +38,14 @@ pub enum SignIn {
 pub trait Reach: Sync {
     /// Whether `spec`'s account of its CLI (None: the computer's login) holds a sign-in for
     /// library `server`, checked by `until` [D25].
-    fn holds(&self, spec: &Spec, server: &Value, until: Instant) -> Hold;
+    fn holds(&self, spec: &Run, server: &Value, until: Instant) -> Hold;
     /// Its CLI's own step to sign in to server `label`, in its words; None: its CLI can't [D38].
     fn step(&self, _label: &str) -> Option<String> {
         None
     }
     /// Its CLI's own sign-in to library `server` on `spec`'s account, after installing what it
     /// needs there first, by `until` [D72].
-    fn sign_in(&self, _spec: &Spec, _server: &Value, _until: Instant) -> Result<SignIn, String> {
+    fn sign_in(&self, _spec: &Run, _server: &Value, _until: Instant) -> Result<SignIn, String> {
         Err("Its CLI can't sign in to it.".into())
     }
     /// The cheap model a helper turn runs on for a call; None: its calls are direct.
@@ -56,7 +56,7 @@ pub trait Reach: Sync {
     /// `args` None gives what it takes, without running it.
     fn call(
         &self,
-        _spec: &Spec,
+        _spec: &Run,
         _name: &str,
         _tool: Option<&str>,
         _args: Option<&Value>,
@@ -65,7 +65,7 @@ pub trait Reach: Sync {
         Err("It has no direct call.".into())
     }
     /// The account's connectors its CLI holds by itself, by name [D60].
-    fn connectors(&self, _spec: Option<&Spec>) -> Connectors {
+    fn connectors(&self, _spec: Option<&Run>) -> Connectors {
         Connectors::default()
     }
 }

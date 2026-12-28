@@ -22,10 +22,8 @@ pub(super) const RESUMED: &str = "resumed";
 
 /// Send's own routing check on the parent's next launch, and that launch's agent.
 fn ruled(spec: &Spec, f: &fold::Fold) -> (Option<String>, &'static str) {
-    let spec = Spec {
-        rules: Some(crate::routing::launch),
-        ..spec.clone()
-    };
+    let mut spec = core::Ready::from(spec);
+    spec.rules = Some(crate::routing::launch);
     let b = if f.backend.is_empty() {
         &spec.backend
     } else {

@@ -1,10 +1,10 @@
 //! Per-conversation files, recorded before removal so delete can retry after a failure.
 
 use super::Claude;
-use crate::Spec;
 use crate::adapters::setup::{first_field, newest};
 use crate::adapters::{Cut, Failed, Fork, Forked, Rewound, cli_home, drop_lines, s};
 use crate::fold::Boundary;
+use crate::{Run, Spec};
 use brigadier_frames::log;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -86,7 +86,7 @@ pub fn scratch_of(spec: &Spec, resume: &str) -> Vec<PathBuf> {
 }
 
 /// What every conversation in its folder shares: its project folder, memory and scratch.
-pub fn shared(spec: &Spec) -> Vec<PathBuf> {
+pub fn shared(spec: &Run) -> Vec<PathBuf> {
     let dir = project_dir(spec);
     let mut dirs = vec![dir.join("memory"), dir];
     dirs.extend(scratch(spec));
@@ -96,7 +96,7 @@ pub fn shared(spec: &Spec) -> Vec<PathBuf> {
 /// Its transcript and the folder beside it, transcripts it set aside (`<id>.orphaned-…`,
 /// `<id>.jsonl.superseded-…`), and per session in its home: checkpoints, environment, task list,
 /// debug log; and its temp folders.
-pub fn external(spec: &Spec, resume: &str) -> Vec<PathBuf> {
+pub fn external(spec: &Run, resume: &str) -> Vec<PathBuf> {
     let mut paths = recorded(spec, resume).unwrap_or_default();
     paths.push(cli_home(spec, ".claude", "debug").join(format!("{resume}.txt")));
     for rest in ["file-history", "session-env", "tasks"] {
@@ -132,7 +132,7 @@ pub fn external(spec: &Spec, resume: &str) -> Vec<PathBuf> {
 /// What a run of it that was killed left, which only the run itself removes: its
 /// `sessions/<pid>.json` naming this conversation, the key beside it and the socket it names. Its
 /// shell snapshot stays: nothing names it, and its time can be another run's.
-fn unclosed(spec: &Spec, resume: &str) -> Vec<PathBuf> {
+fn unclosed(spec: &Run, resume: &str) -> Vec<PathBuf> {
     let sessions = cli_home(spec, ".claude", "sessions");
     let mut paths = vec![];
     for entry in fs::read_dir(&sessions).into_iter().flatten().flatten() {
@@ -169,7 +169,7 @@ fn unclosed(spec: &Spec, resume: &str) -> Vec<PathBuf> {
     paths
 }
 
-pub fn forget(spec: &Spec, resume: &str) -> io::Result<()> {
+pub fn forget(spec: &Run, resume: &str) -> io::Result<()> {
     recorded(spec, resume)?;
     crate::write_atomic(
         &manifest(spec, resume),
@@ -185,13 +185,13 @@ pub fn forget(spec: &Spec, resume: &str) -> io::Result<()> {
 
 /// Where the CLI keeps transcripts for a working folder: its real path with every
 /// non-alphanumeric character turned into '-'.
-pub(super) fn project_dir(spec: &Spec) -> PathBuf {
+pub(super) fn project_dir(spec: &Run) -> PathBuf {
     cli_home(spec, ".claude", "projects").join(project_slug(Path::new(&spec.cwd)))
 }
 
 /// Its transcript: the CLI keeps writing to the one in the folder it started in, also after a
 /// note's side chat moves into its session [D287], so it's looked for in each folder it ran in.
-pub(super) fn transcript(spec: &Spec, resume: &str) -> PathBuf {
+pub(super) fn transcript(spec: &Run, resume: &str) -> PathBuf {
     let name = format!("{resume}.jsonl");
     (temp_roots(spec).into_iter())
         .map(|(_, cwd)| {
@@ -205,7 +205,7 @@ pub(super) fn transcript(spec: &Spec, resume: &str) -> PathBuf {
 
 /// Whether its transcript is gone. A fork's first launch resumes its source, whose transcript is in
 /// the source's folder.
-pub(super) fn lost(spec: &Spec, resume: &str) -> bool {
+pub(super) fn lost(spec: &Run, resume: &str) -> bool {
     !spec.branch && !transcript(spec, resume).exists()
 }
 
@@ -229,7 +229,7 @@ fn project_slug(cwd: &Path) -> String {
 
 /// Whether the record of `conv` still holds `entry`, in any folder: checks the session's own
 /// project slug first (fast path), then falls back to scanning other project dirs.
-pub(super) fn holds(spec: &Spec, conv: &str, entry: &str) -> bool {
+pub(super) fn holds(spec: &Run, conv: &str, entry: &str) -> bool {
     let file_has = |path: &Path| {
         use std::io::BufRead;
         let Ok(file) = std::fs::File::open(path) else {
@@ -258,7 +258,7 @@ pub(super) fn holds(spec: &Spec, conv: &str, entry: &str) -> bool {
 impl Fork for Claude {
     fn fork(
         &self,
-        spec: &Spec,
+        spec: &Run,
         at: &Boundary,
         _next: Option<&Boundary>,
         _cwd: &Path,
@@ -274,13 +274,13 @@ impl Fork for Claude {
         }
     }
 
-    fn forks(&self, _spec: &Spec, _conv: &str) -> Option<Vec<String>> {
+    fn forks(&self, _spec: &Run, _conv: &str) -> Option<Vec<String>> {
         Some(vec![])
     }
 
     fn unfork(
         &self,
-        _spec: &Spec,
+        _spec: &Run,
         _conv: &str,
         _before: &[String],
         _owned: &BTreeSet<String>,
@@ -290,7 +290,7 @@ impl Fork for Claude {
 }
 
 /// Its record's assistant texts and tool calls, as counted for a transcript's check.
-pub(super) fn counts(spec: &Spec, resume: &str) -> Option<(u64, u64)> {
+pub(super) fn counts(spec: &Run, resume: &str) -> Option<(u64, u64)> {
     let text = std::fs::read_to_string(transcript(spec, resume)).ok()?;
     let (mut texts, mut tools) = (0, 0);
     for v in text
@@ -311,7 +311,7 @@ pub(super) fn counts(spec: &Spec, resume: &str) -> Option<(u64, u64)> {
 
 /// Nothing changes in its record now: the next launch loads only up to the entry, as the SDK's
 /// `resume_session_at` does, and a turn's new entries branch from there.
-pub fn rewind(spec: &Spec, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
+pub fn rewind(spec: &Run, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
     let Some(entry) = cut.kept.and_then(|k| k.end.as_deref()) else {
         return Ok(Rewound {
             fresh: true,

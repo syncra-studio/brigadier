@@ -4,7 +4,7 @@
 
 use brigadier_core::adapters::{self, ModelInfo};
 use brigadier_core::fold::Fold;
-use brigadier_core::{self as core, Spec, writer};
+use brigadier_core::{self as core, Run, Spec, writer};
 use serde_json::Value;
 use std::fs;
 use std::io;
@@ -159,15 +159,12 @@ pub(crate) fn written_in(
         run.model = Some(model);
     }
     // Its effort too: above a cap, it runs at the cap [D376].
-    let check = |run: Spec, agent: &str| {
-        Spec {
-            rules: Some(crate::routing::launch),
-            ..run
-        }
-        .ruled(agent)
+    let check = |mut run: Run, agent: &str| {
+        run.rules = Some(crate::routing::launch);
+        run.ruled(agent)
     };
     let mut run = check(run, &backend)?;
-    let ready = |run: &mut Spec, a: &dyn adapters::Adapter| {
+    let ready = |run: &mut Run, a: &dyn adapters::Adapter| {
         run.cid = Some(adapters::uuid());
         run.dir = writer::home(&spec.dir);
         // It only writes a message: none of the user's skills, servers, plugins or hooks, and no
@@ -179,7 +176,7 @@ pub(crate) fn written_in(
     };
     ready(&mut run, a);
     let failure = match writer::write(a, &run, &account, &prompt, active, secs) {
-        Ok(text) => return Ok((text, run.model)),
+        Ok(text) => return Ok((text, run.model.take())),
         Err(failure) => failure,
     };
     if !failure.offline {
@@ -196,7 +193,7 @@ pub(crate) fn written_in(
         let mut run = check(run, local.name())?;
         ready(&mut run, local);
         return writer::write(local, &run, "", &prompt, active, secs)
-            .map(|text| (text, run.model))
+            .map(|text| (text, run.model.take()))
             .map_err(|e| e.why);
     }
     Err(failure.why)

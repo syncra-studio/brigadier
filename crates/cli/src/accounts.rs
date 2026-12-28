@@ -6,7 +6,7 @@
 use crate::{flag, setup, switching, usage};
 use brigadier_core::account::account_slot;
 use brigadier_core::adapters::{self, Adapter, probe_as};
-use brigadier_core::{self as core, SETUP, Spec, account_home};
+use brigadier_core::{self as core, Run, SETUP, Spec, account_home};
 use serde_json::{Value, json};
 use std::{fs, io, path::Path, sync::Mutex};
 
@@ -116,17 +116,19 @@ pub(crate) fn usable(c: &Value) -> bool {
     core::account::check_json_usable(c)
 }
 
-pub(crate) fn on_account(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Spec {
-    Spec {
+pub(crate) fn on_account(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Run {
+    // No id is the computer's own login.
+    let mut run = Run::own_login(&Spec {
         cwd: cwd.into(),
-        account: (!id.is_empty())
-            .then(|| {
-                a.accounts()
-                    .map(|x| (x.var.to_string(), account_home(data, id)))
-            })
-            .flatten(),
         ..Default::default()
-    }
+    });
+    run.account = (!id.is_empty())
+        .then(|| {
+            a.accounts()
+                .map(|x| (x.var.to_string(), account_home(data, id)))
+        })
+        .flatten();
+    run
 }
 
 /// Serialized check entry saved in `usage.json["<agent>/<id>"]["check"]` for both `accounts::check`
