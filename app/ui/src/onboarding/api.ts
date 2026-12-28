@@ -54,6 +54,8 @@ declare global {
       /** The app menu's commands for the page: "open-folders" (with the paths picked), "add-project", "new-session". */
       onMenu(listener: (command: string, paths?: string[]) => void): () => void;
       onDaemonWarning(pid: number | undefined, listener: (warning: boolean) => void): () => void;
+      /** Why the daemon can't start, once it failed twice in a row (main/daemon.ts). */
+      onDaemonFailed?(listener: (why: string) => void): () => void;
       /** Whether this load is the reload after the page died (main/crashes.ts), told once. */
       recovered?(): Promise<boolean>;
       /** Native macOS NSEventMaskScrollWheel stream (crates/panel): phase, momentumPhase, deltas, timestamp and viewport coordinates. */

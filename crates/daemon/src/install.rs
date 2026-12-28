@@ -105,7 +105,17 @@ pub fn install_and_exec(data: &Path) -> io::Result<()> {
         let build = build_of(&bin.join("current")).unwrap_or(mine);
         let daemon = bin.join(build.to_string()).join("brigadierd.exe");
         let log = crate::logging::open(&data.join("daemon.log"))?;
-        brigadier_frames::spawn::detached(Command::new(daemon).stderr(log)).map(drop)
+        let mut daemon = brigadier_frames::spawn::detached(Command::new(daemon).stderr(log))?;
+        // One that ends at once ends this with its code, which the app shows.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            match daemon.try_wait()? {
+                Some(end) if end.success() => break,
+                Some(end) => process::exit(end.code().unwrap_or(1)),
+                None => thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        Ok(())
     }
 }
 
