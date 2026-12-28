@@ -355,4 +355,8 @@ impl Adapter for Claude {
     fn api_host(&self) -> Option<String> {
         Some("api.anthropic.com:443".into())
     }
+
+    fn overhead(&self) -> u64 {
+        22_759
+    }
 }

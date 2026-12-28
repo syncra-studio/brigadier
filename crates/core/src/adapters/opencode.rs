@@ -459,6 +459,10 @@ impl Adapter for OpenCode {
         rewind::landed(self.exe(), self.env(spec), spec, resume, cut)
     }
 
+    fn overhead(&self) -> u64 {
+        6_700
+    }
+
     fn accepted(&self, _spec: &Spec, resume: &str, cid: &str) -> bool {
         record::took(resume, cid)
     }

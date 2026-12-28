@@ -453,6 +453,10 @@ pub trait Adapter: Sync {
     fn draws_first(&self) -> bool {
         false
     }
+    /// What its CLI adds to a fresh conversation by itself, at its least, in tokens: its own system
+    /// prompt and tools, the first reading of a one-word input in a folder with no instruction
+    /// files, as a live run read it [repo-merge D94; design rev 3 §2.6].
+    fn overhead(&self) -> u64;
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {
         None

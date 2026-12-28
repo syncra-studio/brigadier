@@ -226,6 +226,10 @@ impl Adapter for Antigravity {
         Some("daily-cloudcode-pa.googleapis.com:443".into())
     }
 
+    fn overhead(&self) -> u64 {
+        10_016
+    }
+
     fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
         let Some(exe) = self.exe() else {
             return Ok(());

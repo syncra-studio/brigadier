@@ -286,6 +286,10 @@ impl Adapter for Codex {
         Some("api.openai.com:443".into())
     }
 
+    fn overhead(&self) -> u64 {
+        18_862
+    }
+
     fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
         let names = spawned(self, spec, resume);
         let mut paths = rollouts(
