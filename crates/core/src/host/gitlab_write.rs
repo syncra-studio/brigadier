@@ -4,7 +4,7 @@ use super::create::Create;
 use super::gitlab::{glab_json, part, viewer};
 use super::write::Verdict;
 use super::{GH_SECS, Repo, err};
-use crate::adapters::encode;
+use brigadier_frames::system::encode;
 use serde_json::{Value, json};
 use std::io;
 

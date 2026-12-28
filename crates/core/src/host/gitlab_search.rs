@@ -11,7 +11,7 @@ use super::gitlab::{
 use super::query::{self, RepoFilter, Role, State};
 use super::view::{kept_view, parse_gitattributes};
 use super::{GH_SECS, Pr, Repo, err, split_pr_url};
-use crate::adapters::encode;
+use brigadier_frames::system::encode;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io;

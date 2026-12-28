@@ -3,8 +3,9 @@
 
 use super::timeline::nodes;
 use super::view::{keep, kept_files, kept_path, kept_view, now_ms};
-use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, setup};
+use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed};
 use super::{bitbucket::Bitbucket, gitlab::GitLab, reader};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
@@ -40,7 +41,7 @@ impl Pr {
                     "--paginate",
                     &format!("repos/{}/pulls/{number}/files?per_page=100", repo.path),
                 ]);
-                let out = setup::run(&mut command, FILES_SECS).map_err(io::Error::other)?;
+                let out = system::run(&mut command, FILES_SECS).map_err(io::Error::other)?;
                 if !out.status.success() {
                     return err(failed(&out));
                 }
@@ -113,10 +114,10 @@ impl Pr {
                 &format!(
                     "repos/{}/contents/{}?ref={head}",
                     repo.path,
-                    crate::adapters::encode(path)
+                    brigadier_frames::system::encode(path)
                 ),
             ]);
-            let out = setup::run(&mut command, GH_SECS).map_err(io::Error::other)?;
+            let out = system::run(&mut command, GH_SECS).map_err(io::Error::other)?;
             if !out.status.success() {
                 return err(failed(&out));
             }

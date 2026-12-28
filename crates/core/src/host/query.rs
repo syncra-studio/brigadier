@@ -2,7 +2,7 @@
 
 use super::row::open_threads;
 use super::{hosted_slug, slug, split_pr_url};
-use crate::adapters::iso_ms;
+use brigadier_frames::system::iso_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

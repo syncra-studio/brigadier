@@ -5,7 +5,7 @@ use super::super::bitbucket::{bb_login, bb_review_decision, bb_state};
 use super::super::bitbucket_auth::{BbAccount, BbAuth, api_json};
 use super::super::query::{Role, SearchQuery, State};
 use super::paging::FETCH_PAGE_LEN;
-use crate::adapters::encode;
+use brigadier_frames::system::encode;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};

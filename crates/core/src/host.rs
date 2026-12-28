@@ -2,10 +2,10 @@
 //! PR there with no CLI, and GitHub through the user's own gh (PRs, and Add project's clone and
 //! list [D202]). Nothing else names a host.
 
-use crate::adapters::setup;
 use crate::git::{self, Checkout, Target, push};
 use crate::load;
 use crate::repos::{failed, tool};
+use brigadier_frames::system;
 
 pub mod accounts;
 mod actions;
@@ -207,7 +207,7 @@ fn answer(gh: &Gh, repo: &Repo) -> Option<u16> {
     let mut probe = gh.command();
     let path = format!("repos/{}", repo.path);
     probe.args(["api", "--hostname", &repo.host, "--silent", &path]);
-    let out = match setup::run(&mut probe, GH_SECS) {
+    let out = match system::run(&mut probe, GH_SECS) {
         Ok(out) => out,
         Err(_) => {
             invalidate_cli_if_missing("gh", &gh.path);
