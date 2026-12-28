@@ -37,7 +37,7 @@ pub struct Told {
     pub on: Vec<String>,
     /// The job a lead hands driving to, by extension id, or `browser`.
     pub drive: std::collections::BTreeMap<&'static str, String>,
-    /// Drawings on (Settings › General): off, an agent hears nothing of them.
+    /// Drawings on (Settings › Behavior): off, an agent hears nothing of them.
     pub drawings: bool,
     /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
     pub job: Option<(String, String)>,
@@ -45,7 +45,7 @@ pub struct Told {
 
 /// The standing text an adapter passes at launch: who the agent is, the commit style (as Settings ›
 /// Git has it), the line, a folder chat's repos [D494], the commands its role may use, what the
-/// adapter adds (`rules`: the rule files its CLI doesn't load [D11] and its own words), the user's
+/// adapter adds (the user's own rules from Settings › Behavior, then `rules`: the rule files its CLI doesn't load [D11] and its own words), the user's
 /// jobs or its own job's, then how it works, last. Every launch is naked; the text is chosen by
 /// role [D58].
 pub fn standing(spec: &Ready, rules: &str) -> String {
@@ -77,6 +77,10 @@ pub fn standing(spec: &Ready, rules: &str) -> String {
     let mut own = own.trim_end().splitn(3, "\n\n");
     let mut part = || own.next().unwrap_or("");
     let (who, steps, how) = (part(), part(), part());
+    let how = styled(how);
+    let own_rules = own_rules().map_or(String::new(), |r| {
+        format!("\n\nThe user's rules for every agent; follow them as if written here:\n\n{r}")
+    });
     let list = (help(&spec.told, spec.naked).lines())
         .filter(|l| !spec.opts.contains_key("schedule") || !l.starts_with("  brigadier suggest "))
         .filter_map(|l| Some(format!("  {}\n", l.strip_prefix("  brigadier ")?)))
@@ -119,8 +123,22 @@ pub fn standing(spec: &Ready, rules: &str) -> String {
         _ => String::new(),
     };
     format!(
-        "{who}\n\n{head}\n\n{repos}Use `brigadier <command>` in your shell for every step one of these covers. Run `brigadier help <command>` before you first use one:\n{list}\n{steps}{rules}{jobs}{ruled}{driving}{job_notes}\n\n{how}"
+        "{who}\n\n{head}\n\n{repos}Use `brigadier <command>` in your shell for every step one of these covers. Run `brigadier help <command>` before you first use one:\n{list}\n{steps}{own_rules}{rules}{jobs}{ruled}{driving}{job_notes}\n\n{how}"
     )
+}
+
+/// `text` without its line on how to write to the user while Settings › Behavior's reply style is
+/// off: each agent then writes its own way.
+pub fn styled(text: &str) -> String {
+    let on = crate::writer::switch("reply_style");
+    let lines = text.lines().filter(|l| on || !l.starts_with("- Style: "));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// The rules the user wrote for every agent in Settings › Behavior, while "Your rules" is on.
+pub fn own_rules() -> Option<String> {
+    let text = crate::writer::git_setting("rules_text").filter(|t| !t.trim().is_empty())?;
+    crate::writer::switch("global_rules").then(|| text.trim().into())
 }
 
 /// What a lead may have driven, as Settings has it now, and whose work that is.

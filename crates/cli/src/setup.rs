@@ -255,7 +255,7 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
     let intro = a.onboarding();
     json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "plain_label": intro.plain_label, "requirement": intro.requirement, "connected_note": intro.connected_note, "install": a.install().is_some(),
         "sign_in": a.sign_in().map(|(label, _)| label), "sign_in_prompts": a.sign_in_prompts(), "setup": setup_state(data, a),
-        "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": intro.docs, "changelog": intro.changelog, "enabled": crate::settings::enabled(data, a.name()),
+        "mark": a.mark(), "memory": a.keeps_memory(), "brand": a.mark().map(|_| a.name()), "docs": intro.docs, "changelog": intro.changelog, "enabled": crate::settings::enabled(data, a.name()),
         "update": update.or(a.install().map(String::from)),
         "models_off": crate::settings::models_off(data, a.name())})
 }

@@ -1,4 +1,4 @@
-// The app's settings as Rust keeps them (`settings`), and Settings › General's and Configuration's words both apps say:
+// The app's settings as Rust keeps them (`settings`), and Settings › General's and Behavior's words both apps say:
 // the desktop's (settings/) and the phone's (mobile/src/settings) [D71, D2004, D103].
 
 import { hhmm } from "./words";
@@ -52,6 +52,8 @@ export type Settings = {
   /** What every agent starts with, each on unless turned off [D26]: the user's own rules files, the project's, the
    * commit and pull request style, its own memory (workers never) [D33], the user's hooks and plugins [D43]. */
   global_rules: boolean;
+  /** The rules typed in Settings › Behavior, which every agent reads; `global_rules` turns them off with the files. */
+  rules_text: string;
   project_rules: boolean;
   commit_rules: boolean;
   memory: boolean;
@@ -72,6 +74,8 @@ export type Settings = {
   message_layout: "bubbles" | "stacked";
   /** Whether agents can draw forms, charts and small tools in the thread. */
   a2ui: boolean;
+  /** Agents are told Brigadier's way of writing replies; off, each writes its own way. */
+  reply_style: boolean;
   /** The sidebar shows a Pull requests folder by itself while chats there have open ones; on unless turned off. */
   live_pr_folders: boolean;
   /** The models starred in the model picker, as `<agent>/<id>`. */
@@ -104,8 +108,8 @@ export type GitStyle = "repository" | "conventional" | "custom";
 
 /** General's rows both apps show (the old app's words). */
 export const GENERAL_WORDS = {
+  permission: { label: "Default permission level", description: "Choose how much new chats may do without asking. Untrusted projects still start on Ask.", section: "Thread" },
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
-  a2ui: { label: "Interactive replies", description: "Let agents draw forms, charts and small tools in their replies. Ones already in a chat stay usable.", section: "Thread" },
   livePrFolders: { label: "Pull request folders", description: "Show a live Pull requests folder in each space for open pull requests from your chats and repositories", section: "Sidebar" },
   notifyFinished: { label: "Notify when a chat finishes", description: "A notification when a chat is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
@@ -148,19 +152,15 @@ export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; lab
   { value: "never", label: "Never", hint: "No notification when work is done" },
 ];
 
-/** Configuration's rows both apps show; its levels' are `LEVEL_WORDS`'. The workers' description is proposed [D3029]. */
+/** Behavior's rows both apps show, in its order. The workers' description is proposed [D3029]. */
 export const CONFIGURATION_WORDS = {
-  permission: { label: "Default permission level", description: "Choose how much new chats may do without asking" },
-  account_connectors: {
-    label: "Connectors from your agent accounts",
-    description: "Every agent can use the connectors, like mail or files, from the accounts your agents are signed in to. Your servers in Plugins work either way. A chat already running may need its agent to start again.",
-  },
   // The labels are w10's and the owner's [D26, D43]; the descriptions say where a CLI can't turn it off [D47].
   global_rules: {
     label: "Your rules",
-    description: "Your own rules files from your home folder, and the files they link. Codex always reads its own global AGENTS.md.",
-    section: "What agents start with",
+    description: "This box, your own rules files from your home folder, and the files they link. Codex always reads its own global AGENTS.md.",
   },
+  reply_style: { label: "Brigadier’s reply style", description: "Short, plain lines. Off, each agent writes its own way." },
+  a2ui: { label: "Interactive replies", description: "Let agents draw forms, charts and small tools in their replies. Ones already in a chat stay usable." },
   project_rules: {
     label: "Project rules",
     description: "This project’s CLAUDE.md and AGENTS.md files, and the files they link.",
@@ -176,13 +176,18 @@ export const CONFIGURATION_WORDS = {
     description: "Your own hooks and plugins run in every agent, after Brigadier’s. On Codex, your own hooks always run; this switch turns off your Codex plugins only.",
     section: "What agents start with",
   },
+  account_connectors: {
+    label: "Connectors from your agent accounts",
+    description: "Every agent can use the connectors, like mail or files, from the accounts your agents are signed in to. Your servers in Plugins work either way. A chat already running may need its agent to start again.",
+    section: "What agents start with",
+  },
 } as const;
 
-/** Configuration's section on what agents start with: its line. */
+/** Behavior's section on what agents start with: its line. */
 export const AGENTS_START_LINE = "What Brigadier gives every agent when it starts. A change reaches a running chat the next time its agent starts.";
 
-/** Configuration's page line. */
-export const CONFIGURATION_LINE = "Default permission level for new chats, and what rules, memory and hooks agents start with. Untrusted projects still start on Ask.";
+/** Behavior's page line. */
+export const CONFIGURATION_LINE = "Set once, the same for every agent and account.";
 
 /** How the lid stands, as Rust reads it: no rule yet, battery too low, sleep off now (Brigadier's or another app's), ready [D333], or no hold on this system. */
 export type LidState = "setup" | "low" | "on" | "ready" | "unsupported";

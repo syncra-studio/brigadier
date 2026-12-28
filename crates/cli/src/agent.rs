@@ -210,12 +210,13 @@ pub fn run(
         let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none())
             .then(|| list::text(data, false));
         let features = (call.id == Some("features")).then(|| crate::offer::features(data, me));
+        let lead = core::standing::styled(core::agent::LEAD);
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),
             Some("commits" | "commit") => &commits,
             Some("reviews") => include_str!("agent/reviews.txt"),
             Some("checks") => crate::check::HELP,
-            Some("lead") => core::agent::LEAD,
+            Some("lead") => &lead,
             Some("repos") => repos.as_deref().unwrap_or(""),
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,

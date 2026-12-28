@@ -24,7 +24,12 @@ pub fn run(args: &[String]) -> Value {
     let cwd = apart.map_or(cwd, |(folder, _)| folder);
     let mut seen: Vec<(PathBuf, String)> = vec![];
     let mut text = String::new();
-    // Each as its Configuration switch says, as at launch [D26].
+    // What the user wrote for every agent in Settings › Behavior comes first.
+    if let Some(rules) = core::standing::own_rules() {
+        text += &format!("## The user's global rules (Settings › Behavior)\n\n{rules}\n\n");
+        seen.push(("Settings › Behavior".into(), rules));
+    }
+    // Each as its Behavior switch says, as at launch [D26].
     for (head, key, list) in [
         ("The user's global rules", "global_rules", global()),
         ("Project rules", "project_rules", project(&cwd)),

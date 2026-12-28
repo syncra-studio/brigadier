@@ -312,7 +312,7 @@ pub fn repeat(g: &Value, command: &Value, cwd: &Value) -> bool {
     g["grant"]["scope"] == "command" && g["grant"]["pattern"] == *command && folder
 }
 
-/// Settings › Permissions' `account_connectors`: agents, workers too, may use the connectors of the
+/// Settings › Behavior's `account_connectors`: agents, workers too, may use the connectors of the
 /// user's agent accounts, by `brigadier mcp` and in the sessions of an agent that loads its own.
 /// Never set, it's on only for someone who had turned on an agent's own switch for them, which this
 /// one replaced (`agents_apps`; issue 1074).

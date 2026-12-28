@@ -393,7 +393,7 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - Agents never see a remote server's token: a local proxy adds it to each request, so one sign-in fixes
   every running session.
 - Use the connectors you added in your agents' own accounts, once you turn on **Connectors from your agent accounts** in
-  **Settings › Permissions**.
+  **Settings › Behavior**.
 - Brings in the skills and MCP servers your agents already have. Browse extensions, the MCP Registry and
   skills.sh in the app.
 
@@ -495,8 +495,9 @@ ollama, LM Studio or vLLM with no sign-in.
 
 - Setup installs a missing agent with its vendor's own installer and signs it in with its own sign-in,
   so no credential is copied.
-- Control whether sessions load your global rules, project rules, hooks and plugins, and agents' own
-  memory under **Settings › Permissions**, and commit/PR styles under **Settings › Git**.
+- Write your rules once under **Settings › Behavior** and every agent reads them, beside each agent's own
+  rules file. The same page turns Brigadier's reply style, project rules, hooks and plugins, and agents' own
+  memory on or off. Commit and PR styles are under **Settings › Git**.
 - Ask, Auto or Full access per session, mapped to each CLI's own modes; a project marked untrusted
   runs at Ask.
 - Runs locally. No Brigadier account, no telemetry, and Brigadier's servers never see your code.

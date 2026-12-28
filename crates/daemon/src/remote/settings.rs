@@ -13,7 +13,7 @@ use std::path::Path;
 
 /// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
 /// record), nor computer use (`computer on|off`). The thread's layout uses its paired save below.
-const KEYS: [&str; 27] = [
+const KEYS: [&str; 28] = [
     "default_level",
     "notify_finished",
     "notify_needs_you",
@@ -24,6 +24,7 @@ const KEYS: [&str; 27] = [
     "omit_ai_coauthors",
     "global_rules",
     "project_rules",
+    "reply_style",
     "commit_rules",
     "memory",
     "user_hooks",
@@ -186,7 +187,7 @@ fn writer(raw: &str) -> Result<(), Fail> {
 
 /// `settings`, `awake`, `accounts`, `switching`, `switch`, `setup`, `agents`, `plugins`, `routing`,
 /// `profile`, `models --all`, `projects`, `storage` and `computer` as Settings › General,
-/// Configuration, Providers, Plugins, Routing, Git, Computer use, Storage and a project's settings
+/// Behavior, Providers, Plugins, Routing, Git, Computer use, Storage and a project's settings
 /// send them. Returns the signature a write needs.
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
@@ -200,7 +201,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         ("settings", 3)
             if matches!(
                 a(1)?,
-                "commit_instructions" | "pr_instructions" | "branch_prefix"
+                "commit_instructions" | "pr_instructions" | "branch_prefix" | "rules_text"
             ) =>
         {
             // Instructions are free text, as the desktop saves them, even one that opens with

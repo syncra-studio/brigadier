@@ -4,11 +4,11 @@
 use serde_json::Value;
 use std::path::Path;
 
-/// Settings › General's switch, under the name it was first kept by.
+/// Settings › Behavior's switch, under the name it was first kept by.
 pub const SETTING: &str = "a2ui";
 pub const ANSWERED: &str = "This was already answered.";
 /// All an agent hears of drawings while the switch is off.
-pub const OFF: &str = "Drawings are off in Settings › General. Answer in plain text, and don't ask the user to turn them on.";
+pub const OFF: &str = "Drawings are off in Settings › Behavior. Answer in plain text, and don't ask the user to turn them on.";
 
 pub fn enabled(data: &Path) -> bool {
     std::fs::read(data.join("settings.json"))

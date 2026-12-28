@@ -45,7 +45,7 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
     for dir in [&app, &config] {
         made(dir, std::fs::create_dir_all(dir))?;
     }
-    // Off (Settings › Permissions), the user's own rule files aren't there for agy to read.
+    // Off (Settings › Behavior), the user's own rule files aren't there for agy to read.
     for name in ["AGENTS.md", "GEMINI.md"] {
         match crate::writer::switch("global_rules") {
             true => link(&from.join(name), &home.join(name)),

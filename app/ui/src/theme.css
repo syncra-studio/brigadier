@@ -1941,6 +1941,24 @@
     background: var(--color-divider);
   }
 }
+/* Settings › Behavior's two halves side by side: what is written over their switches meets on one line across. */
+@utility settings-pair {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  & > .settings-half {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+@utility settings-half {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  & [data-slot="settings-row"] > :last-child {
+    min-width: 0;
+  }
+}
 @utility settings-rows-flush {
   & > :not(:last-child)::after {
     inset-inline: 0;
