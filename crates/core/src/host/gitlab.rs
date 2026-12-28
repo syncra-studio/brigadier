@@ -3,8 +3,9 @@
 mod checks;
 
 use super::prs::{Key, kept, mark, row_key_for_repo, same_scope, scoped_key, sort};
+use super::reader::reply;
 use super::row::{ChecksRead, Facts, carry_checks, failed_items, health, tally};
-use super::{GH_SECS, Pr, Repo, cache, failed, setup, tool};
+use super::{GH_SECS, Pr, Repo, cache, setup, tool};
 use crate::adapters::{encode, iso_ms};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -22,6 +23,17 @@ pub(super) fn no_glab() -> String {
     "glab isn't installed, or signed in to an account that can read this repository.".into()
 }
 
+/// One `glab api` call to its end, `args` naming its method and path.
+fn glab(host: &str, args: &[&str], body: Option<&str>, secs: u64) -> Result<Vec<u8>, String> {
+    let bin = cache::find_cli("glab").ok_or_else(no_glab)?;
+    let mut cmd = tool(&bin);
+    cmd.args(["api", "--hostname", host]).args(args);
+    let out = setup::run_fed(&mut cmd, secs, &AtomicBool::new(false), body).inspect_err(|_| {
+        cache::invalidate_cli_if_missing("glab", &bin);
+    })?;
+    reply(host, out)
+}
+
 pub(super) fn glab_api(
     host: &str,
     method: &str,
@@ -29,28 +41,13 @@ pub(super) fn glab_api(
     body: Option<&str>,
     secs: u64,
 ) -> Result<String, String> {
-    let bin = cache::find_cli("glab").ok_or_else(no_glab)?;
-    let mut cmd = tool(&bin);
-    cmd.args(["api", "--hostname", host, "-X", method]);
+    let mut args = vec!["-X", method];
     if body.is_some() {
-        cmd.args(["-H", "Content-Type: application/json", "--input", "-"]);
+        args.extend(["-H", "Content-Type: application/json", "--input", "-"]);
     }
-    cmd.arg(path);
-    let out = setup::run_fed(&mut cmd, secs, &AtomicBool::new(false), body).inspect_err(|_| {
-        cache::invalidate_cli_if_missing("glab", &bin);
-    })?;
-    let combined = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    if cache::is_rate_limit(&combined) {
-        cache::note_rate_limit(host);
-    }
-    if !out.status.success() {
-        return Err(failed(&out));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    args.push(path);
+    let out = glab(host, &args, body, secs)?;
+    Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
 pub(super) fn glab_json(
@@ -68,25 +65,9 @@ pub(super) fn glab_json(
 }
 
 pub(super) fn glab_paginated(host: &str, path: &str, secs: u64) -> Result<Vec<Value>, String> {
-    let bin = cache::find_cli("glab").ok_or_else(no_glab)?;
-    let mut cmd = tool(&bin);
-    cmd.args(["api", "--hostname", host, "--paginate", path]);
-    let out = setup::run(&mut cmd, secs).inspect_err(|_| {
-        cache::invalidate_cli_if_missing("glab", &bin);
-    })?;
-    if !out.status.success() {
-        let combined = format!(
-            "{}\n{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        if cache::is_rate_limit(&combined) {
-            cache::note_rate_limit(host);
-        }
-        return Err(failed(&out));
-    }
+    let out = glab(host, &["--paginate", path], None, secs)?;
     let mut items = Vec::new();
-    let stream = serde_json::Deserializer::from_slice(&out.stdout).into_iter::<Value>();
+    let stream = serde_json::Deserializer::from_slice(&out).into_iter::<Value>();
     for page in stream {
         match page {
             Ok(Value::Array(arr)) => items.extend(arr),

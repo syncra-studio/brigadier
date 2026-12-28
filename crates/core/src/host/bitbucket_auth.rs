@@ -1,6 +1,7 @@
 //! Bitbucket Cloud authentication (Brigadier's own Keychain item + `bkt` CLI fallback) and
 //! curl-based REST API 2.0 transport [D1030, D2043].
 
+use super::reader::reply;
 use super::{GH_SECS, accounts, cache};
 use crate::adapters::{fill_random, setup};
 use crate::library::secrets;
@@ -357,19 +358,8 @@ pub(super) fn curl_api(
                     cache::invalidate_cli_if_missing("bkt", bkt_path);
                 },
             )?;
-            let combined = format!(
-                "{}\n{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-            if cache::is_rate_limit(&combined) {
-                cache::note_rate_limit(host);
-            }
-            if out.status.success() {
-                Ok((200, String::from_utf8_lossy(&out.stdout).into_owned()))
-            } else {
-                Err(failed(&out))
-            }
+            let text = reply(host, out)?;
+            Ok((200, String::from_utf8_lossy(&text).into_owned()))
         }
     }
 }
