@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { featureId } from "../../../app/shared/board";
 import { NIGHT_WORDS } from "../../../app/shared/session/composer";
 import type { PendingApproval, PendingQuestion } from "../../../app/shared/cards";
 import { Glass } from "../Glass";
@@ -29,7 +30,7 @@ export function useRail({ id, session, night, connected, queue, bar = 52 }: { id
   const rail = [
     ...bars,
     workers.length > 0 ? <LiveWork key="workers" id={id} workers={workers} /> : null,
-    news && <MockupNews key="mockups" id={id} {...news} />,
+    ...news.map((each) => <MockupNews key={`mockups${featureId(each.board)}`} id={id} {...each} />),
     night.now?.state === "night" ? <OvernightStrip key="night" night={night} connected={connected} /> : null,
     queue,
     night.now?.state === "asking" && asking ? <Text key="starts" style={{ fontSize: 13, color: color.mutedForeground, paddingHorizontal: space(4), paddingVertical: space(2) }}>{NIGHT_WORDS.starts}</Text> : null,

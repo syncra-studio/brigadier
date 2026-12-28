@@ -2,7 +2,7 @@
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 
 import type { Board } from "../../../shared/mockup";
-import { isDone, newsOf, type RoundDesign } from "../../../shared/rounds";
+import { isDone, nameOf, newsOf, type RoundDesign } from "../../../shared/rounds";
 import { liveLine, STILL_STARTING } from "../../../shared/session/turn";
 import { store } from "../../../shared/store";
 import { statusLineOf } from "../../../shared/thread-rows";
@@ -38,7 +38,7 @@ function making(board: Board, designs: readonly RoundDesign[]) {
     return { words: `Building ${built?.frame.name ?? "it"}`, at: built?.at };
   }
   const now = designs.find(({ is }) => is === "drawing" || is === "changing" || is === "improving");
-  const words = !now || !now.frame.name ? "Finding ideas" : `${now.is === "drawing" ? "Drawing" : "Changing"} ${now.frame.name}`;
+  const words = now ? `${now.is === "drawing" ? "Drawing" : "Changing"} ${nameOf(board, now)}` : "Finding ideas";
   return { words, at: now?.at, count: designs.length > 1 ? `${designs.filter(isDone).length} of ${designs.length}` : undefined };
 }
 

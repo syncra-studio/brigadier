@@ -1,6 +1,6 @@
 // A round of designs as it stands, for both apps: what is done to each design now, and what there is of it to look at.
 // All of it is read off the board, so a chat's cards, the Mockups tab and their marks never differ.
-import { buildOf } from "./board";
+import { buildOf, features } from "./board";
 import { type Board, type BoardAgent, type BoardFrame, designOf, directionsOf, isDrawn, lastRound, roundOf, roundsOf, stateOf } from "./mockup";
 import type { DrawingStep } from "./rows";
 import { onHand, type Worker } from "./workers";
@@ -70,21 +70,34 @@ export function newsOf(board: Board): News | null {
   const state = board.rounds?.find((each) => each.round === round)?.state;
   return { round, now: state === "stopped" || state === "failed" ? state : "ready" };
 }
-/** Whether what is made now has its worker's own row in the chat's live work, which says so already. */
-export const hasRow = (board: Board, { now }: News, workers: readonly Worker[]) => (now === "drawing" || now === "building") && board.agents.some(({ id }) => workers.some((worker) => worker.id === id && onHand(worker)));
-/** News in words. */
-export function newsWords(board: Board, { round, now }: News, designs: readonly RoundDesign[]): string {
-  const one = designs.length === 1 ? nameOf(board, designs[0]!) : "";
+/** Whether it is being made now. */
+export const works = ({ now }: News) => now === "drawing" || now === "building";
+/** Each of a chat's sets with its news, what's made now first. None where a worker's own row in the chat's live work says it already. */
+export function newsOfAll(board: Board | null | undefined, workers: readonly Worker[]): { board: Board; news: News | null }[] {
+  const all = features(board).map((board) => {
+    const news = newsOf(board);
+    const said = news && works(news) && board.agents.some(({ id }) => workers.some((worker) => worker.id === id && onHand(worker)));
+    return { board, news: said ? null : news };
+  });
+  const made = all.filter(({ news }) => news && works(news));
+  return [...made, ...all.filter((each) => !made.includes(each))];
+}
+/** News in words, with its set as its cards' heading says it: `title` is cut where there's no room, `rest` never is. `several`: the chat has other sets. */
+export function newsWords(board: Board, { round, now }: News, designs: readonly RoundDesign[], several: boolean): { title: string; rest: string } {
+  const head = roundHead(board, round);
+  const and = (words = "") => [head.rest && `· ${head.rest}`, words].filter(Boolean).join(" ");
   switch (now) {
-    case "building":
-      return `Building ${designs.find(({ is }) => is === "building")?.frame.name ?? ""}`;
+    case "building": {
+      const name = board.frames.find(({ id }) => id === board.picked)?.name;
+      return { title: `Building ${[name, (several || !name) && head.title].filter(Boolean).join(" · ")}`, rest: "" };
+    }
     case "drawing":
-      return `Drawing ${one || `round ${round}`}`;
+      return { title: `Drawing ${head.title}`, rest: and() };
     case "ready":
-      return one ? `${one} is ready` : `${designs.length} designs ready`;
+      return { title: head.title, rest: and(designs.length === 1 ? "is ready" : `· ${designs.length} designs ready`) };
     case "stopped":
-      return `Round ${round} was stopped`;
+      return { title: head.title, rest: and("was stopped") };
     case "failed":
-      return `${designs.find(({ is }) => is === "failed")?.frame.name || one || `Round ${round}`} couldn’t be drawn`;
+      return { title: head.title, rest: and("couldn’t be drawn") };
   }
 }
