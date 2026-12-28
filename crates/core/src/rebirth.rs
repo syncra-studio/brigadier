@@ -73,20 +73,41 @@ fn idle_expired(spec: &Spec, f: &Fold) -> bool {
     ms > 0 && used.is_some_and(|u| u >= floor) && last_ts > 0 && idle >= ms
 }
 
+/// Compactions Brigadier asks for before a conversation's rebirth [D11, D31, D132]: none, as its
+/// CLI's own is only a safety net; `BRIGADIER_COMPACTIONS` sets it for tests.
+fn compactions() -> u64 {
+    let set = std::env::var("BRIGADIER_COMPACTIONS").ok();
+    set.and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// Below this a CLI may refuse to compact (Claude's `too_few_groups`): renewed instead (proposed).
+const FLOOR: u64 = 50_000;
 /// An ask whose compaction never started by then renews instead (proposed) [D31].
 const SLOW_MS: u64 = 120_000;
 
-/// Whether the cycle's next step, between turns, is a rebirth [D11, D31]: not while a compaction
-/// is asked or runs, nor with a card open; once one failed, never started, or left over 40%
-/// of the line (proposed), once its CLI compacted by itself, or past the line.
-fn step(spec: &Spec, f: &Fold) -> bool {
-    let c = &f.cycle;
+/// The next step of the cycle for a conversation between turns [D11, D31]: none while a compaction
+/// is asked or runs, or below the line; "rebirth" once one failed, never started, or left over 40%
+/// of the line (proposed), or past the line with its compactions spent, or with one more than
+/// them; else "compact".
+fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
+    let (c, most) = (&f.cycle, compactions());
     if compacting(f) || began_past(spec, f) || crate::fold::open_card(f) {
-        return false;
+        return None;
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
-    // A long turn can still stack several compactions, but none carries over into another turn.
-    c.early.is_some() || c.asked.is_some() || little || c.done > 0 || full(spec, f)
+    // One past the cycle's, its CLI's own, leaves it spent: below the line or not, the rebirth goes
+    // on [D31]. With none asked for (most == 0) one renews before the next turn: a long turn can
+    // still stack several, but none carries over into another turn.
+    let spent = c.done > most;
+    if c.early.is_some() || c.asked.is_some() || little || spent {
+        return Some("rebirth");
+    }
+    if !full(spec, f) {
+        return None;
+    }
+    let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
+    let compact = c.done < most && used.is_some_and(|u| u >= FLOOR);
+    Some(if compact { "compact" } else { "rebirth" })
 }
 
 /// Whether its CLI compacts: one started, or asked for under 2 minutes ago; what's queued waits.
@@ -100,6 +121,10 @@ pub fn compacting(f: &Fold) -> bool {
 /// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
 /// at a lull past the soft ceiling, or idle past the floor; never while `busy` or its `jobs` run [D10].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
+    let next = step(spec, f);
+    if next == Some("compact") {
+        return false;
+    }
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let lull = || {
         !compacting(f)
@@ -107,7 +132,7 @@ pub fn renews(spec: &Spec, f: &Fold) -> bool {
             && lull_line(spec, f).zip(used).is_some_and(|(l, u)| u >= l)
             && at_lull(spec, f)
     };
-    !busy(f) && (step(spec, f) || idle_expired(spec, f) || lull()) && !jobs(spec, f)
+    !busy(f) && (next == Some("rebirth") || idle_expired(spec, f) || lull()) && !jobs(spec, f)
 }
 
 /// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,
@@ -188,7 +213,20 @@ fn began_past(spec: &Spec, f: &Fold) -> bool {
     c.is_some_and(|c| c["redo"] == true && c["start"].as_u64().is_some_and(|s| s >= line(spec, f)))
 }
 
+/// Whether its CLI can still compact after `last`: not at a usage limit, a sign-in or a refused
+/// resume, nor past a window that refused it, the loop guard's stop or the user's Stop or Pause or
+/// a lead's stop [C76].
+fn runs(f: &Fold, last: &Value) -> bool {
+    let blocked = f.limit.is_some() || f.sign_in.is_some() || f.refused.is_some();
+    let window = last["outcome"] == "failed" && last["why"] == "context";
+    // A turn the user stopped or paused, or a lead stopped, stays as they left it, a pick waiting
+    // or not [D95].
+    let left = matches!(last["reason"].as_str(), Some("user" | "pause" | "lead"));
+    !blocked && !window && !left && last["reason"] != "stall"
+}
+
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
+/// "compact" for one ended done past its threshold with compactions left in its cycle [D11, D31];
 /// "switch" for a running turn a stricter level stops, or the turn cut for that [D17]; "late" for
 /// an old summary turn still open; none otherwise: a turn past its threshold finishes, and the
 /// next input renews [D7, D10]; another agent or login picked waits for the next input too
@@ -226,6 +264,16 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let stopped = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
     if stopped && f.switched {
         return Some("switch");
+    }
+    // Past its line with compactions left in the cycle, its CLI compacts instead, while the user
+    // reads; its child stays, so what it still runs goes on [D11, D31].
+    if last["outcome"] == "done"
+        && f.picked.is_none()
+        && last["origin"] != "summary"
+        && runs(f, last)
+        && step(spec, f) == Some("compact")
+    {
+        return Some("compact");
     }
     let refused = last["outcome"] == "failed" && last["why"] == "context" && again_last(f, last);
     let lost = last["switch"]["why"] == "cut" && last["never_ran"] == true;

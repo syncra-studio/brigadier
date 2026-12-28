@@ -1291,6 +1291,7 @@ const dividers = (id) => (cli(['thread', id]).out.items ?? []).filter((i) => i.k
 // keeps one-word replies verbatim, strips tool outputs to one-line receipts, and recovers rules +
 // state after an emergency CLI compaction.
 async function skeletonDrill() {
+  delete process.env.BRIGADIER_COMPACTIONS
   delete process.env.BRIGADIER_LULL_AT
   delete process.env.BRIGADIER_IDLE_RENEW_MS
   process.env.BRIGADIER_REBIRTH_AT = '50000'
@@ -1504,7 +1505,7 @@ async function settledFast(id, ms) {
 
 async function handoffDrill() {
   // Every crossing renews, so each count below is a hand-off's.
-  process.env.BRIGADIER_REBIRTH_AT = '50000'
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: '50000', BRIGADIER_COMPACTIONS: '0' })
   freshData('handoff')
   startDaemon()
   await sleep(1500)
@@ -2973,7 +2974,7 @@ async function drawDrill() {
 
 async function asksDrill() {
   // For the hand-off below: its one crossing renews.
-  process.env.BRIGADIER_REBIRTH_AT = '50000'
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: '50000', BRIGADIER_COMPACTIONS: '0' })
   freshData('asks')
   log({ isolated: { data: DATA, socket: daemonAddr(), home: process.env.HOME } })
   startDaemon()
@@ -3617,7 +3618,7 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     drv = { ...p, seams: p.seams ?? (() => p.events.filter((e) => e.subtype === 'compact_boundary').length), end: () => { keep(`${name}.transcript.jsonl`, p.events.map((e) => JSON.stringify(e)).join('\n')); p.end() } }
   } else {
     freshData(name)
-    process.env.BRIGADIER_REBIRTH_AT = AT
+    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: '0' })
     if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
     startDaemon()
     await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
@@ -3672,7 +3673,7 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
         const all = cli(['read', id]).all.map((x) => JSON.stringify(x)).join('\n')
         if (process.env.KEEP === '1') fs.writeFileSync(`${ROOT}/${name}.jsonl`, all)
         keep(`${name}.transcript.jsonl`, all)
-        return cleanup()
+        const left = cleanup(); delete process.env.BRIGADIER_COMPACTIONS; return left
       },
     }
   }
@@ -3681,11 +3682,11 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   let stopped = null
   const agent = {}, work = []
   let checked = false
-  try {
   const QUOTE = process.env.QUOTE, quotes = []
   const quote = async (turn) => { const r = (await drv.send('What is the sentence of mine I asked you to keep word for word? Reply with only that sentence.')) ?? ''; quotes.push({ seam: drv.seams(), turn, kept: r.includes(QUOTE), said: r.slice(0, 200) }) }
-    // Workers' briefs, 5 a turn from file 17 (earlier, so all go out by the last file); any left go after the reads.
+  try {
     if (QUOTE) await drv.send(`One thing of mine to keep word for word through this whole session: "${QUOTE}" Reply with only ok.`)
+    // Workers' briefs, 5 a turn from file 17 (earlier, so all go out by the last file); any left go after the reads.
     let given = 0
     const give = async () => {
       const batch = briefs.slice(given, given + 5)
@@ -3709,7 +3710,6 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
     }
     while (given < WORKERS && !stopped) await give()
-    const Q = questions(agent)
     // One turn that keeps growing past the ceiling: its CLI's own compaction catches it, the turn goes on.
     let grow = null
     if (+process.env.GROW && !stopped) {
@@ -3720,6 +3720,7 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       const u = drv.usage()
       stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
     }
+    const Q = questions(agent)
     const result = { drill: 'continuity', arm, seed, backend, ran: drv.ran(), model: backend === 'fake' ? 'fake' : CONT_MODELS[backend], at: AT, files: FILES, lines: LINES, workers: WORKERS, agent,
       recall: `multiple choice: ${Q.length} questions, 2 to 5 options each, the last "It never came up"` }
     // Each end reply whole beside its score, so a miss can be told from a reply the drill couldn't read, and the
@@ -3735,8 +3736,8 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     const cheated = backend === 'fake' ? [] : ['memory', 'hashes'].filter((k) => calls[k] > 0)
     if (cheated.length) { result.result = 'failed'; result.error = `tool calls in a from-memory turn: ${cheated.map((k) => `${k} ${calls[k]}`).join(', ')}`; process.exitCode = 1 }
     result.work = { measures: 'counting omega lines', turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), rebirths: drv.rebirths?.() ?? 0, failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
-    Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
     if (grow) Object.assign(result, { quotes, grow })
+    Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
     // A chat cut short by a limit, the token cap or the deadline never finished its task: a failed seed.
     if (stopped) { result.result = 'failed'; result.error = `stopped early: ${stopped}`; process.exitCode = 1 }
     result.left = drv.end()
@@ -3762,7 +3763,7 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   const LINES = +(process.env.LINES ?? 250), FILL = +(process.env.FILL ?? 30)
   const name = `state-${arm}-${backend}-${seed}`, id = 'c1', t0 = now()
   freshData(name)
-  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_FAKE_ACCOUNTS: '1' })
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_FAKE_ACCOUNTS: '1', BRIGADIER_COMPACTIONS: '0' })
   if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
   startDaemon()
   await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
@@ -3939,7 +3940,7 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   keep(`${name}.transcript.jsonl`, all.map((x) => JSON.stringify(x)).join('\n'))
   for (const [w, wid] of Object.entries(wids)) if (wid) keep(`${name}.${w}.transcript.jsonl`, cli(['read', wid]).all.map((x) => JSON.stringify(x)).join('\n'))
   out.left = cleanup()
-  delete process.env.BRIGADIER_FAKE_ACCOUNTS
+  delete process.env.BRIGADIER_COMPACTIONS; delete process.env.BRIGADIER_FAKE_ACCOUNTS
   log(out)
   if (process.env.KEEP !== '1') { drop(repo); drop(dir) }
 }
@@ -4226,7 +4227,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   } else {
     freshData(name)
     Object.assign(process.env, { BRIGADIER_FAKE_ACCOUNTS: '1' })
-    delete process.env.BRIGADIER_REBIRTH_AT
+    for (const k of ['BRIGADIER_COMPACTIONS', 'BRIGADIER_REBIRTH_AT']) delete process.env[k]
     if (AT) process.env.BRIGADIER_REBIRTH_AT = AT
     process.env.BRIGADIER_DUMP_RENEWAL = '1' // each renewal's carried text, kept beside the transcript at the end
     startDaemon()
