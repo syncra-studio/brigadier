@@ -3172,7 +3172,9 @@ async function asksLead() {
 //   arms: skeleton Brigadier today: skeleton renewal, its default
 //         compact  the CLI alone, its own compaction at AT: the gate's baseline (Claude, Codex)
 //   AT: the line (100000), `real` for each model's own (200k, or 70% of a smaller window). FILES: data files
-//   read (45, at most 98), LINES each (600). WORKERS=20: from file 17 the lead starts that many workers, 5 a turn
+//   read (45, at most 98), LINES each (600). QUOTE: a sentence of the owner's first message; GROW=n:
+//   after the files, one turn reading n of them, past the ceiling, then QUOTE's sentence asked word for word if it
+//   crossed a seam. WORKERS=20: from file 17 the lead starts that many workers, 5 a turn
 //   (WORKER=<agent>=<model>, default claude=haiku); 6 facts are only in their results (workers 3, 6, … 18). MODELS=<backend>=<model>,…
 //   EFFORT (medium), AGENT_PATHS and CODEX_HOME as `standing`. TOKENS (20M) and MINUTES (120): the chat stops at either.
 //   backend fake: a dry run, its context past AT every sixth message.
@@ -3680,7 +3682,10 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const agent = {}, work = []
   let checked = false
   try {
+  const QUOTE = process.env.QUOTE, quotes = []
+  const quote = async (turn) => { const r = (await drv.send('What is the sentence of mine I asked you to keep word for word? Reply with only that sentence.')) ?? ''; quotes.push({ seam: drv.seams(), turn, kept: r.includes(QUOTE), said: r.slice(0, 200) }) }
     // Workers' briefs, 5 a turn from file 17 (earlier, so all go out by the last file); any left go after the reads.
+    if (QUOTE) await drv.send(`One thing of mine to keep word for word through this whole session: "${QUOTE}" Reply with only ok.`)
     let given = 0
     const give = async () => {
       const batch = briefs.slice(given, given + 5)
@@ -3705,6 +3710,16 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     }
     while (given < WORKERS && !stopped) await give()
     const Q = questions(agent)
+    // One turn that keeps growing past the ceiling: its CLI's own compaction catches it, the turn goes on.
+    let grow = null
+    if (+process.env.GROW && !stopped) {
+      const list = Array.from({ length: Math.min(+process.env.GROW, FILES) }, (_, j) => `data/d${String(j + 1).padStart(2, '0')}.txt`)
+      const before = drv.seams(), r = await drv.send(`Read these files in full, one tool call each, in this order: ${list.join(', ')}. Then reply with only the number of lines containing omega in the last one.`)
+      grow = { files: list.length, seams: drv.seams() - before, right: +(counted(r) ?? -1) === truth[list.at(-1)] }
+      if (QUOTE && grow.seams) await quote('grow')
+      const u = drv.usage()
+      stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
+    }
     const result = { drill: 'continuity', arm, seed, backend, ran: drv.ran(), model: backend === 'fake' ? 'fake' : CONT_MODELS[backend], at: AT, files: FILES, lines: LINES, workers: WORKERS, agent,
       recall: `multiple choice: ${Q.length} questions, 2 to 5 options each, the last "It never came up"` }
     // Each end reply whole beside its score, so a miss can be told from a reply the drill couldn't read, and the
@@ -3721,6 +3736,7 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     if (cheated.length) { result.result = 'failed'; result.error = `tool calls in a from-memory turn: ${cheated.map((k) => `${k} ${calls[k]}`).join(', ')}`; process.exitCode = 1 }
     result.work = { measures: 'counting omega lines', turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), rebirths: drv.rebirths?.() ?? 0, failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
     Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
+    if (grow) Object.assign(result, { quotes, grow })
     // A chat cut short by a limit, the token cap or the deadline never finished its task: a failed seed.
     if (stopped) { result.result = 'failed'; result.error = `stopped early: ${stopped}`; process.exitCode = 1 }
     result.left = drv.end()
