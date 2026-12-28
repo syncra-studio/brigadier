@@ -295,6 +295,14 @@ impl Adapter for Codex {
         Some("review")
     }
 
+    fn reach(&self) -> Option<&'static dyn super::reach::Reach> {
+        Some(&Codex)
+    }
+
+    fn drive(&self, input: &Value) -> Option<Value> {
+        rules::drive(input)
+    }
+
     fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
         let names = spawned(self, spec, resume);
         let mut paths = rollouts(

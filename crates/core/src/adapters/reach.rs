@@ -35,15 +35,6 @@ pub enum SignIn {
     Open(String),
 }
 
-/// The agents whose CLI can hold a server's sign-in for Brigadier, by name.
-pub(super) fn of(agent: &str) -> Option<&'static dyn Reach> {
-    match agent {
-        "claude" => Some(&super::claude::Claude),
-        "codex" => Some(&super::codex::Codex),
-        _ => None,
-    }
-}
-
 pub trait Reach: Sync {
     /// Whether `spec`'s account of its CLI (None: the computer's login) holds a sign-in for
     /// library `server`, checked by `until` [D25].

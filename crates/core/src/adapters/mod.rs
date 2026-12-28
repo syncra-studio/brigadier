@@ -427,7 +427,7 @@ pub trait Adapter: Sync {
     }
     /// Its CLI's reach to MCP servers it holds a sign-in for [D27]; None: none.
     fn reach(&self) -> Option<&'static dyn reach::Reach> {
-        reach::of(self.name())
+        None
     }
     /// The cheapest of `models`, its last check's list, for the message writer, by its own reading of them; `current` is
     /// the session's model. None: it can't tell, so the writer uses the session's model at its lowest effort (proposed, D1163) [D1029].
@@ -461,6 +461,11 @@ pub trait Adapter: Sync {
     fn review(&self) -> Option<&'static str> {
         None
     }
+    /// The shell guard's part for it, its `brigadier hook drive <agent>`: what its CLI needs to run
+    /// a line of `brigadier` commands as one alone (archived-bench D68).
+    fn drive(&self, _input: &Value) -> Option<Value> {
+        None
+    }
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {
         None
@@ -478,16 +483,6 @@ pub fn all() -> [&'static dyn Adapter; 5] {
         &opencode::OpenCode,
         &antigravity::Antigravity,
     ]
-}
-
-/// The shell guard's part for one agent, its `brigadier hook drive <agent>`: what its CLI needs to
-/// run a line of `brigadier` commands as one alone (archived-bench D68).
-pub fn drive(agent: &str, input: &Value) -> Option<Value> {
-    match agent {
-        "claude" => claude::hooks::drive(input),
-        "codex" => codex::rules::drive(input),
-        _ => None,
-    }
 }
 
 pub fn get(name: &str) -> Option<&'static dyn Adapter> {

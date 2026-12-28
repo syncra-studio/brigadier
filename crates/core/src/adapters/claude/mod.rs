@@ -364,4 +364,12 @@ impl Adapter for Claude {
     fn review(&self) -> Option<&'static str> {
         Some("code-review")
     }
+
+    fn reach(&self) -> Option<&'static dyn super::reach::Reach> {
+        Some(&Claude)
+    }
+
+    fn drive(&self, input: &Value) -> Option<Value> {
+        hooks::drive(input)
+    }
 }
