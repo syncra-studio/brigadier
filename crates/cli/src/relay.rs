@@ -297,11 +297,7 @@ pub(crate) fn described(text: &str) -> String {
 /// `text` cut to 15 KB from its end, saying `rest`.
 fn head(mut text: String, rest: &str) -> String {
     if text.len() > 15 << 10 {
-        let mut at = 15 << 10;
-        while !text.is_char_boundary(at) {
-            at -= 1;
-        }
-        text.truncate(at);
+        text.truncate(text.floor_char_boundary(15 << 10));
         text += &format!("\n[cut; {rest}]");
     }
     text
