@@ -281,11 +281,6 @@ pub(super) fn new_id() -> String {
     format!("computer-{}", &adapters::uuid()[..8])
 }
 
-pub(super) fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
-    let data_of = json!({"event": "computer", "item": item});
-    crate::owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
-}
-
 /// The card, in its session's thread; gone again if it can't be.
 fn show(id: &str) -> io::Result<()> {
     let (data, session, app) = match lock(&ASKS).cards.get(id) {
