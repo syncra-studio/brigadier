@@ -2,7 +2,7 @@
 //! next message takes those held for it [D329].
 
 use super::{Res, all, fresh, holds, path_of, unsaid, unsent, woken, write, write_ended};
-use crate::workers::{Link, Record, link, read_json, record, write_json};
+use crate::workers::{Link, Record, link, read_json, record, relink, relinked, write_json};
 use crate::{owner, queue};
 use brigadier_core::{self as core, fold::Fold, message::Message};
 use serde_json::{Value, json};
@@ -388,24 +388,6 @@ pub(super) fn handed(data: &Path, wid: &str, l: &Link, f: &Fold) -> std::io::Res
         l.report.len() != was
     })?;
     Ok(true)
-}
-
-/// Changes `wid`'s link under its queue lock, as a parent's message adds its report there.
-fn relink(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
-    let _lock = queue::hold(&core::session_dir(data, wid))?.0;
-    relinked(data, wid, f)
-}
-
-/// The same, for a caller that holds the lock.
-fn relinked(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
-    let dir = core::session_dir(data, wid);
-    let Some(mut l) = link(data, wid) else {
-        return Ok(());
-    };
-    match f(&mut l) {
-        true => write_json(&dir.join("worker.json"), &l),
-        false => Ok(()),
-    }
 }
 
 /// Whether a turn `wid` reports is still on its way or running, or ended with its result held

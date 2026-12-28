@@ -140,6 +140,28 @@ pub(crate) fn link(data: &Path, id: &str) -> Option<Link> {
     read_json(&core::session_dir(data, id).join("worker.json"))
 }
 
+/// Changes `wid`'s link under its queue lock, as a parent's message adds its report there.
+pub(crate) fn relink(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> io::Result<()> {
+    let _lock = queue::hold(&core::session_dir(data, wid))?.0;
+    relinked(data, wid, f)
+}
+
+/// The same, for a caller that holds the lock.
+pub(crate) fn relinked(
+    data: &Path,
+    wid: &str,
+    f: impl FnOnce(&mut Link) -> bool,
+) -> io::Result<()> {
+    let dir = core::session_dir(data, wid);
+    let Some(mut l) = link(data, wid) else {
+        return Ok(());
+    };
+    match f(&mut l) {
+        true => write_json(&dir.join("worker.json"), &l),
+        false => Ok(()),
+    }
+}
+
 pub(crate) fn record(data: &Path, pid: &str, wid: &str) -> Option<Record> {
     read_json(&records_dir(data, pid).join(format!("{wid}.json")))
 }
