@@ -370,6 +370,10 @@ impl Adapter for Fake {
         20_000
     }
 
+    fn user_rules(&self) -> Vec<PathBuf> {
+        vec![]
+    }
+
     /// Its API's stand-in for a demo of the network coming back [D339].
     fn api_host(&self) -> Option<String> {
         std::env::var("BRIGADIER_FAKE_API").ok()

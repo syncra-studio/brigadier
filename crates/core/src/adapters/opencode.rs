@@ -468,6 +468,10 @@ impl Adapter for OpenCode {
         Some("review")
     }
 
+    fn user_rules(&self) -> Vec<PathBuf> {
+        vec![home_path(".config/opencode/AGENTS.md")]
+    }
+
     fn accepted(&self, _spec: &Spec, resume: &str, cid: &str) -> bool {
         record::took(resume, cid)
     }

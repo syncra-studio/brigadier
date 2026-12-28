@@ -2,7 +2,7 @@
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, base_env, cli_home, probe_as, version,
+    Retune, Rewound, base_env, cli_home, files::shell_home, probe_as, version,
 };
 use crate::Spec;
 use crate::fold::Boundary;
@@ -307,6 +307,10 @@ impl Adapter for Codex {
     // shortcut: each its own `turn/steer`, back to back; merge them if Codex ever takes them apart.
     fn gather_ms(&self) -> u64 {
         150
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        vec![shell_home("CODEX_HOME", ".codex").join("AGENTS.md")]
     }
 
     fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {

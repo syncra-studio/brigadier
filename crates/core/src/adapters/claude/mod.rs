@@ -15,7 +15,7 @@ mod updates;
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
-    Rewound, Who, probe_as, s, version,
+    Rewound, Who, files::shell_home, home_path, probe_as, s, version,
 };
 use crate::Spec;
 use serde_json::Value;
@@ -371,5 +371,12 @@ impl Adapter for Claude {
 
     fn drive(&self, input: &Value) -> Option<Value> {
         hooks::drive(input)
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        vec![
+            shell_home("CLAUDE_CONFIG_DIR", ".claude").join("CLAUDE.md"),
+            home_path(".claude/CLAUDE.md"),
+        ]
     }
 }

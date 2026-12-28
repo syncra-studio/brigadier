@@ -9,11 +9,11 @@ mod worker;
 
 use super::{
     Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Timing,
-    setup::run as bounded,
+    files::shell_home, setup::run as bounded,
 };
 use crate::Spec;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct Antigravity;
 
@@ -228,6 +228,11 @@ impl Adapter for Antigravity {
 
     fn overhead(&self) -> u64 {
         10_016
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        let home = shell_home("GEMINI_HOME", ".gemini");
+        vec![home.join("AGENTS.md"), home.join("GEMINI.md")]
     }
 
     fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
