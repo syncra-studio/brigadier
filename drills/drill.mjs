@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity, longhaul, state, draw, device, devicesgo, quitall, l2, switchpick
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity, longhaul, state, draw, device, devicesgo, quitall, l2, switchpick, failstart
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -2391,7 +2391,7 @@ async function rewindDrill() {
 // its binaries in target/debug; ELECTRON is a copy of Electron with its own bundle id and LSUIElement. The window is
 // never shown: a hook loaded before the app's code leaves out show, focus, the Dock and the menu bar's item.
 // N launches each (20). A start is the app's and its daemon's, with the disk's cache warm.
-function speedHook() {
+function speedHook(page = measure) {
   const Module = require('module'), fs = require('fs'), load = Module._load
   const nothing = new Proxy(function () {}, { get: (_t, k) => (k === 'isDestroyed' ? () => false : k === Symbol.toPrimitive ? () => '' : () => {}), construct: () => nothing, apply: () => undefined })
   let hooked
@@ -2409,7 +2409,7 @@ function speedHook() {
     m.shell.openExternal = async () => {}
     m.app.on('web-contents-created', (_e, wc) => wc.once('dom-ready', async () => {
       if (!wc.getURL().startsWith('app://')) return
-      const out = await wc.executeJavaScript(`(${measure})(${JSON.stringify({ big: process.env.SPEED_BIG, typed: process.env.SPEED_WORD })})`).catch((e) => ({ error: String(e) }))
+      const out = await wc.executeJavaScript(`(${page})(${JSON.stringify({ big: process.env.SPEED_BIG, typed: process.env.SPEED_WORD })})`).catch((e) => ({ error: String(e) }))
       const visible = m.BrowserWindow.getAllWindows().filter((w) => w.isVisible()).length
       fs.writeFileSync(process.env.SPEED_OUT, JSON.stringify({ ...out, created: process.getCreationTime(), visible }))
       wc.session.flushStorageData()
@@ -2458,6 +2458,69 @@ function speedHook() {
     localStorage.setItem('route', '') // the next start opens on Home again
     return { ...r, frames, page: document.visibilityState, text: r.row ? undefined : document.body?.textContent.slice(0, 200) }
   }
+}
+
+// The launch screen when the daemon can't start: one that ends at once, then the real one in its place, one that isn't
+// there, and one only slow. APP and ELECTRON as for speed; BIN's real daemon takes over.
+async function failStart() {
+  if (!process.env.APP || !process.env.ELECTRON) throw new Error('set APP to a folder with a built app, and ELECTRON')
+  const own = make(`${ROOT}/failstart`), app = `${own}/app`, out = `${own}/out.json`, main = `${own}/hook.cjs`
+  const daemon = `${app}/target/debug/brigadierd${EXE}`, part = `${daemon}.part`
+  // In the page: what the launch screen says 6 s in, then whether it goes within 14 s.
+  const page = async () => {
+    await new Promise((res) => setTimeout(res, 6000))
+    const splash = () => document.getElementById('splash')
+    const said = splash()?.innerText ?? ''
+    for (const t = Date.now(); splash() && Date.now() - t < 14000;) await new Promise((res) => setTimeout(res, 100))
+    return { said, gone: !splash() }
+  }
+  fs.writeFileSync(main, `(${speedHook})(${page})\n`)
+  // Copied, not linked: the app looks for its daemon beside its own real folder.
+  for (const f of ['app/main', 'app/ui', 'app/shared', 'package.json']) fs.cpSync(`${process.env.APP}/${f}`, `${app}/${f}`, { recursive: true, filter: (from) => path.basename(from) !== 'node_modules' })
+  fs.symlinkSync(fs.realpathSync(`${process.env.APP}/node_modules`), `${app}/node_modules`, 'junction')
+  fs.mkdirSync(path.dirname(daemon), { recursive: true })
+  for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${app}/target/debug/${f}`)
+  const put = (text) => {
+    fs.rmSync(daemon, { force: true })
+    if (WIN) fs.copyFileSync(`${process.env.SystemRoot}/System32/where.exe`, daemon) // ends with an error given nothing to find
+    else fs.writeFileSync(daemon, text, { mode: 0o755 })
+  }
+  const launch = async (name, later) => {
+    DATA = `${own}/${name}`
+    fs.mkdirSync(DATA, { mode: 0o700 })
+    fs.rmSync(out, { force: true })
+    const c = spawn(process.env.ELECTRON, ['-r', main, '--host-resolver-rules=MAP * ~NOTFOUND', '--use-mock-keychain', app], { env: { ...process.env, BRIGADIER_DATA: DATA, SPEED_OUT: out }, stdio: 'ignore' })
+    const child = record(c.pid), ended = new Promise((res) => c.on('exit', res))
+    if (later) setTimeout(later, 9000)
+    const stop = setTimeout(kill, 60000, child)
+    await ended
+    clearTimeout(stop)
+    const d = await daemonHello()
+    if (d?.pid) { kill(record(d.pid)); await waitFor(() => !alive(d.pid), 3000, 20) }
+    try { return JSON.parse(fs.readFileSync(out, 'utf8')) } catch { return { said: '', error: 'no answer' } }
+  }
+  put('#!/bin/sh\nexit 7\n')
+  const code = spawnSync(daemon, { stdio: 'ignore' }).status
+  const r = { drill: 'failstart', code }
+  r.ends = await launch('ends', () => { fs.copyFileSync(`${BIN}/brigadierd${EXE}`, part); fs.renameSync(part, daemon) })
+  fs.rmSync(daemon, { force: true })
+  r.missing = await launch('missing')
+  if (!WIN) {
+    put('#!/bin/sh\nwhile [ -f "$0" ]; do sleep 1; done\n')
+    r.slow = await launch('slow')
+    fs.rmSync(daemon) // which ends it
+  }
+  r.leftovers = cleanup()
+  drop(own)
+  log(r)
+  const failed = 'Brigadier couldn’t start'
+  verdict('failstart', {
+    says_the_exit_code: r.ends.said.includes(failed) && r.ends.said.includes(`exit code ${code}`) && r.ends.said.includes('Try again'),
+    goes_once_one_starts: r.ends.gone === true,
+    says_it_cant_be_opened: r.missing.said.includes(failed) && r.missing.said.includes('ENOENT') && r.missing.gone === false,
+    a_slow_start_is_only_slow: WIN || (r.slow.said.includes('Still starting') && !r.slow.said.includes(failed)),
+    no_leftovers: r.leftovers.length === 0,
+  })
 }
 
 async function speed() {
@@ -6138,6 +6201,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, draw: drawDrill, continuity: () => continuity(...process.argv.slice(3)), longhaul: () => longhaul(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)).catch((e) => { cleanup(); log({ drill: 'state', arm: process.argv[3], seed: +(process.argv[4] ?? 1), backend: process.argv[5] ?? 'fake', result: 'failed', error: e.message }); process.exitCode = 1 }), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity <arm> [seed] [backend], longhaul <arm> [seed] [backend], draw, device, devicesgo, quitall, l2, switchpick')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, draw: drawDrill, continuity: () => continuity(...process.argv.slice(3)), longhaul: () => longhaul(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)).catch((e) => { cleanup(); log({ drill: 'state', arm: process.argv[3], seed: +(process.argv[4] ?? 1), backend: process.argv[5] ?? 'fake', result: 'failed', error: e.message }); process.exitCode = 1 }), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick, failstart: failStart }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity <arm> [seed] [backend], longhaul <arm> [seed] [backend], draw, device, devicesgo, quitall, l2, switchpick, failstart')
 await run()
