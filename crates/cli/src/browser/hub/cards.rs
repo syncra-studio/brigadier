@@ -6,7 +6,6 @@ use super::asks::{born, site_key};
 use super::{HUB, held, lock, who};
 use crate::agent::refuse;
 use crate::browser::vault;
-use crate::owner;
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -150,9 +149,7 @@ fn withdraw(gone: &dyn Fn(&Card) -> bool) {
             .collect()
     };
     for (id, c) in cards {
-        let note =
-            json!({"event": "browser", "item": {"kind": "resolved", "id": id, "decision": null}});
-        let _ = owner::call(&c.data, &c.session, json!({"op": "note", "data": note}));
+        let _ = crate::cards::settle(&c.data, &c.session, &id, json!({"decision": null}));
     }
 }
 
@@ -203,8 +200,8 @@ pub(crate) fn answered(
     let lost =
         mine.is_none() && allow && core::fold(&core::session_dir(data, id), true).is_ok_and(open);
     let decision = mine.map(|_| if allow { "approved" } else { "denied" });
-    let note = json!({"event": "browser", "item": {"kind": "resolved", "id": request, "decision": decision, "by": control["by"]}});
-    owner::call(data, id, json!({"op": "note", "data": note}))?;
+    let how = json!({"decision": decision, "by": control["by"]});
+    crate::cards::settle(data, id, request, how)?;
     let Some(card) = lock(&CARDS).remove(request) else {
         if lost {
             let text = "[decision] The user said yes on a browser card, but Brigadier restarted after you asked, so the yes was lost and nothing was done. Make that browser call again if you still need it: it asks them once more.";
