@@ -61,20 +61,21 @@ fn may_have_reached(place: &Place, cid: &str) -> io::Result<bool> {
 /// another sender.
 fn valid(place: &Place, op: &[String], id: &str, cid: &str, queue: bool) -> bool {
     let at = |i: usize| op.get(i).map(String::as_str);
-    let mine = match (queue, place) {
-        (true, Place::Session(..)) => {
-            at(0) == Some("queue") && at(2) == Some("add") && opt(opts(op), "--qid") == Some(cid)
-        }
-        (false, Place::Session(..)) => at(0) == Some("send") && opt(opts(op), "--cid") == Some(cid),
-        (false, Place::Home { .. }) => {
-            at(0) == Some("start") && opt(opts(op), "--cid") == Some(cid) && place.at(op).is_some()
-        }
-        (true, Place::Home { .. }) => false,
-    };
     // As its parser reads them, past its words, in the command kept and in what runs of it (`attempt`):
     // `--chips` taken off with a `--text` for its value bares what that `--text` hid.
     let ran = bare(op, false);
+    let under = |name| [op, &ran].iter().all(|o| opt(opts(o), name) == Some(cid));
     let banned = |b: &&str| has_opt(opts(op), b) || has_opt(opts(&ran), b);
+    let mine = match (queue, place) {
+        (true, Place::Session(..)) => {
+            at(0) == Some("queue") && at(2) == Some("add") && under("--qid")
+        }
+        (false, Place::Session(..)) => at(0) == Some("send") && under("--cid"),
+        (false, Place::Home { .. }) => {
+            at(0) == Some("start") && under("--cid") && place.at(op).is_some()
+        }
+        (true, Place::Home { .. }) => false,
+    };
     let to = match place {
         Place::Session(..) => at(1),
         Place::Home { .. } => opt(opts(op), "--home"),
