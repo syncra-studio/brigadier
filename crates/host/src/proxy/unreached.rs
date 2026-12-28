@@ -41,8 +41,6 @@ pub(super) fn note(dir: &Path, name: &str, body: &[u8], down: bool) {
     if down {
         names.push(name.into());
     }
-    let tmp = file.with_extension("tmp");
-    if fs::write(&tmp, serde_json::to_vec(&names).unwrap_or_default()).is_ok() {
-        let _ = fs::rename(tmp, file);
-    }
+    let bytes = serde_json::to_vec(&names).unwrap_or_default();
+    let _ = brigadier_frames::atomic::write_atomic(&file, &bytes);
 }

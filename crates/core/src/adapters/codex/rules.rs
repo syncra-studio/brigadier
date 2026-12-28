@@ -33,11 +33,8 @@ pub fn install(config: &Value) -> io::Result<()> {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    // Each launch has its own temporary file; Codex only loads the .rules extension.
-    let tmp = path.with_extension(format!("{}-tmp", crate::adapters::uuid()));
-    let done = fs::write(&tmp, rule).and_then(|_| fs::rename(&tmp, &path));
-    let _ = fs::remove_file(tmp);
-    done
+    // Codex only loads the .rules extension, so never the temporary file.
+    crate::write_atomic(&path, rule.as_bytes())
 }
 
 /// Uninstall leaves Codex's other rules and logins alone; account removal takes its own home.
