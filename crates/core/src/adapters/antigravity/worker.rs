@@ -62,7 +62,11 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
         })
         .collect();
     for name in names {
-        match name != "skills" && (name != "plugins" || crate::adapters::user_hooks()) {
+        if name == "plugins" {
+            plugins(spec, &from.join("config/plugins"), &config.join("plugins"));
+            continue;
+        }
+        match name != "skills" {
             true => link(&from.join("config").join(&name), &config.join(&name)),
             false => drop(unlink(&config.join(&name))),
         }
@@ -106,6 +110,30 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
         migrate_resume(spec, &from, &app, id)?;
     }
     Ok(home)
+}
+
+/// The account's plugins at `at`, unless they're switched off: its folder linked whole, or, while
+/// the user holds one off here, a folder of links to the others.
+fn plugins(spec: &Run, from: &Path, at: &Path) {
+    let inside = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
+    if !at.is_symlink() {
+        for old in inside(at).filter(|e| e.path().is_symlink()) {
+            let _ = unlink(&old.path());
+        }
+    }
+    let _ = unlink(at);
+    if !crate::adapters::user_hooks() {
+        return;
+    }
+    let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
+    let held = |e: &std::fs::DirEntry| hidden.plugin(&e.file_name().to_string_lossy());
+    if !inside(from).any(|e| held(&e)) {
+        return link(from, at);
+    }
+    let _ = std::fs::create_dir_all(at);
+    for e in inside(from).filter(|e| !held(e)) {
+        link(&e.path(), &at.join(e.file_name()));
+    }
 }
 
 /// Links `at` to `to`, over a link that leads elsewhere: the account before a switch's. A file's on

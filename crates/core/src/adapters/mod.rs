@@ -468,6 +468,8 @@ pub trait Adapter: Sync {
     /// The user's global rule files its CLI reads, its account's home first, as this shell has it
     /// [D51, D58]. A project's go by the same names.
     fn user_rules(&self) -> Vec<PathBuf>;
+    /// Its plugins on at `spec`'s home: id (`<plugin>@<marketplace>`), folder, manifest in it.
+    fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)>;
     /// Whether its CLI keeps notes of its own between chats, which the `memory` setting turns on.
     fn keeps_memory(&self) -> bool {
         true

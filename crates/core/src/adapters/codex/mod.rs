@@ -309,6 +309,9 @@ impl Adapter for Codex {
         150
     }
 
+    fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        control::plugins(spec)
+    }
     fn user_rules(&self) -> Vec<PathBuf> {
         vec![shell_home("CODEX_HOME", ".codex").join("AGENTS.md")]
     }

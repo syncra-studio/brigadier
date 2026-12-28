@@ -8,7 +8,7 @@ import type { Show } from "./plugins-nav";
  * plugin holds its skills and servers, which are never listed a second time.
  */
 
-export type ThingKind = Exclude<Show, "all">;
+type ThingKind = Exclude<Show, "all">;
 export const KIND: Record<ThingKind, string> = { plugin: "Plugin", skill: "Skill", server: "Server" };
 
 export type Thing = {

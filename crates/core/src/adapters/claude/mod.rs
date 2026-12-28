@@ -374,6 +374,9 @@ impl Adapter for Claude {
         hooks::drive(input)
     }
 
+    fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        commands::plugins(&super::cli_home(spec, ".claude", ""))
+    }
     fn user_rules(&self) -> Vec<PathBuf> {
         vec![
             shell_home("CLAUDE_CONFIG_DIR", ".claude").join("CLAUDE.md"),

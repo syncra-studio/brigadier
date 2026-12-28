@@ -20,7 +20,7 @@ pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value
             all.push(d);
         }
     }
-    for (key, root) in plugins(data, home, folder) {
+    for (key, root) in on(data, home, folder) {
         let manifest = ".codex-plugin/plugin.json";
         all.extend(crate::adapters::files::plugin_servers(
             &root, manifest, &key, None,
@@ -39,7 +39,7 @@ fn docs(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(toml_edit::Docu
 
 /// Its plugins on, `[plugins."<plugin>@<marketplace>"] enabled = …`, the folder's word first, each
 /// with its cached copy's folder.
-fn plugins(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf)> {
+fn on(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf)> {
     let mut on = std::collections::BTreeMap::new();
     for (doc, _) in docs(data, home, folder) {
         let plugins = doc.get("plugins").and_then(|t| t.as_table_like());
@@ -65,6 +65,17 @@ fn plugins(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, Path
         }
     }
     all
+}
+
+/// Its plugins on at `spec`'s home, less those its launches turn off.
+pub(in crate::adapters::codex) fn plugins(
+    spec: &crate::Run,
+) -> Vec<(String, PathBuf, &'static str)> {
+    let home = crate::adapters::cli_home(spec, ".codex", "");
+    (on(&crate::data_of(spec), &home, None).into_iter())
+        .filter(|(key, _)| !super::super::plugins::competes(key))
+        .map(|(key, root)| (key, root, ".codex-plugin/plugin.json"))
+        .collect()
 }
 
 /// Its skills; those it ships (`skills/.system`) are its own, on in its chats, never the library's [D191].
@@ -99,7 +110,7 @@ fn skill_roots(cwd: Option<&Path>, run: Option<&crate::Run>) -> Vec<(PathBuf, St
             home_path(".agents/skills"),
         ])
         .map(|r| (r, String::new()));
-    let plugins = (plugins(&data, &home, cwd).into_iter())
+    let plugins = (on(&data, &home, cwd).into_iter())
         .filter(|(key, _)| !key.contains("computer-use"))
         .map(|(key, root)| {
             (

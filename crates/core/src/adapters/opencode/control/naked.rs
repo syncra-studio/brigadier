@@ -7,7 +7,7 @@
 use crate::{Run, Spec};
 use brigadier_frames::system::home_path;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const PROVIDERS: &[&str] = &[
     "provider",
@@ -78,6 +78,7 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
     isolate(&dir, env);
     let user = home_path(".config/opencode");
     let on = crate::adapters::user_hooks();
+    let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     // `~/.agents/skills` has no switch of its own: its loader goes (research/opencode §6).
     let mut plugins = vec![json!("-opencode.config.compatibility")];
     for saved in saved_configs(&user) {
@@ -85,7 +86,8 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
         // provider in the later file over the same one in the earlier, as OpenCode merges them.
         copy_keys(config, &saved, PROVIDERS);
         if on {
-            plugins.extend(entries(&saved, &user));
+            let entries = entries(&saved, &user).into_iter();
+            plugins.extend(entries.filter(|e| !hidden.plugin(&id(e))));
             // Their own commands written in the config, as their folder's below [D41].
             for (k, c) in saved["command"].as_object().into_iter().flatten() {
                 config["command"][k] = c.clone();
@@ -95,10 +97,33 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
     // Single-file plugins load only from a `plugins/` folder, and their commands from theirs:
     // linked [D56, D61, D41].
     for name in ["plugin", "plugins", "command", "commands"] {
-        let link = dir.join(name);
-        let _ = std::fs::remove_file(&link);
-        if on && user.join(name).is_dir() {
-            let _ = crate::library::link_dir(&user.join(name), &link);
+        let (from, link) = (user.join(name), dir.join(name));
+        // A link goes, or the folder of links a launch that held one off left.
+        let _ = std::fs::remove_file(&link).or_else(|_| std::fs::remove_dir(&link));
+        if !link.is_symlink() {
+            let _ = std::fs::remove_dir_all(&link);
+        }
+        if !on || !from.is_dir() {
+            continue;
+        }
+        let held = |p: &PathBuf| name.starts_with("plugin") && hidden.plugin(&stem(p));
+        let all: Vec<PathBuf> = (std::fs::read_dir(&from).into_iter().flatten().flatten())
+            .map(|e| e.path())
+            .collect();
+        if !all.iter().any(held) {
+            let _ = crate::library::link_dir(&from, &link);
+            continue;
+        }
+        let _ = std::fs::create_dir_all(&link);
+        for p in all.iter().filter(|p| !held(p)) {
+            let at = link.join(p.file_name().unwrap_or_default());
+            let _ = match p.is_dir() {
+                true => crate::library::link_dir(p, &at),
+                #[cfg(unix)]
+                false => std::os::unix::fs::symlink(p, &at),
+                #[cfg(windows)]
+                false => std::fs::hard_link(p, &at),
+            };
         }
     }
     config["plugins"] = plugins.into();
@@ -106,6 +131,44 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
     if let Some(at) = crate::library::run_skill(spec, &spec.dir.join("oc-skill")) {
         config["skills"] = json!([at.display().to_string()]);
     }
+}
+
+/// The user's plugins: their config's entries, then the files of its plugin folders.
+pub(in crate::adapters::opencode) fn plugins() -> Vec<(String, PathBuf, &'static str)> {
+    let user = home_path(".config/opencode");
+    let named = (saved_configs(&user).iter())
+        .flat_map(|saved| entries(saved, &user))
+        .map(|e| (id(&e), PathBuf::from(package(&e))))
+        .filter(|(id, _)| !id.starts_with('-'))
+        .collect::<Vec<_>>();
+    let files = (["plugin", "plugins"].iter())
+        .flat_map(|name| std::fs::read_dir(user.join(name)).into_iter().flatten())
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "js" || e == "ts"))
+        .map(|p| (stem(&p), p));
+    (named.into_iter().chain(files))
+        .map(|(id, at)| (id, at, "package.json"))
+        .collect()
+}
+
+fn package(entry: &Value) -> &str {
+    let named = entry.as_str().or(entry["package"].as_str());
+    named.unwrap_or_default()
+}
+
+/// A plugin entry's id: its package, or its file's name for one at a path.
+fn id(entry: &Value) -> String {
+    let at = package(entry).trim_start_matches("file://");
+    match Path::new(at).is_absolute() {
+        true => stem(Path::new(at)),
+        false => at.into(),
+    }
+}
+
+fn stem(at: &Path) -> String {
+    let name = at.file_stem().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 /// A config's plugin entries, the older `plugin` too, each with its options; a path relative to

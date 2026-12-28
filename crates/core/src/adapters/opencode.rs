@@ -469,6 +469,10 @@ impl Adapter for OpenCode {
         Some("review")
     }
 
+    fn plugins(&self, _spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        control::plugins()
+    }
+
     fn user_rules(&self) -> Vec<PathBuf> {
         vec![home_path(".config/opencode/AGENTS.md")]
     }

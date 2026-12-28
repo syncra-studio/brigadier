@@ -299,8 +299,22 @@ pub fn fixed(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
             list.push(json!({"name": name, "description": "", "kind": kind, "path": path, "instant": false}));
         }
     }
-    // shortcut: only user-scope plugins, as `plugin:skill`; a project-scope one's enabling isn't read.
     let home = run.map_or_else(|| home_path(".claude"), |s| cli_home(s, ".claude", ""));
+    let plugins = (plugins(&home).into_iter()).map(|(key, root, _)| {
+        let name = key.split('@').next().unwrap_or(&key);
+        (root.join("skills"), format!("{name}:"))
+    });
+    for more in super::super::files::skills_in(plugins.collect::<Vec<_>>()) {
+        if !list.iter().any(|l| l["name"] == more["name"]) {
+            list.push(more);
+        }
+    }
+    list
+}
+
+/// The user's plugins on in `home`, each with its folder and its manifest there.
+// shortcut: only user-scope plugins, as `plugin:skill`; a project-scope one's enabling isn't read.
+pub(super) fn plugins(home: &Path) -> Vec<(String, PathBuf, &'static str)> {
     let read = |file: &str| -> Value {
         serde_json::from_slice(&std::fs::read(home.join(file)).unwrap_or_default())
             .unwrap_or_default()
@@ -309,22 +323,12 @@ pub fn fixed(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
     let user = read("settings.json");
     // `disableAllHooks` keeps their plugins out of a launch too (`hooks::add`).
     let on = |key: &str| user["disableAllHooks"] != true && user["enabledPlugins"][key] == true;
-    let plugins = (installed["plugins"].as_object().into_iter().flatten())
+    (installed["plugins"].as_object().into_iter().flatten())
         .filter(|(key, _)| on(key))
-        .flat_map(|(key, all)| {
-            let at = (all.as_array().into_iter().flatten()).find(|i| i["scope"] == "user");
-            let name = key.split('@').next().unwrap_or(key);
-            at.map(|i| {
-                (
-                    PathBuf::from(s(i, &["installPath"])).join("skills"),
-                    format!("{name}:"),
-                )
-            })
-        });
-    for more in super::super::files::skills_in(plugins.collect::<Vec<_>>()) {
-        if !list.iter().any(|l| l["name"] == more["name"]) {
-            list.push(more);
-        }
-    }
-    list
+        .filter_map(|(key, all)| {
+            let at = (all.as_array().into_iter().flatten()).find(|i| i["scope"] == "user")?;
+            let root = PathBuf::from(s(at, &["installPath"]));
+            Some((key.clone(), root, ".claude-plugin/plugin.json"))
+        })
+        .collect()
 }

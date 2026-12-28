@@ -43,7 +43,7 @@ function Part({ icon, name, line, query, onOpen, end }: { icon: ReactNode; name:
   );
 }
 
-export type TrayActs = {
+type TrayActs = {
   /** Only for the user's own. */
   onScope?: (scope: Scope) => void;
   onRemove?: () => void;
@@ -77,6 +77,8 @@ export function Tray({ thing, query, acts, children, notch, place, inset, projec
               Sign out
             </Button>
           </span>
+        ) : thing.kind === "plugin" && thing.on && item && !item.on ? (
+          <span className="shrink-0 text-xs text-faint-foreground">Off</span>
         ) : undefined
       }
     />

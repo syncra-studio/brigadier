@@ -3,7 +3,7 @@
 //! added, a changed one updated, one no agent has any more removed; its switch stays the user's.
 //! Never a sign-in: no env, header or token is copied [D424].
 
-use super::{folders_of, profiles, str};
+use super::{brought, folders_of, profiles, str};
 use brigadier_core::library;
 use brigadier_core::{adapters, projects};
 use brigadier_frames::system;
@@ -22,6 +22,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
     let removed = library::saved_removed(data)?;
     let mut want: Vec<Value> = vec![];
     let mut authors: Vec<String> = vec![];
+    let roots = brought::roots(data);
     for o in own(data, &mine, &all)
         .into_iter()
         .filter(|o| o["in_library"] != true)
@@ -61,6 +62,11 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
         // starts off, and switching it on is their yes (owner 2026-11-25, amending D721).
         w["on"] = (o["enabled"] != false && o["repo"] != true).into();
         w["repo"] = (o["repo"] == true).then_some(true).into();
+        // Its plugin's switch is the only one it has.
+        w["plugin"] = (o["kind"] == "server")
+            .then(|| brought::of(&o["sources"], &roots))
+            .flatten()
+            .into();
         want.push(w);
     }
     // Skills from one source are one skillset [D720]: two or more whose SKILL.md names the same
@@ -140,6 +146,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
             }
         }
     }
+    brought::follow(data, &mut items)?;
     // What the catalog says a server is for, which agents choose it by.
     for i in items.iter_mut().filter(|i| i["kind"] == "server") {
         if str(&i["description"]).is_empty()
