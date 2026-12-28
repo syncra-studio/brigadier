@@ -13,7 +13,7 @@ const PLAN: usize = 2_000;
 const WORK: usize = 2_000;
 
 /// The agent's own last to-do list, as it wrote it, or nothing.
-pub(in super::super) fn todo(f: &Fold, p: &Past) -> String {
+fn todo(f: &Fold, p: &Past) -> String {
     let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
     else {
         return String::new();
@@ -136,7 +136,7 @@ fn shares(slots: &[String], max: usize) -> String {
 /// the snapshot time comes last. What changes as the session goes on lives here, never above, so
 /// Sections 1-3 stay one prefix the prompt cache keeps.
 pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> String {
-    let (work, others, branch) = state::work(spec, p, ctx.was, false);
+    let (work, others, branch) = state::work(spec, p, ctx.was);
     let work = match work.is_empty() && others.is_empty() {
         true => String::new(),
         false => format!(
@@ -151,7 +151,7 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
         false => format!("\n## Recent commits\n{commits}\n"),
     };
     let slots = [
-        note::workers(spec, f, p).0,
+        note::workers(spec, f, p),
         todo(f, p),
         work,
         commits,
@@ -186,7 +186,7 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
     // Core live state (newest words, background jobs, open cards, current agent/model) stays
     // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.
     let to = (!ctx.to.is_empty()).then_some((ctx.to, ctx.model));
-    let core_raw = state::section(spec, f, p) + &board::section(spec, f, p, to, false);
+    let core_raw = state::section(spec, f, p) + &board::section(spec, f, p, to);
     let core_cap = cap.saturating_sub(tail.len()) / 2;
     let core = if core_raw.len() > core_cap {
         head_lines(&core_raw, core_cap).to_string()

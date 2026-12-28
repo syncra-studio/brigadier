@@ -87,11 +87,8 @@ fn sent(
     let cut = !renew && redo.map_or(origin == "system" && text.is_empty(), |why| why == "cut");
     // Its CLI's record gone, with no child holding it: it renews as a rebirth does, a Resume's
     // launch too (D87). A native command can't follow a hand-off: its text is its arguments.
-    let lost = child.is_none()
-        && !picking
-        && origin != "summary"
-        && f.turn.is_none()
-        && crate::rebirth::lost(spec, f, backend);
+    let lost =
+        child.is_none() && !picking && f.turn.is_none() && crate::rebirth::lost(spec, f, backend);
     let command = (msg.commands.iter()).any(|c| c["kind"] == "command" && c["instant"] != true);
     // A fork with no conversation of its own begins from the hand-off [D90]; asked once, as asking
     // may try its agent's native fork.
@@ -135,9 +132,7 @@ fn sent(
                 "message": reply["message"], "handed_off": result == "handed_off"});
         }
     }
-    // A summary input is past the line by definition: it goes to the old conversation [rev 3 §2.2].
     let reborn = !picking
-        && origin != "summary"
         && (redo.is_some()
             || lost
             || (backend.is_none()
@@ -220,14 +215,6 @@ fn sent(
     run.images.clone_from(&spec.images);
     run.commands.clone_from(&spec.commands);
     let handoff = picked.is_none() && forks.unwrap_or_else(|| crate::fork::handoff(spec, f, &b));
-    // A summary turn's reply, checked, is noted before the hand-off that carries it; a renewal
-    // never waits on it [rev 3 §4].
-    // Written under the idle child's guard, which then goes on from the note.
-    if (reborn || picked.is_some())
-        && let Ok(Some(len)) = crate::summary::settle(spec, f, call, replace)
-    {
-        replace = Some(len);
-    }
     let (change, sent) = if let Some(p) = picked {
         run.model = Some(p.model.clone());
         run.effort = p.effort.clone();
@@ -242,10 +229,8 @@ fn sent(
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
     } else if reborn {
-        // Its summary turn is over, though a message may start this before the daemon sees it end.
-        let _ = std::fs::remove_file(crate::summary::flag(&spec.dir));
         let why = if cut { "cut" } else { "rebirth" };
-        // The turn the renewal serves, not its summary turn.
+        // The turn the renewal serves, not an old log's summary turn.
         let last = (crate::summary::served(f).or(f.last.clone())).unwrap_or_default();
         // What goes after the hand-off: the user's message, or on a cut the night's line.
         let after = if cut {
@@ -306,12 +291,7 @@ fn sent(
         Err(e) => return json!({"ok": false, "result": "refused", "error": e}),
     };
     let ruled = run.ruled.clone();
-    let mut setup = adapters::setup(&run);
-    crate::summary::stamp(&run, &b, &mut setup);
-    // A summary turn runs without the cycle's compaction net, so it isn't written from a compaction.
-    if origin == "summary" {
-        setup["summary"] = true.into();
-    }
+    let setup = adapters::setup(&run);
     let mut base = json!({"cid": cid, "origin": origin, "text": msg.text, "backend": b, "retry_of": retry_of, "setup": setup, "direct": (retry_of.is_none() && crate::message::direct(&spec.dir, cid, origin)).then_some(true)});
     if !msg.parts.is_null() {
         base["parts"] = msg.parts.clone();
@@ -347,9 +327,7 @@ fn sent(
     let refolded;
     let mut f = f;
     // An agent that doesn't queue takes a message mid-turn only as a steer.
-    // Nothing goes into a summary turn: busy, it waits in the queue for the fresh one [rev 3 §2.2].
-    let summarizing = f.turn.as_ref().is_some_and(|t| t.origin == "summary");
-    if running && !summarizing && !a.per_turn() && f.turn.is_none() {
+    if running && !a.per_turn() && f.turn.is_none() {
         let (mut bytes, mut dead) = (String::new(), false);
         // A change made mid-turn went to the child then (`relevel`); one since, before this message.
         if f.given.as_ref().map(unheld) != Some(setup.clone()) {
@@ -366,10 +344,10 @@ fn sent(
                 },
                 ..run.clone()
             };
-            // Not known what it runs with, or not launched with the summary's veto, or the net a
-            // summary turn goes without, as it needs now: started again, never taken as the default.
-            let net = g["summary"] != setup["summary"];
-            let change = match g["unknown"] == true || g["veto"] != setup["veto"] || net {
+            // Not known what it runs with, or launched before 0.2.0 for a summary turn, with its
+            // tool hook or no compaction net: started again, never taken as the default.
+            let old = g["veto"] == true || g["summary"] == true;
+            let change = match g["unknown"] == true || old {
                 true => Retune::Restart,
                 false => a.retune(&last, &run),
             };
@@ -398,11 +376,10 @@ fn sent(
         if replace.is_none() && !dead {
             let mut req = base.clone();
             req["op"] = "input".into();
-            let mut run = Spec {
+            let run = Spec {
                 cid: Some(cid.into()),
                 ..run.clone()
             };
-            crate::summary::mark(&mut run, origin);
             bytes += &a.encode(&run, &sent);
             req["bytes"] = bytes.into();
             if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
@@ -440,11 +417,6 @@ fn sent(
         ..run
     };
     (run.effort, run.ruled) = (ruled.effort.clone().or(run.effort), ruled);
-    crate::summary::mark(&mut run, origin);
-    // The conversation a rebirth leaves, for an adapter that carries its own summary on [archived-bench D55].
-    if let Some(old) = f.resume.get(&b).filter(|_| reborn) {
-        run.opts.insert("reborn_from".into(), old.clone());
-    }
     crate::standing::extensions::pin(&mut run, &b, resume.is_some());
     let launch = a.launch(&run, resume, Some(&sent));
     let env: serde_json::Map<String, Value> =

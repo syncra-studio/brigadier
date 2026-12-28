@@ -2,7 +2,7 @@
 """The session layer's metrics.json: metrics.py <raw dir>. One cell per drill, agent and arm, its seeds as a
 list, every figure as mean, min and max over the seeds that finished; failed and unrun seeds are listed, never
 dropped. Renewals, task accuracy and tokens are per model, side by side. A longhaul cell a cap stopped is listed as
-stopped, never scored; a planned cell with no file never ran. A Brigadier seed (skeleton, legacy) that renewed fewer than
+stopped, never scored; a planned cell with no file never ran. A Brigadier seed (skeleton) that renewed fewer than
 FLOOR times didn't test renewal: it is listed, and left out of its cell's means; a longhaul one under half the renewals
 its chat's size calls for is flagged. A comparison of two arms is over the seeds both finished, the rest listed.
 Time is working time, from each cell's transcript; a longhaul result's own `ms` is the harness's wall clock, its waits
@@ -206,7 +206,7 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
             f['own_log_minutes'] = own
     c['renewals_per_seed'].append({'seed': int(seed), 'renewals': f.get('renewals')})
     # A longhaul too short for any renewal to be due has none to miss: its figures count.
-    if arm in ('skeleton', 'legacy') and (f.get('renewals') or 0) < FLOOR and r.get('expect_renewals') != 0:
+    if arm == 'skeleton' and (f.get('renewals') or 0) < FLOOR and r.get('expect_renewals') != 0:
         c['untested'].append({'seed': int(seed), 'renewals': f.get('renewals'), 'floor': FLOOR})
         continue
     if kind == 'longhaul' and arm == 'skeleton' and r.get('expect_renewals') and (f.get('renewals') or 0) < r['expect_renewals'] / 2:
@@ -230,10 +230,10 @@ except (OSError, ValueError):
 out['never_ran'] = [n for n in planned if not os.path.exists(os.path.join(raw, n + '.jsonl'))]
 # A comparison is printed only where both arms ran in this same invocation: the baseline is beside it.
 out['comparisons'] = []
-# Continuity: Brigadier today (skeleton) and its old note (legacy) against the plain CLI (compact). State has no plain-CLI
-# arm: Brigadier today against its old note. Longhaul: Brigadier and the CLI held at its line against the CLI as shipped,
+# Continuity: Brigadier today (skeleton) against the plain CLI (compact). State has no plain-CLI
+# arm, so nothing to compare. Longhaul: Brigadier and the CLI held at its line against the CLI as shipped,
 # Orca and T3 against it too, and Brigadier against that held CLI and against each app.
-for kind, base, arms in (('continuity', 'compact', ['skeleton', 'legacy']), ('state', 'legacy', ['skeleton']),
+for kind, base, arms in (('continuity', 'compact', ['skeleton']),
                          ('longhaul', 'plain', ['capped', 'skeleton', *APPS]), ('longhaul', 'capped', ['skeleton']),
                          *(('longhaul', app, ['skeleton']) for app in APPS)):
     for agent in sorted({c['agent'] for c in cells.values()}):

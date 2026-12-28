@@ -103,11 +103,11 @@ pub(super) fn fill(lines: impl IntoIterator<Item = String>, max: usize, more: &s
 }
 
 /// The most one git call of the hand-off or its check may take: a renewal never waits on it.
-pub(super) const GIT_SECS: u64 = 5;
+const GIT_SECS: u64 = 5;
 
 /// Git in the session's folder as the hand-off asks it: no network (a partial clone's missing
 /// object isn't fetched), no prompt, no hook, no file monitor, no signature check, no lock taken.
-pub(super) fn git_in(cwd: &str) -> Command {
+fn git_in(cwd: &str) -> Command {
     let mut command = crate::worktrees::command(Path::new(cwd));
     command
         .args([

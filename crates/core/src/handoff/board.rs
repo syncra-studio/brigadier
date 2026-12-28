@@ -3,54 +3,15 @@
 
 use super::Past;
 use super::open;
-use super::text::clock;
-use crate::{Spec, archive, fold::Fold};
+use crate::{Spec, fold::Fold};
 use serde_json::Value;
 
 /// How many reviews the board lists, newest first.
 const REVIEWS: usize = 8;
 
-/// The sections after the workers: the user's answers (when `with_answers`), reviews, open cards,
-/// and `You now` (using destination `to` and `model` when switching so state is true).
-pub(super) fn section(
-    spec: &Spec,
-    f: &Fold,
-    p: &Past,
-    to: Option<(&str, Option<&str>)>,
-    with_answers: bool,
-) -> String {
+/// The sections after the workers: reviews, open cards, and `You now` (using destination `to` and `model` when switching so state is true).
+pub(super) fn section(spec: &Spec, f: &Fold, p: &Past, to: Option<(&str, Option<&str>)>) -> String {
     let mut out = String::new();
-    // The user's own answers to cards, with the question they answered, newest first.
-    let mine = if with_answers {
-        (p.answers.iter().rev())
-            .filter(|a| a.2.is_empty())
-            .take(8)
-            .map(|(at, text, ..)| {
-                let asked = archive::answered(&spec.dir, at)
-                    .map(|e| e.asked)
-                    .unwrap_or_default();
-                let ts = p.answered.get(at).copied().unwrap_or(0);
-                let asked = match asked.trim() {
-                    "" => String::new(),
-                    a => format!("{} → ", one(a, 300)),
-                };
-                format!(
-                    "- [{}] {}#{at}: {asked}the user answered: {}\n",
-                    clock(ts, p.end),
-                    spec.id,
-                    one(text, 300)
-                )
-            })
-            .collect::<String>()
-    } else {
-        String::new()
-    };
-    if !mine.is_empty() {
-        out += &format!(
-            "\n## The user's answers to your cards, newest first (the user's own choices; a later word of theirs wins)\n{mine}"
-        );
-    }
-
     // Each worker's review, from its own link: verdict, findings and how they were answered.
     let reviews: Vec<String> = open::workers(&spec.dir, &p.entries)
         .iter()

@@ -17,11 +17,9 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     };
     let mut env = base_env(spec, exe, &keys);
     set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
-    // Its own compaction no later than ours, in tokens; a summary turn's is its own [D31].
-    if !spec.opts.contains_key("summary") {
-        let cap = crate::rebirth::net(spec, "antigravity").to_string();
-        set_env(&mut env, "AGY_CLI_AUTO_COMPACT_OVERRIDE", &cap);
-    }
+    // Its own compaction no later than ours, in tokens [D31].
+    let cap = crate::rebirth::net(spec, "antigravity").to_string();
+    set_env(&mut env, "AGY_CLI_AUTO_COMPACT_OVERRIDE", &cap);
     #[cfg(target_os = "linux")]
     if !has_env(&env, "SSL_CERT_FILE")
         && !has_env(&env, "SSL_CERT_DIR")
@@ -129,7 +127,6 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         "dir": spec.dir.display().to_string(),
         "level": spec.level.as_deref().unwrap_or("ask"),
         "sealed": spec.opts.contains_key("sealed"),
-        "summary": spec.opts.contains_key("summary"),
         "mcpServers": mcp,
     });
     if let Some(id) = resume {
@@ -180,7 +177,6 @@ pub fn turn(spec: &Spec, text: &str) -> Value {
     let mut t = json!({
         "prompt": prompt_blocks(spec, text),
         "level": spec.level.as_deref().unwrap_or("ask"),
-        "summary": spec.opts.contains_key("summary"),
         "sealed": spec.opts.contains_key("sealed"),
     });
     if let Some(model) = &spec.model {

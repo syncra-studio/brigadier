@@ -54,7 +54,6 @@ pub(super) struct State {
     /// The mode of agy's that Auto runs in here, empty when it offers neither.
     auto_mode: &'static str,
     current_mode: String,
-    pub(super) summary: bool,
     pub(super) sealed: bool,
     in_turn: bool,
     pub(super) compacting: bool,
@@ -155,7 +154,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         effort: String::new(),
         auto_mode: "",
         current_mode: "default".into(),
-        summary: false,
         sealed: false,
         in_turn: false,
         compacting: false,

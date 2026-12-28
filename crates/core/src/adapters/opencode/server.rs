@@ -15,7 +15,6 @@ mod catch_up;
 mod child;
 mod inbox;
 mod steps;
-mod veto;
 use catch_up::catch_up;
 
 /// What the helper keeps while it runs: never written anywhere [D193].
@@ -37,8 +36,6 @@ pub(super) struct State {
     busy: bool,
     /// The session's permission rules as its server last took them.
     pub(super) rules: Value,
-    /// The level's rules, while a summary turn's veto holds instead: put back before the next message.
-    vetoed: Option<Value>,
     /// Its folder, where its commands and skills are listed.
     dir: String,
     /// The folders it may write beyond its own [C73].
@@ -116,9 +113,6 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
             let path = format!("/api/experimental/mcp/{name}/connect");
             let _ = server.request("POST", &path, &Value::Null);
         }
-        return Ok(());
-    }
-    if veto::before(server, state, c)? {
         return Ok(());
     }
     // A steer that goes with an answer joins the session that asked, a subagent's its own.
@@ -266,9 +260,7 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         grant(server, state, c["grant"].clone());
     }
     if c["permissions"].is_array() {
-        let mut st = state.lock().unwrap();
-        veto::took(&mut st, c);
-        st.rules = c["permissions"].clone();
+        state.lock().unwrap().rules = c["permissions"].clone();
     }
     Ok(())
 }

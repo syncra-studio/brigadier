@@ -47,11 +47,7 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
         let buffer = window.map_or(json!("10%"), |w| {
             json!(w - crate::rebirth::ceiling(Some(w)))
         });
-        config["compaction"] = json!({"auto": true, "background": false});
-        // A summary turn has none: OpenCode's own buffer.
-        if !spec.opts.contains_key("summary") {
-            config["compaction"]["buffer"] = buffer;
-        }
+        config["compaction"] = json!({"auto": true, "background": false, "buffer": buffer});
     }
     // Its to-do tool, an experimental flag (packages/schema/src/config/flag.ts) [D104, D116].
     config["experimental"] = json!({"todo": crate::rebirth::todo()});
@@ -180,24 +176,9 @@ const RISKY: &str = concat!(
     "*mcp?*call*|*mcp*$*|*brigadier $*|*brigadier ?$*|*xargs*brigadier*",
 );
 
-/// A summary turn's rules [D92]: the level's, then every tool denied, so OpenCode offers it none
-/// and refuses any call before it runs; the helper puts the level's back before the next message.
-pub fn veto(spec: &Spec) -> Option<Value> {
-    spec.opts.contains_key("summary").then_some(())?;
-    Some(json!({"permissions": denied(&rules(spec)), "veto": true, "must": true}))
-}
-
-/// `rules` with every tool denied after them.
-pub fn denied(rules: &Value) -> Value {
-    let mut all = rules.as_array().cloned().unwrap_or_default();
-    all.push(json!({"action": "*", "resource": "*", "effect": "deny"}));
-    all.into()
-}
-
-/// The level's rules at a launch, and a summary turn's veto after them.
-pub fn permissions(spec: &Spec) -> Vec<Value> {
-    let rules = json!({"permissions": rules(spec), "must": true});
-    std::iter::once(rules).chain(veto(spec)).collect()
+/// The level's rules at a launch.
+pub fn permissions(spec: &Spec) -> Value {
+    json!({"permissions": rules(spec), "must": true})
 }
 
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].
@@ -303,15 +284,6 @@ pub fn answers(r: &Value, msg: &Value) -> Value {
 /// A message as the helper's line: one whose chip names its own command goes as that command, the
 /// rest of the message its text; any other as a prompt [D164].
 pub fn message(spec: &Spec, text: &str) -> Value {
-    let mut line = said(spec, text);
-    // The summary turn's own prompt, which runs under its veto [D92].
-    if spec.opts.contains_key("summary") {
-        line["summary"] = true.into();
-    }
-    line
-}
-
-fn said(spec: &Spec, text: &str) -> Value {
     let picked = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
     let Some(name) = picked.and_then(|c| c["name"].as_str()) else {
         return json!({"prompt": prompt(spec, text), "id": spec.cid});
@@ -359,7 +331,7 @@ pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
             json!({"text": msg["text"], "description": msg["description"], "delivery": "steer"});
         return json!({"synthetic": synthetic, "session": session});
     }
-    let mut line = said(spec, s(msg, &["text"]));
+    let mut line = message(spec, s(msg, &["text"]));
     // A command is never steered in: it waits in its inbox for the turn's end [D54, D65 Q19].
     let key = if line["command"].is_object() {
         "command"
@@ -476,12 +448,10 @@ pub(super) fn update_args(exe: Option<&std::path::Path>) -> Option<&'static [&'s
 
 /// The servers the session's proxy couldn't connect OpenCode to, to connect again ahead of the
 /// message: it never dials a failed one again itself.
-/// A summary turn's veto goes first too [D92].
 pub fn redial(spec: &Spec) -> String {
     let names = crate::library::unreached(spec);
-    let veto = veto(spec).map_or(String::new(), |v| format!("{v}\n"));
     match names.is_empty() {
-        true => veto,
-        false => format!("{}\n{veto}", json!({"redial": names})),
+        true => String::new(),
+        false => format!("{}\n", json!({"redial": names})),
     }
 }

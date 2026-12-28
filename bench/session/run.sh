@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Session layer: drills/drill.mjs's continuity and state drills, every arm, every model, every seed, in this one
 # invocation at this one commit, so each comparison has its baseline saved beside it.
-#   continuity: compact (the plain CLI and its own compaction: the baseline), skeleton (Brigadier today),
-#   legacy (Brigadier's old summary note)
-#   state: skeleton (Brigadier today), legacy (the old summary note); workers are scripted mock agents, the lead is the
+#   continuity: compact (the plain CLI and its own compaction: the baseline), skeleton (Brigadier today)
+#   state: skeleton (Brigadier today); workers are scripted mock agents, the lead is the
 #   model under test
 #   longhaul (only when BENCH_DRILLS names it): plain (the CLI as shipped), capped (the CLI's own compaction at
 #   Brigadier's line), skeleton (Brigadier at its own defaults), orca and t3 (the Orca and T3 apps as shipped):
@@ -41,21 +40,21 @@ cell() { # <kind> <arm> <agent> <model> <seed>
 DRILLS=,${BENCH_DRILLS:-continuity,state},
 # Every cell this run means to run, so the report names any that never did.
 python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' $(for m in ${BENCH_MODELS//,/ }; do for seed in $(seq 1 "$BENCH_SEEDS"); do
-  [[ $DRILLS == *,continuity,* ]] && echo continuity-{compact,skeleton,legacy}-${m%%=*}-$seed
-  [[ $DRILLS == *,state,* ]] && echo state-{legacy,skeleton}-${m%%=*}-$seed
+  [[ $DRILLS == *,continuity,* ]] && echo continuity-{compact,skeleton}-${m%%=*}-$seed
+  [[ $DRILLS == *,state,* ]] && echo state-skeleton-${m%%=*}-$seed
   [[ $DRILLS == *,longhaul,* ]] && for arm in ${BENCH_LONGHAUL_ARMS//,/ }; do echo longhaul-$arm-${m%%=*}-$seed; done
 done; done) > "$OUT/planned.json"
 for m in ${BENCH_MODELS//,/ }; do
   agent=${m%%=*} model=${m#*=}
   for seed in $(seq 1 "$BENCH_SEEDS"); do
-    [[ $DRILLS == *,continuity,* ]] && for arm in compact skeleton legacy; do
+    [[ $DRILLS == *,continuity,* ]] && for arm in compact skeleton; do
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
       cell continuity $arm "$agent" "$model" "$seed" &
     done
-    [[ $DRILLS == *,state,* ]] && for arm in legacy skeleton; do
+    [[ $DRILLS == *,state,* ]] && {
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
-      cell state $arm "$agent" "$model" "$seed" &
-    done
+      cell state skeleton "$agent" "$model" "$seed" &
+    }
     [[ $DRILLS == *,longhaul,* ]] && for arm in ${BENCH_LONGHAUL_ARMS//,/ }; do
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
       cell longhaul $arm "$agent" "$model" "$seed" &

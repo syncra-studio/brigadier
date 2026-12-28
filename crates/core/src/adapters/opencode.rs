@@ -228,10 +228,6 @@ impl Adapter for OpenCode {
         })
     }
 
-    /// None: its own keeps too little, so each crossing rebirths, it only nets one turn [D132].
-    fn compactions(&self) -> u64 {
-        0
-    }
     fn per_turn(&self) -> bool {
         false
     }
@@ -274,7 +270,7 @@ impl Adapter for OpenCode {
         let mut lines = vec![json!({"open": open, "grants": grants, "writes": w, "must": true})];
         // With none picked, OpenCode's own default.
         lines.extend(model_ref(spec).map(|m| json!({"model": m, "must": true})));
-        lines.extend(control::permissions(spec));
+        lines.push(control::permissions(spec));
         lines.extend(text.map(|t| message(spec, t)));
         Launch {
             argv,

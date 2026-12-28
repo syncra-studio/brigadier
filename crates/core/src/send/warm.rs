@@ -45,7 +45,6 @@ pub fn warm(spec: &Spec, f: &Fold, call: Call, cwd: &str) -> Value {
     };
     // As a first message's input would say it: Enter's compares with it.
     let mut setup = adapters::setup(&run);
-    crate::summary::stamp(&run, b, &mut setup);
     super::setup::marks(spec, held, &mut setup);
     let mut run = Spec {
         cwd: cwd.into(),

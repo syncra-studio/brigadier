@@ -72,14 +72,10 @@ fn main() {
     let hook = args
         .get(1)
         .filter(|_| args.first().is_some_and(|a| a == "hook"));
-    // Every tool call's hook on an agent that can veto it: refused while a summary turn runs [D92].
+    // The summary turn's tool hook, which an agent launched before 0.2.0 may still run: it passes
+    // every call, as a hook that fails would refuse it.
     if hook.is_some_and(|h| h == "tool") {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-        let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-        if let Some(why) = brigadier_core::summary::tool_hook(dir.as_deref()) {
-            eprintln!("{why}");
-            process::exit(2);
-        }
         return;
     }
     // The computer-use guards: every agent's shell hook, and Claude's shell prefix, which sees each

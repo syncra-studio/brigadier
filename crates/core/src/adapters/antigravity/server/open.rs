@@ -72,7 +72,6 @@ pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
         st.current_mode = cur_mode;
         st.model = cur_model;
         st.effort = cur_effort;
-        st.summary = o["summary"] == true;
         st.sealed = o["sealed"] == true;
         if let Some(grants) = c["grants"].as_array() {
             st.grants = grants.clone();
@@ -173,12 +172,11 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
     };
     // A worker stays in agy's default mode so its own settings ask Brigadier for every command and
     // fenced edit without agy's auto sandbox, which breaks git in a linked worktree.
-    let want_mode =
-        if effective == "auto" && !worker && cfg["summary"] != true && cfg["sealed"] != true {
-            auto_mode
-        } else {
-            "default"
-        };
+    let want_mode = if effective == "auto" && !worker && cfg["sealed"] != true {
+        auto_mode
+    } else {
+        "default"
+    };
     if want_mode != cur_mode {
         let params = json!({"sessionId": sid, "modeId": want_mode});
         call(state, "session/set_mode", params, WAIT)
