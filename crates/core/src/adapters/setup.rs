@@ -1,6 +1,9 @@
 //! What every adapter shares to be found, checked and signed in [D43, D45]: the user's login-shell
 //! PATH and credential variables, and probes that always end.
 
+#[cfg(windows)]
+use brigadier_frames::system::powershell;
+use brigadier_frames::system::{run, system_env};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -23,7 +26,6 @@ const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 const MARK: &str = "__brigadier_env__";
 
 mod build;
-pub use brigadier_frames::system::*;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

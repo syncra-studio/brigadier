@@ -18,12 +18,6 @@ mod rewind;
 pub mod setup;
 mod shell;
 
-pub use brigadier_frames::commands::{
-    checks, last_part, programs, relay_call, runs_check, unwrap_shell,
-};
-pub use brigadier_frames::system::{
-    encode, fill_random, home_path, iso_ms, s, sha1, uuid, uuid_of,
-};
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
@@ -357,7 +351,7 @@ pub trait Adapter: Sync {
     }
     /// Its MCP servers in `spec`'s profile (an added account's home, else the computer's), and `folder`'s own.
     fn mcp_profile(&self, _spec: &Run, folder: Option<&Path>) -> Vec<Value> {
-        self.mcp_servers(folder.unwrap_or(&home_path("")))
+        self.mcp_servers(folder.unwrap_or(&brigadier_frames::system::home_path("")))
     }
     /// Every server of its own config its launch of `spec` may start, those only its CLI runs too:
     /// none of them is work left running [D105, D114].
