@@ -5,7 +5,7 @@
 use crate::adapters::{self, Failed, Forked};
 use crate::fold::Fold;
 use crate::rewind::{Shot, Store, fork as rf, write_into};
-use crate::{Spec, folder, projects, worktrees};
+use crate::{Run, Spec, folder, projects, worktrees};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -123,7 +123,7 @@ pub(super) fn conversation(
     src: &Spec,
     f: &Fold,
     op: &mut rf::Op,
-    run: &Spec,
+    run: &Run,
     cwd: &Path,
 ) -> io::Result<Option<Forked>> {
     let (Some(at), Some(a)) = (

@@ -35,7 +35,7 @@ pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
 pub use shell::{relay_call, shell_step, unwrap_shell};
 
-use crate::Spec;
+use crate::Run;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -119,7 +119,7 @@ pub enum Retune {
 }
 
 /// What a turn runs with, as its input frame records it.
-pub fn setup(spec: &Spec) -> Value {
+pub fn setup(spec: &Run) -> Value {
     let mut setup = json!({"model": spec.model, "effort": spec.effort, "level": spec.level});
     // Only where on, so a setup without them reads as before; a worker's asks go to its parent
     // [D131]. A plan reviewer's go to the user, as a session's: its author is held on that plan
@@ -209,11 +209,11 @@ pub trait Adapter: Sync {
         Ok(code.trim().into())
     }
     /// Extra CLI arguments appended to `sign_in` for an account's `spec`.
-    fn sign_in_args(&self, _spec: &Spec) -> Vec<String> {
+    fn sign_in_args(&self, _spec: &Run) -> Vec<String> {
         vec![]
     }
     /// Environment for `sign_in` on `spec`; defaults to `base_env` with `self.keys()`.
-    fn sign_in_env(&self, spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+    fn sign_in_env(&self, spec: &Run, exe: &Path) -> Vec<(String, String)> {
         base_env(spec, exe, &self.keys())
     }
     /// Credential variables it reads, passed on from the login shell, never stored or logged.
@@ -227,7 +227,7 @@ pub trait Adapter: Sync {
     }
     /// Its own status commands, run in `cwd` in the environment its sessions get; every probe
     /// is bounded, on the account `spec` names. Never reads a credential.
-    fn check(&self, _spec: &Spec, _exe: &Path, _cwd: &Path) -> Result<Check, String> {
+    fn check(&self, _spec: &Run, _exe: &Path, _cwd: &Path) -> Result<Check, String> {
         Err("This CLI has no status check.".into())
     }
     /// How it keeps accounts apart; None: one login only (proposed for OpenCode, D90).
@@ -296,9 +296,9 @@ pub trait Adapter: Sync {
     fn uninstall(&self, _data: &Path) -> std::io::Result<()> {
         Ok(())
     }
-    fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch;
+    fn launch(&self, spec: &Run, resume: Option<&str>, text: Option<&str>) -> Launch;
     /// Bytes for a message to a child that is already running.
-    fn encode(&self, spec: &Spec, text: &str) -> String;
+    fn encode(&self, spec: &Run, text: &str) -> String;
     /// The most an image may be for this agent, beyond the app's ceiling: its bytes and its pixels a side; None where nothing is known [D487, D492].
     fn image_limits(&self) -> (Option<u64>, Option<u32>) {
         (None, None)
@@ -311,28 +311,28 @@ pub trait Adapter: Sync {
     /// Stated by each: a level its CLI doesn't keep to would run past the user's approvals.
     fn can(&self) -> Can;
     /// How an idle child running at `last` takes `next` before the next message.
-    fn retune(&self, _last: &Spec, _next: &Spec) -> Retune {
+    fn retune(&self, _last: &Run, _next: &Run) -> Retune {
         Retune::Restart
     }
     /// The same while its turn runs; one only a turn's start takes (`InMessage`) waits for it.
-    fn retune_live(&self, last: &Spec, next: &Spec) -> Retune {
+    fn retune_live(&self, last: &Run, next: &Run) -> Retune {
         self.retune(last, next)
     }
     /// A control message for the running agent [D159]: `{kind: "answer", request, decision,
     /// reason, answers, reply}` (the request as pending; `reply` is a plain message that answers a
     /// question), `{kind: "steer", text}` or `{kind: "interrupt"}`.
-    fn control(&self, _spec: &Spec, _msg: &Value) -> Result<Delivery, String> {
+    fn control(&self, _spec: &Run, _msg: &Value) -> Result<Delivery, String> {
         Err("This agent takes no control messages yet.".into())
     }
     /// One of its own commands that runs at once, by the name its list gave it (`instant`), through
     /// the running agent's own channel [D2009, D2011].
-    fn command(&self, _spec: &Spec, _name: &str) -> Result<Delivery, String> {
+    fn command(&self, _spec: &Run, _name: &str) -> Result<Delivery, String> {
         Err("This agent has no command by that name".into())
     }
     /// The `/` menu before it has listed its own: the old app's builtin commands, and for an agent
     /// whose list names no files, what its folders hold [D2098]. `run`: a session's spec as it runs
     /// now; None on Home's draft, whose trusted project is at `cwd`.
-    fn fixed_commands(&self, _cwd: Option<&Path>, _run: Option<&Spec>) -> Vec<Value> {
+    fn fixed_commands(&self, _cwd: Option<&Path>, _run: Option<&Run>) -> Vec<Value> {
         vec![]
     }
     /// Its report-style commands another agent's chat offers, run here by `brigadier skill run`
@@ -353,16 +353,16 @@ pub trait Adapter: Sync {
         vec![]
     }
     /// Its MCP servers in `spec`'s profile (an added account's home, else the computer's), and `folder`'s own.
-    fn mcp_profile(&self, _spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_profile(&self, _spec: &Run, folder: Option<&Path>) -> Vec<Value> {
         self.mcp_servers(folder.unwrap_or(&home_path("")))
     }
     /// Every server of its own config its launch of `spec` may start, those only its CLI runs too:
     /// none of them is work left running [D105, D114].
-    fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
+    fn launched_servers(&self, spec: &Run) -> Vec<Value> {
         self.mcp_profile(spec, Some(Path::new(&spec.cwd)))
     }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
-    fn locate(&self, _run: &Spec, _list: &mut [Value]) {}
+    fn locate(&self, _run: &Run, _list: &mut [Value]) {}
     /// Whether its user's own skill of a library skill's name stays, as no flag turns off only
     /// that copy: its sessions skip the library's [D415].
     fn own_skill_wins(&self) -> bool {
@@ -377,32 +377,32 @@ pub trait Adapter: Sync {
     }
     /// Files and folders this backend wrote outside the session folder for this session only, by
     /// exact path. Delete removes them entirely.
-    fn external(&self, _spec: &Spec, _resume: &str) -> Vec<PathBuf> {
+    fn external(&self, _spec: &Run, _resume: &str) -> Vec<PathBuf> {
         vec![]
     }
     /// Those of them that are throwaway: an archive takes these too.
-    fn scratch(&self, _spec: &Spec, _resume: &str) -> Vec<PathBuf> {
+    fn scratch(&self, _spec: &Run, _resume: &str) -> Vec<PathBuf> {
         vec![]
     }
     /// Folders the backend shares with other sessions. Delete removes them only once empty.
-    fn shared(&self, _spec: &Spec) -> Vec<PathBuf> {
+    fn shared(&self, _spec: &Run) -> Vec<PathBuf> {
         vec![]
     }
     /// Removes what `external` can't name, through the backend's own tool. An error keeps the
     /// session folder, and with it the ids a later delete needs to try again [D35].
-    fn forget(&self, _spec: &Spec, _resume: &str) -> Result<(), String> {
+    fn forget(&self, _spec: &Run, _resume: &str) -> Result<(), String> {
         Ok(())
     }
     /// Whether the backend's own record names input `cid`, by id: proof it took it. False proves nothing: it may not have written it down yet.
-    fn accepted(&self, _spec: &Spec, _resume: &str, _cid: &str) -> bool {
+    fn accepted(&self, _spec: &Run, _resume: &str, _cid: &str) -> bool {
         false
     }
     /// Whether its own record of conversation `resume` is gone, so resuming would go on empty.
-    fn lost(&self, _spec: &Spec, _resume: &str) -> bool {
+    fn lost(&self, _spec: &Run, _resume: &str) -> bool {
         false
     }
     /// Assistant texts and tool calls counted from the backend's own transcript.
-    fn transcript(&self, _spec: &Spec, _resume: &str) -> Option<(u64, u64)> {
+    fn transcript(&self, _spec: &Run, _resume: &str) -> Option<(u64, u64)> {
         None
     }
     /// Thread `resume`'s turn `turn` (from 0) from the backend's own record: each file edit in order, as (path, unified diff) per file. None when there's no such record or turn.
@@ -414,11 +414,11 @@ pub trait Adapter: Sync {
         false
     }
     /// Cuts the conversation `resume` at `cut`.
-    fn rewind(&self, _spec: &Spec, _resume: &str, _cut: &Cut) -> Result<Rewound, Failed> {
+    fn rewind(&self, _spec: &Run, _resume: &str, _cut: &Cut) -> Result<Rewound, Failed> {
         Err(Failed::Refused("This agent can't rewind.".into()))
     }
     /// What the CLI's own record shows of a cut begun at `at` (ms) whose outcome wasn't heard.
-    fn landed(&self, _spec: &Spec, _resume: &str, _cut: &Cut, _at: u64) -> Landing {
+    fn landed(&self, _spec: &Run, _resume: &str, _cut: &Cut, _at: u64) -> Landing {
         Landing::NotApplied
     }
     /// Its native fork; None: every fork begins from the hand-off [D90, D1063].

@@ -2,12 +2,12 @@
 
 use super::super::cli_home;
 use super::control::{account_flags, own};
-use crate::Spec;
+use crate::Run;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// `agy acp`'s folder flags: a worker's own folder, else an isolated account's home, if any.
-pub fn run_flags(spec: &Spec, resume: Option<&str>) -> Result<Vec<String>, String> {
+pub fn run_flags(spec: &Run, resume: Option<&str>) -> Result<Vec<String>, String> {
     let fences = fences(&spec.dir);
     if fences.is_empty() {
         return Ok(account_flags(spec));
@@ -25,7 +25,7 @@ pub fn run_flags(spec: &Spec, resume: Option<&str>) -> Result<Vec<String>, Strin
 /// settings.json there, and ignores `--settings`. Its login, rule files and `config` (MCP servers,
 /// skills, hooks) are its account's; its settings a copy where agy asks before every command and
 /// every write in a fenced folder, and allows none by rule, so the worker guard judges each.
-fn worker_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
+fn worker_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
     let from = cli_home(spec, ".gemini", "");
     let home = crate::os::unindex(&spec.dir, "antigravity");
     let app = home.join("antigravity-acp");
@@ -93,7 +93,7 @@ fn read_settings(from: &Path) -> Result<Value, String> {
 
 /// Copies an existing worker conversation from its previous account store into `app` once, leaving
 /// the source files untouched, so workers created before per-worker folders keep native resume.
-fn migrate_resume(spec: &Spec, from: &Path, app: &Path, id: &str) -> Result<(), String> {
+fn migrate_resume(spec: &Run, from: &Path, app: &Path, id: &str) -> Result<(), String> {
     if id.is_empty()
         || !id
             .bytes()

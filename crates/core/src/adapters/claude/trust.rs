@@ -20,7 +20,7 @@ pub const TRUST: Trust = Trust {
 /// `--setting-sources project,local` leaves user memory out, and a link it can't reach from where
 /// the agent runs. Each folder's CLAUDE.md, else AGENTS.md, it loads, with the links inside the
 /// repo, and outside it once the user approved that folder's external includes.
-pub fn rules(spec: &crate::Spec) -> String {
+pub fn rules(spec: &crate::Run) -> String {
     use crate::standing::rules;
     let cwd = std::path::Path::new(&spec.cwd);
     let on = crate::writer::switch;

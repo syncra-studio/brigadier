@@ -5,7 +5,7 @@
 //! and Brigadier's guard goes after every plugin [D28].
 
 use super::super::super::home_path;
-use crate::Spec;
+use crate::{Run, Spec};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -61,7 +61,7 @@ fn copy_keys(config: &mut Value, saved: &Value, keys: &[&str]) {
 /// Environment for a short-lived OpenCode probe or model catalogue: providers and default model
 /// from the user's config, with no MCP servers, user plugins, project config or skills.
 pub(super) fn probe_env(exe: &Path, keys: &[String]) -> Vec<(String, String)> {
-    let mut env = super::super::super::base_env(&Spec::default(), exe, keys);
+    let mut env = super::super::super::base_env(&Run::own_login(&Spec::default()), exe, keys);
     isolate(&crate::data_dir().join("agents/opencode-check"), &mut env);
     let mut config = json!({"plugins": ["-opencode.config.compatibility"]});
     let keep: Vec<&str> = PROVIDERS.iter().copied().chain(["model"]).collect();

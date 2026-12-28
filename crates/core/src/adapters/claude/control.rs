@@ -4,7 +4,7 @@
 //! public docs and types (code.claude.com/docs/en/agent-sdk/user-input).
 
 use super::super::{Delivery, Event, Retune, s, uuid};
-use crate::Spec;
+use crate::{Run, Spec};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -54,7 +54,7 @@ pub fn redial(spec: &Spec) -> String {
 
 /// A level, model or effort goes to the child as its own confirmed requests, idle or mid-turn [D222,
 /// D17]; its subagents' allowlist, an effort back to none or a new compaction window can't: it starts again [D376].
-pub fn retune(last: &Spec, next: &Spec) -> Retune {
+pub fn retune(last: &Run, next: &Run) -> Retune {
     let unset = last.effort != next.effort && next.effort.is_none();
     let window = last.model != next.model && compact_window(last) != compact_window(next);
     if unset || window || last.ruled.models != next.ruled.models {
@@ -107,7 +107,7 @@ pub const ENTRYPOINT: &str = "CLAUDE_CODE_ENTRYPOINT";
 pub const SWITCH: &str = "BRIGADIER_ENTRYPOINT";
 
 /// A `claude` process's env, tagged unless the switch is off; an inherited tag never passes.
-pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
     let mut env = super::super::base_env(spec, exe, &[]);
     let app = format!("brigadier/{}", env!("CARGO_PKG_VERSION"));
     env.push(("CLAUDE_AGENT_SDK_CLIENT_APP".into(), app));
@@ -158,7 +158,7 @@ fn compact_window(spec: &Spec) -> u64 {
 /// TodoWrite is deferred; `ENABLE_TOOL_SEARCH=false` loads it but costs 16-31k tokens [D250].
 /// A resumed conversation keeps the text its record holds (its CLI's system prompt snapshot), so
 /// its cached prefix holds; a fresh one gets it rendered anew.
-pub fn standing(spec: &Spec) -> Vec<String> {
+pub fn standing(spec: &Run) -> Vec<String> {
     let load = concat!("\n\n", include_str!("../../standing/claude-todo.txt"));
     // Its `PostToolBatch` hook hands what waits in the strip over at each step's end [D49].
     let me = brigadier_frames::beside("brigadier");
@@ -409,7 +409,7 @@ fn host(url: &str) -> &str {
 }
 
 /// A control message as the line Claude reads [D159, D192, D193].
-pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
     let line = match msg["kind"].as_str() {
         // `now` stops the running tool, but only said as the human's [D34; research/delivery §1b].
         Some("steer") => {

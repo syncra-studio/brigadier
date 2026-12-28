@@ -2,7 +2,7 @@
 //! answers.
 
 use super::super::{ModelInfo, s};
-use crate::Spec;
+use crate::{Run, Spec};
 use serde_json::{Value, json};
 
 mod naked;
@@ -32,7 +32,7 @@ pub fn rule_files(spec: &Spec) -> String {
 /// model's window leaves above 1.2 × its line, never under 10% [D31; D65 Q13], else 10%; in the
 /// turn, as one counted path (proposed) [D31, D64]; in its own config folder (`naked`), with
 /// Brigadier's guard last [D28].
-pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
+pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
     let mut config =
         json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
     // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
@@ -283,7 +283,7 @@ pub fn answers(r: &Value, msg: &Value) -> Value {
 
 /// A message as the helper's line: one whose chip names its own command goes as that command, the
 /// rest of the message its text; any other as a prompt [D164].
-pub fn message(spec: &Spec, text: &str) -> Value {
+pub fn message(spec: &Run, text: &str) -> Value {
     let picked = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
     let Some(name) = picked.and_then(|c| c["name"].as_str()) else {
         return json!({"prompt": prompt(spec, text), "id": spec.cid});
@@ -295,7 +295,7 @@ pub fn message(spec: &Spec, text: &str) -> Value {
 
 /// A message as OpenCode's prompt: its text, each image as a v2 attachment by its `file:` uri
 /// [D2008], each skill its chips name by its id [D2009].
-pub fn prompt(spec: &Spec, text: &str) -> Value {
+pub fn prompt(spec: &Run, text: &str) -> Value {
     let files: Vec<Value> = (spec.images.iter())
         .map(|p| json!({"uri": super::image::file_uri(p), "name": p.file_name().map(|n| n.to_string_lossy())}))
         .collect();
@@ -315,7 +315,7 @@ pub fn prompt(spec: &Spec, text: &str) -> Value {
 
 /// A job the user stopped from the card, said plainly and steered into the wake its own exit
 /// notice starts, so the agent doesn't start it again [D117].
-pub fn stopped(spec: &Spec, msg: &Value) -> Value {
+pub fn stopped(spec: &Run, msg: &Value) -> Value {
     let mut p = prompt(spec, &super::super::stopped(msg));
     p["delivery"] = "steer".into();
     p
@@ -325,7 +325,7 @@ pub fn stopped(spec: &Spec, msg: &Value) -> Value {
 /// that the user didn't type, shown by its label (`POST .../synthetic`) [D48; research/opencode §3].
 /// The strip's waiting row (`priority: "queue"`) goes into its inbox for the turn's end, then is
 /// cancelled with `DELETE inbox/:id` or made a steer with `PATCH` (`inbox` lines) [D65 Q19].
-pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
+pub fn steer(spec: &Run, msg: &Value, session: &Value) -> Value {
     if msg["description"].is_string() && spec.images.is_empty() {
         let synthetic =
             json!({"text": msg["text"], "description": msg["description"], "delivery": "steer"});

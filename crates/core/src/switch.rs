@@ -5,7 +5,7 @@
 //! caller or a retry after a crash does it at most once [D54, D82].
 
 use crate::fold::{self, Fold};
-use crate::{Call, Spec, adapters, as_run, cli_version};
+use crate::{Call, Ready, Spec, adapters, as_run, cli_version};
 use serde_json::{Value, json};
 
 /// The old app's words for a turn its account's limit cut short (D48); `{}` is what changed. `next`:
@@ -51,7 +51,7 @@ pub struct Target<'a> {
 /// `still` is asked last, just before the host is, so a setting turned off meanwhile stops an
 /// automatic switch.
 pub fn switch(
-    spec: &Spec,
+    spec: &Ready,
     f: &Fold,
     ping: &Value,
     call: Call,

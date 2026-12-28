@@ -18,7 +18,7 @@ use setup::{idle, retuned, unheld};
 use crate::adapters::{Delivery, Retune};
 use crate::fold::Fold;
 use crate::message::Message;
-use crate::{Spec, adapters, as_run, cli_version};
+use crate::{Ready, adapters, as_run, cli_version};
 use serde_json::{Value, json};
 use std::{io, thread};
 
@@ -33,7 +33,7 @@ pub type Running = Option<u64>;
 /// back exactly what happened: delivered, logged (not proven delivered) or refused.
 #[allow(clippy::too_many_arguments)]
 pub fn send(
-    spec: &Spec,
+    spec: &Ready,
     f: &Fold,
     child: Running,
     call: Call,
@@ -50,7 +50,7 @@ pub fn send(
 
 #[allow(clippy::too_many_arguments)]
 fn sent(
-    spec: &Spec,
+    spec: &Ready,
     f: &Fold,
     child: Running,
     call: Call,
@@ -205,15 +205,12 @@ fn sent(
         Ok(level) => level,
         Err(e) => return json!({"ok": false, "result": "refused", "error": e}),
     };
-    let spec = &Spec {
-        level: level.map(String::from),
-        images: msg.images.clone(),
-        commands: msg.commands.clone(),
-        ..spec.clone()
-    };
+    let mut leveled = spec.clone();
+    leveled.level = level.map(String::from);
+    let spec = &leveled;
     run.level.clone_from(&spec.level);
-    run.images.clone_from(&spec.images);
-    run.commands.clone_from(&spec.commands);
+    run.images.clone_from(&msg.images);
+    run.commands.clone_from(&msg.commands);
     let handoff = picked.is_none() && forks.unwrap_or_else(|| crate::fork::handoff(spec, f, &b));
     let (change, sent) = if let Some(p) = picked {
         run.model = Some(p.model.clone());
@@ -333,17 +330,10 @@ fn sent(
         if f.given.as_ref().map(unheld) != Some(setup.clone()) {
             let g = f.given.clone().unwrap_or_default();
             let text = |k: &str| g[k].as_str().map(String::from);
-            let last = Spec {
-                model: text("model"),
-                effort: text("effort"),
-                level: text("level"),
-                fast: g["fast"] == true,
-                ruled: crate::Ruled {
-                    models: serde_json::from_value(g["allowed"].clone()).unwrap_or_default(),
-                    ..run.ruled.clone()
-                },
-                ..run.clone()
-            };
+            let mut last = run.clone();
+            (last.model, last.effort) = (text("model"), text("effort"));
+            (last.level, last.fast) = (text("level"), g["fast"] == true);
+            last.ruled.models = serde_json::from_value(g["allowed"].clone()).unwrap_or_default();
             // Not known what it runs with, or launched before 0.2.0 for a summary turn, with its
             // tool hook or no compaction net: started again, never taken as the default.
             let old = g["veto"] == true || g["summary"] == true;
@@ -367,6 +357,8 @@ fn sent(
                         f = &refolded;
                         // Built afresh only from a fold read again [#1062].
                         run = as_run(spec, f, &b, None);
+                        run.images.clone_from(&msg.images);
+                        run.commands.clone_from(&msg.commands);
                         replace = Some(len);
                     }
                     Err(reply) => return reply,
@@ -376,10 +368,7 @@ fn sent(
         if replace.is_none() && !dead {
             let mut req = base.clone();
             req["op"] = "input".into();
-            let run = Spec {
-                cid: Some(cid.into()),
-                ..run.clone()
-            };
+            run.cid = Some(cid.into());
             bytes += &a.encode(&run, &sent);
             req["bytes"] = bytes.into();
             if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
@@ -412,11 +401,9 @@ fn sent(
     } else {
         f.resume.get(&b).map(String::as_str)
     };
-    let mut run = Spec {
-        cid: Some(cid.into()),
-        ..run
-    };
-    (run.effort, run.ruled) = (ruled.effort.clone().or(run.effort), ruled);
+    run.cid = Some(cid.into());
+    run.effort = ruled.effort.clone().or(run.effort.take());
+    run.ruled = ruled;
     crate::standing::extensions::pin(&mut run, &b, resume.is_some());
     let launch = a.launch(&run, resume, Some(&sent));
     let env: serde_json::Map<String, Value> =

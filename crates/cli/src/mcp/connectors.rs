@@ -44,7 +44,7 @@ fn reaching() -> impl Iterator<Item = &'static dyn Adapter> {
 /// The caller as it runs, its live agent and account, which its saved spec doesn't hold, or as it
 /// would on `on`; then each agent that reaches one on the account a call runs on there
 /// (`routing::account_for`, as it's pinned to).
-pub(super) fn runs(data: &Path, spec: Option<&core::Spec>, on: On) -> Vec<core::Spec> {
+pub(super) fn runs(data: &Path, spec: Option<&core::Spec>, on: On) -> Vec<core::Run> {
     let f = spec.and_then(|s| Some((s, core::fold(&s.dir, true).ok()?.fold)));
     let Some((s, mut f)) = f else {
         return vec![];
@@ -92,8 +92,8 @@ pub fn changes(data: &Path, me: &str, agent: &str, account: &str) -> Value {
 
 /// Agent `a`'s servers as the account it runs on here has them: an added one's config as it
 /// would load it.
-pub(super) fn own(runs: &[core::Spec], a: &dyn Adapter, folder: &Path) -> Vec<Value> {
-    let on = |s: &&core::Spec| s.backend == a.name() && s.account.is_some();
+pub(super) fn own(runs: &[core::Run], a: &dyn Adapter, folder: &Path) -> Vec<Value> {
+    let on = |s: &&core::Run| s.backend == a.name() && s.account.is_some();
     match runs.iter().find(on) {
         Some(s) => a.mcp_profile(s, Some(folder)),
         None => a.mcp_servers(folder),
@@ -195,7 +195,7 @@ pub fn run(
                 let runs = runs(data, spec.as_ref(), None);
                 let run = runs.into_iter().skip(1).find(|r| r.backend == via.name());
                 let given = rest.map(|_| &args);
-                let run = run.unwrap_or_default();
+                let run = run.unwrap_or_else(|| core::Run::own_login(&core::Spec::default()));
                 return Some(direct(via, &run, name, tool, given, s, via.label()));
             }
             (via.name(), None, name.into())
@@ -254,7 +254,7 @@ pub fn run(
 /// reached through `by`.
 fn direct(
     agent: &dyn Adapter,
-    spec: &core::Spec,
+    spec: &core::Run,
     name: &str,
     tool: Option<&str>,
     args: Option<&Value>,

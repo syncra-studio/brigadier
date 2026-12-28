@@ -5,7 +5,7 @@ use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Done, Event, Failed, Landing, Launch, ModelInfo,
     Retune, Rewound, Timing, Tool, Who, base_env, change, s, shell_step,
 };
-use crate::Spec;
+use crate::{Run, Spec};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -61,7 +61,7 @@ impl Adapter for Fake {
 
     /// The servers a demo's login keeps, one name a line in its home's `servers` (the computer's
     /// login: `~/.brigadier-fake/servers`), so a move between logins shows what it changes [D225].
-    fn mcp_profile(&self, spec: &Spec, _folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_profile(&self, spec: &Run, _folder: Option<&Path>) -> Vec<Value> {
         let file = spec.account.as_ref().map_or_else(
             || super::home_path(".brigadier-fake/servers"),
             |(_, home)| home.join("servers"),
@@ -72,10 +72,10 @@ impl Adapter for Fake {
             .collect()
     }
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        self.mcp_profile(&Spec::default(), Some(folder))
+        self.mcp_profile(&Run::own_login(&Spec::default()), Some(folder))
     }
 
-    fn check(&self, spec: &Spec, exe: &Path, _cwd: &Path) -> Result<Check, String> {
+    fn check(&self, spec: &Run, exe: &Path, _cwd: &Path) -> Result<Check, String> {
         // The computer's login is signed in unless a drill left `accounts/signed-out` [C36].
         let signed_in = spec.account.as_ref().map_or_else(
             || !crate::data_of(spec).join("accounts/signed-out").exists(),
@@ -157,12 +157,12 @@ impl Adapter for Fake {
     }
 
     /// Its record notes each input it takes before acting on it.
-    fn accepted(&self, spec: &Spec, resume: &str, cid: &str) -> bool {
+    fn accepted(&self, spec: &Run, resume: &str, cid: &str) -> bool {
         let log = std::fs::read_to_string(spec.dir.join("fake").join(format!("{resume}.log")));
         log.is_ok_and(|l| l.lines().any(|l| l.strip_prefix("took ") == Some(cid)))
     }
 
-    fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
+    fn launch(&self, spec: &Run, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default();
         let mut argv = vec![
             exe.display().to_string(),
@@ -196,11 +196,11 @@ impl Adapter for Fake {
         }
     }
 
-    fn retune(&self, _last: &Spec, next: &Spec) -> Retune {
+    fn retune(&self, _last: &Run, next: &Run) -> Retune {
         Retune::Send(Delivery::Stdin(setup_line(next)))
     }
 
-    fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+    fn control(&self, spec: &Run, msg: &Value) -> Result<Delivery, String> {
         let line = match msg["kind"].as_str() {
             Some("answer") => {
                 // A plain message that answers a question reads as its one answer.
@@ -220,7 +220,7 @@ impl Adapter for Fake {
         Ok(Delivery::Stdin(format!("{line}\n")))
     }
 
-    fn encode(&self, spec: &Spec, text: &str) -> String {
+    fn encode(&self, spec: &Run, text: &str) -> String {
         format!(
             "{}\n",
             json!({"text": text, "images": spec.images, "id": spec.cid})
@@ -387,7 +387,7 @@ impl Adapter for Fake {
         }
     }
 
-    fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
+    fn transcript(&self, spec: &Run, resume: &str) -> Option<(u64, u64)> {
         let text =
             std::fs::read_to_string(spec.dir.join("fake").join(format!("{resume}.log"))).ok()?;
         let count = |k: &str| text.lines().filter(|l| l.starts_with(k)).count() as u64;
@@ -399,7 +399,7 @@ impl Adapter for Fake {
     }
 
     /// Its record is one line per turn: the cut keeps the lines before the first turn dropped.
-    fn rewind(&self, spec: &Spec, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
+    fn rewind(&self, spec: &Run, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         let path = conv(spec, resume);
         let keep = turns_before(cut);
         let text = std::fs::read_to_string(&path).map_err(|e| Failed::Refused(e.to_string()))?;
@@ -408,7 +408,7 @@ impl Adapter for Fake {
         Ok(Rewound::default())
     }
 
-    fn landed(&self, spec: &Spec, resume: &str, cut: &Cut, _at: u64) -> Landing {
+    fn landed(&self, spec: &Run, resume: &str, cut: &Cut, _at: u64) -> Landing {
         match std::fs::read_to_string(conv(spec, resume)) {
             Ok(text) if text.lines().count() == turns_before(cut) => {
                 Landing::Applied(Rewound::default())
@@ -421,14 +421,14 @@ impl Adapter for Fake {
 
 /// The usage a drill gives an account: `usage.json` in its home beside its `login` mark, or in
 /// the accounts folder for the computer's login; a list of `Limit`s. None without the file.
-fn usage_file(spec: &Spec) -> PathBuf {
+fn usage_file(spec: &Run) -> PathBuf {
     match &spec.account {
         Some((_, home)) => home.join("usage.json"),
         None => crate::data_of(spec).join("accounts/usage.json"),
     }
 }
 
-fn limits(spec: &Spec) -> Option<Vec<super::Limit>> {
+fn limits(spec: &Run) -> Option<Vec<super::Limit>> {
     serde_json::from_slice(&std::fs::read(usage_file(spec)).ok()?).ok()
 }
 
@@ -445,6 +445,6 @@ fn turns_before(cut: &Cut) -> usize {
 }
 
 /// The setup a turn runs with, as the fake agent reads it before the turn's message.
-fn setup_line(spec: &Spec) -> String {
+fn setup_line(spec: &Run) -> String {
     format!("{}\n", json!({"setup": super::setup(spec)}))
 }

@@ -125,22 +125,24 @@ fn start_args(
     parts: &Value,
     cid: &str,
 ) -> io::Result<Vec<String>> {
-    let Spec {
-        backend,
-        model,
-        effort,
-        ..
-    } = next_run(src, &core::fold(&src.dir, true)?.fold);
-    let mut args: Vec<String> = ["start", target, "--backend", &backend, "--project", project]
-        .map(String::from)
-        .into();
+    let run = next_run(src, &core::fold(&src.dir, true)?.fold);
+    let mut args: Vec<String> = [
+        "start",
+        target,
+        "--backend",
+        &run.backend,
+        "--project",
+        project,
+    ]
+    .map(String::from)
+    .into();
     let mut push = |name: &str, value: Option<String>| {
         if let Some(v) = value {
             args.extend([name.to_string(), v]);
         }
     };
-    push("--model", model);
-    push("--effort", effort);
+    push("--model", run.model.clone());
+    push("--effort", run.effort.clone());
     // Held, Rust's default is Ask whatever the source ran at [D166].
     let held = models::held(data, Some(project));
     push(
@@ -157,7 +159,7 @@ fn start_args(
 }
 
 /// `src` as its next turn runs it: its agent, model, effort and fast tier [D129, D225].
-pub(crate) fn next_run(src: &Spec, f: &Fold) -> Spec {
+pub(crate) fn next_run(src: &Spec, f: &Fold) -> core::Run {
     let backend = models::next_agent(src, f).to_string();
     let mut run = core::as_run(src, f, &backend, None);
     if let Some(p) = &f.picked {

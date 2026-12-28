@@ -1,7 +1,7 @@
 //! Automatic session titling after the first exchange, on the session's agent's small cheap model.
 //! Runs once in the background; never overwrites a user-renamed title, worker title, or fork title.
 
-use brigadier_core::{self as core, Spec, adapters, archive, title, worktrees, writer};
+use brigadier_core::{self as core, adapters, archive, title, worktrees, writer};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -121,12 +121,8 @@ fn generate(data: &Path, id: &str) -> Option<()> {
         .find(|m| m.id == model)
         .and_then(|m| m.efforts.first().cloned());
     run.model = Some(model);
-    let mut run = Spec {
-        rules: Some(crate::routing::launch),
-        ..run
-    }
-    .ruled(backend)
-    .ok()?;
+    run.rules = Some(crate::routing::launch);
+    let mut run = run.ruled(backend).ok()?;
     let prompt = prompt(&spec.dir)?;
     run.cid = Some(adapters::uuid());
     run.dir = writer::home(&spec.dir);

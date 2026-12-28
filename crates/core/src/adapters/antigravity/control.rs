@@ -1,7 +1,7 @@
 //! Antigravity CLI launch config, stdin commands for its ACP helper, MCP discovery, and skills.
 
 use super::super::{Delivery, base_env, cli_home, denied, files, home_path, s, stopped};
-use crate::Spec;
+use crate::Run;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// Environment for `agy acp`: disables background self-update, and keeps extra Brigadier accounts
 /// strictly in file-backed storage under `GEMINI_HOME` so they don't collide with the OS keyring
 /// or inherit the host shell's `GEMINI_API_KEY`.
-pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
     let keys: Vec<String> = if spec.account.is_some() {
         vec!["GEMINI_HOME".into()]
     } else {
@@ -39,7 +39,7 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
 /// Full environment for `agy usage --json` and `agy conversations clean`.
 /// Isolated accounts ALWAYS point `HOME` at their own `usage-home` so an unsigned-in or linked
 /// account never silently reads the default computer login's quota.
-pub fn usage_env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+pub fn usage_env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
     let mut env = env(spec, exe);
     if let Some((_, home)) = &spec.account {
         let mirror_home = home.join("usage-home");
@@ -94,7 +94,7 @@ fn linux_ca_bundle() -> Option<&'static str> {
 }
 
 /// Extra `agy acp` CLI flags when an isolated Brigadier account is active.
-pub fn account_flags(spec: &Spec) -> Vec<String> {
+pub fn account_flags(spec: &Run) -> Vec<String> {
     let Some((_, home)) = &spec.account else {
         return vec![];
     };
@@ -110,7 +110,7 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
 const UNBOXED: &str = "Run each `brigadier` command as its own call with `BypassSandbox` true: it can't run in your sandbox.";
 
 /// First stdin message to `brigadier helper antigravity`: opens or resumes the ACP session.
-pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
+pub fn open(spec: &Run, resume: Option<&str>) -> Value {
     let tools = !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed");
     let standing = if tools {
         // Its own advice is to ask yes/no in plain text, so its question tool is named.
@@ -145,7 +145,7 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
 }
 
 /// Rule files Antigravity doesn't load itself (e.g. `@` links or `CLAUDE.md` when only it exists).
-fn rule_files(spec: &Spec) -> String {
+fn rule_files(spec: &Run) -> String {
     use crate::standing::rules;
     let on = crate::writer::switch;
     let mut picks: Vec<(PathBuf, bool)> = vec![];
@@ -173,7 +173,7 @@ fn rule_files(spec: &Spec) -> String {
 }
 
 /// One stdin line for the helper to run a turn (carries live model, effort, and level).
-pub fn turn(spec: &Spec, text: &str) -> Value {
+pub fn turn(spec: &Run, text: &str) -> Value {
     let mut t = json!({
         "prompt": prompt_blocks(spec, text),
         "level": spec.level.as_deref().unwrap_or("ask"),
@@ -194,7 +194,7 @@ const INLINE_MAX: u64 = 16 << 20;
 
 /// Builds ACP `ContentBlock[]` from text and attached images; one that can't be read, or would
 /// pass `INLINE_MAX`, is named to the agent, which tells the user, rather than dropped unseen.
-pub fn prompt_blocks(spec: &Spec, text: &str) -> Vec<Value> {
+pub fn prompt_blocks(spec: &Run, text: &str) -> Vec<Value> {
     let mut blocks = vec![json!({"type": "text", "text": text})];
     let mut left = INLINE_MAX;
     for path in &spec.images {
@@ -227,7 +227,7 @@ pub fn prompt_blocks(spec: &Spec, text: &str) -> Vec<Value> {
 }
 
 /// Translates a Brigadier control message into a helper stdin line.
-pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
     let line = match msg["kind"].as_str() {
         Some("answer") => answer(spec, msg)?,
         Some("steer") => {
@@ -255,7 +255,7 @@ pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
 }
 
 /// Instant slash commands routed through the helper.
-pub fn command(spec: &Spec, name: &str) -> Result<Delivery, String> {
+pub fn command(spec: &Run, name: &str) -> Result<Delivery, String> {
     match name {
         "compact" => Ok(Delivery::Stdin(format!(
             "{}\n",
@@ -266,7 +266,7 @@ pub fn command(spec: &Spec, name: &str) -> Result<Delivery, String> {
 }
 
 /// Formats an approval or question answer for the ACP helper.
-fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
+fn answer(spec: &Run, msg: &Value) -> Result<Value, String> {
     let r = &msg["request"];
     let cli = &r["cli"];
     if cli["ask"] == true {
@@ -358,7 +358,7 @@ fn question_result(cli: &Value, msg: &Value) -> Value {
 
 /// Reads user & workspace MCP server configs from `~/.gemini/config/mcp_config.json` and
 /// `<folder>/.agents/mcp_config.json`.
-pub fn mcp_servers(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+pub fn mcp_servers(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
     let home = cli_home(spec, ".gemini", "config/mcp_config.json");
     let mut paths = vec![];
     if let Some(dir) = folder {
@@ -387,7 +387,7 @@ pub fn mcp_servers(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
 
 /// Formats Brigadier's library MCP servers for ACP `session/new.mcpServers`, skipping any name
 /// already loaded by the user's profile config so `agy` doesn't duplicate them as `<name>_<hash>`.
-fn library_mcp(spec: &Spec) -> Vec<Value> {
+fn library_mcp(spec: &Run) -> Vec<Value> {
     let Some(kit) = crate::library::kit(spec, &[], true) else {
         return vec![];
     };
@@ -433,7 +433,7 @@ fn library_mcp(spec: &Spec) -> Vec<Value> {
 }
 
 /// Built-in commands + discovered skills from project and global Antigravity folders.
-pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
+pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
     let mut list = vec![json!({
         "name": "compact",
         "description": "Summarize the conversation to free up context",

@@ -6,7 +6,7 @@ use super::super::{
     setup::{newer, run as bounded},
     version,
 };
-use crate::Spec;
+use crate::Run;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -62,7 +62,7 @@ pub fn cheap(models: &[ModelInfo]) -> Option<String> {
 }
 
 /// Probes `agy` version, sign-in state, entitled models/efforts, plan tier, and usage limits.
-pub fn check(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
+pub fn check(spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
     let ver = version(exe, cwd)?;
     if !ver.is_empty() && newer(MIN_VERSION, &ver) {
         return Err(format!(
@@ -112,7 +112,7 @@ pub fn check(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
 /// Short-lived `agy acp` `initialize` + `session/new` (+ `session/close`).
 /// Returns `Ok(None)` when unauthenticated (`-32000` / sign-in required).
 fn probe_acp(
-    spec: &Spec,
+    spec: &Run,
     exe: &Path,
     cwd: &Path,
     env: &[(String, String)],
@@ -343,7 +343,7 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
 }
 
 /// Reads raw JSON from `agy usage --json` (1.5.22+).
-fn usage_raw(spec: &Spec, exe: &Path, cwd: &Path) -> Option<Value> {
+fn usage_raw(spec: &Run, exe: &Path, cwd: &Path) -> Option<Value> {
     let fallback = std::env::temp_dir();
     let dir = if cwd.is_dir() {
         cwd

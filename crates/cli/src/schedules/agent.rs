@@ -189,7 +189,7 @@ pub(super) fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::R
         (spec.start_account.is_some() && spec.backend == run.backend)
             .then(|| f.accounts.get(&run.backend).cloned().unwrap_or_default())
     });
-    let mut start = vec!["--backend".into(), run.backend];
+    let mut start = vec!["--backend".into(), run.backend.clone()];
     if let Some(project) = &spec.project {
         start.extend(["--project".into(), project.clone()]);
         if core::share::apart(spec) {
@@ -208,10 +208,10 @@ pub(super) fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::R
     if let Some(account) = account {
         start.extend(["--account".into(), account]);
     }
-    if let Some(model) = run.model {
+    if let Some(model) = run.model.clone() {
         start.extend(["--model".into(), model]);
     }
-    if let Some(effort) = run.effort {
+    if let Some(effort) = run.effort.clone() {
         start.extend(["--effort".into(), effort]);
     }
     if run.fast {

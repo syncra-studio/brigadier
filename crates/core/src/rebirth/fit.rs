@@ -90,7 +90,7 @@ pub fn line(spec: &Spec, f: &Fold) -> u64 {
 /// picked (else the list's default): the window as the fold last read it on the same model, else
 /// its list's.
 pub(super) fn window_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> Option<u64> {
-    let model = (model.map(String::from)).or_else(|| as_run(spec, f, to, None).model);
+    let model = (model.map(String::from)).or_else(|| as_run(spec, f, to, None).model.clone());
     let read = read(f, model.as_deref()).filter(|_| to == backend(spec, f));
     // No model picked: the list's default, as `net` reads it.
     let row = (read.is_none() || model.is_none()).then(|| listed(spec, to, model.as_deref()));

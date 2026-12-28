@@ -175,7 +175,7 @@ pub fn memory(spec: &crate::Spec) -> bool {
 }
 
 /// `rest` in the CLI's home for this spec: the account's home when it runs on one, else its own.
-pub fn cli_home(spec: &crate::Spec, default: &str, rest: &str) -> PathBuf {
+pub fn cli_home(spec: &crate::Run, default: &str, rest: &str) -> PathBuf {
     match &spec.account {
         Some((_, home)) => home.join(rest),
         None => super::own_home(default).join(rest),
@@ -399,7 +399,7 @@ const SEP: char = if cfg!(windows) { ';' } else { ':' };
 
 /// The environment every child starts from, the same for a session, a status check and a sign-in:
 /// the basics, the login shell's PATH after the CLI's own folder, and the variables `keys` names.
-pub fn base_env(spec: &crate::Spec, exe: &Path, keys: &[String]) -> Vec<(String, String)> {
+pub fn base_env(spec: &crate::Run, exe: &Path, keys: &[String]) -> Vec<(String, String)> {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     let dir = exe
         .parent()
@@ -448,12 +448,19 @@ pub fn probe(
     args: &[&str],
     secs: u64,
 ) -> Result<std::process::Output, String> {
-    probe_as(&crate::Spec::default(), exe, cwd, keys, args, secs)
+    probe_as(
+        &crate::Run::own_login(&crate::Spec::default()),
+        exe,
+        cwd,
+        keys,
+        args,
+        secs,
+    )
 }
 
 /// `probe` on an account: `spec.account` sets its home.
 pub fn probe_as(
-    spec: &crate::Spec,
+    spec: &crate::Run,
     exe: &Path,
     cwd: &Path,
     keys: &[String],

@@ -5,7 +5,7 @@
 //! error. Only a sign-in failure says to sign in again.
 
 use brigadier_core::adapters::{self, Adapter};
-use brigadier_core::{Spec, writer};
+use brigadier_core::{Run, Spec, writer};
 use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::fs;
@@ -38,20 +38,20 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
     if account.is_empty() && brigadier_core::account::login_off(data, a.name()) {
         return Err(io::Error::other(crate::accounts::no_account(a, "test")));
     }
-    let run = Spec {
-        account: on.account,
+    let mut run = Run::own_login(&Spec {
         id: format!("agent-test-{}", a.name()),
         backend: a.name().into(),
         cwd: dir.display().to_string(),
         model,
         effort,
         level: a.can().levels.first().map(|l| l.to_string()),
-        cid: Some(adapters::uuid()),
         created: log::now_ms(),
         dir: dir.clone(),
         opts: [("test_prompt".into(), String::new())].into(),
         ..Default::default()
-    };
+    });
+    run.account = on.account;
+    run.cid = Some(adapters::uuid());
     let active = brigadier_frames::wait_lock(&dir.join("writer.lock"))?;
     // Clean up any prior leftover records before starting.
     for (_, _, id, paths) in writer::left(&dir) {

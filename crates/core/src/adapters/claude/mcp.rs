@@ -2,7 +2,7 @@
 //! launch [D2043].
 
 use crate::adapters::{cli_home, files, home_path};
-use crate::{Spec, library};
+use crate::{Run, Spec, library};
 use serde_json::{Map, Value};
 
 use std::path::Path;
@@ -19,7 +19,7 @@ pub fn mcp_servers(folder: &Path) -> Vec<Value> {
     )
 }
 
-pub(super) fn profile(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+pub(super) fn profile(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
     let home = cli_home(spec, ".claude", "");
     let config = match spec.account.is_some() {
         true => home.join(".claude.json"),
@@ -65,7 +65,7 @@ fn read(path: &Path) -> Value {
 /// Whether it bills an API key: the computer's login last checked as one, by the catalogue or
 /// Accounts (an added account is a Claude account), the user's key helper (carried at launch), or
 /// the project's helper or `env` key. A doubt leaves it untagged, slower but never refused.
-pub fn api_key(spec: &Spec) -> bool {
+pub fn api_key(spec: &Run) -> bool {
     let cwd = Path::new(&spec.cwd);
     let data = crate::data_of(spec);
     let checked = crate::checked::kept_on(&data, "claude", Some(""), cwd).unwrap_or_default();
@@ -122,7 +122,7 @@ fn read_plugins(folder: Option<&Path>, home: &Path) -> Vec<Value> {
 
 /// Every launch is naked and gets the library's skills alone of the user's [D58, D62]: no MCP
 /// server at all, as each is reached only through `brigadier mcp` [D209].
-pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String)>) {
+pub fn launch(spec: &Run, argv: &mut Vec<String>, env: &mut Vec<(String, String)>) {
     let cwd = Path::new(&spec.cwd);
     // A connector call's child keeps the account's claude.ai connectors, that one alone [D60].
     if let Some(name) = spec.opts.get("connector") {

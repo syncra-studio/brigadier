@@ -75,7 +75,7 @@ pub use send::warm::{CLAIMED, SWEPT, WARM, warm};
 pub use send::{
     Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
 };
-pub use spec::{Check, Ruled, Spec};
+pub use spec::{Check, Ready, Ruled, Run, Spec};
 pub use version::{cli_version, cli_version_in};
 
 static AT_EXIT: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(vec![]);

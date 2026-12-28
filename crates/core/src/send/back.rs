@@ -3,7 +3,7 @@
 use super::{Call, Running};
 use crate::fold::Fold;
 use crate::message::Message;
-use crate::{Spec, adapters, as_run};
+use crate::{Ready, adapters, as_run};
 use serde_json::{Value, json};
 
 /// Steers a child that's gone never confirmed [D66], each settled by its agent's own record: taken,
@@ -49,7 +49,7 @@ pub(super) fn gone(f: &Fold, child: Running, input: &Value) -> bool {
 }
 
 pub(super) fn unconfirmed(
-    spec: &Spec,
+    spec: &Ready,
     f: &Fold,
     child: Running,
     call: Call,

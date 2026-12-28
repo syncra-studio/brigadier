@@ -18,7 +18,7 @@ use super::{
     Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, ModelInfo, Retune, Rewound,
     base_env, home_path, s, sha1, uuid, version,
 };
-use crate::Spec;
+use crate::Run;
 use control::{answers, before_2, message, model_ref, rules, stopped};
 use events::tool_use;
 use serde_json::{Value, json};
@@ -31,7 +31,7 @@ pub struct OpenCode;
 const LOCAL: [&str; 3] = ["ollama", "lmstudio", "vllm"];
 
 impl OpenCode {
-    fn env(&self, spec: &Spec) -> Vec<(String, String)> {
+    fn env(&self, spec: &Run) -> Vec<(String, String)> {
         let mut env = base_env(spec, &self.exe().unwrap_or_default(), &self.keys());
         // Keep credentials in its normal database; even output missed during a stream drop is
         // session-owned and removed on delete [D35, D89].
@@ -59,7 +59,7 @@ impl OpenCode {
     }
 
     /// Its own command on a private server, bounded; what it printed, or why it failed.
-    fn run(&self, spec: &Spec, args: &[&str]) -> Result<String, String> {
+    fn run(&self, spec: &Run, args: &[&str]) -> Result<String, String> {
         let mut command = Command::new(self.exe().ok_or("OpenCode is not installed")?);
         command
             .args(args)
@@ -170,7 +170,7 @@ impl Adapter for OpenCode {
 
     /// Signed in means a saved account (`auth list`); usable means `models` lists something for
     /// this folder: a saved or variable key, a local server it found, or its free models.
-    fn check(&self, _spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
+    fn check(&self, _spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
         let version = version(exe, cwd)?;
         // Every command here takes flags version 2 added; an older one answers them with its help.
         if before_2(&version) {
@@ -241,7 +241,7 @@ impl Adapter for OpenCode {
 
     /// Its server runs in Brigadier's helper, on the session's level and model, with the
     /// session's grants [D159, D193]. Chat talks to it through the helper's stdin.
-    fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
+    fn launch(&self, spec: &Run, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default().display().to_string();
         let env = self.env(spec);
         let helper = brigadier_frames::beside("brigadier");
@@ -272,7 +272,7 @@ impl Adapter for OpenCode {
         }
     }
 
-    fn encode(&self, spec: &Spec, text: &str) -> String {
+    fn encode(&self, spec: &Run, text: &str) -> String {
         format!("{}{}\n", control::redial(spec), message(spec, text))
     }
 
@@ -283,7 +283,7 @@ impl Adapter for OpenCode {
 
     /// A new model, effort or level goes to the idle session as its own requests, each confirmed
     /// before the message [D222].
-    fn retune(&self, last: &Spec, next: &Spec) -> Retune {
+    fn retune(&self, last: &Run, next: &Run) -> Retune {
         let mut lines = vec![];
         if (&last.model, &last.effort) != (&next.model, &next.effort) {
             lines.extend(model_ref(next).map(|m| json!({"model": m})));
@@ -306,7 +306,7 @@ impl Adapter for OpenCode {
     }
 
     /// A control message as the helper's line, named by its command id [D159, D192, D193].
-    fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+    fn control(&self, spec: &Run, msg: &Value) -> Result<Delivery, String> {
         let r = &msg["request"];
         let mut line = match s(msg, &["kind"]) {
             "steer" => control::steer(spec, msg, &r["cli"]["session"]),
@@ -342,11 +342,11 @@ impl Adapter for OpenCode {
         Ok(Delivery::Stdin(format!("{line}\n")))
     }
 
-    fn fixed_commands(&self, cwd: Option<&Path>, _run: Option<&Spec>) -> Vec<Value> {
+    fn fixed_commands(&self, cwd: Option<&Path>, _run: Option<&Run>) -> Vec<Value> {
         commands::fixed(cwd)
     }
 
-    fn command(&self, spec: &Spec, name: &str) -> Result<Delivery, String> {
+    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
         commands::command(spec, name)
     }
 
@@ -383,7 +383,7 @@ impl Adapter for OpenCode {
 
     /// Its commands' output files, as the session recorded them, only ever in its shell folder;
     /// and the snapshot repo of the session's own worktree. One of a folder others use stays.
-    fn external(&self, spec: &Spec, _resume: &str) -> Vec<PathBuf> {
+    fn external(&self, spec: &Run, _resume: &str) -> Vec<PathBuf> {
         let mut files = vec![];
         let _ = crate::read(&spec.dir, |item| {
             if item["kind"] == "external" {
@@ -431,14 +431,14 @@ impl Adapter for OpenCode {
 
     /// Its log and its commands' output files, in the session's own data folder: nothing reads
     /// them once it stops, and a restored session makes them again.
-    fn scratch(&self, spec: &Spec, _resume: &str) -> Vec<PathBuf> {
+    fn scratch(&self, spec: &Run, _resume: &str) -> Vec<PathBuf> {
         let data = spec.dir.join("runtime/opencode");
         vec![data.join("log"), data.join("shell")]
     }
 
     /// Deletes the session and its child sessions from OpenCode's store; one already gone counts
     /// as deleted. Never touches credentials or other sessions.
-    fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
+    fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
         static DELETE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match self.run(spec, &["session", "delete", resume]) {
@@ -451,11 +451,11 @@ impl Adapter for OpenCode {
         cut.dropped.start.is_some()
     }
 
-    fn rewind(&self, spec: &Spec, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
+    fn rewind(&self, spec: &Run, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         rewind::cut(self.exe(), self.env(spec), spec, resume, cut)
     }
 
-    fn landed(&self, spec: &Spec, resume: &str, cut: &Cut, _at: u64) -> Landing {
+    fn landed(&self, spec: &Run, resume: &str, cut: &Cut, _at: u64) -> Landing {
         rewind::landed(self.exe(), self.env(spec), spec, resume, cut)
     }
 
@@ -472,15 +472,15 @@ impl Adapter for OpenCode {
         vec![home_path(".config/opencode/AGENTS.md")]
     }
 
-    fn accepted(&self, _spec: &Spec, resume: &str, cid: &str) -> bool {
+    fn accepted(&self, _spec: &Run, resume: &str, cid: &str) -> bool {
         record::took(resume, cid)
     }
 
-    fn lost(&self, _spec: &Spec, resume: &str) -> bool {
+    fn lost(&self, _spec: &Run, resume: &str) -> bool {
         record::lost(resume)
     }
 
-    fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
+    fn transcript(&self, spec: &Run, resume: &str) -> Option<(u64, u64)> {
         record::counts(self, spec, resume)
     }
 }

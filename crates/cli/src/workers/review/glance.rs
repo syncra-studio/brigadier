@@ -216,11 +216,8 @@ fn look(data: &Path, wid: &str) -> Result<(Look, Value), String> {
     let f = core::fold(&spec.dir, true).map_err(|e| e.to_string())?.fold;
     let mut run = core::as_run(&spec, &f, &pick.agent, pick.account.as_deref());
     (run.model, run.effort) = (Some(model), info.and_then(|m| m.efforts.first().cloned()));
-    let mut run = core::Spec {
-        rules: Some(routing::launch),
-        ..run
-    }
-    .ruled(&pick.agent)?;
+    run.rules = Some(routing::launch);
+    let mut run = run.ruled(&pick.agent)?;
     (run.cid, run.dir, run.naked) = (Some(adapters::uuid()), writer::home(&spec.dir), true);
     run.opts.insert("no_tools".into(), "1".into());
     run.opts.insert("sealed".into(), "1".into());

@@ -17,7 +17,7 @@ use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
     Rewound, Who, files::shell_home, home_path, probe_as, s, version,
 };
-use crate::Spec;
+use crate::Run;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -108,7 +108,7 @@ impl Adapter for Claude {
 
     /// `claude auth status` exits 0 when signed in and says how in its JSON. No key variable is
     /// passed on: in print mode one would bill it in place of the user's subscription.
-    fn check(&self, spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
+    fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
         let out = probe_as(spec, exe, cwd, &[], &["auth", "status"], 15)?;
         let status: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
         let signed_in = out.status.success();
@@ -179,7 +179,7 @@ impl Adapter for Claude {
         30_000
     }
 
-    fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
+    fn launch(&self, spec: &Run, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default();
         let mut argv = vec![exe.display().to_string()];
         argv.extend(
@@ -255,7 +255,7 @@ impl Adapter for Claude {
         }
     }
 
-    fn encode(&self, spec: &Spec, text: &str) -> String {
+    fn encode(&self, spec: &Run, text: &str) -> String {
         control::redial(spec) + &turn::user(text, &spec.images, spec.cid.as_deref())
     }
 
@@ -268,14 +268,14 @@ impl Adapter for Claude {
         Can::ALL
     }
 
-    fn retune(&self, last: &Spec, next: &Spec) -> Retune {
+    fn retune(&self, last: &Run, next: &Run) -> Retune {
         control::retune(last, next)
     }
 
-    fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+    fn control(&self, spec: &Run, msg: &Value) -> Result<Delivery, String> {
         control::control(spec, msg)
     }
-    fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
+    fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         commands::fixed(cwd, run)
     }
     fn own_skill_wins(&self) -> bool {
@@ -290,10 +290,10 @@ impl Adapter for Claude {
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
         mcp::mcp_servers(folder)
     }
-    fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
         mcp::profile(spec, folder)
     }
-    fn locate(&self, run: &Spec, list: &mut [Value]) {
+    fn locate(&self, run: &Run, list: &mut [Value]) {
         commands::locate(run, list)
     }
     fn parse(&self, line: &str) -> Vec<Event> {
@@ -310,16 +310,16 @@ impl Adapter for Claude {
             .is_none_or(|k| k.end.is_some() && k.conv == cut.dropped.conv)
     }
 
-    fn rewind(&self, spec: &Spec, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
+    fn rewind(&self, spec: &Run, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         cleanup::rewind(spec, resume, cut)
     }
     fn forking(&self) -> Option<&dyn Fork> {
         Some(self)
     }
-    fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
+    fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         cleanup::external(spec, resume)
     }
-    fn scratch(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
+    fn scratch(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         cleanup::scratch_of(spec, resume)
     }
     /// Its small model, by its family's name [D1029].
@@ -330,25 +330,25 @@ impl Adapter for Claude {
         self.cheap(None, models)
     }
 
-    fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
+    fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
         cleanup::forget(spec, resume).map_err(|e| e.to_string())
     }
 
-    fn shared(&self, spec: &Spec) -> Vec<PathBuf> {
+    fn shared(&self, spec: &Run) -> Vec<PathBuf> {
         cleanup::shared(spec)
     }
 
     /// A message it took is in its transcript under the UUID it was written with. One missing
     /// proves nothing: a steer's is kept only as text [D66].
-    fn accepted(&self, spec: &Spec, resume: &str, cid: &str) -> bool {
+    fn accepted(&self, spec: &Run, resume: &str, cid: &str) -> bool {
         cleanup::holds(spec, resume, &super::uuid_of(cid))
     }
 
-    fn lost(&self, spec: &Spec, resume: &str) -> bool {
+    fn lost(&self, spec: &Run, resume: &str) -> bool {
         cleanup::lost(spec, resume)
     }
 
-    fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
+    fn transcript(&self, spec: &Run, resume: &str) -> Option<(u64, u64)> {
         cleanup::counts(spec, resume)
     }
 

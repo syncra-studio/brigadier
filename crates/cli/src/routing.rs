@@ -6,7 +6,7 @@
 use crate::accounts::{self, accounts_of};
 use crate::workers::{self, row::clock};
 use crate::{models, owner, settings, usage};
-use brigadier_core::{self as core, Spec, adapters, fold::Fold};
+use brigadier_core::{self as core, Ready, Spec, adapters, fold::Fold};
 use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::fs;
@@ -231,8 +231,8 @@ pub(crate) fn current(data: &Path) -> Value {
 
 /// A lead's look-up model and startable jobs, or a worker's own job instructions, at launch.
 /// Every launch carries the rules' check [D376].
-pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
-    let mut spec = spec.clone();
+pub(crate) fn told(data: &Path, spec: &Spec) -> Ready {
+    let mut spec = Ready::from(spec);
     spec.rules = Some(launch);
     spec.told.browser = crate::settings::get(data, "agent_browser") == "brigadier";
     spec.told.on = core::standing::extensions::on(data);

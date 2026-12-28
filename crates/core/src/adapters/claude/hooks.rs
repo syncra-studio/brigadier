@@ -1,9 +1,9 @@
 //! The computer-use guards on every Claude launch [D28], and, as every launch is naked [D58], the
 //! user's own hooks after Brigadier's, and their plugins with their options [D55, D56, D61, D41].
 
-use crate::Spec;
 use crate::adapters::cli_home;
 use crate::standing::extensions::{no_driving, on};
+use crate::{Run, Spec};
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::Path;
@@ -100,7 +100,7 @@ fn fence(spec: &Spec, settings: &mut Value, drive: &str) {
 }
 
 /// Adds the shell guard to `settings`, and the user's hooks after Brigadier's.
-pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
+pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
     fence(
         spec,
         settings,

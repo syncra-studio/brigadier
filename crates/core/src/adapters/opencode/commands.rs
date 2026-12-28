@@ -66,7 +66,7 @@ fn file(dir: &str, name: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Its compact, as `POST /api/session/{id}/compact` [D2011].
-pub(super) fn command(spec: &crate::Spec, name: &str) -> Result<Delivery, String> {
+pub(super) fn command(spec: &crate::Run, name: &str) -> Result<Delivery, String> {
     match name {
         "compact" => Ok(Delivery::Stdin(format!(
             "{}\n",

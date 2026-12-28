@@ -11,7 +11,7 @@ use super::{
     Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Timing,
     files::shell_home, setup::run as bounded,
 };
-use crate::Spec;
+use crate::{Run, Spec};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -90,11 +90,11 @@ impl Adapter for Antigravity {
         true
     }
 
-    fn sign_in_args(&self, spec: &Spec) -> Vec<String> {
+    fn sign_in_args(&self, spec: &Run) -> Vec<String> {
         control::account_flags(spec)
     }
 
-    fn sign_in_env(&self, spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+    fn sign_in_env(&self, spec: &Run, exe: &Path) -> Vec<(String, String)> {
         control::env(spec, exe)
     }
 
@@ -102,7 +102,7 @@ impl Adapter for Antigravity {
         vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
     }
 
-    fn check(&self, spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
+    fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
         models::check(spec, exe, cwd)
     }
 
@@ -145,38 +145,38 @@ impl Adapter for Antigravity {
         Can::ALL
     }
 
-    fn retune(&self, last: &Spec, next: &Spec) -> Retune {
+    fn retune(&self, last: &Run, next: &Run) -> Retune {
         if last.effort != next.effort && next.effort.is_none() {
             return Retune::Restart;
         }
         Retune::InMessage
     }
 
-    fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+    fn control(&self, spec: &Run, msg: &Value) -> Result<Delivery, String> {
         control::control(spec, msg)
     }
 
-    fn command(&self, spec: &Spec, name: &str) -> Result<Delivery, String> {
+    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
         control::command(spec, name)
     }
 
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        control::mcp_servers(&Spec::default(), Some(folder))
+        control::mcp_servers(&Run::own_login(&Spec::default()), Some(folder))
     }
 
-    fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
         control::mcp_servers(spec, folder)
     }
 
-    fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
+    fn launched_servers(&self, spec: &Run) -> Vec<Value> {
         control::mcp_servers(spec, Some(Path::new(&spec.cwd)))
     }
 
-    fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
+    fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         control::fixed_commands(cwd, run)
     }
 
-    fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
+    fn launch(&self, spec: &Run, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default();
         let helper = brigadier_frames::beside("brigadier");
         let open = json!({
@@ -204,7 +204,7 @@ impl Adapter for Antigravity {
         }
     }
 
-    fn encode(&self, spec: &Spec, text: &str) -> String {
+    fn encode(&self, spec: &Run, text: &str) -> String {
         format!("{}\n", control::turn(spec, text))
     }
 
@@ -235,7 +235,7 @@ impl Adapter for Antigravity {
         vec![home.join("AGENTS.md"), home.join("GEMINI.md")]
     }
 
-    fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
+    fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
         let Some(exe) = self.exe() else {
             return Ok(());
         };

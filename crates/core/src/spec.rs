@@ -4,6 +4,7 @@ use crate::{data_of, standing};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -47,44 +48,90 @@ pub struct Spec {
     pub naked: bool,
     #[serde(skip)]
     pub dir: PathBuf,
+}
+
+/// A session with what the user's settings give its next launch, before its login is picked. It
+/// can't launch: `as_run` makes the `Run` that does.
+#[derive(Clone)]
+pub struct Ready {
+    spec: Spec,
+    /// By agent, the model a lead's own look-up subagents run on, set at launch, never kept.
+    pub lookups: BTreeMap<String, String>,
+    /// Settings › Routing's one check, set by the CLI, which every launch runs on what it starts [D376].
+    pub rules: Option<Check>,
+    /// Settings › Routing's Adversarial review, as it is when a turn starts. Never kept.
+    pub review: bool,
+    /// What the user's settings give its standing text, set at launch. Never kept.
+    pub told: standing::Told,
+}
+
+/// One launch of a session, on a login someone named: `as_run` picks it, or `own_login` says it's
+/// the computer's. Nothing else makes one, so a saved session never runs on that by mistake.
+#[derive(Clone)]
+pub struct Run {
+    ready: Ready,
     /// The account it runs on now, as (the CLI's home variable, that home), from its log; None is
     /// the computer's own login [D51].
-    #[serde(skip)]
     pub account: Option<(String, PathBuf)>,
     /// The session's grants from its log, for a child started anew [D193].
-    #[serde(skip)]
     pub grants: Vec<Value>,
     /// The command id of the input being built, for an agent whose reply names it [D222].
-    #[serde(skip)]
     pub cid: Option<String>,
     /// The images the input being built carries, each in its session's `attachments/` [D2008].
-    #[serde(skip)]
     pub images: Vec<PathBuf>,
     /// The agent's own commands its chips name, as the agent listed them [D164, D2009].
-    #[serde(skip)]
     pub commands: Vec<Value>,
     /// The entry in its CLI's record to resume at, after a rewind that cut there [D384].
-    #[serde(skip)]
     pub resume_at: Option<String>,
     /// Its launch forks the conversation it resumes into a new one: a fork's first, where the
     /// agent's CLI makes the fork [D1089].
-    #[serde(skip)]
     pub branch: bool,
-    /// By agent, the model a lead's own look-up subagents run on, set at launch, never kept.
-    #[serde(skip)]
-    pub lookups: BTreeMap<String, String>,
-    /// Settings › Routing's one check, set by the CLI, which every launch runs on what it starts [D376].
-    #[serde(skip)]
-    pub rules: Option<Check>,
     /// What that check made of this launch, for its CLI's own subagents [D376].
-    #[serde(skip)]
     pub ruled: Ruled,
-    /// Settings › Routing's Adversarial review, as it is when a turn starts. Never kept.
-    #[serde(skip)]
-    pub review: bool,
-    /// What the user's settings give its standing text, set at launch. Never kept.
-    #[serde(skip)]
-    pub told: standing::Told,
+}
+
+impl From<&Spec> for Ready {
+    fn from(spec: &Spec) -> Ready {
+        Ready {
+            spec: spec.clone(),
+            lookups: BTreeMap::new(),
+            rules: None,
+            review: false,
+            told: standing::Told::default(),
+        }
+    }
+}
+
+impl From<&Ready> for Ready {
+    fn from(ready: &Ready) -> Ready {
+        ready.clone()
+    }
+}
+
+impl Deref for Ready {
+    type Target = Spec;
+    fn deref(&self) -> &Spec {
+        &self.spec
+    }
+}
+
+impl DerefMut for Ready {
+    fn deref_mut(&mut self) -> &mut Spec {
+        &mut self.spec
+    }
+}
+
+impl Deref for Run {
+    type Target = Ready;
+    fn deref(&self) -> &Ready {
+        &self.ready
+    }
+}
+
+impl DerefMut for Run {
+    fn deref_mut(&mut self) -> &mut Ready {
+        &mut self.ready
+    }
 }
 
 /// The check: `agent`'s `model` (None: its default) at `effort` (None: the model's default), run in
@@ -102,19 +149,34 @@ pub struct Ruled {
     pub models: Option<Vec<String>>,
 }
 
-impl Spec {
+impl Run {
+    /// On the computer's own login: whoever calls this chose it.
+    pub fn own_login(spec: impl Into<Ready>) -> Run {
+        Run {
+            ready: spec.into(),
+            account: None,
+            grants: vec![],
+            cid: None,
+            images: vec![],
+            commands: vec![],
+            resume_at: None,
+            branch: false,
+            ruled: Ruled::default(),
+        }
+    }
+
     /// The check run on starting this on `agent`; why not, else this at the capped effort and with
     /// what its subagents keep. No check set: as it is.
-    pub fn ruled(&self, agent: &str) -> Result<Spec, String> {
+    pub fn ruled(&self, agent: &str) -> Result<Run, String> {
+        let mut run = self.clone();
         let Some(check) = self.rules else {
-            return Ok(self.clone());
+            return Ok(run);
         };
         let (data, effort) = (data_of(self), self.effort.as_deref());
-        let ruled = check(&data, &self.cwd, agent, self.model.as_deref(), effort)?;
-        Ok(Spec {
-            effort: ruled.effort.clone().or(self.effort.clone()),
-            ruled,
-            ..self.clone()
-        })
+        run.ruled = check(&data, &self.cwd, agent, self.model.as_deref(), effort)?;
+        if let Some(effort) = run.ruled.effort.clone() {
+            run.effort = Some(effort);
+        }
+        Ok(run)
     }
 }
