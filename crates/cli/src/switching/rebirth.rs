@@ -39,6 +39,8 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         return crate::queue::recover(data, id, false);
     }
     crate::rewind::settled(data, &spec)?;
+    // A worker's queue lock, for its link's change, is taken before the fence, as a send takes them.
+    let _queue = (workers::link(data, id).map(|_| crate::queue::hold(&spec.dir))).transpose()?;
     let _fence = core::session::fence(data, &spec)?;
     let f = core::fold(&spec.dir, true)?.fold;
     let Some(why) = core::rebirth::due(&spec, &f) else {
@@ -99,12 +101,13 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     .as_str()
     .unwrap_or("");
     // By the turn each report reads now, past a reconnect or switch that carried it on.
-    if let Some(mut l) = workers::link(data, id)
-        && workers::hands_on(&mut l, &f, turn)
-    {
-        l.report.push(cid.clone());
-        workers::write_json(&spec.dir.join("worker.json"), &l)?;
-    }
+    workers::relinked(data, id, |l| {
+        let on = workers::hands_on(l, &f, turn);
+        if on {
+            l.report.push(cid.clone());
+        }
+        on
+    })?;
     let child = (ping["child"].as_i64()).map(|_| ping["spawn"].as_u64().unwrap_or(0));
     // The first write only: a new setup the same agent confirms first moves the log itself.
     let first = std::cell::Cell::new(true);
