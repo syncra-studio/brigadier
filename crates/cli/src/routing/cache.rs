@@ -1,21 +1,13 @@
 //! Content-validated in-memory cache for the routing table.
 
+use brigadier_core::trust::{Digest, digest};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-type Digest = Option<(u64, u64)>;
 type Stamp = (u64, [Digest; 5], Vec<(String, Digest)>);
 static CACHE: Mutex<Option<(PathBuf, Stamp, Value)>> = Mutex::new(None);
-
-fn digest(path: &Path) -> Digest {
-    let bytes = fs::read(path).ok()?;
-    let hash = bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| {
-        (h ^ b as u64).wrapping_mul(0x100000001b3)
-    });
-    Some((bytes.len() as u64, hash))
-}
 
 pub(super) fn get_or_build(data: &Path, build: impl FnOnce() -> Value) -> Value {
     let mut agents: Vec<(String, Digest)> = fs::read_dir(data.join("agents"))

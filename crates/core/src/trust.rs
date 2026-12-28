@@ -26,6 +26,7 @@ mod doc;
 mod file;
 mod lock;
 mod settle;
+pub use cache::{Digest, digest};
 use file::{edit, read};
 use settle::settle;
 pub use settle::settle_later;
