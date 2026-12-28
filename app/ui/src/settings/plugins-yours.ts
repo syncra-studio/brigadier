@@ -4,7 +4,7 @@ import { errorText } from "../onboarding/api";
 import type { Item, PluginActions, Plugins, Scope } from "./plugins";
 import { glide } from "./plugins-glide";
 import type { Device } from "./plugins-through";
-import type { Thing } from "./plugins-things";
+import { scopesOf, type Thing } from "./plugins-things";
 
 /** The user's library as the page shows it: each edit at once, then what Rust says; and the sign-ins going on. */
 export function useYours(value: Plugins | null, actions: PluginActions) {
@@ -49,6 +49,15 @@ export function useYours(value: Plugins | null, actions: PluginActions) {
     void change(next, inTurn(thing.keys, (key) => actions.set(key, patch)));
   };
 
+  /** Changes where it works; items that work in different places each keep their own. */
+  const rescope = (thing: Thing, to: (scope: Scope) => Scope) => {
+    if (!shown) return;
+    const next = scopesOf(thing).map(to);
+    if (next.every((each) => JSON.stringify(each) === JSON.stringify(next[0]))) return set(thing, { scope: next[0] });
+    const by = new Map(thing.items.map((each, at) => [each.key, next[at]!]));
+    void change({ ...shown, items: shown.items.map((each) => ({ ...each, scope: by.get(each.key) ?? each.scope })) }, inTurn([...by.keys()], (key) => actions.set(key, { scope: by.get(key) })));
+  };
+
   /** Removing a service's server takes its skills with it; a set goes skill by skill. */
   const remove = (thing: Thing) => {
     if (!shown) return;
@@ -89,5 +98,5 @@ export function useYours(value: Plugins | null, actions: PluginActions) {
   const retry = (item: Item) => void work(item.key, "Trying again", actions.refresh);
   const signOut = (item: Item) => void work(item.key, "Signing out", () => actions.signOut(item.key));
 
-  return { shown, failed, setFailed, busy, devices, set, remove, added, signIn, cancel, retry, signOut };
+  return { shown, failed, setFailed, busy, devices, set, rescope, remove, added, signIn, cancel, retry, signOut };
 }
