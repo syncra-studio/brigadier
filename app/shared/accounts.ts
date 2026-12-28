@@ -10,7 +10,7 @@ export type Agent = {
   requirement?: string | null;
   connected_note?: string | null;
   install: boolean;
-  sign_in: string | null;
+  sign_in: string | null; /** Its sign-in asks in its terminal, so it needs one shown. */ sign_in_prompts?: boolean;
   /** Its mark, one SVG from its adapter [D118, D123]; none: a generic terminal. */
   mark: string | null;
   /** Its card's surface once installed, a theme name (`--agent-card-<brand>`), and its docs page [D616]. */

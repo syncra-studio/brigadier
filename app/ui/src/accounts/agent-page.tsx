@@ -160,8 +160,8 @@ function Installation({
           <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />
           Updating…
         </Button>
-        <Button variant="ghost" size="sm" disabled={Boolean(setup.closing[agent.name])} onClick={() => void setup.close(agent.name)}>
-          {setup.closing[agent.name] ? "Cancelling…" : "Cancel"}
+        <Button variant="ghost" size="sm" disabled={Boolean(setup.closing[agent.name])} onClick={() => void setup.close(agent.name, false, "cancelled")}>
+          {setup.closing[agent.name] === "cancelled" ? "Cancelling…" : "Cancel"}
         </Button>
       </span>
     ) : (
