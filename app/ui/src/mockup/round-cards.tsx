@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { featureId } from "../../../shared/board";
 import { type Board, directionsOf, lastRound } from "../../../shared/mockup";
-import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, stillOf } from "../../../shared/rounds";
+import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, roundHead, stillOf } from "../../../shared/rounds";
 import { cx } from "../components/cx";
 import { Check, Clock, ExclamationMarkCircle, SidebarSpinner } from "../icons";
 import { CHAT, openTab, useTabs } from "../shell/tab-store";
@@ -58,7 +58,7 @@ export function Over({ design: { is, at, held }, again, small }: { design: Round
 
 const Mark = ({ children }: { children: ReactNode }) => <span className="ms-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">{children}</span>;
 
-function Card({ design, round, older, phone, again, onOpen }: { design: RoundDesign; round: number; older: boolean; phone: boolean; again?: () => void; onOpen: () => void }) {
+function Card({ design, label, older, phone, again, onOpen }: { design: RoundDesign; /** Its round, as read out. */ label: string; older: boolean; phone: boolean; again?: () => void; onOpen: () => void }) {
   const { frame, is, from } = design;
   const { name } = frame;
   const seen = hasLook(frame);
@@ -77,7 +77,7 @@ function Card({ design, round, older, phone, again, onOpen }: { design: RoundDes
           <span className={cx("pointer-events-none relative z-20 flex max-w-full min-w-0 px-2", is === "building" && "mb-2 self-end")}><Over small design={design} again={again} /></span>
         </div>
       </div>
-      <button type="button" aria-label={`Open ${name || "this design"} in Mockups, round ${round}`} onClick={onOpen} className="absolute inset-0 z-10 cursor-pointer rounded-thread focus-visible:focus-ring" />
+      <button type="button" aria-label={`Open ${name || "this design"} in Mockups, ${label}`} onClick={onOpen} className="absolute inset-0 z-10 cursor-pointer rounded-thread focus-visible:focus-ring" />
       <div className="mt-1.5 flex h-5 min-w-0 items-center gap-2 px-1 text-sm">
         {name ? <span title={name} className={cx("truncate font-medium transition-colors", faded ? "text-muted-foreground group-hover/card:text-foreground" : !still && is !== "drawing" && "text-faint-foreground")}>{name}</span> : <span aria-hidden className="h-2 w-20 rounded-capsule bg-fill" />}
         {is === "improving" && <Mark><SidebarSpinner className="size-icon-xs motion-safe:animate-row-spin" /><span role="status">Improving</span></Mark>}
@@ -136,19 +136,23 @@ export function RoundCards({ session, board, round }: { session: string; board: 
   useEffect(() => () => setSight(key), [key]);
   if (designs.length === 0) return null;
   const named = designs.some(({ frame }) => frame.name);
+  const { title, rest, ended, label } = roundHead(board, round);
   const next = goOn(session, board, round, designs);
   // What the agent is told the user sees: with several, none is the one looked at.
   const [only] = designs.length === 1 ? designs : [];
   return (
-    <section ref={box} data-slot="design-card" data-feature={feature} data-title={board.title} data-frame={only?.frame.id} data-name={only?.frame.name} aria-label={`Round ${round}${older ? "" : ", the newest"}`} className="design-round">
-      <div className="mb-2 flex h-5 items-center gap-2 px-1 text-sm">
-        <span className={older ? "text-faint-foreground" : "font-medium"}>Round {round}</span>
-        {news?.round === round && news.now === "ready" && <span role="img" aria-label="New" className="size-1.5 rounded-capsule bg-link" />}
-        {drawn && designs.length > 1 && (named ? <span className="text-muted-foreground tabular-nums">{directionsOf(board, round).filter(hasLook).length} of {designs.length}</span> : <span role="status" className="shimmer" data-shimmer="">Finding ideas</span>)}
+    <section ref={box} data-slot="design-card" data-feature={feature} data-title={board.title} data-frame={only?.frame.id} data-name={only?.frame.name} aria-label={`${label}${older ? "" : ", the newest"}`} className="design-round">
+      <div className={cx("flex h-5 items-center gap-2 px-1 text-sm", !ended && "mb-2")}>
+        <span className={cx("flex min-w-0 gap-1", older && "text-faint-foreground")}>
+          <span title={title} className={cx("truncate", !older && "font-medium")}>{title}</span>
+          {rest && <span className={cx("shrink-0", !older && "text-muted-foreground")}>· {rest}</span>}
+        </span>
+        {news?.round === round && news.now === "ready" && <span role="img" aria-label="New" className="size-1.5 shrink-0 rounded-capsule bg-link" />}
+        {drawn && designs.length > 1 && (named ? <span className="shrink-0 text-muted-foreground tabular-nums">{directionsOf(board, round).filter(hasLook).length} of {designs.length}</span> : <span role="status" className="shimmer shrink-0" data-shimmer="">Finding ideas</span>)}
       </div>
-      <ul aria-label="Designs" data-count={designs.length}>
-        {designs.map((design) => <Card key={design.frame.id} design={design} round={round} older={older} phone={board.screen === "phone"} again={next?.frame === design.frame.id ? next.again : undefined} onOpen={() => openRound(session, board, round, design.frame.name)} />)}
-      </ul>
+      {!ended && <ul aria-label="Designs" data-count={designs.length}>
+        {designs.map((design) => <Card key={design.frame.id} design={design} label={label} older={older} phone={board.screen === "phone"} again={next?.frame === design.frame.id ? next.again : undefined} onOpen={() => openRound(session, board, round, design.frame.name)} />)}
+      </ul>}
     </section>
   );
 }

@@ -27,6 +27,7 @@ pub(super) fn draw(
     a: &Args,
 ) -> Result<String, String> {
     let _one = DRAWING.lock().unwrap_or_else(|e| e.into_inner());
+    setup::check(data, owner, a.value("--dir"))?;
     let dir = core::session_dir(data, owner);
     let old = board::read(&dir);
     let titled = |b: &&Board| b.title.to_lowercase() == to.to_lowercase();
