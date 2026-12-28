@@ -318,7 +318,7 @@ fn probe_object(
         "cat-file",
         "--batch-check=%(objectname) %(objecttype) %(objectsize)",
     ]);
-    let out = crate::adapters::setup::run_fed(&mut cmd, READ_SECS, stop, Some(&input)).ok()?;
+    let out = brigadier_frames::system::run_fed(&mut cmd, READ_SECS, stop, Some(&input)).ok()?;
     for line in String::from_utf8_lossy(&out.stdout).lines() {
         let mut parts = line.split(' ');
         if let (Some(oid), Some(kind), Some(size), None) =

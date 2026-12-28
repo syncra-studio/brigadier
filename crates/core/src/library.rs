@@ -278,7 +278,7 @@ pub fn lists_file(spec: &Spec, server: &Value) -> PathBuf {
         .map(|(k, _)| k)
         .collect();
     let what = json!([server["command"], server["args"], env, scope(spec)]).to_string();
-    let name = crate::adapters::sha1(what.as_bytes());
+    let name = brigadier_frames::system::sha1(what.as_bytes());
     (dir(&crate::data_of(spec)).join("lists")).join(format!("{name}.json"))
 }
 

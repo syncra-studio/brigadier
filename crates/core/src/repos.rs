@@ -2,8 +2,9 @@
 //! is, a clone, a new repository, and your GitHub repositories through gh. Every add goes through
 //! `projects::add` under the id the app made, and every guard runs before anything is made.
 
-use crate::adapters::{home_path, setup};
+use crate::adapters::setup;
 use crate::{check_id, projects};
+use brigadier_frames::system::{self, home_path};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -117,7 +118,7 @@ pub(crate) fn failed(out: &Output) -> String {
 }
 
 fn ran(command: &mut Command, secs: u64) -> io::Result<()> {
-    let out = setup::run(command, secs).map_err(io::Error::other)?;
+    let out = system::run(command, secs).map_err(io::Error::other)?;
     if out.status.success() {
         Ok(())
     } else {

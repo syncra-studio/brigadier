@@ -76,7 +76,7 @@ fn into_viewed(
         })
     };
     made(&viewed)?;
-    let tmp = viewed.join(format!(".{}.tmp", crate::adapters::uuid()));
+    let tmp = viewed.join(format!(".{}.tmp", brigadier_frames::system::uuid()));
     let to = viewed.join(id);
     let done = write(&tmp)
         .and_then(|()| made(&to))

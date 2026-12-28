@@ -2,6 +2,7 @@
 
 use crate::fold::Fold;
 use crate::{Ready, Run, Spec, adapters, check_id, data_dir};
+use brigadier_frames::system;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -288,7 +289,7 @@ fn own_kept(spec: &Spec, f: &Fold, backend: &str) -> Option<(String, PathBuf)> {
         // it wins over an older pin and a fork copies it.
         (kept, Some((_, acc, _))) if gone(&data_of(spec), acc) => {
             let linked = std::fs::read_to_string(unlinked_home(&spec.dir, acc)).ok();
-            let home = linked.map_or_else(|| adapters::home_path(x.home), PathBuf::from);
+            let home = linked.map_or_else(|| system::home_path(x.home), PathBuf::from);
             if kept.as_ref() != Some(&home) {
                 crate::write_atomic(&file, home.to_string_lossy().as_bytes()).ok()?;
             }
@@ -299,7 +300,7 @@ fn own_kept(spec: &Spec, f: &Fold, backend: &str) -> Option<(String, PathBuf)> {
             // A login conversation from before this build ran in the default home; a new one, or
             // one an account switch leaves for the login, runs in the login's own.
             let home = match on {
-                Some((_, acc, _)) if acc.is_empty() => adapters::home_path(x.home),
+                Some((_, acc, _)) if acc.is_empty() => system::home_path(x.home),
                 _ => adapters::own_home(x.home),
             };
             // Whole or not at all, for a reader at once; any two write the same.

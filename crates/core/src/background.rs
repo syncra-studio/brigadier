@@ -63,7 +63,7 @@ fn save(path: &Path, of: &HashMap<(i32, u64), Option<String>>) {
         }
     }
     // `clean.rs` sweeps an interrupted one by this name.
-    let tmp = path.with_extension(format!("{}.tmp", crate::adapters::uuid()));
+    let tmp = path.with_extension(format!("{}.tmp", brigadier_frames::system::uuid()));
     let _ = brigadier_frames::atomic::write_atomic_through(path, &tmp, text.as_bytes());
 }
 

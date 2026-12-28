@@ -15,7 +15,10 @@ pub(super) fn supports_cow(src_root: &Path, dst_root: &Path) -> bool {
     let Some(sample) = find_sample_file(src_root) else {
         return false;
     };
-    let probe = dst_root.join(format!(".brigadier-cow-probe-{}", crate::adapters::uuid()));
+    let probe = dst_root.join(format!(
+        ".brigadier-cow-probe-{}",
+        brigadier_frames::system::uuid()
+    ));
     let ok = clone_file(&sample, &probe).is_ok();
     let _ = fs::remove_file(&probe);
     ok

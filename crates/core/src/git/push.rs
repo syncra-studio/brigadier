@@ -3,7 +3,7 @@
 //! and `follows` keep what they read.
 
 use super::{Checkout, read, sync};
-use crate::adapters::home_path;
+use brigadier_frames::system::home_path;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io;
