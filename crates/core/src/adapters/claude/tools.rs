@@ -1,8 +1,7 @@
 //! Claude's tool calls as steps: a `tool_use` block as it starts, its `tool_result` as it ends.
 
 use super::super::{Done, Event, Tool, change, counts, shell_step};
-use brigadier_frames::commands::unwrap_shell;
-use brigadier_frames::system::s;
+use brigadier_frames::{commands::unwrap_shell, system::s};
 use serde_json::{Value, json};
 
 /// Tokens a request read: what's in the window as it was sent.
@@ -116,9 +115,8 @@ const NAMES: [&str; 9] = [
     "args",
 ];
 
-/// The reply, its thinking and its calls as they're written; each whole follows in its message
-/// [D147, D6]. A call shows as it starts, its target once written: a long Write names its file at
-/// once.
+/// The reply, its thinking and its calls as they're written; each whole follows in its message [D147, D6].
+/// A call shows as it starts, its target once written: a long Write names its file at once.
 pub fn streamed(v: &Value, state: &mut Value) -> Vec<Event> {
     let e = &v["event"];
     if matches!(s(e, &["type"]), "message_start" | "content_block_start") {

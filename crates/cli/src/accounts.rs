@@ -4,9 +4,8 @@
 //! accounts apart [D43].
 
 use crate::{flag, setup, switching, usage};
-use brigadier_core::account::account_slot;
 use brigadier_core::adapters::{self, Adapter, probe_as};
-use brigadier_core::{self as core, Run, SETUP, Spec, account_home};
+use brigadier_core::{self as core, Run, SETUP, Spec, account::account_slot, account_home};
 use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{fs, io, path::Path, sync::Mutex};

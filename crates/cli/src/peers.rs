@@ -20,7 +20,7 @@ pub(crate) mod waits;
 
 use crate::{control, owner, queue, workers};
 use brigadier_core::{self as core, adapters};
-use brigadier_frames::log;
+use brigadier_frames::{log, system};
 pub(crate) use first::begin;
 pub(crate) use held::{hand_all, written, wrote};
 pub(crate) use hops::hop_of;
@@ -190,10 +190,7 @@ pub(crate) fn send_as(
         _ => None,
     };
     let mut out = Out {
-        mid: format!(
-            "m{}",
-            brigadier_frames::system::uuid()[..13].replace('-', "")
-        ),
+        mid: format!("m{}", system::uuid()[..13].replace('-', "")),
         to: to.into(),
         text: text.into(),
         hop,
