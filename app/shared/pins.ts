@@ -40,6 +40,11 @@ export function appPageInfo(page: AppPagePinId) {
   return APP_PAGES.find((each) => each.page === page)!;
 }
 
+const KINDS: readonly Pin["kind"][] = ["page", "web", "note", "session", "tab", "folder", "settings", "device"];
+
+/** Whether this version shows `pin`: an older Rust still answering after an update, or a list kept from it, may hold a page or a kind since removed. */
+const isShown = (pin: Pin): boolean => (pin.kind === "page" ? APP_PAGES.some((each) => each.page === pin.page) : KINDS.includes(pin.kind));
+
 /** What a pin points to beside its kind, as Rust's `place`: two of one kind with the same are one place. */
 export function placeOf(pin: Place): string {
   if (pin.kind === "page") return pin.page;
@@ -86,14 +91,14 @@ type Action = { args: string[]; change: (now: Pin[]) => Pin[]; out?: boolean };
  */
 export function pinBook(first: readonly Pin[], run: (args: string[], answer: (reply: Reply) => void) => void, { landed, failed }: { landed?: (rev: number | null) => void; failed: (reply: Reply) => void }) {
   let rev: number | null = null;
-  let rust: Pin[] = [...first];
+  let rust: Pin[] = first.filter(isShown);
   const pending: Action[] = [];
   const shown = store(rust);
   const draw = () => shown.set(pending.reduce((now, action) => action.change(now), rust));
   const land = (reply: Reply) => {
     if (rev === null || (typeof reply.rev === "number" && reply.rev >= rev)) {
       rev = typeof reply.rev === "number" ? reply.rev : (rev ?? 0);
-      if (Array.isArray(reply.pins)) rust = reply.pins;
+      if (Array.isArray(reply.pins)) rust = reply.pins.filter(isShown);
     }
     draw();
   };
