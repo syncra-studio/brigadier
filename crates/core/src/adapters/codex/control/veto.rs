@@ -16,6 +16,13 @@ fn guarded(v: &str) -> bool {
     newer(v, "0") && !newer("0.135.0", v)
 }
 
+/// Whether a guard that can't run blocks the call on Codex `v`: from 0.173, where `onFailure` was
+/// proved. Not on Windows: the proof is of the trust key as macOS and Linux write it.
+fn blocks(v: &str) -> bool {
+    let newer = crate::adapters::setup::newer;
+    !cfg!(windows) && newer(v, "0") && !newer("0.173.0", v)
+}
+
 /// What a worker's start says when its Codex runs without the guard: it never refuses to start.
 pub(in super::super) fn unguarded(v: &str) -> Option<String> {
     (!guarded(v)).then(|| match v.is_empty() {
@@ -26,13 +33,14 @@ pub(in super::super) fn unguarded(v: &str) -> Option<String> {
 
 /// Adds the hooks to `open`'s settings on a version that has them: the veto, and the shell guard
 /// every agent has, the computer-use one and the agent CLIs' [D28, D175]. From 0.135 Codex takes
-/// the guard by the same key and hash, but `onFailure` only with the veto, so before that a guard
+/// the guard by the same key and hash, but `onFailure` only from 0.173 (`blocks`), so before that a guard
 /// that can't run lets the call through.
 pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
-    let vetoes = crate::summary::vetoes(spec, "codex");
-    if !vetoes && !guarded(&crate::cli_version(spec, &super::super::Codex)) {
+    let v = crate::cli_version(spec, &super::super::Codex);
+    if !guarded(&v) {
         return;
     }
+    let blocks = blocks(&v);
     let q = |p: &Path| p.display().to_string().replace('\'', r"'\''");
     // Windows runs a hook under PowerShell, Codex's shell there whenever it finds one, from 0.135
     // (codex-rs `build_hooks_config`, `default_user_shell`; seen refusing on 0.179).
@@ -45,14 +53,14 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     // `tool` is skipped under skeleton renewal (no summary turn runs) and guarded by the flag
     // otherwise; `drive codex` is the shell guard every Codex run needs (`codex::rules::drive`).
     let mut specs = vec![];
-    if vetoes && !crate::handoff::skeleton::on() {
+    if blocks && !crate::handoff::skeleton::on() {
         specs.push((3, format!("test ! -e '{flag}' || {me} hook tool")));
     }
     // The shell guard waits while the build output copies in (D56), under 10 minutes.
     specs.push((600, format!("{me} hook drive codex")));
     for (at, (timeout, command)) in specs.into_iter().enumerate() {
         let mut handler = json!({"async": false, "command": command});
-        if vetoes {
+        if blocks {
             handler["onFailure"] = "block".into();
         }
         handler["timeout"] = timeout.into();
