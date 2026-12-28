@@ -12,7 +12,6 @@ use super::cards::{self, Card, Heard, Key};
 use super::keys::{key_of, keys, shown_script, web_address};
 use super::{HUB, Words, lock, tab_of};
 use crate::agent::refuse;
-use brigadier_core as core;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -402,7 +401,7 @@ pub(super) fn ask(
     if let Some(heard) = cards::before(&key, &cards::page(asked)) {
         return Err(heard);
     }
-    let id = format!("browser-{}", &core::adapters::uuid()[..8]);
+    let id = format!("browser-{}", &brigadier_frames::system::uuid()[..8]);
     let grant = site.map(|s| json!({"scope": "site", "pattern": s}));
     let request = json!({"reason": question, "body": details(op, sensitive, what, url), "grant": grant, "tab": asked["tab"]});
     let card = Card {

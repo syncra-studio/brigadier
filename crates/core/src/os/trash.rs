@@ -39,7 +39,7 @@ pub fn trash_aside(data: &Path, path: &Path) -> io::Result<()> {
     }
     let root = trash_dir(data);
     let moved = fs::create_dir_all(&root).and_then(|()| {
-        let dest = root.join(crate::adapters::uuid());
+        let dest = root.join(brigadier_frames::system::uuid());
         rename_with_retry(path, &dest).map(|()| dest)
     });
     match moved {

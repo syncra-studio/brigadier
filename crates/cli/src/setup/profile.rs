@@ -2,7 +2,8 @@
 
 use super::{agents, available};
 use crate::flag;
-use brigadier_core::{self as core, adapters, projects, writer};
+use brigadier_core::{self as core, projects, writer};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{fs, io, path::Path};
 
@@ -92,7 +93,7 @@ pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     p["ok"] = true.into();
     if args.len() == 1 {
-        p["agents"] = agents(data, &adapters::home_path(""), available(), true)?.into();
+        p["agents"] = agents(data, &system::home_path(""), available(), true)?.into();
     }
     Ok(p)
 }

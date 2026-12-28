@@ -2,6 +2,7 @@
 //! build pins by length and sha256, then, on macOS, the app's signature against the pinned cdhash.
 
 use brigadier_core::adapters::setup;
+use brigadier_frames::system;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -213,7 +214,7 @@ pub(crate) fn unpack(name: &str, part: &Path, stage: &Path, no_space: &str) -> R
             c
         }
     };
-    match setup::run(&mut unpack, 300) {
+    match system::run(&mut unpack, 300) {
         Ok(o) if o.status.success() => Ok(()),
         Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => Err(no_space.into()),
         _ => Err(format!("Couldn't unpack {name}. Try again.")),

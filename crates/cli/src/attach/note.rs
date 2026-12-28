@@ -176,7 +176,7 @@ pub(crate) fn add(data: &Path, me: &str, head: &str, body: &str) -> io::Result<V
     if head.trim().is_empty() && body.trim().is_empty() {
         return Ok(json!({"ok": false, "error": "A note needs a title or text."}));
     }
-    let id = core::adapters::uuid();
+    let id = brigadier_frames::system::uuid();
     let base = revision("");
     let args = ["note", me, "write", &id, head, body, "--base", &base].map(String::from);
     let reply = run(data, &args)?;

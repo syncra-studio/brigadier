@@ -16,6 +16,7 @@ use super::{holder, lock, refuse, still};
 pub(super) use crate::cards::level;
 use crate::cards::{raise, settle};
 use brigadier_core::{self as core, adapters};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
@@ -278,7 +279,7 @@ pub(crate) fn ours(id: &str) -> bool {
 }
 
 pub(super) fn new_id() -> String {
-    format!("computer-{}", &adapters::uuid()[..8])
+    format!("computer-{}", &system::uuid()[..8])
 }
 
 /// The card, in its session's thread; gone again if it can't be.

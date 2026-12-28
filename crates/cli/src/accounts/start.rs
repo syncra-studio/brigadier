@@ -3,8 +3,9 @@
 use super::{accounts_of, agent, check, load, on_account, usable};
 use crate::{switching, usage};
 use brigadier_core::account::external_home;
-use brigadier_core::adapters::{self, Adapter};
+use brigadier_core::adapters::Adapter;
 use brigadier_core::{Run, Spec};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{io, path::Path};
 
@@ -96,7 +97,7 @@ pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
         false => base(data, &v, &spec.backend),
     };
     let id = id.as_str();
-    let home = adapters::home_path("").display().to_string();
+    let home = system::home_path("").display().to_string();
     let added = !id.is_empty() && accounts_of(&v, &spec.backend).iter().any(|(x, _)| x == id);
     let c = (added.then(|| agent(&spec.backend).ok()).flatten()).map(|a| check(a, data, id, &home));
     let starts_on = c.as_ref().filter(|c| usable(c)).map(|_| id.to_string());
@@ -133,7 +134,7 @@ pub(crate) fn placed(
     let (spec, c) = picked(data, spec);
     let base = spec.starts_on.clone().unwrap_or_default();
     let now = agent(&spec.backend).map_or(base.clone(), |a| {
-        let (model, home) = (spec.model.as_deref().unwrap_or(""), adapters::home_path(""));
+        let (model, home) = (spec.model.as_deref().unwrap_or(""), system::home_path(""));
         let fits = |id: &str| crate::models::fits(data, &spec, id);
         let home = home.display().to_string();
         crate::routing::starts_on(data, a, model, &base, &home, true, &fits)
@@ -265,7 +266,7 @@ pub(crate) fn login_ok(data: &Path, a: &dyn Adapter) -> bool {
     if last == Some(true) {
         return true;
     }
-    let home = adapters::home_path("").display().to_string();
+    let home = system::home_path("").display().to_string();
     let c = check(a, data, "", &home);
     if c["installed"] == false {
         return false;

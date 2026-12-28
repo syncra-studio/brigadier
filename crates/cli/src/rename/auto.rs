@@ -2,6 +2,7 @@
 //! Runs once in the background; never overwrites a user-renamed title, worker title, or fork title.
 
 use brigadier_core::{self as core, adapters, archive, title, worktrees, writer};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -124,7 +125,7 @@ fn generate(data: &Path, id: &str) -> Option<()> {
     run.rules = Some(crate::routing::launch);
     let mut run = run.ruled(backend).ok()?;
     let prompt = prompt(&spec.dir)?;
-    run.cid = Some(adapters::uuid());
+    run.cid = Some(system::uuid());
     run.dir = writer::home(&spec.dir);
     run.naked = true;
     run.opts.insert("no_tools".into(), "1".into());

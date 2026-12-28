@@ -2,7 +2,8 @@
 //! look that finds nothing new is a free 304 [D207], what is left of the rate limit, so background
 //! looks leave the user some, and the page where an organization's single sign-on is approved.
 
-use super::{GH_SECS, Gh, Repo, cache, failed, invalidate_cli_if_missing, setup};
+use super::{GH_SECS, Gh, Repo, cache, failed, invalidate_cli_if_missing};
+use brigadier_frames::system;
 use serde_json::Value;
 
 /// Proposed: this many reads go out at once.
@@ -27,7 +28,7 @@ fn call(gh: &Gh, repo: &Repo, args: &[&str]) -> Result<Reply, String> {
     command
         .args(["api", "-i", "--hostname", &repo.host])
         .args(args);
-    let out = setup::run(&mut command, GH_SECS).inspect_err(|_| {
+    let out = system::run(&mut command, GH_SECS).inspect_err(|_| {
         invalidate_cli_if_missing("gh", &gh.path);
     })?;
     // gh prints the status line and headers, a blank line, then the body; a 304 or an error exits

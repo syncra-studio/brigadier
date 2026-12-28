@@ -1,12 +1,12 @@
 //! What every adapter shares to be found, checked and signed in [D43, D45]: the user's login-shell
 //! PATH and credential variables, and probes that always end.
 
+use brigadier_frames::system::{run, system_env};
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// What the login shell gives: PATH, and the credential variables some adapter names (`keys`).
@@ -24,15 +24,12 @@ const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 const MARK: &str = "__brigadier_env__";
 
 mod build;
-pub use build::{android_standard, jdk_home};
-mod reason;
-pub use reason::reason;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 use windows::{exe_in, is_exe};
 #[cfg(windows)]
-pub use windows::{long_paths, powershell, refresh, shell, system_env};
+pub use windows::{refresh, shell};
 
 /// The login shell's environment, read once and kept until `refresh`.
 pub fn login() -> Login {
@@ -79,23 +76,6 @@ pub fn shell_argv(line: Option<&str>) -> Vec<String> {
     argv
 }
 
-/// How an agent's install line runs: bash, its pipes failing it; on Windows its own PowerShell,
-/// which runs a downloaded script only past its policy.
-pub fn install_argv(line: &str) -> Vec<String> {
-    #[cfg(unix)]
-    let argv = ["/bin/bash", "-c", &format!("set -o pipefail; {line}")];
-    #[cfg(windows)]
-    let argv = [
-        &powershell(),
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        line,
-    ];
-    argv.map(String::from).to_vec()
-}
-
 /// Reads the login shell's environment again (an install may have changed it). A shell that
 /// fails or hangs leaves the system PATH, the toolchain folders and no variables.
 #[cfg(unix)]
@@ -139,7 +119,7 @@ pub fn find(bin: &str, folders: &[&str]) -> Option<PathBuf> {
     {
         return Some(gh.into());
     }
-    let home = super::home_path("");
+    let home = brigadier_frames::system::home_path("");
     let path = login().path;
     // shortcut: npm's default prefix only, not one a user's .npmrc moves; read `npm prefix -g` if one shows up.
     let npm = std::env::var_os("APPDATA")
@@ -199,106 +179,6 @@ fn is_exe(p: &Path) -> bool {
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// Runs a probe to its end or kills its whole group after `secs`. Stdin is closed, so a probe
-/// that asks a question fails instead of waiting.
-pub fn run(command: &mut Command, secs: u64) -> Result<Output, String> {
-    run_until(command, secs, &AtomicBool::new(false))
-}
-
-/// `run`, also ended as soon as `stop` is set, so whoever waits on it can leave at once.
-pub fn run_until(command: &mut Command, secs: u64, stop: &AtomicBool) -> Result<Output, String> {
-    run_fed(command, secs, stop, None)
-}
-
-/// `run_until` with `input` written to its stdin, which then closes.
-pub fn run_fed(
-    command: &mut Command,
-    secs: u64,
-    stop: &AtomicBool,
-    input: Option<&str>,
-) -> Result<Output, String> {
-    let stdin = match input {
-        Some(_) => Stdio::piped(),
-        None => Stdio::null(),
-    };
-    let child = command
-        .stdin(stdin)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = brigadier_frames::spawn::alone(child)
-        .map_err(|e| brigadier_frames::spawn::spawn_error(child, e))?;
-    if let (Some(text), Some(mut w)) = (input.map(String::from), child.stdin.take()) {
-        std::thread::spawn(move || {
-            use std::io::Write;
-            let _ = w.write_all(text.as_bytes());
-        });
-    }
-    let done = std::sync::Arc::new((std::sync::Mutex::new(2u8), std::sync::Condvar::new()));
-    let pipe = |r: Option<Box<dyn Read + Send>>| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let done = std::sync::Arc::clone(&done);
-        std::thread::spawn(move || {
-            let mut buf = vec![];
-            if let Some(mut r) = r {
-                let _ = r.read_to_end(&mut buf);
-            }
-            let _ = tx.send(buf);
-            let (lock, cvar) = &*done;
-            let mut left = lock.lock().unwrap_or_else(|e| e.into_inner());
-            *left = left.saturating_sub(1);
-            if *left == 0 {
-                cvar.notify_one();
-            }
-        });
-        rx
-    };
-    let out = pipe(child.stdout.take().map(|s| Box::new(s) as _));
-    let err = pipe(child.stderr.take().map(|s| Box::new(s) as _));
-    let deadline = Instant::now() + Duration::from_secs(secs);
-    let mut wait = Duration::from_millis(1);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline && !stop.load(Ordering::SeqCst) => {
-                let (lock, cvar) = &*done;
-                let left = lock.lock().unwrap_or_else(|e| e.into_inner());
-                if *left > 0 {
-                    let _ = cvar.wait_timeout(left, wait);
-                    wait = (wait * 2).min(Duration::from_millis(15));
-                } else {
-                    drop(left);
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            }
-            _ => {
-                brigadier_frames::spawn::kill_tree(child.id());
-                let _ = child.wait();
-                if stop.load(Ordering::SeqCst) {
-                    return Err("stopped".into());
-                }
-                return Err(format!("timed out after {secs} s"));
-            }
-        }
-    };
-    // Drain pipes cleanly once the child has exited; never call `kill_tree(child.id())` after
-    // `try_wait` already reaped the child (the PID may have been reused), and never silently
-    // return empty output on timeout.
-    let drain = deadline
-        .saturating_duration_since(Instant::now())
-        .max(Duration::from_secs(5));
-    let stdout = out
-        .recv_timeout(drain)
-        .map_err(|_| format!("timed out draining stdout after {secs} s"))?;
-    let stderr = err
-        .recv_timeout(drain)
-        .map_err(|_| format!("timed out draining stderr after {secs} s"))?;
-    Ok(Output {
-        status,
-        stdout,
-        stderr,
-    })
-}
-
 /// The git repository a folder is in: its top folder, found by walking up to a `.git`.
 pub fn repo(dir: &Path) -> Option<PathBuf> {
     dir.is_absolute()
@@ -316,7 +196,7 @@ pub fn first_field(path: &Path, key: &[&str]) -> Option<String> {
         .take(20)
         .map_while(Result::ok)
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(&l).ok())
-        .map(|v| super::s(&v, key).to_string())
+        .map(|v| brigadier_frames::system::s(&v, key).to_string())
         .find(|s| !s.is_empty())
 }
 
@@ -340,58 +220,10 @@ pub fn newest(dir: &Path, suffix: &str, depth: u32, limit: usize) -> Vec<PathBuf
     all.into_iter().take(limit).map(|(_, p)| p).collect()
 }
 
-/// The first `https` link a sign-in printed, up to a space or a control character (a terminal
-/// link's own escape ends it).
-pub fn code_page(out: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(out);
-    let start = text.find("https://")?;
-    let page = text[start..]
-        .chars()
-        .take_while(|c| !c.is_whitespace() && !c.is_control());
-    Some(page.collect())
-}
-
 /// The version npm's `tag` of `package` names, as its updater installs it; None offline or on any
 /// failure, so nothing is offered then. Cached in memory to avoid redundant `curl` calls.
 pub fn npm_latest(package: &str, tag: &str) -> Option<String> {
     crate::version::npm_latest(package, tag)
-}
-
-/// Whether `latest` is a newer version than `current`, each as its CLI words it ("2.1.322 (Claude
-/// Code)", "codex-cli 0.9"): their first dotted numbers, part by part. One that doesn't read is
-/// never newer.
-pub fn newer(latest: &str, current: &str) -> bool {
-    let parts = |v: &str| -> Option<Vec<u64>> {
-        let v = &v[v.find(|c: char| c.is_ascii_digit())?..];
-        let end = v
-            .find(|c: char| !c.is_ascii_digit() && c != '.')
-            .unwrap_or(v.len());
-        v[..end].split('.').map(|p| p.parse().ok()).collect()
-    };
-    matches!((parts(latest), parts(current)), (Some(l), Some(c)) if l > c)
-}
-
-/// Other Unix systems need no extra system variables.
-#[cfg(all(unix, not(target_os = "linux")))]
-pub fn system_env() -> Vec<(String, String)> {
-    Vec::new()
-}
-
-/// The desktop session an agent, browser opener or terminal command belongs to.
-#[cfg(target_os = "linux")]
-pub fn system_env() -> Vec<(String, String)> {
-    [
-        "DISPLAY",
-        "WAYLAND_DISPLAY",
-        "XDG_RUNTIME_DIR",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "XDG_DATA_DIRS",
-        // KDE picks the default browser from kde-mimeapps.list only when it knows it is KDE.
-        "XDG_CURRENT_DESKTOP",
-    ]
-    .into_iter()
-    .filter_map(|k| Some((k.into(), std::env::var(k).ok()?)))
-    .collect()
 }
 
 /// PATH's separator.

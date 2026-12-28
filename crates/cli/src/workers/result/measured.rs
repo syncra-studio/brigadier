@@ -363,7 +363,7 @@ pub(super) fn measured_in(
     {
         Some(r) => {
             // A piped or chained `brigadier check`: its own exit, as kept for HEAD [D45].
-            let cmds = || core::adapters::checks(&r.command);
+            let cmds = || brigadier_frames::commands::checks(&r.command);
             // Its own run's exit, as its `brigadier check` recorded it while it ran, else as kept for HEAD.
             let from = r.began.max(began);
             let own = || crate::check::recorded(dir, &cmds(), from, r.at.saturating_add(5_000));

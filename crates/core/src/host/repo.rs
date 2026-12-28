@@ -39,7 +39,7 @@ impl Repo {
 
     /// The host's compare URL for `head` against `base` (or the default branch when `base` is empty).
     pub(super) fn compare_url(&self, base: &str, head: &str) -> String {
-        let enc = crate::adapters::encode;
+        let enc = brigadier_frames::system::encode;
         match self.kind {
             Kind::GitLab => match base.is_empty() {
                 true => format!("{}/-/compare?from=&to={}", self.url(), enc(head)),

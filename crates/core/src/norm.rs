@@ -2,7 +2,9 @@
 //! be re-run over any old log. Output is untrusted: bad UTF-8 and huge lines become items, never panics.
 
 use crate::adapters::{self, Event};
+use brigadier_frames::commands;
 use brigadier_frames::log::{self, Frame};
+use brigadier_frames::system;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -93,7 +95,7 @@ impl Norm {
                     self.backend = b.into();
                 }
                 if let Some(cid) = v["cid"].as_str().filter(|_| v["ack"] == true) {
-                    self.acks.push((adapters::uuid_of(cid), cid.into()));
+                    self.acks.push((system::uuid_of(cid), cid.into()));
                 }
                 emit(
                     self,
@@ -286,7 +288,7 @@ impl Norm {
                 Event::ToolStart(mut t) => {
                     // A worker's plugin call through the relay is that plugin's step [D567, D768].
                     if t.step == "run"
-                        && let Some((server, tool, args)) = adapters::relay_call(&t.input)
+                        && let Some((server, tool, args)) = commands::relay_call(&t.input)
                     {
                         (t.step, t.name, t.server, t.input) = ("other", tool, Some(server), args);
                         t.command.clear();

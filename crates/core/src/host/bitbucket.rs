@@ -6,7 +6,7 @@ use super::bitbucket_auth::{BbAuth, api_json, api_raw, credential, no_bb};
 use super::reader::Reader;
 use super::row::{ChecksRead, Facts, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo};
-use crate::adapters::{encode, iso_ms};
+use brigadier_frames::system::{encode, iso_ms};
 use serde_json::{Value, json};
 
 pub(super) fn bb_login(user: &Value) -> Option<String> {

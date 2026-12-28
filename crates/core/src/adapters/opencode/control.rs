@@ -1,8 +1,9 @@
 //! What OpenCode's server is told: the model, the level as its permission rules, messages and
 //! answers.
 
-use super::super::{ModelInfo, s};
+use super::super::ModelInfo;
 use crate::{Run, Spec};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 mod naked;
@@ -12,7 +13,7 @@ mod naked;
 /// AGENTS.md, else `~/.claude/CLAUDE.md`; each folder's AGENTS.md, else CLAUDE.md.
 pub fn rule_files(spec: &Spec) -> String {
     use crate::standing::rules;
-    let home = crate::adapters::home_path;
+    let home = brigadier_frames::system::home_path;
     let global = [
         home(".config/opencode/AGENTS.md"),
         home(".claude/CLAUDE.md"),
@@ -36,7 +37,7 @@ pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String
     let mut config =
         json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
     // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
-    if super::super::setup::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
+    if brigadier_frames::system::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
         // shortcut: a model picked live keeps the buffer its launch's window gave (OpenCode's
         // config is read at start); one with a smaller window ignores a buffer it can't leave
         // and keeps OpenCode's own 15%. Upgrade once OpenCode takes config changes live.
@@ -67,7 +68,7 @@ pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String
     // Codex [D209]: OpenCode starts every one it's given with the session, and keeps it.
     if let Some(kit) = crate::library::kit(spec, &[], true) {
         // The user's own config alone: a project's names programs, and the naked launch reads none.
-        let user = super::super::home_path(".config/opencode");
+        let user = brigadier_frames::system::home_path(".config/opencode");
         let own = super::commands::mcp_servers(&user);
         library(&mut config, &kit, &own);
     }
@@ -376,7 +377,7 @@ pub(super) fn probe(
         .env_clear()
         .envs(probe_env(exe, keys))
         .current_dir(cwd);
-    super::super::setup::run(&mut command, secs)
+    brigadier_frames::system::run(&mut command, secs)
 }
 
 /// Standalone Windows install from npm's `@opencode/cli-windows-*` package using PowerShell and

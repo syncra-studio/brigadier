@@ -123,7 +123,7 @@ fn git_in(cwd: &str) -> Command {
 
 /// A git command's output in the session's folder; empty outside a repository or past its time.
 pub(super) fn git(cwd: &str, args: &[&str]) -> String {
-    let out = crate::adapters::setup::run(git_in(cwd).args(args), GIT_SECS);
+    let out = brigadier_frames::system::run(git_in(cwd).args(args), GIT_SECS);
     out.ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())

@@ -6,6 +6,7 @@
 use super::{folders_of, profiles, str};
 use brigadier_core::library;
 use brigadier_core::{adapters, projects};
+use brigadier_frames::system;
 use serde_json::{Map, Value, json};
 use std::io;
 use std::path::Path;
@@ -242,7 +243,7 @@ pub(super) fn is(k: &Value, name: &str) -> bool {
 /// library holds one of its name, URL or command. A server of an added account's profile is
 /// found too, so one only that profile has joins the one list [D62, D110].
 fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value> {
-    let home = adapters::home_path("");
+    let home = system::home_path("");
     let agents: Vec<_> = crate::setup::available().into_iter().collect();
     let skills = |a: &dyn adapters::Adapter, folder: Option<&Path>| -> Vec<Value> {
         (a.fixed_commands(folder, None).into_iter())

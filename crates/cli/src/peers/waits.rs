@@ -92,7 +92,10 @@ pub(crate) fn end_of(data: &Path, me: &str, to: &str) -> io::Result<String> {
             "Stopped: this exchange between sessions reached 8 hops. End your turn: it goes on with the user.",
         ));
     }
-    let mid = format!("w{}", core::adapters::uuid()[..13].replace('-', ""));
+    let mid = format!(
+        "w{}",
+        brigadier_frames::system::uuid()[..13].replace('-', "")
+    );
     let w = Wait {
         mid: mid.clone(),
         me: me.into(),

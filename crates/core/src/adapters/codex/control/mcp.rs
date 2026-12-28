@@ -86,7 +86,8 @@ pub(in crate::adapters::codex) fn skills(
 /// host_roots.rs), then each plugin's on as `<plugin>:<skill>` [D60]; computer use's left out, as
 /// its launches turn those plugins off [D943].
 fn skill_roots(cwd: Option<&Path>, run: Option<&crate::Run>) -> Vec<(PathBuf, String)> {
-    use crate::adapters::{cli_home, home_path, own_home};
+    use crate::adapters::{cli_home, own_home};
+    use brigadier_frames::system::home_path;
     let home = run.map_or_else(|| own_home(".codex"), |s| cli_home(s, ".codex", ""));
     let data = run.map_or_else(crate::data_dir, |s| crate::data_of(s));
     let own = (cwd.into_iter().flat_map(crate::adapters::files::up_to_repo))

@@ -138,7 +138,7 @@ fn migrate_resume(spec: &Run, from: &Path, app: &Path, id: &str) -> Result<(), S
     }
     std::fs::create_dir_all(&dst_convs).map_err(|e| fail(&dst_convs, e))?;
     let src_db = src_app.join("conversations").join(format!("{id}.db"));
-    let tmp = dst_convs.join(format!(".{id}.{}.tmp", crate::adapters::uuid()));
+    let tmp = dst_convs.join(format!(".{id}.{}.tmp", brigadier_frames::system::uuid()));
     let copy_db = || -> Result<(), String> {
         std::fs::copy(&src_db, &tmp).map_err(|e| fail(&src_db, e))?;
         for suffix in ["-wal", "-shm"] {

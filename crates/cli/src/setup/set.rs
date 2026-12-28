@@ -14,7 +14,12 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         let a = core::adapters::get(provider)
             .ok_or_else(|| io::Error::other("Choose a supported agent."))?;
         if let Some(account) = account {
-            crate::accounts::for_account(data, a, account, &core::adapters::home_path(""))?;
+            crate::accounts::for_account(
+                data,
+                a,
+                account,
+                &brigadier_frames::system::home_path(""),
+            )?;
         } else if a.accounts().is_some() {
             return Err(io::Error::other("Choose an account for this agent."));
         }

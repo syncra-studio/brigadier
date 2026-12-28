@@ -105,7 +105,7 @@ pub fn recover(data: &Path, file: &Path) -> io::Result<()> {
 }
 
 fn keep(file: &Path, backup: &Path) -> io::Result<()> {
-    let kept = backup.with_added_extension(format!("{}.kept", crate::adapters::uuid()));
+    let kept = backup.with_added_extension(format!("{}.kept", brigadier_frames::system::uuid()));
     fs::rename(backup, &kept)?;
     eprintln!(
         "brigadier: ambiguous settings recovery for {}; keeping {}",

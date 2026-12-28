@@ -11,6 +11,7 @@ use crate::control::{Going, enter};
 use crate::{accounts, settings};
 use brigadier_core::{Spec, adapters};
 use brigadier_frames::log::now_ms;
+use brigadier_frames::system;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -107,7 +108,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         let data: PathBuf = data.into();
         thread::spawn(move || {
             let _going = going;
-            let home = adapters::home_path("");
+            let home = system::home_path("");
             if let Ok(a) = accounts::agent(&agent) {
                 thread::scope(|s| {
                     for job in &jobs {

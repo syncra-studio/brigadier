@@ -1,7 +1,8 @@
 //! Antigravity CLI launch config, stdin commands for its ACP helper, MCP discovery, and skills.
 
-use super::super::{Delivery, base_env, cli_home, denied, files, home_path, s, stopped};
+use super::super::{Delivery, base_env, cli_home, denied, files, stopped};
 use crate::Run;
+use brigadier_frames::system::{home_path, s};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

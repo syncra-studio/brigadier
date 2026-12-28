@@ -4,9 +4,9 @@
 //! accounts apart [D43].
 
 use crate::{flag, setup, switching, usage};
-use brigadier_core::account::account_slot;
 use brigadier_core::adapters::{self, Adapter, probe_as};
-use brigadier_core::{self as core, Run, SETUP, Spec, account_home};
+use brigadier_core::{self as core, Run, SETUP, Spec, account::account_slot, account_home};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{fs, io, path::Path, sync::Mutex};
 
@@ -287,7 +287,7 @@ fn add(
         .ok_or_else(|| io::Error::other(format!("{} is not installed", a.label())))?;
     // Before its home is made, so one that can't be listed leaves none.
     drop(change(data)?);
-    let id = format!("a{}", &adapters::uuid()[..8]);
+    let id = format!("a{}", &system::uuid()[..8]);
     let home = account_home(data, &id);
     let mut folder = fs::DirBuilder::new();
     folder.recursive(true);
@@ -395,7 +395,7 @@ fn take_away(
     let linked = link::unlinking(data, a, id, &ids)?;
     let c = match (&linked, skip_check) {
         (Some(_), _) | (_, true) => Value::Null,
-        (None, false) => check(a, data, id, &adapters::home_path("").display().to_string()),
+        (None, false) => check(a, data, id, &system::home_path("").display().to_string()),
     };
     if c["signed_in"] == true {
         match (c["kept_apart"] == true, a.accounts(), a.exe()) {

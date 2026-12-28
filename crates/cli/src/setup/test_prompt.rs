@@ -7,6 +7,7 @@
 use brigadier_core::adapters::{self, Adapter};
 use brigadier_core::{Run, Spec, writer};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -51,7 +52,7 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
         ..Default::default()
     });
     run.account = on.account;
-    run.cid = Some(adapters::uuid());
+    run.cid = Some(system::uuid());
     let active = brigadier_frames::wait_lock(&dir.join("writer.lock"))?;
     // Clean up any prior leftover records before starting.
     for (_, _, id, paths) in writer::left(&dir) {
@@ -75,7 +76,7 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
         Ok(_) => json!({"ok": true, "passed": true}),
         Err(failure) => {
             // Its last line, the CLI's own words, without the terminal's escapes.
-            let reason = adapters::setup::reason(failure.why.as_bytes()).unwrap_or(failure.why);
+            let reason = system::reason(failure.why.as_bytes()).unwrap_or(failure.why);
             let kind = adapters::classify(&reason);
             let signed_out = failure.sign_in || matches!(kind, Some(adapters::Event::SignIn(_)));
             // It works all the same: a limit ends by itself, and its local models need no account.

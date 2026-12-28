@@ -3,7 +3,7 @@
 use super::super::bitbucket_auth::{BbAuth, api_json};
 use super::super::row::{ChecksRead, same_commit};
 use super::super::{GH_SECS, Repo, split_pr_url};
-use crate::adapters::iso_ms;
+use brigadier_frames::system::iso_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 

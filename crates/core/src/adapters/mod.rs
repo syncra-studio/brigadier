@@ -12,7 +12,6 @@ pub mod links;
 mod model;
 mod opencode;
 pub mod overhead;
-mod programs;
 pub mod reach;
 pub mod review;
 mod rewind;
@@ -22,18 +21,16 @@ mod shell;
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
-    SKIPPED, account_connectors, change, counts, denied, drop_lines, encode, fill_random,
-    home_path, own_file, own_home, pages, question, repeat, s, sha1, stopped, under, up_to_repo,
-    user_hooks, uuid, uuid_of,
+    SKIPPED, account_connectors, change, counts, denied, drop_lines, own_file, own_home, pages,
+    question, repeat, stopped, under, up_to_repo, user_hooks,
 };
 pub use model::{
-    Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, iso_ms,
-    map_effort, mark_superseded, sort_efforts,
+    Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, map_effort,
+    mark_superseded, sort_efforts,
 };
-pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
-pub use shell::{relay_call, shell_step, unwrap_shell};
+pub use shell::shell_step;
 
 use crate::Run;
 use serde_json::{Value, json};
@@ -354,7 +351,7 @@ pub trait Adapter: Sync {
     }
     /// Its MCP servers in `spec`'s profile (an added account's home, else the computer's), and `folder`'s own.
     fn mcp_profile(&self, _spec: &Run, folder: Option<&Path>) -> Vec<Value> {
-        self.mcp_servers(folder.unwrap_or(&home_path("")))
+        self.mcp_servers(folder.unwrap_or(&brigadier_frames::system::home_path("")))
     }
     /// Every server of its own config its launch of `spec` may start, those only its CLI runs too:
     /// none of them is work left running [D105, D114].

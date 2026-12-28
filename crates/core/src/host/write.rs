@@ -96,7 +96,10 @@ pub fn actions_for(data: &Path, id: &str, target: &str) -> io::Result<Pr> {
         super::repo(&format!("https://{at}"))
             .ok_or_else(|| io::Error::other("Unknown repository host."))?,
     );
-    pr.dir = pr.dir.join("ci").join(crate::adapters::encode(&at));
+    pr.dir = pr
+        .dir
+        .join("ci")
+        .join(brigadier_frames::system::encode(&at));
     Ok(pr)
 }
 

@@ -116,7 +116,7 @@ pub fn pin(run: &mut Run, backend: &str, resumed: bool) {
     kept.insert(backend.into(), run.told.on.clone().into());
     kept.insert("last".into(), run.told.on.clone().into());
     if !resumed {
-        kept.insert("launch".into(), crate::adapters::uuid().into());
+        kept.insert("launch".into(), brigadier_frames::system::uuid().into());
     }
     // Send waits on this, so only a change is written.
     if kept != before {

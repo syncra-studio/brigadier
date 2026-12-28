@@ -117,10 +117,10 @@ pub fn default_data_dir() -> PathBuf {
     if cfg!(target_os = "linux") {
         return (std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
             .filter(|d| d.is_absolute())
-            .unwrap_or_else(|| adapters::home_path(".local/share"))
+            .unwrap_or_else(|| brigadier_frames::system::home_path(".local/share"))
             .join("Brigadier");
     }
-    adapters::home_path("Library/Application Support/Brigadier")
+    brigadier_frames::system::home_path("Library/Application Support/Brigadier")
 }
 
 /// `%LOCALAPPDATA%\Brigadier`: sessions hold logs and worktrees, which are data, and a roaming
@@ -129,7 +129,7 @@ pub fn default_data_dir() -> PathBuf {
 pub fn default_data_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| adapters::home_path("AppData/Local"))
+        .unwrap_or_else(|| brigadier_frames::system::home_path("AppData/Local"))
         .join("Brigadier")
 }
 

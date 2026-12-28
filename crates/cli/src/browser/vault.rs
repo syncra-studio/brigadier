@@ -410,7 +410,7 @@ fn label_for(label: &str, origin: &str, username: &str) -> String {
 fn blank(kind: &str, source: &str) -> CredentialItem {
     let now = now_ms();
     CredentialItem {
-        id: format!("cred-{}", &core::adapters::uuid()[..12]),
+        id: format!("cred-{}", &brigadier_frames::system::uuid()[..12]),
         kind: kind.to_owned(),
         label: String::new(),
         origin: String::new(),

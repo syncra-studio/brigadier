@@ -6,6 +6,7 @@ mod go;
 use super::place::{account_for, fell_back, place};
 use super::receipt::label;
 use super::*;
+use brigadier_frames::system;
 use go::go;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
@@ -67,7 +68,7 @@ pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
         return Ok(());
     }
     if let Some(at) = hold["resets"].as_u64().filter(|_| hold["wait"] == true) {
-        let id = format!("hold-{}", &adapters::uuid()[..8]);
+        let id = format!("hold-{}", &system::uuid()[..8]);
         let note = json!({"event": "hold", "phase": "waiting", "id": id, "why": hold["why"],
             "choice": format!("Wait until {}", clock(at)), "resets": at, "use": hold["use"], "job": hold["job"]});
         return owner::call(data, wid, json!({"op": "note", "data": note})).map(|_| ());
@@ -79,7 +80,7 @@ pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
 /// Writes a hold's card, replacing any standing one in the same note (the fold keeps the last),
 /// so no moment has none: its id, and the words its parent is told.
 fn draw(data: &Path, wid: &str, hold: &Value) -> io::Result<(String, String)> {
-    let id = format!("hold-{}", &adapters::uuid()[..8]);
+    let id = format!("hold-{}", &system::uuid()[..8]);
     // A card drawn again keeps its first one's word on whether the reset was known.
     let known = hold["resets"].as_u64().filter(|_| hold["guessed"] != true);
     let until = hold["resets"].as_u64().unwrap_or(log::now_ms() + SKIP_MS);

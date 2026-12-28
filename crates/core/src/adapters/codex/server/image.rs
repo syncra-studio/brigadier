@@ -1,7 +1,7 @@
 //! Codex's generated image, kept in the session's folder [D289].
 
-use crate::adapters::home_path;
 use crate::images;
+use brigadier_frames::system::home_path;
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;

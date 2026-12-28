@@ -21,7 +21,7 @@ pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
     let mut cmd = core::git::command(Path::new(dir));
     // No lock on an index its worker's own git may be using.
     cmd.env("GIT_OPTIONAL_LOCKS", "0").args(args);
-    let out = core::adapters::setup::run(&mut cmd, 30).ok()?;
+    let out = brigadier_frames::system::run(&mut cmd, 30).ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())

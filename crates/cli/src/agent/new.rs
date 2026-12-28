@@ -8,6 +8,7 @@ use super::refuse;
 use crate::{control, models, owner, peers, queue, routing, side, title, workers};
 use brigadier_core::{self as core, Spec, adapters, worktrees};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -250,7 +251,7 @@ fn reserve(
     let level = level(&at_level, &run.backend)?.map(String::from);
 
     let id = loop {
-        let id = format!("s-{}", &adapters::uuid()[..8]);
+        let id = format!("s-{}", &system::uuid()[..8]);
         if !core::session_dir(data, &id).exists() {
             break id;
         }

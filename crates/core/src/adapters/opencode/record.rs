@@ -1,8 +1,8 @@
 //! OpenCode's own record of a session: whether it's still there, and what it holds.
 
 use super::{OpenCode, sha1};
-use crate::adapters::{home_path, s};
 use crate::{Run, Spec};
+use brigadier_frames::system::{home_path, s};
 use rusqlite::{Connection, Error, OpenFlags};
 use serde_json::Value;
 use std::path::PathBuf;

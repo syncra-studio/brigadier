@@ -2,9 +2,9 @@
 //! Copies `.worktreeinclude` files [D178] and runs trusted project setup before the first turn
 //! [D166, D202, D211]. `worktree.json` records each owned piece for rollback and delete [D35, D181].
 
-use crate::adapters::setup;
 pub use crate::worktree_setup::{SCRIPT_FILES, Startup, setup_state, wrap};
 use crate::{Spec, ids, projects, session_dir, write_atomic};
+use brigadier_frames::system;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io;
@@ -139,7 +139,7 @@ pub(crate) fn with_hooks_in(dir: &Path, path: Option<&std::ffi::OsStr>) -> Comma
 fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
     let mut command = command(dir);
     command.args(args);
-    let out = setup::run(&mut command, checkpoint::secs(args)).map_err(io::Error::other)?;
+    let out = system::run(&mut command, checkpoint::secs(args)).map_err(io::Error::other)?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return err(format!("git {}: {why}", args.join(" ")));

@@ -2,8 +2,9 @@
 //! `review` → `review/start`, `goal` → `thread/goal/*`, `init` → its init prompt as a turn. Their
 //! descriptions are its TUI's (codex-rs/tui/src/slash_command.rs).
 
-use crate::adapters::{Delivery, Retune, uuid};
+use crate::adapters::{Delivery, Retune};
 use crate::{Run, Spec};
+use brigadier_frames::system::uuid;
 use serde_json::{Value, json};
 
 /// Codex's own `/init` prompt (codex-rs/tui/assets/prompt_for_init_command.md, Apache-2.0).

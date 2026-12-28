@@ -3,9 +3,10 @@
 use super::Seed;
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Done, Event, Failed, Landing, Launch, ModelInfo,
-    Retune, Rewound, Timing, Tool, Who, base_env, change, s, shell_step,
+    Retune, Rewound, Timing, Tool, Who, base_env, change, shell_step,
 };
 use crate::{Run, Spec};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -63,7 +64,7 @@ impl Adapter for Fake {
     /// login: `~/.brigadier-fake/servers`), so a move between logins shows what it changes [D225].
     fn mcp_profile(&self, spec: &Run, _folder: Option<&Path>) -> Vec<Value> {
         let file = spec.account.as_ref().map_or_else(
-            || super::home_path(".brigadier-fake/servers"),
+            || brigadier_frames::system::home_path(".brigadier-fake/servers"),
             |(_, home)| home.join("servers"),
         );
         (std::fs::read_to_string(file).unwrap_or_default().lines())

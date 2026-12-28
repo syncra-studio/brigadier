@@ -4,7 +4,9 @@
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::{claude, guard, s, unwrap_shell};
+use crate::adapters::{claude, guard};
+use brigadier_frames::commands::unwrap_shell;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};

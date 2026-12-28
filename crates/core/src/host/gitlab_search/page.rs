@@ -4,7 +4,7 @@ use super::super::GH_SECS;
 use super::super::cache;
 use super::super::gitlab::glab_json;
 use super::{PAGE, mr_identity, search_node};
-use crate::adapters::iso_ms;
+use brigadier_frames::system::iso_ms;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;

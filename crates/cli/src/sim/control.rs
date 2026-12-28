@@ -239,7 +239,7 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
             c.args(["simctl", "pbcopy", udid]);
             let text = req["text"].as_str().unwrap_or("");
             let stop = std::sync::atomic::AtomicBool::new(false);
-            match brigadier_core::adapters::setup::run_fed(&mut c, 30, &stop, Some(text)) {
+            match brigadier_frames::system::run_fed(&mut c, 30, &stop, Some(text)) {
                 Ok(o) if o.status.success() => Ok(json!({})),
                 _ => Err("The clipboard couldn't be set: try again.".into()),
             }

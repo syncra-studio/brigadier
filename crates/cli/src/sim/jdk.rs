@@ -7,6 +7,7 @@
 
 use super::sdk::{Zip, fetch};
 use brigadier_core::adapters::setup;
+use brigadier_frames::system;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -66,7 +67,7 @@ pub(super) fn system() -> Option<(String, PathBuf)> {
         .map(|h| PathBuf::from(h).join("bin").join(exe("java")))
         .filter(|j| j.is_file());
     let java = home.or_else(|| setup::find("java", &[]))?;
-    let o = setup::run(
+    let o = system::run(
         Command::new(java).args(["-XshowSettings:properties", "-version"]),
         15,
     )
@@ -127,14 +128,14 @@ pub(super) fn install(
     let unpacked = done.and_then(|()| {
         let mut tar = brigadier_frames::spawn::windowless("tar");
         tar.arg("-xzf").arg(&file).arg("-C").arg(part.join("home"));
-        let o = setup::run(tar.args(["--strip-components", "1"]), 300)?;
+        let o = system::run(tar.args(["--strip-components", "1"]), 300)?;
         o.status
             .success()
             .then_some(())
             .ok_or("The JDK didn't unpack.".to_string())?;
         let _ = fs::remove_dir_all(data.join("jdk"));
         fs::rename(part.join("home"), data.join("jdk")).map_err(|e| e.to_string())?;
-        setup::jdk_home(data)
+        system::jdk_home(data)
             .map(|_| ())
             .ok_or("The JDK unpacked without java in it.".into())
     });

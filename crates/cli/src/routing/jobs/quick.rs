@@ -3,6 +3,7 @@
 
 use super::*;
 use brigadier_core::standing::extensions::QUICK_DOES;
+use brigadier_frames::system;
 use std::collections::BTreeSet;
 
 const NAME: usize = 40;
@@ -132,7 +133,7 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
             if is_builtin_id(&inferred) && !seen_ids.contains(&inferred) {
                 inferred
             } else {
-                format!("job-{}", &adapters::uuid()[..8])
+                format!("job-{}", &system::uuid()[..8])
             }
         };
         let was_blank = by_id(now, &id).is_some_and(|o| str_of(o, "for").trim().is_empty());

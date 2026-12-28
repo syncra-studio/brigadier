@@ -1,7 +1,8 @@
 //! A turn as its stream reads: which inputs it took, and how it ended.
 
-use super::super::{Event, classify, pages, s, uuid_of};
+use super::super::{Event, classify, pages};
 use super::{commands, control, models, tools};
+use brigadier_frames::system::{s, uuid_of};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 

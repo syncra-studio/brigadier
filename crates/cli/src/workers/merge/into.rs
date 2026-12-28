@@ -206,7 +206,7 @@ pub(super) fn git(dir: &str, args: &[&str]) -> Option<String> {
 fn run(dir: &str, args: &[&str]) -> Option<(i32, String, String)> {
     let mut cmd = core::git::command(Path::new(dir));
     cmd.args(args);
-    let out = core::adapters::setup::run(&mut cmd, 60).ok()?;
+    let out = brigadier_frames::system::run(&mut cmd, 60).ok()?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
     Some((out.status.code()?, text(&out.stdout), text(&out.stderr)))
 }

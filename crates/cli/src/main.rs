@@ -26,7 +26,7 @@ fn main() {
     #[cfg(windows)]
     brigadier_frames::win::private_handles();
     #[cfg(windows)]
-    for (key, value) in brigadier_core::adapters::setup::long_paths() {
+    for (key, value) in brigadier_frames::system::long_paths() {
         unsafe { env::set_var(key, value) };
     }
     let args: Vec<String> = env::args().skip(1).collect();

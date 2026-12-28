@@ -2,10 +2,11 @@
 
 use super::Claude;
 use crate::adapters::setup::{first_field, newest};
-use crate::adapters::{Cut, Failed, Fork, Forked, Rewound, cli_home, drop_lines, s};
+use crate::adapters::{Cut, Failed, Fork, Forked, Rewound, cli_home, drop_lines};
 use crate::fold::Boundary;
 use crate::{Run, Spec};
 use brigadier_frames::log;
+use brigadier_frames::system::s;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::{fs, io};

@@ -263,7 +263,7 @@ pub fn claim(spec: &Spec, name: &str) -> io::Result<String> {
         let mut cmd = git::command(&f);
         cmd.env("GIT_OPTIONAL_LOCKS", "0")
             .args(["status", "--porcelain"]);
-        crate::adapters::setup::run(&mut cmd, 30).is_ok_and(|o| !o.stdout.is_empty())
+        brigadier_frames::system::run(&mut cmd, 30).is_ok_and(|o| !o.stdout.is_empty())
     });
     if dirty {
         out += "\nYour parent's uncommitted edits in this repo aren't in your copy.";

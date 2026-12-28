@@ -257,7 +257,10 @@ pub(super) fn write(
         return Ok(());
     }
     let res = Res {
-        id: format!("r{}", core::adapters::uuid()[..13].replace('-', "")),
+        id: format!(
+            "r{}",
+            brigadier_frames::system::uuid()[..13].replace('-', "")
+        ),
         wid: wid.into(),
         turn: ask.into(),
         how: "asks".into(),

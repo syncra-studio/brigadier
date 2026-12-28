@@ -3,8 +3,9 @@
 //! requests (a stop, a new level or model) get a reply by theirs. Shapes per the Agent SDK's
 //! public docs and types (code.claude.com/docs/en/agent-sdk/user-input).
 
-use super::super::{Delivery, Event, Retune, s, uuid};
+use super::super::{Delivery, Event, Retune};
 use crate::{Run, Spec};
+use brigadier_frames::system::{s, uuid};
 use serde_json::{Value, json};
 use std::path::Path;
 

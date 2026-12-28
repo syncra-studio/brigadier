@@ -9,14 +9,14 @@ use std::path::Path;
 
 /// Whether Codex `v` takes the shell guard: from 0.135, never one whose version can't be read.
 fn guarded(v: &str) -> bool {
-    let newer = crate::adapters::setup::newer;
+    let newer = brigadier_frames::system::newer;
     newer(v, "0") && !newer("0.135.0", v)
 }
 
 /// Whether a guard that can't run blocks the call on Codex `v`: from 0.173, where `onFailure` was
 /// proved. Not on Windows: the proof is of the trust key as macOS and Linux write it.
 fn blocks(v: &str) -> bool {
-    let newer = crate::adapters::setup::newer;
+    let newer = brigadier_frames::system::newer;
     !cfg!(windows) && newer(v, "0") && !newer("0.173.0", v)
 }
 
@@ -72,7 +72,7 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
 /// to be 0.150 or later gets the flag: an older one may not know this table under `features`.
 pub(super) fn direct(spec: &Spec, open: &mut Value) {
     let v = crate::cli_version(spec, &super::super::Codex);
-    if crate::adapters::setup::newer("0.150.0", &v) || !crate::adapters::setup::newer(&v, "0") {
+    if brigadier_frames::system::newer("0.150.0", &v) || !brigadier_frames::system::newer(&v, "0") {
         return;
     }
     let mut launch = open["launch"].as_array().cloned().unwrap_or_default();

@@ -15,6 +15,7 @@ use list::{list, missing, tools};
 use reach::reach;
 
 use brigadier_core::{self as core, adapters, projects};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
@@ -132,7 +133,7 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf, c
     // A project's own files (`.mcp.json`, `.codex/config.toml`) name programs: read only once it's
     // trusted, as Settings › Plugins reads them; else each agent's home alone.
     let folder = (project.filter(|p| p.trusted == Some(true)))
-        .map_or_else(|| adapters::home_path(""), |p| PathBuf::from(p.folder));
+        .map_or_else(|| system::home_path(""), |p| PathBuf::from(p.folder));
     let mut all: Vec<Value> = (core::library::on_for(data, id.as_deref()).into_iter())
         .filter(|i| i["kind"] == "server")
         .map(|mut i| {

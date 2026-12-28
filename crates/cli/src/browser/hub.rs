@@ -196,7 +196,7 @@ fn call(owner: &str, driver: &str, label: &str, op: &Value, here: &dyn Fn() -> b
     let Some((conn, out)) = page_for(owner) else {
         return failed("Brigadier's window isn't open, so its browser can't be used now.");
     };
-    let id = core::adapters::uuid();
+    let id = brigadier_frames::system::uuid();
     let (to, answer) = mpsc::channel();
     lock(&HUB.calls).insert(id.clone(), (conn, to));
     let push =

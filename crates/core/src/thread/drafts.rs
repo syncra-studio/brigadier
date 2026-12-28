@@ -1,7 +1,7 @@
 //! A `show_draft` card in its reply's row [D529].
 
 use super::Thread;
-use crate::adapters::s;
+use brigadier_frames::system::s;
 use serde_json::Value;
 
 impl Thread {

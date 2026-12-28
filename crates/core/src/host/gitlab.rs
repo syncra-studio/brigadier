@@ -4,8 +4,8 @@ mod checks;
 
 use super::reader::{Reader, reply};
 use super::row::{ChecksRead, Facts, failed_items, health, tally};
-use super::{GH_SECS, Pr, Repo, cache, setup, tool};
-use crate::adapters::{encode, iso_ms};
+use super::{GH_SECS, Pr, Repo, cache, tool};
+use brigadier_frames::system::{self, encode, iso_ms};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -31,7 +31,7 @@ fn glab(host: &str, args: &[&str], body: Option<&str>, secs: u64) -> Result<Vec<
     let bin = cache::find_cli("glab").ok_or_else(no_glab)?;
     let mut cmd = tool(&bin);
     cmd.args(["api", "--hostname", host]).args(args);
-    let out = setup::run_fed(&mut cmd, secs, &AtomicBool::new(false), body).inspect_err(|_| {
+    let out = system::run_fed(&mut cmd, secs, &AtomicBool::new(false), body).inspect_err(|_| {
         cache::invalidate_cli_if_missing("glab", &bin);
     })?;
     reply(host, out)

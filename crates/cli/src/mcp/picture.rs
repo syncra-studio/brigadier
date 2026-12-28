@@ -15,7 +15,7 @@ pub(super) fn saved(data: &Path, me: &str, part: &Value) -> Option<String> {
         .collect();
     let bytes = STANDARD.decode(part["data"].as_str()?).ok()?;
     let dir = core::session_dir(data, me);
-    let name = format!("picture-{}.{kind}", core::adapters::uuid());
+    let name = format!("picture-{}.{kind}", brigadier_frames::system::uuid());
     let mut file = crate::agent::read::create(&background::tmp(&dir), &name).ok()?;
     file.write_all(&bytes).ok()?;
     let path = background::temp(&dir).join(name);
