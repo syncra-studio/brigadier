@@ -6,6 +6,7 @@
 pub mod secrets;
 
 use crate::Spec;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,12 +20,26 @@ pub fn dir(data: &Path) -> PathBuf {
     data.join("library")
 }
 
+/// The JSON kept at `path`, to be changed and saved again: only a missing file is empty, so one that
+/// can't be read or parsed is never saved over.
+pub fn saved<T: Default + DeserializeOwned>(path: &Path) -> io::Result<T> {
+    let kept = match fs::read(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+        read => read.and_then(|b| Ok(serde_json::from_slice(&b)?)),
+    };
+    kept.map_err(|e| io::Error::other(format!("Couldn't read {}: {e}", path.display())))
+}
+
 /// Every item: `{key, kind: "server"|"skill", name, description, on, scope: {all}|{projects}}`, a
 /// server's `url` or `command` and `args`, and the names of its `secrets`; unknown fields kept.
 pub fn items(data: &Path) -> Vec<Value> {
-    let bytes = fs::read(dir(data).join("items.json")).unwrap_or_default();
-    let v: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    v["items"].as_array().cloned().unwrap_or_default()
+    saved_items(data).unwrap_or_default()
+}
+
+/// `items`, to be changed and saved again.
+pub fn saved_items(data: &Path) -> io::Result<Vec<Value>> {
+    let v: Value = saved(&dir(data).join("items.json"))?;
+    Ok(v["items"].as_array().cloned().unwrap_or_default())
 }
 
 pub fn save(data: &Path, items: &[Value]) -> io::Result<()> {
@@ -36,8 +51,12 @@ pub fn save(data: &Path, items: &[Value]) -> io::Result<()> {
 /// The keys of the skills the user removed, left out though an agent has them [D721]: their own
 /// file, as `items` reads only what's in the library.
 pub fn removed(data: &Path) -> Vec<String> {
-    let bytes = fs::read(dir(data).join("removed.json")).unwrap_or_default();
-    serde_json::from_slice(&bytes).unwrap_or_default()
+    saved_removed(data).unwrap_or_default()
+}
+
+/// `removed`, to be changed and saved again.
+pub fn saved_removed(data: &Path) -> io::Result<Vec<String>> {
+    saved(&dir(data).join("removed.json"))
 }
 
 pub fn save_removed(data: &Path, keys: &[String]) -> io::Result<()> {
@@ -48,9 +67,9 @@ pub fn save_removed(data: &Path, keys: &[String]) -> io::Result<()> {
 
 /// The user's switch and scope of found items no agent has right now, by where they were found
 /// [D721]: `{"<key> <found> <from>": {on?, scope?}}`.
-pub fn switches(data: &Path) -> serde_json::Map<String, Value> {
-    let bytes = fs::read(dir(data).join("switches.json")).unwrap_or_default();
-    serde_json::from_slice(&bytes).unwrap_or_default()
+/// Read only to be changed and saved again.
+pub fn switches(data: &Path) -> io::Result<serde_json::Map<String, Value>> {
+    saved(&dir(data).join("switches.json"))
 }
 
 pub fn save_switches(data: &Path, kept: &serde_json::Map<String, Value>) -> io::Result<()> {

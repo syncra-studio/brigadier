@@ -96,7 +96,7 @@ fn client(data: &Path, key: &str, found: &Found) -> Result<(Client, Option<TcpLi
     let redirect = format!("http://127.0.0.1:{port}/callback");
     let Some(mut c) = oauth::register(found, &redirect)? else {
         // Refused: from now on each agent signs in to it itself [wave4 D2045].
-        let mut items = library::items(data);
+        let mut items = library::saved_items(data).map_err(|e| e.to_string())?;
         for i in items.iter_mut().filter(|i| i["key"] == key) {
             i["sign_in"] = "cli".into();
         }

@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, fs, io, path::Path, sync::Mutex, thread, time::
 /// Lifts the credits marks `works` picks by agent, account and hit, keeping when, so a chat still
 /// at that hit doesn't mark it again.
 pub(super) fn lift(data: &Path, works: impl Fn(&str, &str, u64) -> bool) -> io::Result<()> {
+    // A failed read has no marks to lift, so nothing is saved over it.
     let _one = STORE.lock().unwrap();
     let mut v = load(data);
     let keys: Vec<String> = (v["credits"].as_object().into_iter().flatten())

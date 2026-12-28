@@ -1,6 +1,6 @@
 //! Attach a CLI profile by reference, leaving its login and folder under the user's control.
 
-use super::{STORE, agent, kept_apart, load, save};
+use super::{agent, change, kept_apart, save};
 use brigadier_core::{self as core, adapters::Adapter};
 use brigadier_core::{
     Spec,
@@ -63,8 +63,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         )));
     }
 
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     let entries = v["accounts"].as_array_mut().unwrap();
     if entries
         .iter()

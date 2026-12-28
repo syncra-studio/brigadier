@@ -6,7 +6,7 @@ mod pick;
 pub mod rebirth;
 pub mod reconnect;
 
-use crate::accounts::{STORE, accounts_of, agent, load, save};
+use crate::accounts::{accounts_of, agent, change, load, save};
 use crate::owner;
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
@@ -31,8 +31,7 @@ const SKIP_MS: u64 = 5 * 3600 * 1000;
 /// `switching --agents on|off`: once every account of an agent is out, move to the next agent, or
 /// wait for the reset [D182]. The confirmation before turning it on is the app's.
 pub fn set(data: &Path, args: &[String]) -> io::Result<Value> {
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     // `--accounts`: a limit moves to the agent's other accounts, off till the user turns it on
     // [session-design-research D100].
     for (k, key) in [("--agents", "agents"), ("--accounts", "move_accounts")] {

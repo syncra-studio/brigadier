@@ -1,6 +1,6 @@
 //! Target account and agent selection for automatic limit switching [D51, D182].
 
-use crate::accounts::{STORE, accounts_of, agents, base, check, load, model_key, save, usable};
+use crate::accounts::{accounts_of, agents, base, change, check, model_key, save, usable};
 use brigadier_core::adapters::Adapter;
 use brigadier_core::{Spec, fold::Fold};
 use brigadier_frames::log;
@@ -57,8 +57,7 @@ pub(super) fn mark(
         Some(w) => w.models,
         None => Some(vec![model]).filter(|m| !m[0].is_empty()),
     };
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let (_one, mut v) = change(data)?;
     let key = format!("{b}/{cur}");
     let now = log::now_ms();
     // Each model's mark is its own, with its own reset, beside every model's.
