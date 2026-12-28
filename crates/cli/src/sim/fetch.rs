@@ -5,8 +5,7 @@
 //! cdhash, on Linux and Windows the sha256 of brigadier-android, the one helper there.
 
 use super::lock;
-use crate::download;
-use serde_json::Value;
+use crate::download::{self, Pinned};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -27,39 +26,18 @@ const AGAIN: Duration = Duration::from_secs(60);
 const FIRST: Duration = Duration::from_secs(90);
 
 #[derive(Clone)]
-struct Manifest {
-    url: String,
-    sha256: String,
-    seal: String,
-    size: u64,
+struct Seal {
+    app: String,
     /// brigadier-reader.dex's sha256; a pin from before it has none.
     reader: Option<String>,
 }
 
-/// This build's pin, from the daemon's real build folder; read each time, as a reinstall of the
-/// same build may pin another zip (install.rs). None in a build without one.
-fn manifest() -> Option<Manifest> {
-    let me = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
-    let m: Value =
-        serde_json::from_slice(&fs::read(me.with_file_name("simulator.json")).ok()?).ok()?;
-    let hex = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
-    let sha256 = m["sha256"].as_str()?.to_ascii_lowercase();
-    let mac = cfg!(target_os = "macos");
-    let seal = m[if mac { "cdhash" } else { "exe" }]
-        .as_str()?
-        .to_ascii_lowercase();
-    // One names a folder, the other goes into a code requirement or is compared.
-    if !hex(&sha256, 64) || !hex(&seal, if mac { 40 } else { 64 }) {
-        return None;
-    }
-    Some(Manifest {
-        url: m["url"].as_str()?.into(),
-        sha256,
-        seal,
-        size: m["size"].as_u64().filter(|s| *s > 0)?,
-        reader: (m["reader"].as_str())
-            .map(|r| r.to_ascii_lowercase())
-            .filter(|r| hex(r, 64)),
+fn manifest() -> Option<Pinned<Seal>> {
+    download::pinned("simulator.json", |m| {
+        Some(Seal {
+            app: download::seal(m)?,
+            reader: download::hex(&m["reader"], 64),
+        })
     })
 }
 
@@ -94,7 +72,7 @@ pub(super) fn android(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, S
 /// with none the one app/main/simulator/android-reader/build put beside it. Read each call, no file but the pin.
 pub(super) fn reader() -> Option<String> {
     match manifest() {
-        Some(m) => m.reader,
+        Some(m) => m.seal.reader,
         None => dev_reader().and_then(|d| download::sha256(&d).ok()),
     }
 }
@@ -132,14 +110,14 @@ fn exe(app: &Path) -> PathBuf {
 }
 
 /// Whether APP is the download pinned: its signature on macOS, else its one file's sha256.
-fn sealed(app: &Path, m: &Manifest) -> bool {
+fn sealed(app: &Path, m: &Pinned<Seal>) -> bool {
     if cfg!(target_os = "macos") {
-        return download::signed(app, ID, &m.seal);
+        return download::signed(app, ID, &m.seal.app);
     }
     let exe = exe(app);
     // A link could point the check at one file and the launch at another.
     let plain = fs::symlink_metadata(&exe).is_ok_and(|e| e.is_file());
-    plain && download::sha256(&exe).is_ok_and(|s| s == m.seal)
+    plain && download::sha256(&exe).is_ok_and(|s| s == m.seal.app)
 }
 
 enum State {
@@ -205,7 +183,7 @@ pub fn started(data: &Path) {
     }
 }
 
-fn download(data: &Path, m: &Manifest) -> Result<(), String> {
+fn download(data: &Path, m: &Pinned<Seal>) -> Result<(), String> {
     let dir = data.join("simulator");
     let part = dir.join(format!(".part-{}", process::id()));
     let stage = dir.join(format!(".stage-{}", process::id()));
@@ -218,7 +196,7 @@ fn download(data: &Path, m: &Manifest) -> Result<(), String> {
     done
 }
 
-fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), String> {
+fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Pinned<Seal>) -> Result<(), String> {
     // shortcut: room for the zip and its app at 3× the zip, unmeasured, as computer use's.
     let need = m.size * 4;
     let no_space = format!(

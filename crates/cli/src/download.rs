@@ -2,6 +2,7 @@
 //! pins by length and sha256, then, on macOS, the app's signature against the pinned cdhash.
 
 use brigadier_core::adapters::setup;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
@@ -100,6 +101,43 @@ pub(crate) fn sha256(path: &Path) -> Result<String, String> {
         }
     }
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The zip a build pins, and `seal`, what its unpacked helper is checked against.
+#[derive(Clone)]
+pub(crate) struct Pinned<S> {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+    pub seal: S,
+}
+
+/// This build's pin in `file`, from the daemon's real build folder, not through `bin/current`,
+/// which a newer build may move. Read each time, as a reinstall of the same build may pin another
+/// zip (install.rs). None in a build without one.
+pub(crate) fn pinned<S>(file: &str, seal: fn(&Value) -> Option<S>) -> Option<Pinned<S>> {
+    let me = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    let m: Value = serde_json::from_slice(&fs::read(me.with_file_name(file)).ok()?).ok()?;
+    Some(Pinned {
+        url: m["url"].as_str()?.into(),
+        sha256: hex(&m["sha256"], 64)?, // it names a folder
+        size: m["size"].as_u64().filter(|s| *s > 0)?,
+        seal: seal(&m)?,
+    })
+}
+
+/// The app's cdhash on macOS, which goes into a code requirement; elsewhere its exe's sha256.
+pub(crate) fn seal(m: &Value) -> Option<String> {
+    match cfg!(target_os = "macos") {
+        true => hex(&m["cdhash"], 40),
+        false => hex(&m["exe"], 64),
+    }
+}
+
+/// `v` in lower case, when it is `n` hex digits.
+pub(crate) fn hex(v: &Value, n: usize) -> Option<String> {
+    let s = v.as_str()?.to_ascii_lowercase();
+    (s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit())).then_some(s)
 }
 
 /// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.

@@ -1,8 +1,7 @@
 //! Helper binary download & verification for the Voice integration (`brigadier-voice`), pinned by
 //! `voice.json` in packaged builds and resolved beside `current_exe()` in dev builds.
 
-use crate::download;
-use serde_json::Value;
+use crate::download::{self, Pinned};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
@@ -15,32 +14,8 @@ const HELPER_APP: &str = if cfg!(target_os = "macos") {
     "Brigadier Voice"
 };
 
-#[derive(Clone)]
-pub(super) struct Pin {
-    pub url: String,
-    pub sha256: String,
-    pub seal: String,
-    pub size: u64,
-}
-
-pub(super) fn pin() -> Option<Pin> {
-    let me = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
-    let m: Value = serde_json::from_slice(&fs::read(me.with_file_name("voice.json")).ok()?).ok()?;
-    let hex = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
-    let sha256 = m["sha256"].as_str()?.to_ascii_lowercase();
-    let mac = cfg!(target_os = "macos");
-    let seal = m[if mac { "cdhash" } else { "exe" }]
-        .as_str()?
-        .to_ascii_lowercase();
-    if !hex(&sha256, 64) || !hex(&seal, if mac { 40 } else { 64 }) {
-        return None;
-    }
-    Some(Pin {
-        url: m["url"].as_str()?.into(),
-        sha256,
-        seal,
-        size: m["size"].as_u64().filter(|s| *s > 0)?,
-    })
+fn pin() -> Option<Pinned<String>> {
+    download::pinned("voice.json", download::seal)
 }
 
 pub(super) fn app_dir(root: &Path, sha: &str) -> PathBuf {
@@ -64,7 +39,7 @@ pub(super) fn sweep(root: &Path) {
     }
 }
 
-fn sealed(app: &Path, m: &Pin) -> bool {
+fn sealed(app: &Path, m: &Pinned<String>) -> bool {
     if cfg!(target_os = "macos") {
         return download::signed(app, HELPER_ID, &m.seal);
     }

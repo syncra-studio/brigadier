@@ -12,8 +12,9 @@
 use super::fetch_windows::{APP, OFFLINE, Pin, pin, unpack, verify};
 use super::start::{launch, open_helper, start_guard};
 use super::{lock, on};
-use crate::download::sweep;
-use serde_json::Value;
+#[cfg(not(windows))]
+use crate::download::seal as pin;
+use crate::download::{Pinned, pinned, sweep};
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::Command;
@@ -40,44 +41,8 @@ const FIRST: Duration = Duration::from_secs(90);
 #[cfg(not(windows))]
 type Pin = String;
 
-struct Manifest {
-    url: String,
-    sha256: String,
-    pin: Pin,
-    size: u64,
-}
-
-/// This build's helper as computer-use.json says, read from the daemon's real build folder, not
-/// through `bin/current`, which a newer build may move. Read each time: a reinstall of the same
-/// build from another package pins another zip (install.rs). None in a build without one.
-fn manifest() -> Option<Manifest> {
-    let me = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
-    let m: Value =
-        serde_json::from_slice(&fs::read(me.with_file_name("computer-use.json")).ok()?).ok()?;
-    let sha256 = m["sha256"].as_str()?.to_ascii_lowercase();
-    // It names a folder.
-    if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    // It goes into a code requirement.
-    #[cfg(not(windows))]
-    let cdhash = m["cdhash"].as_str()?.to_ascii_lowercase();
-    #[cfg(not(windows))]
-    if cdhash.len() != 40 || !cdhash.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    #[cfg(windows)]
-    let files = pin(&m)?;
-    let size = m["size"].as_u64().filter(|s| *s > 0)?;
-    Some(Manifest {
-        url: m["url"].as_str()?.into(),
-        sha256,
-        #[cfg(not(windows))]
-        pin: cdhash,
-        #[cfg(windows)]
-        pin: files,
-        size,
-    })
+fn manifest() -> Option<Pinned<Pin>> {
+    pinned("computer-use.json", pin)
 }
 
 enum State {
@@ -153,9 +118,9 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
         // download leaves the last build's helper as it was, as it only replaces it once checked.
         #[cfg(not(windows))]
         let done =
-            download(&data, &m).and_then(|()| verify(&app, &m.pin).inspect_err(|_| remove(&app)));
+            download(&data, &m).and_then(|()| verify(&app, &m.seal).inspect_err(|_| remove(&app)));
         #[cfg(windows)]
-        let done = download(&data, &m).and_then(|()| verify(&app, &m.pin));
+        let done = download(&data, &m).and_then(|()| verify(&app, &m.seal));
         #[cfg(windows)]
         let done = super::fetch_windows::after_changed(done);
         #[cfg(windows)]
@@ -226,7 +191,7 @@ pub fn started(data: &Path) {
     }
 }
 
-fn download(data: &Path, m: &Manifest) -> Result<(), String> {
+fn download(data: &Path, m: &Pinned<Pin>) -> Result<(), String> {
     let dir = data.join("computer");
     #[cfg(windows)]
     super::fetch_windows::cache_root(&dir)?;
@@ -241,7 +206,7 @@ fn download(data: &Path, m: &Manifest) -> Result<(), String> {
     done
 }
 
-fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), String> {
+fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Pinned<Pin>) -> Result<(), String> {
     // shortcut: room for the zip and its app at 3× the zip, unmeasured; measure if it ever falls short.
     let need = m.size * 4;
     let no_space = format!(
@@ -280,7 +245,7 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
         Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
         _ => return Err("Couldn't unpack Brigadier Computer Use. Try again.".into()),
     }
-    verify(&stage.join(APP), &m.pin)?;
+    verify(&stage.join(APP), &m.seal)?;
     #[cfg(not(windows))]
     return replace(dir, &stage.join(APP), &m.sha256);
     #[cfg(windows)]
@@ -351,7 +316,7 @@ fn replace(dir: &Path, new: &Path, sha256: &str) -> Result<(), String> {
 
 /// The cached helper is still the one this build pins.
 pub(super) fn cached(app: &Path) -> Result<(), String> {
-    verify(app, &manifest().ok_or(MISMATCH)?.pin)
+    verify(app, &manifest().ok_or(MISMATCH)?.seal)
 }
 
 /// The app is whole, the very code the build pinned by its cdhash, and signed as this daemon is:
