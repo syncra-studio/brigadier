@@ -131,14 +131,6 @@ pub(super) fn net(checkout: &Checkout, hooks: bool) -> std::process::Command {
     command
 }
 
-fn run(mut command: std::process::Command, stop: &AtomicBool) -> io::Result<()> {
-    let out = setup::run_until(&mut command, NET_SECS, stop).map_err(io::Error::other)?;
-    match out.status.success() {
-        true => Ok(()),
-        false => err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
-    }
-}
-
 /// Fetches `remote` quietly with `--prune`, recording the fetch timestamp under `common_dir`.
 fn fetch(
     checkout: &Checkout,
@@ -157,7 +149,7 @@ fn fetch(
         "--",
         remote,
     ]);
-    run(command, stop)?;
+    super::branch::run_unlocked(command, &[], NET_SECS, stop)?;
     let key = (common_dir, remote.into());
     lock(&FAILED).remove(&key);
     lock(&FETCHED).insert(key, brigadier_frames::log::now_ms());
