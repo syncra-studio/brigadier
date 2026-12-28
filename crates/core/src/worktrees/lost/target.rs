@@ -31,7 +31,21 @@ pub(super) fn clone_target(from: &Path, to: &Path, depth: u8) -> io::Result<()> 
             false => cow::clone_tree(&src, &dst, false)?,
         }
     }
+    if depth == 0 {
+        uncache(to);
+    }
     Ok(())
+}
+
+/// Drops each CMake cache a crate's build script left in the clone `target`: it names the folder it
+/// was made in, and CMake fails in any other. Without one it configures afresh.
+fn uncache(target: &Path) {
+    for profile in profiles(target) {
+        let crates = fs::read_dir(profile.join("build"));
+        for dir in crates.into_iter().flatten().flatten() {
+            let _ = fs::remove_file(dir.path().join("out/build/CMakeCache.txt"));
+        }
+    }
 }
 
 /// A cross target's dir, named by its triple (`x86_64-pc-windows-msvc`), for another machine.
