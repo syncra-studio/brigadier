@@ -218,7 +218,9 @@ fn left_running(
                     || !procs::STDIO_KNOWN
                     || (pipes.is_some() && procs::stdio(at.pid) == pipes);
             }
-            match by_pid.get(&at.ppid) {
+            // Windows reuses a dead parent's pid: one born later never started it, nor did itself.
+            let up = by_pid.get(&at.ppid);
+            match up.filter(|q| q.pid != at.pid && q.start_us <= at.start_us) {
                 Some(&q) if !cli.contains(&q.pid) => at = *q,
                 _ => return false,
             }
