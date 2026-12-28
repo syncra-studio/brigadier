@@ -7,7 +7,7 @@
 //! Brigadier never resets or cleans the tree.
 
 use brigadier_core::worktrees::lost;
-use brigadier_frames::{procs, spawn};
+use brigadier_frames::{log::now_ms, procs, spawn};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Condvar, LazyLock, Mutex, mpsc};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 mod kept;
 mod seen;
@@ -263,12 +263,6 @@ fn hex<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
         hash.update(part);
     }
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The daemon's side, for the session `me`: `--begin <dir> <env> <pid> <cmd>` and

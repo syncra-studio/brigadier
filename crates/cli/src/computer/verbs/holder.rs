@@ -4,13 +4,13 @@
 
 use super::{SESSIONS, Sess, asks, lock, refuse};
 pub(super) use ends::begun;
-use ends::now_ms;
 pub(super) use stale::{after, fresh, stale};
 pub(super) use words::{doing, naming};
 
 mod ends;
 mod stale;
 mod words;
+use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
