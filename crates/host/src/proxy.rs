@@ -89,7 +89,11 @@ pub fn start(
     };
     fs::create_dir_all(file.parent().unwrap())?;
     let ours = json!({"port": port, "secret": secret}).to_string();
-    brigadier_frames::atomic::write_atomic_private(&file, ours.as_bytes())?;
+    brigadier_frames::atomic::write_atomic_private(
+        &file,
+        &file.with_extension("tmp"),
+        ours.as_bytes(),
+    )?;
     #[cfg(unix)]
     let raw = std::os::fd::AsRawFd::as_raw_fd(&listener);
     #[cfg(windows)]

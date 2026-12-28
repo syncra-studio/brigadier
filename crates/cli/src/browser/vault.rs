@@ -203,7 +203,9 @@ fn save_unlocked(data: &Path, vault: &VaultData) -> io::Result<()> {
     let mut out = Vec::with_capacity(NONCE_LEN + cipher.len());
     out.extend_from_slice(&nonce_bytes);
     out.extend_from_slice(&cipher);
-    brigadier_frames::atomic::write_atomic_private(&vault_file(data), &out)
+    // `mutate`'s lock makes the temporary file ours alone.
+    let path = vault_file(data);
+    brigadier_frames::atomic::write_atomic_private(&path, &path.with_extension("enc.tmp"), &out)
 }
 
 /// Changes the vault under `browser/vault.lock`, an flock every process and thread waits on in turn.

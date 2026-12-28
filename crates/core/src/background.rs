@@ -62,7 +62,9 @@ fn save(path: &Path, of: &HashMap<(i32, u64), Option<String>>) {
             let _ = writeln!(text, "{pid} {start} {mark}");
         }
     }
-    let _ = crate::write_atomic(path, text.as_bytes());
+    // `clean.rs` sweeps an interrupted one by this name.
+    let tmp = path.with_extension(format!("{}.tmp", crate::adapters::uuid()));
+    let _ = brigadier_frames::atomic::write_atomic_through(path, &tmp, text.as_bytes());
 }
 
 type CachedSightings = ((SystemTime, u64), Vec<(i32, u64)>);
