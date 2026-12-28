@@ -6,6 +6,7 @@
 use super::{folders_of, profiles, str};
 use brigadier_core::library;
 use brigadier_core::{adapters, projects};
+use brigadier_frames::system;
 use serde_json::{Map, Value, json};
 use std::io;
 use std::path::Path;
@@ -13,12 +14,12 @@ use std::path::Path;
 /// Its local part, read from the agents' files at once; how each new address signs in is asked
 /// after (`ask`), outside the library's lock, so nothing waits on a server that doesn't answer.
 pub(super) fn sync(data: &Path) -> io::Result<()> {
-    let mut items = library::items(data);
-    let all = projects::list(data).unwrap_or_default();
+    let mut items = library::saved_items(data)?;
+    let all = projects::list(data)?;
     let mine: Vec<Value> = (items.iter().filter(|i| i["found"].is_null()))
         .cloned()
         .collect();
-    let removed = library::removed(data);
+    let removed = library::saved_removed(data)?;
     let mut want: Vec<Value> = vec![];
     let mut authors: Vec<String> = vec![];
     for o in own(data, &mine, &all)
@@ -82,7 +83,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
     }
     // The user's own switch and scope of one this pass doesn't see is kept first, by where it
     // was found, so it's theirs again when it's back [D721]; failing that, nothing goes.
-    let mut kept = library::switches(data);
+    let mut kept = library::switches(data)?;
     let was = kept.clone();
     let gone = |i: &&Value| i["found"].is_array() && !want.iter().any(|w| w["key"] == i["key"]);
     for i in items.iter().filter(gone) {
@@ -167,7 +168,7 @@ pub(super) fn chose(i: &mut Value, field: &str) {
 
 /// Clears what was kept of these keys from every place: the user has a newer word on them.
 pub(super) fn forget(data: &Path, keys: &[&str]) -> io::Result<()> {
-    let mut kept = library::switches(data);
+    let mut kept = library::switches(data)?;
     let len = kept.len();
     kept.retain(|k, _| !keys.contains(&k.split(' ').next().unwrap_or("")));
     match kept.len() < len {
@@ -199,7 +200,9 @@ pub(super) fn ask(data: &Path) {
     });
     let _one = super::LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Read again: the library may have changed while they were asked.
-    let mut items = library::items(data);
+    let Ok(mut items) = library::saved_items(data) else {
+        return;
+    };
     for (url, kind) in urls.iter().zip(kinds) {
         let same = |i: &&mut Value| new(&&**i) && i["url"] == url.as_str();
         if let Some(i) = items.iter_mut().find(same) {
@@ -248,7 +251,7 @@ pub(super) fn is(k: &Value, name: &str) -> bool {
 /// library holds one of its name, URL or command. A server of an added account's profile is
 /// found too, so one only that profile has joins the one list [D62, D110].
 fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value> {
-    let home = adapters::home_path("");
+    let home = system::home_path("");
     let agents: Vec<_> = crate::setup::available().into_iter().collect();
     let skills = |a: &dyn adapters::Adapter, folder: Option<&Path>| -> Vec<Value> {
         (a.fixed_commands(folder, None).into_iter())

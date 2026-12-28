@@ -10,11 +10,7 @@ pub(super) use brigadier_core::fold::plan::count;
 
 pub(super) fn cut(mut s: String, most: usize) -> String {
     if s.len() > most {
-        let mut at = most;
-        while !s.is_char_boundary(at) {
-            at -= 1;
-        }
-        s.truncate(at);
+        s.truncate(s.floor_char_boundary(most));
         s += "\n[cut]";
     }
     s

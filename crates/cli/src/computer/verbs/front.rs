@@ -12,7 +12,7 @@ use super::act::act;
 use super::act::{CLICK, MODIFIER};
 #[cfg(not(windows))]
 use super::apps::app_of;
-use super::asks::{born, name, new_id, note, shown};
+use super::asks::{born, name, new_id, shown};
 use super::open::{front, own};
 use super::{BUSY, Sess, call, holder, lock, refuse};
 use brigadier_core as core;
@@ -380,13 +380,9 @@ fn ask(
     };
     if let Some(id) = &up {
         let path = shown(&app.to_string_lossy());
-        let request = json!({"id": id, "action": "computer", "outlives": true, "reason": question,
+        let request = json!({"reason": question,
             "body": format!("A step it needs can't be done with {} behind your window. Yes brings it to the front for such steps in this chat, only while you aren't typing or moving the mouse, then gives back your app.\n{path}", name(app)), "input": path});
-        if let Err(e) = note(
-            data,
-            me,
-            json!({"kind": "approval", "id": id, "request": request}),
-        ) {
+        if let Err(e) = crate::cards::raise(data, me, id, request) {
             lock(&FRONT).cards.remove(id);
             return Err(refuse(&format!("The user couldn't be asked: {e}")));
         }
@@ -452,11 +448,8 @@ pub(super) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
         return Ok(gone());
     }
     let decision = if allow { "approved" } else { "denied" };
-    note(
-        data,
-        id,
-        json!({"kind": "resolved", "id": request, "decision": decision, "by": control["by"]}),
-    )?;
+    let how = json!({"decision": decision, "by": control["by"]});
+    crate::cards::settle(data, id, request, how)?;
     let mut f = lock(&FRONT);
     let Some(card) = f.cards.remove(request) else {
         return Ok(gone());
@@ -489,7 +482,6 @@ pub(super) fn forget() {
         std::mem::take(&mut f.cards)
     };
     for (id, c) in cards {
-        let settled = json!({"kind": "resolved", "id": id});
-        thread::spawn(move || note(&c.data, &c.session, settled));
+        thread::spawn(move || crate::cards::settle(&c.data, &c.session, &id, json!({})));
     }
 }

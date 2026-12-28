@@ -1,8 +1,8 @@
 //! What `claude update` would install, as the old app read it: npm's version on its release
 //! channel, within what its settings allow.
 
-use crate::adapters::home_path;
-use crate::adapters::setup::{newer, npm_latest};
+use crate::adapters::setup::npm_latest;
+use brigadier_frames::system::{home_path, newer};
 use serde_json::Value;
 use std::path::PathBuf;
 

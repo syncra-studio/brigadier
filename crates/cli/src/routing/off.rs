@@ -54,9 +54,7 @@ pub(super) fn entry(
     if let Some(a) = agent.filter(|a| *a != run.backend) {
         return Some(json!({"agent": a, "model": default_model(data, me, a)?, "effort": null}));
     }
-    let model = run
-        .model
-        .or_else(|| default_model(data, me, &run.backend))?;
-    let effort = run.effort.filter(|_| !effort);
+    let model = (run.model.clone()).or_else(|| default_model(data, me, &run.backend))?;
+    let effort = run.effort.clone().filter(|_| !effort);
     Some(json!({"agent": run.backend, "model": model, "effort": effort, "own": true}))
 }

@@ -176,7 +176,7 @@ impl Agent {
         // `reborn:N:a+b` asks of its first N fresh conversations: `a b` again [D144].
         let again = (text.contains("\n## Next\n").then(|| self.reborn(text)))
             .flatten()
-            .or_else(|| self.summary_mark(text).or(control::input(text)));
+            .or_else(|| control::input(text));
         let body = match text.split_once("\n## Next\n") {
             _ if again.is_some() => again.as_deref().unwrap_or(""),
             Some((_, next)) => next.split_once('\n').map_or("", |n| n.1).trim(),
@@ -287,9 +287,7 @@ impl Agent {
         }
         // A continuation Brigadier wrote ("[Your last turn stopped early…]") gets a plain reply,
         // not an echo of its first word, which reads as a cut-off answer.
-        if let Some(summary) = self.summary_text(text) {
-            self.say_summary(&summary);
-        } else if first.starts_with('[') || body.is_empty() {
+        if first.starts_with('[') || body.is_empty() {
             // `quiet:N` left a mark: its next N wakes end in the word for no reply.
             let mark = self.home.join(format!("{}.quiet", self.sid));
             let left = fs::read_to_string(&mark)

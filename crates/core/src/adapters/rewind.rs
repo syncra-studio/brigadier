@@ -1,7 +1,7 @@
 //! What rewinding asks of an agent's CLI [D378, D384]: cutting its conversation at a boundary it
 //! can name exactly. Files are Brigadier's own snapshots, the same for every agent.
 
-use crate::Spec;
+use crate::Run;
 use crate::fold::Boundary;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -55,17 +55,17 @@ pub trait Fork {
     /// `at.conv` itself back: the fork's first launch makes it, resuming that with a fork [D1089].
     fn fork(
         &self,
-        spec: &Spec,
+        spec: &Run,
         at: &Boundary,
         next: Option<&Boundary>,
         cwd: &Path,
     ) -> Result<Forked, Failed>;
     /// The forks `conv` has now, before one is asked; None: they can't be told, so none is asked.
-    fn forks(&self, spec: &Spec, conv: &str) -> Option<Vec<String>>;
+    fn forks(&self, spec: &Run, conv: &str) -> Option<Vec<String>>;
     /// Removes a fork of `conv` never heard about: one not in `before`, owned by no session [D204].
     fn unfork(
         &self,
-        spec: &Spec,
+        spec: &Run,
         conv: &str,
         before: &[String],
         owned: &BTreeSet<String>,

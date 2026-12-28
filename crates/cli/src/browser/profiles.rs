@@ -419,7 +419,7 @@ fn new_id(name: &str, taken: &[Profile]) -> io::Result<String> {
     };
     loop {
         let mut random = [0u8; 3];
-        core::adapters::fill_random(&mut random);
+        brigadier_frames::system::fill_random(&mut random);
         let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
         let id = format!("{slug}-{suffix}");
         if !taken.iter().any(|p| p.id == id) {

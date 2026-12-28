@@ -5,10 +5,10 @@
 use super::cache::{self, Cached, TempFiles, prune_unkept_empty};
 use super::modes::plain;
 use super::names::rule;
-use crate::adapters::setup;
 use crate::worktrees::inner;
 use crate::{Spec, write_atomic};
 use brigadier_frames::log::now_ms;
+use brigadier_frames::system;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -91,7 +91,7 @@ pub(super) fn done(command: Command, what: &str) -> io::Result<Vec<u8>> {
 /// `done` with `input` on its stdin.
 pub(super) fn fed(mut command: Command, what: &str, input: Option<&str>) -> io::Result<Vec<u8>> {
     let never = AtomicBool::new(false);
-    let out = setup::run_fed(&mut command, GIT_SECS, &never, input).map_err(io::Error::other)?;
+    let out = system::run_fed(&mut command, GIT_SECS, &never, input).map_err(io::Error::other)?;
     if out.status.success() {
         return Ok(out.stdout);
     }
@@ -154,13 +154,7 @@ impl Store {
     }
 
     pub(super) fn lock(&self) -> io::Result<File> {
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.dir.join("rewind.lock"))?;
-        file.lock()?;
-        Ok(file)
+        brigadier_frames::wait_lock(&self.dir.join("rewind.lock"))
     }
 
     /// Shared lock on `rewind.lock` so concurrent readers (`read`, `diff`, `modes`, `holds_many`)
@@ -265,7 +259,7 @@ impl Store {
         self.init()?;
         let mut temps = TempFiles(vec![]);
         let (index, tmp_exclude) = if ephemeral {
-            let uid = crate::adapters::uuid();
+            let uid = brigadier_frames::system::uuid();
             let idx = self.git.join(format!("fork-{uid}.index"));
             let idx_lock = self.git.join(format!("fork-{uid}.index.lock"));
             let exc = self.git.join(format!("fork-{uid}.exclude"));

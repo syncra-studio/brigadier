@@ -1,7 +1,8 @@
 //! GitHub PR write mutations through the user's own `gh` [D161, D164–D166].
 
 use super::write::Verdict;
-use super::{GH_SECS, Gh, Pr, Repo, err, failed, setup};
+use super::{GH_SECS, Gh, Pr, Repo, err, failed};
+use brigadier_frames::system;
 use serde_json::Value;
 use std::io;
 use std::sync::atomic::AtomicBool;
@@ -35,7 +36,7 @@ fn gh_pr(
     command
         .args(["pr", verb, &number.to_string(), "-R", at])
         .args(args);
-    let out = setup::run_fed(&mut command, GH_SECS, &AtomicBool::new(false), body)
+    let out = system::run_fed(&mut command, GH_SECS, &AtomicBool::new(false), body)
         .map_err(io::Error::other)?;
     match out.status.success() {
         true => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),

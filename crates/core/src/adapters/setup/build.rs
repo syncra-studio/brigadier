@@ -1,6 +1,7 @@
 //! What builds look for: the toolchain folders, Settings › Simulators' JDK and the standard Android SDK.
 
-use std::path::{Path, PathBuf};
+use brigadier_frames::system::{android_standard, jdk_home};
+use std::path::Path;
 
 /// User build and toolchain variables preserved from the login shell (`setup::refresh`).
 pub(super) const WANTED: &[&str] = &[
@@ -10,27 +11,6 @@ pub(super) const WANTED: &[&str] = &[
     "RUSTC_WRAPPER",
     "CARGO_BUILD_RUSTC_WRAPPER",
 ];
-
-/// Where Android Studio and Settings › Simulators' Install put the Android SDK.
-pub fn android_standard() -> Option<PathBuf> {
-    let home = std::env::home_dir()?;
-    Some(if cfg!(target_os = "macos") {
-        home.join("Library/Android/sdk")
-    } else if cfg!(windows) {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Android\Sdk")
-    } else {
-        home.join("Android/Sdk")
-    })
-}
-
-/// The JDK Settings › Simulators put in `<data>/jdk/` when none was found: its home.
-pub fn jdk_home(data: &Path) -> Option<PathBuf> {
-    let java = if cfg!(windows) { "java.exe" } else { "java" };
-    let jdk = data.join("jdk");
-    [jdk.join("Contents/Home"), jdk]
-        .into_iter()
-        .find(|h| h.join("bin").join(java).is_file())
-}
 
 /// Adds the standard toolchain folders that exist and `path` lacks, after the user's own: a login
 /// shell that skips them, or timed out, still finds cargo and Homebrew's tools.

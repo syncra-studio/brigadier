@@ -5,11 +5,9 @@
 
 mod helper;
 
-use brigadier_core::adapters::setup;
 use brigadier_core::mods::{self, Manifest, State as ModState};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::Mutex;
@@ -233,17 +231,7 @@ fn download_model(root: &Path) -> Result<(), String> {
     if have < SIZE {
         fetched(&part)?;
     }
-    let mut file = fs::File::open(&part).map_err(|e| e.to_string())?;
-    let mut hash = Sha256::new();
-    let mut buf = vec![0; 1 << 16];
-    loop {
-        match file.read(&mut buf).map_err(|e| e.to_string())? {
-            0 => break,
-            n => hash.update(&buf[..n]),
-        }
-    }
-    let sha: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if sha != SHA256 {
+    if crate::download::sha256(&part)? != SHA256 {
         let _ = fs::remove_file(&part);
         return Err(MISMATCH.into());
     }
@@ -251,28 +239,13 @@ fn download_model(root: &Path) -> Result<(), String> {
 }
 
 fn fetched(part: &Path) -> Result<(), String> {
-    let curl = setup::find("curl", &[]).ok_or("Couldn't find curl to download the voice model.")?;
-    let mut child = brigadier_frames::spawn::windowless(curl)
-        .args(["-fsSL", "-C", "-", "--connect-timeout", "15"])
-        .args(["--speed-limit", "1024", "--speed-time", "30", "-o"])
-        .arg(part)
-        .arg(URL)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status;
-        }
-        *lock(&FETCH) = Fetch::Running(fs::metadata(part).map_or(0, |f| f.len()));
-        thread::sleep(Duration::from_millis(250));
-    };
+    let resume = ["-C", "-"];
+    let progress = |got| *lock(&FETCH) = Fetch::Running(got);
+    let name = "the voice model";
+    let code = crate::download::curl(name, URL, &resume, part, OFFLINE, &progress)?;
     let len = fs::metadata(part).map_or(0, |f| f.len());
-    match status.code() {
+    match code {
         Some(0) if len == SIZE => Ok(()),
-        Some(6 | 7 | 18 | 28 | 35 | 52 | 55 | 56) => Err(OFFLINE.into()),
         Some(23) => Err("Not enough disk space for the voice model.".into()),
         _ if len > SIZE => {
             let _ = fs::remove_file(part);

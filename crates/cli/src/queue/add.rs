@@ -1,7 +1,8 @@
 //! `queue <id> add`: a message or `!` command into the session's queue, or an edited one back in its slot.
 
 use super::{Item, Queue, change, cut, drain, to};
-use crate::{arg, flag};
+use crate::arg;
+use crate::args::{has_opt, opt, opts};
 use brigadier_core::{self as core, check_id};
 use serde_json::{Value, json};
 use std::io;
@@ -9,22 +10,22 @@ use std::path::Path;
 
 /// Adds it; a reply other than the folder's time where there is one.
 pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Result<Option<Value>> {
-    let text = arg(args, 3)?.to_string();
-    let qid = flag(args, "--qid").ok_or_else(|| io::Error::other(crate::USAGE))?;
+    let (text, o) = (arg(args, 3)?.to_string(), opts(args));
+    let qid = opt(o, "--qid").ok_or_else(|| io::Error::other(crate::USAGE))?;
     check_id(qid)?;
-    let at = flag(args, "--at").and_then(|n| n.parse().ok());
-    let (parts, from) = (crate::parts(args)?, flag(args, "--from"));
+    let at = opt(o, "--at").and_then(|n| n.parse().ok());
+    let (parts, from) = (crate::parts(o)?, opt(o, "--from"));
     let parts = core::message::notes::taken(data, dir, parts, from)?;
     // Only another session's message names its sender; anything else is the user's [D2034].
-    let origin = flag(args, "--origin").map(String::from);
+    let origin = opt(o, "--origin").map(String::from);
     if origin.as_ref().is_some_and(|o| !o.starts_with("peer:")) {
         return Err(io::Error::other("--origin takes only peer:<id>"));
     }
-    let to = flag(args, "--to").map(String::from);
+    let to = opt(o, "--to").map(String::from);
     if let Some(wid) = &to {
         to::check(data, id, wid)?;
     }
-    let shell = crate::has(args, "--shell").then(|| "wait".to_string());
+    let shell = has_opt(o, "--shell").then(|| "wait".to_string());
     let is_shell = shell.is_some();
     // The user's hand-typed command of another CLI's own, refused as a send refuses it [D175].
     if origin.is_none() && to.is_none() && !is_shell {
@@ -41,8 +42,8 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
         if q.items.iter().any(|i| i.id == qid && i.handed.is_some()) {
             return Ok(true);
         }
-        let is_edited = crate::has(args, "--edited");
-        let (mut at, mut sends, mut retry_of) = (at, 0, flag(args, "--retry-of").map(String::from));
+        let is_edited = has_opt(o, "--edited");
+        let (mut at, mut sends, mut retry_of) = (at, 0, opt(o, "--retry-of").map(String::from));
         // Sending an edited message puts it back, where it was: the edit is over.
         if let Some(e) = q.editing.take_if(|e| e.id == qid) {
             (at, sends) = (Some(e.place(q)), e.sends);

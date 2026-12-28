@@ -1,9 +1,10 @@
 //! Codex's own session record (its rollout files): where they are and the diffs they keep.
 
 use super::super::setup::{first_field, newest};
-use super::super::{Adapter, cli_home, drop_lines, home_path, s};
+use super::super::{Adapter, cli_home, drop_lines};
 use super::Codex;
-use crate::Spec;
+use crate::{Run, Spec};
+use brigadier_frames::system::{home_path, s};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -20,36 +21,13 @@ pub(super) fn projects(name: &str) -> Vec<PathBuf> {
 }
 
 /// Whether thread `resume` has no rollout: never took a turn, or its record was removed.
-pub(super) fn lost(spec: &Spec, resume: &str) -> bool {
+pub(super) fn lost(spec: &Run, resume: &str) -> bool {
     rollouts(&cli_home(spec, ".codex", ""), &[format!("-{resume}.jsonl")]).is_empty()
-}
-
-/// Thread `old`'s newest compaction item, its summary sealed (`encrypted_content`), for a rebirth's
-/// fresh thread to be given unread [archived-bench D55]; None when there's no old thread or no compaction,
-/// or under skeleton renewal, whose hand-off already holds that history.
-pub(super) fn compaction(spec: &Spec, old: Option<&String>) -> Option<Value> {
-    let old = old.filter(|_| !crate::handoff::skeleton::on())?;
-    let path = rollouts(&cli_home(spec, ".codex", ""), &[format!("-{old}.jsonl")]).pop()?;
-    let text = std::fs::read_to_string(path).ok()?;
-    let lines = text
-        .lines()
-        .filter(|l| l.contains(r#""type":"compaction""#));
-    let mut items = lines
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .flat_map(|l| {
-            let mut list = l["payload"]["replacement_history"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            list.push(l["payload"].clone());
-            list
-        });
-    items.rfind(|i| i["type"] == "compaction")
 }
 
 /// Rollouts whose names end with one of `names`: they live under sessions/YYYY/MM/DD/.
 /// Per thread in Codex's home: its shell snapshots and generated images [D35].
-pub(super) fn thread_files(spec: &crate::Spec, ids: &[String]) -> Vec<PathBuf> {
+pub(super) fn thread_files(spec: &crate::Run, ids: &[String]) -> Vec<PathBuf> {
     let mut paths = vec![];
     let snapshots = super::cli_home(spec, ".codex", "shell_snapshots");
     for id in ids {
@@ -165,7 +143,7 @@ pub(super) fn diff(c: &Value) -> String {
 
 /// The turns thread `id` holds, kept from the one it was forked from: Norm counts on from them, so
 /// diffs() reads the right one.
-pub(super) fn held(spec: &crate::Spec, id: &str) -> u64 {
+pub(super) fn held(spec: &crate::Run, id: &str) -> u64 {
     rollouts(
         &super::cli_home(spec, ".codex", ""),
         &[format!("-{id}.jsonl")],
@@ -184,7 +162,7 @@ pub(super) fn held(spec: &crate::Spec, id: &str) -> u64 {
 /// without the row Codex would import every rollout again [D371, D382]. Its log rows go too: ones
 /// from before the thread had started carry its id only in their text, which Codex's delete, by
 /// the id column, misses. A busy or changed database keeps them, and delete still finishes.
-pub(super) fn clear_records(spec: &Spec, id: &str) {
+pub(super) fn clear_records(spec: &Run, id: &str) {
     let run = |file: &str, sql: &str, like: String| {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
         if let Ok(db) = Connection::open_with_flags(super::cli_home(spec, ".codex", file), flags) {
@@ -206,7 +184,7 @@ pub(super) fn clear_records(spec: &Spec, id: &str) {
 
 /// Its own delete: the thread's rows in its databases, its subagents' threads and its rollout. With
 /// no Codex to ask, only a home that's gone proves nothing is left [D35, D244].
-fn delete_thread(codex: &Codex, spec: &Spec, resume: &str) -> Result<(), String> {
+fn delete_thread(codex: &Codex, spec: &Run, resume: &str) -> Result<(), String> {
     match codex.exe() {
         Some(exe) => super::models::delete(spec, &exe, &home_path(""), resume),
         None if cli_home(spec, ".codex", "").exists() => {
@@ -218,7 +196,7 @@ fn delete_thread(codex: &Codex, spec: &Spec, resume: &str) -> Result<(), String>
 
 /// One thread: Codex's delete, then its prompt history and name by thread id, and a writer lock a
 /// killed process left; one a live writer holds stays, by Codex's own rule [D35].
-pub(super) fn forget_thread(codex: &Codex, spec: &Spec, id: &str) -> Result<(), String> {
+pub(super) fn forget_thread(codex: &Codex, spec: &Run, id: &str) -> Result<(), String> {
     {
         // Serialize per CODEX_HOME so parallel deletes don't contend on Codex's SQLite database.
         let lock = super::super::files::file_lock(&cli_home(spec, ".codex", ""));
@@ -240,7 +218,7 @@ pub(super) fn forget_thread(codex: &Codex, spec: &Spec, id: &str) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn transcript(codex: &Codex, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
+pub(super) fn transcript(codex: &Codex, spec: &Run, resume: &str) -> Option<(u64, u64)> {
     let (mut texts, mut tools) = (0, 0);
     for path in codex.external(spec, resume) {
         if !path

@@ -74,9 +74,11 @@ pub(super) fn run(
         let (op, id, words) = match (&replace, &drop, line, &target) {
             (Some(_), None, Some(l), Some((id, _))) => ("replace", id.clone(), l),
             (None, Some(_), None, Some((id, _))) => ("drop", id.clone(), ""),
-            (None, None, Some(l), None) => {
-                ("add", format!("{me}.{}", &core::adapters::uuid()[..8]), l)
-            }
+            (None, None, Some(l), None) => (
+                "add",
+                format!("{me}.{}", &brigadier_frames::system::uuid()[..8]),
+                l,
+            ),
             _ => return refuse("Give a line, --replace K with a line, or --drop K.".into()),
         };
         let replacing = (op == "replace").then_some(id.as_str());

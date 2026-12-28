@@ -3,7 +3,7 @@
 //! on PNG downloads.
 
 use super::find_cli;
-use crate::adapters::setup;
+use brigadier_frames::system;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -77,7 +77,7 @@ fn download(job: &Job) {
     command
         .args(["-sSfL", "--max-time", "5", &job.url, "-o"])
         .arg(&part);
-    let got = setup::run(&mut command, 8).is_ok_and(|o| o.status.success());
+    let got = system::run(&mut command, 8).is_ok_and(|o| o.status.success());
     if !got || std::fs::rename(&part, &target).is_err() {
         let _ = std::fs::remove_file(&part);
     }

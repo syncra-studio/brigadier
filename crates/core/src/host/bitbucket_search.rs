@@ -9,7 +9,7 @@ use super::bitbucket_auth::{BbAccount, BbAuth, api_json, api_raw, credential, no
 use super::query::{self, RepoFilter, Role};
 use super::view::{kept_view, parse_gitattributes};
 use super::{GH_SECS, Pr, Repo, err};
-use crate::adapters::encode;
+use brigadier_frames::system::encode;
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;

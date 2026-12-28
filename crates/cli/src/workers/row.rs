@@ -1,6 +1,6 @@
 //! A worker's row facts [D3010, D3012, D3018].
 
-use super::{Link, link, read_json, write_json};
+use super::{Link, read_json, relink};
 use brigadier_core::{self as core, fold::Fold};
 use brigadier_frames::log;
 use serde_json::{Value, json};
@@ -199,12 +199,11 @@ pub(super) fn merged(data: &Path, wids: Vec<String>) {
 fn look(data: &Path, wid: &str) {
     let dir = core::session_dir(data, wid);
     if core::worktrees::merged(&dir).unwrap_or(false) {
-        // Under its queue lock, as every change to its link, so none is lost.
-        if let Ok(_queue) = crate::queue::hold(&dir)
-            && let Some(mut l) = link(data, wid)
-        {
+        let marked = relink(data, wid, |l| {
             l.last["landed"] = true.into();
-            let _ = write_json(&dir.join("worker.json"), &l);
+            true
+        });
+        if marked.is_ok() {
             crate::queue::wake::now();
         }
     } else {

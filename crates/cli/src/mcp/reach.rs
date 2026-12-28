@@ -32,7 +32,7 @@ pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result
             };
             let headers = (own.as_object()).filter(|h| !h.is_empty()).map(|h| {
                 let path = core::session_dir(data, me)
-                    .join(format!("mcp-{}.headers", core::adapters::uuid()));
+                    .join(format!("mcp-{}.headers", brigadier_frames::system::uuid()));
                 (path, http::lines(h))
             });
             let headers = match headers {
@@ -73,7 +73,7 @@ pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result
                         .map_or(cwd.to_path_buf(), PathBuf::from),
                 )
                 .env_clear()
-                .envs(brigadier_core::adapters::setup::system_env())
+                .envs(brigadier_frames::system::system_env())
                 .envs(
                     (["HOME", "USER", "TMPDIR"].map(|k| (k, var(k))).into_iter())
                         .filter(|(_, v)| !v.is_empty()),

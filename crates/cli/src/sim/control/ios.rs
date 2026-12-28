@@ -250,6 +250,6 @@ fn face_id(u: &str) -> bool {
     let mut c = Command::new("/usr/bin/plutil");
     c.args(["-extract", "capabilities.pearl-id", "raw", "-o", "-"])
         .arg(caps);
-    let out = brigadier_core::adapters::setup::run(&mut c, 15);
+    let out = brigadier_frames::system::run(&mut c, 15);
     out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() != "false")
 }

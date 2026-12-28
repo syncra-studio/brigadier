@@ -4,7 +4,7 @@
 
 use super::notices::{self, ending};
 use super::{Pending, State, emit, reply, updates::flush_buffers};
-use crate::adapters::s;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 type Answer = Result<Value, (i64, String)>;

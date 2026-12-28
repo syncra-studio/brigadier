@@ -257,7 +257,7 @@ fn planned(data: &Path) -> io::Result<Plan> {
             let new = if free(&id) {
                 id.clone()
             } else {
-                format!("{id}-{}", &core::adapters::uuid()[..8])
+                format!("{id}-{}", &brigadier_frames::system::uuid()[..8])
             };
             taken.insert(to.join(&new));
             moves.push(Move {

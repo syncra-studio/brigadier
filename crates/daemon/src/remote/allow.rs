@@ -67,8 +67,9 @@ pub(super) fn plain(id: &str) -> Result<(), Fail> {
     brigadier_core::check_id(id).map_err(|_| REFUSED)
 }
 
-/// A command's free text. The CLI finds a flag anywhere in its arguments (`crates/cli/src/lib.rs`
-/// `flag`, `has`), so text that is one, as `queue <id> add --shell`, would pass as that flag.
+/// A command's free text, refused when it starts as a flag does. `send` and `queue <id> add` read
+/// theirs only after the text (`crates/cli/src/args.rs`), but `flag` and `has` (`lib.rs` there) still
+/// find one anywhere in a command, its text too.
 pub(super) fn words(s: &str) -> Result<(), Fail> {
     (!s.starts_with("--")).then_some(()).ok_or(REFUSED)
 }

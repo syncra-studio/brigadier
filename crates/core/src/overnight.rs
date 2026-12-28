@@ -5,7 +5,6 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::fs::OpenOptions;
 use std::path::Path;
 use std::{fs, io};
 
@@ -214,12 +213,7 @@ pub fn load(dir: &Path) -> Overnight {
 
 /// Changes it under its lock; a refused change writes nothing.
 pub fn change<T>(dir: &Path, f: impl FnOnce(&mut Overnight) -> io::Result<T>) -> io::Result<T> {
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("overnight.lock"))?;
-    lock.lock()?;
+    let _lock = brigadier_frames::wait_lock(&dir.join("overnight.lock"))?;
     let mut o = match fs::read(dir.join(FILE)) {
         Ok(b) => serde_json::from_slice(&b)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => Overnight::default(),

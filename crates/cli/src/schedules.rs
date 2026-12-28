@@ -8,7 +8,8 @@
 use crate::arg;
 use crate::attach::book::opt;
 use brigadier_core::message::{self, notes};
-use brigadier_core::{self as core, adapters, projects, title};
+use brigadier_core::{self as core, projects, title};
+use brigadier_frames::system;
 use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -320,7 +321,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     .map_err(|e| io::Error::other(format!("bad schedule: {e}")))?;
                 let when = check_when(given.when.ok_or_else(|| io::Error::other("Pick when."))?)?;
                 let start = check_start(given.start.unwrap_or_default())?;
-                let id = (given.id).unwrap_or_else(|| format!("sch-{}", &adapters::uuid()[..8]));
+                let id = (given.id).unwrap_or_else(|| format!("sch-{}", &system::uuid()[..8]));
                 core::check_id(&id)?;
                 if saved.schedules.iter().any(|s| s.id == id) {
                     return Ok((false, ()));

@@ -312,9 +312,7 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
     let changes = new.is_some() || commit;
     let busy = || -> io::Result<()> {
         let checkout = core::git::checkout(data, &core::git::Target::session(id))?;
-        let all = brigadier_frames::procs::all();
-        let sharing = core::git::branch::sharing(data, &checkout);
-        match (sharing.iter()).any(|id| super::sessions::working(data, id, &all)) {
+        match super::sessions::working_in(data, &checkout) {
             true => Err(io::Error::other(
                 "Changes can't be committed while the agent is working.",
             )),
@@ -440,7 +438,7 @@ fn actions(data: &Path, id: &str, args: &[String]) -> io::Result<Option<Value>> 
     let dir = || match target.and_then(host::qualified) {
         Some((at, _)) => host::dir(data, id)
             .join("ci")
-            .join(core::adapters::encode(&at)),
+            .join(brigadier_frames::system::encode(&at)),
         None => host::dir(data, id),
     };
     // The phone's inbox can open CI for a repository without a session checkout.

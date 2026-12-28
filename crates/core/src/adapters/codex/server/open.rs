@@ -13,28 +13,16 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
         st.cwd = o["cwd"].as_str().unwrap_or("").into();
         st.grants = c["grants"].as_array().cloned().unwrap_or_default();
     }
-    let mut o = o.clone();
-    let inject = o.as_object_mut().and_then(|o| o.remove("inject"));
     let method = if o["threadId"].is_string() {
         "thread/resume"
     } else {
         "thread/start"
     };
     let memory = o["config"]["memories.generate_memories"] == true;
-    match call(state, method, o) {
+    match call(state, method, o.clone()) {
         Ok(r) => {
             let thread = r["thread"]["id"].clone();
             state.lock().unwrap().thread = thread.as_str().unwrap_or("").into();
-            // Best effort: a refusal leaves the thread as it was [archived-bench D55].
-            if let Some(items) = inject
-                && let Err(e) = call(
-                    state,
-                    "thread/inject_items",
-                    json!({"threadId": thread, "items": items}),
-                )
-            {
-                eprintln!("Codex took no summary of its old thread: {e}");
-            }
             // A resume keeps the thread's stored memory mode whatever its config says (codex-rs
             // `ThreadMetadataSync::for_resume`), so the switch is set on it too [D469].
             if method == "thread/resume" {

@@ -382,10 +382,7 @@ pub(crate) fn cap(text: &str) -> String {
     if text.len() <= CAP {
         return text.to_string();
     }
-    let mut from = text.len() - CAP;
-    while !text.is_char_boundary(from) {
-        from += 1;
-    }
+    let from = text.ceil_char_boundary(text.len() - CAP);
     format!(
         "[cut: the first {from} bytes; ask for less]\n{}",
         &text[from..]

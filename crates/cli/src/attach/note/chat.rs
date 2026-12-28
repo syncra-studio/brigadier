@@ -112,7 +112,7 @@ pub(super) fn session_pick(data: &Path, src: &core::Spec) -> io::Result<Pick> {
     let run = core::as_run(src, &f, &backend, None);
     let (model, effort) = match &f.picked {
         Some(p) => (Some(p.model.clone()), p.effort.clone()),
-        None => (run.model, run.effort),
+        None => (run.model.clone(), run.effort.clone()),
     };
     let list = projects::list(data)?;
     let reads = projects::of(src, &list, &mut projects::Roots::default())

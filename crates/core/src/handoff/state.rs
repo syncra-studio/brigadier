@@ -90,19 +90,6 @@ pub(super) fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
     done.and_then(|t| t.texts.last())
 }
 
-/// Where "since then" counts from: the end of the turn that answered the user's newest words,
-/// as `Next` says, or those words themselves; its reference and time.
-pub(super) fn since(spec: &Spec, p: &Past) -> Option<(String, u64)> {
-    let (at, ts, ..) = newest(spec, p)?;
-    let Some(end) = answered(p, &at) else {
-        return Some((at, ts));
-    };
-    let ts = (p.entries.iter())
-        .find(|e| e.at == *end)
-        .map_or(ts, |e| e.ts);
-    Some((end.clone(), ts))
-}
-
 /// `## Next` opens with the user's newest words, their files to open first [D19], then the old
 /// to-do list to bring up to date, the workers it names by their own section [D61].
 pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
@@ -137,13 +124,12 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
 }
 
 /// One of the session's own workers as the state says it, its result's first line when one is
-/// in: `before`, delivered before the user's newest words; `running`, its result still to come.
+/// in: `running`, its result still to come.
 pub(super) struct Row {
     pub wid: String,
     pub title: String,
     pub words: String,
     pub said: String,
-    pub before: bool,
     pub running: bool,
 }
 
@@ -179,7 +165,6 @@ fn now(dir: &std::path::Path, back: bool) -> Option<&'static str> {
 
 /// The session's own workers, oldest first, and how many reviews reported to their workers.
 pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
-    let since = since(spec, p).map(|n| n.1);
     let (records, results) = (open::records(&spec.dir), open::results(&spec.dir));
     let record = |wid: &str| {
         records
@@ -205,7 +190,7 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
     for (wid, title, s) in &mine {
         let (r, file) = (record(wid), open::newest(&results, wid));
         let res = file.map(|(_, x)| x);
-        let (mut before, mut running) = (false, true);
+        let mut running = true;
         let words = match s {
             Standing::Reviewing(of) => format!("review of {of}: reports to it, not you; running"),
             Standing::Working if stopped(wid) => {
@@ -261,7 +246,6 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 });
                 let last = match (logged.or(took), res) {
                     (Some(ts), _) => {
-                        before = since.is_none_or(|n| ts < n);
                         format!("{how}, result delivered to you at {}", clock(ts, p.end))
                     }
                     (None, Some(x)) => format!(
@@ -300,7 +284,6 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
             title: title.clone(),
             words,
             said: said.unwrap_or("").into(),
-            before,
             running,
         });
     }
@@ -355,16 +338,9 @@ pub(super) fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
     out
 }
 
-/// The work's state: branch, uncommitted files, and with `commits` the last ones and the files this
-/// conversation touched (else they have a section of their own), under `was` too, a fork's source
-/// folder; and the branch, empty outside a git checkout.
+/// The work's state: branch and uncommitted files; and the branch, empty outside a git checkout.
 /// The other repos come apart, bounded by their own count, so they never push this one's out.
-pub(super) fn work(
-    spec: &Spec,
-    p: &Past,
-    was: Option<&str>,
-    commits: bool,
-) -> (String, String, String) {
+pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String, String) {
     let cwd = spec.cwd.as_str();
     let mut work = String::new();
     let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -401,33 +377,6 @@ pub(super) fn work(
                 )
             );
         }
-        if commits {
-            work += &format!("Last commits:\n{}\n", git(cwd, &["log", "--oneline", "-5"]));
-        }
-    }
-    let since = p.starts.last().map(|(at, _)| at.as_str());
-    let from_here = since
-        .and_then(|s| p.entries.iter().position(|e| e.at == s))
-        .unwrap_or(0);
-    let mut touched: Vec<&str> = vec![];
-    for e in p.entries[from_here..].iter().rev().filter(|_| commits) {
-        for file in &e.files {
-            let base = [Some(spec.cwd.as_str()), was];
-            let rel = base
-                .into_iter()
-                .flatten()
-                .find_map(|b| file.strip_prefix(b)?.strip_prefix('/'));
-            let file = rel.unwrap_or(file);
-            if touched.len() < 15 && !touched.contains(&file) {
-                touched.push(file);
-            }
-        }
-    }
-    if !touched.is_empty() {
-        work += &format!(
-            "Files touched lately, newest first: {}\n",
-            touched.join(", ")
-        );
     }
     (work, super::repos::others(spec, p, was), branch)
 }

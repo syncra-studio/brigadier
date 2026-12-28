@@ -2,7 +2,7 @@
   "name": "brigadier",
   "productName": "Brigadier",
   "desktopName": "sh.brigadier.app.desktop",
-  "version": "1.2.1",
+  "version": "1.2.3",
   "license": "MIT",
   "homepage": "https://brigadier.sh",
   "private": true,
@@ -59,6 +59,6 @@
     "electron-builder": "26.18.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
-    "vite": "8.4.5"
+    "vite": "8.4.6"
   }
 }

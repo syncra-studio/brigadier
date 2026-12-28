@@ -4,8 +4,8 @@
 //! waiting once, in its place [D75 T2].
 
 use super::*;
-use brigadier_core::adapters::uuid_of;
 use brigadier_frames::log::{self, Reader};
+use brigadier_frames::system::uuid_of;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

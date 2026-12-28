@@ -1,10 +1,12 @@
 //! Its models and what they need, as a server of its own lists them [D2098]: the server fills its
 //! catalogue after it starts, so it's asked until it holds what `models`, which waits, lists.
 
-use super::super::{Access, ModelInfo, mark_superseded, uuid};
+use super::super::{Access, ModelInfo, mark_superseded};
 use super::{control, http, image};
 use brigadier_frames::base64;
+use brigadier_frames::system::{home_path, uuid};
 use serde_json::Value;
+use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -52,6 +54,62 @@ pub(super) fn dial(
 /// The variables its providers' keys are read from, as its last check found them.
 pub(super) fn keys_file() -> PathBuf {
     crate::data_dir().join("agents/opencode.keys")
+}
+
+/// Where a check runs its commands: `cwd`, but an empty folder of ours for the home folder. Its
+/// server watches the folder it's in, and a watch on home has macOS ask for Desktop, Documents,
+/// Downloads and Photos.
+pub(super) fn folder(cwd: &Path) -> Result<PathBuf, String> {
+    if cwd != home_path("") {
+        return Ok(cwd.into());
+    }
+    let own = crate::data_dir().join("agents/opencode-folder");
+    std::fs::create_dir_all(&own).map_err(|e| e.to_string())?;
+    Ok(own)
+}
+
+/// Runs one command alone, once per version, before any go side by side: the first makes or
+/// changes its database, and two at once break each other there. Every check waits for it, in
+/// whichever of our processes it runs.
+pub(super) fn settle(exe: &Path, cwd: &Path, keys: &[String], version: &str) -> Result<(), String> {
+    let dir = crate::data_dir().join("agents");
+    let mark = dir.join("opencode.settled");
+    let settled = || std::fs::read_to_string(&mark).is_ok_and(|v| v == version);
+    if settled() {
+        return Ok(());
+    }
+    let lock = std::fs::create_dir_all(&dir)
+        .and_then(|_| File::create(dir.join("opencode.settled.lock")))
+        .map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    if settled() {
+        return Ok(());
+    }
+    let ask = || control::probe(exe, cwd, keys, &["auth", "list", "--standalone"], 60);
+    let mut out = ask()?;
+    // The user's own OpenCode, started just now, can still break the first.
+    if !out.status.success() {
+        out = ask()?;
+    }
+    if !out.status.success() {
+        let said = [out.stdout, out.stderr].concat();
+        return Err(String::from_utf8_lossy(&said).into_owned());
+    }
+    crate::write_atomic(&mark, version.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// `got`, asked again where it failed or holds none: a new install may not have fetched them yet.
+pub(super) fn filled(
+    mut got: Result<Vec<ModelInfo>, String>,
+    again: impl Fn() -> Result<Vec<ModelInfo>, String>,
+) -> Result<Vec<ModelInfo>, String> {
+    for _ in 0..2 {
+        if got.as_ref().is_ok_and(|models| !models.is_empty()) {
+            break;
+        }
+        got = again();
+    }
+    got
 }
 
 /// The models it can run in `cwd`; with their names, efforts and window where its server says, by

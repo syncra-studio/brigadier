@@ -83,7 +83,7 @@ pub fn grant(spec: &Spec) -> Option<String> {
     {
         return Some(token.to_string());
     }
-    let token = crate::adapters::uuid();
+    let token = brigadier_frames::system::uuid();
     file.set_len(0).ok()?;
     file.rewind().ok()?;
     write!(file, "{generation} {token}").ok()?;

@@ -2,7 +2,7 @@
 //! Brigadier's session log with no LLM summary turn. User and assistant visible text stays
 //! verbatim while tool outputs are reduced to one-line receipts, ordered Primacy (user rules) ->
 //! Immutable Fact Bank (depth <= 1 archive) -> Historical Skeleton -> Recency (live state &
-//! workboard). `BRIGADIER_LEGACY_NOTE=1` restores the old summary-based note for drills.
+//! workboard).
 
 mod bank;
 mod blocks;
@@ -15,7 +15,6 @@ mod waiting;
 use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
 use self::live::live;
-pub(super) use self::live::todo;
 pub(super) use self::recovery::recovery;
 use self::rules::{rules, user_range};
 use super::Past;
@@ -28,14 +27,9 @@ const LEAN: Caps = [12_000, 53_400, 18_000, 12_000];
 /// What fitting never takes a section's cap below: the rules' and live state's core.
 const FLOORS: Caps = [2_000, 0, 0, 1_500];
 
-/// Skeleton renewal is the default; `BRIGADIER_LEGACY_NOTE=1` opts back into the old summary note.
-pub fn on() -> bool {
-    std::env::var_os("BRIGADIER_LEGACY_NOTE").is_none()
-}
-
 /// Writes `renewal-<n>.md` when a drill opts in via `BRIGADIER_DUMP_RENEWAL`.
 pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
-    if on() && std::env::var_os("BRIGADIER_DUMP_RENEWAL").is_some() {
+    if std::env::var_os("BRIGADIER_DUMP_RENEWAL").is_some() {
         let at = spec.dir.join(format!("renewal-{}.md", f.generation + 1));
         let _ = std::fs::write(at, sent);
     }

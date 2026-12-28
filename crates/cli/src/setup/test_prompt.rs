@@ -5,10 +5,11 @@
 //! error. Only a sign-in failure says to sign in again.
 
 use brigadier_core::adapters::{self, Adapter};
-use brigadier_core::{Spec, writer};
+use brigadier_core::{Run, Spec, writer};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde_json::{Value, json};
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -38,26 +39,21 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
     if account.is_empty() && brigadier_core::account::login_off(data, a.name()) {
         return Err(io::Error::other(crate::accounts::no_account(a, "test")));
     }
-    let run = Spec {
-        account: on.account,
+    let mut run = Run::own_login(&Spec {
         id: format!("agent-test-{}", a.name()),
         backend: a.name().into(),
         cwd: dir.display().to_string(),
         model,
         effort,
         level: a.can().levels.first().map(|l| l.to_string()),
-        cid: Some(adapters::uuid()),
         created: log::now_ms(),
         dir: dir.clone(),
         opts: [("test_prompt".into(), String::new())].into(),
         ..Default::default()
-    };
-    let active = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("writer.lock"))?;
-    active.lock()?;
+    });
+    run.account = on.account;
+    run.cid = Some(system::uuid());
+    let active = brigadier_frames::wait_lock(&dir.join("writer.lock"))?;
     // Clean up any prior leftover records before starting.
     for (_, _, id, paths) in writer::left(&dir) {
         let _ = writer::remove(a, &run, &id, &paths);
@@ -80,7 +76,7 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
         Ok(_) => json!({"ok": true, "passed": true}),
         Err(failure) => {
             // Its last line, the CLI's own words, without the terminal's escapes.
-            let reason = adapters::setup::reason(failure.why.as_bytes()).unwrap_or(failure.why);
+            let reason = system::reason(failure.why.as_bytes()).unwrap_or(failure.why);
             let kind = adapters::classify(&reason);
             let signed_out = failure.sign_in || matches!(kind, Some(adapters::Event::SignIn(_)));
             // It works all the same: a limit ends by itself, and its local models need no account.

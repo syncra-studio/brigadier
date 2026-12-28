@@ -2,7 +2,7 @@
 
 #[test]
 fn a_tools_list_is_a_row_of_its_server() {
-    let row = |c: &str| brigadier_core::adapters::relay_call(c);
+    let row = |c: &str| brigadier_frames::commands::relay_call(c);
     assert_eq!(
         row("brigadier mcp tools 'claude.ai Slack'"),
         Some(("claude.ai Slack".into(), "tools".into(), "{}".into()))

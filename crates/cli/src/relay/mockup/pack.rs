@@ -56,7 +56,7 @@ pub(super) fn pack(data: &Path, root: &Path, page: &Path, out: &Path) -> Result<
     node.arg(&script).args([root, page, out, &kit]);
     node.current_dir(root)
         .env("PATH", core::adapters::setup::login().path);
-    let run = core::adapters::setup::run(&mut node, HUNG)?;
+    let run = brigadier_frames::system::run(&mut node, HUNG)?;
     let said = String::from_utf8_lossy(&run.stdout);
     let last = (said.lines().rev()).find_map(|l| serde_json::from_str::<Packed>(l.trim()).ok());
     match last {

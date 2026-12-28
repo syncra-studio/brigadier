@@ -3,11 +3,10 @@
 //! folded into the model it runs, and older models of a family marked legacy; and its usage limits
 //! as it answers `get_usage` in the same run, the old app's way [D28].
 
-use super::super::{
-    Access, Check, Event, Limit, ModelInfo, Who, cli_home, is_free_plan, iso_ms, mark_superseded, s,
-};
+use super::super::{Access, Check, Event, Limit, ModelInfo, Who, cli_home, mark_superseded};
 use super::commands;
-use crate::Spec;
+use crate::Run;
+use brigadier_frames::system::{iso_ms, s};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -18,29 +17,22 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Its models, usage and plan; none where its list can't be read.
-pub fn list(spec: &Spec, exe: &Path, cwd: &Path) -> Check {
+pub fn list(spec: &Run, exe: &Path, cwd: &Path) -> Check {
     listed(spec, exe, cwd).unwrap_or_default()
 }
 
-/// How the user's sign-in pays for running a model, from Claude's status check.
+/// How the user's sign-in pays for running a model: a cloud provider's bills each use too.
 pub fn access(check: &Value, model: &Value) -> Access {
-    if model["local"] == true {
-        return Access::Local;
-    }
-    if matches!(s(check, &["how"]), "API key" | "cloud provider") {
-        return Access::PayPerUse;
-    }
-    match check["plan"].as_str().filter(|p| !p.is_empty()) {
-        Some(p) if is_free_plan(p) => Access::Free,
-        Some(_) => Access::Covered,
-        None => Access::Unknown,
+    match s(check, &["how"]) {
+        "cloud provider" if model["local"] != true => Access::PayPerUse,
+        _ => Access::of(check, model),
     }
 }
 
 /// Its own subagents can't run a model a rule bars: the allowlist, merged into the one `--settings`
 /// object of `standing` (`deniedModels` is read from managed settings only); their effort can't
 /// be set [D376].
-pub fn bar(spec: &Spec, mut standing: Vec<String>) -> Vec<String> {
+pub fn bar(spec: &Run, mut standing: Vec<String>) -> Vec<String> {
     let at = standing.iter().position(|a| a == "--settings");
     if let (Some(models), Some(at)) = (&spec.ruled.models, at) {
         let mut settings: Value = serde_json::from_str(&standing[at + 1]).unwrap_or_default();
@@ -54,7 +46,7 @@ pub fn bar(spec: &Spec, mut standing: Vec<String>) -> Vec<String> {
 /// A lead's look-ups run on the look-up job's model, where no rule bars it: through an `Explore`
 /// of its own, as the built-in runs on Opus whatever `CLAUDE_CODE_SUBAGENT_MODEL` says
 /// (code.claude.com/docs/en/sub-agents). The lead prompt alone says what it's for [D58].
-fn lookups(spec: &Spec, standing: &mut Vec<String>) {
+fn lookups(spec: &Run, standing: &mut Vec<String>) {
     let allowed = |m: &&String| (spec.ruled.models.as_ref()).is_none_or(|l| l.contains(m));
     let model = spec.lookups.get("claude").filter(allowed);
     // A run with no tools has no subagents.
@@ -70,7 +62,7 @@ fn lookups(spec: &Spec, standing: &mut Vec<String>) {
 /// A throwaway `claude` that answers control requests, one at a time: no settings, MCP servers or
 /// hooks loaded, and no session written. Bounded to 30 s in all.
 fn asked<T>(
-    spec: &Spec,
+    spec: &Run,
     exe: &Path,
     cwd: &Path,
     work: impl FnOnce(&mut dyn FnMut(Value) -> Result<Value, String>) -> Result<T, String>,
@@ -148,7 +140,7 @@ fn asked<T>(
     done
 }
 
-fn listed(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
+fn listed(spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
     let (answer, usage, efforts, key) = asked(spec, exe, cwd, |ask| {
         let answer = ask(json!({"subtype": "initialize"}))?;
         let usage = ask(json!({"subtype": "get_usage", "skip_behaviors": true})).ok();

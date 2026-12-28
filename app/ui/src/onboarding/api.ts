@@ -54,6 +54,8 @@ declare global {
       /** The app menu's commands for the page: "open-folders" (with the paths picked), "add-project", "new-session". */
       onMenu(listener: (command: string, paths?: string[]) => void): () => void;
       onDaemonWarning(pid: number | undefined, listener: (warning: boolean) => void): () => void;
+      /** Why the daemon can't start, once it failed twice in a row (main/daemon.ts). */
+      onDaemonFailed?(listener: (why: string) => void): () => void;
       /** Whether this load is the reload after the page died (main/crashes.ts), told once. */
       recovered?(): Promise<boolean>;
       /** Native macOS NSEventMaskScrollWheel stream (crates/panel): phase, momentumPhase, deltas, timestamp and viewport coordinates. */
@@ -160,6 +162,7 @@ declare global {
       introDimOut(fadeMs: number): Promise<void>;
       introFinish(fadeMs: number): Promise<void>;
       introRelease(): Promise<void>;
+      introSound(): Promise<boolean>;
       onIntroEnded(listener: () => void): () => void;
       /** A new window in place of this one, playing the first launch as the profile now says (main.ts). */
       replayIntro(): void;
@@ -182,6 +185,8 @@ export const intro = {
   dimOut: (fadeMs: number) => window.brigadier?.introDimOut(fadeMs),
   finish: (fadeMs: number) => window.brigadier?.introFinish(fadeMs),
   release: () => window.brigadier?.introRelease(),
+  /** Whether the welcome sound can play without macOS asking for the microphone. */
+  canSound: async () => (await window.brigadier?.introSound()) ?? true,
   onEnded: (listener: () => void) => window.brigadier?.onIntroEnded(listener) ?? (() => {}),
 };
 

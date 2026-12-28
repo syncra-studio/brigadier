@@ -49,13 +49,8 @@ pub(super) fn run(data: &Path, me: &str) -> Value {
     let checkout = git::checkout(data, &git::Target::Session(me)).ok();
     let branch = checkout.as_ref().and_then(|c| git::sync::branch(c).ok());
     let head = checkout.as_ref().and_then(|c| {
-        let out = brigadier_frames::spawn::git()
-            .arg("-C")
-            .arg(&c.root)
-            .args(["log", "-1", "--format=%h %s"])
-            .output()
-            .ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
+        crate::workers::git(&c.root.to_string_lossy(), &["log", "-1", "--format=%h %s"])
+            .filter(|h| !h.is_empty())
     });
     if let Some(c) = &checkout {
         out.push(format!(

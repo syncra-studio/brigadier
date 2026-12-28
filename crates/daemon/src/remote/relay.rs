@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const HOSTED: &str = "wss://relay.brigadier.sh";
 /// A phone's pass from `hello` lasts this long, renewed at every sign-in.
@@ -362,9 +362,7 @@ pub(super) fn from_relay(s: &mut State, bytes: &[u8]) {
 }
 
 fn unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    brigadier_frames::log::now_ms() / 1000
 }
 
 /// b64url r‖s over `label ‖ room ‖ time (8 bytes, big-endian)`: the relay's front door checks it

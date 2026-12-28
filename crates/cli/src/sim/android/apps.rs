@@ -1,7 +1,7 @@
 //! Apps on an Android emulator: reading an APK's package, installing, uninstalling and launching.
 
 use super::{adb, exe, sdk, shell};
-use brigadier_core::adapters::setup;
+use brigadier_frames::system;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,7 +33,7 @@ fn apk_package(apk: &str) -> Result<String, String> {
         "Not installed: {apk} doesn't read as an APK: its AndroidManifest.xml names no package."
     );
     let tool = aapt2().ok_or(unread.clone())?;
-    let o = setup::run(Command::new(tool).args(["dump", "packagename", apk]), 30)?;
+    let o = system::run(Command::new(tool).args(["dump", "packagename", apk]), 30)?;
     let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
     match o.status.success() && !out.is_empty() && !out.contains(char::is_whitespace) {
         true => Ok(out),

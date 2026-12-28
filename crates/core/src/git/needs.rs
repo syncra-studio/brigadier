@@ -76,7 +76,7 @@ fn git(dir: &str, args: &[&str], input: Vec<u8>) -> Option<Vec<u8>> {
         .args(args);
     let fed = (!input.is_empty()).then(|| String::from_utf8_lossy(&input).into_owned());
     let never = std::sync::atomic::AtomicBool::new(false);
-    let out = crate::adapters::setup::run_fed(&mut cmd, 30, &never, fed.as_deref()).ok()?;
+    let out = brigadier_frames::system::run_fed(&mut cmd, 30, &never, fed.as_deref()).ok()?;
     out.status.success().then_some(out.stdout)
 }
 

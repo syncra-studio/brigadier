@@ -5,8 +5,9 @@
 //! waits only till its deadline, and the process ends by its pid either way.
 
 use super::super::super::reach::{Connectors, Hold, Reach, SignIn};
-use super::super::super::{Adapter, base_env, home_path, probe_as};
-use crate::Spec;
+use super::super::super::{Adapter, base_env, probe_as};
+use crate::{Run, Spec};
+use brigadier_frames::system::home_path;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
@@ -45,7 +46,7 @@ struct Server {
 }
 
 impl Server {
-    fn open(spec: &Spec, until: Instant) -> Result<Self, String> {
+    fn open(spec: &Run, until: Instant) -> Result<Self, String> {
         let codex = super::super::Codex;
         let exe = codex.exe().ok_or("Codex isn't installed.")?;
         let mut command = Command::new(&exe);
@@ -166,7 +167,7 @@ impl Drop for Server {
 }
 
 impl Reach for super::super::Codex {
-    fn holds(&self, spec: &Spec, server: &Value, until: Instant) -> Hold {
+    fn holds(&self, spec: &Run, server: &Value, until: Instant) -> Hold {
         let Some(name) = server["name"].as_str() else {
             return Hold::Not;
         };
@@ -187,7 +188,7 @@ impl Reach for super::super::Codex {
 
     /// Its own remote plugin for the app, installed on the login, answers with the app's page to
     /// connect it there, as its /plugins › Connect does [D72].
-    fn sign_in(&self, spec: &Spec, server: &Value, until: Instant) -> Result<SignIn, String> {
+    fn sign_in(&self, spec: &Run, server: &Value, until: Instant) -> Result<SignIn, String> {
         let exe = self.exe().ok_or("Codex isn't installed.")?;
         let name = server["name"].as_str().unwrap_or("");
         let secs = until
@@ -215,7 +216,7 @@ impl Reach for super::super::Codex {
 
     fn call(
         &self,
-        spec: &Spec,
+        spec: &Run,
         name: &str,
         tool: Option<&str>,
         args: Option<&Value>,
@@ -255,11 +256,11 @@ impl Reach for super::super::Codex {
 
     /// The apps connected and on for the account, read at most once per `FRESH` and waited for
     /// at most `WAIT` [D60]; slow, signed out or failed, its note says so.
-    fn connectors(&self, spec: Option<&Spec>) -> Connectors {
+    fn connectors(&self, spec: Option<&Run>) -> Connectors {
         if self.exe().is_none() {
             return Connectors::default();
         }
-        let spec = spec.cloned().unwrap_or_default();
+        let spec = spec.map_or_else(|| Run::own_login(&Spec::default()), Run::clone);
         let key = spec.account.clone().map(|(_, home)| home);
         let listed = || LISTED.lock().unwrap_or_else(|e| e.into_inner());
         let loading = |names: &[String]| Connectors {

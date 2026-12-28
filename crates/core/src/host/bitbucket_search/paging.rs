@@ -5,7 +5,7 @@ use super::super::GH_SECS;
 use super::super::bitbucket_auth::{BbAuth, api_json};
 use super::super::query::SearchQuery;
 use super::filter::{EffectiveSort, Identity, matches_query, search_node};
-use crate::adapters::iso_ms;
+use brigadier_frames::system::iso_ms;
 use serde_json::{Value, json};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet, VecDeque};

@@ -1,10 +1,11 @@
 //! Bitbucket Cloud authentication (Brigadier's own Keychain item + `bkt` CLI fallback) and
 //! curl-based REST API 2.0 transport [D1030, D2043].
 
+use super::reader::reply;
 use super::{GH_SECS, accounts, cache};
-use crate::adapters::{fill_random, setup};
 use crate::library::secrets;
 use crate::repos::{failed, tool};
+use brigadier_frames::system::{self, fill_random};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
@@ -330,7 +331,7 @@ pub(super) fn curl_api(
                 ]);
             }
             cmd.arg("--").arg(&url);
-            let out = setup::run_fed(&mut cmd, secs + 5, &AtomicBool::new(false), body)?;
+            let out = system::run_fed(&mut cmd, secs + 5, &AtomicBool::new(false), body)?;
             if !out.status.success() && out.stdout.is_empty() {
                 return Err(failed(&out));
             }
@@ -352,24 +353,13 @@ pub(super) fn curl_api(
             if body.is_some() {
                 cmd.args(["-H", "Content-Type: application/json", "--input", "-"]);
             }
-            let out = setup::run_fed(&mut cmd, secs, &AtomicBool::new(false), body).inspect_err(
+            let out = system::run_fed(&mut cmd, secs, &AtomicBool::new(false), body).inspect_err(
                 |_| {
                     cache::invalidate_cli_if_missing("bkt", bkt_path);
                 },
             )?;
-            let combined = format!(
-                "{}\n{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-            if cache::is_rate_limit(&combined) {
-                cache::note_rate_limit(host);
-            }
-            if out.status.success() {
-                Ok((200, String::from_utf8_lossy(&out.stdout).into_owned()))
-            } else {
-                Err(failed(&out))
-            }
+            let text = reply(host, out)?;
+            Ok((200, String::from_utf8_lossy(&text).into_owned()))
         }
     }
 }
@@ -391,7 +381,7 @@ fn format_bb_error(status: u16, body: &str) -> String {
     } else {
         format!(
             "Bitbucket ({status}): {}",
-            &trimmed[..trimmed.len().min(300)]
+            &trimmed[..trimmed.floor_char_boundary(300)]
         )
     }
 }

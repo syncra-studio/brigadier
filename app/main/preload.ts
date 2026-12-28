@@ -33,6 +33,12 @@ contextBridge.exposeInMainWorld("brigadier", {
     void ipcRenderer.invoke("daemon-warning", pid).then((warning) => active && listener(warning));
     return () => { active = false; ipcRenderer.off("daemon-warning", heard); };
   },
+  onDaemonFailed: (listener: (why: string) => void) => {
+    const heard = (_event: unknown, why: string) => listener(why);
+    ipcRenderer.on("daemon-failed", heard);
+    void ipcRenderer.invoke("daemon-failed").then((why: string | null) => why && listener(why));
+    return () => void ipcRenderer.off("daemon-failed", heard);
+  },
   recovered: (): Promise<boolean> => ipcRenderer.invoke("recovered"),
   trafficLights: (x: number) => ipcRenderer.send("traffic-lights", x),
   haptic: (pattern: "generic" | "alignment" | "level") => ipcRenderer.send("haptic", pattern),
@@ -171,6 +177,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   introDimOut: (fadeMs: number) => ipcRenderer.invoke("intro-dim-out", fadeMs),
   introFinish: (fadeMs: number) => ipcRenderer.invoke("intro-finish", fadeMs),
   introRelease: () => ipcRenderer.invoke("intro-release"),
+  introSound: () => ipcRenderer.invoke("intro-sound"),
   replayIntro: () => ipcRenderer.send("replay-intro"),
   onIntroEnded: (listener: () => void) => {
     const heard = () => listener();

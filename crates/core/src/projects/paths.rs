@@ -1,5 +1,5 @@
 use super::{GIT_SECS, Project, err, list};
-use crate::adapters::{home_path, setup};
+use brigadier_frames::system::{self, home_path};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -71,7 +71,7 @@ pub fn root_checked(dir: &Path) -> io::Result<Option<PathBuf>> {
     let git = |args: &[&str]| -> io::Result<Option<Vec<u8>>> {
         let mut command = crate::worktrees::command(dir);
         command.args(args);
-        match setup::run(&mut command, GIT_SECS) {
+        match system::run(&mut command, GIT_SECS) {
             Ok(out) => Ok(out.status.success().then_some(out.stdout)),
             Err(e) if e == brigadier_frames::spawn::NO_GIT => {
                 Err(io::Error::new(io::ErrorKind::NotFound, e))

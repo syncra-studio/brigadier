@@ -4,7 +4,7 @@
 use super::super::cli_home;
 use super::control::{account_flags, own};
 use super::servers::{direct, mcp_servers};
-use crate::Spec;
+use crate::Run;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ const TOKEN: &str = "antigravity-oauth-token";
 
 /// `agy acp`'s folder flags: the session's own folder, or for a run with none, an added account's
 /// home, if any.
-pub fn run_flags(spec: &Spec, resume: Option<&str>) -> Result<Vec<String>, String> {
+pub fn run_flags(spec: &Run, resume: Option<&str>) -> Result<Vec<String>, String> {
     if spec.dir.as_os_str().is_empty() {
         return Ok(account_flags(spec));
     }
@@ -31,7 +31,7 @@ pub fn run_flags(spec: &Spec, resume: Option<&str>) -> Result<Vec<String>, Strin
 /// Brigadier's, then the user's; its tool servers only the ones `brigadier mcp` can't reach
 /// (`direct`). agy reads only the settings.json there, and ignores `--settings`. What allows a step by
 /// itself is left out of every copy, so the chat's level decides (`unlifted`).
-fn session_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
+fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
     let from = cli_home(spec, ".gemini", "");
     let home = crate::os::unindex(&spec.dir, "antigravity");
     let (app, config) = (home.join("antigravity-acp"), home.join("config"));
@@ -288,7 +288,7 @@ pub(super) fn json_file(path: &Path) -> Result<Value, String> {
 
 /// Removes conversation `id` from the session's own agy folder, which agy's own `clean`, run on the
 /// account's, never sees.
-pub fn forget(spec: &Spec, id: &str) {
+pub fn forget(spec: &Run, id: &str) {
     if spec.dir.as_os_str().is_empty() || !plain(id) {
         return;
     }
@@ -312,7 +312,7 @@ fn plain(id: &str) -> bool {
 
 /// Copies an existing conversation from its account's store into `app` once, leaving the source files
 /// untouched, so a session from before it had its own folder keeps native resume.
-fn migrate_resume(spec: &Spec, from: &Path, app: &Path, id: &str) -> Result<(), String> {
+fn migrate_resume(spec: &Run, from: &Path, app: &Path, id: &str) -> Result<(), String> {
     if !plain(id) {
         return Ok(());
     }
@@ -352,7 +352,7 @@ fn migrate_resume(spec: &Spec, from: &Path, app: &Path, id: &str) -> Result<(), 
     }
     std::fs::create_dir_all(&dst_convs).map_err(|e| fail(&dst_convs, e))?;
     let src_db = src_app.join("conversations").join(format!("{id}.db"));
-    let tmp = dst_convs.join(format!(".{id}.{}.tmp", crate::adapters::uuid()));
+    let tmp = dst_convs.join(format!(".{id}.{}.tmp", brigadier_frames::system::uuid()));
     let copy_db = || -> Result<(), String> {
         std::fs::copy(&src_db, &tmp).map_err(|e| fail(&src_db, e))?;
         for suffix in ["-wal", "-shm"] {

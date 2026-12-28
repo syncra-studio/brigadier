@@ -6,6 +6,7 @@ use crate::owner;
 use brigadier_core::{self as core, fold::outlives};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
@@ -25,6 +26,58 @@ pub(crate) fn waiting(question: &str, then: &str) -> Value {
 /// What a call hears at once when its card is still up from before it.
 pub(crate) fn still(question: &str) -> Value {
     json!({"ok": true, "text": format!("Still waiting for the user's yes: {question} Nothing was done. Don't call again: their answer comes to you as a message, and may be in before your reply is: don't write that it waits on them.")})
+}
+
+/// Whether session `me` is at Ask now, and its running turn: its saved level, held to Ask in a
+/// folder that isn't trusted. What can't be read is Ask.
+pub(crate) fn level(data: &Path, me: &str) -> (bool, Option<String>) {
+    let Ok(spec) = core::load(data, me) else {
+        return (true, None);
+    };
+    let Ok(f) = core::fold(&spec.dir, true) else {
+        return (true, None);
+    };
+    let turn = f.fold.turn.as_ref();
+    let backend = turn.map_or(f.fold.backend.as_str(), |t| t.backend.as_str());
+    let backend = if backend.is_empty() {
+        &spec.backend
+    } else {
+        backend
+    };
+    let held = core::projects::held(data, &spec);
+    let level = core::adapters::get(backend).map(|a| core::level(&spec, a, held));
+    let asks = !matches!(level, Some(Ok(Some("auto" | "full"))));
+    (asks, turn.map(|t| t.id.clone()))
+}
+
+/// Puts card `card` up in `session`'s thread, `request` what it asks. Its id starts with its event.
+pub(crate) fn raise(data: &Path, session: &str, card: &str, request: Value) -> io::Result<()> {
+    let base = json!({"id": card, "action": event(card), "outlives": true});
+    let request = with(base, request);
+    let item = json!({"kind": "approval", "id": card, "request": request});
+    note(data, session, card, item)
+}
+
+/// Takes card `card` down in `session`'s thread, `how` its decision and whose; none withdraws it.
+pub(crate) fn settle(data: &Path, session: &str, card: &str, how: Value) -> io::Result<()> {
+    let item = with(json!({"kind": "resolved", "id": card}), how);
+    note(data, session, card, item)
+}
+
+fn event(card: &str) -> &str {
+    card.split('-').next().unwrap_or("")
+}
+
+fn with(mut base: Value, rest: Value) -> Value {
+    if let (Some(base), Value::Object(rest)) = (base.as_object_mut(), rest) {
+        base.extend(rest);
+    }
+    base
+}
+
+fn note(data: &Path, session: &str, card: &str, item: Value) -> io::Result<()> {
+    let data_of = json!({"event": event(card), "item": item});
+    owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
 }
 
 /// A daemon's first look at each session that needs the user or works: a card the daemon before it
@@ -68,15 +121,12 @@ fn withdraw(data: &Path, id: &str) {
         return;
     }
     for (card, r) in left {
-        let event = card.split('-').next().unwrap_or("");
-        let item = json!({"kind": "resolved", "id": card, "decision": null});
-        let note = json!({"op": "note", "data": {"event": event, "item": item}});
-        if let Err(e) = owner::call(data, id, note) {
+        if let Err(e) = settle(data, id, card, json!({"decision": null})) {
             eprintln!("brigadierd: {id} keeps {card} up: {e}");
             continue;
         }
         // A page asked, not the agent.
-        if event == "app" {
+        if event(card) == "app" {
             continue;
         }
         let text = format!(

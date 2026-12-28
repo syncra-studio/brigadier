@@ -1,10 +1,9 @@
 //! Rebirth [D88, D108, D113; repo-merge D86, D88]: once a conversation's context passes
 //! its threshold Brigadier carries the session on in a fresh conversation of the same agent,
 //! account, model and effort, started from the hand-off. A running turn is never cut for it: one
-//! that ended past it rebirths right after, a message queued meanwhile its first input, and one
-//! whose window refused it at once ("cut") [D7, D10]. Past a ceiling a bit above the line, the CLI's own compaction catches one
-//! turn that keeps growing [D31]. With summaries on, the old conversation first writes one in a
-//! tool-free turn, right after the turn ends, which the renewal carries [repo-merge D92; rev 3 §2.2].
+//! that ended past it rebirths with the next input, and one whose window refused it at once
+//! ("cut") [D7, D10]. Past a ceiling a bit above the line, the CLI's own compaction catches one
+//! turn that keeps growing [D31].
 
 mod fit;
 
@@ -16,7 +15,7 @@ use fit::{lull_base, window_to};
 use serde_json::{Value, json};
 
 /// Whether agents get their CLI's to-do tool, whose list the hand-off carries [D104, D116];
-/// `BRIGADIER_NO_TODO` turns it off for the drill's comparison.
+/// `BRIGADIER_NO_TODO` turns it off.
 pub fn todo() -> bool {
     std::env::var_os("BRIGADIER_NO_TODO").is_none()
 }
@@ -63,12 +62,7 @@ fn at_lull(spec: &Spec, f: &Fold) -> bool {
 /// True when the session has sat idle long enough for prompt cache expiry (`>= 55 min` default)
 /// with context already at or above the idle renewal floor: 52% of its line, at most 60k.
 fn idle_expired(spec: &Spec, f: &Fold) -> bool {
-    if !crate::handoff::skeleton::on()
-        || began_past(spec, f)
-        || compacting(f)
-        || busy(f)
-        || crate::fold::open_card(f)
-    {
+    if began_past(spec, f) || compacting(f) || busy(f) || crate::fold::open_card(f) {
         return false;
     }
     let line = line(spec, f);
@@ -79,12 +73,11 @@ fn idle_expired(spec: &Spec, f: &Fold) -> bool {
     ms > 0 && used.is_some_and(|u| u >= floor) && last_ts > 0 && idle >= ms
 }
 
-/// Compactions a conversation has before its rebirth, as its agent's adapter says [D11, D31,
-/// D132]; `BRIGADIER_COMPACTIONS` sets it for the drill.
-pub fn compactions(backend: &str) -> u64 {
+/// Compactions Brigadier asks for before a conversation's rebirth [D11, D31, D132]: none, as its
+/// CLI's own is only a safety net; `BRIGADIER_COMPACTIONS` sets it for tests.
+fn compactions() -> u64 {
     let set = std::env::var("BRIGADIER_COMPACTIONS").ok();
-    let own = || crate::adapters::get(backend).map_or(3, |a| a.compactions());
-    set.and_then(|v| v.parse().ok()).unwrap_or_else(own)
+    set.and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
 /// Below this a CLI may refuse to compact (Claude's `too_few_groups`): renewed instead (proposed).
@@ -96,15 +89,15 @@ const SLOW_MS: u64 = 120_000;
 /// is asked or runs, or below the line; "rebirth" once one failed, never started, or left over 40%
 /// of the line (proposed), or past the line with its compactions spent, or with one more than
 /// them; else "compact".
-pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
-    let (c, most) = (&f.cycle, compactions(backend(spec, f)));
+fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
+    let (c, most) = (&f.cycle, compactions());
     if compacting(f) || began_past(spec, f) || crate::fold::open_card(f) {
         return None;
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
-    // One past the cycle's, its CLI's own (in a summary turn too), leaves it spent: below the line
-    // or not, the rebirth goes on [D31]. In skeleton mode (most == 0) one renews before the next
-    // turn: a long turn can still stack several, but none carries over into another turn.
+    // One past the cycle's, its CLI's own, leaves it spent: below the line or not, the rebirth goes
+    // on [D31]. With none asked for (most == 0) one renews before the next turn: a long turn can
+    // still stack several, but none carries over into another turn.
     let spent = c.done > most;
     if c.early.is_some() || c.asked.is_some() || little || spent {
         return Some("rebirth");
@@ -220,26 +213,30 @@ fn began_past(spec: &Spec, f: &Fold) -> bool {
     c.is_some_and(|c| c["redo"] == true && c["start"].as_u64().is_some_and(|s| s >= line(spec, f)))
 }
 
+/// Whether its CLI can still compact after `last`: not at a usage limit, a sign-in or a refused
+/// resume, nor past a window that refused it, the loop guard's stop or the user's Stop or Pause or
+/// a lead's stop [C76].
+fn runs(f: &Fold, last: &Value) -> bool {
+    let blocked = f.limit.is_some() || f.sign_in.is_some() || f.refused.is_some();
+    let window = last["outcome"] == "failed" && last["why"] == "context";
+    // A turn the user stopped or paused, or a lead stopped, stays as they left it, a pick waiting
+    // or not [D95].
+    let left = matches!(last["reason"].as_str(), Some("user" | "pause" | "lead"));
+    !blocked && !window && !left && last["reason"] != "stall"
+}
+
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
 /// "compact" for one ended done past its threshold with compactions left in its cycle [D11, D31];
-/// "renew" for one ended done past its threshold, its cycle's compactions spent or one failed
-/// [D10, D31]; "switch" for a running turn a stricter level stops, or the turn cut for that
-/// [D17]; none otherwise: a running turn past its threshold finishes, and rebirths after [D7, D10];
-/// another agent or login picked waits for the next input [session-design-research D99]. A
-/// stopped or paused session is left as the user left it.
+/// "switch" for a running turn a stricter level stops, or the turn cut for that [D17]; "late" for
+/// an old summary turn still open; none otherwise: a turn past its threshold finishes, and the
+/// next input renews [D7, D10]; another agent or login picked waits for the next input too
+/// [session-design-research D99]. A stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if let Some(t) = f.turn.as_ref() {
-        // A summary turn is never cut: its own minutes bound it, then it's "late" [rev 3 §2.2]. A
-        // tool it called got past the veto, open or done since the last look, or one that asks
-        // (a question, an approval) and has no step of its own: it's stopped at once, as a
-        // second line [§4].
+        // One a version before 0.2.0 left open: nothing reads its summary any more, so it's
+        // stopped at once.
         if t.origin == "summary" {
-            let ran = now_ms().saturating_sub(t.ts.max(woke_ms()));
-            let tool = t.first_tool > 0 || t.asked_at > 0;
-            // Its host or agent died before it took the ask: nothing more comes of it.
-            let lost = t.orphaned && t.delivered.is_none();
-            let late = ran > crate::summary::LIMIT.as_millis() as u64 || tool || lost;
-            return late.then_some("late");
+            return Some("late");
         }
         // A safe point: no tool runs, nothing waits on the user, and no turn its CLI queued
         // behind it would be stopped with it. The strip's rows in its agent's own inbox aren't:
@@ -258,18 +255,10 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if crate::fold::open_card(f) {
         return None;
     }
-    // Its summary turn ended, however: a cut renews at once, said before it or while it ran, and
-    // so does a turn ended done past its line or with an agent picked while it ran [D10, D98]; an
-    // agent picked between turns at the next message.
+    // An old summary turn ended, however: the cut or switch it served goes on now; any other
+    // renewal waits for the next input.
     if let Some(r) = f.renewing.as_ref().filter(|r| r["turn"] == last["id"]) {
-        let why = ["cut", "switch"].into_iter().find(|w| r["why"] == *w);
-        // Judged by the turn it served, so a failed summary doesn't strand the pick; not one the
-        // user stopped or paused.
-        // Not one with an agent or login picked: that one waits for the next input
-        // [D90; session-design-research D99].
-        let due = f.picked.is_none() && renews(spec, f);
-        let renew = (r["why"] == "rebirth" && due && !busy(f)).then_some("renew");
-        return why.or(renew);
+        return ["cut", "switch"].into_iter().find(|w| r["why"] == *w);
     }
     // A switch's stop the turn beat by ending on its own is none [D108].
     let stopped = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
@@ -281,38 +270,10 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if last["outcome"] == "done"
         && f.picked.is_none()
         && last["origin"] != "summary"
-        && crate::summary::runs(f, last)
+        && runs(f, last)
         && step(spec, f) == Some("compact")
     {
         return Some("compact");
-    }
-    // A turn ended done past its line writes its summary at once while the user reads; not one
-    // a summary turn was, nor one whose renewal the user stopped [D92]. Another agent or login
-    // picked starts no turn: the next input goes to it, with its hand-off [session-design-research D99].
-    // A turn its compaction failed in renews all the same, Brigadier's `/compact` or the CLI's
-    // own (Codex's is an agent turn) [D31].
-    let compact = last["origin"] == "compact" || f.cycle.early.is_some();
-    let done = last["outcome"] == "done" || compact && last["outcome"] == "failed";
-    if done
-        && f.picked.is_none()
-        && last["origin"] != "summary"
-        && crate::summary::runs(f, last)
-        && crate::summary::applies(spec, f)
-        && renews(spec, f)
-    {
-        return Some("summary");
-    }
-    // With no summary, legacy mode renews at once while the user reads; skeleton renewal waits for
-    // the next real input so no extra acknowledgement turn is spent.
-    if done
-        && !crate::handoff::skeleton::on()
-        && f.picked.is_none()
-        && renews(spec, f)
-        && !busy(f)
-        && last["origin"] != "summary"
-        && crate::summary::runs(f, last)
-    {
-        return Some("renew");
     }
     let refused = last["outcome"] == "failed" && last["why"] == "context" && again_last(f, last);
     let lost = last["switch"]["why"] == "cut" && last["never_ran"] == true;
@@ -408,8 +369,8 @@ pub fn record(spec: &Spec, f: &Fold, why: &str, sent: &str) -> Value {
         false => empty(f, id, &last["switch"], moved),
     };
     let empty = (why == "cut").then_some(empty);
-    // Routine skeleton renewals run invisibly on the next input; only cuts/legacy show a divider.
-    let silent = why == "rebirth" && crate::handoff::skeleton::on();
+    // Routine renewals run invisibly on the next input; only cuts show a divider.
+    let silent = why == "rebirth";
     json!({"why": why, "fresh": true, "auto": true, "silent": silent, "empty": empty,
         "sent": crate::handoff::estimate::tokens(sent), "redo": redo,
         "to": {"backend": b, "account": f.accounts.get(b).map_or("", String::as_str),

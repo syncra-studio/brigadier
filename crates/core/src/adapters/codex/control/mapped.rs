@@ -2,8 +2,9 @@
 //! `review` → `review/start`, `goal` → `thread/goal/*`, `init` → its init prompt as a turn. Their
 //! descriptions are its TUI's (codex-rs/tui/src/slash_command.rs).
 
-use crate::Spec;
-use crate::adapters::{Delivery, Retune, uuid};
+use crate::adapters::{Delivery, Retune};
+use crate::{Run, Spec};
+use brigadier_frames::system::uuid;
 use serde_json::{Value, json};
 
 /// Codex's own `/init` prompt (codex-rs/tui/assets/prompt_for_init_command.md, Apache-2.0).
@@ -67,7 +68,7 @@ pub fn rows() -> Vec<Value> {
 /// level, standing.md) [D54]; an effort back to none restarts too, since `turn/start` without one
 /// keeps the last turn's, and a model with another window, as only `open` sets its compaction
 /// ceiling. Else they ride on the next `turn/start` [D222].
-pub fn retune(last: &Spec, next: &Spec) -> Retune {
+pub fn retune(last: &Spec, next: &Run) -> Retune {
     let unset = last.effort != next.effort && next.effort.is_none();
     let window =
         |s: &Spec| crate::rebirth::window(s, "codex", s.model.as_deref().unwrap_or_default());
@@ -81,7 +82,7 @@ pub fn retune(last: &Spec, next: &Spec) -> Retune {
 
 /// A new model or effort for the turn that runs, from its next step on: `turn/settings/update`,
 /// which takes no level. One `retune` starts the child again for waits.
-pub fn live(last: &Spec, next: &Spec) -> Retune {
+pub fn live(last: &Spec, next: &Run) -> Retune {
     let retune = retune(last, next);
     if last.level != next.level || !matches!(retune, Retune::InMessage) {
         return retune;
@@ -93,7 +94,7 @@ pub fn live(last: &Spec, next: &Spec) -> Retune {
 
 /// A message whose chip names one: its text (init's, its prompt), and the call that takes its
 /// turn's place, as the key of the helper's line (`review`, a target; `goal`, its change).
-pub fn of(spec: &Spec, text: &str) -> (String, Option<(&'static str, Value)>) {
+pub fn of(spec: &Run, text: &str) -> (String, Option<(&'static str, Value)>) {
     let chip = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
     let name = chip.and_then(|c| c["name"].as_str()).unwrap_or("");
     let Some(name) = ["review", "goal", "init"].into_iter().find(|n| *n == name) else {

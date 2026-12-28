@@ -2,9 +2,9 @@
 //! back as it's restored, so no file comes back more open than it was [D26].
 
 use super::{GIT_SECS, command};
-use crate::adapters::setup;
 use crate::rewind::modes::{Modes, again, stand_out};
 use crate::write_atomic;
+use brigadier_frames::system;
 use std::io;
 use std::path::Path;
 use std::{fs, str};
@@ -24,7 +24,7 @@ fn gone(e: io::Error) -> io::Result<()> {
 fn entries(path: &Path) -> io::Result<Vec<String>> {
     let mut list = command(path);
     list.args(["ls-files", "-s", "-z"]);
-    let out = setup::run(&mut list, GIT_SECS).map_err(io::Error::other)?;
+    let out = system::run(&mut list, GIT_SECS).map_err(io::Error::other)?;
     if !out.status.success() {
         return super::err(String::from_utf8_lossy(&out.stderr).trim().into());
     }

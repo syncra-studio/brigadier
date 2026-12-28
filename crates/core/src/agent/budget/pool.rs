@@ -294,15 +294,9 @@ impl Pool {
         if self.last_state == Some(next) {
             return;
         }
-        let path = self.dir.join("state");
-        let tmp = self.dir.join(format!("state.{}.tmp", std::process::id()));
-        if fs::write(&tmp, format!("{out} {} {waiting}\n", self.total))
-            .and_then(|()| fs::rename(&tmp, &path))
-            .is_ok()
-        {
+        let text = format!("{out} {} {waiting}\n", self.total);
+        if crate::write_atomic(&self.dir.join("state"), text.as_bytes()).is_ok() {
             self.last_state = Some(next);
-        } else {
-            let _ = fs::remove_file(&tmp);
         }
     }
 }

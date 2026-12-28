@@ -2,8 +2,8 @@
 //! from interrupted sends or finished/dropped fix turns, release on Stop, and flagging to the lead
 //! when a review stays in the same state with nothing running.
 
-use super::{Link, link, lock, off, result, write_json};
-use crate::workers::read_json;
+use super::{Link, link, lock, off, result};
+use crate::workers::{read_json, relink};
 use crate::{peers, queue};
 use brigadier_core::{self as core, fold::Fold};
 use brigadier_frames::log;
@@ -27,32 +27,32 @@ pub(super) fn save_review(
     add_turn: Option<&str>,
 ) -> io::Result<()> {
     let dir = core::session_dir(data, id);
-    let _lock = queue::hold(&dir)?;
-    let mut cur = link(data, id).unwrap_or_else(|| l.clone());
-    let mut review = l.review.clone();
-    if review["state"] != cur.review["state"] && review["state"].is_string() {
-        review["state_at"] = log::now_ms().into();
-    } else if review["state_at"].is_null() && cur.review["state_at"].is_number() {
-        review["state_at"] = cur.review["state_at"].clone();
-    }
-    cur.review = review;
-    let drop_turn = drop_turn.filter(|t| !t.is_empty());
-    let add_turn = add_turn.filter(|t| !t.is_empty());
-    if drop_turn.is_some() || add_turn.is_some() {
-        // A turn carried on (rebirth, limit switch, steer) is the same turn under its new id.
-        let f = core::fold(&dir, true).map(|f| f.fold).unwrap_or_default();
-        if let Some(t) = drop_turn {
-            let t = carried(&f, t);
-            cur.report.retain(|r| carried(&f, r) != t);
+    relink(data, id, |cur| {
+        let mut review = l.review.clone();
+        if review["state"] != cur.review["state"] && review["state"].is_string() {
+            review["state_at"] = log::now_ms().into();
+        } else if review["state_at"].is_null() && cur.review["state_at"].is_number() {
+            review["state_at"] = cur.review["state_at"].clone();
         }
-        if let Some(t) = add_turn {
-            let ct = carried(&f, t);
-            if !cur.report.iter().any(|r| r == t || carried(&f, r) == ct) {
-                cur.report.push(t.into());
+        cur.review = review;
+        let drop_turn = drop_turn.filter(|t| !t.is_empty());
+        let add_turn = add_turn.filter(|t| !t.is_empty());
+        if drop_turn.is_some() || add_turn.is_some() {
+            // A turn carried on (rebirth, limit switch, steer) is the same turn under its new id.
+            let f = core::fold(&dir, true).map(|f| f.fold).unwrap_or_default();
+            if let Some(t) = drop_turn {
+                let t = carried(&f, t);
+                cur.report.retain(|r| carried(&f, r) != t);
+            }
+            if let Some(t) = add_turn {
+                let ct = carried(&f, t);
+                if !cur.report.iter().any(|r| r == t || carried(&f, r) == ct) {
+                    cur.report.push(t.into());
+                }
             }
         }
-    }
-    write_json(&dir.join("worker.json"), &cur)
+        true
+    })
 }
 
 /// One step forward from `id`: a limit switch/reconnect or own-turn steer (`result::step`), else a

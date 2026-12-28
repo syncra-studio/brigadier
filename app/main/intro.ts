@@ -4,6 +4,7 @@
 // orb is seen), above a black window that fades in to dim the desktop. When the burst has filled the
 // window its chrome comes back; then the dim fades out. Closing or minimizing the window, a page load and the
 // deadlines all end it, and every end restores the window.
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -225,3 +226,13 @@ ipcMain.handle("intro-dim-out", (_event, fadeMs: unknown) => {
 });
 ipcMain.handle("intro-finish", (_event, fadeMs: unknown) => end(Math.min(Math.max(Number(fadeMs) || 0, 0), 5000), false));
 ipcMain.handle("intro-release", unhold);
+// macOS asks for the microphone when Chromium plays through a speaker that is also one (a headset), so the welcome stays silent there.
+ipcMain.handle("intro-sound", async () => {
+  if (process.platform !== "darwin") return true;
+  const listed = await new Promise<string>((resolve, reject) =>
+    execFile("/usr/sbin/system_profiler", ["SPAudioDataType", "-json"], { timeout: 1000 }, (error, stdout) => (error ? reject(error) : resolve(stdout))),
+  );
+  const groups: { _items?: Record<string, unknown>[] }[] = JSON.parse(listed).SPAudioDataType;
+  const speaker = groups.flatMap((group) => group._items ?? []).find((device) => device.coreaudio_default_audio_output_device === "spaudio_yes");
+  return !speaker?.coreaudio_device_input;
+});

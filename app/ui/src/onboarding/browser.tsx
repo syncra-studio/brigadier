@@ -1,5 +1,5 @@
 // Onboarding browser-import step: detects installed browsers sorted by default + last use,
-// pre-selects the default browser, says so if no browsers are found, and reuses the shared
+// pre-selects the default browser, says so if no browser has anything to import, and reuses the shared
 // stacked import flow (confirm → Grant permission / Safari ZIP → live cancelable progress), with a password
 // manager's export as the way in for those whose logins live there.
 import { useCallback, useEffect, useState } from "react";
@@ -115,7 +115,7 @@ export function BrowserStep({
             </Button>
           </div>
         ) : state.sources.length === 0 ? (
-          <EmptyState variant="centered" as="div" icon={Globe} title="No browsers found" detail="Continue now, and import later in Settings › Browser." />
+          <EmptyState variant="centered" as="div" icon={Globe} title="Nothing to import yet" detail="No browser here has anything to bring over. You can import later in Settings › Browser." />
         ) : (
           <>
             <BrowserCardGrid

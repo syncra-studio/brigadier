@@ -224,7 +224,11 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
     if chat != me && !f.setup {
         return Err("Only a lead suggests things to the user. Go on with your task.".into());
     }
-    let card = Card::new(data, &chat, &format!("offer-{}", core::adapters::uuid()));
+    let card = Card::new(
+        data,
+        &chat,
+        &format!("offer-{}", brigadier_frames::system::uuid()),
+    );
     let spec = core::load(data, &chat).map_err(|e| e.to_string())?;
     let mut values = starts(f);
     if f.id == "schedule"
@@ -405,7 +409,11 @@ fn raise(data: &Path, chat: &str, id: &str, target: &str, accept: bool) -> Resul
     }
     let (target, name) =
         aim(data, f, target).map_err(|_| "Brigadier can't set that up from here.")?;
-    let card = Card::new(data, chat, &format!("offer-{}", core::adapters::uuid()));
+    let card = Card::new(
+        data,
+        chat,
+        &format!("offer-{}", brigadier_frames::system::uuid()),
+    );
     let values = starts(f);
     let steps = missing(&Job::of(
         &card,

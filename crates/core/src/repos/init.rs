@@ -1,6 +1,6 @@
 use super::{INIT_SECS, destination, err, expand, ran, tool};
-use crate::adapters::setup;
 use crate::{check_id, projects};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -60,7 +60,7 @@ const NO_IDENTITY: &str = "Git needs your name and email before it can make the 
 
 /// git's `key` as `dir` sees it, from any of its config files; "" when unset.
 fn config(dir: &Path, key: &str) -> String {
-    let out = setup::run(
+    let out = system::run(
         tool("git")
             .arg("--git-dir")
             .arg(dir.join(".git"))

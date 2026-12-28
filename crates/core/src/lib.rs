@@ -6,7 +6,6 @@ pub mod adapters;
 pub mod agent;
 pub mod answer;
 pub mod archive;
-mod atomic;
 pub mod background;
 pub mod board;
 pub mod checked;
@@ -47,6 +46,7 @@ mod send;
 pub mod session;
 pub mod share;
 pub mod spaces;
+mod spec;
 pub mod standing;
 pub mod summary;
 pub mod switch;
@@ -65,131 +65,18 @@ use norm::Norm;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::{collections::BTreeMap, fs, io};
+use std::{fs, io};
 
 pub(crate) use account::starts_on;
 pub use account::{account_home, as_run, data_of, gone, leaving, marked, taken};
-pub use atomic::write_atomic;
+pub use brigadier_frames::atomic::write_atomic;
 pub use kept::{fold, keep};
 pub use send::warm::{CLAIMED, SWEPT, WARM, warm};
 pub use send::{
     Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
 };
+pub use spec::{Check, Ready, Ruled, Run, Spec};
 pub use version::{cli_version, cli_version_in};
-
-#[derive(Serialize, Deserialize, Clone, Default)]
-pub struct Spec {
-    pub id: String,
-    pub backend: String,
-    /// "pty" for a setup or sign-in run; a conversation always launches on pipes [D293, D295].
-    pub mode: String,
-    pub cwd: String,
-    /// The project it was started in [D165]; None before 1a, or when started with only a folder.
-    pub project: Option<String>,
-    pub model: Option<String>,
-    #[serde(default)]
-    pub opts: BTreeMap<String, String>,
-    pub created: u64,
-    /// Its permission level, `ask` | `auto` | `full`; None: the agent's most restrictive. Read
-    /// again at each turn start [D129, D170].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level: Option<String>,
-    /// The app's op id of the last level picked, which the row carries back to settle it [D30].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level_op: Option<String>,
-    /// Its model's reasoning effort; None: the CLI's own default [D129].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    /// On its model's fast tier, where the model has one; its adapter runs it so.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub fast: bool,
-    /// The session it was forked from, which its row nests under [D48, D1063].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fork_of: Option<String>,
-    /// The added account it started on, picked with Use; None: the computer's login. Its log's
-    /// switches move it from there [D2082].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub starts_on: Option<String>,
-    /// A chosen initial login is checked again before the first delivery, with "" for the computer's login.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_account: Option<String>,
-    /// Not a lead: a worker or Brigadier helper [D59, D2049, D131]. Every launch is naked [D58, D62].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub naked: bool,
-    #[serde(skip)]
-    pub dir: PathBuf,
-    /// The account it runs on now, as (the CLI's home variable, that home), from its log; None is
-    /// the computer's own login [D51].
-    #[serde(skip)]
-    pub account: Option<(String, PathBuf)>,
-    /// The session's grants from its log, for a child started anew [D193].
-    #[serde(skip)]
-    pub grants: Vec<Value>,
-    /// The command id of the input being built, for an agent whose reply names it [D222].
-    #[serde(skip)]
-    pub cid: Option<String>,
-    /// The images the input being built carries, each in its session's `attachments/` [D2008].
-    #[serde(skip)]
-    pub images: Vec<PathBuf>,
-    /// The agent's own commands its chips name, as the agent listed them [D164, D2009].
-    #[serde(skip)]
-    pub commands: Vec<Value>,
-    /// The entry in its CLI's record to resume at, after a rewind that cut there [D384].
-    #[serde(skip)]
-    pub resume_at: Option<String>,
-    /// Its launch forks the conversation it resumes into a new one: a fork's first, where the
-    /// agent's CLI makes the fork [D1089].
-    #[serde(skip)]
-    pub branch: bool,
-    /// By agent, the model a lead's own look-up subagents run on, set at launch, never kept.
-    #[serde(skip)]
-    pub lookups: BTreeMap<String, String>,
-    /// Settings › Routing's one check, set by the CLI, which every launch runs on what it starts [D376].
-    #[serde(skip)]
-    pub rules: Option<Check>,
-    /// What that check made of this launch, for its CLI's own subagents [D376].
-    #[serde(skip)]
-    pub ruled: Ruled,
-    /// Settings › Routing's Adversarial review, as it is when a turn starts. Never kept.
-    #[serde(skip)]
-    pub review: bool,
-    /// What the user's settings give its standing text, set at launch. Never kept.
-    #[serde(skip)]
-    pub told: standing::Told,
-}
-
-/// The check: `agent`'s `model` (None: its default) at `effort` (None: the model's default), run in
-/// the folder `cwd`; the rule's words refusing it, else what the rules make of it.
-pub type Check = fn(&Path, &str, &str, Option<&str>, Option<&str>) -> Result<Ruled, String>;
-
-/// What the rules make of one launch [D376].
-#[derive(Clone, Default)]
-pub struct Ruled {
-    /// The effort a rule's cap runs it at, where the one asked is above it [D338].
-    pub effort: Option<String>,
-    /// A rule names its agent, so its CLI's own subagents start on its model and effort.
-    pub touched: bool,
-    /// The models its agent lists that no rule bars, where a rule bars one.
-    pub models: Option<Vec<String>>,
-}
-
-impl Spec {
-    /// The check run on starting this on `agent`; why not, else this at the capped effort and with
-    /// what its subagents keep. No check set: as it is.
-    pub fn ruled(&self, agent: &str) -> Result<Spec, String> {
-        let Some(check) = self.rules else {
-            return Ok(self.clone());
-        };
-        let model = adapters::get(agent).map_or(self.model.clone(), |a| a.runs(self));
-        let (data, effort) = (data_of(self), self.effort.as_deref());
-        let ruled = check(&data, &self.cwd, agent, model.as_deref(), effort)?;
-        Ok(Spec {
-            effort: ruled.effort.clone().or(self.effort.clone()),
-            ruled,
-            ..self.clone()
-        })
-    }
-}
 
 static AT_EXIT: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(vec![]);
 
@@ -230,10 +117,10 @@ pub fn default_data_dir() -> PathBuf {
     if cfg!(target_os = "linux") {
         return (std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
             .filter(|d| d.is_absolute())
-            .unwrap_or_else(|| adapters::home_path(".local/share"))
+            .unwrap_or_else(|| brigadier_frames::system::home_path(".local/share"))
             .join("Brigadier");
     }
-    adapters::home_path("Library/Application Support/Brigadier")
+    brigadier_frames::system::home_path("Library/Application Support/Brigadier")
 }
 
 /// `%LOCALAPPDATA%\Brigadier`: sessions hold logs and worktrees, which are data, and a roaming
@@ -242,7 +129,7 @@ pub fn default_data_dir() -> PathBuf {
 pub fn default_data_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| adapters::home_path("AppData/Local"))
+        .unwrap_or_else(|| brigadier_frames::system::home_path("AppData/Local"))
         .join("Brigadier")
 }
 
@@ -432,23 +319,18 @@ pub fn fold_from(dir: &Path, mut f: Folded, mut each: impl FnMut(&Value)) -> io:
     Ok(f)
 }
 
-/// Every item from the start, in order. Returns an FNV-1a hash over them, so two reads can be
-/// compared exactly.
-pub fn read(dir: &Path, mut each: impl FnMut(&Value)) -> io::Result<u64> {
-    let mut hash: u64 = 0xcbf29ce484222325;
+/// Every item from the start, in order.
+pub fn read(dir: &Path, mut each: impl FnMut(&Value)) -> io::Result<()> {
     let mut norm = Norm::default();
     let mut reader = Reader::open(&dir.join("log"), 0, 0)?;
     let mut items = vec![];
     while let Some(frame) = reader.frame()? {
         norm.push(&frame, &mut items);
         for item in items.drain(..) {
-            for b in item.to_string().bytes().chain(*b"\n") {
-                hash = (hash ^ b as u64).wrapping_mul(0x100000001b3);
-            }
             each(&item);
         }
     }
-    Ok(hash)
+    Ok(())
 }
 
 /// `f` of each of `ids`, 16 at a time, in their order: a check of many sessions, each a few git

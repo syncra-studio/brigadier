@@ -2,17 +2,14 @@
 //! sub-profiles (`subprofile`) for `brigadier browser`. Secrets stay inside Rust and travel only
 //! to Electron's main process on an approved fill; agents receive only opaque ids and receipts.
 
-use super::cards::{CARDS, Card, page, page_site};
+use super::cards::{Card, Heard, before, last_read, page, page_site, put_up};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
 use crate::browser::vault::{self, access};
-use crate::owner as host_owner;
-use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -131,7 +128,7 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
     }
     let origin = w.values.get("--origin").copied().unwrap_or("");
     let label = w.values.get("--label").copied().unwrap_or("");
-    let id = format!("browser-secret-{}", &core::adapters::uuid()[..8]);
+    let id = format!("browser-secret-{}", &brigadier_frames::system::uuid()[..8]);
     let input = json!({
         "secureForm": true,
         "kind": kind,
@@ -140,83 +137,63 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
     })
     .to_string();
     let request = json!({
-        "id": id,
-        "action": "browser",
-        "outlives": true,
         "reason": prompt,
         "body": "Saved directly to Brigadier's encrypted Keychain store — never sent to the chat or model.",
         "input": input,
         "grant": null,
     });
-    let (to, answer) = mpsc::channel();
-    lock(&CARDS).insert(
-        id.clone(),
-        Card {
-            data: data.into(),
-            session: me.into(),
-            key: None,
-            site: None,
-            approved: json!({"secureForm": true}),
-            question: prompt.to_owned(),
-            tab: String::new(),
-            waiter: Some(to),
-        },
-    );
-    let note =
-        json!({"event": "browser", "item": {"kind": "approval", "id": id, "request": request}});
-    if let Err(e) = host_owner::call(data, me, json!({"op": "note", "data": note})) {
-        lock(&CARDS).remove(&id);
-        return refuse(&format!("Could not ask the user for a secret: {e}"));
-    }
-    let until = Instant::now() + crate::cards::WAIT;
-    while here() && Instant::now() < until {
-        match answer.recv_timeout(Duration::from_millis(500)) {
-            Ok((true, cred_id, _)) => {
-                let cred_id = cred_id.trim();
-                if cred_id.is_empty() {
-                    return refuse(
-                        "No secret was saved. Open Brigadier on desktop to enter secrets securely.",
-                    );
-                }
-                let summary = vault::get_item(data, cred_id)
-                    .ok()
-                    .flatten()
-                    .map(|it| vault::summary(&it));
-                if w.flags.contains("--json") {
-                    return json!({"ok": true, "action": "ask-secret", "credential": summary, "id": cred_id});
-                }
-                let label = summary
-                    .as_ref()
-                    .and_then(|s| s["label"].as_str())
-                    .unwrap_or(cred_id);
-                return json!({
-                    "ok": true,
-                    "text": format!(
-                        "Saved privately to Brigadier's encrypted store as `{cred_id}` ({label}). Fill it on the page with `brigadier browser fill --credential {cred_id}` (the secret never enters this chat)."
-                    )
-                });
-            }
-            Ok((false, why, _)) => {
-                let msg = if why.trim().is_empty() {
-                    "The user declined to enter that secret. Nothing was saved.".to_owned()
-                } else {
-                    format!("The user declined: {why}")
-                };
-                return json!({"ok": true, "text": msg});
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                return refuse("The secure form was closed before the user answered.");
-            }
-            Err(RecvTimeoutError::Timeout) => {}
+    let card = Card {
+        data: data.into(),
+        session: me.into(),
+        key: None,
+        site: None,
+        approved: json!({"secureForm": true}),
+        question: prompt.to_owned(),
+        tab: String::new(),
+        waiter: None,
+    };
+    let cred_id = match put_up(&id, card, request, here) {
+        Ok(Heard::Yes(cred_id)) => cred_id,
+        Ok(Heard::No(why, _)) => {
+            let msg = if why.trim().is_empty() {
+                "The user declined to enter that secret. Nothing was saved.".to_owned()
+            } else {
+                format!("The user declined: {why}")
+            };
+            return json!({"ok": true, "text": msg});
         }
+        Ok(Heard::Gone) => {
+            return refuse("The secure form was closed before the user answered.");
+        }
+        Ok(Heard::Waiting) => {
+            return crate::cards::waiting(
+                prompt,
+                "once the user saves it, list credentials with `brigadier browser credentials` and fill by id.",
+            );
+        }
+        Err(e) => return refuse(&format!("Could not ask the user for a secret: {e}")),
+    };
+    let cred_id = cred_id.trim();
+    if cred_id.is_empty() {
+        return refuse("No secret was saved. Open Brigadier on desktop to enter secrets securely.");
     }
-    if let Some(card) = lock(&CARDS).get_mut(&id) {
-        card.waiter = None;
+    let summary = vault::get_item(data, cred_id)
+        .ok()
+        .flatten()
+        .map(|it| vault::summary(&it));
+    if w.flags.contains("--json") {
+        return json!({"ok": true, "action": "ask-secret", "credential": summary, "id": cred_id});
     }
-    crate::cards::waiting(
-        prompt,
-        "once the user saves it, list credentials with `brigadier browser credentials` and fill by id.",
-    )
+    let label = summary
+        .as_ref()
+        .and_then(|s| s["label"].as_str())
+        .unwrap_or(cred_id);
+    json!({
+        "ok": true,
+        "text": format!(
+            "Saved privately to Brigadier's encrypted store as `{cred_id}` ({label}). Fill it on the page with `brigadier browser fill --credential {cred_id}` (the secret never enters this chat)."
+        )
+    })
 }
 
 fn fill_credential(
@@ -256,7 +233,8 @@ fn fill_credential(
             Err(e) => return e,
         }
     } else {
-        (vault::site_of(&item.origin), Value::Null)
+        // Never read again for this: a new read would make a ref good for a control the agent never saw.
+        (vault::site_of(&item.origin), last_read(&tab))
     };
     let agent_name = who(data, me);
     // A payment card asks every time, at every level, and its yes holds on the page it was given on.
@@ -278,73 +256,47 @@ fn fill_credential(
             && (level == "full"
                 || (grants && (level == "auto" || vault::has_site_grant(data, &item.id, &site)))));
     if !allowed {
+        if let Some(heard) = before(&Some(fill_key.clone()), &page(&on)) {
+            return heard;
+        }
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)
         } else {
             format!("Fill {} on {site}?", item.label)
         };
         let grant = (grants && !site.is_empty()).then(|| json!({"scope": "site", "pattern": site}));
-        let id = format!("browser-{}", &core::adapters::uuid()[..8]);
+        let id = format!("browser-{}", &brigadier_frames::system::uuid()[..8]);
         let request = json!({
-            "id": id,
-            "action": "browser",
-            "outlives": true,
             "reason": question,
             "body": format!("Brigadier types `{}` directly into the page; the agent never sees the secret.", item.label),
             "grant": grant,
             "tab": tab,
         });
-        let (to, answer) = mpsc::channel();
-        lock(&CARDS).insert(
-            id.clone(),
-            Card {
-                data: data.into(),
-                session: me.into(),
-                key: Some(fill_key.clone()),
-                site: (grants && !site.is_empty()).then(|| site.clone()),
-                approved: json!({"credId": item.id, "label": item.label, "site": site, "url": on["url"], "generation": on["generation"]}),
-                question: question.clone(),
-                tab: tab.clone(),
-                waiter: Some(to),
-            },
-        );
-        let note =
-            json!({"event": "browser", "item": {"kind": "approval", "id": id, "request": request}});
-        if let Err(e) = host_owner::call(data, me, json!({"op": "note", "data": note})) {
-            lock(&CARDS).remove(&id);
-            return refuse(&format!("Could not ask permission to fill: {e}"));
-        }
-        let until = Instant::now() + crate::cards::WAIT;
-        let mut granted_now = false;
-        while here() && Instant::now() < until {
-            match answer.recv_timeout(Duration::from_millis(500)) {
-                Ok((true, _, _)) => {
-                    lock(&HUB.grants).remove(&fill_key);
-                    granted_now = true;
-                    break;
-                }
-                Ok((false, why, who_said)) => {
-                    vault::record_activity(
-                        data,
-                        &agent_name,
-                        &item.id,
-                        &item.label,
-                        &site,
-                        "denied",
-                    );
-                    return json!({"ok": true, "text": super::cards::no(who_said, &question, &why)});
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    return refuse("The page changed before the fill was approved.");
-                }
-                Err(RecvTimeoutError::Timeout) => {}
+        let asked = Card {
+            data: data.into(),
+            session: me.into(),
+            key: Some(fill_key.clone()),
+            site: (grants && !site.is_empty()).then(|| site.clone()),
+            approved: json!({"credId": item.id, "label": item.label, "site": site, "url": on["url"], "generation": on["generation"]}),
+            question: question.clone(),
+            tab: tab.clone(),
+            waiter: None,
+        };
+        match put_up(&id, asked, request, here) {
+            Ok(Heard::Yes(_)) => {
+                lock(&HUB.grants).remove(&fill_key);
             }
-        }
-        if !granted_now {
-            if let Some(card) = lock(&CARDS).get_mut(&id) {
-                card.waiter = None;
+            Ok(Heard::No(why, who_said)) => {
+                vault::record_activity(data, &agent_name, &item.id, &item.label, &site, "denied");
+                return json!({"ok": true, "text": super::cards::no(who_said, &question, &why)});
             }
-            return crate::cards::waiting(&question, "call fill again once approved.");
+            Ok(Heard::Gone) => {
+                return refuse("The page changed before the fill was approved.");
+            }
+            Ok(Heard::Waiting) => {
+                return crate::cards::waiting(&question, "call fill again once approved.");
+            }
+            Err(e) => return refuse(&format!("Could not ask permission to fill: {e}")),
         }
         if card {
             match page_site(data, me, &tab, &item.kind, here) {
@@ -423,7 +375,7 @@ fn subprofile(w: &Words<'_>) -> Value {
                 })
                 .map(|m| m.clamp(1, MAX_TTL_MINS))
                 .unwrap_or(DEFAULT_TTL_MINS);
-            let id = format!("sp-{}", &core::adapters::uuid()[..8]);
+            let id = format!("sp-{}", &brigadier_frames::system::uuid()[..8]);
             map.insert(
                 id.clone(),
                 SubProfile {

@@ -7,6 +7,7 @@
 use super::{State, devices, gateway, relay};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use brigadier_frames::log::now_ms;
 use hpke::aead::ChaCha20Poly1305;
 use hpke::kdf::HkdfSha256;
 use hpke::kem::X25519HkdfSha256;
@@ -14,7 +15,6 @@ use hpke::{Deserializable, Kem, OpModeS, Serializable};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const HOSTED: &str = "wss://relay.brigadier.sh";
 /// Proposed: the owner counts as at the Mac after input in this many seconds, and is sent nothing.
@@ -378,12 +378,6 @@ fn limited(row: &Value, now: u64) -> String {
         (None, Some(resets)) if resets > now => format!("Usage limit · resets {}", at(resets)),
         _ => "Usage limit".into(),
     }
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// A note's counter: unix ms, or one past the last when that isn't later (two notes in one ms, a
