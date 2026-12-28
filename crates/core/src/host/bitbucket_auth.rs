@@ -381,7 +381,7 @@ fn format_bb_error(status: u16, body: &str) -> String {
     } else {
         format!(
             "Bitbucket ({status}): {}",
-            &trimmed[..trimmed.len().min(300)]
+            &trimmed[..trimmed.floor_char_boundary(300)]
         )
     }
 }
