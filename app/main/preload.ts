@@ -171,6 +171,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   introDimOut: (fadeMs: number) => ipcRenderer.invoke("intro-dim-out", fadeMs),
   introFinish: (fadeMs: number) => ipcRenderer.invoke("intro-finish", fadeMs),
   introRelease: () => ipcRenderer.invoke("intro-release"),
+  introSound: () => ipcRenderer.invoke("intro-sound"),
   replayIntro: () => ipcRenderer.send("replay-intro"),
   onIntroEnded: (listener: () => void) => {
     const heard = () => listener();

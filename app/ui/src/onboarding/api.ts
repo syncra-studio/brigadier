@@ -160,6 +160,7 @@ declare global {
       introDimOut(fadeMs: number): Promise<void>;
       introFinish(fadeMs: number): Promise<void>;
       introRelease(): Promise<void>;
+      introSound(): Promise<boolean>;
       onIntroEnded(listener: () => void): () => void;
       /** A new window in place of this one, playing the first launch as the profile now says (main.ts). */
       replayIntro(): void;
@@ -182,6 +183,8 @@ export const intro = {
   dimOut: (fadeMs: number) => window.brigadier?.introDimOut(fadeMs),
   finish: (fadeMs: number) => window.brigadier?.introFinish(fadeMs),
   release: () => window.brigadier?.introRelease(),
+  /** Whether the welcome sound can play without macOS asking for the microphone. */
+  canSound: async () => (await window.brigadier?.introSound()) ?? true,
   onEnded: (listener: () => void) => window.brigadier?.onIntroEnded(listener) ?? (() => {}),
 };
 
