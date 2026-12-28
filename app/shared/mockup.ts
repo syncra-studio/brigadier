@@ -26,6 +26,8 @@ export const roundsOf = (board: Board | null | undefined) => [...new Set([...dir
 export const lastRound = (board: Board | null | undefined) => roundsOf(board).at(-1) ?? 1;
 /** Whether it is being drawn now. */
 export const isDrawn = (board: Board | null | undefined, round: number) => !!board?.rounds?.some((each) => each.round === round && each.state === "drawing");
+/** A design's state as it's said: one a failed round never got to is kept as `stopped`, though nobody stopped it. */
+export const stateOf = (board: Board, frame: BoardFrame) => (frame.state === "stopped" && board.rounds?.some((each) => each.round === roundOf(frame) && each.state === "failed") ? "failed" : frame.state);
 /** The round a card's design is in: a name alone can be in several. */
 export function roundOfDesign(board: Board | null | undefined, { frame, name }: { frame: string; name: string }): number {
   const all = board?.frames ?? [];
@@ -181,8 +183,8 @@ export type BoardStatus =
 const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state !== "failed" && f.drawn > 0);
 
 /** The directions in a line: how many are ready of all of them, and how many stopped or failed. */
-function readyCount(dirs: BoardFrame[]): string {
-  const count = (state: BoardFrame["state"]) => dirs.filter((f) => f.state === state).length;
+function readyCount(board: Board, dirs: BoardFrame[]): string {
+  const count = (state: BoardFrame["state"]) => dirs.filter((f) => stateOf(board, f) === state).length;
   const rest = (["stopped", "failed"] as const).map((s) => (count(s) ? `, ${count(s)} ${s}` : "")).join("");
   return `${count("ready")} of ${dirs.length} ready${rest}`;
 }
@@ -199,7 +201,7 @@ export function boardStatus(board: Board): BoardStatus {
   const dirs = directionsOf(board, at ? roundOf(at) : Math.max(1, ...all.map(roundOf)));
   const ready = dirs.filter((f) => f.state === "ready").length;
   const drawing = () => (dirs.some((f) => f.state === "drawing") ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready: dirs.filter(hasPage).length, of: dirs.length } as const)) : null);
-  if (!board.picked) return drawing() ?? (ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(dirs) });
+  if (!board.picked) return drawing() ?? (ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(board, dirs) });
   const name = board.frames.find((f) => f.id === board.picked)?.name ?? "";
   const built = board.frames.findLast((f) => f.kind === "built");
   const builder = board.agents.findLast((a) => a.role === "builder");

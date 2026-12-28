@@ -4,7 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { featureId, features } from "../../../app/shared/board";
 import type { Board } from "../../../app/shared/mockup";
-import { hasLook, type News, newsOf, newsWords } from "../../../app/shared/rounds";
+import { hasLook, hasRow, type News, newsOf, newsWords } from "../../../app/shared/rounds";
 import { ExclamationMarkCircle, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Stop } from "../../../app/ui/src/icons/thread";
 import { DialogButton } from "../Button";
@@ -13,15 +13,17 @@ import { thread } from "../mac/mac";
 import { color, fontWeight, radius, space, text } from "../theme";
 import { useSight } from "../thread/design";
 import { openRound, Since, Still, useCapped, useRoundDesigns } from "../thread/rows/board";
+import { useWorkers } from "../workers/Workers";
 import { Shimmer, Spin } from "./motion";
 
 type Shown = { board: Board; news: News };
 const works = ({ now }: News) => now === "drawing" || now === "building";
 
-/** Session `id`'s news of its designs, what's made now before what's done; null while there's none, or its cards are in view. */
+/** Session `id`'s news of its designs, what's made now before what's done; null while there's none, a worker's row says it, or its cards are in view. */
 export function useMockupNews(id: string): Shown | null {
   const board = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.board : undefined));
-  const all = useMemo(() => features(board).flatMap((board): Shown[] => { const news = newsOf(board); return news ? [{ board, news }] : []; }), [board]);
+  const workers = useWorkers(id);
+  const all = useMemo(() => features(board).flatMap((board): Shown[] => { const news = newsOf(board); return news && !hasRow(board, news, workers) ? [{ board, news }] : []; }), [board, workers]);
   const sight = useSight(id);
   const now = all.find(({ news }) => works(news)) ?? all[0];
   return now && sight && !sight.has(`${featureId(now.board)}:${now.news.round}`) ? now : null;

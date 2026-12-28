@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { featureId } from "../../../shared/board";
 import { type Board, directionsOf, lastRound } from "../../../shared/mockup";
-import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, stillOf } from "../../../shared/rounds";
+import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, roundsShown, stillOf } from "../../../shared/rounds";
 import { cx } from "../components/cx";
 import { Check, Clock, ExclamationMarkCircle, SidebarSpinner } from "../icons";
 import { CHAT, openTab, useTabs } from "../shell/tab-store";
@@ -136,19 +136,20 @@ export function RoundCards({ session, board, round }: { session: string; board: 
   useEffect(() => () => setSight(key), [key]);
   if (designs.length === 0) return null;
   const named = designs.some(({ frame }) => frame.name);
+  const nothing = !roundsShown(board).includes(round);
   const next = goOn(session, board, round, designs);
   // What the agent is told the user sees: with several, none is the one looked at.
   const [only] = designs.length === 1 ? designs : [];
   return (
     <section ref={box} data-slot="design-card" data-feature={feature} data-title={board.title} data-frame={only?.frame.id} data-name={only?.frame.name} aria-label={`Round ${round}${older ? "" : ", the newest"}`} className="design-round">
-      <div className="mb-2 flex h-5 items-center gap-2 px-1 text-sm">
-        <span className={older ? "text-faint-foreground" : "font-medium"}>Round {round}</span>
+      <div className={cx("flex h-5 items-center gap-2 px-1 text-sm", !nothing && "mb-2")}>
+        <span className={older ? "text-faint-foreground" : "font-medium"}>Round {round}{nothing && ` · ${designs.some(({ is }) => is === "failed") ? "Failed" : "Stopped"}`}</span>
         {news?.round === round && news.now === "ready" && <span role="img" aria-label="New" className="size-1.5 rounded-capsule bg-link" />}
         {drawn && designs.length > 1 && (named ? <span className="text-muted-foreground tabular-nums">{directionsOf(board, round).filter(hasLook).length} of {designs.length}</span> : <span role="status" className="shimmer" data-shimmer="">Finding ideas</span>)}
       </div>
-      <ul aria-label="Designs" data-count={designs.length}>
+      {!nothing && <ul aria-label="Designs" data-count={designs.length}>
         {designs.map((design) => <Card key={design.frame.id} design={design} round={round} older={older} phone={board.screen === "phone"} again={next?.frame === design.frame.id ? next.again : undefined} onOpen={() => openRound(session, board, round, design.frame.name)} />)}
-      </ul>
+      </ul>}
     </section>
   );
 }

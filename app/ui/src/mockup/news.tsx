@@ -2,12 +2,14 @@
 import { useEffect, useState } from "react";
 
 import { type Board, directionsOf } from "../../../shared/mockup";
-import { hasLook, type News, newsOf, newsWords, stillOf } from "../../../shared/rounds";
+import { hasLook, hasRow, type News, newsOf, newsWords, stillOf } from "../../../shared/rounds";
+import type { Worker } from "../../../shared/workers";
 import { Button } from "../components/button";
 import { RailItem } from "../components/composer/rail";
 import { cx } from "../components/cx";
 import { ExclamationMarkCircle, SidebarSpinner } from "../icons";
 import { Stop } from "../icons/thread";
+import { useWorkers } from "../workers/live";
 import { useFeaturesOf } from "./board";
 import { Since } from "./card";
 import { openRound, useRoundDesigns, useSight } from "./round-cards";
@@ -17,11 +19,15 @@ const OPEN_MS = 400;
 
 const works = ({ now }: News) => now === "drawing" || now === "building";
 
-/** The one area with news: what's made now, before what's done. */
-const newsOfAll = (all: Board[]) => all.find((board) => { const news = newsOf(board); return news && works(news); }) ?? all.find(newsOf);
+/** The one area with news: what's made now, before what's done. None of what a worker's row over the composer says. */
+const newsOfAll = (all: Board[], workers: readonly Worker[]) => {
+  const open = all.filter((board) => { const news = newsOf(board); return news && !hasRow(board, news, workers); });
+  return open.find((board) => works(newsOf(board)!)) ?? open[0];
+};
 
 export function MockupNews({ session }: { session: string }) {
-  const board = useFeaturesOf(session, newsOfAll);
+  const workers = useWorkers(session);
+  const board = useFeaturesOf(session, (all) => newsOfAll(all, workers));
   const news = board && newsOf(board);
   const sight = useSight(session, board, news?.round ?? 0);
   const [settled, setSettled] = useState(false);

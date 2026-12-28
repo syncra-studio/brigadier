@@ -4,8 +4,8 @@ import { type ReactNode, useContext, useEffect, useEffectEvent, useLayoutEffect,
 
 import { featureId, frameWork, frameWords } from "../../../shared/board";
 import type { CanvasKey, PageMessage } from "../../../shared/design";
-import { type Board, type BoardDesign, type BoardFrame, designOf, directionsOf, isDraft, isDrawn, lastRound, roundOf, roundsOf } from "../../../shared/mockup";
-import { isDone, newsOf, type RoundDesign, roundDesigns, stillOf } from "../../../shared/rounds";
+import { type Board, type BoardDesign, type BoardFrame, designOf, directionsOf, isDraft, isDrawn, lastRound, roundOf } from "../../../shared/mockup";
+import { isDone, newsOf, type RoundDesign, roundDesigns, roundsShown, stillOf } from "../../../shared/rounds";
 import { Button } from "../components/button";
 import { inField } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
@@ -56,7 +56,7 @@ function SideBySide({ session, feature, active }: Props) {
   // The newest round, unless the user chose an older one or plays a design of it.
   const looked = useLook(session, fid);
   const played = looked?.play;
-  const rounds = roundsOf(board), last = lastRound(board);
+  const rounds = roundsShown(board), last = lastRound(board);
   const round = [played?.round, looked?.round].find((each) => each && rounds.includes(each)) ?? last;
   const lookAt = (next: number, play?: Played) => look(session, fid, { round: next === last ? undefined : next, play });
   const set = setKey(session, fid, round);

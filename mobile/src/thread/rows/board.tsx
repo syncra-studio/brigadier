@@ -5,7 +5,7 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import Svg, { Circle, Defs, Pattern, Rect } from "react-native-svg";
 import { featureId, features } from "../../../../app/shared/board";
 import { type Board, type BoardFrame, isDrawn, lastRound } from "../../../../app/shared/mockup";
-import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, stillOf } from "../../../../app/shared/rounds";
+import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, roundsShown, stillOf } from "../../../../app/shared/rounds";
 import type { Item } from "../../../../app/shared/thread";
 import { asWorker } from "../../../../app/shared/workers";
 import { duration } from "../../../../app/shared/words";
@@ -196,17 +196,18 @@ function Round({ board, round }: { board: Board; round: number }) {
   }, [looks, mac, id, feature]);
   if (!designs.length) return null;
   const named = designs.some(({ frame }) => frame.name);
+  const nothing = !roundsShown(board).includes(round);
   const again = goesOn(board, round, designs);
   return (
     <View accessibilityLabel={`Round ${round}${older ? "" : ", the newest"}`} style={s.round}>
       <View style={s.head}>
-        <Text accessibilityRole="header" style={older ? s.old : s.title} maxFontSizeMultiplier={ROW_TEXT}>Round {round}</Text>
+        <Text accessibilityRole="header" style={older ? s.old : s.title} maxFontSizeMultiplier={ROW_TEXT}>Round {round}{nothing ? ` · ${designs.some(({ is }) => is === "failed") ? "Failed" : "Stopped"}` : ""}</Text>
         {news?.round === round && news.now === "ready" ? <View accessible accessibilityRole="image" accessibilityLabel="New" style={s.new} /> : null}
         {drawn && designs.length > 1 ? (named ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${designs.filter(({ frame }) => hasLook(frame)).length} of ${designs.length}`}</Text> : <Shimmer style={[s.count, capped(text.label)]}>Finding ideas</Shimmer>) : null}
       </View>
-      <View style={s.grid}>
+      {nothing ? null : <View style={s.grid}>
         {designs.map((design) => <Card key={design.frame.id} design={design} round={round} older={older} phone={board.screen === "phone"} again={design.frame.id === again} width={across} onOpen={() => openRound(id, board, round, design.frame.id)} />)}
-      </View>
+      </View>}
     </View>
   );
 }

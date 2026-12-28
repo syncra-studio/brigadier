@@ -4,7 +4,8 @@
 import { type ContextType, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Keyboard, StyleSheet, Text, View } from "react-native";
 import { agentState, featureId, features, FRAME_STATE, frameName, frameWork, frameWords, pinState, statusWords } from "../../../app/shared/board";
-import { boardStatus, type Board, type BoardFrame, isDrawn, lastRound, roundsOf } from "../../../app/shared/mockup";
+import { boardStatus, type Board, type BoardFrame, isDrawn, lastRound } from "../../../app/shared/mockup";
+import { roundsShown } from "../../../app/shared/rounds";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import { Check } from "../../../app/ui/src/icons";
 import { Reveal, Segmented, Select } from "../kit";
@@ -64,7 +65,7 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
   const [older, setOlder] = useState(at);
   const all = features(open?.session?.board);
   const board = all.find((each) => featureId(each) === shown) ?? open?.session?.board ?? null;
-  const rounds = roundsOf(board), last = lastRound(board);
+  const rounds = roundsShown(board), last = lastRound(board);
   const round = older && rounds.includes(older) ? older : last;
   const designs = useRoundDesigns(board, round);
   // Held or paused, its designer draws nothing now.
