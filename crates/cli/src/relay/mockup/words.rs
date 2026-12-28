@@ -17,7 +17,7 @@ brigadier mockup list
 1) Before a new set, ask both on one question card, before any research. Skip one only if the user's words in this chat answer it.
    - How many directions? One, Three, Five (--count)
    - How should they look? My app's own components (--level 0), A mix of mine and new pieces (1), Surprise me (2)
-2) <words>: the user's own, whole, then facts: the screen, its files, what must stay, paths of pictures they gave. No ideas of yours, and no languages, sizes, themes or states they didn't ask for: the build covers those. A direction they described: --design \"<name>|<their idea>\". Phone app: --screen phone. Several apps: --dir <folder>.
+2) <words>: the user's own, whole, then facts: the screen, its files, what must stay, paths of pictures they gave. No ideas or checks of yours, and no languages, sizes, themes or states they didn't ask for: the build covers those. A direction they described: --design \"<name>|<their idea>\". Phone app: --screen phone. Several apps: --dir <folder>.
 3) All they want next is the set's next round. Don't ask which kind; draw at once:
    - Changes, comments: a --design for each design they are about, by name or id, and no others. Likes one: that one. Two with fixes: those two.
    - A mix or a new idea: --design \"<new short name>|<what it is>\".
