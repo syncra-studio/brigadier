@@ -6,13 +6,13 @@ use super::asks::{born, site_key};
 use super::{HUB, held, lock, who};
 use crate::agent::refuse;
 use crate::browser::vault;
-use crate::owner;
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 /// A call: its agent, its tab and the call itself.
 pub(super) type Key = (String, String, String);
@@ -30,9 +30,11 @@ pub(super) struct Card {
     pub(super) waiter: Option<Sender<(bool, String, &'static str)>>,
 }
 
-pub(super) static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
+static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
 /// The calls the user said no to, with the page each was on and what its agent hears again.
 static NOS: LazyLock<Mutex<HashMap<Key, (Value, String)>>> = LazyLock::new(Mutex::default);
+/// The page each tab's agent was last shown there.
+static READ: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Mutex::default);
 
 /// The page a call is on, by its address and load: a card's and a no's hold there only.
 pub(super) fn page(v: &Value) -> Value {
@@ -89,6 +91,48 @@ pub(super) fn before(key: &Option<Key>, on: &Value) -> Option<Value> {
     Some(crate::cards::still(&up.question))
 }
 
+/// What a call that put a card up heard of it.
+pub(super) enum Heard {
+    /// With what came along: a secure form's saved credential.
+    Yes(String),
+    /// Why, and who said it.
+    No(String, &'static str),
+    /// Its page moved on or closed meanwhile: the card went with it.
+    Gone,
+    /// It's still up: its answer still counts, and comes as a message.
+    Waiting,
+}
+
+/// Puts `card` up as `id`, `request` what it asks, and waits a while for its answer.
+pub(super) fn put_up(
+    id: &str,
+    mut card: Card,
+    request: Value,
+    here: &dyn Fn() -> bool,
+) -> std::io::Result<Heard> {
+    let (to, answer) = mpsc::channel();
+    card.waiter = Some(to);
+    let (data, session) = (card.data.clone(), card.session.clone());
+    lock(&CARDS).insert(id.into(), card);
+    if let Err(e) = crate::cards::raise(&data, &session, id, request) {
+        lock(&CARDS).remove(id);
+        return Err(e);
+    }
+    let until = Instant::now() + crate::cards::WAIT;
+    while here() && Instant::now() < until {
+        match answer.recv_timeout(Duration::from_millis(500)) {
+            Ok((true, said, _)) => return Ok(Heard::Yes(said)),
+            Ok((false, why, who)) => return Ok(Heard::No(why, who)),
+            Err(RecvTimeoutError::Disconnected) => return Ok(Heard::Gone),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+    if let Some(card) = lock(&CARDS).get_mut(id) {
+        card.waiter = None;
+    }
+    Ok(Heard::Waiting)
+}
+
 /// Whether card `id` is this daemon's.
 pub(crate) fn ours(id: &str) -> bool {
     lock(&CARDS).contains_key(id)
@@ -107,14 +151,19 @@ fn withdraw(gone: &dyn Fn(&Card) -> bool) {
             .collect()
     };
     for (id, c) in cards {
-        let note =
-            json!({"event": "browser", "item": {"kind": "resolved", "id": id, "decision": null}});
-        let _ = owner::call(&c.data, &c.session, json!({"op": "note", "data": note}));
+        let _ = crate::cards::settle(&c.data, &c.session, &id, json!({"decision": null}));
     }
+}
+
+/// The page the last read of `tab` found, null with none since it closed or stopped at a sign-in.
+pub(super) fn last_read(tab: &str) -> Value {
+    lock(&READ).get(tab).cloned().unwrap_or_default()
 }
 
 /// A read of `tab` found page `now`: a card for a page it left goes.
 pub(super) fn moved(tab: &str, now: &Value) {
+    let read = json!({"url": now["url"], "generation": now["generation"]});
+    lock(&READ).insert(tab.into(), read);
     let on = page(now);
     withdraw(&|c| c.tab == tab && page(&c.approved) != on);
 }
@@ -122,6 +171,7 @@ pub(super) fn moved(tab: &str, now: &Value) {
 /// `tab` closed, or stopped at a sign-in: its cards and noes go.
 pub(super) fn closed(tab: &str) {
     withdraw(&|c| c.tab == tab);
+    lock(&READ).remove(tab);
     lock(&NOS).retain(|(_, t, _), _| t != tab);
 }
 
@@ -160,8 +210,8 @@ pub(crate) fn answered(
     let lost =
         mine.is_none() && allow && core::fold(&core::session_dir(data, id), true).is_ok_and(open);
     let decision = mine.map(|_| if allow { "approved" } else { "denied" });
-    let note = json!({"event": "browser", "item": {"kind": "resolved", "id": request, "decision": decision, "by": control["by"]}});
-    owner::call(data, id, json!({"op": "note", "data": note}))?;
+    let how = json!({"decision": decision, "by": control["by"]});
+    crate::cards::settle(data, id, request, how)?;
     let Some(card) = lock(&CARDS).remove(request) else {
         if lost {
             let text = "[decision] The user said yes on a browser card, but Brigadier restarted after you asked, so the yes was lost and nothing was done. Make that browser call again if you still need it: it asks them once more.";

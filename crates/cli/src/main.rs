@@ -8,6 +8,7 @@
 mod passkey_device;
 mod reach;
 
+use brigadier::table::{self, App};
 use brigadier_core::adapters::{claude::hooks, guard::steer};
 use brigadier_frames::procs;
 use reach::{cut, reach};
@@ -25,7 +26,7 @@ fn main() {
     #[cfg(windows)]
     brigadier_frames::win::private_handles();
     #[cfg(windows)]
-    for (key, value) in brigadier_core::adapters::setup::long_paths() {
+    for (key, value) in brigadier_frames::system::long_paths() {
         unsafe { env::set_var(key, value) };
     }
     let args: Vec<String> = env::args().skip(1).collect();
@@ -71,14 +72,10 @@ fn main() {
     let hook = args
         .get(1)
         .filter(|_| args.first().is_some_and(|a| a == "hook"));
-    // Every tool call's hook on an agent that can veto it: refused while a summary turn runs [D92].
+    // The summary turn's tool hook, which an agent launched before 0.2.0 may still run: it passes
+    // every call, as a hook that fails would refuse it.
     if hook.is_some_and(|h| h == "tool") {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-        let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-        if let Some(why) = brigadier_core::summary::tool_hook(dir.as_deref()) {
-            eprintln!("{why}");
-            process::exit(2);
-        }
         return;
     }
     // The computer-use guards: every agent's shell hook, and Claude's shell prefix, which sees each
@@ -157,7 +154,7 @@ fn main() {
         // agent's own part (archived-bench D68).
         let own = args
             .get(2)
-            .and_then(|a| brigadier_core::adapters::drive(a, &input));
+            .and_then(|a| brigadier_core::adapters::get(a)?.drive(&input));
         let hint = || {
             let hint = steer::hint(&command)
                 .filter(|h| !steer::is_sim(h) || brigadier::sim::steers(&command));
@@ -343,6 +340,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     // without a decision.
     // Computer use's switch too: Off lands under the daemon's start guard and ends its helper.
     // Voice's download and loaded model too [D151], and Settings › Simulators' installs.
+    // And remote access's state: offers, devices and the gateway [beat-competitors D62].
     let sim_setup = args.first().is_some_and(|a| a == "sim")
         && match args.get(1).map(String::as_str) {
             Some("status" | "download" | "licence" | "remove" | "codec") => true,
@@ -355,7 +353,8 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     let held = sim_setup
         || args
             .first()
-            .is_some_and(|a| a == "computer" || a == "voice" || a == "mods" || a == "offer")
+            .and_then(|a| table::row(a))
+            .is_some_and(|r| r.app == App::Daemon)
         || args.first().is_some_and(|a| a == "settings")
             && args
                 .get(1)
@@ -366,15 +365,13 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
                     .iter()
                     .any(|p| r.starts_with(p))
             });
-    // And remote access's state: offers, devices and the gateway [beat-competitors D62].
-    let remote = args.first().is_some_and(|a| a == "remote");
     // The vault's key sits in the Keychain item only the daemon may open (secrets/mac.rs).
     let vault = args.first().is_some_and(|a| a == "browser")
         && args
             .get(2)
             .is_some_and(|a| a == "credentials" || a == "imports");
     if who["app"] == true
-        && (held || remote || vault || args.first().is_some_and(|a| a == "plugins") && signing)
+        && (held || vault || args.first().is_some_and(|a| a == "plugins") && signing)
     {
         let _ = conn.set_timeout(Some(Duration::from_secs(660)));
         let reply = conn.call(&json!({"id": 2, "op": "run", "args": args}));

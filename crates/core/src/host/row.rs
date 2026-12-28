@@ -1,6 +1,6 @@
 //! PR row shaping and status-check rollup bucketing for `prs.json` and PR views.
 
-use crate::adapters::iso_ms;
+use brigadier_frames::system::iso_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 

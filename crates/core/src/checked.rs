@@ -4,7 +4,8 @@
 //! session's worktree was made from, its same settings. Else home's, marked provisional. Files
 //! only: nothing here runs an agent.
 
-use crate::{adapters, projects, worktrees};
+use crate::{projects, worktrees};
+use brigadier_frames::system;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -61,7 +62,7 @@ pub fn kept(data: &Path, agent: &str, cwd: &Path) -> Option<Value> {
     if let Some(own) = saved(data, agent, cwd) {
         return Some(own);
     }
-    let home = adapters::home_path("");
+    let home = system::home_path("");
     let from = |c: Option<Value>, from: &str| {
         c.map(|mut c| {
             c["from"] = from.into();

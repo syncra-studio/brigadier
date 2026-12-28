@@ -5,9 +5,10 @@ mod attach;
 
 pub(super) use self::attach::{attached_for, peek_resolved_attached, resolved_attached};
 use super::view::{keep, read_kept};
-use super::{GH_SECS, Kind, Pr, err, failed, gh, setup};
+use super::{GH_SECS, Kind, Pr, err, failed, gh};
 use crate::git::branch;
 use brigadier_frames::log::now_ms;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
@@ -149,8 +150,8 @@ impl Pr {
         if c.draft {
             command.arg("--draft");
         }
-        let out =
-            setup::run_fed(&mut command, GH_SECS, &stop, Some(c.body)).map_err(io::Error::other)?;
+        let out = system::run_fed(&mut command, GH_SECS, &stop, Some(c.body))
+            .map_err(io::Error::other)?;
         let said = String::from_utf8_lossy(&out.stdout).to_string()
             + &String::from_utf8_lossy(&out.stderr);
         // gh names the PR by its address, on success and when one is already open.
@@ -254,7 +255,7 @@ impl Pr {
                     "--jq",
                     ".default_branch",
                 ]);
-                (setup::run(&mut command, GH_SECS).ok())
+                (system::run(&mut command, GH_SECS).ok())
                     .filter(|out| out.status.success())
                     .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
                     .filter(|name| !name.is_empty() && name != "null" && !name.starts_with('-'))
@@ -304,7 +305,7 @@ impl Pr {
         let git = |args: &[&str]| {
             let mut command = crate::worktrees::command(root);
             command.env("GIT_INDEX_FILE", &copy).args(args);
-            let out = setup::run(&mut command, FINGERPRINT_SECS).ok();
+            let out = system::run(&mut command, FINGERPRINT_SECS).ok();
             out.filter(|o| o.status.success()).map(|o| o.stdout)
         };
         let tree = git(&["add", "-A"])

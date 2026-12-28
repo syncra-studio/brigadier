@@ -244,7 +244,8 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         let folder = browse::fetch(data, source, &[str(&v["skill"])])?.remove(0);
         v = json!({"kind": "skill", "folder": folder});
     }
-    let mut items = library::items(data);
+    let mut items = library::saved_items(data)?;
+    let gone = library::saved_removed(data)?;
     let skill = v["kind"] == "skill";
     let name = match skill {
         true => Path::new(str(&v["folder"]))
@@ -331,7 +332,6 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
     }
     items.push(item);
     // Added again, it's no longer removed; a failure leaves nothing added and it still removed.
-    let gone = library::removed(data);
     let left: Vec<String> = gone.iter().filter(|k| **k != key).cloned().collect();
     let back = left.len() < gone.len();
     let cleared = match back {
@@ -378,7 +378,7 @@ fn scope_of(s: &Value) -> io::Result<Value> {
 /// `{on?, scope?: {all: true} | {projects: [<id>]}}`; `skillset:<id>` is every skill that came with
 /// the catalog's `id` [D580].
 fn set(data: &Path, key: &str, v: Value) -> io::Result<()> {
-    let mut items = library::items(data);
+    let mut items = library::saved_items(data)?;
     let these: Vec<&mut Value> = items.iter_mut().filter(|i| is(i, key)).collect();
     if these.is_empty() {
         return Err(refuse("That item is no longer in the library."));
@@ -407,7 +407,7 @@ fn set(data: &Path, key: &str, v: Value) -> io::Result<()> {
 }
 
 fn remove(data: &Path, key: &str) -> io::Result<()> {
-    let mut items = library::items(data);
+    let mut items = library::saved_items(data)?;
     let Some(at) = items.iter().position(|i| i["key"] == key) else {
         return Ok(());
     };
@@ -441,7 +441,10 @@ fn remove(data: &Path, key: &str) -> io::Result<()> {
 fn remove_skill(data: &Path, mut items: Vec<Value>, at: usize) -> io::Result<()> {
     let item = items.remove(at);
     let key = str(&item["key"]);
-    let mut gone = library::removed(data);
+    let mut gone = library::saved_removed(data)?;
+    // `found::sync` below reads them too: failing there, the skill would be gone already.
+    library::switches(data)?;
+    projects::list(data)?;
     if !gone.iter().any(|k| k == key) {
         gone.push(key.into());
         library::save_removed(data, &gone)?;

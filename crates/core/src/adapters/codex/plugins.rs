@@ -4,7 +4,7 @@
 //! compete with Brigadier stay off whole: computer use and the browser ones [D943, D56]. A plugin
 //! named here that isn't installed is skipped by Codex (core-plugins loader.rs:856, 0.175).
 
-use crate::Spec;
+use crate::Run;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -36,7 +36,7 @@ fn competes(name: &str) -> bool {
         .any(|c| name.contains(c))
 }
 
-pub(super) fn add(spec: &Spec, config: &mut Value) {
+pub(super) fn add(spec: &Run, config: &mut Value) {
     config["features.plugins"] = crate::adapters::user_hooks().into();
     for f in FEATURES {
         config[format!("features.{f}")] = false.into();

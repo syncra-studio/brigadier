@@ -4,14 +4,16 @@ use super::{STORE, accounts_of, agents, check, link, load, save, sign_in_id, usa
 use crate::{setup, usage};
 use brigadier_core::Spec;
 use brigadier_core::account::external_home;
-use brigadier_core::adapters::{self, Adapter};
+use brigadier_core::adapters::Adapter;
 use brigadier_frames::log::now_ms;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, io, path::Path, sync::Mutex, thread, time::SystemTime};
 
 /// Lifts the credits marks `works` picks by agent, account and hit, keeping when, so a chat still
 /// at that hit doesn't mark it again.
 pub(super) fn lift(data: &Path, works: impl Fn(&str, &str, u64) -> bool) -> io::Result<()> {
+    // A failed read has no marks to lift, so nothing is saved over it.
     let _one = STORE.lock().unwrap();
     let mut v = load(data);
     let keys: Vec<String> = (v["credits"].as_object().into_iter().flatten())
@@ -81,7 +83,7 @@ pub(crate) fn worked(data: &Path, rows: &BTreeMap<String, Value>) {
 /// those `fresh` doesn't take, as last checked.
 pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
     let v = load(data);
-    let home = adapters::home_path("").display().to_string();
+    let home = system::home_path("").display().to_string();
     let out: Vec<Value> = thread::scope(|s| {
         let jobs: Vec<_> = agents()
             .map(|a| {

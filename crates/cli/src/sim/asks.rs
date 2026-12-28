@@ -3,8 +3,9 @@
 //! never ask. A device touches only a simulator, never the user's accounts. Kept in memory only.
 
 use super::lock;
-use crate::owner;
-use brigadier_core::{self as core, adapters};
+use crate::cards::{level, raise, settle};
+use brigadier_core::adapters;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
@@ -34,27 +35,6 @@ struct Asks {
 }
 
 static ASKS: LazyLock<Mutex<Asks>> = LazyLock::new(Mutex::default);
-
-/// Whether `me` is at Ask now, and its running turn; what can't be read is Ask.
-fn level(data: &Path, me: &str) -> (bool, Option<String>) {
-    let Ok(spec) = core::load(data, me) else {
-        return (true, None);
-    };
-    let Ok(f) = core::fold(&spec.dir, true) else {
-        return (true, None);
-    };
-    let turn = f.fold.turn.as_ref();
-    let backend = turn.map_or(f.fold.backend.as_str(), |t| t.backend.as_str());
-    let backend = if backend.is_empty() {
-        &spec.backend
-    } else {
-        backend
-    };
-    let held = core::projects::held(data, &spec);
-    let level = adapters::get(backend).map(|a| core::level(&spec, a, held));
-    let asks = !matches!(level, Some(Ok(Some("auto" | "full"))));
-    (asks, turn.map(|t| t.id.clone()))
-}
 
 fn question(name: &str) -> String {
     format!("Use the {name} simulator?")
@@ -92,7 +72,7 @@ pub(super) fn ask(
     };
     let id = match up(&lock(&ASKS)) {
         Some(_) => return Err(crate::cards::still(&question(name))),
-        None => format!("simulator-{}", &adapters::uuid()[..8]),
+        None => format!("simulator-{}", &system::uuid()[..8]),
     };
     let card = Card {
         data: data.into(),
@@ -104,13 +84,9 @@ pub(super) fn ask(
         answering: false,
     };
     lock(&ASKS).cards.insert(id.clone(), card);
-    let request = json!({"id": id, "action": "simulator", "outlives": true, "reason": question(name),
+    let request = json!({"reason": question(name),
         "body": "Taps, types, installs and launches on this simulator for the rest of this turn."});
-    if let Err(e) = note(
-        data,
-        me,
-        json!({"kind": "approval", "id": id, "request": request}),
-    ) {
+    if let Err(e) = raise(data, me, &id, request) {
         lock(&ASKS).cards.remove(&id);
         return Err(refuse(&format!("The user couldn't be asked: {e}")));
     }
@@ -140,11 +116,6 @@ pub(super) fn ask(
         c.waited = false;
     }
     out
-}
-
-fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
-    let data_of = json!({"event": "simulator", "item": item});
-    owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
 }
 
 /// Whether card `id`, a device's or a fill's, is this daemon's.
@@ -179,7 +150,7 @@ pub(super) fn ended(session: &str, keep: Option<&str>) {
     };
     for (id, c) in gone {
         // Its host is asked, so not on the daemon's own pass.
-        thread::spawn(move || note(&c.data, &c.session, json!({"kind": "resolved", "id": id})));
+        thread::spawn(move || settle(&c.data, &c.session, &id, json!({})));
     }
 }
 
@@ -204,11 +175,8 @@ pub fn answered(data: &Path, id: &str, request: &str, control: &Value) -> io::Re
         // Left up by a daemon before this one, or its turn over: nothing is allowed.
         (None, _) => Value::Null,
     };
-    if let Err(e) = note(
-        data,
-        id,
-        json!({"kind": "resolved", "id": request, "decision": decision, "by": control["by"]}),
-    ) {
+    let how = json!({"decision": decision, "by": control["by"]});
+    if let Err(e) = settle(data, id, request, how) {
         if let Some(c) = lock(&ASKS).cards.get_mut(request) {
             c.answering = false;
         }

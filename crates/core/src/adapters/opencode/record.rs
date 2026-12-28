@@ -1,8 +1,8 @@
 //! OpenCode's own record of a session: whether it's still there, and what it holds.
 
 use super::{OpenCode, sha1};
-use crate::Spec;
-use crate::adapters::{home_path, s};
+use crate::{Run, Spec};
+use brigadier_frames::system::{home_path, s};
 use rusqlite::{Connection, Error, OpenFlags};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -69,7 +69,7 @@ fn holds(query: &str, with: &[&str]) -> rusqlite::Result<()> {
 }
 
 /// Assistant texts and tool calls in its export.
-pub(super) fn counts(o: &OpenCode, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
+pub(super) fn counts(o: &OpenCode, spec: &Run, resume: &str) -> Option<(u64, u64)> {
     let out = o.run(spec, &["session", "export", resume]).ok()?;
     let v: Value = serde_json::from_str(&out[out.find('{')?..]).ok()?;
     let (mut texts, mut tools) = (0, 0);

@@ -1,11 +1,9 @@
 //! Rebirth on its own [D88, D108]: the daemon asks here for a session whose window refused its
-//! last turn, or whose last turn ended done past its threshold; the fresh conversation starts from
-//! the hand-off alone, in the same session. A running turn is never cut for it: it finishes, then
-//! renews at once (after its summary, where one is written), unless a message waits in the queue,
-//! which `core::send` carries into the fresh one instead [D7, D10, D76]. Another agent or login
-//! picked starts nothing here: the next input goes to it [session-design-research D99]. A stricter level stops the
-//! running step, and it carries on under it [D17]. Past two empty fresh
-//! conversations in a row the loop guard holds it, till the user's Continue [D144].
+//! last turn, or whose turn a stricter level stops, which carries on under it [D17]; the fresh
+//! conversation starts from the hand-off alone, in the same session. A turn that only passed its
+//! threshold is never cut: it finishes, and `core::send` renews with the next input [D7, D10, D76].
+//! Another agent or login picked starts nothing here either [session-design-research D99]. Past two
+//! empty fresh conversations in a row the loop guard holds it, till the user's Continue [D144].
 
 use crate::{owner, workers};
 use brigadier_core::{self as core, message::Message};
@@ -41,13 +39,14 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         return crate::queue::recover(data, id, false);
     }
     crate::rewind::settled(data, &spec)?;
+    // A worker's queue lock, for its link's change, is taken before the fence, as a send takes them.
+    let _queue = (workers::link(data, id).map(|_| crate::queue::hold(&spec.dir))).transpose()?;
     let _fence = core::session::fence(data, &spec)?;
     let f = core::fold(&spec.dir, true)?.fold;
     let Some(why) = core::rebirth::due(&spec, &f) else {
         return Ok(not_due);
     };
-    // A summary turn past its minutes, or one that called a tool, is stopped; its renewal goes
-    // ahead without it [rev 3 §4].
+    // A summary turn a version before 0.2.0 left open is stopped; its renewal goes ahead without it.
     if why == "late" {
         if crate::control::interrupt(data, id, "summary")?.is_none() {
             owner::call(data, id, json!({"op": "stop", "by": "summary"}))?;
@@ -88,28 +87,10 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     };
     // A fresh conversation's connector calls start fresh helpers, as its background ones end [D100, D215].
     crate::workers::skill::close_helpers(data, id);
-    // A turn ended done past its line, or one this cut stopped, first writes its summary in the
-    // old conversation, once per renewal [D92; rev 3 §2.2].
-    let cut = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
-    let fresh = cut && f.renewing.is_none() && core::summary::applies(&spec, &f);
-    // A summary turn that failed, not by the user's hand nor a limit, is asked once more
-    // [session-design-research D113].
-    let again = (f.renewing.as_ref())
-        .filter(|r| r["turn"] == last["id"] && r["again"] != true)
-        .filter(|_| last["outcome"] != "done" && core::summary::runs(&f, last))
-        .and_then(|r| r["why"].as_str());
-    let summary = match why {
-        "summary" => Some("rebirth"),
-        "cut" if fresh => Some("cut"),
-        _ => again,
-    };
-    // The turn the renewal serves, past its summary turn.
+    // The turn the renewal serves, past an old log's summary turn.
     let served = core::summary::served(&f).unwrap_or_else(|| last.clone());
     // One per turn it carries on: a repeat or a racing pass finds its id logged [D54].
-    let cid = match summary {
-        Some(_) => format!("sm-{}", last["id"].as_str().unwrap_or("")),
-        None => format!("rb-{}", served["id"].as_str().unwrap_or("")),
-    };
+    let cid = format!("rb-{}", served["id"].as_str().unwrap_or(""));
     // A worker's cut turn would have reported to its parent: the fresh one does instead, so a
     // second cut can't leave the first reading as finished. A wake serves the turn it carries on.
     let turn = served[if served["origin"] == "agent" {
@@ -119,55 +100,33 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     }]
     .as_str()
     .unwrap_or("");
-    // A renewal after a turn's end carries no task on: the ended turn's answer stays the report.
-    let worker = workers::link(data, id).filter(|_| summary.is_none() && why != "renew");
     // By the turn each report reads now, past a reconnect or switch that carried it on.
-    if let Some(mut l) = worker
-        && workers::hands_on(&mut l, &f, turn)
-    {
-        l.report.push(cid.clone());
-        workers::write_json(&spec.dir.join("worker.json"), &l)?;
-    }
+    workers::relinked(data, id, |l| {
+        let on = workers::hands_on(l, &f, turn);
+        if on {
+            l.report.push(cid.clone());
+        }
+        on
+    })?;
     let child = (ping["child"].as_i64()).map(|_| ping["spawn"].as_u64().unwrap_or(0));
     // The first write only: a new setup the same agent confirms first moves the log itself.
     let first = std::cell::Cell::new(true);
-    let len = std::cell::Cell::new(len);
     let call = |mut req: Value| {
         let writes = matches!(req["op"].as_str(), Some("input" | "spawn"));
         if req["if_len"].is_null() && writes && first.replace(false) {
-            req["if_len"] = len.get().into();
-        }
-        if writes && let Some(why) = summary {
-            req["renewing"] = why.into();
+            req["if_len"] = len.into();
         }
         owner::call(data, id, req)
     };
-    if summary.is_some() {
-        // The failed one's why is noted first, as its renewal would have.
-        if again.is_some()
-            && let Ok(Some(l)) = core::summary::settle(&spec, &f, &call, Some(len.get()))
-        {
-            len.set(l);
-        }
-        // Every tool call is refused while it's there; the daemon takes it away at the turn's end.
-        let flag = core::summary::flag(&spec.dir);
-        std::fs::write(&flag, b"")?;
-        let msg = Message::plain(core::summary::PROMPT);
-        let told = crate::routing::told(data, &spec);
-        let reply = core::send(&told, &f, child, &call, &cid, "summary", &msg, None, None);
-        if reply["ok"] != true {
-            let _ = std::fs::remove_file(flag);
-        }
-        return Ok(reply);
-    }
     // Another agent picked carries on from the hand-off; a stricter level, in the same
     // conversation, told why it stopped [D110, D70].
     // A turn of the CLI's own review command (the user's `/review`) is no
     // note's to carry on (Codex's runs as `review/start`, a task of its own): the stricter level
     // runs that command again [D47, D91].
     let backend = served["backend"].as_str().unwrap_or(&spec.backend);
-    let review = core::adapters::review::command(backend, "", "", None, "")
-        .map(|(name, _)| format!("command:{name}"));
+    let review = core::adapters::get(backend)
+        .and_then(|a| a.review())
+        .map(|name| format!("command:{name}"));
     // Picked from the menu, or typed out in full (D219).
     let typed = (served["text"].as_str())
         .and_then(|t| t.trim_start().strip_prefix('/')?.split_whitespace().next())
@@ -183,13 +142,12 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         true => Message::plain(core::switch::STRICTER),
         false => Message::plain(""),
     };
-    let origin = if why == "renew" { "renew" } else { "system" };
     // With what the cut turn's agent never took of the steers written to it [D66].
     let told = crate::routing::told(data, &spec);
     let reply = crate::peers::held::recovery(data, id, || {
-        core::with_back(&told, &f, child, &call, &cid, origin, &msg, None, None)
+        core::with_back(&told, &f, child, &call, &cid, "system", &msg, None, None)
     })?;
-    if reply["ok"] == true && (why == "renew" || f.picked.is_some()) {
+    if reply["ok"] == true && f.picked.is_some() {
         crate::routing::record_launch(data, id);
     }
     Ok(reply)

@@ -3,9 +3,10 @@
 //! Nothing here names a provider; each adapter says how it is found, installed and signed in.
 
 use crate::{accounts, flag};
-use brigadier_core::adapters::{self, Adapter, links, setup};
+use brigadier_core::adapters::{self, Adapter, setup};
 use brigadier_core::{self as core, SETUP, projects, repos};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ fn agent(name: &str) -> io::Result<&'static dyn Adapter> {
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    let home = adapters::home_path("");
+    let home = system::home_path("");
     match args.first().map(String::as_str).unwrap_or("") {
         // `--cached` never probes: a saved check, or the adapter's static card [D30, D272].
         "agents" if args.get(1).is_some_and(|a| a == "test") => {
@@ -254,7 +255,7 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
     let intro = a.onboarding();
     json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "plain_label": intro.plain_label, "requirement": intro.requirement, "connected_note": intro.connected_note, "install": a.install().is_some(),
         "sign_in": a.sign_in().map(|(label, _)| label), "sign_in_prompts": a.sign_in_prompts(), "setup": setup_state(data, a),
-        "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": links::docs(a.name()), "changelog": links::changelog(a.name()), "enabled": crate::settings::enabled(data, a.name()),
+        "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": intro.docs, "changelog": intro.changelog, "enabled": crate::settings::enabled(data, a.name()),
         "update": update.or(a.install().map(String::from)),
         "models_off": crate::settings::models_off(data, a.name())})
 }
@@ -346,7 +347,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                 out["models_off"] = crate::settings::models_off(data, a.name()).into();
                 let newer = latest
                     .as_deref()
-                    .is_some_and(|l| setup::newer(l, &c.version));
+                    .is_some_and(|l| system::newer(l, &c.version));
                 out["outdated"] = newer.into();
                 out["latest"] = latest.into();
                 out["version"] = c.version.into();

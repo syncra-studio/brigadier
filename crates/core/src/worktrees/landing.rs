@@ -1,7 +1,8 @@
 //! Land's part of a session's record [D1028, D1049]: its last landing into the base, which goes
 //! wherever the record goes [D1082], and whether the branch still holds work that never landed.
 
-use super::{GIT_SECS, Owned, command, git, has_branch, live, read, setup, write};
+use super::{GIT_SECS, Owned, command, git, has_branch, live, read, write};
+use brigadier_frames::system;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io;
@@ -405,7 +406,7 @@ fn protected(
     ]);
     merge.args(["merge-tree", "--write-tree", "--name-only", "--no-messages"]);
     merge.args([base, tip]);
-    let out = setup::run(&mut merge, GIT_SECS).ok()?;
+    let out = system::run(&mut merge, GIT_SECS).ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let mut lines = text.lines().filter(|l| !l.is_empty());
     let tree = lines.next()?.to_string();

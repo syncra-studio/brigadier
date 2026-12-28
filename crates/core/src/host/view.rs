@@ -6,7 +6,9 @@
 use super::prs::{FIELDS, checks_of};
 use super::row::{Facts, conflicting, status};
 use super::timeline::{bot, hidden, nodes, started_by, state_of, timeline};
-use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, gh, setup};
+use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, gh};
+pub(super) use brigadier_frames::log::now_ms;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -249,7 +251,7 @@ impl Pr {
             // A deleted branch has no page.
             "links": {"author": pr["author"]["url"], "repo": pr["repository"]["url"],
                 "branch": (pr["headRepository"]["url"].as_str()).zip(pr["headRef"]["name"].as_str())
-                    .map(|(repo, branch)| format!("{repo}/tree/{}", crate::adapters::encode(branch)))},
+                    .map(|(repo, branch)| format!("{repo}/tree/{}", brigadier_frames::system::encode(branch)))},
             "checkedAtMs": now_ms(), "problem": problem,
             "additions": pr["additions"], "deletions": pr["deletions"], "files": pr["changedFiles"],
             "commitCount": pr["history"]["totalCount"], "commits": commits,
@@ -380,7 +382,7 @@ impl Pr {
             "repos/{}/contents/.gitattributes?ref=refs/pull/{number}/head",
             repo.path
         ));
-        let out = setup::run(&mut command, GH_SECS).map_err(io::Error::other)?;
+        let out = system::run(&mut command, GH_SECS).map_err(io::Error::other)?;
         let text = String::from_utf8_lossy(&out.stdout);
         if !out.status.success() {
             return match failed(&out) {
@@ -462,10 +464,5 @@ fn event(e: &Value) -> Option<Value> {
 
 /// GitHub's `2026-11-11T13:49:58Z` as Unix ms; anything else is unknown.
 pub(super) fn ms(at: &Value) -> Option<u64> {
-    crate::adapters::iso_ms(at.as_str()?)
-}
-
-pub(super) fn now_ms() -> u64 {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    now.map_or(0, |d| d.as_millis() as u64)
+    brigadier_frames::system::iso_ms(at.as_str()?)
 }

@@ -70,9 +70,8 @@ pub(super) fn install(
             no_space: "No room for Cisco OpenH264. Free some space and try again.",
         };
         crate::download::zip(&zip, &part, &|n| progress("", n, size))?;
-        let unpack =
-            brigadier_core::adapters::setup::run(Command::new("bzip2").arg("-dc").arg(&part), 30)
-                .map_err(|e| format!("Couldn't unpack OpenH264 (bzip2 is required): {e}"))?;
+        let unpack = brigadier_frames::system::run(Command::new("bzip2").arg("-dc").arg(&part), 30)
+            .map_err(|e| format!("Couldn't unpack OpenH264 (bzip2 is required): {e}"))?;
         if !unpack.status.success() {
             return Err("Couldn't unpack Cisco OpenH264. Try again.".into());
         }

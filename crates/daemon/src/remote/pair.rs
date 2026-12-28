@@ -10,12 +10,13 @@ use super::link::{self, Step};
 use super::{STATE, State, lock};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as URL};
+use brigadier_frames::log::now_ms;
 use hkdf::Hkdf;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const LIFE: Duration = Duration::from_secs(5 * 60);
 const ALLOW: Duration = Duration::from_secs(2 * 60);
@@ -64,12 +65,6 @@ fn check_of(h: &[u8]) -> String {
         "{:06}",
         u32::from_be_bytes([d[0], d[1], d[2], d[3]]) % 1_000_000
     )
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The phone proved the offer's secret and signed: the first time, the Mac asks; the second, the

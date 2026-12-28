@@ -4,7 +4,7 @@
 
 use super::Call;
 use crate::fold::Fold;
-use crate::{Spec, adapters, cli_version};
+use crate::{Ready, adapters, cli_version};
 use serde_json::{Value, json};
 
 /// Marks a session opened ahead of its first message: listed nowhere, deleted when not taken.
@@ -22,35 +22,31 @@ pub fn hidden(dir: &std::path::Path) -> bool {
 /// Launches `spec`'s agent with no message, in `cwd` (its project's folder: the worktree is made at
 /// Enter, its first turn moving the thread there), and notes what it runs with, so Enter's message
 /// goes straight into it.
-pub fn warm(spec: &Spec, f: &Fold, call: Call, cwd: &str) -> Value {
+pub fn warm(spec: &Ready, f: &Fold, call: Call, cwd: &str) -> Value {
     let refused = |e: String| json!({"ok": false, "result": "refused", "error": e});
     let b = spec.backend.as_str();
     let Some(a) = adapters::get(b).filter(|a| a.warms()) else {
         return refused(format!("{b} isn't opened ahead"));
     };
-    let Some(run) = crate::account::first_run(spec, f, b, None) else {
+    let Some(mut run) = crate::account::first_run(spec, f, b, None) else {
         return crate::account::unavailable_login();
     };
     if let Err(e) = crate::trust::ensure(&run, a) {
         return refused(e);
     }
     let held = crate::projects::held(&crate::data_of(spec), spec);
-    let level = match super::level(spec, a, held) {
+    run.level = match super::level(spec, a, held) {
         Ok(level) => level.map(String::from),
         Err(e) => return refused(e.to_string()),
     };
-    let run = match (Spec { level, ..run }).ruled(b) {
+    let mut run = match run.ruled(b) {
         Ok(run) => run,
         Err(e) => return refused(e),
     };
     // As a first message's input would say it: Enter's compares with it.
     let mut setup = adapters::setup(&run);
-    crate::summary::stamp(&run, b, &mut setup);
     super::setup::marks(spec, held, &mut setup);
-    let mut run = Spec {
-        cwd: cwd.into(),
-        ..run
-    };
+    run.cwd = cwd.into();
     crate::standing::extensions::pin(&mut run, b, false);
     let launch = a.launch(&run, None, None);
     let env: serde_json::Map<String, Value> =

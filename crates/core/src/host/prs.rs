@@ -19,7 +19,7 @@ pub(super) use self::state::{key_for_repo, row_key_for_repo, row_ref, same_scope
 use super::cache::waits;
 pub(super) use super::row::checks_of;
 use super::touched::touched;
-use super::{Gh, Kind, Pr, Repo, gh};
+use super::{Gh, Kind, Pr, Repo, bitbucket::Bitbucket, gh, gitlab::GitLab, reader};
 use crate::{git, worktrees};
 use brigadier_frames::log::now_ms;
 use serde_json::Value;
@@ -84,8 +84,8 @@ impl Pr {
                 Some(gh) => self.read_inner(&gh, found, false),
                 None => Err(self.no_gh(repo, self.account.as_deref())),
             },
-            Kind::GitLab => super::gitlab::read_branch_and_touched(self, repo, found),
-            Kind::Bitbucket => super::bitbucket::read_branch_and_touched(self, repo, found),
+            Kind::GitLab => reader::read_branch_and_touched::<GitLab>(self, repo, found),
+            Kind::Bitbucket => reader::read_branch_and_touched::<Bitbucket>(self, repo, found),
             _ => Err("This remote's host isn't supported yet.".into()),
         }
     }

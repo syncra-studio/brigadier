@@ -2,8 +2,8 @@
 //! works in, its status, a lock per checkout, and paths kept inside it. Git itself does the work,
 //! as the old app's `crates/git` did.
 
-use crate::adapters::setup;
 use crate::{check_id, load, projects, session_dir, worktrees};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
@@ -31,6 +31,7 @@ mod viewed;
 pub mod watch;
 mod watch_fs;
 
+pub use crate::worktrees::command;
 pub use viewed::{read_file, read_shown};
 
 /// Proposed: a read gives up after this, so a hung git never holds its watch.
@@ -232,7 +233,7 @@ fn read_by(mut command: Command, args: &[&str], stop: &AtomicBool) -> io::Result
         .env("GIT_LITERAL_PATHSPECS", "1")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args(args);
-    let out = setup::run_until(&mut command, READ_SECS, stop).map_err(io::Error::other)?;
+    let out = system::run_until(&mut command, READ_SECS, stop).map_err(io::Error::other)?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return err(format!("git {}: {why}", args.join(" ")));

@@ -1,9 +1,7 @@
 //! The hand-off a new conversation starts from [D103, D104, D110]: built at once from the records
-//! and the newest good summary the old conversation wrote, checked [repo-merge D85], capped at
-//! 40k however long the session ran, with pointers for everything else, the user's words
-//! included (note B, D119; `note`). A rebirth, a limit switch, a picked agent and a fork all
-//! start from it; anything else, the agent reads with `brigadier search` and `brigadier read`,
-//! under the references every line here carries.
+//! (`skeleton`), capped however long the session ran, with pointers for everything else. A rebirth,
+//! a limit switch, a picked agent and a fork all start from it; anything else, the agent reads with
+//! `brigadier search` and `brigadier read`, under the references every line here carries.
 
 use crate::archive::{self, Entry};
 use crate::{Spec, fold::Fold};
@@ -49,9 +47,6 @@ struct Past {
     turns: Vec<records::Turn>,
     stopped: bool,
     led: bool,
-    /// The newest good summary, a summary turn's note or the CLI's own at its compaction: its
-    /// reference, the record, and the renewals since it.
-    summary: Option<(String, Value, usize)>,
     /// The paths its steps named, oldest first: where the other repos it worked in are found.
     named: Vec<String>,
     /// The last to-do list's reference and time, from the log: a cached fold may predate both.
@@ -116,13 +111,8 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         }
         p.stopped |= cutting == "user";
         p.led |= cutting == "lead";
-        let native = item["kind"] == "compact_summary";
-        if native
-            || item["kind"] == "note" && item["event"] == "summary" && item["failed"].is_null()
-        {
-            p.summary = Some((at.clone(), item.clone(), p.starts.len()));
-        }
-        // A summary turn, the conversation's own before its renewal, is no record but its Stop.
+        // An old log's summary turn, the conversation's own before its renewal, is no record but
+        // its Stop.
         if item["kind"] == "input" && c.is_null() {
             summary = item["origin"] == "summary";
         }
@@ -255,7 +245,6 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             p.ran = item["command"].as_str().unwrap_or("").into();
         }
     })?;
-    (p.summary.iter_mut()).for_each(|s| s.2 = p.starts.len() - s.2);
     if let Some(first) = p.entries.first().filter(|e| e.at.starts_with('i')) {
         let start = (first.at.clone(), "before this session was forked".into());
         p.starts.insert(0, start);
@@ -281,9 +270,8 @@ pub fn renewal(spec: &Spec, f: &Fold, why: &str, last: &Value, from: &str) -> io
 /// A renewal's step when a message comes after its note.
 const FOLLOWS: &str = "The new message follows: take it from here.";
 
-/// The note's parts a compaction may drop, rebuilt from the records, for its CLI to give back
-/// after it [session-design-research D101]: state, workers, you now, the summary, your own
-/// replies, the work and next.
+/// What a compaction may drop, rebuilt from the records, for its CLI to give back after it
+/// [session-design-research D101].
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
     // Always return recovery from the hook (a subagent may compact before the main chat, sharing
     // no boundary); `recall_given` caps the noted count so the next turn doesn't repeat it.
@@ -296,35 +284,8 @@ pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
 
 /// `recall`'s words, without noting them given.
 pub(crate) fn recovered(spec: &Spec, f: &Fold) -> io::Result<String> {
-    if skeleton::on() {
-        let p = past(spec, false)?;
-        return Ok(skeleton::recovery(spec, f, &p));
-    }
-    let last = f.last.clone().unwrap_or_default();
-    let to = crate::rebirth::backend(spec, f);
-    // No step of a renewal's: a compaction may come mid-turn, the turn going on after it.
-    let note = build(spec, f, "rebirth", &last, "note", to, None, "-", false)?.replace(FOLLOWS, "");
-    let kept = [
-        "State now",
-        "Your workers",
-        "You now",
-        "Summary,",
-        "Your own replies",
-        "The work",
-        "Next",
-    ];
-    let parts = (note
-        .split(
-            "
-## ",
-        )
-        .skip(1))
-    .filter(|s| kept.iter().any(|k| s.starts_with(k)));
-    let id = &spec.id;
-    let head = format!(
-        "[Brigadier, after this compaction: the parts of session {id}'s note it may have left out, from the records; `brigadier read {id} --note` shows all of it.]\n"
-    );
-    Ok(parts.fold(head, |out, s| out + "\n## " + s))
+    let p = past(spec, false)?;
+    Ok(skeleton::recovery(spec, f, &p))
 }
 
 /// The hand-off for session `spec` with fold `f`. `why`: rebirth (the next message follows), cut
@@ -345,151 +306,21 @@ pub fn build(
     pending: &str,
     ahead: bool,
 ) -> io::Result<String> {
-    let id = spec.id.as_str();
     // An output's end goes only to the same agent's fresh conversation [D485].
     let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
-    if skeleton::on() {
-        let room = room::room(spec, f, to, model, pending);
-        let ctx = skeleton::Context {
-            why,
-            from,
-            to,
-            model,
-            last,
-            pending,
-            ahead,
-            was: was.as_deref(),
-        };
-        return Ok(skeleton::packet(spec, f, &p, &ctx, room));
-    }
-    let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
-    let reason = match why {
-        "rebirth" | "cut" => "its context was getting full; this is a fresh one".to_string(),
-        "unresumable" => format!("{from} couldn't resume it on this account"),
-        "lost" => format!(
-            "{from}'s own record of it is gone, so it couldn't be resumed; this is a fresh one"
-        ),
-        "picked" | "switched" => format!("the user picked you to carry on from {from}"),
-        "forked" => {
-            "the user forked it at one of the agent's answers to try another way from there".into()
-        }
-        _ => format!("{from} reached its usage limit"),
-    };
-    let start = note::START;
-    // A CLI's own compaction may drop the note's small facts: it says where to read them again
-    // [session-design-research D84].
-    let mut out = format!(
-        "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. A compaction later may leave parts of this note out: `brigadier read {id} --note` shows it again. {start} {id}#<n>` and quote it. {}]\n",
-        p.summary.as_ref().map_or(check::RECORD, |_| check::SUMMARY)
-    );
-    // Check before you report [archived-bench D55]: everything below goes stale.
-    let stale = format!(
-        " Everything below is as of {}; workers, reviews, cards and the work may have moved on since: check what you report on before you report it (`brigadier read {id} --note`, `brigadier sessions`, git).",
-        records::when(p.end)
-    );
-    out.insert_str(out.len() - 2, &stale);
-
-    // A fork in a folder of its own: the record's paths are the source's (O50).
-    if let Some(w) = &was {
-        out += &format!(
-            "\nThe session worked in {w}; you're in {}: paths under the first are now under this one.\n",
-            spec.cwd
-        );
-    }
-
-    out += &state::section(spec, f, &p);
-    let (section, fresh) = note::workers(spec, f, &p);
-    out += &section;
-    out += &board::section(spec, f, &p, Some((to, model)), true);
-
-    // The old conversation's own summary first, checked; the records after it win [rev 3 §2.5].
-    // It's put in once the rest is built, fitted to what's left.
-    let summary_at = out.len();
-    // The steps after the newest message: the open ones and the last exchange.
-    let at = (p.entries.iter())
-        .rposition(|e| said(&e))
-        .map_or(0, |i| i + 1);
-    out += &note::replies(spec, &p, at.saturating_sub(1));
-    out += &skills::section(spec, &p);
-
-    // The agent's own kept lines, whole: `brigadier keep` caps them [D87].
-    let kept: String = (crate::keeps::list(&spec.dir).iter())
-        .map(|l| match l.ts {
-            0 => format!("- {}\n", l.text.trim()),
-            ts => format!("- [{}] {}\n", text::clock(ts, p.end), l.text.trim()),
-        })
-        .collect();
-    if !kept.is_empty() {
-        out +=
-            &format!("\n## Kept by you, as you wrote them (`brigadier keep` changes them)\n{kept}");
-    }
-
-    // The user's words, fitted with the summary once the rest is built.
-    let words_at = out.len();
-
-    // What came with the messages, the newest first.
-    let sent = (p.entries.iter().rev())
-        .flat_map(|e| (e.sent.iter()).map(move |file| format!("- {id}#{}: {file}\n", e.at)));
-    let sent = fill(sent, FILES, "they're in that folder");
-    let folder = crate::message::sent(&spec.dir);
-    if !sent.is_empty() {
-        out += &format!(
-            "\n## Files sent with the messages, in {}\n{sent}",
-            folder.display()
-        );
-    }
-    let steps = (p.entries.get(at).zip(p.entries.last())).map_or(String::new(), |(a, b)| {
-        format!("`brigadier read {id}#{} --to {}`", a.at, b.at)
-    });
-    // The work's state: branch, uncommitted files, last commits, files this conversation touched.
-    let (work, others, branch) = state::work(spec, &p, was.as_deref(), true);
-    if !work.is_empty() || !others.is_empty() {
-        out += &format!("\n## The work\n{}{others}", tail(&work, WORK));
-    }
-
-    out += &skeleton::todo(f, &p);
-
-    // The last exchange, after the last message (the conversation has it), cut from its start.
-    let exchange: String = p.entries[at..]
-        .iter()
-        .map(|e| records::line(id, e))
-        .collect();
-    if !exchange.is_empty() {
-        let cut = if exchange.len() > note::EXCHANGE {
-            "…"
-        } else {
-            ""
-        };
-        out += &format!(
-            "\n## The last exchange, verbatim\n{cut}{}\n",
-            tail(&exchange, note::EXCHANGE)
-        );
-    }
-
-    // The next step, by a fixed rule.
-    let step = step::next(id, &p, why, last, &branch, pending, ahead);
-    // A step the user's Stop cut reads as refused in its CLI's words; it wasn't [D170].
-    if p.stopped {
-        out += "\n## Stopped\nThe user pressed Stop on a turn since their last message. A Stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
-    } else if p.led {
-        out += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
-    }
-    out += &pointers::section(id, &p, note::CONVERSATIONS);
-    out += &format!("\n## Next\n{}{step}\n", state::next(spec, f, &p));
-    let cut = match exchange.len() > note::EXCHANGE {
-        true => steps.as_str(),
-        false => "",
-    };
-    out += &note::must(spec, &p, &fresh, cut);
-    let summary = |shown| {
-        (p.summary.as_ref()).map_or(String::new(), |(at, n, ago)| {
-            check::section(id, at, n, *ago, shown)
-        })
-    };
     let room = room::room(spec, f, to, model, pending);
-    let words = |max| note::words(spec, &p, max);
-    Ok(note::fit(out, (summary_at, words_at), room, words, summary))
+    let ctx = skeleton::Context {
+        why,
+        from,
+        to,
+        model,
+        last,
+        pending,
+        ahead,
+        was: was.as_deref(),
+    };
+    Ok(skeleton::packet(spec, f, &p, &ctx, room))
 }

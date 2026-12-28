@@ -15,7 +15,8 @@ pub(crate) mod shell;
 
 use super::{TERMINAL, Tab, Tabs, lock, read};
 use crate::{HOME_DRAFT, arg, owner};
-use brigadier_core::{self as core, Spec, TERM, adapters, projects, session};
+use brigadier_core::{self as core, Run, Spec, TERM, adapters, projects, session};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs;
@@ -84,7 +85,7 @@ fn start(
         created: brigadier_frames::log::now_ms(),
         ..Default::default()
     };
-    let mut env = adapters::base_env(&spec, Path::new(&shell), &[]);
+    let mut env = adapters::base_env(&Run::own_login(&spec), Path::new(&shell), &[]);
     env.extend(
         [("SHELL", shell.as_str()), ("COLORTERM", "truecolor")].map(|(k, v)| (k.into(), v.into())),
     );
@@ -123,7 +124,7 @@ fn cwd(data: &Path, owner: &str) -> io::Result<(PathBuf, Option<(String, String)
         return Ok((projects::get(data, project)?.folder.into(), None));
     }
     if owner == HOME_DRAFT {
-        return Ok((adapters::home_path(""), None));
+        return Ok((system::home_path(""), None));
     }
     let spec = core::load(data, owner)?;
     if let Some(why) = session::closed(&spec.dir) {

@@ -2,12 +2,12 @@
 
 use super::gitlab::{
     fetch_checks_for_iid, fetch_checks_for_mr, gl_merge_state, gl_state, gl_view_state, glab_json,
-    row_from_gl, viewer,
+    part, row_from_gl, viewer,
 };
 use super::row::{Facts, status};
 use super::view::{keep, kept_path, now_ms};
 use super::{GH_SECS, Pr, Repo};
-use crate::adapters::{encode, iso_ms};
+use brigadier_frames::system::{encode, iso_ms};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
@@ -50,7 +50,7 @@ fn shape_awards(awards: &[Value], viewer: Option<&str>) -> Vec<Value> {
 }
 
 pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io::Result<Value> {
-    let enc = encode(&repo.path);
+    let enc = part(&repo.path);
     let base_ep = format!("projects/{enc}/merge_requests/{number}");
     let started_ms = now_ms();
     let (mr_res, commits_res, discs_res, approvals_res, me, awards_res) = thread::scope(|s| {

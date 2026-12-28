@@ -1,7 +1,8 @@
 //! What Codex's app-server is told: the session's level as its own policy, turns and answers.
 
-use super::super::{Delivery, s};
-use crate::Spec;
+use super::super::Delivery;
+use crate::{Run, Spec};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -33,7 +34,7 @@ const ASK: &str = include_str!("../../standing/codex-ask.txt");
 /// AGENTS.md, and each folder's AGENTS.override.md, else AGENTS.md, else the user's fallback names
 /// and CLAUDE.md, but follows no `@` link in them. Also the fallback names it is given, and the
 /// byte cap it reads project files up to, raised when theirs run past it so none is cut.
-fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
+fn rules(spec: &Run) -> (String, Vec<String>, Option<usize>) {
     use crate::standing::rules;
     let home = |f: &str| super::super::cli_home(spec, ".codex", f);
     let (cwd, native) = rules::home(spec);
@@ -82,7 +83,7 @@ fn global_rules(home: &dyn Fn(&str) -> PathBuf) -> Option<PathBuf> {
 }
 
 /// `thread/start` or `thread/resume`'s settings.
-pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
+pub fn open(spec: &Run, resume: Option<&str>) -> Value {
     let (policy, reviewer, sandbox, _) = level(spec);
     // A run with no tools gets none of Brigadier's, and no rule about them [D771].
     let tools = !spec.opts.contains_key("no_tools");
@@ -137,12 +138,10 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     open["config"]["features.memories"] = memory.into();
     open["config"]["memories.generate_memories"] = memory.into();
     // Its compaction only past the ceiling of its model's window: Brigadier's rebirth comes
-    // first, and its own catches one turn that keeps growing [D7, D31]. A summary turn, or a model
-    // whose window isn't known, has none: it compacts at its model's own limit.
+    // first, and its own catches one turn that keeps growing [D7, D31]. A model whose window isn't
+    // known has none: it compacts at its model's own limit.
     let m = spec.model.as_deref().unwrap_or_default();
-    if !spec.opts.contains_key("summary")
-        && let Some(w) = crate::rebirth::window(spec, "codex", m)
-    {
+    if let Some(w) = crate::rebirth::window(spec, "codex", m) {
         open["config"]["model_auto_compact_token_limit"] = crate::rebirth::ceiling(Some(w)).into();
     }
     // Its plan tool, off unless asked for (codex-rs config `tools.update_plan`) [D104, D116].
@@ -185,7 +184,7 @@ const SEALED: &[&str] = &[
 /// sets, and the user's own copy of a skill by its file off for this thread [D407]. No MCP server,
 /// its own or the library's, but one only it signs in to: each is reached only through
 /// `brigadier mcp` [D209].
-fn library(spec: &Spec, open: &mut Value) -> Value {
+fn library(spec: &Run, open: &mut Value) -> Value {
     let mut config = json!({});
     let (home, cwd) = (
         super::super::cli_home(spec, ".codex", ""),
@@ -228,7 +227,7 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
 /// Its own skills that go off for this thread: a library skill's namesake [D407], and one the
 /// library holds off here. Only by its app-server's own launch flag: a thread's config doesn't
 /// reach its list.
-fn skills_off(spec: &Spec, open: &mut Value, names: &[String], home: &Path, cwd: &Path) {
+fn skills_off(spec: &Run, open: &mut Value, names: &[String], home: &Path, cwd: &Path) {
     let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     let own = super::super::Adapter::fixed_commands(&super::Codex, Some(cwd), Some(spec));
     // One found where it's kept is linked there itself: off, the library's would go with it.
@@ -277,7 +276,7 @@ pub(super) mod veto;
 pub(super) use mcp::skills;
 
 /// Its servers in `spec`'s home and folder, including ones that run only inside Codex.
-pub fn servers(spec: &Spec) -> Vec<Value> {
+pub fn servers(spec: &Run) -> Vec<Value> {
     let home = super::super::cli_home(spec, ".codex", "");
     mcp::read(&crate::data_of(spec), &home, Some(Path::new(&spec.cwd)))
 }
@@ -285,7 +284,7 @@ pub fn servers(spec: &Spec) -> Vec<Value> {
 /// Its servers but those that work only inside Codex, not shared with other agents: its bundled
 /// plugins' (codex_app, cua_repl) and the ChatGPT app's (node_repl) [D722].
 /// Without a folder, the home's only.
-pub fn shared(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+pub fn shared(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
     let home = super::super::cli_home(spec, ".codex", "");
     let mut all = mcp::read(&crate::data_of(spec), &home, folder);
     let app = |c: &str| c.contains("/ChatGPT.app/") || c.contains("/Codex.app/");
@@ -297,7 +296,7 @@ pub fn shared(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
 }
 
 /// Effort when none is picked: config's if the model takes it, else model's default; none if model has no efforts.
-fn own_effort(spec: &Spec) -> Option<String> {
+fn own_effort(spec: &Run) -> Option<String> {
     let (data, cwd) = (crate::data_of(spec), Path::new(&spec.cwd));
     let acct = (spec.account.as_ref()).and_then(|(_, h)| h.file_name().and_then(|n| n.to_str()));
     let check = crate::checked::kept_on(&data, "codex", acct, cwd)
@@ -336,7 +335,7 @@ fn config(_data: &Path, file: &Path) -> Option<toml_edit::DocumentMut> {
 
 /// A message as Codex's input: its text, then each image by its path [D2008], then each skill its
 /// chips name by its name and file [D2009].
-pub fn input(spec: &Spec, text: &str) -> Value {
+pub fn input(spec: &Run, text: &str) -> Value {
     let images = (spec.images.iter()).map(|p| json!({"type": "localImage", "path": p}));
     let skills = (spec.commands.iter())
         .filter(|c| c["kind"] == "skill" && c["path"].is_string())
@@ -348,7 +347,7 @@ pub fn input(spec: &Spec, text: &str) -> Value {
 }
 
 /// A control message as the line for the helper [D159].
-pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
     let line = match msg["kind"].as_str() {
         Some("answer") => answer(spec, msg)?,
         Some("steer") => {
@@ -372,7 +371,7 @@ pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
 }
 
 /// A command that runs at once: its compact, as `thread/compact/start` on the live thread [D2011].
-pub fn command(spec: &Spec, name: &str) -> Result<Delivery, String> {
+pub fn command(spec: &Run, name: &str) -> Result<Delivery, String> {
     match name {
         "compact" => Ok(Delivery::Stdin(format!(
             "{}\n",
@@ -395,7 +394,7 @@ fn roots(spec: &Spec) -> std::collections::BTreeSet<String> {
 
 /// One line for the helper to send as `turn/start`. Level, model and effort ride on every turn, so
 /// Codex checks them with the prompt and refuses it whole if it can't apply them [D222].
-pub fn turn(spec: &Spec, text: &str) -> Value {
+pub fn turn(spec: &Run, text: &str) -> Value {
     let (policy, reviewer, _, sandbox) = level(spec);
     let (text, call) = mapped::of(spec, text);
     // Its folder too: a thread opened before its worktree was made moves there [D202].
@@ -426,7 +425,7 @@ pub fn turn(spec: &Spec, text: &str) -> Value {
 
 /// An answer as the line that carries Codex's own result. A deny's reason goes into the turn just
 /// before the deny, so the agent reads it with the refusal [D192].
-pub fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
+pub fn answer(spec: &Run, msg: &Value) -> Result<Value, String> {
     let r = &msg["request"];
     let cli = &r["cli"];
     let decision = msg["decision"].as_str().unwrap_or("");

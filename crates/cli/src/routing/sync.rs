@@ -8,11 +8,12 @@
 use super::words::diff_note;
 use super::*;
 use brigadier_core::standing::extensions;
+use brigadier_frames::system;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::thread;
 
-static SYNCING: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
+static SYNCING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 /// Last `routing.json` stamp observed per session id in this daemon process.
 static CHECKED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
 /// The same for the effort caps, kept apart so a steer that has to wait never asks for them again.
@@ -321,17 +322,12 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         }
     }
     for (sid, lead) in targets {
-        {
-            let mut syncing = SYNCING.lock().unwrap();
-            if !syncing
-                .get_or_insert_with(BTreeSet::new)
-                .insert(sid.clone())
-            {
-                continue;
-            }
-        }
+        let Some(going) = crate::control::enter(&SYNCING, sid.clone()) else {
+            continue;
+        };
         let data = data.to_path_buf();
         thread::spawn(move || {
+            let _going = going;
             let had = (CAPPED.lock().unwrap().as_ref()).and_then(|m| m.get(&sid).copied());
             let capped = had == Some(cur) || recap(&data, &sid);
             if capped {
@@ -345,7 +341,6 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
                 seen.get_or_insert_with(BTreeMap::new)
                     .insert(sid.clone(), cur);
             }
-            SYNCING.lock().unwrap().as_mut().map(|s| s.remove(&sid));
         });
     }
 }
@@ -382,16 +377,17 @@ fn recap(data: &Path, sid: &str) -> bool {
     if let Some(level) = given["level"].as_str() {
         spec.level = Some(level.into());
     }
+    let mut spec = core::Ready::from(&spec);
     spec.rules = Some(launch);
     // With nothing picked since, the effort it started with is its own: `relevel` reads only a pick's.
     let run = core::as_run(&spec, &f.fold, &backend, None);
-    if let (Some(model), Some(effort)) = (run.model, run.effort) {
+    if let (Some(model), Some(effort)) = (run.model.clone(), run.effort.clone()) {
         f.fold.models.insert(backend.clone(), model);
         f.fold.efforts.insert(backend, effort);
     }
     let child = Some(ping["spawn"].as_u64().unwrap_or(0));
     let call = |req| owner::call(data, sid, req);
-    let cid = format!("rt-{}", &adapters::uuid()[..8]);
+    let cid = format!("rt-{}", &system::uuid()[..8]);
     // Not taken, the next message restarts it on them.
     let _ = core::relevel(&spec, &f.fold, child, &call, &cid);
     true
@@ -441,7 +437,7 @@ fn steer_one(data: &Path, sid: &str) -> bool {
         save_state(&path, &state);
         return true;
     }
-    let cid = format!("rt-{}", &adapters::uuid()[..8]);
+    let cid = format!("rt-{}", &system::uuid()[..8]);
     let note = diff_note(data, &state, &now, &all);
     let reply =
         crate::control::steer_turn(data, &spec, &note, &Value::Null, &cid, "system", "next");

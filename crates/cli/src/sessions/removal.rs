@@ -126,12 +126,12 @@ pub(crate) fn removal(data: &Path, project: &projects::Project) -> io::Result<Va
                 let _ = core::worktrees::prune::prune_brigadier(data, Path::new(&project.folder));
                 // Each adapter's own empty per-project folders (Claude's memory, its project
                 // folder), by the main checkout's path, not any session's worktree [D212].
-                let spec = core::Spec {
+                let run = core::Run::own_login(&core::Spec {
                     cwd: project.folder.clone(),
                     ..Default::default()
-                };
+                });
                 for a in core::adapters::all() {
-                    for dir in a.shared(&spec) {
+                    for dir in a.shared(&run) {
                         let _ = fs::remove_dir(&dir);
                     }
                 }

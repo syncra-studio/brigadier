@@ -7,7 +7,7 @@
 //! Brigadier never resets or cleans the tree.
 
 use brigadier_core::worktrees::lost;
-use brigadier_frames::{procs, spawn};
+use brigadier_frames::{log::now_ms, procs, spawn};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Condvar, LazyLock, Mutex, mpsc};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 mod kept;
 mod seen;
@@ -265,12 +265,6 @@ fn hex<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
 /// The daemon's side, for the session `me`: `--begin <dir> <env> <pid> <cmd>` and
 /// `--end <key> <pid> <exit> <output>`.
 pub fn daemon(
@@ -473,21 +467,14 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
 /// The checkout's top folder, its HEAD and its repository (the git folder its worktrees share), for
 /// a folder in it.
 fn top_and_head(dir: &Path) -> Option<(PathBuf, String, PathBuf)> {
-    let out = spawn::git()
-        .arg("-C")
-        .arg(dir)
-        .args([
-            "rev-parse",
-            "--path-format=absolute",
-            "--show-toplevel",
-            "--git-common-dir",
-            "HEAD",
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
-    let text = String::from_utf8(out.stdout).ok()?;
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--git-common-dir",
+        "HEAD",
+    ];
+    let text = crate::workers::git(&dir.to_string_lossy(), &args)?;
     let mut lines = text.lines();
     let top = brigadier_frames::canonical(lines.next()?).ok()?;
     let repo = brigadier_frames::canonical(lines.next()?).ok()?;

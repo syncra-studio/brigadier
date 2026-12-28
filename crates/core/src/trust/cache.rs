@@ -6,12 +6,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-type Digest = Option<(u64, u64)>;
+pub type Digest = Option<(u64, u64)>;
 type Key = (PathBuf, String, PathBuf);
 type Stamps = (Digest, Digest, Digest, String);
 static VERIFIED: OnceLock<Mutex<HashMap<Key, Stamps>>> = OnceLock::new();
 
-fn digest(path: &Path) -> Digest {
+/// A file's length and FNV-1a hash; None where it can't be read.
+pub fn digest(path: &Path) -> Digest {
     let bytes = fs::read(path).ok()?;
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| {
         (h ^ b as u64).wrapping_mul(0x100000001b3)

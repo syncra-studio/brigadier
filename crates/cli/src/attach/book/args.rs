@@ -1,37 +1,7 @@
-//! A message command's options as the book reads them: never its words, whether they come as
-//! `send <id> <text>`, `queue <id> add <text>` or a start's `--text` [C65].
+//! A message command as the book keeps and runs it: options taken off, never its words, whether they
+//! come as `send <id> <text>`, `queue <id> add <text>` or a start's `--text` [C65].
 
-/// What follows `send <id> <text>`, `queue <id> add <text>` or `start <id>`.
-pub(crate) fn opts(args: &[String]) -> &[String] {
-    let n = match args.first().map(String::as_str) {
-        Some("queue") => 4,
-        Some("start") => 2,
-        _ => 3,
-    };
-    &args[n.min(args.len())..]
-}
-
-/// Where `name` is among options `o`, stepping over the words `--text` carries.
-fn at(o: &[String], name: &str) -> Option<usize> {
-    let mut i = 0;
-    while i < o.len() {
-        if o[i] == name {
-            return Some(i);
-        }
-        i += if o[i] == "--text" { 2 } else { 1 };
-    }
-    None
-}
-
-/// `name`'s value among options `o`.
-pub(crate) fn opt<'a>(o: &'a [String], name: &str) -> Option<&'a str> {
-    at(o, name).and_then(|i| o.get(i + 1)).map(String::as_str)
-}
-
-/// Whether switch `name` is among options `o`.
-pub(crate) fn has_opt(o: &[String], name: &str) -> bool {
-    at(o, name).is_some()
-}
+pub(crate) use crate::args::{has_opt, opt, opts};
 
 /// `args` without option `name` and its value.
 pub(super) fn without(args: &[String], name: &str) -> Vec<String> {

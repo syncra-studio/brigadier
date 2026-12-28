@@ -16,20 +16,13 @@ pub(super) fn upto(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.into();
     }
-    let mut at = max.saturating_sub('…'.len_utf8());
-    while !s.is_char_boundary(at) {
-        at -= 1;
-    }
+    let at = s.floor_char_boundary(max.saturating_sub('…'.len_utf8()));
     format!("{}…", &s[..at])
 }
 
 /// The last `max` bytes, on a character boundary.
 pub(super) fn tail(s: &str, max: usize) -> &str {
-    let mut at = s.len().saturating_sub(max);
-    while !s.is_char_boundary(at) {
-        at += 1;
-    }
-    &s[at..]
+    &s[s.ceil_char_boundary(s.len().saturating_sub(max))..]
 }
 
 /// The first `max` bytes snapped back to a whole line (or word boundary if one line exceeds `max`).
@@ -37,11 +30,7 @@ pub(super) fn head_lines(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
     }
-    let mut at = max;
-    while !s.is_char_boundary(at) {
-        at -= 1;
-    }
-    let slice = &s[..at];
+    let slice = &s[..s.floor_char_boundary(max)];
     if let Some(nl) = slice.rfind('\n') {
         return &s[..nl + 1];
     }
@@ -56,10 +45,7 @@ pub(super) fn tail_lines(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
     }
-    let mut at = s.len().saturating_sub(max);
-    while !s.is_char_boundary(at) {
-        at += 1;
-    }
+    let at = s.ceil_char_boundary(s.len().saturating_sub(max));
     if at == 0 || s.as_bytes()[at - 1] == b'\n' {
         return &s[at..];
     }
@@ -117,11 +103,11 @@ pub(super) fn fill(lines: impl IntoIterator<Item = String>, max: usize, more: &s
 }
 
 /// The most one git call of the hand-off or its check may take: a renewal never waits on it.
-pub(super) const GIT_SECS: u64 = 5;
+const GIT_SECS: u64 = 5;
 
 /// Git in the session's folder as the hand-off asks it: no network (a partial clone's missing
 /// object isn't fetched), no prompt, no hook, no file monitor, no signature check, no lock taken.
-pub(super) fn git_in(cwd: &str) -> Command {
+fn git_in(cwd: &str) -> Command {
     let mut command = crate::worktrees::command(Path::new(cwd));
     command
         .args([
@@ -137,7 +123,7 @@ pub(super) fn git_in(cwd: &str) -> Command {
 
 /// A git command's output in the session's folder; empty outside a repository or past its time.
 pub(super) fn git(cwd: &str, args: &[&str]) -> String {
-    let out = crate::adapters::setup::run(git_in(cwd).args(args), GIT_SECS);
+    let out = brigadier_frames::system::run(git_in(cwd).args(args), GIT_SECS);
     out.ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())

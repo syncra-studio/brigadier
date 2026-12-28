@@ -7,6 +7,7 @@ use super::{
     MAX_AGE_MS, ScoreRow, SourceBoard, SourceModel, canonical_key, extract_effort, norm_org,
     strip_parens,
 };
+use brigadier_frames::system;
 use std::collections::BTreeMap;
 use std::process::Command;
 
@@ -31,7 +32,7 @@ fn curl_bytes(url: &str, post_json: Option<&str>) -> Option<Vec<u8>> {
     }
     cmd.args(["--", url]);
     let run = |c: &mut Command| {
-        let out = adapters::setup::run(c, FETCH_SECS + 5).ok()?;
+        let out = system::run(c, FETCH_SECS + 5).ok()?;
         out.status.success().then_some(out.stdout)
     };
     run(&mut cmd).or_else(|| run(&mut cmd))

@@ -2,7 +2,7 @@
 //! next message takes those held for it [D329].
 
 use super::{Res, all, fresh, holds, path_of, unsaid, unsent, woken, write, write_ended};
-use crate::workers::{Link, Record, link, read_json, record, write_json};
+use crate::workers::{Link, Record, link, read_json, record, relink, relinked, write_json};
 use crate::{owner, queue};
 use brigadier_core::{self as core, fold::Fold, message::Message};
 use serde_json::{Value, json};
@@ -335,23 +335,22 @@ pub fn unreported(data: &Path, wid: &str, f: &Fold) -> Vec<String> {
 /// it's moved before it's sent, as a rebirth's is, so the message never goes with the report left
 /// behind.
 pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std::io::Result<()> {
-    let Some(mut l) = link(data, wid) else {
-        return Ok(());
-    };
-    if !hands_on(&mut l, f, turn) {
-        return Ok(());
-    }
-    if !l.report.iter().any(|r| r == cid) {
-        l.report.push(cid.into());
-    }
-    if l.review["state"] == "sent" && crate::workers::review::is_fix(&l.review, f, turn) {
-        let mut on = l.review["fix_on"].as_array().cloned().unwrap_or_default();
-        if !on.iter().any(|x| x == cid) {
-            on.push(cid.into());
+    relinked(data, wid, |l| {
+        if !hands_on(l, f, turn) {
+            return false;
         }
-        l.review["fix_on"] = on.into();
-    }
-    write_json(&core::session_dir(data, wid).join("worker.json"), &l)
+        if !l.report.iter().any(|r| r == cid) {
+            l.report.push(cid.into());
+        }
+        if l.review["state"] == "sent" && crate::workers::review::is_fix(&l.review, f, turn) {
+            let mut on = l.review["fix_on"].as_array().cloned().unwrap_or_default();
+            if !on.iter().any(|x| x == cid) {
+                on.push(cid.into());
+            }
+            l.review["fix_on"] = on.into();
+        }
+        true
+    })
 }
 
 /// A switch of `wid` at its fix turn's limit hands over to the message sent since (`fix`), or
@@ -388,24 +387,6 @@ pub(super) fn handed(data: &Path, wid: &str, l: &Link, f: &Fold) -> std::io::Res
         l.report.len() != was
     })?;
     Ok(true)
-}
-
-/// Changes `wid`'s link under its queue lock, as a parent's message adds its report there.
-fn relink(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
-    let _lock = queue::hold(&core::session_dir(data, wid))?.0;
-    relinked(data, wid, f)
-}
-
-/// The same, for a caller that holds the lock.
-fn relinked(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
-    let dir = core::session_dir(data, wid);
-    let Some(mut l) = link(data, wid) else {
-        return Ok(());
-    };
-    match f(&mut l) {
-        true => write_json(&dir.join("worker.json"), &l),
-        false => Ok(()),
-    }
 }
 
 /// Whether a turn `wid` reports is still on its way or running, or ended with its result held

@@ -1,24 +1,13 @@
 //! What a result says Brigadier measured: the turn's time, computer calls and its last test or
 //! build.
 
+use crate::workers::git;
 use brigadier_core::{self as core};
 use brigadier_frames::log;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::time::UNIX_EPOCH;
 use std::{fs, path::Path};
-
-fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let out = brigadier_frames::spawn::git()
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
-}
 
 /// Its own commits' changes, summed, where others' work merged into it makes one diff hold theirs
 /// too: their `--numstat` lines, and a `--shortstat` line of them.
@@ -374,7 +363,7 @@ pub(super) fn measured_in(
     {
         Some(r) => {
             // A piped or chained `brigadier check`: its own exit, as kept for HEAD [D45].
-            let cmds = || core::adapters::checks(&r.command);
+            let cmds = || brigadier_frames::commands::checks(&r.command);
             // Its own run's exit, as its `brigadier check` recorded it while it ran, else as kept for HEAD.
             let from = r.began.max(began);
             let own = || crate::check::recorded(dir, &cmds(), from, r.at.saturating_add(5_000));

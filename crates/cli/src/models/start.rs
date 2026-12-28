@@ -6,6 +6,7 @@ use crate::setup;
 use brigadier_core::adapters;
 use brigadier_core::fold::Fold;
 use brigadier_core::{self as core, Spec};
+use brigadier_frames::system;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -37,7 +38,7 @@ pub(crate) fn start_cwd(
 fn start_folder(cwd: &str, project: Option<&core::projects::Project>) -> PathBuf {
     match Path::new(cwd).is_dir() {
         true => cwd.into(),
-        false => project.map_or_else(|| adapters::home_path(""), |p| p.folder.clone().into()),
+        false => project.map_or_else(|| system::home_path(""), |p| p.folder.clone().into()),
     }
 }
 

@@ -7,11 +7,13 @@
 //! own card (installed, signed in, its models: `agents --cached`) is checked again every `OTHER`.
 
 use super::{key, load, same_login};
+use crate::control::{Going, enter};
 use crate::{accounts, settings};
 use brigadier_core::{Spec, adapters};
 use brigadier_frames::log::now_ms;
+use brigadier_frames::system;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -24,7 +26,7 @@ const OTHER: u64 = 5 * 60 * 1000;
 
 /// Agents currently being refreshed by the keeper: per-agent, so one slow provider never blocks
 /// another's 60s or post-turn usage refreshes.
-static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static RUNNING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 /// When the keeper last checked each account, kept or not: a check that fails isn't asked again
 /// at every pass.
 static TRIED: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
@@ -74,7 +76,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         .filter_map(|r| r["finished"].as_u64())
         .max()
         .unwrap_or(0);
-    let running_len = RUNNING.lock().unwrap().as_ref().map_or(0, HashSet::len);
+    let running_len = RUNNING.lock().unwrap().len();
     let pass_key = PassKey {
         data: data.to_path_buf(),
         files: [
@@ -102,14 +104,11 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     if due.is_empty() {
         return;
     }
-    let mut by_agent: BTreeMap<String, Vec<Job>> = BTreeMap::new();
-    for (agent, job) in due {
-        by_agent.entry(agent).or_default().push(job);
-    }
-    for (agent, jobs) in by_agent {
+    for (agent, going, jobs) in due {
         let data: PathBuf = data.into();
         thread::spawn(move || {
-            let home = adapters::home_path("");
+            let _going = going;
+            let home = system::home_path("");
             if let Ok(a) = accounts::agent(&agent) {
                 thread::scope(|s| {
                     for job in &jobs {
@@ -140,16 +139,18 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
                     }
                 });
             }
-            if let Some(set) = RUNNING.lock().unwrap().as_mut() {
-                set.remove(&agent);
-            }
         });
     }
 }
 
 /// Each agent's card and installed accounts that are due, skipping agents already mid-refresh so
 /// slow providers never stall fast ones and `Job::Card` never duplicates `Job::Check(active)`.
-fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Job)> {
+/// Each agent is held from before its jobs are worked out; one with none is let go at once.
+fn due(
+    data: &Path,
+    rows: &BTreeMap<String, Value>,
+    now: u64,
+) -> Vec<(String, Going<String>, Vec<Job>)> {
     let (kept, list) = (load(data), accounts::load(data));
     // The last turn end on each account.
     let mut ended: HashMap<String, u64> = HashMap::new();
@@ -161,14 +162,12 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
         let at = ended.entry(key(agent, id)).or_default();
         *at = (*at).max(row["finished"].as_u64().unwrap_or(0));
     }
-    let mut running_guard = RUNNING.lock().unwrap();
-    let running = running_guard.get_or_insert_with(HashSet::new);
     let (mut tried, mut cards) = (TRIED.lock().unwrap(), CARDS.lock().unwrap());
     let mut due = vec![];
     for a in accounts::agents() {
-        if running.contains(a.name()) {
+        let Some(going) = enter(&RUNNING, a.name().to_string()) else {
             continue;
-        }
+        };
         let enabled = settings::enabled(data, a.name());
         let mut jobs = vec![];
         let mut card_covers: Option<String> = None;
@@ -232,10 +231,7 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
             }
         }
         if !jobs.is_empty() {
-            running.insert(a.name().to_string());
-            for job in jobs {
-                due.push((a.name().to_string(), job));
-            }
+            due.push((a.name().to_string(), going, jobs));
         }
     }
     due

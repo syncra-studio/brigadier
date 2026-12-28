@@ -6,6 +6,7 @@ use super::lists::publish;
 use super::prs;
 use super::store::Store;
 use super::{Shared, lock};
+use brigadier::table::{self, App, Lane};
 use brigadier_core::{check_id, host, session_dir};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -91,28 +92,15 @@ fn work(workers: &Mutex<Workers>, more: &Condvar) {
     }
 }
 
-/// What the user waits on in a chat: never behind a search, a git read or a delete.
-/// `workers`: a worker's Stop, Pause, Land or Retry, which the user waits on as a session's own.
-const URGENT: [&str; 23] = [
-    "stop", "answer", "queue", "level", "seen", "draft", "rename", "pin", "snooze", "place",
-    "join", "label", "command", "tabs", "panel", "side", "chips", "note", "remote", "pick",
-    "workers", "draw", "offer",
-];
-
-/// What reaches or starts an agent, which can take seconds: never ahead of a Stop or an answer.
-const LIFECYCLE: [&str; 3] = ["start", "send", "recover"];
-
 /// Runs the job of the `"run"` command `cmd`: an urgent one, or one that reaches an agent, on
 /// threads of its own.
 pub(super) fn run_command(cmd: &str, re: Value, out: &Sender<String>, job: impl Reply) {
     static URGENT_POOL: LazyLock<Pool> = LazyLock::new(|| Pool::new(16));
     static LIFECYCLE_POOL: LazyLock<Pool> = LazyLock::new(|| Pool::new(16));
-    if URGENT.contains(&cmd) {
-        URGENT_POOL.run(re, out, job)
-    } else if LIFECYCLE.contains(&cmd) {
-        LIFECYCLE_POOL.run(re, out, job)
-    } else {
-        run_op(re, out, job)
+    match table::row(cmd).map_or(Lane::Other, |r| r.lane) {
+        Lane::Urgent => URGENT_POOL.run(re, out, job),
+        Lane::Agent => LIFECYCLE_POOL.run(re, out, job),
+        Lane::Other => run_op(re, out, job),
     }
 }
 
@@ -137,13 +125,8 @@ fn affected_ids(data: &Path, args: &[String]) -> Vec<String> {
     ids
 }
 
-pub(super) fn execute(
-    data: &Path,
-    args: &[String],
-    state: &Shared,
-    store: &Store,
-    routed: &[&str],
-) -> Value {
+pub(super) fn execute(data: &Path, args: &[String], state: &Shared, store: &Store) -> Value {
+    let row = args.first().and_then(|c| table::row(c));
     let is_check = args.iter().any(|a| a == "--check");
     let run = || {
         brigadier::run(data, args).unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
@@ -199,9 +182,7 @@ pub(super) fn execute(
                 .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
         }
         Some("remote") => super::remote::cli(data, args),
-        // A tool's own page in a chat.
-        Some("app") => run(),
-        Some(cmd) if routed.contains(&cmd) => run(),
+        Some(_) if row.is_some_and(|r| r.app != App::Never) => run(),
         _ => json!({"ok": false, "error": format!("not routed: {args:?}")}),
     };
     // Refused, it never reached the chat: snoozed as it was.
@@ -214,48 +195,11 @@ pub(super) fn execute(
     // A project's, a space's or a folder's change goes out before its reply, so the app's pending
     // row can leave as the reply lands [D30]. Before the first pass, that pass sends it.
     let ready = lock(state).ready;
-    if ready
-        && args
-            .first()
-            .is_some_and(|c| matches!(c.as_str(), "projects" | "space" | "folder" | "pick"))
-        && !reads_projects(args)
-    {
+    if ready && row.is_some_and(|r| r.publishes) && !reads_projects(args) {
         publish(state, data, vec![], vec![], None, None);
     }
     // Wake the index loop at once after mutating commands so rows settle without waiting for TICK.
-    if ready
-        && args.first().is_some_and(|c| {
-            matches!(
-                c.as_str(),
-                "send"
-                    | "start"
-                    | "answer"
-                    | "stop"
-                    | "pin"
-                    | "snooze"
-                    | "place"
-                    | "join"
-                    | "rename"
-                    | "archive"
-                    | "restore"
-                    | "seen"
-                    | "label"
-                    | "delete"
-                    | "workers"
-                    | "fork"
-                    | "rewind"
-                    | "queue"
-                    | "shell"
-                    | "jobs"
-                    | "mockup"
-                    | "overnight"
-                    | "offer"
-                    | "set"
-                    | "level"
-                    | "recover"
-            )
-        })
-    {
+    if ready && row.is_some_and(|r| r.wakes) {
         brigadier::queue::wake::now();
     }
     sync_prs(data, args, &reply, state);

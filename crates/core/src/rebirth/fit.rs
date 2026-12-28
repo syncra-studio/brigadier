@@ -2,43 +2,32 @@
 
 use super::backend;
 use crate::fold::Fold;
-use crate::{Spec, adapters, as_run};
+use crate::{Spec, as_run};
 use serde_json::Value;
 
-/// The line a conversation is compacted or reborn at, after a turn ends: 120k tokens (or 60% of a
-/// smaller window) for skeleton renewal; 200k / 70% for the legacy note.
+/// The line a conversation is reborn at, after a turn ends: 120k tokens, or 60% of a smaller window.
 /// `BRIGADIER_REBIRTH_AT` overrides it for drills.
 pub fn threshold(window: Option<u64>) -> u64 {
     let at = std::env::var("BRIGADIER_REBIRTH_AT").ok();
     if let Some(at) = at.and_then(|v| v.parse().ok()) {
         return at;
     }
-    match window {
-        _ if !crate::handoff::skeleton::on() => {
-            window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
-        }
-        w => w.map_or(120_000, |w| (w / 10 * 6).min(120_000)),
-    }
+    window.map_or(120_000, |w| (w / 10 * 6).min(120_000))
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
-/// past the line: the line plus 45k (never above 85% of the window), for
-/// skeleton renewal, or 1.2 × line (never above 90%) for legacy mode.
+/// past the line: the line plus 45k, or 1.2 × the line, never above 85% of the window.
 pub fn ceiling(window: Option<u64>) -> u64 {
     let t = threshold(window);
-    let (c, most) = match crate::handoff::skeleton::on() {
-        true => ((t + 45_000).max(t / 5 * 6), window.map(|w| w / 20 * 17)),
-        false => (t / 5 * 6, window.map(|w| w / 10 * 9)),
-    };
-    most.map_or(c, |m| c.min(m))
+    let c = (t + 45_000).max(t / 5 * 6);
+    window.map_or(c, |w| c.min(w / 20 * 17))
 }
 
 /// The ceiling a launch of `spec` on `b` gets, by its model's (or the list's default's) window:
 /// the window its CLI last reported for that model, else its list's, as each CLI caps its
 /// own compaction at its model's real window; none known, the line plus 45k.
 pub fn net(spec: &Spec, b: &str) -> u64 {
-    let model = adapters::get(b).and_then(|a| a.runs(spec));
-    let row = listed(spec, b, model.as_deref()).unwrap_or_default();
+    let row = listed(spec, b, spec.model.as_deref()).unwrap_or_default();
     ceiling(seen(spec, b).or(row["window"].as_u64()))
 }
 
@@ -55,12 +44,8 @@ fn read(f: &Fold, model: Option<&str>) -> Option<u64> {
     c["window"].as_u64().filter(|_| c["of"].as_str() == model)
 }
 
-/// Base lull ceiling when skeleton lull renewal is active, else None: 85k (or 45% of a smaller
-/// window).
+/// Base lull ceiling: 85k, or 45% of a smaller window; None where a drill turns it off.
 pub(super) fn lull_base(w: Option<u64>) -> Option<u64> {
-    if !crate::handoff::skeleton::on() {
-        return None;
-    }
     if let Ok(v) = std::env::var("BRIGADIER_LULL_AT")
         && let Ok(at) = v.parse()
     {
@@ -105,7 +90,7 @@ pub fn line(spec: &Spec, f: &Fold) -> u64 {
 /// picked (else the list's default): the window as the fold last read it on the same model, else
 /// its list's.
 pub(super) fn window_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> Option<u64> {
-    let model = (model.map(String::from)).or_else(|| as_run(spec, f, to, None).model);
+    let model = (model.map(String::from)).or_else(|| as_run(spec, f, to, None).model.clone());
     let read = read(f, model.as_deref()).filter(|_| to == backend(spec, f));
     // No model picked: the list's default, as `net` reads it.
     let row = (read.is_none() || model.is_none()).then(|| listed(spec, to, model.as_deref()));

@@ -3,6 +3,7 @@
 use crate::adapters::setup;
 use crate::repos::tool;
 use brigadier_frames::log::now_ms;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -44,7 +45,7 @@ pub(super) fn ssh_host(alias: &str) -> Option<String> {
     }
     let mut command = tool("ssh");
     command.args(["-G", "--", alias]);
-    let found = setup::run(&mut command, SSH_SECS).ok().and_then(|out| {
+    let found = system::run(&mut command, SSH_SECS).ok().and_then(|out| {
         let config = String::from_utf8_lossy(&out.stdout);
         let real = config.lines().find_map(|l| l.strip_prefix("hostname "))?;
         out.status
@@ -109,7 +110,7 @@ pub(super) fn token(gh: &str, host: &str, user: &str) -> Option<String> {
         .env_remove("GITHUB_ENTERPRISE_TOKEN")
         .env_remove("GH_HOST")
         .args(["auth", "token", "--hostname", host, "--user", user]);
-    let out = match setup::run(&mut command, super::GH_SECS) {
+    let out = match system::run(&mut command, super::GH_SECS) {
         Ok(out) => out,
         Err(_) => {
             invalidate_cli_if_missing("gh", gh);

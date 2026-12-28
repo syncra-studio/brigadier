@@ -6,7 +6,7 @@
 use crate::adapters;
 use crate::fold::Fold;
 use crate::rewind::{fork as rf, now_of, write_shot};
-use crate::{CallIn, Spec, as_run, projects, session, session_dir, worktrees, write_atomic};
+use crate::{CallIn, Ready, Spec, as_run, projects, session, session_dir, worktrees, write_atomic};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -25,7 +25,7 @@ pub const FORKING: &str = "forking";
 /// Where an answer's conversation and files come from: `src`, the session whose turn it is, or,
 /// with `gone`, the clicked session's own inherited copy, its source being gone [D1079].
 pub struct Source {
-    pub src: Spec,
+    pub src: Ready,
     pub gone: bool,
 }
 
@@ -114,7 +114,7 @@ pub fn source(data: &Path, spec: &Spec, at: &str) -> io::Result<Source> {
             .any(|b| b.cid == at && b.origin != "fork");
         if own || !inherits(&cur.dir, at) {
             return Ok(Source {
-                src: cur,
+                src: (&cur).into(),
                 gone: false,
             });
         }
@@ -124,7 +124,7 @@ pub fn source(data: &Path, spec: &Spec, at: &str) -> io::Result<Source> {
             Some(Ok(src)) if session::retired(&src.dir).is_none() => cur = src,
             _ => {
                 return Ok(Source {
-                    src: cur,
+                    src: (&cur).into(),
                     gone: true,
                 });
             }

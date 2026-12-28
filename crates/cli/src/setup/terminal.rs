@@ -1,8 +1,9 @@
 use super::{run_state, still_running};
 use crate::owner;
 use brigadier_core::adapters::{self, Adapter};
-use brigadier_core::{self as core, SETUP, Spec, session_dir};
+use brigadier_core::{self as core, Run, SETUP, Spec, session_dir};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -54,10 +55,10 @@ pub(crate) fn start(
     if let Some(running) = still_running(data, id)? {
         return Ok(running);
     }
-    let mut spec = setup_spec(a, id, action);
+    let mut run = Run::own_login(&setup_spec(a, id, action));
     let home = account.zip(a.accounts());
     if let Some((acc, x)) = &home {
-        spec.account = Some((x.var.into(), core::account_home(data, acc)));
+        run.account = Some((x.var.into(), core::account_home(data, acc)));
     }
     let words = match (action, home) {
         ("sign-in", Some((_, x))) => Some(x.sign_in),
@@ -73,21 +74,21 @@ pub(crate) fn start(
             .chain(words.iter().map(|w| w.to_string()))
             .collect();
         let env = if action == "sign-in" {
-            argv.extend(a.sign_in_args(&spec));
-            a.sign_in_env(&spec, &exe)
+            argv.extend(a.sign_in_args(&run));
+            a.sign_in_env(&run, &exe)
         } else {
-            adapters::base_env(&spec, &exe, &a.keys())
+            adapters::base_env(&run, &exe, &a.keys())
         };
         (argv, env)
     } else {
         let line = a
             .install()
             .ok_or_else(|| io::Error::other("no installer"))?;
-        let argv = adapters::setup::install_argv(line);
-        let env = adapters::base_env(&spec, Path::new(&argv[0]), &[]);
+        let argv = system::install_argv(line);
+        let env = adapters::base_env(&run, Path::new(&argv[0]), &[]);
         (argv, env)
     };
-    in_terminal(data, &spec, argv, env, cols, rows)
+    in_terminal(data, &run, argv, env, cols, rows)
 }
 
 pub fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {
@@ -95,7 +96,7 @@ pub fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {
         id: id.into(),
         backend: a.name().into(),
         mode: "pty".into(),
-        cwd: adapters::home_path("").display().to_string(),
+        cwd: system::home_path("").display().to_string(),
         opts: [("setup".to_string(), action.to_string())].into(),
         created: log::now_ms(),
         ..Default::default()

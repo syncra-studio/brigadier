@@ -1,8 +1,9 @@
 //! What OpenCode's server is told: the model, the level as its permission rules, messages and
 //! answers.
 
-use super::super::{ModelInfo, s};
-use crate::Spec;
+use super::super::ModelInfo;
+use crate::{Run, Spec};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 mod naked;
@@ -12,7 +13,7 @@ mod naked;
 /// AGENTS.md, else `~/.claude/CLAUDE.md`; each folder's AGENTS.md, else CLAUDE.md.
 pub fn rule_files(spec: &Spec) -> String {
     use crate::standing::rules;
-    let home = crate::adapters::home_path;
+    let home = brigadier_frames::system::home_path;
     let global = [
         home(".config/opencode/AGENTS.md"),
         home(".claude/CLAUDE.md"),
@@ -32,11 +33,11 @@ pub fn rule_files(spec: &Spec) -> String {
 /// model's window leaves above 1.2 × its line, never under 10% [D31; D65 Q13], else 10%; in the
 /// turn, as one counted path (proposed) [D31, D64]; in its own config folder (`naked`), with
 /// Brigadier's guard last [D28].
-pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
+pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
     let mut config =
         json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
     // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
-    if super::super::setup::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
+    if brigadier_frames::system::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
         // shortcut: a model picked live keeps the buffer its launch's window gave (OpenCode's
         // config is read at start); one with a smaller window ignores a buffer it can't leave
         // and keeps OpenCode's own 15%. Upgrade once OpenCode takes config changes live.
@@ -47,11 +48,7 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
         let buffer = window.map_or(json!("10%"), |w| {
             json!(w - crate::rebirth::ceiling(Some(w)))
         });
-        config["compaction"] = json!({"auto": true, "background": false});
-        // A summary turn has none: OpenCode's own buffer.
-        if !spec.opts.contains_key("summary") {
-            config["compaction"]["buffer"] = buffer;
-        }
+        config["compaction"] = json!({"auto": true, "background": false, "buffer": buffer});
     }
     // Its to-do tool, an experimental flag (packages/schema/src/config/flag.ts) [D104, D116].
     config["experimental"] = json!({"todo": crate::rebirth::todo()});
@@ -71,7 +68,7 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
     // Codex [D209]: OpenCode starts every one it's given with the session, and keeps it.
     if let Some(kit) = crate::library::kit(spec, &[], true) {
         // The user's own config alone: a project's names programs, and the naked launch reads none.
-        let user = super::super::home_path(".config/opencode");
+        let user = brigadier_frames::system::home_path(".config/opencode");
         let own = super::commands::mcp_servers(&user);
         library(&mut config, &kit, &own);
     }
@@ -180,24 +177,9 @@ const RISKY: &str = concat!(
     "*mcp?*call*|*mcp*$*|*brigadier $*|*brigadier ?$*|*xargs*brigadier*",
 );
 
-/// A summary turn's rules [D92]: the level's, then every tool denied, so OpenCode offers it none
-/// and refuses any call before it runs; the helper puts the level's back before the next message.
-pub fn veto(spec: &Spec) -> Option<Value> {
-    spec.opts.contains_key("summary").then_some(())?;
-    Some(json!({"permissions": denied(&rules(spec)), "veto": true, "must": true}))
-}
-
-/// `rules` with every tool denied after them.
-pub fn denied(rules: &Value) -> Value {
-    let mut all = rules.as_array().cloned().unwrap_or_default();
-    all.push(json!({"action": "*", "resource": "*", "effect": "deny"}));
-    all.into()
-}
-
-/// The level's rules at a launch, and a summary turn's veto after them.
-pub fn permissions(spec: &Spec) -> Vec<Value> {
-    let rules = json!({"permissions": rules(spec), "must": true});
-    std::iter::once(rules).chain(veto(spec)).collect()
+/// The level's rules at a launch.
+pub fn permissions(spec: &Spec) -> Value {
+    json!({"permissions": rules(spec), "must": true})
 }
 
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].
@@ -302,16 +284,7 @@ pub fn answers(r: &Value, msg: &Value) -> Value {
 
 /// A message as the helper's line: one whose chip names its own command goes as that command, the
 /// rest of the message its text; any other as a prompt [D164].
-pub fn message(spec: &Spec, text: &str) -> Value {
-    let mut line = said(spec, text);
-    // The summary turn's own prompt, which runs under its veto [D92].
-    if spec.opts.contains_key("summary") {
-        line["summary"] = true.into();
-    }
-    line
-}
-
-fn said(spec: &Spec, text: &str) -> Value {
+pub fn message(spec: &Run, text: &str) -> Value {
     let picked = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
     let Some(name) = picked.and_then(|c| c["name"].as_str()) else {
         return json!({"prompt": prompt(spec, text), "id": spec.cid});
@@ -323,7 +296,7 @@ fn said(spec: &Spec, text: &str) -> Value {
 
 /// A message as OpenCode's prompt: its text, each image as a v2 attachment by its `file:` uri
 /// [D2008], each skill its chips name by its id [D2009].
-pub fn prompt(spec: &Spec, text: &str) -> Value {
+pub fn prompt(spec: &Run, text: &str) -> Value {
     let files: Vec<Value> = (spec.images.iter())
         .map(|p| json!({"uri": super::image::file_uri(p), "name": p.file_name().map(|n| n.to_string_lossy())}))
         .collect();
@@ -343,7 +316,7 @@ pub fn prompt(spec: &Spec, text: &str) -> Value {
 
 /// A job the user stopped from the card, said plainly and steered into the wake its own exit
 /// notice starts, so the agent doesn't start it again [D117].
-pub fn stopped(spec: &Spec, msg: &Value) -> Value {
+pub fn stopped(spec: &Run, msg: &Value) -> Value {
     let mut p = prompt(spec, &super::super::stopped(msg));
     p["delivery"] = "steer".into();
     p
@@ -353,13 +326,13 @@ pub fn stopped(spec: &Spec, msg: &Value) -> Value {
 /// that the user didn't type, shown by its label (`POST .../synthetic`) [D48; research/opencode §3].
 /// The strip's waiting row (`priority: "queue"`) goes into its inbox for the turn's end, then is
 /// cancelled with `DELETE inbox/:id` or made a steer with `PATCH` (`inbox` lines) [D65 Q19].
-pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
+pub fn steer(spec: &Run, msg: &Value, session: &Value) -> Value {
     if msg["description"].is_string() && spec.images.is_empty() {
         let synthetic =
             json!({"text": msg["text"], "description": msg["description"], "delivery": "steer"});
         return json!({"synthetic": synthetic, "session": session});
     }
-    let mut line = said(spec, s(msg, &["text"]));
+    let mut line = message(spec, s(msg, &["text"]));
     // A command is never steered in: it waits in its inbox for the turn's end [D54, D65 Q19].
     let key = if line["command"].is_object() {
         "command"
@@ -404,7 +377,7 @@ pub(super) fn probe(
         .env_clear()
         .envs(probe_env(exe, keys))
         .current_dir(cwd);
-    super::super::setup::run(&mut command, secs)
+    brigadier_frames::system::run(&mut command, secs)
 }
 
 /// Standalone Windows install from npm's `@opencode/cli-windows-*` package using PowerShell and
@@ -476,12 +449,10 @@ pub(super) fn update_args(exe: Option<&std::path::Path>) -> Option<&'static [&'s
 
 /// The servers the session's proxy couldn't connect OpenCode to, to connect again ahead of the
 /// message: it never dials a failed one again itself.
-/// A summary turn's veto goes first too [D92].
 pub fn redial(spec: &Spec) -> String {
     let names = crate::library::unreached(spec);
-    let veto = veto(spec).map_or(String::new(), |v| format!("{v}\n"));
     match names.is_empty() {
-        true => veto,
-        false => format!("{}\n{veto}", json!({"redial": names})),
+        true => String::new(),
+        false => format!("{}\n", json!({"redial": names})),
     }
 }

@@ -103,7 +103,6 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
         return Ok(());
     }
     let mut st = state.lock().unwrap();
-    st.summary = payload["summary"] == true;
     st.sealed = payload["sealed"] == true;
     st.in_turn = true;
     st.wake = false;

@@ -350,6 +350,12 @@ pub(crate) fn working(data: &Path, id: &str, all: &[procs::Proc]) -> bool {
     })
 }
 
+/// Whether any session works in `checkout`'s folder now, each asked by `working`.
+pub(crate) fn working_in(data: &Path, checkout: &core::git::Checkout) -> bool {
+    let all = procs::all();
+    (core::git::branch::sharing(data, checkout).iter()).any(|id| working(data, id, &all))
+}
+
 /// How long Remove project's preview counts its worktrees' bytes: past it, the count so far stands,
 /// said as "over", so the dialog opens at once on a big repository.
 const SIZE_FOR: std::time::Duration = std::time::Duration::from_millis(300);

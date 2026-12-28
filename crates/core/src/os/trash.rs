@@ -1,5 +1,6 @@
 //! Atomic rename-aside trash and resilient parallel tree removal across macOS, Linux and Windows.
 
+pub(crate) use brigadier_frames::atomic::rename_with_retry;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,7 +39,7 @@ pub fn trash_aside(data: &Path, path: &Path) -> io::Result<()> {
     }
     let root = trash_dir(data);
     let moved = fs::create_dir_all(&root).and_then(|()| {
-        let dest = root.join(crate::adapters::uuid());
+        let dest = root.join(brigadier_frames::system::uuid());
         rename_with_retry(path, &dest).map(|()| dest)
     });
     match moved {
@@ -119,29 +120,6 @@ fn wake_purge(data: PathBuf) {
             std::thread::sleep(Duration::from_millis(25));
         }
     });
-}
-
-/// Rename with short backoff on Windows transient access/sharing locks (Defender, indexers).
-pub(crate) fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
-    #[cfg(not(windows))]
-    {
-        fs::rename(from, to)
-    }
-    #[cfg(windows)]
-    {
-        let mut last = None;
-        for delay in [0u64, 10, 25, 50, 100, 150, 200] {
-            if delay > 0 {
-                std::thread::sleep(Duration::from_millis(delay));
-            }
-            match fs::rename(from, to) {
-                Ok(()) => return Ok(()),
-                Err(e) if is_transient_win(&e) => last = Some(e),
-                Err(e) => return Err(e),
-            }
-        }
-        Err(last.unwrap_or_else(|| io::Error::other("rename failed")))
-    }
 }
 
 /// Removes a directory tree reliably across platforms:
@@ -262,11 +240,6 @@ fn is_transient_rm(e: &io::Error) -> bool {
             Some(libc::ENOTEMPTY | libc::EBUSY | libc::EAGAIN)
         )
     }
-}
-
-#[cfg(windows)]
-fn is_transient_win(e: &io::Error) -> bool {
-    matches!(e.raw_os_error(), Some(5 | 32 | 33))
 }
 
 fn clear_readonly_one(path: &Path) {

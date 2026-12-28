@@ -7,7 +7,7 @@ use super::{HOST, State, allow};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const MAX_AGE: Duration = Duration::from_secs(8 * 3600);
 const THROTTLE: Duration = Duration::from_secs(15);
@@ -428,7 +428,5 @@ fn mark_of(row: &Value) -> &'static str {
 }
 
 fn unix_s() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    brigadier_frames::log::now_ms() / 1000
 }

@@ -27,17 +27,14 @@ pub fn install(config: &Value) -> io::Result<()> {
     let paths = crate::data_dir().join("codex-rules");
     fs::create_dir_all(&paths)?;
     let bytes = serde_json::to_vec(&path)?;
-    fs::write(paths.join(crate::adapters::sha1(&bytes)), bytes)?;
+    fs::write(paths.join(brigadier_frames::system::sha1(&bytes)), bytes)?;
     match fs::read_to_string(&path) {
         Ok(old) if old == rule => return Ok(()),
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    // Each launch has its own temporary file; Codex only loads the .rules extension.
-    let tmp = path.with_extension(format!("{}-tmp", crate::adapters::uuid()));
-    let done = fs::write(&tmp, rule).and_then(|_| fs::rename(&tmp, &path));
-    let _ = fs::remove_file(tmp);
-    done
+    // Codex only loads the .rules extension, so never the temporary file.
+    crate::write_atomic(&path, rule.as_bytes())
 }
 
 /// Uninstall leaves Codex's other rules and logins alone; account removal takes its own home.
@@ -104,7 +101,7 @@ fn name(data: &Path) -> String {
     } else {
         format!(
             "brigadier-{}",
-            crate::adapters::sha1(data.as_os_str().as_encoded_bytes())
+            brigadier_frames::system::sha1(data.as_os_str().as_encoded_bytes())
         )
     }
 }
@@ -145,7 +142,7 @@ pub(super) fn relink() -> io::Result<()> {
         return Ok(());
     }
     fs::create_dir_all(link.parent().unwrap_or(&link))?;
-    let tmp = link.with_extension(format!("{}-tmp", crate::adapters::uuid()));
+    let tmp = link.with_extension(format!("{}-tmp", brigadier_frames::system::uuid()));
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(&me, &tmp);
     // shortcut: no link on Windows, whose paths stay as they were; add one if its rule needs it.

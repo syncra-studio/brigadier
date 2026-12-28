@@ -98,7 +98,7 @@ fn add(out: &mut Vec<Rule>, f: &Path, native: bool, follows: &dyn Fn(&Path) -> b
 pub fn link(f: &Path, named: &str) -> Option<(PathBuf, bool)> {
     let dir = f.parent().unwrap_or(Path::new("/"));
     let path = match named.strip_prefix("~/") {
-        Some(rest) => crate::adapters::home_path(rest),
+        Some(rest) => brigadier_frames::system::home_path(rest),
         None => dir.join(named),
     };
     if path.is_file() {

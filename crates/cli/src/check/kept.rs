@@ -2,13 +2,13 @@
 //! again for a night's last commit.
 
 use super::{CACHE, Slot, now_ms, shell, top_and_head};
+use crate::workers;
 use brigadier_core::{background, worktree_setup, worktrees::lost};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 /// Each check's exit, a JSON line per run, in its caller's session folder.
@@ -264,22 +264,9 @@ pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)>
 
 /// Whether `commit` is an ancestor of `head` in `top`'s repository.
 fn ancestor(top: &Path, commit: &str, head: &str) -> bool {
-    let mut cmd = brigadier_frames::spawn::git();
-    for k in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-    ] {
-        cmd.env_remove(k);
-    }
-    cmd.env("GIT_TERMINAL_PROMPT", "0")
-        .arg("-C")
-        .arg(top)
-        .args(["merge-base", "--is-ancestor", commit, head])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    workers::git(
+        &top.to_string_lossy(),
+        &["merge-base", "--is-ancestor", commit, head],
+    )
+    .is_some()
 }

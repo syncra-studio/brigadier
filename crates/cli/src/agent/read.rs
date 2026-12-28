@@ -226,11 +226,7 @@ fn range(data: &Path, id: &str, row: &Value, at: &str, to: &str, user: bool) -> 
 
 /// The first `max` bytes of `s`, on a character boundary.
 fn start(s: &str, max: usize) -> &str {
-    let mut end = max.min(s.len());
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
+    &s[..s.floor_char_boundary(max)]
 }
 
 /// The hand-off a renewal would send now, from the same records: every fact it carries, fresh. Over
@@ -248,7 +244,7 @@ fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
     });
     let note = built.map_err(|e| refuse(&format!("{id}'s note can't be built: {e}")))?;
     // Room under the cap for the worker line `run` adds.
-    let mut head = super::CAP - 512;
+    let head = super::CAP - 512;
     if note.len() <= head {
         return Ok(json!({"ok": true, "text": note, "note": note}));
     }
@@ -261,9 +257,7 @@ fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
     if let Err(e) = wrote {
         return Err(refuse(&format!("Couldn't write {}: {e}", path.display())));
     }
-    while !note.is_char_boundary(head) {
-        head -= 1;
-    }
+    let head = note.floor_char_boundary(head);
     let text = format!(
         "{}\n[cut: the whole note, {} bytes: {}]\n",
         &note[..head],

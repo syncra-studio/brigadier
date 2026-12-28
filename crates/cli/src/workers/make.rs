@@ -5,13 +5,15 @@
 use super::brief::{edits, fixed_line, land_line, say, sh};
 use super::lead::LEAD_ONLY;
 use super::{
-    Link, Record, closing, family_lock, git, place, record, refuse, result, save, write_json,
+    Link, Record, closing, family_lock, git, place, record, refuse, relink, result, save,
+    write_json,
 };
 use crate::{control, models, owner, routing, settings};
 use brigadier_core::{self as core, Spec, adapters, projects};
 use brigadier_frames::log;
+use brigadier_frames::system;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -19,7 +21,7 @@ use std::sync::Mutex;
 use std::thread;
 
 /// Starts in this daemon now, so its pass never makes one twice at once.
-static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static MAKING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// `brigadier start …`: a lead's worker, reserved under its family's lock at once [D3000].
 pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<String>) -> Value {
@@ -140,7 +142,7 @@ pub(crate) fn ours(
             return Err(no);
         }
         let wid = loop {
-            let id = format!("w{}", &adapters::uuid()[..8]);
+            let id = format!("w{}", &system::uuid()[..8]);
             if !core::session_dir(data, &id).exists() {
                 break id;
             }
@@ -273,17 +275,12 @@ pub(crate) fn ours(
 
 /// Makes a reserved worker off the caller's thread, once at a time in this daemon.
 pub(crate) fn begin(data: &Path, pid: &str, wid: &str) {
-    {
-        let mut making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
-        if !making
-            .get_or_insert_with(HashSet::new)
-            .insert(wid.to_string())
-        {
-            return;
-        }
-    }
+    let Some(going) = control::enter(&MAKING, wid.to_string()) else {
+        return;
+    };
     let (data, pid, wid) = (data.to_path_buf(), pid.to_string(), wid.to_string());
     thread::spawn(move || {
+        let _going = going;
         if let Some(mut r) = record(&data, &pid, &wid).filter(|r| r.state == "starting") {
             let made = make(&data, &pid, &r);
             let family = family_lock(&data, &r.root);
@@ -304,16 +301,16 @@ pub(crate) fn begin(data: &Path, pid: &str, wid: &str) {
                 if r.state == "failed" {
                     result::failed(&data, &pid, &r);
                 }
-            } else if let Some(mut l) = super::link(&data, &wid).filter(|l| l.last.is_null()) {
-                l.last = json!({"how": "stopped", "at": log::now_ms()});
-                let _ = write_json(&core::session_dir(&data, &wid).join("worker.json"), &l);
+            } else {
+                let _ = relink(&data, &wid, |l| {
+                    let open = l.last.is_null();
+                    if open {
+                        l.last = json!({"how": "stopped", "at": log::now_ms()});
+                    }
+                    open
+                });
             }
         }
-        MAKING
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_mut()
-            .map(|m| m.remove(&wid));
     });
 }
 
@@ -485,7 +482,5 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
 /// Whether any of `ids` is being made in this daemon now.
 pub(super) fn making(ids: &[String]) -> bool {
     let making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
-    making
-        .as_ref()
-        .is_some_and(|m| ids.iter().any(|id| m.contains(id)))
+    ids.iter().any(|id| making.contains(id))
 }

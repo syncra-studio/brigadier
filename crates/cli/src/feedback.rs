@@ -7,6 +7,7 @@ use brigadier_core::adapters::{self, setup};
 use brigadier_core::feedback::{self as fb, Issue, Kind, Report};
 use brigadier_core::fold::Fold;
 use brigadier_core::{Spec, writer};
+use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -61,7 +62,7 @@ fn gh_run(gh: &Path, args: &[&str], secs: u64) -> Result<Output, String> {
         .args(args)
         .env("PATH", setup::login().path)
         .env("GH_PROMPT_DISABLED", "1");
-    setup::run(&mut command, secs)
+    system::run(&mut command, secs)
 }
 
 /// The user's `gh` when its active account is signed in to github.com (a stale other one fails a
@@ -281,7 +282,7 @@ fn public_api(path: &str) -> Option<Value> {
         "Accept: application/vnd.github+json",
         &url,
     ]);
-    let out = setup::run(&mut command, READ_SECS).ok()?;
+    let out = system::run(&mut command, READ_SECS).ok()?;
     if !out.status.success() {
         eprintln!(
             "feedback: GitHub's public API didn't answer {url}: {}",
@@ -461,7 +462,7 @@ fn details(data: &Path) -> (String, Vec<String>) {
     }
     // Windows' `ver` says "Microsoft Windows [Version 10.0.26100.4061]".
     #[cfg(windows)]
-    if let Ok(o) = setup::run(Command::new("cmd").args(["/c", "ver"]), 5)
+    if let Ok(o) = system::run(Command::new("cmd").args(["/c", "ver"]), 5)
         && let Some(v) = String::from_utf8_lossy(&o.stdout).split("Version ").nth(1)
     {
         out.push(format!("Windows {} ({chip})", v.trim().trim_matches(']')));

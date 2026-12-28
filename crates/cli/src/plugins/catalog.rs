@@ -120,7 +120,7 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
             pick(json!({"source": e["source"], "skill": e["skill"]})),
         );
     }
-    let held = library::items(data);
+    let held = library::saved_items(data)?;
     let skills: Vec<&str> = (e["skills"].as_array().into_iter().flatten())
         .map(|s| str(&s["skill"]))
         .filter(|s| !held.iter().any(|i| i["kind"] == "skill" && i["name"] == *s))
@@ -129,7 +129,11 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
     let source = str(&e["skills"][0]["source"]);
     let folders = match skills.is_empty() {
         true => vec![],
-        false => browse::fetch(data, source, &skills)?,
+        false => {
+            // `add` needs it for each skill: one that can't be read stops here, before the server is saved.
+            library::saved_removed(data)?;
+            browse::fetch(data, source, &skills)?
+        }
     };
     // A server held without the user's app's id couldn't sign in: adding it says it's already there.
     let kept = |i: &&Value| is(i, e) && (client.is_empty() || i["client_id"] == client);

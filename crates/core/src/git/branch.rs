@@ -105,7 +105,8 @@ fn run(
     run_unlocked(command, args, secs, stop)
 }
 
-fn run_unlocked(
+/// Runs git to its end, its own words the error when it fails; takes no lock.
+pub(super) fn run_unlocked(
     mut command: std::process::Command,
     args: &[&str],
     secs: u64,
@@ -113,7 +114,7 @@ fn run_unlocked(
 ) -> io::Result<()> {
     command.args(args);
     let out =
-        crate::adapters::setup::run_until(&mut command, secs, stop).map_err(io::Error::other)?;
+        brigadier_frames::system::run_until(&mut command, secs, stop).map_err(io::Error::other)?;
     match out.status.success() {
         true => Ok(()),
         false => err(String::from_utf8_lossy(&out.stderr).trim().to_string()),

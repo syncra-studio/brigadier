@@ -5,9 +5,9 @@
 
 use super::gh_api::rest_all;
 use super::view::{keep, read_kept};
-use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, gh, graphql, setup};
-use crate::adapters::iso_ms;
+use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, gh, graphql};
 use brigadier_frames::log::now_ms;
+use brigadier_frames::system::{self, iso_ms};
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -316,7 +316,7 @@ impl Pr {
             &repo.host,
             &format!("repos/{}/actions/jobs/{job}/logs", repo.path),
         ]);
-        let out = setup::run(&mut command, LOG_SECS).map_err(io::Error::other)?;
+        let out = system::run(&mut command, LOG_SECS).map_err(io::Error::other)?;
         if !out.status.success() {
             return err(failed(&out));
         }
@@ -343,7 +343,7 @@ impl Pr {
             &repo.host,
             &format!("repos/{}/actions/runs/{id}/{what}", repo.path),
         ]);
-        let out = setup::run(&mut command, GH_SECS).map_err(io::Error::other)?;
+        let out = system::run(&mut command, GH_SECS).map_err(io::Error::other)?;
         match out.status.success() {
             true => Ok(()),
             false => err(failed(&out)),

@@ -22,7 +22,7 @@ mod level;
 mod origin;
 mod steer;
 use given::{beside, with};
-pub(crate) use going::enter;
+pub(crate) use going::{Going, enter};
 pub use going::{hush, repeats};
 pub use level::level;
 pub(crate) use level::{held_level, live, relevel};
@@ -77,14 +77,15 @@ pub(crate) fn written(
         let Some(a) = adapters::get(&backend) else {
             return Ok(refused("unknown_backend", backend.into()));
         };
-        let run = |msg: &Value, cid: Option<&str>| core::Spec {
-            cid: cid.map(String::from),
+        let run = |msg: &Value, cid: Option<&str>| {
+            let mut run = as_run(&spec, &f.fold, &backend, None);
+            run.cid = cid.map(String::from);
             // A steer's images, in the agent's own form [D2008].
-            images: (msg["images"].as_array().into_iter().flatten())
+            run.images = (msg["images"].as_array().into_iter().flatten())
                 .filter_map(|p| p.as_str().map(Into::into))
-                .collect(),
-            commands: msg["commands"].as_array().cloned().unwrap_or_default(),
-            ..as_run(&spec, &f.fold, &backend, None)
+                .collect();
+            run.commands = msg["commands"].as_array().cloned().unwrap_or_default();
+            run
         };
         let own = run(&msg, req["cid"].as_str());
         let sent = match msg["kind"] == "command" {

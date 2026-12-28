@@ -3,9 +3,10 @@
 //! which records the model and effort the next turn takes, or the agent the next message goes to.
 
 use crate::{flag, setup};
-use brigadier_core::adapters::{self, Adapter, s};
+use brigadier_core::adapters::{self, Adapter};
 use brigadier_core::fold::Fold;
 use brigadier_core::{self as core, Spec};
+use brigadier_frames::system::{self, s};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
@@ -235,7 +236,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .collect();
     // No folder (a chat with no project): the home folder's check.
     let folder = match cwd.is_empty() {
-        true => adapters::home_path(""),
+        true => system::home_path(""),
         false => PathBuf::from(&cwd),
     };
     let fresh = args.iter().any(|a| a == "--fresh")

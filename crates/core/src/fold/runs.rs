@@ -31,7 +31,7 @@ impl Run {
     /// Whether every test or build it runs is a `brigadier check`, whose own exit Brigadier keeps
     /// whatever pipe or step follows it: `brigadier check t 2>&1 | tail -4`.
     pub fn only_checks(&self) -> bool {
-        let check = |p: &str| crate::adapters::runs_check(p);
+        let check = |p: &str| brigadier_frames::commands::runs_check(p);
         check(&self.command)
             && (split(&self.command).iter())
                 .filter(|p| tests_or_builds(p))
@@ -44,12 +44,12 @@ impl Run {
     pub fn said_with(&self, end: u64, disk_after: Option<usize>, kept: Option<i64>) -> String {
         // The part it was taken for (a script's body may hold it); the exit is the whole command's.
         let whole = self.command.trim();
-        let parts = crate::adapters::programs(whole);
+        let parts = brigadier_frames::commands::programs(whole);
         // A check's own command may read as none (`brigadier check scripts/limits`): its part then,
         // never a log's `tail` before it.
         let checked = split(whole)
             .into_iter()
-            .find(|p| crate::adapters::runs_check(p));
+            .find(|p| brigadier_frames::commands::runs_check(p));
         let part = (parts.iter().map(String::as_str))
             .find(|p| tests_or_builds(p))
             .or(checked.as_deref())
@@ -57,7 +57,7 @@ impl Run {
         let cut = |c: &str| c.chars().take(200).collect::<String>();
         // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. A
         // `brigadier check` alone, past a leading `cd … &&`, exits as its test did.
-        let alone = crate::adapters::unwrap_shell(whole);
+        let alone = brigadier_frames::commands::unwrap_shell(whole);
         // The programs it ran, scripts of `sh -c` and `brigadier check` opened, so
         // `brigadier check "cargo test || true"` counts as longer.
         let ran = parts.iter().skip_while(|p| p.starts_with("cd ")).count();
@@ -72,7 +72,9 @@ impl Run {
             format!("`{}`, in a longer command that", cut(part))
         } else if longer {
             format!("in the longer command `{whole}`, which as a whole")
-        } else if crate::adapters::runs_check(&alone) && !crate::adapters::runs_check(part) {
+        } else if brigadier_frames::commands::runs_check(&alone)
+            && !brigadier_frames::commands::runs_check(part)
+        {
             format!("`{}` through `brigadier check`, which", cut(part))
         } else {
             format!("`{}`", cut(part))
@@ -82,7 +84,8 @@ impl Run {
             (None, Some(n)) => format!(" exited {n}, as `brigadier check` kept it for this HEAD"),
             // The fold keeps no exit when a step comes after the test: that exit may not be the test's.
             (None, None)
-                if !crate::adapters::last_part(whole).is_some_and(|p| tests_or_builds(&p)) =>
+                if !brigadier_frames::commands::last_part(whole)
+                    .is_some_and(|p| tests_or_builds(&p)) =>
             {
                 " has a step after its test, so its exit isn't counted as the test's".into()
             }
@@ -129,7 +132,7 @@ fn commands(line: &str) -> usize {
 /// Whether `line`, a shell's `-c` script and a leading `cd …` opened, joins its commands with `&&`
 /// alone, none of them a script of its own: exit 0 then means every one of them passed.
 fn and_chain(line: &str) -> bool {
-    let inner = crate::adapters::unwrap_shell(line);
+    let inner = brigadier_frames::commands::unwrap_shell(line);
     if inner != line.trim() {
         return and_chain(&inner);
     }
@@ -150,12 +153,12 @@ fn and_chain(line: &str) -> bool {
     }
     split(line)
         .iter()
-        .all(|p| crate::adapters::programs(p).len() == 1)
+        .all(|p| brigadier_frames::commands::programs(p).len() == 1)
 }
 
 /// Whether `line` is a pure `&&` chain of tests and builds, a leading `cd …` left out.
 fn only_tests(line: &str) -> bool {
-    let inner = crate::adapters::unwrap_shell(line);
+    let inner = brigadier_frames::commands::unwrap_shell(line);
     and_chain(line) && split(&inner).iter().all(|p| tests_or_builds(p))
 }
 
@@ -250,13 +253,15 @@ const COMMANDS: &[&str] = &[
 /// outside quotes, or in a shell's `-c` script; not a search for one (`rg 'a|cargo build'`).
 pub fn tests_or_builds(line: &str) -> bool {
     // `brigadier check` runs a test, build or lint by its own help, whatever its command.
-    crate::adapters::runs_check(line)
-        || crate::adapters::programs(line).iter().any(|part| {
-            COMMANDS.iter().any(|c| {
-                part.strip_prefix(c)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', ':']))
+    brigadier_frames::commands::runs_check(line)
+        || brigadier_frames::commands::programs(line)
+            .iter()
+            .any(|part| {
+                COMMANDS.iter().any(|c| {
+                    part.strip_prefix(c)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', ':']))
+                })
             })
-        })
 }
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -348,7 +353,7 @@ impl Fold {
             // Its exit is the test's or build's only when that runs last: a `; echo $?` or a pipe
             // after it gives 0 for a failure. A 0 through a pure `&&` chain, or a pipe under
             // `pipefail`, is every part's.
-            let last = crate::adapters::last_part(&command);
+            let last = brigadier_frames::commands::last_part(&command);
             let tail = command.rsplit([';', '\n']).next().unwrap_or("");
             let piped =
                 command.contains("pipefail") && !tail.contains("||") && tests_or_builds(tail);

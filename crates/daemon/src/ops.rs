@@ -17,81 +17,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::{process, thread};
 
-/// The commands the app runs: those that reach a host, and providers and onboarding [D45]. The
-/// rest of the CLI prints to stdout or never returns.
-const ROUTED: [&str; 69] = [
-    // Computer use [D913], Simulators, Voice [D151], Warm [D202], and routed CLI verbs.
-    "computer",
-    "sim",
-    "voice",
-    "mods",
-    "offer",
-    "plugins",
-    "browser",
-    "mockup",
-    "attach",
-    "note",
-    "command",
-    "commands",
-    "start",
-    "warm",
-    "peers",
-    "seen",
-    "rename",
-    "pin",
-    "snooze",
-    "pins",
-    "space",
-    "folder",
-    "schedule",
-    "place",
-    "join",
-    "label",
-    "send",
-    "draw",
-    "stop",
-    "answer",
-    "level",
-    "overnight",
-    "recover",
-    "archive",
-    "restore",
-    "delete",
-    "agents",
-    "setup",
-    "forges",
-    "profile",
-    "settings",
-    "awake",
-    "storage",
-    "projects",
-    "accounts",
-    "switching",
-    "switch",
-    "rebirth",
-    "reconnect",
-    "models",
-    "pick",
-    "routing",
-    "set",
-    "queue",
-    "draft",
-    "title",
-    "feedback",
-    "side",
-    "tabs",
-    "terminal",
-    "shell",
-    "chips",
-    "rewind",
-    "panel",
-    "source",
-    "fork",
-    "host",
-    "workers",
-    "jobs",
-];
-
 pub(super) fn serve(
     mut stream: wire::Stream,
     conn: u64,
@@ -466,7 +391,7 @@ pub(super) fn serve(
                 let (data, state, store) = (PathBuf::from(data), state.clone(), store.clone());
                 let cmd = args.first().cloned().unwrap_or_default();
                 let execute = super::remote::tracked(&caller, &req, move || {
-                    super::ops_run::execute(&data, &args, &state, &store, &ROUTED)
+                    super::ops_run::execute(&data, &args, &state, &store)
                 });
                 run_command(&cmd, re, &out, move |re, out| {
                     let mut reply = execute();

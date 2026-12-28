@@ -100,7 +100,7 @@ pub fn processes() -> Vec<PROCESSENTRY32W> {
     out
 }
 
-fn threads(pid: u32) -> Vec<u32> {
+pub fn threads(pid: u32) -> Vec<u32> {
     let mut out = Vec::new();
     let Some(snap) = handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }) else {
         return out;

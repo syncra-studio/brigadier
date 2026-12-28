@@ -12,8 +12,8 @@ use brigadier_core::{self as core, library::secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -203,18 +203,9 @@ fn save_unlocked(data: &Path, vault: &VaultData) -> io::Result<()> {
     let mut out = Vec::with_capacity(NONCE_LEN + cipher.len());
     out.extend_from_slice(&nonce_bytes);
     out.extend_from_slice(&cipher);
-    // Made 0600 before it holds a byte, then renamed over the vault; `mutate`'s lock makes it ours alone.
+    // `mutate`'s lock makes the temporary file ours alone.
     let path = vault_file(data);
-    let tmp = path.with_extension("enc.tmp");
-    let _ = fs::remove_file(&tmp);
-    let wrote = brigadier_frames::private(OpenOptions::new().write(true).create_new(true))
-        .open(&tmp)
-        .and_then(|mut file| file.write_all(&out))
-        .and_then(|()| fs::rename(&tmp, &path));
-    if wrote.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    wrote
+    brigadier_frames::atomic::write_atomic_private(&path, &path.with_extension("enc.tmp"), &out)
 }
 
 /// Changes the vault under `browser/vault.lock`, an flock every process and thread waits on in turn.
@@ -419,7 +410,7 @@ fn label_for(label: &str, origin: &str, username: &str) -> String {
 fn blank(kind: &str, source: &str) -> CredentialItem {
     let now = now_ms();
     CredentialItem {
-        id: format!("cred-{}", &core::adapters::uuid()[..12]),
+        id: format!("cred-{}", &brigadier_frames::system::uuid()[..12]),
         kind: kind.to_owned(),
         label: String::new(),
         origin: String::new(),

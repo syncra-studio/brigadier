@@ -1,6 +1,7 @@
 //! The agents' CLI versions, cached.
 
 use crate::{Spec, adapters, write_atomic};
+use brigadier_frames::system;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,7 +38,7 @@ pub fn npm_latest(package: &str, tag: &str) -> Option<String> {
     let found = adapters::setup::find("curl", &[]).and_then(|curl| {
         let mut command = std::process::Command::new(curl);
         command.args(["-sSfL", "--max-time", "5", &url]);
-        let out = adapters::setup::run(&mut command, 8)
+        let out = system::run(&mut command, 8)
             .ok()
             .filter(|o| o.status.success())?;
         let tags: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
@@ -139,9 +140,9 @@ pub fn cli_version_in(data: Option<&Path>, a: &dyn adapters::Adapter) -> String 
     command
         .arg("--version")
         .env_clear()
-        .envs(adapters::setup::system_env())
-        .env("HOME", adapters::home_path(""));
-    let Ok(out) = adapters::setup::run(&mut command, VERSION_SECS) else {
+        .envs(system::system_env())
+        .env("HOME", system::home_path(""));
+    let Ok(out) = system::run(&mut command, VERSION_SECS) else {
         return String::new();
     };
     let stdout = String::from_utf8_lossy(&out.stdout);

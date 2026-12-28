@@ -3,8 +3,9 @@
 //! requests (a stop, a new level or model) get a reply by theirs. Shapes per the Agent SDK's
 //! public docs and types (code.claude.com/docs/en/agent-sdk/user-input).
 
-use super::super::{Delivery, Event, Retune, s, uuid};
-use crate::Spec;
+use super::super::{Delivery, Event, Retune};
+use crate::{Run, Spec};
+use brigadier_frames::system::{s, uuid};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -54,7 +55,7 @@ pub fn redial(spec: &Spec) -> String {
 
 /// A level, model or effort goes to the child as its own confirmed requests, idle or mid-turn [D222,
 /// D17]; its subagents' allowlist, an effort back to none or a new compaction window can't: it starts again [D376].
-pub fn retune(last: &Spec, next: &Spec) -> Retune {
+pub fn retune(last: &Run, next: &Run) -> Retune {
     let unset = last.effort != next.effort && next.effort.is_none();
     let window = last.model != next.model && compact_window(last) != compact_window(next);
     if unset || window || last.ruled.models != next.ruled.models {
@@ -107,7 +108,7 @@ pub const ENTRYPOINT: &str = "CLAUDE_CODE_ENTRYPOINT";
 pub const SWITCH: &str = "BRIGADIER_ENTRYPOINT";
 
 /// A `claude` process's env, tagged unless the switch is off; an inherited tag never passes.
-pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
     let mut env = super::super::base_env(spec, exe, &[]);
     let app = format!("brigadier/{}", env!("CARGO_PKG_VERSION"));
     env.push(("CLAUDE_AGENT_SDK_CLIENT_APP".into(), app));
@@ -132,9 +133,10 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
 /// shortcut: the 20k and 13k are Claude Code 2.1.336's (`rVr`, `wKe`); recheck if it fires off C.
 /// A worker or helper, its turns seconds apart, caches at the 5-minute rate (`FORCE_PROMPT_CACHING_5M`).
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
-    if let Some(window) = compact_window(spec) {
-        env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), window.to_string()));
-    }
+    env.push((
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(),
+        compact_window(spec).to_string(),
+    ));
     if spec.naked {
         env.push(("FORCE_PROMPT_CACHING_5M".into(), "1".into()));
     }
@@ -149,16 +151,15 @@ pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
     }
 }
 
-/// `own`'s compaction window; a summary turn has none: its CLI compacts only at its own window [D31].
-fn compact_window(spec: &Spec) -> Option<u64> {
-    let net = || (crate::rebirth::net(spec, "claude") + 33_000).max(100_000);
-    (!spec.opts.contains_key("summary")).then(net)
+/// `own`'s compaction window [D31].
+fn compact_window(spec: &Spec) -> u64 {
+    (crate::rebirth::net(spec, "claude") + 33_000).max(100_000)
 }
 
 /// TodoWrite is deferred; `ENABLE_TOOL_SEARCH=false` loads it but costs 16-31k tokens [D250].
 /// A resumed conversation keeps the text its record holds (its CLI's system prompt snapshot), so
 /// its cached prefix holds; a fresh one gets it rendered anew.
-pub fn standing(spec: &Spec) -> Vec<String> {
+pub fn standing(spec: &Run) -> Vec<String> {
     let load = concat!("\n\n", include_str!("../../standing/claude-todo.txt"));
     // Its `PostToolBatch` hook hands what waits in the strip over at each step's end [D49].
     let me = brigadier_frames::beside("brigadier");
@@ -179,7 +180,6 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
             {"matcher": format!("^(Bash|Skill|{}mcp__.*)$", if spec.dir.join("worker.json").exists() { "Edit|MultiEdit|Write|NotebookEdit|" } else { "" }), "hooks": [{"type": "command", "command": drive, "timeout": 600}]}]},
         "permissions": {"allow": allow}});
-    super::veto::add(spec, &mut settings, &me);
     let step = super::hooks::step(&spec.dir, &hook("step claude"));
     settings["hooks"]["PostToolBatch"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
     // After each compaction, its own safety net's too, the note's facts it may drop go back in [session-design-research D101].
@@ -410,7 +410,7 @@ fn host(url: &str) -> &str {
 }
 
 /// A control message as the line Claude reads [D159, D192, D193].
-pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
     let line = match msg["kind"].as_str() {
         // `now` stops the running tool, but only said as the human's [D34; research/delivery §1b].
         Some("steer") => {

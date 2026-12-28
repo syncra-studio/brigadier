@@ -294,7 +294,7 @@ fn keep_copy(copy: &Path, of: &Path, keep: Option<&Path>) -> PathBuf {
         return copy.to_path_buf();
     };
     let name = of.file_name().unwrap_or_default().to_string_lossy();
-    let to = keep.join(format!("{}-{name}", crate::adapters::uuid()));
+    let to = keep.join(format!("{}-{name}", brigadier_frames::system::uuid()));
     let moved = fs::create_dir_all(keep)
         .and_then(|()| fs::copy(copy, &to))
         .and_then(|_| fs::remove_file(copy));

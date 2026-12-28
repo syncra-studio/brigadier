@@ -5,7 +5,7 @@ use super::bitbucket_auth::{api_json, credential, no_bb};
 use super::row::{Facts, status};
 use super::view::{keep, kept_path, now_ms};
 use super::{GH_SECS, Pr, Repo};
-use crate::adapters::{encode, iso_ms};
+use brigadier_frames::system::{encode, iso_ms};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
@@ -27,8 +27,9 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
             let ep = format!("{base_ep}/comments?pagelen=100");
             api_json(&auth, &repo.host, "GET", &ep, None, GH_SECS)
         });
+        // Bitbucket refuses more than 50 here.
         let a = s.spawn(|| {
-            let ep = format!("{base_ep}/activity?pagelen=100");
+            let ep = format!("{base_ep}/activity?pagelen=50");
             api_json(&auth, &repo.host, "GET", &ep, None, GH_SECS)
         });
         (

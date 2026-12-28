@@ -3,7 +3,7 @@
 pub mod auto;
 
 use super::{arg, flag, has, index, parts, sessions, title};
-use brigadier_core::git::{self, Target, branch, sync};
+use brigadier_core::git::{self, Target, sync};
 use brigadier_core::{self as core, projects, worktrees};
 use serde_json::{Value, json};
 use std::io;
@@ -15,12 +15,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let name = title::clean(arg(args, 2)?).map_err(io::Error::other)?;
     // Hosted reads take no session, checkout or turn locks. Their identity is checked again below.
     let checkout = git::checkout(data, &Target::Session(id)).ok();
-    let all = brigadier_frames::procs::all();
-    let busy = checkout.as_ref().is_some_and(|c| {
-        branch::sharing(data, c)
-            .iter()
-            .any(|id| sessions::working(data, id, &all))
-    });
+    let busy = (checkout.as_ref()).is_some_and(|c| sessions::working_in(data, c));
     let observed = match &checkout {
         Some(c) if c.worktree && !busy && worktrees::names::has_remotes(&c.root)? => {
             core::host::pr(data, id).ok()
@@ -44,11 +39,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         && let Some(old) = lands.branch.as_deref()
         && checkout.worktree
     {
-        let all = brigadier_frames::procs::all();
-        if branch::sharing(data, checkout)
-            .iter()
-            .any(|id| sessions::working(data, id, &all))
-        {
+        if sessions::working_in(data, checkout) {
             reason = "The branch keeps its name while an agent works in this folder.";
         } else {
             let file = git::folder_lock(&checkout.git_dir)?;

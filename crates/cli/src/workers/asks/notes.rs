@@ -88,7 +88,10 @@ pub(crate) fn board_notice(
         return Ok(());
     }
     let res = result::Res {
-        id: format!("r{}", core::adapters::uuid()[..13].replace('-', "")),
+        id: format!(
+            "r{}",
+            brigadier_frames::system::uuid()[..13].replace('-', "")
+        ),
         wid: frame.into(),
         turn: String::new(),
         how: "board".into(),

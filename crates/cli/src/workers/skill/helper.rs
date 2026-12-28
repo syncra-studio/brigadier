@@ -1,7 +1,9 @@
 //! A connector's kept helper [D215]: one per chat and server, reused for its later calls one at a
 //! time, drawn as its caller's tool row, never a worker; closed as the chat's background work is.
 
-use super::super::{Record, at_work, end, link, record, records, refuse, save, write_json};
+use super::super::{
+    Link, Record, at_work, end, link, record, records, refuse, relink, relinked, save,
+};
 use super::{CALL, Here, Rows, after};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
@@ -76,21 +78,26 @@ pub(super) fn helper(
 }
 
 /// Under the chat's lock: a call saved for helper `wid` but never sent (its daemon died between)
-/// isn't waited on.
+/// isn't waited on. Looked for first without its queue lock, which a send holds: the / menu asks too.
 fn unsent(data: &Path, wid: &str) {
     let dir = brigadier_core::session_dir(data, wid);
-    let (Some(mut l), Ok(f)) = (link(data, wid), brigadier_core::fold(&dir, true)) else {
-        return;
+    let lost = |l: &Link| -> Vec<String> {
+        let Ok(f) = brigadier_core::fold(&dir, true) else {
+            return vec![];
+        };
+        let went = |t: &String| {
+            f.fold.cids.contains_key(t)
+                || crate::queue::pending(&dir, t)
+                || dir.join("peers/in").join(format!("{t}.json")).exists()
+        };
+        l.report.iter().filter(|t| !went(t)).cloned().collect()
     };
-    let n = l.report.len();
-    let went = |t: &String| {
-        f.fold.cids.contains_key(t)
-            || crate::queue::pending(&dir, t)
-            || dir.join("peers/in").join(format!("{t}.json")).exists()
-    };
-    l.report.retain(went);
-    if l.report.len() != n {
-        let _ = write_json(&dir.join("worker.json"), &l);
+    if link(data, wid).is_some_and(|l| !lost(&l).is_empty()) {
+        let _ = relink(data, wid, |l| {
+            let lost = lost(l);
+            l.report.retain(|t| !lost.contains(t));
+            !lost.is_empty()
+        });
     }
 }
 
@@ -112,12 +119,14 @@ pub(super) fn again(
     let had = {
         let _queue = crate::queue::hold(&dir).ok()?;
         let had = link(data, wid)?;
-        let mut l = had.clone();
         r.cid = cid.clone();
-        l.report.push(cid.clone());
-        l.last = Value::Null;
         save(data, me, &r).ok()?;
-        write_json(&dir.join("worker.json"), &l).ok()?;
+        relinked(data, wid, |l| {
+            l.report.push(cid.clone());
+            l.last = Value::Null;
+            true
+        })
+        .ok()?;
         had
     };
     let sent = crate::run(data, &["send", wid, ask, "--cid", &cid].map(String::from));
@@ -136,9 +145,14 @@ pub(super) fn again(
     }
     if !sent.as_ref().is_ok_and(took) {
         let _ = save(data, me, &was);
-        if let Ok(_queue) = crate::queue::hold(&dir) {
-            let _ = write_json(&dir.join("worker.json"), &had);
-        }
+        // Only this call's own change: another's since stays.
+        let _ = relink(data, wid, |l| {
+            l.report.retain(|t| t != &cid);
+            if l.last.is_null() {
+                l.last = had.last;
+            }
+            true
+        });
         return None;
     }
     Some((

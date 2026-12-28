@@ -275,9 +275,7 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
             // in a shared folder holds the fence until it's logged, so once it's held, who works
             // here is read whole.
             let _fence = branch::fence(data, &checkout.root)?;
-            let all = brigadier_frames::procs::all();
-            let sharing = branch::sharing(data, &checkout);
-            if (sharing.iter()).any(|id| super::sessions::working(data, id, &all)) {
+            if super::sessions::working_in(data, &checkout) {
                 return Err(io::Error::other(
                     "Branches can't switch while the agent is working.",
                 ));
