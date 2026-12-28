@@ -227,7 +227,7 @@ fn plain(name: &str) -> io::Result<()> {
 fn add_all(data: &Path, source: &str, v: &Value) -> io::Result<String> {
     let mut first = None;
     let held = library::saved_items(data)?;
-    for folder in browse::fetch(data, source, &[])? {
+    for folder in browse::fetch(data, source, &[], v)? {
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         if !held
             .iter()
@@ -255,7 +255,7 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         let Some(skill) = v["skill"].as_str() else {
             return add_all(data, source, &v);
         };
-        let folder = browse::fetch(data, source, &[skill])?.remove(0);
+        let folder = browse::fetch(data, source, &[skill], &v)?.remove(0);
         v = json!({"kind": "skill", "folder": folder});
     }
     // A path as typed: `~/` is home, and a program there is a server to run.

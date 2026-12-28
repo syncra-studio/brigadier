@@ -19,7 +19,7 @@ import { type Show, sheet } from "./plugins-nav";
 import { AddOwn, ownDraft } from "./plugins-own";
 import { Mark, type Place, Row } from "./plugins-row";
 import { SearchBar } from "./plugins-search";
-import { entryThing, fits, foundThing, holds, KIND, needsYou, type Own, ownThing, readOwn, scopeWords, type Thing, thingsOf } from "./plugins-things";
+import { entryThing, fits, foundThing, holds, justWords, KIND, needsYou, type Own, ownThing, readOwn, scopeWords, type Thing, thingsOf } from "./plugins-things";
 import { Through } from "./plugins-through";
 import { Tray } from "./plugins-tray";
 import { ViewDialog } from "./plugins-view";
@@ -61,7 +61,7 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
   const fresh = entries.filter((each) => !each.installed && !held.has(each.id)).map((each) => entryThing(each, labels));
   const own = readOwn(query);
   const pasted = own && ownThing(own, labels);
-  const lists = useOpenLists(asked && !own ? asked : null, actions.browse);
+  const lists = useOpenLists(asked && !own && justWords(asked) ? asked : null, actions.browse);
   const wider = lists.found
     .filter((each) => !each.in_library && !entries.some((entry) => entry.id === each.catalog) && (show === "all" || show === each.kind))
     .map((each) => foundThing(each, labels))
@@ -173,7 +173,7 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
           projects={shown!.projects}
           marks={marks}
           acts={{
-            onScope: (scope) => yours.set(thing, { scope }),
+            onScope: (to) => yours.rescope(thing, to),
             // What an agent's own settings name is switched off here, and removed there [D721].
             onRemove: thing.plugin || thing.items.some((each) => each.kind === "server" && each.from) ? undefined : () => setAsking({ type: "remove", thing }),
             onSignOut: yours.signOut,

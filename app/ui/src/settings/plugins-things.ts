@@ -46,7 +46,7 @@ const sentence = (text: string) => text.trim().replace(/\.$/, "");
 export const isAddress = (detail: string) => /^[a-z]+:\/\//.test(detail);
 
 /** The user's things: agents' plugins, services with their skills, sets of skills, then what came by itself. */
-export function thingsOf({ items, plugins = [], catalog }: Plugins): Thing[] {
+export function thingsOf({ items, plugins = [], projects, catalog }: Plugins): Thing[] {
   const entries = catalog?.entries ?? [];
   const held = new Set(plugins.map((each) => each.name));
   const own = plugins.map((plugin): Thing => {
@@ -93,7 +93,8 @@ export function thingsOf({ items, plugins = [], catalog }: Plugins): Thing[] {
       logo: entry?.id ?? (kind === "skill" ? first.catalog : null),
       icon: first.icon,
       on: inside.some((each) => each.on),
-      scope: first.scope,
+      // Skills found together can each be on in their own projects: said as all of those.
+      scope: inside.every((each) => "all" in each.scope) ? { all: true } : { projects: projects.filter(({ id }) => inside.some((each) => worksIn(each.scope, id))).map(({ id }) => id) },
       items: inside,
       keys: [...new Set(inside.map((each) => (each.kind === "skill" && (each.with ?? each.set) ? `skillset:${each.with ?? each.set}` : each.key)))],
       servers: servers.map((item) => ({ name: item.name, detail: item.detail, item })),
@@ -153,6 +154,10 @@ export const holds = ({ skills, servers }: Thing) => [skills.length && many(skil
 /** The server in it that waits for the user, and why. */
 export const needsYou = (thing: Thing) => (thing.on ? thing.servers.find(({ item }) => item?.on && (item.status === "needs_sign_in" || item.status === "cant_reach"))?.item : undefined);
 
+export const worksIn = (scope: Scope, project: string) => "all" in scope || scope.projects.includes(project);
+/** Where it works: one for a plugin of an agent's, else each item's own. */
+export const scopesOf = (thing: Thing) => (thing.plugin ? [thing.plugin.scope] : thing.items.map((each) => each.scope));
+
 export function scopeWords(scope: Scope, projects: Plugins["projects"]): string {
   if ("all" in scope) return "All projects";
   const known = projects.filter((each) => scope.projects.includes(each.id));
@@ -195,7 +200,9 @@ const WHEN: Record<string, string> = {
 export const whenOf = (event: string) => WHEN[event] ?? event;
 
 /** What a pasted link, address, command or folder is; null when it's just words. */
-export type Own = { kind: ThingKind; name: string; line: string; about: string; text: string; repo?: { source: string; skill?: string } };
+export type Own = { kind: ThingKind; name: string; line: string; about: string; text: string; repo?: Repo };
+/** `ref` and `path`: the version and folder a GitHub link names. */
+export type Repo = { source: string; skill?: string; ref?: string; path?: string };
 /** A folder the user picked. */
 export const ownFolder = (text: string): Own => ({ kind: "skill", name: keyName(text.split(/[\\/]/).filter(Boolean).pop() ?? ""), line: "From this computer", about: "Copied from your folder into Brigadier's library.", text });
 /** `sure`: typed where only one of these can stand, so any words with a space are a command. */
@@ -213,15 +220,20 @@ export function readOwn(typed: string, sure = false): Own | null {
   if (repo) {
     const [, owner, name, rest] = repo;
     const source = `${owner}/${name}`;
-    const skill = rest?.replace(/\/SKILL\.md$/, "").replace(/^(tree|blob)\/[^/]+\/?/, "").split("/").pop();
-    if (skill) return own("skill", skill, `From ${owner} on GitHub`, "Copied from the link into Brigadier's library.", { source, skill });
-    return own("plugin", name!, `From ${owner} on GitHub`, "Every skill the link holds, kept together as one plugin.", { source });
+    const [, ref, path] = /^(?:tree|blob)\/([^/]+)(?:\/(.+))?$/.exec(rest?.replace(/\/SKILL\.md$/, "") ?? "") ?? [];
+    // An issue, a commit or a release isn't a folder to copy.
+    if (rest && !ref && !/skills\.sh\//.test(text)) return null;
+    const skill = (ref ? path : rest)?.split("/").pop();
+    if (skill) return own("skill", skill, `From ${owner} on GitHub`, "Copied from the link into Brigadier's library.", { source, skill, ref, path });
+    return own("plugin", name!, `From ${owner} on GitHub`, "Every skill the link holds, kept together as one plugin.", { source, ref });
   }
   if (sure && /^[^\s:]+\s+\S/.test(text)) return command();
-  const host = /^https?:\/\/([\w.-]+)(?::\d+)?(?:\/\S*)?$/.exec(text)?.[1];
+  const host = /^https?:\/\/([\w.-]+)(?::\d+)?(?:[/?#]\S*)?$/.exec(text)?.[1];
   if (host) return own("server", host.replace(/^(mcp|www|api)\./, "").split(".")[0]!, "A server at your address", "Your agents reach it at the address you gave.");
   return null;
 }
+/** Whether it's plain words, fit for the public lists: an address or a command, even a mistyped one, may hold a key. */
+export const justWords = (typed: string) => !/[:=?\\$@]|^[~/]|\.\w+\/|\s-/.test(typed.trim());
 /** Letters, digits and dashes: what every agent takes as a name. */
 export const keyName = (name: string) => name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64) || "server";
 export const ownThing = (own: Own, agents: string[]): Thing => ({

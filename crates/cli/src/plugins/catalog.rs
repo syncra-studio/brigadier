@@ -132,7 +132,7 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
         false => {
             // `add` needs it for each skill: one that can't be read stops here, before the server is saved.
             library::saved_removed(data)?;
-            browse::fetch(data, source, &skills)?
+            browse::fetch(data, source, &skills, &Value::Null)?
         }
     };
     // A server held without the user's app's id couldn't sign in: adding it says it's already there.
@@ -150,6 +150,7 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
                 if let Some(o) = i.as_object_mut() {
                     o.remove("found");
                     o.remove("from");
+                    o.remove("plugin");
                 }
             }
             library::save(data, &items)?;

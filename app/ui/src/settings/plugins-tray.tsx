@@ -8,7 +8,7 @@ import { ChevronRight, Mcp, ToolsSkills, Trash } from "../icons";
 import type { Item, Kind, Plugins, Scope } from "./plugins";
 import { AgentTile } from "./plugins-marks";
 import { Marked, type Place } from "./plugins-row";
-import { isAddress, type Thing, whenOf } from "./plugins-things";
+import { isAddress, scopesOf, type Thing, whenOf, worksIn } from "./plugins-things";
 
 const Head = ({ children }: { children: ReactNode }) => <h4 className="flex h-control-xs items-center text-xs text-faint-foreground">{children}</h4>;
 
@@ -45,7 +45,7 @@ function Part({ icon, name, line, query, onOpen, end }: { icon: ReactNode; name:
 
 type TrayActs = {
   /** Only for the user's own. */
-  onScope?: (scope: Scope) => void;
+  onScope?: (to: (scope: Scope) => Scope) => void;
   onRemove?: () => void;
   onSignOut?: (item: Item) => void;
   /** Reads a part's files: the library's key, and the one shown first. */
@@ -55,11 +55,14 @@ type TrayActs = {
 /** What is in the row above, opened under it: its parts at the left, where it works at the right. */
 export function Tray({ thing, query, acts, children, notch, place, inset, projects, marks }: { thing: Thing; query: string; acts: TrayActs; children?: ReactNode; /** Where its row stands, for the little arrow. */ notch: string; place?: Place; inset?: boolean; projects: Plugins["projects"]; marks: Record<string, string | null> }) {
   const { onScope } = acts;
-  const some = "projects" in thing.scope ? thing.scope.projects : null;
-  const pick = (id: string, on: boolean) => {
-    const now = some ?? projects.map((each) => each.id);
-    onScope!({ projects: on ? [...now, id] : now.filter((each) => each !== id) });
-  };
+  const scopes = scopesOf(thing);
+  const all = "all" in thing.scope;
+  const ids = projects.map((each) => each.id);
+  const pick = (id: string, on: boolean) =>
+    onScope!((scope) => {
+      if (on) return worksIn(scope, id) ? scope : { projects: [...("projects" in scope ? scope.projects : []), id] };
+      return { projects: ("projects" in scope ? scope.projects : ids).filter((each) => each !== id) };
+    });
   const skillIcon = <ToolsSkills aria-hidden className="size-icon-md shrink-0 text-ansi-magenta" />;
   const servers = thing.servers.map(({ name, detail, item }) => (
     <Part
@@ -150,16 +153,17 @@ export function Tray({ thing, query, acts, children, notch, place, inset, projec
             <div role="group" aria-label="Works in" className="flex flex-col gap-1 @reading:w-50">
               <Head>Works in</Head>
               <label className="flex h-control-sm shrink-0 cursor-pointer items-center gap-2.5 text-label">
-                <Checkbox checked={!some} indeterminate={Boolean(some)} onCheckedChange={() => onScope({ all: true })} />
+                <Checkbox checked={all} indeterminate={!all} disabled={all && !ids.length} onCheckedChange={(next) => onScope(() => (next ? { all: true } : { projects: ids }))} />
                 All projects, new ones too
               </label>
               <div className="flex max-h-60 flex-col gap-1 overflow-y-auto">
                 {projects.map((project) => {
-                  const on = !some || some.includes(project.id);
+                  const on = worksIn(thing.scope, project.id);
+                  const part = on && !scopes.every((each) => worksIn(each, project.id));
                   return (
                     <label key={project.id} className="flex h-control-sm shrink-0 cursor-pointer items-center gap-2.5 ps-6.5 text-label text-muted-foreground">
                       {/* It stays on somewhere: the last project on can't be turned off. */}
-                      <Checkbox checked={on} disabled={on && (some ?? projects).length === 1} onCheckedChange={(next) => pick(project.id, next)} />
+                      <Checkbox checked={on && !part} indeterminate={part} disabled={on && !part && ids.filter((id) => worksIn(thing.scope, id)).length === 1} onCheckedChange={(next) => pick(project.id, next)} />
                       <span className="truncate">{project.name}</span>
                     </label>
                   );

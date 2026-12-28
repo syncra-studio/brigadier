@@ -15,11 +15,13 @@ const MAX_FILES: usize = 200;
 /// Each skill of `ids`, its folder from `source`'s default branch, into `incoming`: the folder named
 /// after it holding a SKILL.md, else the repo's only SKILL.md. Every path is checked, links and
 /// submodules refused, its size capped: this is the trust boundary [D436]. One commit and tree for
-/// them all, so a catalog entry's skills cost two API requests. No `ids`: all it holds.
+/// them all, so a catalog entry's skills cost two API requests. No `ids`: all it holds. A link's
+/// `at` names the version (`ref`) and the one folder (`path`) to copy instead.
 pub(in crate::plugins) fn fetch(
     data: &Path,
     source: &str,
     ids: &[&str],
+    at: &Value,
 ) -> io::Result<Vec<PathBuf>> {
     for id in ids {
         plain(id)?;
@@ -47,7 +49,11 @@ pub(in crate::plugins) fn fetch(
         serde_json::from_slice(&bytes.map_err(|_| gone())?).map_err(|_| gone())
     };
     // One commit for the tree and every file, so what was checked is what's copied.
-    let commit = api("commits/HEAD")?;
+    let commit = match at["ref"].as_str() {
+        Some(r) => api(&format!("commits/{}", enc(r)))
+            .map_err(|_| refuse(&format!("Couldn't get {r} of {source} from GitHub.")))?,
+        None => api("commits/HEAD")?,
+    };
     let sha = str(&commit["sha"]);
     if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(gone());
@@ -88,7 +94,15 @@ pub(in crate::plugins) fn fetch(
     let _ = fs::remove_dir_all(incoming(data));
     let mut fetched = vec![];
     for id in ids {
-        fetched.push(copy(data, id, source, &all, &dirs, &raw)?);
+        fetched.push(copy(
+            data,
+            id,
+            source,
+            at["path"].as_str(),
+            &all,
+            &dirs,
+            &raw,
+        )?);
     }
     Ok(fetched)
 }
@@ -98,6 +112,7 @@ fn copy(
     data: &Path,
     id: &str,
     source: &str,
+    path: Option<&str>,
     all: &[Value],
     dirs: &[&str],
     raw: &(dyn Fn(&str, u64) -> io::Result<Vec<u8>> + Sync),
@@ -111,8 +126,11 @@ fn copy(
             declared(&String::from_utf8_lossy(&text)).as_deref() == Some(id)
         })
     };
-    let dir = (named.or(only).or_else(declared))
-        .ok_or_else(|| refuse(&format!("Couldn't find {id} in {source}.")))?;
+    let dir = match path {
+        Some(p) => dirs.iter().find(|d| d.trim_end_matches('/') == p),
+        None => named.or(only).or_else(declared),
+    };
+    let dir = dir.ok_or_else(|| refuse(&format!("Couldn't find {id} in {source}.")))?;
     let files: Vec<&Value> = (all.iter())
         .filter(|e| e["type"] != "tree" && str(&e["path"]).starts_with(*dir))
         .collect();
