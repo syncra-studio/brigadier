@@ -75,7 +75,8 @@ function SideBySide({ session, feature, active }: Props) {
   const asked = played?.round === round ? designs.findIndex(({ frame }) => frame.id === played.frame) : -1;
   const play = asked >= 0 && canSee(designs[asked]!.frame) ? asked : -1;
   const playing = play >= 0;
-  const { pane, world, cols, fit, used, setSpace, held, dragging, ...drag } = useCanvas(active && some && !playing, `${session}:${fid}${round > 1 ? `:${round}` : ""}`, `${set}:${designs.length}:${built?.id}`, designs.length + (built ? 1 : 0), phone ? { w: 393, h: 852 } : { w: 1440, h: 900 }, tool);
+  const places = designs.length + (built ? 1 : 0), coming = designs.some(({ frame }) => !canSee(frame));
+  const { pane, world, cols, row, fit, used, setSpace, held, dragging, ...drag } = useCanvas(active && some && !playing, `${session}:${fid}${round > 1 ? `:${round}` : ""}`, `${set}:${designs.length}:${built?.id}:${coming}`, places, phone ? { w: 393, h: 852 } : { w: 1440, h: 900 }, coming, tool);
 
   // What there is news of is looked at.
   const news = board?.unseen ? (newsOf(board)?.round ?? (picked ? round : last)) : undefined;
@@ -236,7 +237,7 @@ function SideBySide({ session, feature, active }: Props) {
     <div ref={root} data-room="" tabIndex={-1} data-slot="design-side" data-feature={fid} data-title={board?.title ?? ""} data-frame={chosen?.id ?? ""} data-name={chosen?.name ?? ""} className="@container absolute inset-0 overflow-clip bg-mockup-stage outline-none">
       {board && some && (
         <div ref={pane} {...drag} className={cx("board-stage absolute inset-0 select-none", dragging ? "cursor-grabbing" : held && "cursor-grab")}>
-          <div ref={world} data-play={playing || undefined} data-cols={cols} className={cx("board-world", (held || dragging) && "pointer-events-none")}>
+          <div ref={world} data-play={playing || undefined} data-cols={cols} data-row={row} className={cx("board-world", (held || dragging) && "pointer-events-none")}>
             {designs.map((each, index) => {
               const { frame, is, later } = each;
               const design = designOf(frame), on = index === at, seen = canSee(frame), done = isDone(each) && seen;

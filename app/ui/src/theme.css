@@ -5082,8 +5082,8 @@
   display: grid;
   grid-template-columns: repeat(attr(data-cols type(<integer>), 1), max-content);
   align-items: start;
-  /* Between two rows there's room for the lower one's headers. */
-  gap: 300px 120px;
+  /* Between two rows there's room for the lower one's headers: more the smaller they're fitted (mockup/canvas.ts). */
+  gap: attr(data-row px, 300px) 120px;
   width: max-content;
   transform-origin: 0 0;
   --zoom: 1;
@@ -5270,8 +5270,23 @@
 /* In the place of a design not there yet: at screen size too. */
 .design-box > .frame-status {
   flex-shrink: 0;
-  max-width: calc(100% * var(--z));
-  scale: var(--inv);
+  min-width: 0;
+}
+/* It stays inside its design: its words give way first, then its icon, and the time or the button at its end is kept.
+   In one under 96 screen px wide it shrinks with it. */
+.board-world .design-box > :is(.frame-status, p:not([role])) {
+  --pill: min(var(--inv), var(--fw) / 96px);
+  max-width: calc(100% / var(--pill));
+  scale: var(--pill);
+  & > span {
+    justify-content: flex-end;
+    overflow: clip;
+  }
+  & [role="status"] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 .board-world .design-box > p {
   bottom: calc(16px * var(--inv));
