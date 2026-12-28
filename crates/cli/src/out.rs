@@ -49,10 +49,16 @@ pub(crate) fn read(data: &Path, id: &str, args: &[String]) -> io::Result<Value> 
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     let mut count = 0u64;
     if !has(args, "--follow") {
-        let hash = core::read(&spec.dir, |item| {
+        // An FNV-1a hash over the lines, so two reads can be compared exactly.
+        let mut hash: u64 = 0xcbf29ce484222325;
+        core::read(&spec.dir, |item| {
             count += 1;
+            let line = format!("{item}\n");
+            for b in line.bytes() {
+                hash = (hash ^ b as u64).wrapping_mul(0x100000001b3);
+            }
             if !quiet {
-                let _ = writeln!(stdout, "{item}");
+                let _ = stdout.write_all(line.as_bytes());
             }
         })?;
         heard(stdout.flush())?;

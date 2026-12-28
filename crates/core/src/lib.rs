@@ -432,23 +432,18 @@ pub fn fold_from(dir: &Path, mut f: Folded, mut each: impl FnMut(&Value)) -> io:
     Ok(f)
 }
 
-/// Every item from the start, in order. Returns an FNV-1a hash over them, so two reads can be
-/// compared exactly.
-pub fn read(dir: &Path, mut each: impl FnMut(&Value)) -> io::Result<u64> {
-    let mut hash: u64 = 0xcbf29ce484222325;
+/// Every item from the start, in order.
+pub fn read(dir: &Path, mut each: impl FnMut(&Value)) -> io::Result<()> {
     let mut norm = Norm::default();
     let mut reader = Reader::open(&dir.join("log"), 0, 0)?;
     let mut items = vec![];
     while let Some(frame) = reader.frame()? {
         norm.push(&frame, &mut items);
         for item in items.drain(..) {
-            for b in item.to_string().bytes().chain(*b"\n") {
-                hash = (hash ^ b as u64).wrapping_mul(0x100000001b3);
-            }
             each(&item);
         }
     }
-    Ok(hash)
+    Ok(())
 }
 
 /// `f` of each of `ids`, 16 at a time, in their order: a check of many sessions, each a few git
