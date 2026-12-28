@@ -6,7 +6,6 @@ pub mod adapters;
 pub mod agent;
 pub mod answer;
 pub mod archive;
-mod atomic;
 pub mod background;
 pub mod board;
 pub mod checked;
@@ -69,7 +68,7 @@ use std::{collections::BTreeMap, fs, io};
 
 pub(crate) use account::starts_on;
 pub use account::{account_home, as_run, data_of, gone, leaving, marked, taken};
-pub use atomic::write_atomic;
+pub use brigadier_frames::atomic::write_atomic;
 pub use kept::{fold, keep};
 pub use send::warm::{CLAIMED, SWEPT, WARM, warm};
 pub use send::{

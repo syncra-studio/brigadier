@@ -16,20 +16,13 @@ pub(super) fn upto(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.into();
     }
-    let mut at = max.saturating_sub('…'.len_utf8());
-    while !s.is_char_boundary(at) {
-        at -= 1;
-    }
+    let at = s.floor_char_boundary(max.saturating_sub('…'.len_utf8()));
     format!("{}…", &s[..at])
 }
 
 /// The last `max` bytes, on a character boundary.
 pub(super) fn tail(s: &str, max: usize) -> &str {
-    let mut at = s.len().saturating_sub(max);
-    while !s.is_char_boundary(at) {
-        at += 1;
-    }
-    &s[at..]
+    &s[s.ceil_char_boundary(s.len().saturating_sub(max))..]
 }
 
 /// The first `max` bytes snapped back to a whole line (or word boundary if one line exceeds `max`).
@@ -37,11 +30,7 @@ pub(super) fn head_lines(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
     }
-    let mut at = max;
-    while !s.is_char_boundary(at) {
-        at -= 1;
-    }
-    let slice = &s[..at];
+    let slice = &s[..s.floor_char_boundary(max)];
     if let Some(nl) = slice.rfind('\n') {
         return &s[..nl + 1];
     }
@@ -56,10 +45,7 @@ pub(super) fn tail_lines(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
     }
-    let mut at = s.len().saturating_sub(max);
-    while !s.is_char_boundary(at) {
-        at += 1;
-    }
+    let at = s.ceil_char_boundary(s.len().saturating_sub(max));
     if at == 0 || s.as_bytes()[at - 1] == b'\n' {
         return &s[at..];
     }

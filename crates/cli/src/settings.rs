@@ -14,11 +14,7 @@ use std::path::Path;
 /// Changes to settings.json one at a time, across threads and processes (per-agent checks run in
 /// several at once); held until dropped.
 pub(super) fn one(data: &Path) -> io::Result<fs::File> {
-    fs::create_dir_all(data)?;
-    let lock = (fs::File::options().create(true).truncate(false).write(true))
-        .open(data.join("settings.lock"))?;
-    lock.lock()?;
-    Ok(lock)
+    core::projects::lock(data, "settings.lock")
 }
 
 const SWITCH: &[&str] = &["true", "false"];

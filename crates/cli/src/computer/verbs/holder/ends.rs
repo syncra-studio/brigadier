@@ -1,6 +1,7 @@
 //! When each session's turn last ended: a call begun before it goes no further [D907].
 
 use super::super::lock;
+use brigadier_frames::log::now_ms;
 use serde_json::Value;
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -18,12 +19,6 @@ thread_local! {
 
 pub(super) fn began() -> Instant {
     BEGAN.get().unwrap_or_else(Instant::now)
-}
-
-pub(super) fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// `me`'s call, begun now, goes on only while its turn hasn't ended since: a Stop ends it though

@@ -5,7 +5,7 @@ use super::{DONE, In, Out, all, path, save};
 use crate::control::enter;
 use crate::{queue, workers};
 use brigadier_core as core;
-use brigadier_frames::take_lock;
+use brigadier_frames::{take_lock, wait_lock};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -84,9 +84,7 @@ pub(super) fn reopen(data: &Path, id: &str, mids: &Value) {
 /// or found taken, then waits for that proof again.
 pub fn recovery(data: &Path, id: &str, go: impl FnOnce() -> Value) -> io::Result<Value> {
     let at = core::session_dir(data, id).join("recover.lock");
-    let mut opts = fs::OpenOptions::new();
-    let lock = opts.create(true).truncate(false).write(true).open(at)?;
-    lock.lock()?;
+    let _lock = wait_lock(&at)?;
     let dir = data.join("peers-recover");
     fs::create_dir_all(&dir)?;
     fs::write(dir.join(id), "")?;

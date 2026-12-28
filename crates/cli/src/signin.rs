@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use std::{fs, io, thread};
 
 /// A browser sign-in left this long ends.
@@ -76,9 +76,7 @@ static ENDED: Condvar = Condvar::new();
 static REFRESH: Mutex<Option<HashMap<String, Arc<Mutex<()>>>>> = Mutex::new(None);
 
 fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    brigadier_frames::log::now_ms() / 1000
 }
 
 /// A Keychain read failed (Deny, Cancel, locked): none again until a sign-in, a sign-out, a plugin

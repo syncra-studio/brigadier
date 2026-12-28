@@ -3,23 +3,17 @@
 //! use is still signed (`fresh`) and logged here in `data/remote-log.jsonl`, kept under 1 MB, which
 //! Settings › Connections shows.
 
+use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const LOG: &str = "remote-log.jsonl";
 const MOST: u64 = 1 << 20;
 const SHOWN: usize = 500;
 static LOG_LOCK: Mutex<()> = Mutex::new(());
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
 
 /// One use, appended; past 1 MB only the newest entries within half of it are kept.
 pub(super) fn log(data: &Path, device: &str, power: &str, argv: &[String]) {

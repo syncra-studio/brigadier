@@ -8,8 +8,7 @@ use brigadier_core::{
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
-    io,
+    fs, io,
     path::Path,
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -95,12 +94,7 @@ fn one(data: &Path, a: &dyn Adapter, cwd: &Path, account: Option<&str>) -> io::R
     // Its own file, not the lock's: Windows refuses a read of a locked file, even the holder's.
     let done = data.join(format!("agents/check-{}.done", a.name()));
     let before = fs::read(&done).unwrap_or_default();
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(data.join(format!("agents/check-{}.lock", a.name())))?;
-    lock.lock()?;
+    let _lock = brigadier_frames::wait_lock(&data.join(format!("agents/check-{}.lock", a.name())))?;
     let completed = fs::read(&done).unwrap_or_default();
     let last: Value = serde_json::from_slice(&completed).unwrap_or_default();
     if completed != before

@@ -75,13 +75,7 @@ pub(crate) fn recheck(data: &Path, cwd: &str) {
     if agents.is_empty() {
         return;
     }
-    let Ok(_one) = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(data.join("recheck.lock"))
-        .and_then(|f| f.lock().map(|_| f))
-    else {
+    let Ok(_one) = brigadier_frames::wait_lock(&data.join("recheck.lock")) else {
         return;
     };
     // All at once: a start waits for the slowest probe, not for the sum of them [D3000].

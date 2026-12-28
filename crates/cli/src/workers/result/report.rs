@@ -322,7 +322,8 @@ pub(in crate::workers) fn write_as(
         });
     if let Some(r) = repeat {
         // Its wake settled all the same (`told`, `over` see the file); a string, read as no result.
-        let _one = review::lock_at(&core::session_dir(data, &l.parent).join("results.lock"))?;
+        let _one =
+            brigadier_frames::wait_lock(&core::session_dir(data, &l.parent).join("results.lock"))?;
         if !path.exists() {
             write_json(&path, &format!("repeats {}", r.id))?;
         }
@@ -430,7 +431,8 @@ pub(in crate::workers) fn write_as(
     core::mkdir_in(data, &l.parent, "results")?;
     {
         // The daemon and the parent's own `wait` may both write it: the first one's stands.
-        let _one = review::lock_at(&core::session_dir(data, &l.parent).join("results.lock"))?;
+        let _one =
+            brigadier_frames::wait_lock(&core::session_dir(data, &l.parent).join("results.lock"))?;
         if path.exists() {
             return Ok(());
         }

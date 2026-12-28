@@ -286,9 +286,7 @@ pub fn freeze(data: &Path, dir: &Path, parts: &mut Value) -> io::Result<()> {
             if let Some(cut) = all.iter().find(|f| f.at.contains(&at)) {
                 at = cut.at.start;
             }
-            while !text.is_char_boundary(at) {
-                at -= 1;
-            }
+            at = text.floor_char_boundary(at);
             text.truncate(at);
             let left = all.iter().filter(|f| f.at.start >= at).count();
             text += &match left {

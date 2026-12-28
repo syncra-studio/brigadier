@@ -4,7 +4,7 @@
 //! is unlocked, so it counts for none. The daemon publishes busy cores in `busy` while any waits.
 
 use super::unix::{dir, ensure_private_dir};
-use brigadier_frames::{lock_held, private};
+use brigadier_frames::{atomic::write_atomic, lock_held, log::now_ms, private};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -55,12 +55,6 @@ impl Drop for Entry {
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
 /// Live entries' names in `at`, sorted; dead ones are removed.
 fn live(at: &Path) -> Vec<String> {
     let mut names: Vec<String> = (fs::read_dir(at).into_iter().flatten().flatten())
@@ -85,12 +79,8 @@ pub(super) fn waiting() -> usize {
 
 /// Writes the daemon's measure: busy cores of `total`, now.
 pub(super) fn publish(dir: &Path, busy: usize, total: usize) {
-    let tmp = dir.join(format!("busy.{}.tmp", std::process::id()));
-    let done = fs::write(&tmp, format!("{busy} {total} {}\n", now_ms()))
-        .and_then(|()| fs::rename(&tmp, dir.join("busy")));
-    if done.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
+    let text = format!("{busy} {total} {}\n", now_ms());
+    let _ = write_atomic(&dir.join("busy"), text.as_bytes());
 }
 
 /// The daemon's last measure: busy cores, cores, and when.
@@ -143,13 +133,7 @@ pub(super) fn wait(cmd: &str, pressed: &dyn Fn() -> bool) -> Option<Entry> {
     ensure_private_dir(&run).ok()?;
     let start = |go_ms: Option<u64>| {
         if let Some(ms) = go_ms {
-            let tmp = dir.join(format!("go.{}.tmp", std::process::id()));
-            if fs::write(&tmp, ms.to_string())
-                .and_then(|()| fs::rename(&tmp, dir.join("go")))
-                .is_err()
-            {
-                let _ = fs::remove_file(&tmp);
-            }
+            let _ = write_atomic(&dir.join("go"), ms.to_string().as_bytes());
         }
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
         Entry::make(&run, format!("r.{}.{seq}", std::process::id()))

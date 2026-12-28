@@ -304,14 +304,7 @@ fn merge(entry: &mut Value, limits: &[Limit], at: u64, whole: bool) {
 
 /// Under `usage.lock`, which every write of usage.json takes, across processes.
 fn locked(data: &Path) -> io::Result<File> {
-    fs::create_dir_all(data)?;
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(data.join("usage.lock"))?;
-    lock.lock()?;
-    Ok(lock)
+    core::projects::lock(data, "usage.lock")
 }
 
 /// When the accounts as kept last changed: the newest of `usage.json`'s, `accounts.json`'s,
