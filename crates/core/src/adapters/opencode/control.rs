@@ -5,26 +5,31 @@ use super::super::ModelInfo;
 use crate::{Run, Spec};
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
+use std::path::PathBuf;
 
 mod naked;
+
+/// The one global rule file it is given: the user's AGENTS.md, else `~/.claude/CLAUDE.md`.
+pub fn global_rules() -> Option<PathBuf> {
+    [".config/opencode/AGENTS.md", ".claude/CLAUDE.md"]
+        .map(brigadier_frames::system::home_path)
+        .into_iter()
+        .find(|p| p.is_file())
+}
 
 /// The rule files [D11]: its config folder is the session's own and the project's and
 /// `~/.claude`'s are off (`naked`), so OpenCode loads none itself. Its own order: the user's
 /// AGENTS.md, else `~/.claude/CLAUDE.md`; each folder's AGENTS.md, else CLAUDE.md.
 pub fn rule_files(spec: &Spec) -> String {
     use crate::standing::rules;
-    let home = brigadier_frames::system::home_path;
-    let global = [
-        home(".config/opencode/AGENTS.md"),
-        home(".claude/CLAUDE.md"),
-    ];
     let on = crate::writer::switch;
     let own = rules::project(&rules::home(spec).0, &["AGENTS.md", "CLAUDE.md"]);
     let own = own.into_iter().filter(|_| on("project_rules"));
-    let global = global
-        .into_iter()
-        .filter(|p| on("global_rules") && p.is_file());
-    let picks: Vec<_> = (global.take(1)).chain(own).map(|p| (p, false)).collect();
+    let global = global_rules().filter(|_| on("global_rules"));
+    let picks: Vec<_> = (global.into_iter())
+        .chain(own)
+        .map(|p| (p, false))
+        .collect();
     rules::text(&rules::gather(&picks, &|_| false))
 }
 

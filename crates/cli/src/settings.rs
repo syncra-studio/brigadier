@@ -10,7 +10,7 @@ use brigadier_frames::system;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Changes to settings.json one at a time, across threads and processes (per-agent checks run in
 /// several at once); held until dropped.
@@ -294,23 +294,30 @@ pub fn awake(data: &Path, args: &[String]) -> io::Result<Value> {
     Ok(json!({"ok": true, "awake": core::awake_mode(data)}))
 }
 
-/// The user's own rules files that are there, each with the agent that reads it.
+/// The user's own rules files that are there, each once, with the agents that read it.
 fn files(data: &Path) -> Value {
     let home = system::home_path("");
-    let mut seen = vec![];
-    let mut files = vec![];
+    let mut found: Vec<(PathBuf, Value)> = vec![];
     for a in crate::setup::available() {
         for path in a.user_rules().iter().filter(|_| enabled(data, a.name())) {
-            let text = fs::read_to_string(path).unwrap_or_default();
             let real = path.canonicalize().unwrap_or_else(|_| path.clone());
-            if text.trim().is_empty() || seen.contains(&(a.name(), real.clone())) {
+            if let Some((_, file)) = found.iter_mut().find(|(p, _)| *p == real) {
+                let agents = file["agents"].as_array_mut().unwrap();
+                if !agents.contains(&json!(a.name())) {
+                    agents.push(json!(a.name()));
+                }
                 continue;
             }
-            seen.push((a.name(), real));
+            let text = fs::read_to_string(path).unwrap_or_default();
+            if text.trim().is_empty() {
+                continue;
+            }
             let shown = (path.strip_prefix(&home)).map_or(path.clone(), |p| Path::new("~").join(p));
-            files.push(json!({"agent": a.name(), "path": shown, "text": text.trim()}));
+            let file = json!({"agents": [a.name()], "path": shown, "text": text.trim()});
+            found.push((real, file));
         }
     }
+    let files: Vec<Value> = found.into_iter().map(|(_, file)| file).collect();
     json!({"ok": true, "files": files})
 }
 

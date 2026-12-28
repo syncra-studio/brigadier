@@ -310,7 +310,8 @@ impl Adapter for Codex {
     }
 
     fn user_rules(&self) -> Vec<PathBuf> {
-        vec![shell_home("CODEX_HOME", ".codex").join("AGENTS.md")]
+        let home = shell_home("CODEX_HOME", ".codex");
+        Vec::from_iter(control::global_rules(&|f| home.join(f)))
     }
 
     fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
