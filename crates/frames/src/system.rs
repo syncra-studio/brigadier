@@ -114,6 +114,23 @@ pub fn run_fed(
     })
 }
 
+/// How an agent's install line runs: bash, its pipes failing it; on Windows its own PowerShell,
+/// which runs a downloaded script only past its policy.
+pub fn install_argv(line: &str) -> Vec<String> {
+    #[cfg(unix)]
+    let argv = ["/bin/bash", "-c", &format!("set -o pipefail; {line}")];
+    #[cfg(windows)]
+    let argv = [
+        &powershell(),
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        line,
+    ];
+    argv.map(String::from).to_vec()
+}
+
 /// The first `https` link a sign-in printed, up to a space or a control character (a terminal
 /// link's own escape ends it).
 pub fn code_page(out: &[u8]) -> Option<String> {

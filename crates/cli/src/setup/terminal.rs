@@ -84,7 +84,7 @@ pub(crate) fn start(
         let line = a
             .install()
             .ok_or_else(|| io::Error::other("no installer"))?;
-        let argv = adapters::setup::install_argv(line);
+        let argv = system::install_argv(line);
         let env = adapters::base_env(&run, Path::new(&argv[0]), &[]);
         (argv, env)
     };

@@ -1,8 +1,6 @@
 //! What every adapter shares to be found, checked and signed in [D43, D45]: the user's login-shell
 //! PATH and credential variables, and probes that always end.
 
-#[cfg(windows)]
-use brigadier_frames::system::powershell;
 use brigadier_frames::system::{run, system_env};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -76,23 +74,6 @@ pub fn shell_argv(line: Option<&str>) -> Vec<String> {
             .flat_map(|l| [run.to_string(), l.to_string()]),
     );
     argv
-}
-
-/// How an agent's install line runs: bash, its pipes failing it; on Windows its own PowerShell,
-/// which runs a downloaded script only past its policy.
-pub fn install_argv(line: &str) -> Vec<String> {
-    #[cfg(unix)]
-    let argv = ["/bin/bash", "-c", &format!("set -o pipefail; {line}")];
-    #[cfg(windows)]
-    let argv = [
-        &powershell(),
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        line,
-    ];
-    argv.map(String::from).to_vec()
 }
 
 /// Reads the login shell's environment again (an install may have changed it). A shell that
