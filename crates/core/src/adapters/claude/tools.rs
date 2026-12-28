@@ -1,6 +1,8 @@
 //! Claude's tool calls as steps: a `tool_use` block as it starts, its `tool_result` as it ends.
 
-use super::super::{Done, Event, Tool, change, counts, s, shell_step, unwrap_shell};
+use super::super::{Done, Event, Tool, change, counts, shell_step};
+use brigadier_frames::commands::unwrap_shell;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 /// Tokens a request read: what's in the window as it was sent.

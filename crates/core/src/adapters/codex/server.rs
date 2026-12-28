@@ -5,7 +5,8 @@
 
 use super::events::limited;
 use super::grants::{can_grant, covered};
-use crate::adapters::{unwrap_shell, uuid};
+use brigadier_frames::commands::unwrap_shell;
+use brigadier_frames::system::uuid;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};

@@ -145,7 +145,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         server: child.stdin.take().ok_or("no stdin")?,
         next: 0,
         pending: HashMap::new(),
-        nonce: crate::adapters::uuid()[..8].into(),
+        nonce: brigadier_frames::system::uuid()[..8].into(),
         session_id: String::new(),
         session_dir: PathBuf::new(),
         fences: vec![],

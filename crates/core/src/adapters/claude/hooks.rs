@@ -183,7 +183,10 @@ exec {} hook shell "$1"
         quote(&me.display().to_string())
     );
     if fs::read_to_string(&path).ok().as_deref() != Some(&body) {
-        let tmp = dir.join(format!(".claude-shell.{}.tmp", crate::adapters::uuid()));
+        let tmp = dir.join(format!(
+            ".claude-shell.{}.tmp",
+            brigadier_frames::system::uuid()
+        ));
         let made = fs::write(&tmp, &body).and_then(|()| executable(&tmp));
         if made.and_then(|()| fs::rename(&tmp, &path)).is_err() {
             let _ = fs::remove_file(&tmp);

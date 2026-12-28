@@ -3,7 +3,7 @@
 //! field `qN` (keys in lexical order, so q10 before q2) with a write-in text field `qN_other`.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::s;
+use brigadier_frames::system::s;
 use serde_json::{Map, Value, json};
 
 /// Shows a form as a question card, or declines one Brigadier can't ask.

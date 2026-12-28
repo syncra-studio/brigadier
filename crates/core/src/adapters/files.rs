@@ -1,6 +1,7 @@
 //! Reading and trimming the files a CLI keeps for itself.
 
 use super::{Done, Event, Tool, all, setup};
+use brigadier_frames::system::{home_path, uuid};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -124,43 +125,6 @@ pub fn plugin_servers(root: &Path, manifest: &str, key: &str, var: Option<&str>)
         }
     }
     all
-}
-
-/// A random UUID (v4), for a conversation id the CLI lets us pick.
-pub fn uuid() -> String {
-    let mut b = [0u8; 16];
-    fill_random(&mut b);
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    dashed(&h)
-}
-
-/// `b` from the system's random source: /dev/urandom's on Unix, ProcessPrng on Windows, which has
-/// no /dev/urandom (reading it there left every id and password all zeros).
-pub fn fill_random(b: &mut [u8]) {
-    getrandom::fill(b).expect("the system's random source");
-}
-
-/// A command id as a UUID (v5's shape, from its SHA-1), for an agent that names an input only by
-/// a UUID it was given: the same id gives the same UUID, in every build.
-pub fn uuid_of(cid: &str) -> String {
-    let mut h = sha1(cid.as_bytes())[..32].to_string();
-    let variant = 8 | (u8::from_str_radix(&h[16..17], 16).unwrap_or(0) & 3);
-    h.replace_range(12..13, "5");
-    h.replace_range(16..17, &format!("{variant:x}"));
-    dashed(&h)
-}
-
-fn dashed(h: &str) -> String {
-    format!(
-        "{}-{}-{}-{}-{}",
-        &h[..8],
-        &h[8..12],
-        &h[12..16],
-        &h[16..20],
-        &h[20..]
-    )
 }
 
 /// Fast substring check on raw bytes so `drop_lines` skips JSON parsing & rewriting whenever
@@ -300,45 +264,6 @@ pub fn counts(diff: &str) -> (u64, u64) {
     (added, removed)
 }
 
-/// SHA-1 in hex (FIPS 180-4), for a CLI that names a folder by the hash of a path.
-pub fn sha1(data: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-    let mut m = data.to_vec();
-    m.push(0x80);
-    while m.len() % 64 != 56 {
-        m.push(0);
-    }
-    m.extend((data.len() as u64 * 8).to_be_bytes());
-    for block in m.chunks(64) {
-        let mut w = [0u32; 80];
-        for i in 0..80 {
-            w[i] = match i {
-                0..16 => u32::from_be_bytes(block[4 * i..4 * i + 4].try_into().unwrap()),
-                _ => (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1),
-            };
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = h;
-        for (i, wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..20 => ((b & c) | (!b & d), 0x5A827999),
-                20..40 => (b ^ c ^ d, 0x6ED9EBA1),
-                40..60 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
-                _ => (b ^ c ^ d, 0xCA62C1D6),
-            };
-            let t = (a.rotate_left(5))
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(*wi);
-            (e, d, c, b, a) = (d, c, b.rotate_left(30), a, t);
-        }
-        for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
-            *x = x.wrapping_add(y);
-        }
-    }
-    h.iter().map(|x| format!("{x:08x}")).collect()
-}
-
 /// What a skipped question or drawing form tells the agent: no choice was made, its own neither.
 pub const SKIPPED: &str = "The user skipped this without choosing. That is no yes to any option, nor to the one you recommended: apply none of them, and if it asked to confirm or allow something, that is a no. Do what doesn't depend on it, then say in your reply that it's still open and what you need to know. Don't ask the same again; with other options to choose from, ask anew the same way.";
 
@@ -379,34 +304,12 @@ pub fn under(events: &mut Vec<Event>, parent: &str) {
     });
 }
 
-/// A URL query value or path, percent-encoded but for URL-safe characters and `/`.
-pub fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 /// Whether a session grant is for this exact command in this folder, as Codex keys its own cache:
 /// such a repeat is answered without asking the user [D193, D247, D389].
 pub fn repeat(g: &Value, command: &Value, cwd: &Value) -> bool {
     // An unknown folder never matches: the user is asked again [D391].
     let folder = !cwd.is_null() && g["cli"]["cwd"] == *cwd;
     g["grant"]["scope"] == "command" && g["grant"]["pattern"] == *command && folder
-}
-
-pub fn home_path(rest: &str) -> PathBuf {
-    // HOME, else the account's; on Windows USERPROFILE, which Windows sets and HOME it doesn't.
-    std::env::home_dir().unwrap_or_default().join(rest)
-}
-
-/// Text of a JSON line's field, or empty.
-pub fn s<'a>(v: &'a Value, path: &[&str]) -> &'a str {
-    path.iter().fold(v, |v, k| &v[*k]).as_str().unwrap_or("")
 }
 
 /// Settings › Permissions' `account_connectors`: agents, workers too, may use the connectors of the

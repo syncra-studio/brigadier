@@ -96,7 +96,7 @@ fn oneshot<T>(
     cwd: &str,
     job: impl FnOnce(&Server) -> T,
 ) -> Result<T, String> {
-    let password = super::super::uuid();
+    let password = brigadier_frames::system::uuid();
     let mut command = Command::new(exe);
     command
         .args(["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"])
@@ -122,7 +122,7 @@ fn oneshot<T>(
         let url: Value =
             serde_json::from_str(&first).map_err(|_| format!("OpenCode said {first:?}"))?;
         let server = Server {
-            addr: super::super::s(&url, &["url"])
+            addr: brigadier_frames::system::s(&url, &["url"])
                 .trim_start_matches("http://")
                 .into(),
             auth: base64(format!("opencode:{password}").as_bytes()),

@@ -1,9 +1,10 @@
 //! Its models and what they need, as a server of its own lists them [D2098]: the server fills its
 //! catalogue after it starts, so it's asked until it holds what `models`, which waits, lists.
 
-use super::super::{Access, ModelInfo, home_path, mark_superseded, uuid};
+use super::super::{Access, ModelInfo, mark_superseded};
 use super::{control, http, image};
 use brigadier_frames::base64;
+use brigadier_frames::system::{home_path, uuid};
 use serde_json::Value;
 use std::fs::File;
 use std::io::{BufRead, BufReader};

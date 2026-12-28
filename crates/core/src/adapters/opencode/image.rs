@@ -2,8 +2,9 @@
 //! notice in the session's inbox later names the saved file. Both are the thread's image row, as
 //! Codex's are [D289], the file kept in the session's folder [D301].
 
-use super::super::{Event, s};
+use super::super::Event;
 use crate::images::{keep, plain};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -89,9 +90,9 @@ pub(super) fn file_uri(p: &std::path::Path) -> String {
     let mut parts = raw.splitn(2, ':');
     let encoded = match (parts.next(), parts.next()) {
         (Some(d), Some(rest)) if d.len() == 1 && d.as_bytes()[0].is_ascii_alphabetic() => {
-            format!("/{d}:{}", super::super::files::encode(rest))
+            format!("/{d}:{}", brigadier_frames::system::encode(rest))
         }
-        _ => super::super::files::encode(&raw),
+        _ => brigadier_frames::system::encode(&raw),
     };
     format!("file://{encoded}")
 }

@@ -5,7 +5,7 @@
 use super::super::models::placeholder;
 use super::notices::{self, Notice};
 use super::{State, emit, settle};
-use crate::adapters::s;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 /// Below this a drop in context isn't read as a compaction.

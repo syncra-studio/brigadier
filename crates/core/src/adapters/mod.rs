@@ -12,28 +12,31 @@ pub mod links;
 mod model;
 mod opencode;
 pub mod overhead;
-mod programs;
 pub mod reach;
 pub mod review;
 mod rewind;
 pub mod setup;
 mod shell;
 
+pub use brigadier_frames::commands::{
+    checks, last_part, programs, relay_call, runs_check, unwrap_shell,
+};
+pub use brigadier_frames::system::{
+    encode, fill_random, home_path, iso_ms, s, sha1, uuid, uuid_of,
+};
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
-    SKIPPED, account_connectors, change, counts, denied, drop_lines, encode, fill_random,
-    home_path, own_file, own_home, pages, question, repeat, s, sha1, stopped, under, up_to_repo,
-    user_hooks, uuid, uuid_of,
+    SKIPPED, account_connectors, change, counts, denied, drop_lines, own_file, own_home, pages,
+    question, repeat, stopped, under, up_to_repo, user_hooks,
 };
 pub use model::{
-    Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, iso_ms,
-    map_effort, mark_superseded, sort_efforts,
+    Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, map_effort,
+    mark_superseded, sort_efforts,
 };
-pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
-pub use shell::{relay_call, shell_step, unwrap_shell};
+pub use shell::shell_step;
 
 use crate::Run;
 use serde_json::{Value, json};

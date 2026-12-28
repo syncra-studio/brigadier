@@ -1,8 +1,9 @@
 //! The app-server's lines as the helper passes them on, in the same shapes as `exec --json` once
 //! named alike [D159]. Requests carry what an answer needs under `cli`, as D177 leaves room for.
 
-use super::super::super::{Event, s, under};
+use super::super::super::{Event, under};
 use super::{parse, refused, snake};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 pub fn events(v: &Value) -> Vec<Event> {

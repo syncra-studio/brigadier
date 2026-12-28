@@ -56,7 +56,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let exe = args
         .first()
         .ok_or("usage: brigadier helper opencode <opencode>")?;
-    let password = super::super::uuid();
+    let password = brigadier_frames::system::uuid();
     let (server, state, _lease) = start(exe, &password)?;
     for line in io::stdin().lock().lines() {
         let Ok(c) = serde_json::from_str::<Value>(&line.map_err(|e| e.to_string())?) else {
@@ -73,7 +73,7 @@ pub(super) fn start(
     exe: &str,
     password: &str,
 ) -> Result<(Arc<Server>, Shared, Option<process::ChildStdin>), String> {
-    std::fs::create_dir_all(super::super::home_path(".local/share/opencode"))
+    std::fs::create_dir_all(brigadier_frames::system::home_path(".local/share/opencode"))
         .map_err(|e| e.to_string())?;
     let mut child = super::models::serve(
         &mut brigadier_frames::spawn::windowless(exe),
@@ -230,7 +230,7 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     }
     if let (Ok((_, out)), true) = (&result, c["open"].is_object()) {
         let v: Value = serde_json::from_str(out).unwrap_or_default();
-        let session = super::super::s(&v, &["data", "id"]);
+        let session = brigadier_frames::system::s(&v, &["data", "id"]);
         // A new helper follows from here; earlier conversation turns are already in the log.
         let (code, body) = server
             .request(
@@ -247,9 +247,9 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         let tail: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
         let mut st = state.lock().unwrap();
         st.session = session.into();
-        st.newest = super::super::s(&tail["data"][0], &["id"]).into();
+        st.newest = brigadier_frames::system::s(&tail["data"][0], &["id"]).into();
         st.grants = c["grants"].as_array().cloned().unwrap_or_default();
-        st.dir = super::super::s(&c["open"], &["location", "directory"]).into();
+        st.dir = brigadier_frames::system::s(&c["open"], &["location", "directory"]).into();
         st.writes = serde_json::from_value(c["writes"].clone()).unwrap_or_default();
         let dir = st.dir.clone();
         drop(st);

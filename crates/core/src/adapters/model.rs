@@ -60,33 +60,6 @@ impl Limit {
     }
 }
 
-/// An RFC 3339 time ("2026-11-11T13:49:58Z", "…T13:49:58.120+02:00") as Unix ms.
-pub fn iso_ms(at: &str) -> Option<u64> {
-    let (date, rest) = at.split_once('T')?;
-    let (time, zone) = rest.split_at(rest.find(['Z', '+', '-']).unwrap_or(rest.len()));
-    let n = |p: &str| p.parse::<i64>().ok();
-    let mut d = date.split('-').map(n);
-    let (y, m, day) = (d.next()??, d.next()??, d.next()??);
-    let (hms, fraction) = time.split_once('.').unwrap_or((time, ""));
-    let mut t = hms.split(':').map(n);
-    let (h, min, sec) = (t.next()??, t.next()??, t.next().unwrap_or(Some(0))?);
-    let millis = n(&format!("{fraction:0<3}")[..3])?;
-    let offset = match zone {
-        "" | "Z" => 0,
-        _ => {
-            let (hh, mm) = zone[1..].split_once(':').unwrap_or((&zone[1..], "0"));
-            (n(hh)? * 60 + n(mm)?) * if zone.starts_with('-') { -1 } else { 1 }
-        }
-    };
-    // Days from 1970-01-01, Howard Hinnant's days_from_civil.
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    u64::try_from((((days * 24 + h) * 60 + min - offset) * 60 + sec) * 1000 + millis).ok()
-}
-
 /// Who signed in, where its CLI says: email, plan ("max") and organization [D24].
 #[derive(Default)]
 pub struct Who {

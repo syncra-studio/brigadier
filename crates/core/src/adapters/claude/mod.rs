@@ -15,9 +15,10 @@ mod updates;
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
-    Rewound, Who, files::shell_home, home_path, probe_as, s, version,
+    Rewound, Who, files::shell_home, probe_as, version,
 };
 use crate::Run;
+use brigadier_frames::system::{home_path, s};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -341,7 +342,7 @@ impl Adapter for Claude {
     /// A message it took is in its transcript under the UUID it was written with. One missing
     /// proves nothing: a steer's is kept only as text [D66].
     fn accepted(&self, spec: &Run, resume: &str, cid: &str) -> bool {
-        cleanup::holds(spec, resume, &super::uuid_of(cid))
+        cleanup::holds(spec, resume, &brigadier_frames::system::uuid_of(cid))
     }
 
     fn lost(&self, spec: &Run, resume: &str) -> bool {

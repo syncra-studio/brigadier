@@ -3,6 +3,7 @@
 
 pub mod atomic;
 pub mod background;
+pub mod commands;
 pub mod forks;
 pub mod log;
 #[cfg(windows)]
@@ -10,6 +11,7 @@ pub mod place;
 pub mod procs;
 pub mod runner;
 pub mod spawn;
+pub mod system;
 #[cfg(windows)]
 pub mod win;
 pub mod wire;

@@ -3,7 +3,7 @@
 
 use super::super::models::{auth_needed, placeholder};
 use super::{Shared, WAIT, call, emit, notices, reply};
-use crate::adapters::s;
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 

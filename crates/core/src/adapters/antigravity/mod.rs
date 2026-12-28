@@ -9,9 +9,10 @@ mod worker;
 
 use super::{
     Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Timing,
-    files::shell_home, setup::run as bounded,
+    files::shell_home,
 };
 use crate::{Run, Spec};
+use brigadier_frames::system::run as bounded;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
