@@ -100,7 +100,7 @@ fn copy(
     source: &str,
     all: &[Value],
     dirs: &[&str],
-    raw: &dyn Fn(&str, u64) -> io::Result<Vec<u8>>,
+    raw: &(dyn Fn(&str, u64) -> io::Result<Vec<u8>> + Sync),
 ) -> io::Result<PathBuf> {
     // The folder named after it, the repo's only skill, else the one whose SKILL.md declares its name.
     let named = (dirs.iter()).find(|d| d.trim_end_matches('/').rsplit('/').next() == Some(id));
@@ -128,24 +128,38 @@ fn copy(
     let to = incoming(data).join(id);
     fs::create_dir_all(&to)?;
     let mut left = MAX_BYTES;
-    for e in files {
-        let path = str(&e["path"]);
-        let rel = &path[dir.len()..];
-        let safe =
-            (rel.split('/')).all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains('\\'));
+    for e in &files {
+        let safe = (str(&e["path"])[dir.len()..].split('/'))
+            .all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains('\\'));
         if e["type"] != "blob" || e["mode"] == "120000" || !safe {
             return Err(refuse(&format!(
                 "{id} holds links or paths Brigadier won't copy."
             )));
         }
-        let bytes = raw(path, left)?;
-        left = left.checked_sub(bytes.len() as u64).ok_or_else(big)?;
-        let file = to.join(rel);
-        fs::create_dir_all(file.parent().unwrap_or(&to))?;
-        fs::write(&file, bytes)?;
-        #[cfg(unix)]
-        if e["mode"] == "100755" {
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+    }
+    // Side by side: one at a time, a big repo took minutes.
+    for some in files.chunks(16) {
+        let got: Vec<io::Result<Vec<u8>>> = std::thread::scope(|s| {
+            let each: Vec<_> = (some.iter())
+                .map(|e| s.spawn(move || raw(str(&e["path"]), left)))
+                .collect();
+            (each.into_iter())
+                .map(|t| {
+                    t.join()
+                        .unwrap_or_else(|_| Err(io::Error::other("A copy failed.")))
+                })
+                .collect()
+        });
+        for (e, bytes) in some.iter().zip(got) {
+            let bytes = bytes?;
+            left = left.checked_sub(bytes.len() as u64).ok_or_else(big)?;
+            let file = to.join(&str(&e["path"])[dir.len()..]);
+            fs::create_dir_all(file.parent().unwrap_or(&to))?;
+            fs::write(&file, bytes)?;
+            #[cfg(unix)]
+            if e["mode"] == "100755" {
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+            }
         }
     }
     Ok(to)
