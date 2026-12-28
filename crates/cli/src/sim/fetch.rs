@@ -5,11 +5,11 @@
 //! cdhash, on Linux and Windows the sha256 of brigadier-android, the one helper there.
 
 use super::lock;
-use crate::download::{self, Pinned};
+use crate::download::{self, Pinned, Words};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use std::{fs, process, thread};
+use std::{fs, thread};
 
 pub(super) const NAME: &str = "Brigadier Simulator";
 const APP: &str = if cfg!(target_os = "macos") {
@@ -185,78 +185,28 @@ pub fn started(data: &Path) {
 
 fn download(data: &Path, m: &Pinned<Seal>) -> Result<(), String> {
     let dir = data.join("simulator");
-    let part = dir.join(format!(".part-{}", process::id()));
-    let stage = dir.join(format!(".stage-{}", process::id()));
-    let done = unpacked(&dir, &part, &stage, m);
-    let _ = fs::remove_file(&part);
-    let _ = fs::remove_dir_all(&stage);
-    if done.is_ok() {
-        download::sweep(&dir, &m.sha256);
-    }
-    done
-}
-
-fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Pinned<Seal>) -> Result<(), String> {
-    // shortcut: room for the zip and its app at 3× the zip, unmeasured, as computer use's.
-    let need = m.size * 4;
-    let no_space = format!(
-        "Not enough disk space to download {NAME}: it needs {} MB free.",
-        need.div_ceil(1_000_000)
-    );
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    if brigadier_core::os::free_bytes(dir).is_some_and(|free| free < need) {
-        return Err(no_space);
-    }
-    let z = download::Zip {
+    let words = Words {
         name: NAME,
-        url: &m.url,
-        size: m.size,
-        sha256: &m.sha256,
         offline: OFFLINE,
         mismatch: MISMATCH,
-        no_space: &no_space,
     };
-    download::zip(&z, part, &|got| {
+    let progress = |got| {
         if let State::Running(done, _) = &mut *lock(&FETCH) {
             *done = got;
         }
-    })?;
-    // A zip on macOS and Windows, a tar.gz on Linux, where stock systems have tar but no unzip.
-    fs::create_dir_all(stage).map_err(|e| e.to_string())?;
-    let mut unpack = match std::env::consts::OS {
-        "macos" => {
-            let mut c = process::Command::new("/usr/bin/ditto");
-            c.args(["-x", "-k"]).arg(part).arg(stage);
-            c
-        }
-        os => {
-            let tar = match os {
-                "windows" => {
-                    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into()))
-                        .join("System32\\tar.exe")
-                }
-                _ => "tar".into(),
-            };
-            let mut c = brigadier_frames::spawn::windowless(tar);
-            c.arg("-xf").arg(part).arg("-C").arg(stage);
-            c
-        }
     };
-    match brigadier_core::adapters::setup::run(&mut unpack, 300) {
-        Ok(o) if o.status.success() => {}
-        Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
-        _ => return Err(format!("Couldn't unpack {NAME}. Try again.")),
-    }
-    if !sealed(&stage.join(APP), m) {
-        return Err(MISMATCH.into());
-    }
-    let dest = dir.join(&m.sha256);
-    // One there without its app is broken: this one takes its place.
-    if !dest.join(APP).is_dir() {
-        let _ = fs::remove_dir_all(&dest).or_else(|_| fs::remove_file(&dest));
-        fs::rename(stage, &dest).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    download::install(&dir, &words, m, &progress, &|part, stage, no_space| {
+        download::unpack(NAME, part, stage, no_space)?;
+        if !sealed(&stage.join(APP), m) {
+            return Err(MISMATCH.into());
+        }
+        let dest = dir.join(&m.sha256);
+        // One there without its app is broken: this one takes its place.
+        match dest.join(APP).is_dir() {
+            true => Ok(()),
+            false => download::place(stage, &dest),
+        }
+    })
 }
 
 /// The download as Settings shows it: `{kind: absent|going|failed|ready}`, and the pin's size; none

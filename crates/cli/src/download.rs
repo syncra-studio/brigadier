@@ -1,15 +1,15 @@
-//! A helper downloaded on first use, as computer use's and the simulator's are: the zip its build
-//! pins by length and sha256, then, on macOS, the app's signature against the pinned cdhash.
+//! A helper downloaded on first use, as computer use's, the simulator's and voice's are: the zip its
+//! build pins by length and sha256, then, on macOS, the app's signature against the pinned cdhash.
 
 use brigadier_core::adapters::setup;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::Duration;
-use std::{fs, thread};
+use std::{fs, process, thread};
 
 /// The pinned zip, and the words a failure says.
 pub(crate) struct Zip<'a> {
@@ -138,6 +138,93 @@ pub(crate) fn seal(m: &Value) -> Option<String> {
 pub(crate) fn hex(v: &Value, n: usize) -> Option<String> {
     let s = v.as_str()?.to_ascii_lowercase();
     (s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit())).then_some(s)
+}
+
+/// The helper's name, and what a failed download of it says.
+pub(crate) struct Words<'a> {
+    pub name: &'a str,
+    pub offline: &'a str,
+    pub mismatch: &'a str,
+}
+
+/// Downloads the pinned zip into `dir`, then has `finish` unpack it from the first path to the
+/// second, check it there and put it in place; its last word is what a full disk says. Then what
+/// the download left and other builds' helpers go.
+pub(crate) fn install<S>(
+    dir: &Path,
+    w: &Words,
+    m: &Pinned<S>,
+    progress: &dyn Fn(u64),
+    finish: &dyn Fn(&Path, &Path, &str) -> Result<(), String>,
+) -> Result<(), String> {
+    let part = dir.join(format!(".part-{}", process::id()));
+    let stage = dir.join(format!(".stage-{}", process::id()));
+    let done = (|| {
+        // shortcut: room for the zip and its app at 3× the zip, unmeasured; measure if it ever falls short.
+        let need = m.size * 4;
+        let no_space = format!(
+            "Not enough disk space to download {}: it needs {} MB free.",
+            w.name,
+            need.div_ceil(1_000_000)
+        );
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        if brigadier_core::os::free_bytes(dir).is_some_and(|free| free < need) {
+            return Err(no_space);
+        }
+        let z = Zip {
+            name: w.name,
+            url: &m.url,
+            size: m.size,
+            sha256: &m.sha256,
+            offline: w.offline,
+            mismatch: w.mismatch,
+            no_space: &no_space,
+        };
+        zip(&z, &part, progress)?;
+        finish(&part, &stage, &no_space)
+    })();
+    let _ = fs::remove_file(&part);
+    let _ = fs::remove_dir_all(&stage);
+    if done.is_ok() {
+        sweep(dir, &m.sha256);
+    }
+    done
+}
+
+/// Unpacks `part` into `stage`: a zip on macOS and Windows, a tar.gz on Linux, where stock systems
+/// have tar but no unzip.
+pub(crate) fn unpack(name: &str, part: &Path, stage: &Path, no_space: &str) -> Result<(), String> {
+    fs::create_dir_all(stage).map_err(|e| e.to_string())?;
+    let mut unpack = match std::env::consts::OS {
+        "macos" => {
+            let mut c = Command::new("/usr/bin/ditto");
+            c.args(["-x", "-k"]).arg(part).arg(stage);
+            c
+        }
+        os => {
+            let tar = match os {
+                "windows" => {
+                    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into()))
+                        .join("System32\\tar.exe")
+                }
+                _ => "tar".into(),
+            };
+            let mut c = brigadier_frames::spawn::windowless(tar);
+            c.arg("-xf").arg(part).arg("-C").arg(stage);
+            c
+        }
+    };
+    match setup::run(&mut unpack, 300) {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => Err(no_space.into()),
+        _ => Err(format!("Couldn't unpack {name}. Try again.")),
+    }
+}
+
+/// Puts the checked `stage` at `dest`, in place of whatever is there.
+pub(crate) fn place(stage: &Path, dest: &Path) -> Result<(), String> {
+    let _ = fs::remove_dir_all(dest).or_else(|_| fs::remove_file(dest));
+    fs::rename(stage, dest).map_err(|e| e.to_string())
 }
 
 /// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.
