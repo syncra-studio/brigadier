@@ -14,7 +14,7 @@ export const LIMITS = {
   perSecond: 240,
 } as const;
 
-/** A press of one of the canvas's own keys: the zooms, Hand and Comment. */
+/** A press of one of the canvas's own keys: the zooms and Comment. */
 export type CanvasKey = { key: string; code: string; cmd: boolean; shift: boolean };
 
 export type DesignPin = { n: number; x: number; y: number };

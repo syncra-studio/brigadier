@@ -1,5 +1,5 @@
 // What floats over the Mockups tab's designs: its rounds to switch between, and what the chat's strip has for one played.
-import type { MouseEvent, ReactNode } from "react";
+import type { MouseEvent } from "react";
 
 import { type Board, type BoardFrame, designOf, roundsOf } from "../../../shared/mockup";
 import { hasLook, isDone, roundDesigns, stillOf } from "../../../shared/rounds";
@@ -8,7 +8,7 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
 import { Segmented } from "../components/segmented";
-import { ChevronDown, Comment, Grid, SidebarSpinner } from "../icons";
+import { ChevronDown, ChevronLeft, ChevronRight, Comment, Grid, SidebarSpinner } from "../icons";
 import { CopyDesign } from "./controls";
 
 /** Drawn before a design had a page of its own: its address was a server's, long gone. */
@@ -50,8 +50,8 @@ export function RoundPicker({ rounds, round, drawing, onChange }: { rounds: read
   );
 }
 
-/** On the chat's strip while a design is played: back to all of them, which one it is, and what to do with it. */
-export function PlayTools({ board, frame, commenting, offline, onPlay, onComment, onClose }: { board: Board; frame: BoardFrame; commenting: boolean; offline: boolean; onPlay: (frame: BoardFrame, round: number) => void; onComment: () => void; onClose: () => void }) {
+/** On the chat's strip while a design is played: back to all of them, the ones beside it in its round, which one it is, and what to do with it. */
+export function PlayTools({ board, frame, comment, onPlay, onTurn, onClose }: { board: Board; frame: BoardFrame; comment: CommentToolProps; onPlay: (frame: BoardFrame, round: number) => void; /** Undefined with nothing to turn to. */ onTurn?: (by: 1 | -1) => void; onClose: () => void }) {
   const rounds = roundsOf(board)
     .toReversed()
     .map((each) => ({ round: each, frames: roundDesigns(board, each).flatMap((design) => (isDone(design) && canSee(design.frame) ? [design.frame] : [])) }))
@@ -63,6 +63,13 @@ export function PlayTools({ board, frame, commenting, offline, onPlay, onComment
   return (
     <>
       <TooltipIconButton tooltip="All designs" shortcut="Esc" side="top" size="icon-round" className="size-7!" onMouseDown={keepFocus} onClick={onClose}><Grid /></TooltipIconButton>
+      {/* Before the name, so they stay under the pointer whatever its length. */}
+      {onTurn && (
+        <span className="minichat-wide flex">
+          <TooltipIconButton tooltip="Previous design" shortcut="←" side="top" size="icon-round" className="size-7!" onMouseDown={keepFocus} onClick={() => onTurn(-1)}><ChevronLeft /></TooltipIconButton>
+          <TooltipIconButton tooltip="Next design" shortcut="→" side="top" size="icon-round" className="size-7!" onMouseDown={keepFocus} onClick={() => onTurn(1)}><ChevronRight /></TooltipIconButton>
+        </span>
+      )}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="max-w-44 min-w-0 rounded-capsule text-sm! font-medium" />}>
           <span className="min-w-0 truncate">{frame.name}</span>
@@ -87,11 +94,14 @@ export function PlayTools({ board, frame, commenting, offline, onPlay, onComment
         </DropdownMenuContent>
       </DropdownMenu>
       <span className="minichat-wide flex"><CopyDesign shot={designOf(frame).shot} /></span>
-      <span className="minichat-comment flex"><Tool label="Comment" press="C" on={commenting} disabled={offline} onClick={onComment}><Comment /></Tool></span>
+      <span className="minichat-comment flex"><CommentTool {...comment} /></span>
     </>
   );
 }
 
-export const Tool = ({ label, press, on, disabled, onClick, children }: { label: string; press: string; on: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) => (
-  <button type="button" aria-label={label} aria-pressed={on} title={`${label}  ${press}`} disabled={disabled} onMouseDown={keepFocus} onClick={onClick} className={cx("tool-btn cursor-pointer focus-visible:focus-ring disabled:opacity-disabled", on && "tool-on")}>{children}</button>
+/** Why a design takes no comments. */
+export const NOT_YET = "You can comment once it’s finished";
+type CommentToolProps = { on: boolean; /** Whether there is a finished design to comment on. */ finished: boolean; offline: boolean; onClick: () => void };
+export const CommentTool = ({ on, finished, offline, onClick }: CommentToolProps) => (
+  <button type="button" aria-label="Comment" aria-pressed={on} title={finished ? "Comment  C" : NOT_YET} disabled={!finished || offline} onMouseDown={keepFocus} onClick={onClick} className={cx("tool-btn cursor-pointer focus-visible:focus-ring disabled:cursor-default disabled:opacity-disabled", on && "tool-on")}><Comment /></button>
 );

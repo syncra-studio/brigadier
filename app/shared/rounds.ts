@@ -1,7 +1,7 @@
 // A round of designs as it stands, for both apps: what is done to each design now, and what there is of it to look at.
 // All of it is read off the board, so a chat's cards, the Mockups tab and their marks never differ.
 import { buildOf, features } from "./board";
-import { type Board, type BoardAgent, type BoardFrame, designOf, directionsOf, isDrawn, lastRound, roundOf, roundsOf, stateOf } from "./mockup";
+import { type Board, type BoardAgent, type BoardFrame, designOf, directionsOf, isDraft, isDrawn, lastRound, roundOf, roundsOf, stateOf } from "./mockup";
 import type { DrawingStep } from "./rows";
 import { onHand, type Worker } from "./workers";
 
@@ -24,6 +24,8 @@ export function roundHead(board: Board, round: number): { title: string; rest: s
 export const nameOf = (board: Board, { frame, is }: RoundDesign) => frame.name || (is === "next" ? "Finding ideas" : board.title || `Round ${roundOf(frame)}`);
 /** Whether it is done, to use and to build. */
 export const isDone = ({ is }: RoundDesign) => is === "ready" || is === "building" || is === "built" || is === "passed";
+/** Whether it can be commented on: once its round ends, as its next look would leave a comment at the wrong spot. */
+export const takesComments = (board: Board, design: RoundDesign) => isDone(design) && !isDraft(board, design.frame.id);
 /** Its picture for a card in the chat: the whole one where it has no small one. */
 export const stillOf = (frame: BoardFrame) => frame.small || frame.shot || "";
 /** Who draws the board's designs now. */

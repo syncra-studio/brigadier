@@ -31,10 +31,10 @@ function gridOf(count: number, size: Size, tall: number, room: Size): { cols: nu
 const grids = new Map<string, { at: string; cols: number; row: number }>();
 
 /** The canvas under the designs: the engine's stage and world, and what moves them. `what` is what's on it: `count` places, their first screens of a size, some still `coming`. */
-export function useCanvas(on: boolean, canvas: string, what: string, count: number, size: Size, coming: boolean, tool: "hand" | "comment" | null) {
+export function useCanvas(on: boolean, canvas: string, what: string, count: number, size: Size, coming: boolean, commenting: boolean) {
   const pane = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
-  const [space, setSpace] = useState(false);
+  const [held, setSpace] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [cols, setCols] = useState(0);
   const [row, setRow] = useState(ROW);
@@ -45,7 +45,6 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   // Used since the last fit: a design that grows from a click in it stays where it is.
   const used = useRef(false);
-  const held = space || tool === "hand";
 
   const fit = (dur?: number, across = cols) => {
     used.current = false;
@@ -128,7 +127,7 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
       hold();
       drag.current = null;
       // A press on a design to comment on it is its own.
-      if (event.button === 0 && !held && at.closest(tool === "comment" ? "button, .design-box" : "button, .design-beside")) return;
+      if (event.button === 0 && !held && at.closest(commenting ? "button, .design-box" : "button, .design-beside")) return;
       drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     },
     onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {

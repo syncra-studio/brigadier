@@ -302,7 +302,7 @@ const helper = (pin: string) => String.raw`(() => {
     if (event.defaultPrevented || event.isComposing || event.altKey) return;
     const cmd = event.ctrlKey || event.metaKey, shift = event.shiftKey;
     const typed = elOf(event)?.closest("input, textarea, select, [contenteditable]");
-    if (canvas && (cmd ? event.code === "Digit0" || /^[-_=+]$/.test(event.key) : !typed && (shift ? event.code === "Digit1" : /^[hc]$/i.test(event.key)))) {
+    if (canvas && (cmd ? event.code === "Digit0" || /^[-_=+]$/.test(event.key) : !typed && (shift ? event.code === "Digit1" : /^c$/i.test(event.key)))) {
       event.preventDefault();
       say({ type: "press", key: event.key, code: event.code, cmd, shift });
     }
