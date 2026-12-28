@@ -98,9 +98,6 @@ impl Adapter for OpenCode {
     fn access(&self, check: &Value, model: &Value) -> super::Access {
         models::access(check, model)
     }
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Defaults
-    }
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
         ("opencode", &[".opencode/bin"])
     }

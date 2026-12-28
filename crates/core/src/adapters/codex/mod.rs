@@ -53,13 +53,8 @@ impl Adapter for Codex {
         self.glance(models)
     }
 
-    // `agents.default_subagent_*` are defaults its `spawn_agent` overrides [D376].
     fn draws_first(&self) -> bool {
         true
-    }
-
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Defaults
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {

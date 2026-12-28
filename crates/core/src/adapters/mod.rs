@@ -27,8 +27,8 @@ pub use files::{
     user_hooks, uuid, uuid_of,
 };
 pub use model::{
-    Access, Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, is_free_plan,
-    iso_ms, map_effort, mark_superseded, sort_efforts,
+    Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, iso_ms,
+    map_effort, mark_superseded, sort_efforts,
 };
 pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
@@ -446,14 +446,6 @@ pub trait Adapter: Sync {
     /// Whether image work goes to its models first [D337].
     fn draws_first(&self) -> bool {
         false
-    }
-    /// What its CLI lets the rules make of its own subagents [D376].
-    fn subagents(&self) -> Subagents {
-        Subagents::Untold
-    }
-    /// The model a launch of `spec` runs, where it names one when none is picked [D376].
-    fn runs(&self, spec: &Spec) -> Option<String> {
-        spec.model.clone()
     }
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {

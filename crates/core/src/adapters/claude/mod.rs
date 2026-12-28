@@ -49,10 +49,6 @@ impl Adapter for Claude {
         true
     }
 
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Barred
-    }
-
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
         ("claude", &[".local/bin"])
     }

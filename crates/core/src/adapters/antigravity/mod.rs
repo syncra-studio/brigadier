@@ -50,10 +50,6 @@ impl Adapter for Antigravity {
         true
     }
 
-    fn subagents(&self) -> super::Subagents {
-        super::Subagents::Untold
-    }
-
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
         #[cfg(windows)]
         return ("agy", &["AppData/Local/agy/bin", ".local/bin", ".agy/bin"]);

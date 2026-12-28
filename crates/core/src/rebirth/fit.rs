@@ -2,7 +2,7 @@
 
 use super::backend;
 use crate::fold::Fold;
-use crate::{Spec, adapters, as_run};
+use crate::{Spec, as_run};
 use serde_json::Value;
 
 /// The line a conversation is reborn at, after a turn ends: 120k tokens, or 60% of a smaller window.
@@ -27,8 +27,7 @@ pub fn ceiling(window: Option<u64>) -> u64 {
 /// the window its CLI last reported for that model, else its list's, as each CLI caps its
 /// own compaction at its model's real window; none known, the line plus 45k.
 pub fn net(spec: &Spec, b: &str) -> u64 {
-    let model = adapters::get(b).and_then(|a| a.runs(spec));
-    let row = listed(spec, b, model.as_deref()).unwrap_or_default();
+    let row = listed(spec, b, spec.model.as_deref()).unwrap_or_default();
     ceiling(seen(spec, b).or(row["window"].as_u64()))
 }
 
