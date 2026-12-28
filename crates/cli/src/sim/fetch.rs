@@ -196,6 +196,7 @@ fn download(data: &Path, m: &Pinned<Seal>) -> Result<(), String> {
         }
     };
     download::install(&dir, &words, m, &progress, &|part, stage, no_space| {
+        fs::create_dir_all(stage).map_err(|e| e.to_string())?;
         download::unpack(NAME, part, stage, no_space)?;
         if !sealed(&stage.join(APP), m) {
             return Err(MISMATCH.into());

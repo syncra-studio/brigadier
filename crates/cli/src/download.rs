@@ -192,9 +192,8 @@ pub(crate) fn install<S>(
 }
 
 /// Unpacks `part` into `stage`: a zip on macOS and Windows, a tar.gz on Linux, where stock systems
-/// have tar but no unzip.
+/// have tar but no unzip. ditto makes `stage` itself; tar needs it there.
 pub(crate) fn unpack(name: &str, part: &Path, stage: &Path, no_space: &str) -> Result<(), String> {
-    fs::create_dir_all(stage).map_err(|e| e.to_string())?;
     let mut unpack = match std::env::consts::OS {
         "macos" => {
             let mut c = Command::new("/usr/bin/ditto");

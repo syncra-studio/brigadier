@@ -62,6 +62,7 @@ pub(super) fn fetch(root: &Path, offline: &str, mismatch: &str) -> Result<(), St
         mismatch,
     };
     download::install(&base, &words, &m, &|_| {}, &|part, stage, no_space| {
+        fs::create_dir_all(stage).map_err(|e| e.to_string())?;
         download::unpack(HELPER_NAME, part, stage, no_space)?;
         if !sealed(&stage.join(HELPER_APP), &m) {
             return Err(mismatch.into());
