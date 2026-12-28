@@ -27,7 +27,7 @@ mod rules;
 mod sync;
 mod words;
 
-pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
+pub(crate) use hold::{ask, due, held, real, refuses, stopped, stops, unbriefed};
 pub(crate) use jobs::{REVIEW, picked};
 pub(crate) use now::current_now;
 pub(crate) use pick::{next, resolve};

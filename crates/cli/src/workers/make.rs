@@ -5,7 +5,8 @@
 use super::brief::{edits, fixed_line, land_line, say, sh};
 use super::lead::LEAD_ONLY;
 use super::{
-    Link, Record, closing, family_lock, git, place, record, refuse, result, save, write_json,
+    Link, Record, closing, family_lock, git, place, record, refuse, relink, result, save,
+    write_json,
 };
 use crate::{control, models, owner, routing, settings};
 use brigadier_core::{self as core, Spec, adapters, projects};
@@ -299,9 +300,14 @@ pub(crate) fn begin(data: &Path, pid: &str, wid: &str) {
                 if r.state == "failed" {
                     result::failed(&data, &pid, &r);
                 }
-            } else if let Some(mut l) = super::link(&data, &wid).filter(|l| l.last.is_null()) {
-                l.last = json!({"how": "stopped", "at": log::now_ms()});
-                let _ = write_json(&core::session_dir(&data, &wid).join("worker.json"), &l);
+            } else {
+                let _ = relink(&data, &wid, |l| {
+                    let open = l.last.is_null();
+                    if open {
+                        l.last = json!({"how": "stopped", "at": log::now_ms()});
+                    }
+                    open
+                });
             }
         }
     });

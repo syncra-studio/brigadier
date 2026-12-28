@@ -202,13 +202,16 @@ pub(super) fn reply(
     json!({"ok": true, "mid": out.mid, "done": false, "text": text})
 }
 
-/// Worker `id`'s turn by message `mid` reports to its lead, as its brief's does.
+/// Worker `id`'s turn by message `mid` reports to its lead, as its brief's does. Under its queue
+/// lock, which adding the message holds.
 pub(super) fn reports(data: &Path, id: &str, mid: &str) -> io::Result<()> {
-    let Some(mut l) = workers::link(data, id).filter(|l| !l.report.iter().any(|t| t == mid)) else {
-        return Ok(());
-    };
-    l.report.push(mid.into());
-    workers::write_json(&core::session_dir(data, id).join("worker.json"), &l)
+    workers::relinked(data, id, |l| {
+        let new = !l.report.iter().any(|t| t == mid);
+        if new {
+            l.report.push(mid.into());
+        }
+        new
+    })
 }
 
 /// Whether worker `id` ended its turn to wait on another session, not a worker of its own: its

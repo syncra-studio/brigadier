@@ -7,7 +7,7 @@
 
 use super::{
     below, busy, end, ended, family_lock, halt, link, make, merge, note, outcomes, place, record,
-    refuse, working, write_json,
+    refuse, relink, relinked, working,
 };
 use crate::arg;
 use brigadier_core::{self as core};
@@ -176,12 +176,10 @@ fn pause(data: &Path, top: &str, wid: &str) -> Value {
     let unmark = || -> io::Result<()> {
         let (root, _) = place(data, wid);
         let _family = family_lock(data, &root)?;
-        let _queue = crate::queue::hold(&dir)?;
-        if let Some(mut l) = link(data, wid) {
+        relink(data, wid, |l| {
             l.paused = false;
-            write_json(&dir.join("worker.json"), &l)?;
-        }
-        Ok(())
+            true
+        })
     };
     // Check liveness and mark `paused = true` under one lock so a concurrent `end` can't slip in.
     let before = {
@@ -192,7 +190,7 @@ fn pause(data: &Path, top: &str, wid: &str) -> Value {
         let Ok(_queue) = crate::queue::hold(&dir) else {
             return refuse("Couldn't pause the worker");
         };
-        let Some(mut l) = link(data, wid) else {
+        let Some(l) = link(data, wid) else {
             return refuse("the worker has ended");
         };
         if l.paused {
@@ -211,12 +209,14 @@ fn pause(data: &Path, top: &str, wid: &str) -> Value {
         if !busy(data, wid) && !crate::sessions::working(data, wid, &procs::all()) {
             return refuse("the worker isn't running");
         }
-        let last = l.last.clone();
-        l.paused = true;
-        if let Err(e) = write_json(&dir.join("worker.json"), &l) {
+        let marked = relinked(data, wid, |l| {
+            l.paused = true;
+            true
+        });
+        if let Err(e) = marked {
             return refuse(&e.to_string());
         }
-        last
+        l.last
     };
     if let Err(e) = halt(data, top, wid, "pause") {
         let _ = unmark();
@@ -275,8 +275,7 @@ fn resume(data: &Path, wid: &str) -> Value {
     };
     // Only the continue reports back, once what was held went before it: one result at the end.
     // Read again under its queue lock: a review or a peer may have changed it meanwhile.
-    let wrote = crate::queue::hold(&dir).and_then(|_queue| {
-        let mut l = link(data, wid).unwrap_or(l);
+    let wrote = relink(data, wid, |l| {
         if l.review["state"] == "sent" {
             let mut on = l.review["fix_on"].as_array().cloned().unwrap_or_default();
             if !on.iter().any(|x| x == &cid) {
@@ -285,7 +284,7 @@ fn resume(data: &Path, wid: &str) -> Value {
             l.review["fix_on"] = on.into();
         }
         (l.report, l.paused, l.last) = (vec![cid], false, Value::Null);
-        write_json(&dir.join("worker.json"), &l)
+        true
     });
     if let Err(e) = wrote {
         return refuse(&e.to_string());

@@ -350,11 +350,12 @@ pub(super) fn resume(data: &Path, wid: &str) -> io::Result<Value> {
 }
 
 /// A worker's `ran` after a move within its job or the user's call on its hold [D2037, D2041].
-pub(crate) fn set_ran(data: &Path, wid: &str, ran: Value) -> io::Result<()> {
-    let mut l = workers::link(data, wid).ok_or_else(|| io::Error::other("not a worker"))?;
-    l.ran = ran;
-    workers::write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
-    Ok(())
+fn set_ran(data: &Path, wid: &str, ran: Value) -> io::Result<()> {
+    workers::link(data, wid).ok_or_else(|| io::Error::other("not a worker"))?;
+    workers::relink(data, wid, |l| {
+        l.ran = ran;
+        true
+    })
 }
 
 /// The model its CLI said a worker's pick runs, by its own id, kept on its `ran` once: a move

@@ -400,9 +400,12 @@ fn attempt(
     if some("gained") || some("lost") {
         target.connections = c;
     }
-    // A fix turn's queue lock is taken before the fence, as a send and a rewind take them [JR-FX2].
+    // The queue lock a fix turn's mark or a worker's save needs is taken before the fence, as a
+    // send and a rewind take them [JR-FX2].
     let fix = link.as_ref().filter(|l| l.review["fix"].is_string());
-    let queue = fix.map(|_| crate::queue::hold(&spec.dir)).transpose()?;
+    let saves = worker && !ran.is_null();
+    let queue = (saves || fix.is_some()).then(|| crate::queue::hold(&spec.dir));
+    let queue = queue.transpose()?;
     let (_fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
@@ -423,7 +426,8 @@ fn attempt(
         let fix = l.review["fix"].as_str().filter(|_| next.is_some());
         crate::workers::handing(data, id, fix)?;
     }
-    drop(queue);
+    // Kept to the save, so a later switch's never comes before it.
+    let _queue = queue.filter(|_| saves);
     // Its limited turn's end, as a send's `before` takes it: this launch is no send, and the
     // daemon's own pass may come only after it, when the next turn has begun.
     core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
@@ -435,9 +439,12 @@ fn attempt(
         crate::queue::late(data, id);
     }
     // The turn it carries on reports in place of the one cut, by the log [D2041].
-    if reply["ok"] == true && worker && !ran.is_null() {
+    if reply["ok"] == true && saves {
         let why = ran["fell_back"].as_str().map(String::from);
-        crate::routing::set_ran(data, id, ran)?;
+        crate::workers::relinked(data, id, |l| {
+            l.ran = ran;
+            true
+        })?;
         let key = format!("moved:{}", log::now_ms());
         crate::accounts::told(data, id, why.as_deref(), &key)?;
     }
