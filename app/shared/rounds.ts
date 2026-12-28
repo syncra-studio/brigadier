@@ -76,7 +76,7 @@ export const works = ({ now }: News) => now === "drawing" || now === "building";
 export function newsOfAll(board: Board | null | undefined, workers: readonly Worker[]): { board: Board; news: News | null }[] {
   const all = features(board).map((board) => {
     const news = newsOf(board);
-    const said = news && works(news) && board.agents.some(({ id }) => workers.some((worker) => worker.id === id && onHand(worker)));
+    const said = news && works(news) && board.agents.some(({ id, role }) => role === (news.now === "building" ? "builder" : "designer") && workers.some((worker) => worker.id === id && onHand(worker)));
     return { board, news: said ? null : news };
   });
   const made = all.filter(({ news }) => news && works(news));
