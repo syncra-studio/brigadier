@@ -27,8 +27,9 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
             let ep = format!("{base_ep}/comments?pagelen=100");
             api_json(&auth, &repo.host, "GET", &ep, None, GH_SECS)
         });
+        // Bitbucket refuses more than 50 here.
         let a = s.spawn(|| {
-            let ep = format!("{base_ep}/activity?pagelen=100");
+            let ep = format!("{base_ep}/activity?pagelen=50");
             api_json(&auth, &repo.host, "GET", &ep, None, GH_SECS)
         });
         (
