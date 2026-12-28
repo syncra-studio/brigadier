@@ -16,7 +16,7 @@ mod server;
 use super::setup::run as bounded;
 use super::{
     Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, ModelInfo, Retune, Rewound,
-    Timing, base_env, home_path, s, sha1, uuid, version,
+    base_env, home_path, s, sha1, uuid, version,
 };
 use crate::Spec;
 use control::{answers, before_2, message, model_ref, rules, stopped};
@@ -225,9 +225,6 @@ impl Adapter for OpenCode {
         })
     }
 
-    fn per_turn(&self) -> bool {
-        false
-    }
     /// Its own inbox is the strip (research/opencode §2) [D65 Q19].
     fn inbox(&self) -> bool {
         true
@@ -235,10 +232,6 @@ impl Adapter for OpenCode {
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]
-    }
-    /// Each line to the helper is one request to its server, applied only once its reply names it.
-    fn acks(&self) -> bool {
-        true
     }
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
@@ -283,12 +276,7 @@ impl Adapter for OpenCode {
 
     /// Auto as its own per-tool rules [D130].
     fn can(&self) -> Can {
-        Can {
-            steer: true,
-            stop: true,
-            resume: true,
-            levels: &["ask", "auto", "full"],
-        }
+        Can::ALL
     }
 
     /// A new model, effort or level goes to the idle session as its own requests, each confirmed
@@ -389,14 +377,6 @@ impl Adapter for OpenCode {
             _ => events.push(Event::Unknown(line.into())),
         }
         events
-    }
-
-    fn timing(&self) -> Timing {
-        Timing {
-            silent_ms: 20_000,
-            stall_ms: 120_000,
-            no_start_ms: 30_000,
-        }
     }
 
     /// Its commands' output files, as the session recorded them, only ever in its shell folder;

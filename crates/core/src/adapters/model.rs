@@ -314,6 +314,21 @@ pub enum Access {
 }
 
 impl Access {
+    /// By a check that says "API key" for a key's sign-in, and names its plan for a subscription's.
+    pub fn of(check: &Value, model: &Value) -> Self {
+        if model["local"] == true {
+            return Self::Local;
+        }
+        if check["how"] == "API key" {
+            return Self::PayPerUse;
+        }
+        match check["plan"].as_str().filter(|p| !p.is_empty()) {
+            Some(p) if is_free_plan(p) => Self::Free,
+            Some(_) => Self::Covered,
+            None => Self::Unknown,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Covered => "covered",

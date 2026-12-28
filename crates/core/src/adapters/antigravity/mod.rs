@@ -31,7 +31,7 @@ impl Adapter for Antigravity {
     }
 
     fn access(&self, check: &Value, model: &Value) -> super::Access {
-        models::access(check, model)
+        super::Access::of(check, model)
     }
 
     fn maker(&self, model: &str) -> Option<&'static str> {
@@ -117,15 +117,7 @@ impl Adapter for Antigravity {
         })
     }
 
-    fn per_turn(&self) -> bool {
-        false
-    }
-
     fn warms(&self) -> bool {
-        true
-    }
-
-    fn acks(&self) -> bool {
         true
     }
 
@@ -148,12 +140,7 @@ impl Adapter for Antigravity {
     }
 
     fn can(&self) -> Can {
-        Can {
-            steer: true,
-            stop: true,
-            resume: true,
-            levels: &["ask", "auto", "full"],
-        }
+        Can::ALL
     }
 
     fn retune(&self, last: &Spec, next: &Spec) -> Retune {
