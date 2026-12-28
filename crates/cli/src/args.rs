@@ -1,6 +1,7 @@
 //! How an app's command is read: its words by place, its options only after its text. `send`,
 //! `queue <id> add` and a start's `--text` carry the user's words, which may read as an option [C65].
 
+use serde_json::Value;
 use std::io;
 
 /// Word `i` of a command, its name the first.
@@ -40,4 +41,10 @@ pub(crate) fn opt<'a>(o: &'a [String], name: &str) -> Option<&'a str> {
 /// Whether switch `name` is among options `o`.
 pub(crate) fn has_opt(o: &[String], name: &str) -> bool {
     at(o, name).is_some()
+}
+
+/// A message's `--parts` among options `o`: the composer's draft as its JSON, chips and files; Null
+/// for plain text [D109].
+pub(crate) fn parts(o: &[String]) -> io::Result<Value> {
+    opt(o, "--parts").map_or(Ok(Value::Null), |p| Ok(serde_json::from_str(p)?))
 }

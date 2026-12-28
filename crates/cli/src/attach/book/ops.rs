@@ -2,10 +2,10 @@
 //! under the message's own lock, so it waits for an attempt under way [D54, C58]. Home's, a new
 //! chat from its row [C65].
 
-use super::args::{has_opt, opt};
+use super::args::{bare, has_opt, opt};
 use super::verdict::there;
 use super::{Going, How, Place, Words, attempt, change, files_of, opts, place, present, settle};
-use crate::{USAGE, arg, flag, has};
+use crate::{USAGE, arg, flag};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::io;
@@ -71,14 +71,10 @@ fn valid(place: &Place, op: &[String], id: &str, cid: &str, queue: bool) -> bool
         }
         (true, Place::Home { .. }) => false,
     };
-    // A queue add's parser reads these anywhere in it (queue.rs), its words too; a send's never.
-    let banned = |b: &&str| {
-        if queue {
-            has(op, b)
-        } else {
-            has_opt(opts(op), b)
-        }
-    };
+    // As its parser reads them, past its words, in the command kept and in what runs of it (`attempt`):
+    // `--chips` taken off with a `--text` for its value bares what that `--text` hid.
+    let ran = bare(op, false);
+    let banned = |b: &&str| has_opt(opts(op), b) || has_opt(opts(&ran), b);
     let to = match place {
         Place::Session(..) => at(1),
         Place::Home { .. } => opt(opts(op), "--home"),

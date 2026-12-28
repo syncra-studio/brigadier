@@ -1,6 +1,7 @@
 //! `send`: the composer's message, and the queue it waits in when it can't go now.
 
-use crate::{arg, control, flag, has, owner, parts, queue, unsent, workers};
+use crate::args::{has_opt, opt, opts};
+use crate::{arg, control, owner, parts, queue, unsent, workers};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::io;
@@ -8,31 +9,32 @@ use std::path::Path;
 
 /// `send`: a message from the composer, at once or steered [D30, D54]. It never answers a card: `answer` does, by its id.
 pub(crate) fn send(data: &Path, args: &[String]) -> io::Result<Value> {
-    let reply = go(data, args);
+    let (reply, o) = (go(data, args), opts(args));
     // Its comments on designs go on the board with it, a lost reply's too; queued, the queue does it.
-    if let Some(cid) = flag(args, "--cid") {
+    if let Some(cid) = opt(o, "--cid") {
         let dir = core::session_dir(data, arg(args, 1)?);
-        crate::relay::mockup::comment(&dir, None, &parts(args)?, cid);
+        crate::relay::mockup::comment(&dir, None, &parts(o)?, cid);
     }
     reply
 }
 
 fn go(data: &Path, args: &[String]) -> io::Result<Value> {
-    let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
+    let o = opts(args);
+    let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(o)?);
     // An edited message sent from the field (`--edited <qid>`): its held copy leaves the queue in this command, so its
     // row never shows there again; one sent or deleted elsewhere meanwhile isn't sent again, but this one's retry is [D75 T2, D363].
-    if let Some(qid) = flag(args, "--edited") {
-        let cid = flag(args, "--cid").ok_or_else(|| io::Error::other(crate::USAGE))?;
+    if let Some(qid) = opt(o, "--edited") {
+        let cid = opt(o, "--cid").ok_or_else(|| io::Error::other(crate::USAGE))?;
         if !queue::claim(data, id, qid, cid).map_err(unsent)? {
             return Ok(json!({"ok": true, "gone": true}));
         }
     }
-    let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
+    let cid = opt(o, "--cid").map_or_else(control::new_cid, String::from);
     // A command typed out in full never steers in: it waits for the turn's end, as a picked one does [D54, D219].
     let typed = || core::message::typed_in(&core::load(data, id)?, text, &parts);
-    if has(args, "--steer") && !has(args, "--behind") && !typed().map_err(unsent)? {
+    if has_opt(o, "--steer") && !has_opt(o, "--behind") && !typed().map_err(unsent)? {
         // A worker's message from its parent's composer brings the parent's files [D3013].
-        if let Some(from) = flag(args, "--from") {
+        if let Some(from) = opt(o, "--from") {
             let dir = core::load(data, id).map_err(unsent)?.dir;
             core::message::take(data, &dir, &parts, Some(from)).map_err(unsent)?;
         }
@@ -55,7 +57,7 @@ fn go(data: &Path, args: &[String]) -> io::Result<Value> {
         }
     }
     let spec = core::load(data, id).map_err(unsent)?;
-    core::message::take(data, &spec.dir, &parts, flag(args, "--from")).map_err(unsent)?;
+    core::message::take(data, &spec.dir, &parts, opt(o, "--from")).map_err(unsent)?;
     owner::ensure(data, &spec).map_err(unsent)?;
     let kept = (!parts.is_null()).then(|| parts.to_string());
     // A block only held open takes it at once, as the next turn in it, as the queue's drain would
@@ -68,8 +70,8 @@ fn go(data: &Path, args: &[String]) -> io::Result<Value> {
     // Nor does what waits after a cut-off run go by itself: this message carries the chat on.
     let stuck = || Ok(queue::cut_off(data, id)? && !queue::goes_on(data, id));
     let behind =
-        has(args, "--behind") || queue::takes(&spec.dir, held) && !stuck().map_err(unsent)?;
-    let reply = match !has(args, "--retry-of") && behind {
+        has_opt(o, "--behind") || queue::takes(&spec.dir, held) && !stuck().map_err(unsent)?;
+    let reply = match !has_opt(o, "--retry-of") && behind {
         true => json!({"ok": false, "error": "busy: a turn is running"}),
         false => control::send(
             data,
@@ -77,9 +79,9 @@ fn go(data: &Path, args: &[String]) -> io::Result<Value> {
             text,
             parts,
             Some(&cid),
-            flag(args, "--backend"),
+            opt(o, "--backend"),
             // A failed turn's message again, after its rewind: it replaces that attempt [D492].
-            flag(args, "--retry-of"),
+            opt(o, "--retry-of"),
             true,
         )?,
     };
@@ -87,17 +89,10 @@ fn go(data: &Path, args: &[String]) -> io::Result<Value> {
     // A command after a pick's hand-off waits for that turn's end too, a retry's as well [D210, D219].
     let handed = reply["handed_off"] == true;
     let busy = reply["error"] == "busy: a turn is running" || handed;
-    if !busy || (has(args, "--retry-of") && !handed) {
+    if !busy || (has_opt(o, "--retry-of") && !handed) {
         return Ok(core::applied(&spec.dir, &cid, reply));
     }
-    queued(
-        data,
-        id,
-        text,
-        &cid,
-        kept.as_deref(),
-        flag(args, "--retry-of"),
-    )
+    queued(data, id, text, &cid, kept.as_deref(), opt(o, "--retry-of"))
 }
 
 /// A message that waits in the queue under its command id: one sent into a turn, or a command

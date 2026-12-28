@@ -73,7 +73,7 @@ pub use brigadier_core::title;
 /// process of its own (a `!` command's end).
 pub static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-use args::arg;
+use args::{arg, parts};
 use attach::book::unsent;
 use brigadier_core::{self as core, adapters, fold};
 use brigadier_frames::{log, procs};
@@ -90,7 +90,6 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-/// A message's `--parts`: the composer's draft as its JSON, chips and files; Null for plain text [D109].
 /// Opens a file, folder or URL with its default app: `open` on macOS, `xdg-open` on Linux.
 #[cfg(unix)]
 pub(crate) fn open(target: impl AsRef<std::ffi::OsStr>) -> io::Result<std::process::ExitStatus> {
@@ -164,10 +163,6 @@ fn shell_open(
     Ok(std::process::ExitStatus::from_raw(u32::from(
         done as isize <= 32,
     )))
-}
-
-pub(crate) fn parts(args: &[String]) -> io::Result<Value> {
-    flag(args, "--parts").map_or(Ok(Value::Null), |p| Ok(serde_json::from_str(p)?))
 }
 
 fn has(args: &[String], name: &str) -> bool {
