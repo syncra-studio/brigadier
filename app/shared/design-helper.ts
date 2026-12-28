@@ -255,8 +255,19 @@ const helper = (pin: string) => String.raw`(() => {
     if (data.type === "canvas") canvas = data.on;
     if (data.type === "pause") document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter((each) => each !== still), ...(data.on ? [still] : [])];
     if (data.type === "pins") pins(data.pins ?? []);
+    else if (data.type === "scroll") {
+      const go = () => scrollTo({ top: Number(data.y), behavior: "instant" });
+      go();
+      // Its frame may not be short again yet, with nothing to scroll.
+      if (scrollY < data.y - 1) {
+        addEventListener("resize", go, { once: true });
+        setTimeout(() => removeEventListener("resize", go), 500);
+      }
+    }
     else if (data.type === "spot") say({ type: "at", x: data.x, y: data.y, under: under(data.x, data.y) });
   });
+
+  addEventListener("scroll", () => ready && say({ type: "scroll", y: scrollY }));
 
   const elOf = (event) => event.composedPath().find((each) => each.nodeType === 1);
   const scrolls = (el, dx, dy) => {

@@ -36,7 +36,7 @@ export function RoundPicker({ rounds, round, drawing, onChange }: { rounds: read
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="rounded-capsule" />}>
           Round {round}
-          {drawing && <Drawing />}
+          {round === drawing && <Drawing />}
           <ChevronDown />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">

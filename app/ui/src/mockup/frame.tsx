@@ -19,6 +19,8 @@ type LiveDesignProps = {
   offline?: boolean;
   /** It fills the Mockups tab, whatever height its page says. */
   playing?: boolean;
+  /** Played and commented on: as tall as it is, scrolled by the tab with its comments. */
+  commented?: boolean;
   /** What its page says, once the frame has done its own part. */
   onMessage?: (message: PageMessage) => void;
   /** Its live frame, for `under`. */
@@ -42,7 +44,7 @@ function spotOf(el: HTMLIFrameElement, { x, y }: { x: number; y: number }) {
 
 /** How long a page has to say it's ready. */
 const START_MS = 10_000;
-function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen, offline = false, playing = false, onMessage, ref, children, onAgain }: LiveDesignProps & { onAgain: () => void }) {
+function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen, offline = false, playing = false, commented = false, onMessage, ref, children, onAgain }: LiveDesignProps & { onAgain: () => void }) {
   const address = designUrl(url, name);
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -50,6 +52,8 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   const hold = useContext(KeptHold);
   const box = useRef<HTMLDivElement>(null);
   const page = useRef<Page>(null);
+  /** How far down the user is in it, played. */
+  const down = useRef(0);
   const phone = screen === "phone";
   // A frame opened in a hidden pane can report zero, clamped to one by pageMessage.
   const measured = height && height > 1 ? height : undefined;
@@ -68,6 +72,7 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
       setBroken(false);
     }
     if (message.type === "error") fail(message.message);
+    if (message.type === "scroll") return void (playing && (down.current = message.y));
     if (!playing && (message.type === "ready" || message.type === "size")) {
       const now = heightOf(address);
       // Grown by a click in it: the thread stays where it is.
@@ -93,6 +98,21 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   useEffect(() => {
     if (ready && page.current) post(page.current.el, { type: "canvas", on: !playing });
   }, [ready, playing, id, address, offline]);
+  // Commented on, the tab scrolls it instead of its page: it stays as far down, there and back.
+  useLayoutEffect(() => {
+    const place = commented && box.current!.closest(".design-place");
+    if (!place) return;
+    // Its height as played, at once: the one it has on the canvas may be too short to be this far down.
+    const said = page.current?.said;
+    if (said && said !== height) return setHeight(said);
+    place.scrollTop = down.current;
+    return () => void (down.current = place.scrollTop);
+  }, [commented, height]);
+  useEffect(() => {
+    if (playing) {
+      if (down.current && page.current) post(page.current.el, { type: "scroll", y: down.current });
+    } else if (!commented) down.current = 0;
+  }, [playing, commented]);
   // Its page has its own size again: time for it to say so.
   useEffect(() => {
     if (playing) return;

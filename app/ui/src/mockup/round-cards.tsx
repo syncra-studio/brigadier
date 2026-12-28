@@ -21,7 +21,7 @@ export function useRoundDesigns(board: Board | null | undefined, round: number):
 /** Opens a round in the Mockups tab, at one of its designs. The newest is followed: the round after it takes its place. */
 export function openRound(session: string, board: Board, round: number, name?: string): void {
   const feature = featureId(board);
-  look(session, feature, { round: round === lastRound(board) ? undefined : round });
+  look(session, feature, { round, newest: lastRound(board) });
   if (name) show(setKey(session, feature, round), name);
   openTab(session, "mockups", String(feature));
 }

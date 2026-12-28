@@ -52,12 +52,13 @@ function SideBySide({ session, feature, active }: Props) {
   const [link, setLink] = useState<string | null>(null);
 
   const fid = board ? featureId(board) : (feature ?? 0);
-  // The newest round, unless the user chose an older one or plays a design of it.
+  // The newest round, unless the user chose an older one since it began or plays a design of it.
   const looked = useLook(session, fid);
   const played = looked?.play;
   const rounds = roundsShown(board), last = lastRound(board);
-  const round = [played?.round, looked?.round].find((each) => each && rounds.includes(each)) ?? last;
-  const lookAt = (next: number, play?: Played) => look(session, fid, { round: next === last ? undefined : next, play });
+  const chose = looked?.newest === last && looked.round && rounds.includes(looked.round) ? looked.round : last;
+  const round = played && rounds.includes(played.round) ? played.round : chose;
+  const lookAt = (next: number, play?: Played) => look(session, fid, { round: next, newest: last, play });
   const set = setKey(session, fid, round);
   const showing = useShowing(set);
   const drawn = directionsOf(board, round);
@@ -150,16 +151,17 @@ function SideBySide({ session, feature, active }: Props) {
     if (document.activeElement?.tagName === "IFRAME") root.current?.focus({ preventScroll: true });
   };
   const stop = () => {
-    flyFrom(play);
+    // Back to all of them: the newest round's, if one began meanwhile.
+    if (chose === round) flyFrom(play);
     setPinning(false);
     show(set, designs[play]!.frame.name);
-    lookAt(round);
+    lookAt(chose);
     root.current?.focus({ preventScroll: true });
   };
   useEffect(() => void (playing && active && (setPinning(false), root.current?.focus({ preventScroll: true }))), [playing, active]);
   // Its design is gone.
   const lost = !!board && !!played && !playing;
-  useEffect(() => void (lost && lookAt(round)), [lost]);
+  useEffect(() => void (lost && lookAt(chose)), [lost]);
   // The round that took the one played further has it ready.
   const newer = playing && designs[play]!.later ? roundDesigns(board!, designs[play]!.later!).find((each) => each.frame.from === designs[play]!.frame.id && isDone(each) && canSee(each.frame))?.frame : undefined;
 
@@ -262,6 +264,7 @@ function SideBySide({ session, feature, active }: Props) {
                       offline={offline || !frame.url || old(frame)}
                       // Commented on, it's as tall as it is and scrolls in the tab, its comments with it.
                       playing={index === play && !commenting}
+                      commented={index === play && commenting}
                       onMessage={(message) => hear(index, message)}
                     >
                       {commenting && !open && <div title={NOT_YET} className="absolute inset-0 z-10 cursor-not-allowed" />}
