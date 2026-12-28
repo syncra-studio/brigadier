@@ -94,7 +94,7 @@ fn err<T>(message: String) -> io::Result<T> {
 
 /// Git in `dir` and nowhere else: what the environment says about another repository is dropped,
 /// as the old app's runner did, and it never prompts.
-pub(crate) fn command(dir: &Path) -> Command {
+pub fn command(dir: &Path) -> Command {
     command_in(dir, None)
 }
 
