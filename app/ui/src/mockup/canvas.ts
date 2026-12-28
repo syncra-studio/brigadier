@@ -27,6 +27,9 @@ function gridOf(count: number, size: Size, tall: number, room: Size): { cols: nu
   return zoom(best) > zoom(count) * CLEARLY ? { cols: best, row: Math.max(ROW, Math.ceil(NAMES / zoom(best))) } : { cols: 0, row: ROW };
 }
 
+/** How each canvas was last laid out, and the pane that was for: one left moved comes back as it was. */
+const grids = new Map<string, { at: string; cols: number; row: number }>();
+
 /** The canvas under the designs: the engine's stage and world, and what moves them. `what` is what's on it: `count` places, their first screens of a size, some still `coming`. */
 export function useCanvas(on: boolean, canvas: string, what: string, count: number, size: Size, coming: boolean, tool: "hand" | "comment" | null) {
   const pane = useRef<HTMLDivElement>(null);
@@ -35,8 +38,10 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
   const [dragging, setDragging] = useState(false);
   const [cols, setCols] = useState(0);
   const [row, setRow] = useState(ROW);
-  /** The canvas and the pane it was last laid out for. */
+  /** The canvas last laid out here. */
   const laid = useRef("");
+  /** One was still to come since it was opened or last fitted by the user: its row stays at the top as the last one lands. */
+  const top = useRef(false);
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   // Used since the last fit: a design that grows from a click in it stays where it is.
   const used = useRef(false);
@@ -47,19 +52,22 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
     const { offsetWidth: w, offsetHeight: h } = world.current!;
     const rounds = pane.current!.parentElement!.querySelector<HTMLElement>("[data-rounds]");
     const one = !across || across >= count;
-    // One still to come is likely a tall page: at the top from the start, the row stays there as it lands.
-    fitTo({ x: 0, y: -HEAD, w, h: one && coming ? Infinity : h + HEAD }, dur, rounds ? rounds.offsetLeft + rounds.offsetWidth : 0, one ? Math.min(h, size.h) + HEAD : undefined);
+    fitTo({ x: 0, y: -HEAD, w, h: one && top.current ? Infinity : h + HEAD }, dur, rounds ? rounds.offsetLeft + rounds.offsetWidth : 0, one ? Math.min(h, size.h) + HEAD : undefined);
   };
   const refit = useEffectEvent(() => atHome() && fit(0));
   const grid = () => gridOf(count, size, Math.max(size.h, ...Array.from(world.current!.children, (el) => (el as HTMLElement).offsetHeight)), roomIn(pane.current!));
   const lay = useEffectEvent(() => {
     const { clientWidth: w, clientHeight: h } = pane.current!;
-    const at = `${canvas} ${w} ${h}`;
-    // Once the user has moved, only another canvas or another size of the pane lays it out again.
-    if (!w || !h || (laid.current === at && (used.current || !atHome()))) return;
-    laid.current = at;
-    const next = grid();
-    if (next.cols === cols && next.row === row) return void refit();
+    if (!w || !h) return;
+    if (laid.current !== canvas) used.current = top.current = false;
+    laid.current = canvas;
+    top.current ||= coming;
+    const at = `${w} ${h}`, was = grids.get(canvas);
+    // Once the user has moved, only another size of the pane lays it out again.
+    const stays = was?.at === at && (used.current || !atHome());
+    const next = stays ? was : { at, ...grid() };
+    grids.set(canvas, next);
+    if (next.cols === cols && next.row === row) return void (stays || refit());
     setCols(next.cols);
     setRow(next.row);
   });
@@ -100,7 +108,9 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
   useLayoutEffect(() => void (on && refit()), [cols, row]);
   // The user's own Fit lays out what came since they moved, too.
   const fitAll = () => {
-    const next = grid();
+    const next = grid(), { clientWidth: w, clientHeight: h } = pane.current!;
+    grids.set(canvas, { at: `${w} ${h}`, ...next });
+    top.current = coming;
     flushSync(() => (setCols(next.cols), setRow(next.row)));
     fit(undefined, next.cols);
   };

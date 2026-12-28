@@ -5271,11 +5271,13 @@
 .design-box > .frame-status {
   flex-shrink: 0;
   min-width: 0;
-  scale: var(--inv);
 }
-/* It stays inside its design: its words give way first, then its icon, and the time or the button at its end is kept. */
+/* It stays inside its design: its words give way first, then its icon, and the time or the button at its end is kept.
+   In one under 96 screen px wide it shrinks with it. */
 .board-world .design-box > :is(.frame-status, p:not([role])) {
-  max-width: calc(100% * var(--z));
+  --pill: min(var(--inv), var(--fw) / 96px);
+  max-width: calc(100% / var(--pill));
+  scale: var(--pill);
   & > span {
     justify-content: flex-end;
     overflow: clip;
