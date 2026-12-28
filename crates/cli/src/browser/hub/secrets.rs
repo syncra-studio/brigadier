@@ -2,7 +2,7 @@
 //! sub-profiles (`subprofile`) for `brigadier browser`. Secrets stay inside Rust and travel only
 //! to Electron's main process on an approved fill; agents receive only opaque ids and receipts.
 
-use super::cards::{CARDS, Card, page, page_site};
+use super::cards::{CARDS, Card, Heard, page, page_site, put_up};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
@@ -140,83 +140,63 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
     })
     .to_string();
     let request = json!({
-        "id": id,
-        "action": "browser",
-        "outlives": true,
         "reason": prompt,
         "body": "Saved directly to Brigadier's encrypted Keychain store — never sent to the chat or model.",
         "input": input,
         "grant": null,
     });
-    let (to, answer) = mpsc::channel();
-    lock(&CARDS).insert(
-        id.clone(),
-        Card {
-            data: data.into(),
-            session: me.into(),
-            key: None,
-            site: None,
-            approved: json!({"secureForm": true}),
-            question: prompt.to_owned(),
-            tab: String::new(),
-            waiter: Some(to),
-        },
-    );
-    let note =
-        json!({"event": "browser", "item": {"kind": "approval", "id": id, "request": request}});
-    if let Err(e) = host_owner::call(data, me, json!({"op": "note", "data": note})) {
-        lock(&CARDS).remove(&id);
-        return refuse(&format!("Could not ask the user for a secret: {e}"));
-    }
-    let until = Instant::now() + crate::cards::WAIT;
-    while here() && Instant::now() < until {
-        match answer.recv_timeout(Duration::from_millis(500)) {
-            Ok((true, cred_id, _)) => {
-                let cred_id = cred_id.trim();
-                if cred_id.is_empty() {
-                    return refuse(
-                        "No secret was saved. Open Brigadier on desktop to enter secrets securely.",
-                    );
-                }
-                let summary = vault::get_item(data, cred_id)
-                    .ok()
-                    .flatten()
-                    .map(|it| vault::summary(&it));
-                if w.flags.contains("--json") {
-                    return json!({"ok": true, "action": "ask-secret", "credential": summary, "id": cred_id});
-                }
-                let label = summary
-                    .as_ref()
-                    .and_then(|s| s["label"].as_str())
-                    .unwrap_or(cred_id);
-                return json!({
-                    "ok": true,
-                    "text": format!(
-                        "Saved privately to Brigadier's encrypted store as `{cred_id}` ({label}). Fill it on the page with `brigadier browser fill --credential {cred_id}` (the secret never enters this chat)."
-                    )
-                });
-            }
-            Ok((false, why, _)) => {
-                let msg = if why.trim().is_empty() {
-                    "The user declined to enter that secret. Nothing was saved.".to_owned()
-                } else {
-                    format!("The user declined: {why}")
-                };
-                return json!({"ok": true, "text": msg});
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                return refuse("The secure form was closed before the user answered.");
-            }
-            Err(RecvTimeoutError::Timeout) => {}
+    let card = Card {
+        data: data.into(),
+        session: me.into(),
+        key: None,
+        site: None,
+        approved: json!({"secureForm": true}),
+        question: prompt.to_owned(),
+        tab: String::new(),
+        waiter: None,
+    };
+    let cred_id = match put_up(&id, card, request, here) {
+        Ok(Heard::Yes(cred_id)) => cred_id,
+        Ok(Heard::No(why, _)) => {
+            let msg = if why.trim().is_empty() {
+                "The user declined to enter that secret. Nothing was saved.".to_owned()
+            } else {
+                format!("The user declined: {why}")
+            };
+            return json!({"ok": true, "text": msg});
         }
+        Ok(Heard::Gone) => {
+            return refuse("The secure form was closed before the user answered.");
+        }
+        Ok(Heard::Waiting) => {
+            return crate::cards::waiting(
+                prompt,
+                "once the user saves it, list credentials with `brigadier browser credentials` and fill by id.",
+            );
+        }
+        Err(e) => return refuse(&format!("Could not ask the user for a secret: {e}")),
+    };
+    let cred_id = cred_id.trim();
+    if cred_id.is_empty() {
+        return refuse("No secret was saved. Open Brigadier on desktop to enter secrets securely.");
     }
-    if let Some(card) = lock(&CARDS).get_mut(&id) {
-        card.waiter = None;
+    let summary = vault::get_item(data, cred_id)
+        .ok()
+        .flatten()
+        .map(|it| vault::summary(&it));
+    if w.flags.contains("--json") {
+        return json!({"ok": true, "action": "ask-secret", "credential": summary, "id": cred_id});
     }
-    crate::cards::waiting(
-        prompt,
-        "once the user saves it, list credentials with `brigadier browser credentials` and fill by id.",
-    )
+    let label = summary
+        .as_ref()
+        .and_then(|s| s["label"].as_str())
+        .unwrap_or(cred_id);
+    json!({
+        "ok": true,
+        "text": format!(
+            "Saved privately to Brigadier's encrypted store as `{cred_id}` ({label}). Fill it on the page with `brigadier browser fill --credential {cred_id}` (the secret never enters this chat)."
+        )
+    })
 }
 
 fn fill_credential(

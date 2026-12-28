@@ -11,8 +11,9 @@ use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 /// A call: its agent, its tab and the call itself.
 pub(super) type Key = (String, String, String);
@@ -87,6 +88,48 @@ pub(super) fn before(key: &Option<Key>, on: &Value) -> Option<Value> {
     let cards = lock(&CARDS);
     let up = (cards.values()).find(|c| c.key.as_ref() == Some(key) && page(&c.approved) == *on)?;
     Some(crate::cards::still(&up.question))
+}
+
+/// What a call that put a card up heard of it.
+pub(super) enum Heard {
+    /// With what came along: a secure form's saved credential.
+    Yes(String),
+    /// Why, and who said it.
+    No(String, &'static str),
+    /// Its page moved on or closed meanwhile: the card went with it.
+    Gone,
+    /// It's still up: its answer still counts, and comes as a message.
+    Waiting,
+}
+
+/// Puts `card` up as `id`, `request` what it asks, and waits a while for its answer.
+pub(super) fn put_up(
+    id: &str,
+    mut card: Card,
+    request: Value,
+    here: &dyn Fn() -> bool,
+) -> std::io::Result<Heard> {
+    let (to, answer) = mpsc::channel();
+    card.waiter = Some(to);
+    let (data, session) = (card.data.clone(), card.session.clone());
+    lock(&CARDS).insert(id.into(), card);
+    if let Err(e) = crate::cards::raise(&data, &session, id, request) {
+        lock(&CARDS).remove(id);
+        return Err(e);
+    }
+    let until = Instant::now() + crate::cards::WAIT;
+    while here() && Instant::now() < until {
+        match answer.recv_timeout(Duration::from_millis(500)) {
+            Ok((true, said, _)) => return Ok(Heard::Yes(said)),
+            Ok((false, why, who)) => return Ok(Heard::No(why, who)),
+            Err(RecvTimeoutError::Disconnected) => return Ok(Heard::Gone),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+    if let Some(card) = lock(&CARDS).get_mut(id) {
+        card.waiter = None;
+    }
+    Ok(Heard::Waiting)
 }
 
 /// Whether card `id` is this daemon's.
