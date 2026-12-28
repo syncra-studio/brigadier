@@ -211,14 +211,21 @@ pub(super) fn awake(data: &Path) -> bool {
 /// and this refuses it there too.
 pub(super) fn under_gateway(mut pid: i32) -> bool {
     let gateway = GATEWAY.load(Ordering::SeqCst);
+    let mut child = None;
     while gateway > 0 && pid > 1 {
+        let info = brigadier_frames::procs::info(pid);
+        // Windows reuses a dead parent's pid: one not born before its child never started it, and
+        // following it could go round for ever. Elsewhere an orphan gets a new parent.
+        if cfg!(windows) && (info.zip(child)).is_some_and(|(p, start)| p.start_us >= start) {
+            return false;
+        }
         if pid == gateway {
             return true;
         }
-        let Some(info) = brigadier_frames::procs::info(pid) else {
+        let Some(info) = info else {
             return false;
         };
-        pid = info.ppid;
+        (child, pid) = (Some(info.start_us), info.ppid);
     }
     false
 }
