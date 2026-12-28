@@ -30,6 +30,7 @@ mod gitlab_view;
 mod gitlab_write;
 mod prs;
 mod query;
+mod reader;
 mod repo;
 mod review;
 mod row;

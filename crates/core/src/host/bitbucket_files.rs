@@ -1,20 +1,14 @@
-//! Bitbucket Cloud PR changed files diffstat/diff and full file sides [D1030].
+//! Bitbucket Cloud PR changed files diffstat/diff [D1030].
 
 use super::bitbucket_auth::{api_json, api_raw, credential, no_bb};
-use super::review::unapply;
-use super::view::{keep, kept_files, kept_path, kept_view, now_ms};
-use super::{GH_SECS, Pr, Repo, err};
-use crate::adapters::encode;
+use super::view::{keep, kept_path, kept_view, now_ms};
+use super::{Pr, Repo, err};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
 use std::thread;
 
 const FILES_SECS: u64 = 60;
-
-fn encode_repo_path(path: &str) -> String {
-    path.split('/').map(encode).collect::<Vec<_>>().join("/")
-}
 
 /// Splits a raw unified git diff into a map of `path -> patch`.
 fn split_unified_diff(raw: &str) -> HashMap<String, String> {
@@ -135,88 +129,4 @@ pub(super) fn files(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> i
     });
     keep(&kept_path(&pr.dir, other, number, "files.json"), &out);
     Ok(out)
-}
-
-pub(super) fn sides(
-    pr: &Pr,
-    repo: &Repo,
-    other: Option<&str>,
-    number: u64,
-    path: &str,
-) -> io::Result<Value> {
-    let page = kept_view(&pr.dir, other, number);
-    let kept = kept_files(&pr.dir, other, number);
-    let file = kept["files"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|f| f["path"] == path);
-    let head = kept["head"]
-        .as_str()
-        .or_else(|| page["head"].as_str())
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| io::Error::other(format!("#{number} has no head commit.")))?;
-    let base = page["baseSha"]
-        .as_str()
-        .or_else(|| page["base"].as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("");
-    let auth =
-        credential(&pr.data, &repo.host, pr.pick(repo)).ok_or_else(|| io::Error::other(no_bb()))?;
-    let old_path = file.and_then(|f| f["from"].as_str()).unwrap_or(path);
-    let is_deleted = file.is_some_and(|f| f["status"] == "deleted");
-    let is_added = file.is_some_and(|f| f["status"] == "added");
-    let (before_res, after_res) = thread::scope(|s| {
-        let b = s.spawn(|| -> Result<Option<String>, String> {
-            if is_added || base.is_empty() {
-                return Ok(Some(String::new()));
-            }
-            let ep = format!(
-                "repositories/{}/src/{base}/{}",
-                repo.path,
-                encode_repo_path(old_path)
-            );
-            let (st, text) = api_raw(&auth, &repo.host, &ep, GH_SECS)?;
-            if st == 404 {
-                Ok(None)
-            } else if (200..300).contains(&st) {
-                Ok(Some(text))
-            } else {
-                Err(format!(
-                    "Bitbucket ({st}): couldn't read {old_path} at {base}"
-                ))
-            }
-        });
-        let a = s.spawn(|| -> Result<String, String> {
-            if is_deleted {
-                return Ok(String::new());
-            }
-            let ep = format!(
-                "repositories/{}/src/{head}/{}",
-                repo.path,
-                encode_repo_path(path)
-            );
-            let (st, text) = api_raw(&auth, &repo.host, &ep, GH_SECS)?;
-            if (200..300).contains(&st) {
-                Ok(text)
-            } else {
-                Err(format!("Bitbucket ({st}): couldn't read {path} at {head}"))
-            }
-        });
-        (
-            b.join()
-                .unwrap_or_else(|_| Err("Base file read stopped.".into())),
-            a.join()
-                .unwrap_or_else(|_| Err("Head file read stopped.".into())),
-        )
-    });
-    let after = after_res.map_err(io::Error::other)?;
-    let before = match before_res {
-        Ok(Some(b)) => b,
-        _ => file
-            .and_then(|f| f["patch"].as_str())
-            .and_then(|p| unapply(&after, p))
-            .unwrap_or_default(),
-    };
-    Ok(json!({"before": before, "after": after}))
 }
