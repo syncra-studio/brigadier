@@ -170,6 +170,15 @@ pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect::<Map<_, _>>()
         .into();
+    // One the user holds off here stays off, whoever turned it on.
+    let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
+    for k in (theirs.iter().chain([&user]))
+        .filter_map(|t| t["enabledPlugins"].as_object())
+        .flat_map(|all| all.keys())
+        .filter(|k| hidden.plugin(k))
+    {
+        settings["enabledPlugins"][k] = false.into();
+    }
     for (event, groups) in user["hooks"].as_object().into_iter().flatten() {
         let Some(groups) = groups.as_array() else {
             continue;

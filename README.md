@@ -86,7 +86,7 @@ We also timed the apps themselves on Windows, five times each. One rival app ope
 - **Any chat in its own window.** Open as many windows as you like. Every one shows a change at once.
 - **Git built in.** Review, comment on and merge pull requests from GitHub, GitLab and Bitbucket in one place. Nothing commits on its own.
 - **An iPhone app that is not a remote.** Answer, approve, comment on diffs, drive the agent's browser and merge pull requests from your phone, end-to-end encrypted.
-- **Extensions, added once.** Add a skill or an MCP server once, and every agent has it.
+- **Plugins, added once.** Add a skill or an MCP server once, and every agent has it.
 - **Open.** MIT licensed, with GPG-signed releases.
 
 [FEATURES.md](FEATURES.md) lists everything.

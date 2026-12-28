@@ -65,7 +65,7 @@ fn reveal(data: &Path, id: &str) -> io::Result<Value> {
         _ => mods::mod_dir(data, id),
     };
     if !dir.is_dir() {
-        return Err(refuse("That extension isn't installed."));
+        return Err(refuse("That isn't installed."));
     }
     if !crate::reveal(&dir)?.success() {
         return Err(refuse(&format!("Couldn't reveal {}.", dir.display())));

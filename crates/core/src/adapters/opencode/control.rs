@@ -7,6 +7,7 @@ use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 mod naked;
+pub(super) use naked::plugins;
 
 /// The rule files [D11]: its config folder is the session's own and the project's and
 /// `~/.claude`'s are off (`naked`), so OpenCode loads none itself. Its own order: the user's

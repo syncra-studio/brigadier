@@ -267,7 +267,8 @@ fn skills_held(spec: &Spec, fixed: &[Value], linked: &[Value]) -> Map<String, Va
 /// Its plugins' skills, which it lists itself: a plugin loads whole, for its hooks (`hooks::add`).
 pub fn plugin_skills(spec: &Run) -> Vec<Value> {
     let mut all = super::commands::fixed(None, Some(spec));
-    all.retain(|k| k["name"].as_str().is_some_and(|n| n.contains(':')));
+    let hidden = library::hidden(&crate::data_of(spec), library::scope(spec));
+    all.retain(|k| k["name"].as_str().is_some_and(|n| n.contains(':')) && !hidden.has(k));
     all
 }
 

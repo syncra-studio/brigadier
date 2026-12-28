@@ -15,7 +15,7 @@ import { showProject } from "../projects/store";
 import { scheduleDraft, scheduledPageOf, type SchedulePlace, schedulePlace } from "../scheduled/route";
 import { newId } from "../session/store";
 import { settingsPage } from "../settings/pages";
-import { capsView, setCapsView, sheet, type Show, useCapsView } from "../settings/plugins-nav";
+import { sheet, type Show } from "../settings/plugins-nav";
 import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
 import type { SessionRow } from "../sidebar/words";
 import { isPrUrl } from "../../../shared/prs";
@@ -24,7 +24,7 @@ import { CHAT, closeTab, HOME, isSame, openFile, openTab, readTabsOf, replaceTab
 
 /*
  * The trail Back and Forward walk, one for the whole app [D170 replaced]: every page, chat, tab, page in a browser tab,
- * file in a preview tab, Peek, and Settings' or Extensions' page as they were visited, in order. A new place clears what's
+ * file in a preview tab, Peek, and Settings' or Plugins' page as they were visited, in order. A new place clears what's
  * ahead. A page in front steps in its own history while that has any, and the trail follows it. Back past the step that
  * opened a tab closes it, and Forward opens it again. A place gone since (a chat deleted, a tab the user closed, a note
  * deleted) is passed over, so no press is dead.
@@ -47,7 +47,7 @@ type Place = {
   schedule?: SchedulePlace;
   peek?: { from: Peek; url: string };
   settings?: string;
-  caps?: { detail: string | null; show: Show; browse: boolean };
+  caps?: { detail: string | null; show: Show };
   opens?: boolean;
 };
 type Side = -1 | 1;
@@ -116,7 +116,7 @@ function placeNow(): { place: Place; pending: boolean } {
     if (tab && SHOWN.includes(tab.kind)) place.target = tab.kind === "browser" ? addressOf(tab.id, tab.target) : tab.target;
   }
   if (dialog.get().open) place.settings = dialog.get().route;
-  if (sheet.get().open) place.caps = { detail: sheet.get().detail, show: capsView().show, browse: capsView().add === "catalog" };
+  if (sheet.get().open) place.caps = { detail: sheet.get().detail, show: sheet.get().show };
   const on = peek.get();
   if (on && !on.closing) place.peek = { from: on, url: on.url };
   const id = pageOf(place);
@@ -234,7 +234,6 @@ export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
   peek.use();
   dialog.use();
   sheet.use();
-  useCapsView();
   useHistory();
   const now = placeNow();
   const page = useBrowserPage(pageOf(now.place) ?? "");
@@ -435,13 +434,12 @@ function toWeb(id: string, place: Place, forward: boolean): boolean {
   return true;
 }
 
-/** Settings and Extensions as `place` had them, or closed. */
+/** Settings and Plugins as `place` had them, or closed. */
 function laySheets({ settings, caps }: Place): void {
   if (settings !== undefined) return openSettingsRoute(settings);
   if (dialog.get().open) closeSettings();
   if (caps) {
-    setCapsView({ show: caps.show, add: caps.browse ? "catalog" : null });
-    sheet.set({ open: true, detail: caps.detail });
+    sheet.set({ open: true, browse: false, ...caps });
   } else if (sheet.get().open) sheet.set({ ...sheet.get(), open: false });
 }
 

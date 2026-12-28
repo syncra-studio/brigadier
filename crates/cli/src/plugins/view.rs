@@ -1,6 +1,6 @@
 //! `plugins show|reveal <key>`: View, the old app's Open [D582, D600].
 
-use super::{catalog, is, refuse, str};
+use super::{brought, catalog, is, refuse, str};
 use brigadier_core::library;
 use serde_json::{Map, Value, json};
 use std::io;
@@ -33,6 +33,7 @@ pub(super) fn show(data: &Path, key: &str) -> io::Result<Value> {
                 json!({"name": i["name"], "path": format!("{}.json", str(&i["name"])), "text": text}),
             ]
         }
+        None if key.starts_with("plugin:") => brought::files(data, &key["plugin:".len()..]),
         None if !key.starts_with("skillset:") => return Err(gone()),
         _ => (items.iter().filter(|i| i["kind"] == "skill" && is(i, key)))
             .map(|i| {

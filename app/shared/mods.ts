@@ -1,4 +1,4 @@
-// Extensions as Rust's `mods` gives it, shared by both apps.
+// Plugins as Rust's `mods` gives it, shared by both apps.
 
 export type ModStatus = "missing" | "downloading" | "ready" | "failed" | "off";
 

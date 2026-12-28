@@ -70,28 +70,39 @@ pub(super) fn direct(spec: &Run) -> serde_json::Map<String, Value> {
     all
 }
 
+/// The user's plugins on, each a folder in `~/.gemini/config/plugins`.
+pub(super) fn plugins(spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+    let read = |p: PathBuf| super::worker::json_file(&p).unwrap_or_default();
+    let config = cli_home(spec, ".gemini", "config");
+    let set = read(config.join("config.json"));
+    let mut all: Vec<_> = (std::fs::read_dir(config.join("plugins")).into_iter())
+        .flatten()
+        .flatten()
+        .map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            (name, e.path(), "plugin.json")
+        })
+        .filter(|(_, at, _)| at.is_dir())
+        // The user's own switch wins over what the plugin says of itself.
+        .filter(|(name, at, _)| {
+            (set["plugins"][name]["enabled"].as_bool())
+                .unwrap_or_else(|| read(at.join("plugin.json"))["disabled"] != true)
+        })
+        .collect();
+    all.sort();
+    all
+}
+
 /// The MCP servers of `<folder>/.agents/mcp_config.json`, the user's
 /// `~/.gemini/config/mcp_config.json` and each of their plugins that's on.
 pub fn mcp_servers(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
     let read = |p: PathBuf| super::worker::json_file(&p).unwrap_or_default();
     let config = cli_home(spec, ".gemini", "config");
-    let mut plugins: Vec<PathBuf> = (std::fs::read_dir(config.join("plugins")).into_iter())
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    plugins.sort();
-    let set = read(config.join("config.json"));
-    // The user's own switch wins over what the plugin says of itself.
-    plugins.retain(|p| {
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
-        (set["plugins"][&*name]["enabled"].as_bool())
-            .unwrap_or_else(|| read(p.join("plugin.json"))["disabled"] != true)
-    });
+    let plugins = plugins(spec);
     let own = folder.map(|dir| (dir.join(".agents"), false));
     let all = (own.into_iter())
         .chain([(config, false)])
-        .chain(plugins.into_iter().map(|p| (p, true)));
+        .chain(plugins.into_iter().map(|(_, p, _)| (p, true)));
     let mut found = vec![];
     for (dir, plugin) in all {
         let path = dir.join("mcp_config.json");

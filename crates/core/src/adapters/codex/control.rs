@@ -259,7 +259,7 @@ pub(super) mod mapped;
 mod mcp;
 use mcp::naked;
 pub(super) mod veto;
-pub(super) use mcp::skills;
+pub(super) use mcp::{plugins, skills};
 
 /// Its servers in `spec`'s home and folder, including ones that run only inside Codex.
 pub fn servers(spec: &Run) -> Vec<Value> {

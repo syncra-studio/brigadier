@@ -228,6 +228,10 @@ impl Adapter for Antigravity {
         10_016
     }
 
+    fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        servers::plugins(spec)
+    }
+
     fn user_rules(&self) -> Vec<PathBuf> {
         let home = shell_home("GEMINI_HOME", ".gemini");
         vec![home.join("AGENTS.md"), home.join("GEMINI.md")]

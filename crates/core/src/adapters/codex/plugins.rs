@@ -30,7 +30,7 @@ const FEATURES: &[&str] = &[
 ];
 
 /// A plugin name that competes with Brigadier, from any marketplace.
-fn competes(name: &str) -> bool {
+pub(super) fn competes(name: &str) -> bool {
     ["computer-use", "chrome", "browser"]
         .iter()
         .any(|c| name.contains(c))
@@ -45,13 +45,15 @@ pub(super) fn add(spec: &Run, config: &mut Value) {
     for name in BUNDLED {
         off(config, &format!("{name}@openai-bundled"));
     }
+    let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     let cache = super::super::cli_home(spec, ".codex", "plugins/cache");
     for market in dirs(&cache) {
         for plugin in dirs(&market) {
             let name = plugin.file_name().unwrap_or_default().to_string_lossy();
             let market = market.file_name().unwrap_or_default().to_string_lossy();
             let id = format!("{name}@{market}");
-            if competes(&name) {
+            // One that competes, or the user holds off here.
+            if competes(&name) || hidden.plugin(&id) {
                 off(config, &id);
                 continue;
             }

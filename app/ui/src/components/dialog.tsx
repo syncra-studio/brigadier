@@ -63,7 +63,7 @@ function holdFocus(card: HTMLDivElement | null) {
 }
 
 /**
- * A large glass sheet over the window, 80% of it (theme.css's sheet-ground), a rail and a page in it (Extensions, a project's settings): DialogContent's
+ * A large glass sheet over the window, 80% of it (theme.css's sheet-ground), a rail and a page in it (Plugins, a project's settings): DialogContent's
  * `frame`. Its end keeps a strip of its own for the close X, so no page's controls ever sit under or against it.
  */
 export const SHEET_FRAME = "project-dialog sheet-ground gap-0 p-0 pe-11";
@@ -151,7 +151,7 @@ export function DialogDescription({ className, ...props }: Omit<BaseDialog.Descr
 }
 
 /**
- * The large glass sheet over whatever is open, Esc and a click outside closing it: Extensions, Pull requests, Notes. A
+ * The large glass sheet over whatever is open, Esc and a click outside closing it: Plugins, Pull requests, Notes. A
  * page's (`page`, a route's) keeps its keys, Back and Forward working in it (titlebar's `blocked`). `focus`: where the keyboard goes
  * as it opens and shuts.
  */

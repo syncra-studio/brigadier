@@ -2,6 +2,7 @@
 //! show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]`: Settings › Plugins [D2043, D2046]. Each prints the library's
 //! items, what the agents have on this machine among them [D721], and the projects; `signin` its URL, `browse` what it found.
 
+mod brought;
 mod browse;
 pub(crate) mod catalog;
 pub(crate) use catalog::{label, mark};
@@ -200,10 +201,10 @@ fn list(data: &Path) -> Value {
             json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": str(&i["description"]),
                 "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
                 "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "connections": connections.get(key), "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+                "connections": connections.get(key), "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "plugin": i.get("plugin"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
         })
         .collect();
-    json!({"ok": true, "items": shown, "projects": projects, "catalog": catalog::page(&items)})
+    json!({"ok": true, "items": shown, "projects": projects, "plugins": brought::page(data), "catalog": catalog::page(&items)})
 }
 
 fn refuse(why: &str) -> io::Error {
@@ -221,7 +222,26 @@ fn plain(name: &str) -> io::Result<()> {
     }
 }
 
-/// `{kind: "skill", folder}`; `{kind: "skill", source, skill}` from Browse, its folder fetched from GitHub first;
+/// Every skill a repo holds, kept together as one that came `with` it; those the library has by
+/// name stay as they are. Answers the first one's key.
+fn add_all(data: &Path, source: &str, v: &Value) -> io::Result<String> {
+    let mut first = None;
+    let held = library::saved_items(data)?;
+    for folder in browse::fetch(data, source, &[])? {
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        if !held
+            .iter()
+            .any(|i| i["kind"] == "skill" && i["name"] == *name)
+        {
+            let one = json!({"kind": "skill", "folder": folder, "with": source, "on": v["on"], "scope": v["scope"]});
+            let key = add(data, one)?;
+            first.get_or_insert(key);
+        }
+    }
+    first.ok_or_else(|| refuse("The library already has every skill in that repo."))
+}
+
+/// `{kind: "skill", folder}`, or with only `source` every skill there; `{kind: "skill", source, skill}` from Browse, its folder fetched from GitHub first;
 /// `{kind: "server", name, url, client_id?}`; `{kind: "server", name, command, args, env}`, its
 /// command shown in the install dialog first. An install is on where picked, `scope` [D571 D727],
 /// all projects without one; `on: false` keeps it off. Answers the new item's key.
@@ -232,8 +252,20 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         .filter(|k| browse::icon_data(data, k).is_some())
         .map(String::from);
     if let Some(source) = v["source"].as_str() {
-        let folder = browse::fetch(data, source, &[str(&v["skill"])])?.remove(0);
+        let Some(skill) = v["skill"].as_str() else {
+            return add_all(data, source, &v);
+        };
+        let folder = browse::fetch(data, source, &[skill])?.remove(0);
         v = json!({"kind": "skill", "folder": folder});
+    }
+    // A path as typed: `~/` is home, and a program there is a server to run.
+    if let Some(rest) = v["folder"].as_str().and_then(|f| f.strip_prefix("~/")) {
+        v["folder"] = json!(brigadier_frames::system::home_path(rest));
+    }
+    let at = str(&v["folder"]).to_string();
+    if !at.is_empty() && Path::new(&at).is_file() {
+        let name = Path::new(&at).file_stem().unwrap_or_default();
+        v = json!({"kind": "server", "name": library::key_name(&name.to_string_lossy()), "command": at});
     }
     let mut items = library::saved_items(data)?;
     let gone = library::saved_removed(data)?;
@@ -367,8 +399,11 @@ fn scope_of(s: &Value) -> io::Result<Value> {
 }
 
 /// `{on?, scope?: {all: true} | {projects: [<id>]}}`; `skillset:<id>` is every skill that came with
-/// the catalog's `id` [D580].
+/// the catalog's `id` [D580]; `plugin:<name>` an agent's plugin, whole.
 fn set(data: &Path, key: &str, v: Value) -> io::Result<()> {
+    if let Some(name) = key.strip_prefix("plugin:") {
+        return brought::set(data, name, &v);
+    }
     let mut items = library::saved_items(data)?;
     let these: Vec<&mut Value> = items.iter_mut().filter(|i| is(i, key)).collect();
     if these.is_empty() {

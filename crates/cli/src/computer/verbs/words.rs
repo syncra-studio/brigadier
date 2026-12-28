@@ -55,7 +55,7 @@ pub(in crate::computer) fn asks_help(args: &[String]) -> bool {
     words(args).is_ok_and(|w| w.help())
 }
 
-/// Refusal when Computer use is off in Extensions, with its row's `[Install]` or `[Turn on]` fix.
+/// Refusal when Computer use is off in Plugins, with its row's `[Install]` or `[Turn on]` fix.
 pub(in crate::computer) fn off_refusal(data: &std::path::Path) -> Value {
     let fix = if data.join("computer").exists() {
         "Turn on"

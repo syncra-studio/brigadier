@@ -371,6 +371,9 @@ impl Adapter for Fake {
         20_000
     }
 
+    fn plugins(&self, _spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        vec![]
+    }
     fn user_rules(&self) -> Vec<PathBuf> {
         vec![]
     }

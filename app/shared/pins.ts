@@ -1,5 +1,5 @@
 // Pinned places in the sidebar, kept by Rust across every project: app pages, web pages, single notes, sessions, a
-// session's tabs, live folders, Settings and Extensions pages and devices.
+// session's tabs, live folders, Settings and Plugins pages and devices.
 
 import { store } from "./store";
 
@@ -13,7 +13,7 @@ export type SessionPin = { id: string; kind: "session"; session: string; label: 
 export type TabPin = { id: string; kind: "tab"; owner: string; project: string; tab: string; tabKind: string; target?: string; label: string };
 /** A live folder; a plain one is never a favorite. */
 export type FolderPin = { id: string; kind: "folder"; folder: string; label: string };
-/** A Settings route; `plugins/<detail>` is an extension's page in the Extensions sheet. */
+/** A Settings route; `plugins/<detail>` is an extension's page in the Plugins sheet. */
 export type SettingsPin = { id: string; kind: "settings"; route: string; label: string };
 export type DevicePin = { id: string; kind: "device"; device: string; label: string };
 export type Pin = PagePin | WebPin | NotePin | SessionPin | TabPin | FolderPin | SettingsPin | DevicePin;
@@ -24,7 +24,7 @@ export type Place = Pin extends infer Each ? (Each extends Pin ? Omit<Each, "id"
 export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: string }[] = [
   { page: "scheduled", label: "Scheduled", hash: "#scheduled" },
   { page: "notes", label: "Notes", hash: "#notes" },
-  { page: "extensions", label: "Extensions", hash: "#settings/plugins" },
+  { page: "extensions", label: "Plugins", hash: "#settings/plugins" },
 ];
 
 /** Stable id for an app page's pin. */
