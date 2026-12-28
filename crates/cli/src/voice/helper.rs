@@ -1,9 +1,8 @@
 //! Helper binary download & verification for the Voice integration (`brigadier-voice`), pinned by
 //! `voice.json` in packaged builds and resolved beside `current_exe()` in dev builds.
 
-use crate::download::{self, Pinned};
+use crate::download::{self, Pinned, Words};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::{fs, io};
 
 const HELPER_NAME: &str = "Brigadier Voice";
@@ -57,54 +56,19 @@ pub(super) fn fetch(root: &Path, offline: &str, mismatch: &str) -> Result<(), St
         return Ok(());
     }
     let base = root.join("helper");
-    fs::create_dir_all(&base).map_err(|e| e.to_string())?;
-    let part = base.join(format!(".part-{}", std::process::id()));
-    let stage = base.join(format!(".stage-{}", std::process::id()));
-    let no_space = format!(
-        "Not enough disk space to download {HELPER_NAME}: it needs {} MB free.",
-        (m.size * 4).div_ceil(1_000_000)
-    );
-    let z = download::Zip {
+    let words = Words {
         name: HELPER_NAME,
-        url: &m.url,
-        size: m.size,
-        sha256: &m.sha256,
         offline,
         mismatch,
-        no_space: &no_space,
     };
-    let done = (|| -> Result<(), String> {
-        download::zip(&z, &part, &|_| {})?;
-        fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
-        let out = match std::env::consts::OS {
-            "macos" => Command::new("/usr/bin/ditto")
-                .args(["-x", "-k"])
-                .arg(&part)
-                .arg(&stage)
-                .output(),
-            _ => brigadier_frames::spawn::windowless("tar")
-                .arg("-xf")
-                .arg(&part)
-                .arg("-C")
-                .arg(&stage)
-                .output(),
-        };
-        if !out.is_ok_and(|o| o.status.success()) {
-            return Err(format!("Couldn't unpack {HELPER_NAME}. Try again."));
-        }
+    download::install(&base, &words, &m, &|_| {}, &|part, stage, no_space| {
+        download::unpack(HELPER_NAME, part, stage, no_space)?;
         if !sealed(&stage.join(HELPER_APP), &m) {
             return Err(mismatch.into());
         }
-        let dest = base.join(&m.sha256);
-        let _ = fs::remove_dir_all(&dest);
-        fs::rename(&stage, &dest).map_err(|e| e.to_string())
-    })();
-    let _ = fs::remove_file(&part);
-    let _ = fs::remove_dir_all(&stage);
-    if done.is_ok() {
-        download::sweep(&base, &m.sha256);
-    }
-    done
+        // Even over one with its app: that one failed its check above.
+        download::place(stage, &base.join(&m.sha256))
+    })
 }
 
 pub(super) fn resolve(root: &Path) -> io::Result<PathBuf> {
