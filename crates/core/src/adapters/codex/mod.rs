@@ -290,6 +290,11 @@ impl Adapter for Codex {
         18_862
     }
 
+    /// Its mapped call runs it as `review/start`.
+    fn review(&self) -> Option<&'static str> {
+        Some("review")
+    }
+
     fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
         let names = spawned(self, spec, resume);
         let mut paths = rollouts(

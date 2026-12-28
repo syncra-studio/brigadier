@@ -359,4 +359,9 @@ impl Adapter for Claude {
     fn overhead(&self) -> u64 {
         22_759
     }
+
+    /// Its bundled `/code-review`.
+    fn review(&self) -> Option<&'static str> {
+        Some("code-review")
+    }
 }

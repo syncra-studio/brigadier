@@ -463,6 +463,11 @@ impl Adapter for OpenCode {
         6_700
     }
 
+    /// Its server's own command (research/opencode §built-ins).
+    fn review(&self) -> Option<&'static str> {
+        Some("review")
+    }
+
     fn accepted(&self, _spec: &Spec, resume: &str, cid: &str) -> bool {
         record::took(resume, cid)
     }

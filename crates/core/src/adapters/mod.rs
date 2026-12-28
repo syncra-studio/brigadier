@@ -457,6 +457,10 @@ pub trait Adapter: Sync {
     /// prompt and tools, the first reading of a one-word input in a folder with no instruction
     /// files, as a live run read it [repo-merge D94; design rev 3 §2.6].
     fn overhead(&self) -> u64;
+    /// The name of its CLI's own code review command, the user's `/review` [D47]; None: it has none.
+    fn review(&self) -> Option<&'static str> {
+        None
+    }
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {
         None
