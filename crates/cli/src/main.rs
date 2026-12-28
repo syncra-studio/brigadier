@@ -8,6 +8,7 @@
 mod passkey_device;
 mod reach;
 
+use brigadier::table::{self, App};
 use brigadier_core::adapters::{claude::hooks, guard::steer};
 use brigadier_frames::procs;
 use reach::{cut, reach};
@@ -343,6 +344,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     // without a decision.
     // Computer use's switch too: Off lands under the daemon's start guard and ends its helper.
     // Voice's download and loaded model too [D151], and Settings › Simulators' installs.
+    // And remote access's state: offers, devices and the gateway [beat-competitors D62].
     let sim_setup = args.first().is_some_and(|a| a == "sim")
         && match args.get(1).map(String::as_str) {
             Some("status" | "download" | "licence" | "remove" | "codec") => true,
@@ -355,7 +357,8 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     let held = sim_setup
         || args
             .first()
-            .is_some_and(|a| a == "computer" || a == "voice" || a == "mods" || a == "offer")
+            .and_then(|a| table::row(a))
+            .is_some_and(|r| r.app == App::Daemon)
         || args.first().is_some_and(|a| a == "settings")
             && args
                 .get(1)
@@ -366,15 +369,13 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
                     .iter()
                     .any(|p| r.starts_with(p))
             });
-    // And remote access's state: offers, devices and the gateway [beat-competitors D62].
-    let remote = args.first().is_some_and(|a| a == "remote");
     // The vault's key sits in the Keychain item only the daemon may open (secrets/mac.rs).
     let vault = args.first().is_some_and(|a| a == "browser")
         && args
             .get(2)
             .is_some_and(|a| a == "credentials" || a == "imports");
     if who["app"] == true
-        && (held || remote || vault || args.first().is_some_and(|a| a == "plugins") && signing)
+        && (held || vault || args.first().is_some_and(|a| a == "plugins") && signing)
     {
         let _ = conn.set_timeout(Some(Duration::from_secs(660)));
         let reply = conn.call(&json!({"id": 2, "op": "run", "args": args}));
