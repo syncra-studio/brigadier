@@ -169,7 +169,7 @@ function BarItem({ show, children }: { show: boolean; children: ReactNode }) {
 
 /** `pixels`: the size its class draws it at, for Brigadier's small cut: the master blurs to a blob this small. */
 const Glyph = ({ item, className, pixels }: { item: UpdateItem; className: string; pixels: number }) =>
-  item.target === "app" ? <BrigadierMark aria-hidden pixels={pixels} className={className} /> : <ProviderMark mark={item.mark} className={className} />;
+  item.target === "app" ? <BrigadierMark aria-hidden pixels={pixels} className={cx(className, "text-foreground")} /> : <ProviderMark mark={item.mark} className={className} />;
 
 /** "Codex update available", "Brigadier and Codex updates available", "Updating Codex". */
 function rowLabel(items: readonly UpdateItem[]) {

@@ -1,6 +1,6 @@
 import { type RefObject, type SVGProps, useEffect, useId, useRef, useState } from "react";
 
-import { barBox, columnsAt, COLUMN_GAP, CORE_ENTRIES, FIRST_COLUMN_X, LAST_COLUMN_X, REST, type Spin, SPECTRUM_STOPS, spectrumShift, spinStep, STRIPES } from "../../../shared/brand-mark";
+import { barBox, columnsAt, COLUMN_GAP, CORE_ENTRIES, CORE_RADIUS, FIRST_COLUMN_X, LAST_COLUMN_X, REST, type Spin, SPECTRUM_STOPS, spectrumShift, spinStep, STRIPES } from "../../../shared/brand-mark";
 import { PROJECT_SPECTRUM } from "../../../shared/projects";
 import { cx } from "../components/cx";
 import { easeInOut, easeOut, INTRO_BEAT, INTRO_DROP, INTRO_T, seg } from "./intro-canvas";
@@ -174,7 +174,7 @@ export function BrigadierMark({
       ) : (
         <>
           {columnsAt(REST, false).map(({ column, x, stripe }, i) => bar(`s${column}`, x, 4.4, stripe, fill, (el) => { stripeRefs.current[i] = el; }))}
-          <circle cx={128} cy={128} r={59} fill={fill} />
+          <circle cx={128} cy={128} r={CORE_RADIUS} fill={fill} />
           {columnsAt(REST, false).map(({ column, x, core }, i) => bar(`c${column}`, x, 9.6, core, fill, (el) => { coreRefs.current[i] = el; }))}
         </>
       )}
@@ -186,7 +186,7 @@ export function BrigadierMark({
 
 
 /**
- * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars, waving on the drop
+ * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars round its solid core, waving on the drop
  * and lighting up left to right across the ten project colours one beat later (89 BPM), brightening
  * on each beat, then draining back to white as the mark glides up. `loop` is Home's: its colours sweep
  * in and stay, it waves a while and stands still, and waves again each time the user comes back. With
@@ -433,6 +433,7 @@ export function IntroMark({
               rx={4.8}
             />
           ))}
+          <circle cx={128} cy={128} r={CORE_RADIUS} fill="currentColor" />
         </mask>
       </defs>
       <g mask={`url(#${maskId})`}>
@@ -448,6 +449,8 @@ export function IntroMark({
               y={-16}
               width={right - left}
               height={288}
+              // On whole pixels, so no seam shows between two strips across the core.
+              shapeRendering="crispEdges"
               fill={`url(#${gradId})`}
               fillOpacity={home && (still || coloured) ? 1 : 0}
             />

@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
-import { barBox, columnsAt, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
+import { barBox, columnsAt, CORE_RADIUS, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
 import type { RewindOffer } from "./rewind";
 import { useKept } from "../../thread/kept";
 import { LinkTurn } from "../../thread/link-card";
@@ -353,7 +353,7 @@ export function WorkingMark() {
         bar(x, 9.6, core);
       }
       ctx.beginPath();
-      ctx.arc(128, 128, 59, 0, Math.PI * 2);
+      ctx.arc(128, 128, CORE_RADIUS, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     };

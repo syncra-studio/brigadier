@@ -339,7 +339,7 @@ struct ChatRowView: View {
     }
 }
 
-/// The card's head, a quiet label: Brigadier's mark and name in small grey caps, and how many chats.
+/// The card's head, a quiet label: Brigadier's mark in white, its name in small grey caps, and how many chats.
 struct CardHeaderView: View {
     let card: CardState
     let stale: Bool
@@ -347,7 +347,7 @@ struct CardHeaderView: View {
     var body: some View {
         let chats = card.rows.count + card.more
         HStack(spacing: 5) {
-            BrigadierMarkView(size: 12, color: LiveActivityTheme.mutedForeground)
+            BrigadierMarkView(size: 12)
             Text("BRIGADIER").font(.caption2.weight(.semibold)).tracking(0.6)
             Spacer(minLength: 4)
             Text(stale ? "Open app to refresh" : "\(chats) \(chats == 1 ? "chat" : "chats")").font(.caption2.weight(.medium))
