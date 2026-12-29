@@ -56,6 +56,35 @@ pub(super) fn element(part: &Value, before: &str) -> String {
     format!("[{} `{}` in {}]", of("label"), of("selector"), of("frame"))
 }
 
+/// An image in the text, by its number among the message's and its path.
+pub(super) fn image(path: PathBuf, images: &mut Vec<PathBuf>) -> String {
+    let said = format!("[Image #{}: {}]", images.len() + 1, path.display());
+    images.push(path);
+    said
+}
+
+/// A part of a web page the user picked, by its number among `all` the message's: what it is, its
+/// crop, then their words on it.
+pub(super) fn pick(
+    part: &Value,
+    all: &Value,
+    file: impl Fn(&str) -> Option<PathBuf>,
+    images: &mut Vec<PathBuf>,
+) -> String {
+    let of = |k: &str| part[k].as_str().unwrap_or("");
+    let before = (all["parts"].as_array().into_iter().flatten())
+        .take_while(|p| !std::ptr::eq(*p, part))
+        .filter(|p| p["kind"] == "pick");
+    let mut said = format!("Pick {}: {}", before.count() + 1, of("text"));
+    if let Some(path) = file(of("attachmentId")) {
+        said += &format!("\n- its crop: {}", image(path, images));
+    }
+    match of("note") {
+        "" => said,
+        note => format!("{said}\n\n{note}"),
+    }
+}
+
 /// Words of a reply the user quotes, whole, in a block of their own where `before` ends; a web page's
 /// marked as data, never the user's own.
 fn quote(part: &Value, before: &str) -> String {

@@ -24,7 +24,7 @@ brigadier mockup list
    - More, or they like none: no --design. It draws as many new ones as before, or --count.
    - Stopped or failed, and they only say go on: brigadier mockup continue \"<set>\".
    - Still drawing? Draw again the same way. \"One is enough\": --count 1.
-4) After a draw, end your turn: you hear when it's ready. Don't wait, and don't describe the designs.
+4) After a draw, say in one short sentence what you asked for, and end your turn: the card in the chat shows the drawing as it goes, and you hear when it's ready. That sentence stays in the chat, so it must still be true then: not that it's being drawn, where it will show, or to wait. Don't describe the designs.
 A question: answer it, change nothing. \"Build this\": run build, never build it yourself. Until then leave the app's code alone.
 ";
 
@@ -138,7 +138,7 @@ pub(super) fn told(b: &Board, now: &Started) -> String {
         format!("Round {n} ended with {had}. ")
     });
     format!(
-        "{}Round {} of \"{}\" is being drawn: {}. End your turn: you hear when it is ready.",
+        "{}Round {} of \"{}\" is being drawn: {}. The card in the chat shows it as it goes. Say in one short sentence what you asked for, in words still true once it is drawn, nothing about waiting or where it will show, and end your turn: you hear when it is ready.",
         ended.unwrap_or_default(),
         now.round,
         b.title,

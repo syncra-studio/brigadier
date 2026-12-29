@@ -1,7 +1,7 @@
 import { showToast } from "../components/toast";
 import { addChip } from "../panel/chips";
 import { attachInto } from "../session/files";
-import { putBack } from "../session/side";
+import { putChip } from "../session/side";
 import { CHAT, HOME, selectTab, tabAnywhere } from "../shell/tab-store";
 import { changeDev, devOf, elementText, type PickedElement } from "./dev";
 import { agentLetGo, agentShown } from "./hands";
@@ -9,7 +9,8 @@ import { type BrowserBounds, guestOf } from "./layer";
 import { browserPage } from "./pages";
 import { driverOf, isDriven, userUsed } from "./pause";
 import { peek } from "./peek";
-import { type PagePick, withChips } from "../../../shared/chips";
+import type { PagePick } from "../../../shared/chips";
+import { pickPart } from "../../../shared/draft";
 
 /**
  * A Browser tab's Pick and Screenshot (main's browser/browserPick.ts). Pick: the user points at the page and each
@@ -188,16 +189,15 @@ export async function keepPick(id: string, taken: Taken, at: { box: BrowserBound
   const viewport = `${Math.round(at.room.width / at.zoom)}×${Math.round(at.room.height / at.zoom)}`;
   const text = picked ? elementText(picked) : `An area I drew on ${shown}: ${size} at ${Math.round(box.x)},${Math.round(box.y)} from the page's top left, in CSS pixels, in a ${viewport} viewport.`;
   const file = `Pick of ${label.replace(/[^\w.#-]+/g, " ").trim() || "page"}.png`;
-  const ids = attachInto(session, [new File([taken.crop], file, { type: "image/png" })]);
+  const ids = attachInto(session, [new File([taken.crop], file, { type: "image/png" })], session === HOME);
   const pick: PagePick = { tab: id, url, attachment: ids?.[0] ?? "", file, label, text, note, box };
-  // Home's draft carries no chips: the words a chip sends go above what's typed, the crop beside them, if it went.
+  const chip = crypto.randomUUID();
+  // Home has no tiles for what waits, and a pick with no crop needs none: it goes in the text at once.
   if (session === HOME || !ids?.[0]) {
-    const words = withChips("", [{ kind: "pick", id: "", pick }]);
-    putBack(session, `${ids?.[0] ? words : words.replace(/\n- its crop: .*/, "")}\n`, true);
+    putChip(session, pickPart(chip, pick));
     showToast(`Added pick of ${label} to chat`);
     return;
   }
-  const chip = crypto.randomUUID();
   const { spot } = at;
   if (spot) pickedOn.set(chip, { node: spot.node, process: spot.process, ...(!picked && { from: { x: (at.box.x - spot.box.x) / at.zoom, y: (at.box.y - spot.box.y) / at.zoom } }) });
   addChip(session, { kind: "pick", id: chip, pick });

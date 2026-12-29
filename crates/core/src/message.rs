@@ -283,8 +283,7 @@ fn compose_on(
             (Some("image"), _) => {
                 // Its path too, so a lead can hand it to a worker that edits images [D298].
                 if let Some(path) = file(part["attachmentId"].as_str().unwrap_or("")) {
-                    agent += &format!("[Image #{}: {}]", images.len() + 1, path.display());
-                    images.push(path);
+                    agent += &chips::image(path, &mut images);
                 }
             }
             (Some("paste"), _) => {
@@ -292,6 +291,7 @@ fn compose_on(
                     agent += &fs::read_to_string(path)?;
                 }
             }
+            (Some("pick"), _) => agent += &chips::pick(part, &parts, file, &mut images),
             (Some("element" | "design" | "quote"), _) => agent += &chips::element(part, &agent),
             _ => agent += label,
         }

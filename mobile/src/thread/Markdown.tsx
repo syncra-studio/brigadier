@@ -90,6 +90,7 @@ function ChipWord({ chip }: { chip: Named }) {
   if (chip.kind === "element") return <Text style={{ color: chipTone(chip) }}>{chip.label}</Text>;
   // The user's own words: its place stands out, its words read on.
   if (chip.kind === "design") return <Text><Text style={{ color: color.link }}>{designCommentAt(chip)}</Text>{` ${chip.text}`}</Text>;
+  if (chip.kind === "pick") return <Text><Text style={{ color: color.link }}>{`Pick · ${chip.name}`}</Text>{chip.note && ` ${chip.note}`}</Text>;
   if (chip.kind === "quote") return <Text style={{ color: color.link }}><QuoteMark className="size-icon-sm" color={color.link} />{`\u202f${chip.label.slice(1, -1)}`}</Text>;
   const command = chip.kind === "command";
   const name = command || ["note", "chat", "tab", "plugin"].includes(chip.type) ? chip.label : chip.label.slice(chip.label.lastIndexOf("/") + 1);

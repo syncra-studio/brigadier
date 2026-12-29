@@ -3,7 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useS
 import { SharedComposer } from "../components/composer/composer";
 import { body, type Draft, isEmpty, plainText, swapWords } from "../components/composer/draft";
 import { asWords, commandOf, isShell } from "../../../shared/shell";
-import { picksCommand, withSent } from "../../../shared/draft";
+import { picksCommand, sentDraft } from "../../../shared/draft";
 import { sendMode, sendWay } from "../../../shared/session/send";
 import type { PendingQuestion } from "../../../shared/cards";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
@@ -333,7 +333,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const mode = sendWay({ card: card$.current !== null, editing: editing.current !== null, command: picksCommand(parts), other, canSteer: canSteer && turning, running: turning || commands, held: worker && row?.worker?.kind === "paused" });
     if (mode === "answer") {
       const back = (error?: string) => takeBack(run, id, { cid: newId(), parts, attachmentIds: tiles, chips, error });
-      answerWith(run, id, card$.current!, { parts: withSent(parts, chips), attachmentIds: tiles }, () => chips.length > 0 && dropChips(id, chips.map((chip) => chip.id)), back);
+      answerWith(run, id, card$.current!, sentDraft(parts, tiles, chips), () => chips.length > 0 && dropChips(id, chips.map((chip) => chip.id)), back);
       files.sent(parts);
       take();
       return leaveChips(id, chips);
