@@ -2,6 +2,7 @@
 // the board as saved, shown at once; the push brings the same board again.
 import { featureId, features } from "../../../shared/board";
 import type { Board, BoardAsk, BoardFrame } from "../../../shared/mockup";
+import { viewImage } from "../components/image-viewer";
 import { showToast } from "../components/toast";
 import { daemonRun } from "../session/composer";
 import { openTab } from "../shell/tab-store";
@@ -61,12 +62,12 @@ export function seeBoard(session: string, feature: number): void {
   void daemonRun(["mockup", session, "seen", JSON.stringify({ feature })]);
 }
 
-/** Whether a build's page answers: its server may have stopped since. A design from before packed pages gets one. */
+/** Whether a design's page answers: one from before packed pages gets one. */
 export const answers = (session: string, frame: BoardFrame): Promise<boolean> => daemonRun(["mockup", session, "wake", JSON.stringify({ frame: frame.id })]).then((said) => !!said?.ok);
 
-/** Opens the built app in a Browser tab for "See it in your app": its server started again where it stopped since, maybe at another address. */
+/** Opens the built app in a Browser tab, its server started again where it stopped since, maybe at another address; one with no address, as its picture. */
 export async function seeInApp(session: string, frame: BoardFrame): Promise<void> {
-  if (!/^https?:\/\//i.test(frame.url)) return void showToast("Your app isn’t running at a web address yet.");
+  if (!/^https?:\/\//i.test(frame.url)) return frame.shot ? viewImage([{ name: frame.name, url: frame.shot }], 0) : void showToast("Your app isn’t running at a web address yet.");
   if (!(await act(session, { verb: "wake", frame: frame.id, start: true }))) return;
   const now = features(wholeBoard(session)).flatMap((each) => each.frames).find((each) => each.id === frame.id);
   openTab(session, "browser", (now ?? frame).url);

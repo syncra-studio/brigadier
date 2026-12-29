@@ -115,48 +115,51 @@ export function SpaceDock({
   return (
     <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.wrap}>
       <View pointerEvents="box-none" style={s.row}>
-        <Glass style={s.pill}>
-          <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
-            <Reanimated.View pointerEvents="none" style={[s.activePill, indicatorStyle]} />
-            {spaces.map((item, idx) => {
-              const selected = active === item.key;
-              return (
+        {/* No spaces read yet: an empty capsule is only its padding, a dot. */}
+        {spaces.length || onAddSpace ? (
+          <Glass style={s.pill}>
+            <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
+              <Reanimated.View pointerEvents="none" style={[s.activePill, indicatorStyle]} />
+              {spaces.map((item, idx) => {
+                const selected = active === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    accessibilityRole="tab"
+                    accessibilityLabel={item.space.name}
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      if (!selected) haptic.select();
+                      onPick(item.key);
+                    }}
+                    onLongPress={() => {
+                      if (!onLongPressSpace) return;
+                      haptic.light();
+                      onLongPressSpace(item.key);
+                    }}
+                    delayLongPress={320}
+                    style={({ pressed }) => [s.slot, pressed && s.slotPressed]}
+                  >
+                    <DockSlotIcon index={idx} progress={progress}>
+                      <SpaceMark space={item.space} size={20} />
+                    </DockSlotIcon>
+                    {!selected && item.attention ? <View style={s.dot} /> : null}
+                  </Pressable>
+                );
+              })}
+              {onAddSpace ? (
                 <Pressable
-                  key={item.key}
-                  accessibilityRole="tab"
-                  accessibilityLabel={item.space.name}
-                  accessibilityState={{ selected }}
-                  onPress={() => {
-                    if (!selected) haptic.select();
-                    onPick(item.key);
-                  }}
-                  onLongPress={() => {
-                    if (!onLongPressSpace) return;
-                    haptic.light();
-                    onLongPressSpace(item.key);
-                  }}
-                  delayLongPress={320}
+                  accessibilityRole="button"
+                  accessibilityLabel="New space"
+                  onPress={() => (haptic.soft(), onAddSpace())}
                   style={({ pressed }) => [s.slot, pressed && s.slotPressed]}
                 >
-                  <DockSlotIcon index={idx} progress={progress}>
-                    <SpaceMark space={item.space} size={20} />
-                  </DockSlotIcon>
-                  {!selected && item.attention ? <View style={s.dot} /> : null}
+                  <Plus width={16} height={16} color={color.mutedForeground} />
                 </Pressable>
-              );
-            })}
-            {onAddSpace ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="New space"
-                onPress={() => (haptic.soft(), onAddSpace())}
-                style={({ pressed }) => [s.slot, pressed && s.slotPressed]}
-              >
-                <Plus width={16} height={16} color={color.mutedForeground} />
-              </Pressable>
-            ) : null}
-          </ScrollView>
-        </Glass>
+              ) : null}
+            </ScrollView>
+          </Glass>
+        ) : <View />}
         {onCompose ? (
           <Pressable
             accessibilityRole="button"

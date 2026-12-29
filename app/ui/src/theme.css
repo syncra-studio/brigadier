@@ -4828,8 +4828,6 @@
   box-sizing: border-box;
   height: calc(var(--spacing) * 11.5);
   padding-inline: calc(var(--spacing) * 1.5);
-  cursor: grab;
-  touch-action: none;
   user-select: none;
   container-type: inline-size;
   .minichat[data-size="chat"] & {
@@ -4840,8 +4838,8 @@
     cursor: grabbing !important;
   }
 }
-.minichat-words {
-  cursor: inherit;
+.minichat:not([data-size="chat"]) .minichat-words {
+  cursor: pointer;
 }
 .minichat-grip {
   position: absolute;
@@ -4851,11 +4849,12 @@
   translate: -50% 0;
   display: flex;
   justify-content: center;
-  width: calc(var(--spacing) * 18);
+  width: calc(var(--spacing) * 24);
   height: calc(var(--spacing) * 3);
   padding-top: calc(var(--spacing) * 1);
   outline: none;
   cursor: grab;
+  touch-action: none;
 }
 .minichat-grip::before,
 .minichat-edge::before {
@@ -4868,7 +4867,7 @@
     width 160ms var(--ease-out),
     background-color 160ms;
 }
-.minichat-strip:hover .minichat-grip::before,
+.minichat-grip:hover::before,
 [data-held] .minichat-grip::before {
   width: calc(var(--spacing) * 11);
   background: var(--color-muted-foreground);
@@ -5019,6 +5018,12 @@
     }
   }
 }
+/* The designs' names take as much room each, so the arrow after them stays under the pointer. */
+@container (width >= 34rem) {
+  .minichat-strip > button[aria-haspopup="menu"] {
+    width: calc(var(--spacing) * 38);
+  }
+}
 /* On a narrow strip the tools stay, and the words give way. */
 @container (width < 34rem) {
   .minichat-wide {
@@ -5082,25 +5087,20 @@
   display: grid;
   grid-template-columns: repeat(attr(data-cols type(<integer>), 1), max-content);
   align-items: start;
-  /* Between two rows there's room for the lower one's headers. */
-  gap: 300px 120px;
+  /* Between two rows there's room for the lower one's headers: more the smaller they're fitted (mockup/canvas.ts). */
+  gap: attr(data-row px, 300px) 120px;
   width: max-content;
   transform-origin: 0 0;
   --zoom: 1;
   --z: attr(data-z type(<number>), 1);
   --inv: calc(1 / var(--z));
   transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
-  /* The build is last in the page, so its own page is never loaded again, and stands beside its design. */
-  reading-flow: grid-order;
-  & > .design-place {
-    order: attr(data-order type(<integer>), 0);
-  }
   /* The others run on, out of sight, each at its own size. */
   &[data-play] > :not([data-playing]) {
     position: absolute;
     visibility: hidden;
   }
-  /* A design played has the whole tab at real size, and scrolls in itself. */
+  /* A design played has the whole tab, and scrolls in itself. */
   &[data-play] {
     display: flex;
     inset: 0;
@@ -5126,6 +5126,17 @@
     overflow: hidden auto;
     border-radius: 0;
     box-shadow: none;
+  }
+  /* Drawn for one width: at real size, or shrunk whole into a narrower tab. */
+  &[data-playing="desktop"] {
+    --z: min(1, 100cqw / var(--fw));
+    --inv: calc(1 / var(--z));
+    flex: none;
+    align-self: start;
+    width: calc(100% * var(--inv));
+    height: calc(100% * var(--inv));
+    transform: scale(var(--z));
+    transform-origin: 0 0;
   }
   &[data-playing="phone"] > .design-box {
     width: min(var(--fw), 100%);
@@ -5226,9 +5237,6 @@
 }
 /* Play stays the longest: the smaller a design, the more it's needed. */
 @container (width < 210px) {
-  .frame-row > .frame-link {
-    display: none;
-  }
   .frame-row > .frame-play {
     margin-inline: -6px;
   }
@@ -5270,8 +5278,23 @@
 /* In the place of a design not there yet: at screen size too. */
 .design-box > .frame-status {
   flex-shrink: 0;
-  max-width: calc(100% * var(--z));
-  scale: var(--inv);
+  min-width: 0;
+}
+/* It stays inside its design: its words give way first, then its icon, and the time or the button at its end is kept.
+   In one under 96 screen px wide it shrinks with it. */
+.board-world .design-box > :is(.frame-status, p:not([role])) {
+  --pill: min(var(--inv), var(--fw) / 96px);
+  max-width: calc(100% / var(--pill));
+  scale: var(--pill);
+  & > span {
+    justify-content: flex-end;
+    overflow: clip;
+  }
+  & [role="status"] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 .board-world .design-box > p {
   bottom: calc(16px * var(--inv));

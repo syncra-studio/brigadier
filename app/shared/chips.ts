@@ -37,8 +37,8 @@ export type DesignComment = {
 };
 
 /**
- * A part of a Browser tab's page the user picked, an element or a box they drew, with their note: it goes with the next
- * message as words, and its crop as the image attached beside it (`attachment`, named `file`).
+ * A part of a Browser tab's page the user picked, an element or a box they drew, with their note, and its crop
+ * (`attachment`, named `file`). It is sent whole, as a part of the message (`draft.ts`), and Rust writes what the agent reads of it.
  */
 export type PagePick = {
   /** The tab and page it was picked on, which show its pin while it waits. */
@@ -53,16 +53,7 @@ export type PagePick = {
   note: string;
   /** Its box in the page, in CSS pixels from the page's top left, for its pin. */
   box: { x: number; y: number; width: number; height: number };
-  /** A Design mode edit: what the user changed on the page, live, for the agent to make in the code. */
-  designChanges?: DesignChange[];
 };
-
-/** One change of a Design mode edit: a style property, or `text` for the element's words, from what it was to what it is. */
-export type DesignChange = { property: string; from: string; to: string };
-
-/** A design edit's changes as the agent reads them, one a line. */
-export const designLines = (changes: readonly DesignChange[]) =>
-  changes.map((change) => (change.property === "text" ? `- text: "${change.from}" -> "${change.to}"` : `- ${change.property}: ${change.from || "(none)"} -> ${change.to || "(none)"}`)).join("\n");
 
 /** A comment on a range of lines, waiting as a chip to go with the next message (D1040). */
 export type DiffComment = {
@@ -236,18 +227,14 @@ export const chipsBack = (given: readonly Chip[], held: readonly Chip[], ids: re
 ];
 
 /**
- * The chips as the agent reads them, after the user's own words: each comment's place (on a removed line, the old
+ * The chips in words, after the user's own, a pick or a design comment as its short ones: each diff comment's place (on a removed line, the old
  * file's; on a commit's diff, that commit's), the lines it's on, quoted, then what it says after a blank line, so it
  * isn't read as part of the quote.
  */
 export function withChips(message: string, sent: readonly Chip[]): string {
   const blocks = sent.map((chip) => {
     if (chip.kind === "agent") return chip.text;
-    if (chip.kind === "pick") {
-      const { text, file, note, designChanges } = chip.pick;
-      const changes = designChanges?.length ? `\nRequested design changes, previewed live on the page (make them in the code):\n${designLines(designChanges)}` : "";
-      return `${designChanges?.length ? "Design edit" : "Pick"} ${pickNumber(sent, chip.id)}: ${text}${changes}\n- its crop: the attached image ${file}${note ? `\n\n${note}` : ""}`;
-    }
+    if (chip.kind === "pick") return pickWords(chip.pick);
     if (chip.kind === "design") return designCommentWords(chip.comment);
     const { on, comment } = chip;
     const lines = comment.start === comment.end ? `${comment.start}` : `${comment.start}-${comment.end}`;
@@ -293,11 +280,11 @@ export function designPins(board: Board, design: BoardDesign, chips: readonly Ch
   };
 }
 
-/** A pick's title on its tile, the same on both apps: its note, else what Design mode changed, else that it has none. */
-export function pickChipLabel(pick: PagePick): string {
-  const n = pick.designChanges?.length ?? 0;
-  return pick.note || (n > 0 ? `${n} design ${n === 1 ? "change" : "changes"}` : "No note");
-}
+/** A pick's title on its tile, the same on both apps: its note, else that it has none. */
+export const pickChipLabel = (pick: PagePick): string => pick.note || "No note";
+
+/** A pick as plain words, where a message shows no chips. */
+export const pickWords = ({ label, note }: PagePick) => `Pick of ${label}${note ? `: ${note}` : ""}`;
 
 /** A pick's number among the picks waiting, from 1, as its tile and its pin show it. */
 export const pickNumber = (chips: readonly Chip[], id: string) => chips.filter((chip) => chip.kind === "pick").findIndex((chip) => chip.id === id) + 1;

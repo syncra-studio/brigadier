@@ -2,7 +2,7 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Alert } from "react-native";
 import type { Chip as PanelChip } from "../../../app/shared/chips";
-import { body, type Draft, EMPTY_DRAFT, inlineFiles, isEmpty, payload, picksCommand, plainText, withSent } from "../../../app/shared/draft";
+import { body, type Draft, EMPTY_DRAFT, inlineFiles, isEmpty, payload, picksCommand, plainText, sentDraft } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
 import { askEdit, changedFrom, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, queueAdd, type QueuedMessage, queueFailure, steerOp, toArgs, wordsBack } from "../../../app/shared/session/queued";
@@ -265,7 +265,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       // The card closed first: it comes back to the field, what waited above it too. Refused, only that waits again.
       let closed = false;
       const back = () => ((closed = true), drafts.takeBack(run, id, { cid: newId(), parts, attachmentIds: tiles, chips: sent }));
-      void answerWith(id, plainText(parts).trim(), tiles, asGiven({ parts: withSent(parts, sent), attachmentIds: tiles }), back).then((taken) => {
+      void answerWith(id, plainText(parts).trim(), tiles, asGiven(sentDraft(parts, tiles, sent)), back).then((taken) => {
         if (closed || sent.length === 0) return;
         if (taken) waitingChips.drop(id, sent.map((chip) => chip.id));
         else waitingChips.back(id, sent);

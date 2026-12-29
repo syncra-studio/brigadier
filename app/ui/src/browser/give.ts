@@ -63,8 +63,10 @@ export function openPageChat(session: string): void {
   }
   raiseMinichat("page");
   pageChatFocus.set(session);
-  pageChats.set(new Set(pageChats.get()).add(session));
+  keepPageChat(session);
 }
+
+export const keepPageChat = (session: string) => pageChats.set(new Set(pageChats.get()).add(session));
 
 export function closePageChat(session: string): void {
   pageChatFocus.set(null);

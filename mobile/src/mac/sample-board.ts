@@ -103,6 +103,7 @@ function loadDesigns(board: Board) {
       const open = new Set(directionsOf(board, round).filter((f) => f.state !== "ready"));
       push({ phase: "designing", rounds: board.rounds!.map((each) => (each.round === round ? { ...each, at: Date.now(), state: "drawing" } : each)), frames: board.frames.map((f) => (open.has(f) ? { ...f, state: "drawing" } : f)), agents: board.agents.map((each) => ({ ...each, state: "working" })) });
     }
+    if (verb === "stop") push({ picked: null, phase: "designed", frames: board.frames.filter((f) => f.kind !== "built") });
     if (verb === "build") {
       const built = { ...board.frames.find((f) => f.id === ask.frame)!, id: "built", kind: "built" as const, state: "drawing" as const, url: "", shot: null, at: Date.now() };
       push({ picked: ask.frame, phase: "building", frames: [...board.frames.filter((f) => f.kind !== "built"), built] });

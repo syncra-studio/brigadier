@@ -14,7 +14,7 @@ export const LIMITS = {
   perSecond: 240,
 } as const;
 
-/** A press of one of the canvas's own keys: the zooms, Hand and Comment. */
+/** A press of one of the canvas's own keys: the zooms and Comment. */
 export type CanvasKey = { key: string; code: string; cmd: boolean; shift: boolean };
 
 export type DesignPin = { n: number; x: number; y: number };
@@ -23,6 +23,8 @@ export type DesignPin = { n: number; x: number; y: number };
 export type PageMessage =
   | { type: "ready"; h: number }
   | { type: "size"; h: number }
+  /** How far down it is, in a frame shorter than it. */
+  | { type: "scroll"; y: number }
   /** The answer to `spot`: what lies under it, a silent hint for the agent, never shown. */
   | { type: "at"; x: number; y: number; under: string }
   | { type: "wheel"; x: number; y: number; dx: number; dy: number; ctrl: boolean; meta: boolean }
@@ -43,7 +45,7 @@ export type PageMessage =
 
 /** What the app says to a page, each `{ mockup: 1, … }`. `canvas`: whether its keys and drags move a canvas around it.
  *  `pause`: nobody sees it, so its CSS animations stand still. */
-export type AppMessage = { type: "canvas" | "pause"; on: boolean } | { type: "pins"; pins: DesignPin[] } | { type: "spot"; x: number; y: number };
+export type AppMessage = { type: "canvas" | "pause"; on: boolean } | { type: "pins"; pins: DesignPin[] } | { type: "spot"; x: number; y: number } | { type: "scroll"; y: number };
 
 /** A design's address: its page, then in the hash its name and, for a picture, the user's pins. */
 export function designUrl(page: string, name: string, pins?: DesignPin[]): string {
@@ -66,6 +68,8 @@ export function pageMessage(raw: unknown): PageMessage | null {
       return num(m.h) ? { type: "ready", h: height(m.h) } : null;
     case "size":
       return num(m.h) ? { type: "size", h: height(m.h) } : null;
+    case "scroll":
+      return num(m.y) ? { type: "scroll", y: m.y } : null;
     case "at":
       return num(m.x) && num(m.y) && text(m.under, LIMITS.text) ? { type: "at", x: m.x, y: m.y, under: m.under } : null;
     case "wheel":

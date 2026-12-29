@@ -27,10 +27,10 @@ import { BookmarkStar, LibraryPopover, type Shelf, type ShelfProps } from "./lib
 import { BrowserOptions } from "./options";
 import { PeekProfileButton, ProfileButton } from "./profile-button";
 import { known, useSessionProfile } from "./profiles";
-import { AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing, TabApprovals } from "./toolbar-parts";
+import { AgentPill, ToChatButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing, TabApprovals } from "./toolbar-parts";
 import { BrowserDevFrame } from "./devtools";
 import { PageChat } from "./page-chat";
-import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
+import { BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
 import { BrowserDeviceBar } from "./device-sizes";
 import { PasskeyPrompt } from "./passkey-prompt";
@@ -402,7 +402,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
             <>
               {canBookmark && <BookmarkStar {...shelfProps("bookmark", shelfProfile)} url={url} title={title ?? ""} active={active} />}
               {shelfProfile !== null && <DownloadsButton {...shelfProps("downloads", shelfProfile)} />}
-              {!peek && <ChatHandoffButton owner={owner} tab={tab} url={made ? url : ""} />}
+              {!peek && tab.driver && <ToChatButton owner={owner} />}
               {!peek ? (
                 <ProfileButton owner={owner} tab={tab} />
               ) : (
@@ -426,7 +426,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
         {active && !peek && driver !== null && <TabApprovals owner={owner} id={id} />}
         <PageBanners id={id} onReload={() => (ready ? act("reload") : openAt(page?.url || initialUrl || "about:blank"))} />
         <PrAccessBanner id={id} owner={owner} {...(peek && { peek: true, account: peek.account, currentProfile: tab.profile, onSwitchProfile: peek.onSwitchProfile, onBeforeImport: peek.onLeave })} />
-        <BrowserPickBar id={id} owner={owner} />
         <BrowserDeviceBar id={id} />
       </div>
       <PickLayer id={id} owner={owner} area={area} active={active} />

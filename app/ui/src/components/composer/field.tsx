@@ -156,10 +156,12 @@ const THEME = { list: { ul: "m-0 ps-6 list-disc", ol: "m-0 ps-6 list-decimal", n
 /** Each image's and pasted text's number in the text ("Image #2"), in order. */
 export function numbersOf(parts: Parts): Map<string, number> {
   const numbers = new Map<string, number>();
-  const count = { image: 0, paste: 0 };
+  const count = { image: 0, paste: 0, pick: 0 };
   // A copied chip keeps its id: it keeps the first copy's number.
   for (const part of parts) {
-    if (typeof part !== "string" && (part.kind === "image" || part.kind === "paste") && !numbers.has(part.attachmentId)) numbers.set(part.attachmentId, ++count[part.kind]);
+    if (typeof part === "string" || (part.kind !== "image" && part.kind !== "paste" && part.kind !== "pick")) continue;
+    const id = part.kind === "pick" ? part.id : part.attachmentId;
+    if (!numbers.has(id)) numbers.set(id, ++count[part.kind]);
   }
   return numbers;
 }

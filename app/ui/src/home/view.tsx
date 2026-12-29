@@ -139,7 +139,12 @@ export function HomeView(props: HomeProps) {
   // Asked once the project and model are known, and again once the project is trusted, whose folder it then reads [D178].
   const extras = useComposerCommands({ owner: HOME_DRAFT, run: daemonRun, field, backend: !projects ? undefined : noModel ? null : props.model?.provider, project: project?.id, extra: props.onOvernight ? [{ ...OVERNIGHT, run: () => props.onOvernight!(!props.overnight) }] : [], fresh: project?.trusted, onFiles: (picked) => picked.forEach((file) => files.attach(crypto.randomUUID(), file, false)) });
   // Put in from elsewhere (a note's selection), above what's typed, as a session's composer takes it.
-  usePutBack(HOME_DRAFT, (message, above, draft) => {
+  usePutBack(HOME_DRAFT, (message, above, draft, _swap, chip) => {
+    if (chip) {
+      field.current?.insert(chip);
+      setEmpty(false);
+      return field.current?.focus();
+    }
     const now = above ? (field.current?.parts() ?? []) : [];
     const back = draft?.parts ?? [message];
     field.current?.set(isEmpty({ parts: now, attachmentIds: [] }) ? back : [...back, "\n\n", ...now]);

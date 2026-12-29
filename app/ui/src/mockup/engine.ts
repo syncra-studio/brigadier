@@ -1,6 +1,7 @@
 // The canvas's motion: camera, momentum and one rAF loop, which runs only while something moves. Places go to the DOM as
 // data attributes the theme reads with attr(), outside React.
 export type Rect = { x: number; y: number; w: number; h: number };
+export type Size = { w: number; h: number };
 type Cam = { x: number; y: number; z: number };
 
 /** screen = world * z + (x, y), in the stage's own pixels. */
@@ -97,20 +98,19 @@ function animate(to: Cam, dur = 220) {
   flight = { from: { ...cam }, to, t0: performance.now(), dur };
   setCam({});
 }
-/** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for headers and the chat. */
-function camFor(r: Rect, pad: number, maxZ: number, top = 20): Cam {
-  const width = stage!.clientWidth, height = stage!.clientHeight;
-  const bottom = Math.min(164, height * 0.45);
-  const w = width - pad * 2;
-  const h = height - top - bottom - pad * 2;
-  const z = Math.min(maxZ, Math.max(0.02, Math.min(w / r.w, h / r.h)));
-  return { z, x: pad + (w - r.w * z) / 2 - r.x * z, y: top + pad + (h - r.h * z) / 2 - r.y * z };
+/** The room for designs in a stage, `pad` screen px around, less what headers and the chat take. */
+export const roomIn = ({ clientWidth: w, clientHeight: h }: HTMLElement, pad = 40, top = 20): Size => ({ w: w - pad * 2, h: h - top - Math.min(164, h * 0.45) - pad * 2 });
+/** The camera that shows `r` (world) inside the stage, at least its first `seen`: what's taller than the room starts at its top. */
+function camFor(r: Rect, pad: number, maxZ: number, top = 20, seen = r.h): Cam {
+  const { w, h } = roomIn(stage!, pad, top);
+  const z = Math.min(maxZ, Math.max(0.02, Math.min(w / r.w, h / seen)));
+  return { z, x: pad + (w - r.w * z) / 2 - r.x * z, y: top + pad + Math.max(0, (h - r.h * z) / 2) - r.y * z };
 }
-/** All of `r` in view, where the canvas stays until the user moves it. `corner`: how far in the top start is taken. */
-export function fitTo(r: Rect, dur?: number, corner = 0) {
+/** `r` in view, all of it or its first `seen`, where the canvas stays until the user moves it. `corner`: how far in the top start is taken. */
+export function fitTo(r: Rect, dur?: number, corner = 0, seen = r.h) {
   if (!stage?.clientWidth || !stage.clientHeight || !r.w) return;
-  let home = camFor(r, 40, 1);
-  if (home.x < corner) home = camFor(r, 40, 1, 48);
+  let home = camFor(r, 40, 1, 20, seen);
+  if (home.x < corner) home = camFor(r, 40, 1, 48, seen);
   homes.set(shown!, home);
   animate(home, dur);
 }

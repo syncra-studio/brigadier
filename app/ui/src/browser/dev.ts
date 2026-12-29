@@ -70,9 +70,6 @@ export type PickedElement = {
   rules?: { selector: string; source: string | null }[];
 };
 
-/** Pick's two ways: a note on an element or a box, or a live edit of an element's look and words. */
-export type PickMode = "comment" | "design";
-
 type DevDock = "right" | "bottom";
 
 type TabDev = {
@@ -80,9 +77,8 @@ type TabDev = {
   dock: DevDock;
   /** DevTools' share of the tab's area along its dock. */
   share: number;
-  /** Pick is on (pick.ts). */
+  /** Pick is on (pick.ts), also while the tab is behind another. */
   picking: boolean;
-  mode: PickMode;
   /** Main's picker is on: until then, as the agent lets go, the layer neither covers the page nor asks it anything. */
   pickReady: boolean;
   device: DeviceSize | null;
@@ -90,7 +86,7 @@ type TabDev = {
   deviceScale: number;
 };
 
-const NONE: TabDev = { devtools: false, dock: "right", share: 0.42, picking: false, mode: "comment", pickReady: false, device: null, deviceScale: 1 };
+const NONE: TabDev = { devtools: false, dock: "right", share: 0.42, picking: false, pickReady: false, device: null, deviceScale: 1 };
 
 const tabs = store<Record<string, TabDev>>({});
 

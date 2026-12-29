@@ -1,31 +1,41 @@
-// The session's one chat over the web page in front, as it floats over Mockups: asked for by its shortcut, or by "Ask
-// Brigadier" on words selected in the page.
+// The session's one chat over the web page in front, as it floats over Mockups: asked for by its shortcut, by "Ask
+// Brigadier" on words selected in the page, or by Pick, whose picks wait in it to be sent.
 import { type RefObject, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { X } from "../icons";
+import { Cursor } from "../icons/settings";
+import { keepFocus } from "../mockup/over";
+import { useChips } from "../panel/chips";
 import { MiniChat } from "../session/minichat";
+import { raiseMinichat, sizeMinichat } from "../session/minichat-place";
 import { ChatHost } from "../shell/tab-views";
+import { HOME } from "../shell/tab-store";
 import { keysOf, matches } from "../shortcuts";
+import { useBrowserDev } from "./dev";
 import { followLayout } from "./follow";
-import { closePageChat, openPageChat, pageChatFocus, pageChats } from "./give";
+import { closePageChat, keepPageChat, openPageChat, pageChatFocus, pageChats } from "./give";
 import { type BrowserBounds, focusPage } from "./layer";
+import { pickOff, togglePick } from "./pick";
 
 type Props = { id: string; owner: string; area: RefObject<HTMLDivElement | null>; active: boolean };
 
 export function PageChat({ ready, ...props }: Props & { ready: boolean }) {
   const { id, owner, active } = props;
-  const on = useSyncExternalStore(pageChats.subscribe, () => pageChats.get().has(owner));
+  const open = useSyncExternalStore(pageChats.subscribe, () => pageChats.get().has(owner));
+  const picking = useBrowserDev(id).picking && !owner.startsWith(HOME);
+  const picks = useChips(owner).filter((chip) => chip.kind === "pick" && chip.pick.tab === id).length;
   const close = () => {
+    pickOff(id);
     closePageChat(owner);
     focusPage(id);
   };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || !matches(event, "ask-page")) return;
     event.preventDefault();
-    if (on) close();
+    if (open) close();
     else openPageChat(owner);
   });
   useEffect(() => {
@@ -34,13 +44,21 @@ export function PageChat({ ready, ...props }: Props & { ready: boolean }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [active, ready]);
+  // Pick brings only its line up, out of the page's way.
+  useLayoutEffect(() => void (picking && !open && sizeMinichat("page", "line")), [picking]);
+  // A pick waits in the message box: it's brought up to be sent, and stays once Pick is over.
+  const waited = useRef(picks);
+  useEffect(() => {
+    if (picking && picks > waited.current) (raiseMinichat("page"), keepPageChat(owner));
+    waited.current = picks;
+  }, [picks, picking, owner]);
   // In the agents' layer, which lies over the pages and takes clicks: the app itself is clipped away there (hole.ts).
   const layer = document.getElementById("brigadier-agent-layer");
-  return on && ready && layer ? createPortal(<Floating {...props} onClose={close} />, layer) : null;
+  return (open || picking) && ready && layer ? createPortal(<Floating {...props} picking={picking} onClose={close} />, layer) : null;
 }
 
 /** Apart from the portal's owner, so its claim on the chat ends, and the chat goes home, before its place leaves the page. */
-function Floating({ owner, area, active, onClose }: Props & { onClose: () => void }) {
+function Floating({ id, owner, area, active, picking, onClose }: Props & { picking: boolean; onClose: () => void }) {
   const host = useContext(ChatHost);
   const wants = useSyncExternalStore(pageChatFocus.subscribe, pageChatFocus.get) === owner;
   const chat = useRef<HTMLDivElement>(null);
@@ -85,7 +103,13 @@ function Floating({ owner, area, active, onClose }: Props & { onClose: () => voi
         session={owner}
         active={active}
         bodyRef={chat}
-        tools={<TooltipIconButton tooltip="Close chat" shortcut={keysOf("ask-page")[0]} side="top" size="icon-round" className="size-7!" onClick={onClose}><X /></TooltipIconButton>}
+        news={picking ? "Click an element or drag a box" : undefined}
+        tools={
+          <>
+            <TooltipIconButton tooltip="Close chat" shortcut={keysOf("ask-page")[0]} side="top" size="icon-round" className="size-7!" onClick={onClose}><X /></TooltipIconButton>
+            <button type="button" aria-label="Pick" aria-pressed={picking} title={picking ? "Stop picking  Esc" : "Pick elements for the chat"} onMouseDown={keepFocus} onClick={() => togglePick(id)} className={cx("tool-btn cursor-pointer focus-visible:focus-ring", picking && "tool-on")}><Cursor /></button>
+          </>
+        }
       />
     </div>
   );

@@ -295,12 +295,12 @@ export function askAbout(owner: string, chip: Chip): boolean {
   return true;
 }
 /** Attaches `files` to session `owner`'s composer: their ids, or null when it has none open yet. */
-export function attachInto(owner: string, files: File[]): string[] | null {
+export function attachInto(owner: string, files: File[], inText = false): string[] | null {
   const attach = attachers.get(owner);
   if (!attach) return null;
   return files.map((file) => {
     const id = crypto.randomUUID();
-    attach(id, file, false);
+    attach(id, file, inText);
     return id;
   });
 }

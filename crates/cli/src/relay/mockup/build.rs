@@ -1,5 +1,5 @@
 //! Build: one path, for the app's Build and the chat's `brigadier mockup build` alike. The design is
-//! marked and its Built frame put beside it under the board's lock, then its builder starts here:
+//! marked and gets its Built frame under the board's lock, then its builder starts here:
 //! the chat's agent starts none, and its frame says why when it didn't start.
 
 use super::{cmd, designers, gate, old, plain, stop, talk};
@@ -130,9 +130,8 @@ pub(super) fn start(data: &Path, owner: &str, design: &str, by: By) -> Result<St
     Ok(String::new())
 }
 
-/// Marks `design` as the one being built, its Built frame beside it, showing its picture until the
-/// builder gives it the screen, and says what is left to do. Another design's build in the set
-/// leaves the board first.
+/// Marks `design` as the one being built, with its Built frame, which no app shows as a design of
+/// its own, and says what is left to do. Another design's build in the set leaves the board first.
 fn mark(data: &Path, b: &mut Board, design: &str, at: u64) -> Result<Next, String> {
     let f = b.frame(design).ok_or(GONE)?.clone();
     let old = b.frames.iter().rev().find(|f| f.kind == "built").cloned();
@@ -340,12 +339,13 @@ fn order(dir: &Path, f: &Frame, was: Option<String>) -> String {
     format!(
         "Build the \"{0}\" mockup ({1}) for real in this project. The design: {2} Read it for the layout, the words and the styles. {level}{instead} Change the project's real screen: the design only shows how it should look.
 
-1. Run the project its own way. When it answers at a local address, run it as `brigadier preview web -- '<its command>'` and show the screen you will change as it runs now: `brigadier mockup building <its local address>`. The user then watches it change. Show the screen itself, never a splash, a loading page or a sign-in. When it needs more than a plain browser gives it (a desktop shell, a backend, an account), make a page kept out of git that mounts the real screen with made-up data, and show that.
-2. When it has no local address, as a phone, desktop or terminal app, run it and take a picture of the screen instead, a PNG file: `brigadier mockup building <file>`.
+1. Run the project its own way. When it answers at a local address, run it as `brigadier preview web -- '<its command>'` and find the screen you will change: the screen itself, never a splash, a loading page or a sign-in. When it needs more than a plain browser gives it (a desktop shell, a backend, an account), make a page kept out of git that mounts the real screen with made-up data, and use that.
+2. When it has no local address, as a phone, desktop or terminal app, run it and take a picture of the screen instead, a PNG file.
 3. Change the real screen in small edits that each leave it working. It fills its window edge to edge and resizes with it: no wrapper that centres it, caps its width or draws a window around it.
 4. Look at it with `brigadier mockup look <its local address>`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.
 5. Compare it with the design's picture. Fix everything that differs in layout, words, components, colours and spacing, and look again until only what you mean to differ does.
-6. Then `brigadier mockup built <its local address or picture file>`. End your turn by naming, in plain words, only what you left different from the design on purpose; if nothing, just say it's built.",
+6. The design is a sketch of one moment, at one width, in one theme and one language. Finish what it leaves out, in its style and by the project's own rules: what each control does and opens, the empty, loading and error states and long text, every width the screen is used at, the keyboard, light and dark, and each language, where the project has them. Go through it from start to end with real clicks and keys, `brigadier mockup look <address> --width <pixels> --click \"<words>\" --press <key>`, and fix what breaks.
+7. Then `brigadier mockup built <its local address or picture file>`. End your turn by naming, in plain words, only what you left different from the design on purpose; if nothing, just say it's built.",
         f.name,
         f.id,
         sources(dir, f)
@@ -384,17 +384,15 @@ fn mine(b: &Board, owner: &str, me: &str) -> Result<String, String> {
     }
 }
 
-/// The builder's `building` and, with `done`, `built`: its screen in the Built frame, live at a
-/// local address, else as the picture file it took of an app that has none.
+/// The builder's `built`: its screen in the Built frame, at a local address, else as the picture
+/// file it took of an app that has none.
 pub(super) fn shown(
     data: &Path,
     owner: &str,
     me: &str,
     what: Option<&str>,
-    done: bool,
 ) -> Result<String, String> {
-    let verb = if done { "built" } else { "building" };
-    let what = what.map(str::trim).filter(|w| !w.is_empty()).ok_or_else(|| format!("Pass the screen: `brigadier mockup {verb} <its local address, or a PNG file of an app that has none>`."))?;
+    let what = what.map(str::trim).filter(|w| !w.is_empty()).ok_or("Pass the screen: `brigadier mockup built <its local address, or a PNG file of an app that has none>`.")?;
     let dir = core::session_dir(data, owner);
     let b = board::read_on(&dir, |b| b.agent(me).is_some()).ok_or(cmd::NONE)?;
     let fid = mine(&b, owner, me)?;
@@ -417,7 +415,7 @@ pub(super) fn shown(
             .and_then(|png| gate::drawn(&png).map(|()| png))
     }
     .map_err(|e| {
-        format!("{what} was refused: {e}. Fix it and run `brigadier mockup {verb}` again.")
+        format!("{what} was refused: {e}. Fix it and run `brigadier mockup built` again.")
     })?;
     let size = png::inspect(&png);
     let server = (live.then(|| plain::remember(data, owner, me, what))).flatten();
@@ -440,31 +438,16 @@ pub(super) fn shown(
             } else {
                 None
             };
-            // Back at work after it failed: building again. One built stays so while it's changed.
-            if done || f.state == "failed" {
-                f.state = if done { "ready" } else { "drawing" }.into();
-            }
+            f.state = "ready".into();
             if let Some(a) = b.agent_mut(me) {
-                (a.state, a.line) = match done {
-                    true => ("idle".into(), "Built".into()),
-                    false => ("working".into(), "Building".into()),
-                };
+                (a.state, a.line) = ("idle".into(), "Built".into());
             }
-            if done {
-                (b.pins.iter_mut().filter(|p| p.frame == fid))
-                    .for_each(|p| p.state = "done".into());
-                b.phase = "built".into();
-            }
+            (b.pins.iter_mut().filter(|p| p.frame == fid)).for_each(|p| p.state = "done".into());
+            b.phase = "built".into();
             Ok(())
         },
     )?;
-    Ok(if done {
-        "The build shows beside its design. End your turn by naming, in plain words, only what you left different from it on purpose.".into()
-    } else {
-        format!(
-            "The user sees {what} now. Change the real screen in small edits; once it's done, `brigadier mockup built <its local address or picture file>`."
-        )
-    })
+    Ok("The user can open it now. End your turn by naming, in plain words, only what you left different from the design on purpose.".into())
 }
 
 /// Whether `url` is a direction's own page: the Built frame never shows another direction.

@@ -70,8 +70,8 @@ export const onShowing = subscribe;
 
 /** A design played: seen alone over the whole tab. */
 export type Played = { round: number; frame: string; name: string };
-/** What the Mockups tab looks at in an app area: the older round the user chose, else the newest, and the design played. */
-type Look = { round?: number; play?: Played };
+/** What the Mockups tab looks at in an app area: the older round the user chose, till one after `newest`, the newest then, takes its place; and the design played. */
+type Look = { round?: number; newest: number; play?: Played };
 const looks = new Map<string, Look>();
 export const useLook = (session: string, feature: number) => useSyncExternalStore(subscribe, () => looks.get(`${session}:${feature}`));
 export const look = (session: string, feature: number, at: Look) => (looks.set(`${session}:${feature}`, at), notify());
