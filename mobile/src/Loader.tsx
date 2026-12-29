@@ -111,7 +111,7 @@ function Bar({
 
   const radius = width / 2;
   return (
-    <Reanimated.View style={[{ position: "absolute", left, top, width, height, borderRadius: radius, backgroundColor: color.foreground, overflow: "hidden" }, barStyle]}>
+    <Reanimated.View style={[{ position: "absolute", left, top, width, height, borderRadius: radius, backgroundColor: color.introWhite, overflow: "hidden" }, barStyle]}>
       <Reanimated.View style={[StyleSheet.absoluteFill, { backgroundColor: tint, borderRadius: radius }, tintStyle]} />
     </Reanimated.View>
   );
@@ -191,7 +191,7 @@ export function SpectrumMark({
         />
       ))}
       {/* Over the bars, so none of their edges shows through it. */}
-      <View style={{ position: "absolute", left: size / 2 - core, top: size / 2 - core, width: core * 2, height: core * 2, borderRadius: core, backgroundColor: color.foreground, overflow: "hidden" }}>
+      <View style={{ position: "absolute", left: size / 2 - core, top: size / 2 - core, width: core * 2, height: core * 2, borderRadius: core, backgroundColor: color.introWhite, overflow: "hidden" }}>
         {STRIPES.map((_, i) => {
           const left = (FIRST_COLUMN_X + (i - 0.5) * COLUMN_GAP) * u - (size / 2 - core);
           const width = COLUMN_GAP * u;
