@@ -1,9 +1,9 @@
 // A session's Mockups board, from its thread's cards or its tab: one round's designs side by side to swipe between, live,
-// with their controls; then its agents and its pins. Its chat is the thread itself; no canvas or
+// what to do with the one shown in a bar at the foot, a thumb away. Its chat is the thread itself; no canvas or
 // cursors here.
 import { type ContextType, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { Keyboard, StyleSheet, Text, View } from "react-native";
-import { agentState, featureId, features, frameName, pinState, statusWords } from "../../../app/shared/board";
+import { Keyboard, Text } from "react-native";
+import { featureId, features, statusWords } from "../../../app/shared/board";
 import { boardStatus, isDrawn, lastRound } from "../../../app/shared/mockup";
 import { roundsShown } from "../../../app/shared/rounds";
 import { TAB_NAMES } from "../../../app/shared/tabs";
@@ -11,12 +11,12 @@ import { Check } from "../../../app/ui/src/icons";
 import { Reveal, Segmented, Select } from "../kit";
 import { Spinning } from "../Loader";
 import { thread } from "../mac/mac";
-import { color, fontWeight, space, text } from "../theme";
+import { color, space } from "../theme";
 import { act, show, useConnected } from "../thread/design";
-import { Designs } from "../thread/DesignCard";
-import { groupColor, setKey, useRoundDesigns } from "../thread/rows/board";
+import { DesignBar, type DesignMode, Designs } from "../thread/DesignCard";
+import { setKey, useRoundDesigns } from "../thread/rows/board";
 import { useThreadSession } from "../thread/session-context";
-import { Card, group } from "./group";
+import { Card } from "./group";
 import { Line, Sheet, SheetScroll, st } from "./Sheet";
 
 const RECONNECTING = "Reconnecting to your computer…";
@@ -42,6 +42,8 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
   const [shown, setShown] = useState(feature);
   // An older round the user chose, else the newest.
   const [older, setOlder] = useState(at);
+  // Commenting on or playing one of a round's designs: over with that round.
+  const [doing, setDoing] = useState<{ set: string; mode: DesignMode } | null>(null);
   const all = features(open?.session?.board);
   const board = all.find((each) => featureId(each) === shown) ?? open?.session?.board ?? null;
   const rounds = roundsShown(board), last = lastRound(board);
@@ -70,40 +72,15 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
   const pick = { label: "Round", value: String(round), options: rounds.map((each) => ({ value: String(each), label: `Round ${each}`, busy: each === drawing ? "Being drawn" : undefined })), onChange: (next: string) => toRound(Number(next)) };
   const set = (each: number) => setKey(id, featureId(board), each);
 
-  const agents = (
-    <Card>
-      {board.agents.map((agent) => {
-        const frame = frameName(board, agent.frame);
-        const detail = [frame !== agent.name ? frame : "", agent.model].filter(Boolean).join(" · ");
-        return (
-          <Line key={agent.id} icon={<View style={[s.dot, { backgroundColor: groupColor(agent.color) }]} />} end={agentState(agent) ? <Text style={st.note}>{agentState(agent)}</Text> : <Spinning size="small" />}>
-            <View>
-              <Text style={st.lineText} numberOfLines={1}>
-                {agent.name}
-                {detail ? (
-                  <>
-                    {"  "}
-                    <Text style={st.note}>{detail}</Text>
-                  </>
-                ) : null}
-              </Text>
-              <Text style={agent.state === "failed" ? st.error : st.note} numberOfLines={2}>{agent.line || "Waiting"}</Text>
-            </View>
-          </Line>
-        );
-      })}
-    </Card>
-  );
-  // In sight under a design of any height: what to know of comments, and its agent; several scroll with the rest.
-  const foot = (
-    <View style={s.foot}>
-      {board.agents.length === 1 && agents}
-      <Text style={[st.note, s.center]}>Comments wait over the message field in the chat, till you send them.</Text>
-    </View>
-  );
+  const key = set(round);
+  const mode = doing?.set === key ? doing.mode : null;
+  const onMode = (next: DesignMode) => setDoing(next && { set: key, mode: next });
+  const status = boardStatus(board);
+  const why = status.phase === "stopped" && status.failed ? board.agents.findLast((agent) => agent.state === "failed")?.line : undefined;
 
   return (
-    <Sheet pin footer={foot} title={board.title || TAB_NAMES.mockups} description={connected ? statusWords(boardStatus(board)) : RECONNECTING} onClose={onClose}>
+    <Sheet pin footer={designs.length > 0 && <DesignBar board={board} designs={designs} set={key} mode={mode} onMode={onMode} />} title={board.title || TAB_NAMES.mockups} description={connected ? statusWords(status) : RECONNECTING} onClose={onClose}>
+      {why ? <Text style={[st.error, { textAlign: "center" }]}>{why}</Text> : null}
       {all.length > 1 && (
         <Card>
           {all.map((each) => (
@@ -116,33 +93,10 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
       {rounds.length > 4 ? <Select {...pick} /> : rounds.length > 1 ? <Segmented {...pick} /> : null}
       {round === going && !designs.length && <Spinning words={`Drawing round ${round}`} />}
       {designs.length > 0 && (
-        <Revealing key={set(round)}>
-          <Designs board={board} round={round} designs={designs} set={set(round)} onRound={(next, frame) => (show(set(next), frame), toRound(next))} />
+        <Revealing key={key}>
+          <Designs board={board} round={round} designs={designs} set={key} mode={mode} onMode={onMode} onRound={(next, frame) => (show(set(next), frame), toRound(next))} />
         </Revealing>
-      )}
-      {board.agents.length > 1 && agents}
-      {board.pins.length > 0 && <Text style={group.heading}>Pins</Text>}
-      {board.pins.length > 0 && (
-        <Card>
-          {board.pins.map((p) => (
-            <Line key={p.n} icon={<View style={[s.pin, { backgroundColor: color.mockupPin }]}><Text style={s.pinN}>{p.n}</Text></View>} end={<Text style={st.note}>{pinState(p)}</Text>}>
-              <View style={s.fill}>
-                <Text style={st.body}>{p.text}</Text>
-                <Text style={st.note} numberOfLines={1}>{[frameName(board, p.frame), p.el?.selector && p.el.name].filter(Boolean).join(" · ")}</Text>
-              </View>
-            </Line>
-          ))}
-        </Card>
       )}
     </Sheet>
   );
 }
-
-const s = StyleSheet.create({
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  pin: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  pinN: { ...text.xs, fontWeight: fontWeight.semibold, color: color.background },
-  fill: { flex: 1 },
-  foot: { gap: space(3) },
-  center: { textAlign: "center" },
-});
