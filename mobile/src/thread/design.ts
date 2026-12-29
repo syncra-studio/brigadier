@@ -1,11 +1,12 @@
 // What the phone keeps of each mockup design and says to its pages, as the desktop's mockup/bridge.ts. A design can be
-// drawn twice (its card, the board's sheet): both show the same one, as the user left it.
+// live twice, on the canvas and played: both are as the user left it.
 import { useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { type AppMessage, LIMITS, type PageMessage, pageMessage } from "../../../app/shared/design";
 import { featureId } from "../../../app/shared/board";
 import type { Line } from "../../../app/shared/lines";
 import type { Board, BoardAsk, BoardDesign, BoardScreen } from "../../../app/shared/mockup";
+import { hasLook, type RoundDesign } from "../../../app/shared/rounds";
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import type { DrawingHandle } from "../../modules/drawing";
@@ -16,22 +17,24 @@ import { shownStream } from "../link";
 import { lists, thread } from "../mac/mac";
 import { NOT_CONNECTED } from "../powers/powers";
 
-/** Each design's height as its page last said, by its address. */
+/** Each design's height as its page last said, by its address, in its own pixels. */
 const heights = store<ReadonlyMap<string, number>>(new Map());
-/** The design each round shows, by its frame: its card and the board's sheet agree. */
-const showing = store<ReadonlyMap<string, string>>(new Map());
 /** What a page keeps for itself, given back as its window's name, while the app runs. */
 const states = new Map<string, string>();
 
 /** A design by its name in its round, so one drawn again keeps what was filled in. */
 export const designKey = (mac: string, session: string, feature: number, name: string, round: number) => [mac, session, feature, name, round].join("\n");
-/** How far a design shrinks to fit `width`: a desktop one is laid out at its own width, never the phone's. */
-export const scaleOf = (screen: BoardScreen | undefined, design: BoardDesign, width: number) => (screen === "phone" ? 1 : Math.min(1, width / (design.w || 1440)));
+/** The width a design is drawn at, as the desktop's: never the phone's own. */
+export const widthOf = (screen: BoardScreen | undefined, frame: { w?: number }) => (screen === "phone" ? Math.min(frame.w || 393, 393) : frame.w || 1440);
+export const SCREENS = { desktop: { w: 1440, h: 900 }, phone: { w: 393, h: 852 } } as const;
 export const stateOf = (key: string) => states.get(key) ?? "";
-export const heightKnown = (address: string) => heights.get().has(address);
 export const useHeights = () => useSyncExternalStore(heights.subscribe, heights.get);
-export const useShowing = (set: string) => useSyncExternalStore(showing.subscribe, () => showing.get().get(set));
-export const show = (set: string, frame: string) => showing.set(new Map(showing.get()).set(set, frame));
+/** A design's size on the canvas: as tall as its page last said, else as its picture. One with no look yet takes a screen's room, or what it's made from does. */
+export function sizeOf(screen: BoardScreen, { frame, from }: Pick<RoundDesign, "frame" | "from">, heights: ReadonlyMap<string, number>) {
+  const seen = hasLook(frame) || !from ? frame : from;
+  const w = widthOf(screen, frame);
+  return { w, h: (hasLook(frame) && heights.get(frame.url)) || (seen.w && seen.h ? Math.round((w * seen.h) / seen.w) : SCREENS[screen].h) };
+}
 
 /** The rounds whose cards are in view in each open thread, as `feature:round`; none kept for a thread not laid out yet. */
 const sights = store<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
@@ -52,16 +55,16 @@ export const sightOf = (session: () => string) => ({
     setSight(session(), viewableItems.flatMap(({ item: line }) => (line.type === "item" && line.item.kind === "board" ? [`${line.item.feature}:${line.item.round}`] : []))),
 });
 
-/** One live page of a design, with no `address` while it's played, where its height is the screen's; `scale`: `scaleOf`; `at` waits for what lies under a spot. */
-export type Page = { key: string; address: string; scale: number; view: () => DrawingHandle | null; second: number; count: number; at?: (under: string) => void };
+/** One live page of a design, with no `address` while it's played, where its height is the screen's; `at` waits for what lies under a spot. */
+export type Page = { key: string; address: string; view: () => DrawingHandle | null; second: number; count: number; at?: (under: string) => void };
 
-/** What a page said, once it's small enough, well formed and not too often; its state and height are kept here. `back`: said at its last place, maybe of another width. */
+/** What a page said, once it's small enough, well formed and not too often; its state and height are kept here. `back`: said at its last place, maybe as tall as the screen. */
 export function hear(page: Page, said: string, back = false): PageMessage | null {
   const second = Math.floor(Date.now() / 1000);
   if (page.second !== second) Object.assign(page, { second, count: 0 });
   if (++page.count > LIMITS.perSecond || said.length > LIMITS.message) return null;
   const message = pageMessage(JSON.parse(said));
-  if ((message?.type === "ready" || message?.type === "size") && page.address && !(back && heightKnown(page.address))) heights.set(new Map(heights.get()).set(page.address, (message.h - 1) * page.scale));
+  if ((message?.type === "ready" || message?.type === "size") && page.address && !(back && heights.get().has(page.address))) heights.set(new Map(heights.get()).set(page.address, message.h - 1));
   if (message?.type === "state") states.set(page.key, message.state);
   if (message?.type === "at") page.at?.(message.under);
   return message;

@@ -1,5 +1,5 @@
 // A round's designs in the chat, after the desktop's mockup/round-cards.tsx: where it was asked for, each a card of its
-// own, as still pictures. They're live in the board's sheet only, which a card opens at itself.
+// own, as still pictures. They're live in the board's sheet only, which a card opens.
 import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Svg, { Circle, Defs, Pattern, Rect } from "react-native-svg";
@@ -18,7 +18,7 @@ import { ROW_TEXT } from "../../mac/Computer";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { color, colorOf, fontWeight, opacity, radius, shadow, space, text, touch } from "../../theme";
-import { act, show, useConnected, useSight } from "../design";
+import { act, useConnected, useSight } from "../design";
 import { type Picture, usePicture } from "../Image";
 import { pictureOf } from "../LiveDesign";
 import { useThreadSession } from "../session-context";
@@ -33,7 +33,7 @@ export const groupColor = (name: string | undefined) => {
   }
 };
 
-/** Which round of designs one is: its card and the board's sheet show the same design of it. */
+/** Which round of designs one is. */
 export const setKey = (session: string, feature: number, round: number) => `${session}:${feature}:${round}`;
 
 /** A feature of the open thread's board, live as Rust pushes it. */
@@ -50,11 +50,10 @@ export function useRoundDesigns(board: Board | null | undefined, round: number):
   return board ? roundDesigns(board, round, row?.worker?.drawing, held) : [];
 }
 
-/** Opens a round in the board's sheet, at one of its designs. The newest is followed: the round after it takes its place. */
-export function openRound(session: string, board: Board, round: number, frame?: string): void {
+/** Opens a round in the board's sheet. The newest is followed: the round after it takes its place. */
+export function openRound(session: string, board: Board, round: number): void {
   const feature = featureId(board);
   haptic.light();
-  if (frame) show(setKey(session, feature, round), frame);
   sheet.set({ id: session, kind: "board", feature, round: round === lastRound(board) ? undefined : round });
 }
 
@@ -214,7 +213,7 @@ function Round({ board, round }: { board: Board; round: number }) {
         {!drawn ? null : !named ? <Ideas design={designs[0]!} /> : designs.length > 1 ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${designs.filter(({ frame }) => hasLook(frame)).length} of ${designs.length}`}</Text> : null}
       </View>
       {ended ? null : <View style={s.grid}>
-        {designs.map((design) => <Card key={design.frame.id} design={design} label={label} older={older} phone={board.screen === "phone"} again={design.frame.id === again} width={across} onOpen={() => openRound(id, board, round, design.frame.id)} />)}
+        {designs.map((design) => <Card key={design.frame.id} design={design} label={label} older={older} phone={board.screen === "phone"} again={design.frame.id === again} width={across} onOpen={() => openRound(id, board, round)} />)}
       </View>}
     </View>
   );

@@ -63,7 +63,7 @@ enum Pages {
         if pictures.count > 24 { pictures.removeFirst() }
     }
 
-    /// Of another width it would show the page laid out in another way.
+    /// `width`: a played one's. At another it would show the page laid out in another way.
     static func picture(_ share: String, whole: Bool, width: CGFloat) -> UIImage? {
         pictures.first { $0.share == share && $0.whole == whole && $0.width == width }.flatMap { UIImage(data: $0.jpeg) }
     }
@@ -101,7 +101,7 @@ enum Pages {
         }
         guard UIApplication.shared.applicationState != .background else { return }
         // Those to be seen come before the ones waiting beside them, and a sheet's before what it covers.
-        let near = shown.map { (view: $0, away: $0.away, rank: ($0.shown ? 0 : 1, -$0.sheets, $0.away.middle)) }.filter { $0.away.gap <= ($0.view.alive ? 1.5 : 1) }.sorted { $0.rank < $1.rank }
+        let near = shown.map { (view: $0, away: $0.away, rank: ($0.shown ? 0 : 1, -$0.sheets, $0.away.gap, $0.away.middle)) }.filter { $0.away.gap <= ($0.view.alive ? 1.5 : 1) }.sorted { $0.rank < $1.rank }
         // A design in several places has one page, in the first of them.
         var had = Set<String>()
         let first = near.filter { $0.view.share.isEmpty || had.insert($0.view.share).inserted }
@@ -114,6 +114,7 @@ enum Pages {
         let played = keep.contains { $0.whole && $0.shown }
         for view in keep {
             view.rest(!view.seen || (played && !view.whole))
+            view.sharpen()
             view.paint()
         }
         // Once those have started, or it would slow them.
@@ -125,7 +126,8 @@ enum Pages {
 final class DrawingView: ExpoView {
     let onSaid = EventDispatcher()
     let onField = EventDispatcher()
-    let onSide = EventDispatcher()
+    let onView = EventDispatcher()
+    let onSpot = EventDispatcher()
     let onPull = EventDispatcher()
     let onPainted = EventDispatcher()
     let onSilent = EventDispatcher()
@@ -145,6 +147,8 @@ final class DrawingView: ExpoView {
     }
     /// Played: it has the whole screen, and scrolls in itself.
     var whole = false
+    /// Played: a tap is a comment's, not the page's. It still scrolls and zooms.
+    var commenting = false { didSet { inner?.fit() } }
 
     private var inner: DrawingPage? { didSet { told = false } }
     /// It has said that its page painted here.
@@ -152,16 +156,42 @@ final class DrawingView: ExpoView {
     /// How its page looked as it left or fell asleep, till it's back.
     private var still: UIView?
     private var deaths = 0
+    /// How large the canvas around it shows it, and as the page is drawn: at its own size it's blurry shown larger, and shown smaller takes memory for nothing.
+    private var (shows, sharp): (CGFloat, CGFloat) = (1, 1)
 
     var alive: Bool { inner != nil }
     var starting: Bool { inner?.starting ?? true }
 
-    /// In screen heights: how far it is off the screen, and its middle from the screen's.
+    /// In screens, down or sideways: how far it is off the screen, and its middle from the screen's.
     var away: (gap: CGFloat, middle: CGFloat) {
         guard let window, window.bounds.height > 0 else { return (.infinity, .infinity) }
         let at = convert(bounds, to: window)
-        let high = window.bounds.height
-        return (max(0, -at.maxY, at.minY - high) / high, abs(at.midY - high / 2) / high)
+        let (wide, high) = (window.bounds.width, window.bounds.height)
+        return (max(0, -at.maxY / high, at.minY / high - 1, -at.maxX / wide, at.minX / wide - 1), max(abs(at.midY / high - 0.5), abs(at.midX / wide - 0.5)))
+    }
+
+    /// Only a design's: a drawing isn't on the canvas, and one played has its place's size.
+    private var scale: CGFloat {
+        guard let window, !whole, !share.isEmpty, bounds.width > 0 else { return 1 }
+        return min(4, max(0.25, convert(bounds, to: window).width / bounds.width))
+    }
+
+    private func lay(_ page: DrawingPage) {
+        page.transform = .identity
+        page.frame = CGRect(x: 0, y: 0, width: bounds.width * sharp, height: bounds.height * sharp)
+        page.transform = CGAffineTransform(scaleX: 1 / sharp, y: 1 / sharp)
+        page.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    /// Drawn anew at the size it's shown, once that rests: behind how it looked, till it has painted.
+    func sharpen() {
+        let now = scale
+        defer { shows = now }
+        guard now == shows, abs(now / sharp - 1) > 0.02, let inner, inner.opened, !inner.starting, inner.superview != nil else { return }
+        freeze()
+        sharp = now
+        lay(inner)
+        wake()
     }
 
     /// Whether any of it shows: not scrolled out of a list or off the screen.
@@ -209,13 +239,13 @@ final class DrawingView: ExpoView {
         super.layoutSubviews()
         // In this same pass, so one that's back never shows without its page.
         if inner == nil, shown, window != nil, bounds.width > 0, let back = Pages.parked(share) { put(back) }
-        inner?.frame = bounds
+        if let inner { lay(inner) }
         recall()
     }
 
     /// How its page looked before that ended, till it has loaded again.
     private func recall() {
-        guard still == nil, inner?.opened != true, window != nil, let last = Pages.picture(share, whole: whole, width: bounds.width) else { return }
+        guard still == nil, inner?.opened != true, window != nil, let last = Pages.picture(share, whole: whole, width: whole ? bounds.width : 0) else { return }
         let picture = UIImageView(image: last)
         picture.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.width * last.size.height / last.size.width)
         still = picture
@@ -227,16 +257,19 @@ final class DrawingView: ExpoView {
         if let back = Pages.parked(share) { return put(back) }
         guard !page.isEmpty, let new = DrawingPage(self) else { return }
         inner = new
+        sharp = scale
+        lay(new)
         insertSubview(new, at: 0)
     }
 
     private func put(_ back: DrawingPage) {
         inner = back
         kept = back.kept
-        back.frame = bounds
+        sharp = scale
+        lay(back)
         insertSubview(back, at: 0)
-        // Of another width it would show the page laid out in another way.
-        if still == nil, !whole, let left = back.left, left.bounds.width == bounds.width {
+        if still == nil, !whole, let left = back.left {
+            left.frame = bounds
             still = left
             addSubview(left)
         }
@@ -266,7 +299,8 @@ final class DrawingView: ExpoView {
             freeze()
             inner.removeFromSuperview()
         } else {
-            inner.frame = bounds
+            sharp = scale
+            lay(inner)
             insertSubview(inner, at: 0)
             wake()
         }
@@ -275,6 +309,7 @@ final class DrawingView: ExpoView {
     private func freeze() {
         guard let inner, inner.superview != nil, let now = inner.snapshotView(afterScreenUpdates: false) else { return }
         still?.removeFromSuperview()
+        now.frame = bounds
         still = now
         addSubview(now)
     }
@@ -307,7 +342,7 @@ final class DrawingView: ExpoView {
 /// One page an agent drew. It has no network, no store, no other page to go to and no file to open; what it says comes
 /// from a script in a world of its own, which the page can't reach. JS checks every word of it (app/shared/draw.ts). A
 /// mockup's `design` may load over https, from no address of this phone or its network (app/shared/design.ts).
-final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIScrollViewDelegate {
+final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     /// None while it's parked.
     weak var host: DrawingView?
     let share: String
@@ -322,7 +357,10 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     private var pulls = false
 
     private var web: WKWebView?
-    private var wide: NSKeyValueObservation?
+    private lazy var spot = UITapGestureRecognizer(target: self, action: #selector(tapped))
+    /// For a page that keeps two fingers from the web view: a user zooms any of them.
+    private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
+    private var pinching: (spot: CGPoint, zoom: CGFloat)?
     /// The one load that is the app's own hasn't started yet.
     private var opening = false
     private var outbox: [String] = []
@@ -364,6 +402,8 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         guard let wall = design ? Self.designWall : Self.wall else { return nil }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store
+        // The user zooms a phone's design too, whose viewport is fixed so a field typed in doesn't zoom it.
+        config.ignoresViewportScaleLimits = design
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = design ? .audio : .all
@@ -387,6 +427,7 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     /// A height it told in another place isn't told again: said here too, once the page has had time to tell a new one.
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        reach()
         guard window != nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self, self.window != nil, let said = self.last["size"] else { return }
@@ -397,8 +438,6 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     func end() {
         guard let web else { return }
         self.web = nil
-        wide = nil
-        if web.scrollView.isScrollEnabled { host?.onSide(["x": 0, "width": 0]) }
         silence?.invalidate()
         calm?.invalidate()
         web.navigationDelegate = nil
@@ -428,7 +467,7 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
             web.takeSnapshot(with: how) { image, _ in
                 DispatchQueue.global(qos: .utility).async {
                     guard let jpeg = image?.jpegData(compressionQuality: 0.85) else { return }
-                    DispatchQueue.main.async { Pages.keep(jpeg, of: share, whole: whole, width: width) }
+                    DispatchQueue.main.async { Pages.keep(jpeg, of: share, whole: whole, width: whole ? width : 0) }
                 }
             }
         }
@@ -442,30 +481,67 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         for type in ["ready", "size", "state"] { if let said = last[type] { host.onSaid(["said": said, "back": true]) } }
     }
 
-    /// Played, it scrolls in itself; anywhere else only sideways, one made for wider screens.
-    private func fit() {
+    /// Played, it scrolls in itself, and takes the user's touch but while they comment.
+    func fit() {
         guard let scroll = web?.scrollView else { return }
         whole = host?.whole ?? false
+        scroll.isScrollEnabled = whole
         scroll.alwaysBounceVertical = whole
         scroll.showsVerticalScrollIndicator = whole
         scroll.scrollsToTop = whole
-        scroll.contentInsetAdjustmentBehavior = whole ? .always : .never
         scroll.pinchGestureRecognizer?.isEnabled = whole
+        pinch.isEnabled = whole
+        reach()
+        let commenting = host?.commenting ?? false
+        for view in scroll.subviews { view.isUserInteractionEnabled = !commenting }
+        spot.isEnabled = commenting
         if !whole {
             scroll.zoomScale = scroll.minimumZoomScale
             scroll.contentOffset = .zero
         }
-        sides()
+        look()
     }
 
-    private func sides() {
-        guard !design.isEmpty, let scroll = web?.scrollView else { return }
-        let width = scroll.contentSize.width
-        let goes = width > bounds.width + 1
-        if whole { return scroll.isScrollEnabled = true }
-        guard goes || scroll.isScrollEnabled else { return }
-        scroll.isScrollEnabled = goes
-        host?.onSide(["x": goes ? max(0, scroll.contentOffset.x) : 0, "width": goes ? width : 0])
+    /// Played, a finger that lands on a pin over the page moves the page too.
+    private func reach() {
+        guard let scroll = web?.scrollView else { return }
+        let place = whole && window != nil ? host?.superview ?? scroll : scroll
+        for fingers in [scroll.panGestureRecognizer, scroll.pinchGestureRecognizer, pinch] { if let fingers, fingers.view !== place { place.addGestureRecognizer(fingers) } }
+    }
+
+    @objc private func pinched() {
+        guard let scroll = web?.scrollView else { return }
+        if pinch.state == .began {
+            taken()
+            // The page's own drag ends here: both would move it.
+            pulls = false
+            scroll.panGestureRecognizer.isEnabled = false
+            scroll.panGestureRecognizer.isEnabled = true
+            let at = pinch.location(in: scroll)
+            pinching = (CGPoint(x: at.x / scroll.zoomScale, y: at.y / scroll.zoomScale), scroll.zoomScale / pinch.scale)
+        }
+        guard let from = pinching, pinch.state == .began || pinch.state == .changed else { return pinching = nil }
+        // The last finger alone would pull it to itself.
+        guard pinch.numberOfTouches == 2 else { return }
+        let z = min(scroll.maximumZoomScale, max(scroll.minimumZoomScale, from.zoom * pinch.scale)), at = pinch.location(in: self)
+        scroll.zoomScale = z
+        let (wide, high) = (scroll.contentSize.width - scroll.bounds.width, scroll.contentSize.height - scroll.bounds.height)
+        scroll.contentOffset = CGPoint(x: max(0, min(wide, from.spot.x * z - at.x)), y: max(0, min(high, from.spot.y * z - at.y)))
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    /// Where the page is in its place, for the pins on it: its corner, how large it shows, and its size.
+    private func look() {
+        guard whole, let scroll = web?.scrollView, scroll.zoomScale > 0 else { return }
+        let (at, z) = (scroll.contentOffset, scroll.zoomScale)
+        host?.onView(["x": -at.x, "y": -at.y, "z": z, "w": scroll.contentSize.width / z, "h": scroll.contentSize.height / z])
+    }
+
+    @objc private func tapped() {
+        guard let scroll = web?.scrollView else { return }
+        let at = spot.location(in: scroll)
+        host?.onSpot(["x": at.x / scroll.zoomScale, "y": at.y / scroll.zoomScale])
     }
 
     init?(_ host: DrawingView) {
@@ -507,13 +583,11 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
             web.scrollView.backgroundColor = .clear
         }
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        // The thread scrolls, never the page: a drag up or down over it is the thread's. A design made only for wider
-        // screens goes sideways.
+        // The thread scrolls, never the page: a drag over it is the thread's.
         web.scrollView.isScrollEnabled = false
-        if isDesign {
-            web.scrollView.isDirectionalLockEnabled = true
-            wide = web.scrollView.observe(\.contentSize) { [weak self] _, _ in self?.sides() }
-        }
+        web.scrollView.addGestureRecognizer(spot)
+        pinch.delegate = self
+        if let theirs = web.scrollView.pinchGestureRecognizer { pinch.require(toFail: theirs) }
         web.scrollView.scrollsToTop = false
         web.scrollView.delegate = self
         addSubview(web)
@@ -753,22 +827,30 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
 
     /// WebKit moves the page to a field it covers with the keyboard; the thread does that here.
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard !whole else { return }
-        let x = scrollView.isScrollEnabled ? scrollView.contentOffset.x : 0
-        if scrollView.contentOffset != CGPoint(x: x, y: 0) { scrollView.contentOffset = CGPoint(x: x, y: 0) }
-        if scrollView.isScrollEnabled { host?.onSide(["x": max(0, x), "width": scrollView.contentSize.width]) }
+        if whole { return look() }
+        if scrollView.contentOffset != .zero { scrollView.contentOffset = .zero }
     }
 
     /// Only a page played zooms, by a double tap too.
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        look()
         if !whole, opened, scrollView.zoomScale > scrollView.minimumZoomScale { scrollView.zoomScale = scrollView.minimumZoomScale }
     }
 
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { pulls = whole && scrollView.contentOffset.y <= 0 }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if whole { taken() }
+        pulls = whole && scrollView.contentOffset.y <= 0
+    }
 
-    /// Pulled down from its top, far enough to mean it.
+    /// Two fingers that go down with the page don't close it.
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        if whole { taken() }
+        pulls = false
+    }
+
+    /// Pulled down from its top, far enough to mean it. By the finger: a page may not bounce.
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if pulls, scrollView.contentOffset.y < -80 { host?.onPull() }
+        if pulls, scrollView.contentOffset.y <= 0, scrollView.panGestureRecognizer.translation(in: self).y > 160 { host?.onPull() }
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { nil }
