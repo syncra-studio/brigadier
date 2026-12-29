@@ -5105,7 +5105,7 @@
     position: absolute;
     visibility: hidden;
   }
-  /* A design played has the whole tab at real size, and scrolls in itself. */
+  /* A design played has the whole tab, and scrolls in itself. */
   &[data-play] {
     display: flex;
     inset: 0;
@@ -5131,6 +5131,17 @@
     overflow: hidden auto;
     border-radius: 0;
     box-shadow: none;
+  }
+  /* Drawn for one width: at real size, or shrunk whole into a narrower tab. */
+  &[data-playing="desktop"] {
+    --z: min(1, 100cqw / var(--fw));
+    --inv: calc(1 / var(--z));
+    flex: none;
+    align-self: start;
+    width: calc(100% * var(--inv));
+    height: calc(100% * var(--inv));
+    transform: scale(var(--z));
+    transform-origin: 0 0;
   }
   &[data-playing="phone"] > .design-box {
     width: min(var(--fw), 100%);

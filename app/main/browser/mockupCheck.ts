@@ -143,7 +143,7 @@ const FOUND = (what: string) => `(() => {
   const css = () => { try { return document.querySelector(what); } catch { return null; } };
   const at = all.find((e) => says(e).includes(low)) ?? css() ?? all.find((e) => says(e).some((t) => t.startsWith(low)));
   if (!at) return null;
-  at.scrollIntoView({ block: "nearest", inline: "nearest" });
+  at.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
   const box = at.getBoundingClientRect();
   return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
 })()`;
@@ -302,7 +302,7 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
       contents.focus();
       const failed = await run(contents, steps);
       if (failed) fatal.push(failed);
-      await within(contents.executeJavaScript("scrollTo(0, 0)"));
+      await within(contents.executeJavaScript('scrollTo({ top: 0, left: 0, behavior: "instant" })'));
     }
     let h: number | undefined;
     let names: string[] | undefined;

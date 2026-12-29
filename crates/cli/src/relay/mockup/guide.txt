@@ -36,6 +36,7 @@ one that needs a router or a store a made-up one. Never import the app's shell, 
 - Next: import "@/app/layout" for its fonts and global styles.
 - Astro: el.innerHTML = await (await experimental_AstroContainer.create()).renderToString(Card, { props, slots }), from
   "astro/container".
+- A part that uses Node itself, such as node:fs, can't run in a page: draw it as plain HTML at once.
 - What the page loads later is packed only when its import() is in this folder; look names what it goes without.
 If it can't be packed, look says why: fix that, or draw the same design as plain HTML in the project's colors and fonts.
 
