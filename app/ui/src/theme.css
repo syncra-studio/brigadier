@@ -40,6 +40,8 @@
   /* The chat's title in the titlebar and the front tab's title, white [D196 D44]. */
   --color-chat-title: #ffffff;
   --color-muted-foreground: color-mix(in srgb, var(--color-foreground) 65%, transparent);
+  /* The launch and intro mark, on both apps, and the intro's title. */
+  --color-intro-white: #fff;
   /* A primary button: white, with near-black ink. */
   --color-primary: #ffffff;
   --color-primary-fg: #0d0d0d;
@@ -3960,8 +3962,7 @@
    background glow moves through the project colours. */
 :root {
   --radius-window: 0.75rem;
-  /* The intro's mark, title, graphite backdrop/orb palette, and desktop dim (main's intro.ts). */
-  --color-intro-white: #fff;
+  /* The intro's subtitle, graphite backdrop/orb palette, and desktop dim (main's intro.ts). */
   --color-intro-subtitle: rgb(255 255 255 / 45%);
   --color-intro-dim: #000;
   --color-intro-clear: #00000000;
