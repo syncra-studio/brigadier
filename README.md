@@ -4,7 +4,7 @@
 
 <h1 align="center">Brigadier</h1>
 
-<p align="center"><strong>The most powerful way to use AI.</strong><br>Describe a job, from a budget to a whole website, and a team of AI agents does it.</p>
+<p align="center"><strong>Every agent at full power.</strong><br>One chat splits the job between your agents, each in its own worktree.<br><a href="https://brigadier.sh/docs/routing#adversarial-review">Adversarially reviewed</a>, on your own subscriptions and your own computer.</p>
 
 <p align="center">
   <a href="#install"><strong>Download</strong></a> ·
@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="https://brigadier.sh">
-    <img src=".github/assets/screenshot.jpg" width="100%" alt="Outwork a whole company. Brigadier works with Claude Code, Codex, OpenCode and Google Antigravity. The app rises in front of a river on a moonlit night, with a chat that asks: We found a van for 18,000. Can we afford it?">
+    <img src=".github/assets/screenshot.jpg" width="100%" alt="The Brigadier home page. Every agent at full power. Works with Claude Code, Codex, OpenCode and Google Antigravity. Under the words, the app opens on a chat about a launch page for a keyboard.">
   </a>
 </p>
 
