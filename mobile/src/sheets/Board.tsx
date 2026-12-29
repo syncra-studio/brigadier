@@ -18,7 +18,7 @@ import { Toggle } from "../menu";
 import { color, fontWeight, radius, shadow, space, text, touch } from "../theme";
 import { Canvas, type Place } from "../thread/Canvas";
 import { act, useConnected } from "../thread/design";
-import { capsule, PullDown, Tool } from "../thread/design-tools";
+import { capsule, edges, PullDown, Tool } from "../thread/design-tools";
 import { Play } from "../thread/Play";
 import { setKey, useRoundDesigns } from "../thread/rows/board";
 import { useThreadSession } from "../thread/session-context";
@@ -121,9 +121,9 @@ function Bar({ title, status, sets, why, onClose, children }: { title: string; s
   const says = [title, status].filter(Boolean).join(", ");
   // The title is in the screen's middle, as in iOS's own bar: both sides are as wide as the wider one, and give that up
   // first where a long title needs the room.
-  const { top, left, right } = useSafeAreaInsets();
+  const inset = useSafeAreaInsets();
   return (
-    <View pointerEvents="box-none" style={[s.over, { paddingTop: top, paddingHorizontal: Math.max(left, right) }]}>
+    <View pointerEvents="box-none" style={[s.over, { paddingTop: edges(inset).head, paddingHorizontal: Math.max(inset.left, inset.right) }]}>
       <View pointerEvents="box-none" style={s.bar}>
         {children ?? <View style={[s.even, { width: touch }]} />}
         <View pointerEvents="box-none" style={s.middle}>
@@ -155,7 +155,7 @@ function RoundMenu({ rounds, round, drawing, onRound, onClose }: { rounds: numbe
   const inset = useSafeAreaInsets();
   const list = useRef<ScrollViewInstance>(null);
   return (
-    <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={[s.menuOver, { paddingTop: inset.top + space(1) + touch + space(1.5), paddingBottom: Math.max(inset.bottom, space(4)), paddingLeft: inset.left + space(4) }]}>
+    <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={[s.menuOver, { paddingTop: edges(inset).head + touch + space(1.5), paddingBottom: Math.max(inset.bottom, space(4)), paddingLeft: inset.left + space(4) }]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPressIn={onClose} onPress={onClose} />
       <Animated.View entering={FadeIn.duration(140)} accessibilityRole="menu" style={s.menu}>
         <ScrollView ref={list} style={s.scroll} contentContainerStyle={s.items} alwaysBounceVertical={false}>
@@ -177,7 +177,7 @@ const s = StyleSheet.create({
   empty: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: space(3), paddingHorizontal: space(8) },
   words: { ...text.label, color: color.mutedForeground, textAlign: "center" },
   over: { position: "absolute", top: 0, left: 0, right: 0 },
-  bar: { flexDirection: "row", alignItems: "center", paddingTop: space(1), paddingHorizontal: space(4) },
+  bar: { flexDirection: "row", alignItems: "center", paddingHorizontal: space(4) },
   middle: { flexShrink: 1, marginHorizontal: "auto", paddingHorizontal: space(2), alignItems: "center" },
   // Before the title gives up any of its own.
   even: { flexShrink: 1e6 },

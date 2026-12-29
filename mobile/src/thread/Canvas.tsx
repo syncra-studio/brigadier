@@ -19,7 +19,7 @@ import { haptic } from "../haptics";
 import { ROW_TEXT } from "../mac/Computer";
 import { color, fontWeight, opacity, radius, shadow, space, text, touch } from "../theme";
 import { designKey, type Page, SCREENS, sizeOf, under, useConnected, useHeights } from "./design";
-import { BuildButton, canSee, capsule, CopyDesign, Tool } from "./design-tools";
+import { BuildButton, canSee, capsule, CopyDesign, edges, Tool } from "./design-tools";
 import { LiveDesign, type Notice, Noticed } from "./LiveDesign";
 import { FIELD, type Note, Over, PIN, Pins, type Spread, Words } from "./Pins";
 import { Dots, goesOn, Ideas, Over as State, Still } from "./rows/board";
@@ -97,9 +97,10 @@ function Laid({ board, round, designs, set, places, playing, onPlay, onRound, on
 
   const size = SCREENS[screen];
   const sizes = designs.map((each): Size => sizeOf(screen, each, heights));
+  const edge = edges(insets);
   // What the bars over the canvas and the names over the designs leave.
-  const area = { x: insets.left + space(4), y: insets.top + space(1) + 2 * touch, w: pane.w - insets.left - insets.right - 2 * space(4), h: 0 };
-  const foot = Math.max(insets.bottom, space(3)) + touch;
+  const area = { x: insets.left + space(4), y: edge.head + 2 * touch, w: pane.w - insets.left - insets.right - 2 * space(4), h: 0 };
+  const foot = edge.foot + touch;
   area.h = pane.h - area.y - foot - space(3);
 
   // One moved keeps how it's laid out; one that isn't is laid out anew as the phone turns or its pages tell their heights.
@@ -190,7 +191,7 @@ function Laid({ board, round, designs, set, places, playing, onPlay, onRound, on
     if (!note || !("x" in note) || noted === null || noted < 0) return;
     const box = world.boxes[noted]!, now = at.get();
     const [x, y] = [now.x + (box.x + note.x * box.w) * now.z, now.y + (box.y + note.y * box.h) * now.z];
-    const lowest = pane.h - covered - FIELD - space(2), highest = insets.top + space(1) + touch + PIN + space(2);
+    const lowest = pane.h - covered - FIELD - space(2), highest = edge.head + touch + PIN + space(2);
     const to = { x: Math.min(Math.max(x, area.x), area.x + area.w - PIN), y: Math.min(Math.max(y, highest), lowest) };
     if (to.x === x && to.y === y) return;
     before.current ??= cam.current;
@@ -248,7 +249,7 @@ function Laid({ board, round, designs, set, places, playing, onPlay, onRound, on
       {note && noted !== null && noted >= 0 ? (
         <Words key={"n" in note ? note.n : "new"} board={board} design={designOf(designs[noted]!.frame)} note={note} onKeyboard={lift} onClose={close} />
       ) : (
-        <View pointerEvents="box-none" style={[s.bar, { bottom: foot - touch, left: area.x, right: insets.right + space(4) }]}>
+        <View pointerEvents="box-none" style={[s.bar, { bottom: edge.foot, left: area.x, right: insets.right + space(4) }]}>
           <Tool icon={Comment} label={comments ? "Stop commenting" : "Comment"} hint={finished ? undefined : "You can comment once it’s finished"} on={comments} disabled={!finished || !connected} onPress={() => setCommenting(!comments)} />
           <View pointerEvents="box-none" style={[s.aside, pane.w < pane.h && s.above]}>
             {waiting ? (

@@ -8,7 +8,7 @@ import { Check, Copy, type IconProps } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { haptic } from "../haptics";
 import { accessibilityLabel, Host, Menu, RNHostView } from "../menu";
-import { color, opacity, radius, shadow, touch } from "../theme";
+import { color, opacity, radius, shadow, space, touch } from "../theme";
 import { act, useConnected } from "./design";
 import { copyImage, imageUri, Viewer } from "./Image";
 import { pictureOf } from "./LiveDesign";
@@ -92,3 +92,9 @@ const s = StyleSheet.create({
 });
 /** The surface of what floats over the designs. */
 export const capsule = s.capsule;
+
+/** How far the canvas's bars stand from the screen's top and bottom: the same with no status bar over them, as sideways. */
+export function edges({ top, bottom }: { top: number; bottom: number }) {
+  const foot = Math.max(bottom, space(3));
+  return { head: top ? top + space(1) : foot, foot };
+}
