@@ -1,16 +1,15 @@
 // A mockup design's live page, as the desktop's mockup/frame.tsx: its file comes from the computer once and stays on
 // the phone, shown sealed by modules/drawing. Its picture is there till the page is, and when it won't start.
-import { type ComponentRef, type RefObject, useContext, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DESIGN_CSP, withHelper } from "../../../app/shared/design-helper";
 import { File } from "expo-file-system";
-import type { BoardDesign, BoardFrame } from "../../../app/shared/mockup";
-import { type DrawingHandle, DrawingView } from "../../modules/drawing";
+import type { BoardDesign, BoardFrame, BoardScreen } from "../../../app/shared/mockup";
+import { type Camera, type DrawingHandle, DrawingView } from "../../modules/drawing";
 import { openLink } from "../browser/links";
 import { macNow } from "../link";
-import { Reveal } from "../kit";
 import { color, radius, shadow, space, text } from "../theme";
-import { act, hear, heightKnown, type Page, stateOf, useConnected } from "./design";
+import { act, hear, type Page, stateOf, useConnected, widthOf } from "./design";
 import { imageUri, type Picture, ThreadImage } from "./Image";
 import { useThreadSession } from "./session-context";
 
@@ -20,14 +19,14 @@ export function pictureOf(f: Pick<BoardFrame, "shot" | "name">): Picture | null 
   return m ? { owner: m[1], attachment: m[2]!, rev: m[3] ?? "", label: f.name } : null;
 }
 
-/** `wide`: a page wider than its place, shrunk whole to fit; played, it zooms in (modules/drawing). */
-const head = (wide?: number) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${DESIGN_CSP}"><meta charset="utf-8"><meta name="viewport" content="${wide ? `width=${wide},maximum-scale=2` : "width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=no"}"><style>html{-webkit-text-size-adjust:100%}</style>`;
+/** Laid out at its own width, `wide`, however large its place shows it: on the canvas, or played. A desktop one played zooms in (modules/drawing). */
+const head = (wide: number, phone: boolean) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${DESIGN_CSP}"><meta charset="utf-8"><meta name="viewport" content="width=${wide},${phone ? "user-scalable=no,shrink-to-fit=no" : "maximum-scale=4"}"><style>html{-webkit-text-size-adjust:100%}</style>`;
 
 /** A live page's address: whose it is, and which. A board from before those has only pictures. */
 const LIVE = /^mockup:\/\/([^/]+)\/p(\d+)\/page/;
 
 /** A design's page, from the phone's own copy or brought over; null till then, and for a board from before live designs. */
-function useHtml(url: string, mac: string, wide?: number) {
+function useHtml(url: string, mac: string, wide: number, phone: boolean) {
   const connected = useConnected();
   const [html, setHtml] = useState<string | null>();
   useEffect(() => {
@@ -37,16 +36,37 @@ function useHtml(url: string, mac: string, wide?: number) {
     let live = true;
     void imageUri(owner, `board/pages/${n}.html`, "text/html", "", mac)
       .then((uri) => (uri ? new File(uri).text() : null))
-      // A wide page's own viewport would win over ours.
-      .then((page) => live && setHtml(page ? head(wide) + withHelper(wide ? page.replace(/<meta[^>]*\bviewport\b[^>]*>/gi, "") : page, color.mockupPin) : null))
+      // A page's own viewport would win over ours.
+      .then((page) => live && setHtml(page ? head(wide, phone) + withHelper(page.replace(/<meta[^>]*\bviewport\b[^>]*>/gi, ""), color.mockupPin) : null))
       .catch(() => live && setHtml(null));
     return () => void (live = false);
   }, [url, mac, connected]);
   return html;
 }
 
-type Props = { width: number; /** `scaleOf`. */ scale: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void; /** Played: its page has painted as the one shown, or there's only its picture. */ onPainted?: () => void };
+type Props = {
+  design: BoardDesign;
+  /** `designKey`. */
+  id: string;
+  screen: BoardScreen;
+  /** Not one that waits out of sight, or behind the one played. */
+  shown: boolean;
+  /** Gets it, for `under`. */
+  page?: RefObject<Page | null>;
+  /** On the canvas: what's to be said over it, as its own size there can't be read. */
+  onNotice?: (notice: Notice | null) => void;
+  /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */
+  onPull?: () => void;
+  /** Played: its page has painted as the one shown, or there's only its picture. */
+  onPainted?: () => void;
+  /** Played: a tap is a comment's, in the page's pixels. */
+  commenting?: boolean;
+  onSpot?: (spot: { x: number; y: number }) => void;
+  onView?: (view: Camera & { w: number; h: number }) => void;
+};
 
+/** Words while it opens; `again`: it didn't. */
+export type Notice = { words?: string; again?: () => void };
 /** Said over a design that takes more than a moment to open. */
 export function Opening({ words = "Opening design…" }: { words?: string }) {
   const [slow, setSlow] = useState(false);
@@ -57,28 +77,33 @@ export function Opening({ words = "Opening design…" }: { words?: string }) {
   return slow ? <View pointerEvents="none" style={s.notice}><Text style={s.quiet}>{words}</Text></View> : null;
 }
 
-/** A design, live in the box it's given. `id`: `designKey`. `page` gets it, for `under`. */
+export const Noticed = ({ notice: { words, again } }: { notice: Notice }) =>
+  again ? (
+    <View accessibilityRole="alert" style={s.notice}>
+      <Text style={s.quiet}>This design didn’t open</Text>
+      <Pressable accessibilityRole="button" hitSlop={12} onPress={again}><Text style={s.again}>Try again</Text></Pressable>
+    </View>
+  ) : <Opening words={words} />;
+
+/** A design, live in the box it's given. */
 export function LiveDesign(props: Props) {
   const [tries, setTries] = useState(0);
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ width, scale, design, id, shown, page, onSide, onPull, onPainted, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ design, id, screen, shown, page, onNotice, onPull, onPainted, commenting, onSpot, onView, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
-  const html = useHtml(url, mac || macNow(), scale < 1 ? w || 1440 : undefined);
+  const html = useHtml(url, mac || macNow(), widthOf(screen, design), screen === "phone");
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
   const [kept] = useState(() => stateOf(id));
   // One that threw before it was ready still loads, blank as often as not: nothing more it says counts.
   const first = useRef<"ready" | "error">(undefined);
   const view = useRef<DrawingHandle>(null);
-  const box = useRef<ComponentRef<typeof View>>(null);
-  const reveal = useContext(Reveal);
-  const [own] = useState<Page>(() => ({ key: id, address: onPull ? "" : `${width}:${url}`, scale, view: () => view.current, second: 0, count: 0 }));
-  // One opened before has its height at once, not a screen's first.
-  const [sized] = useState(() => heightKnown(own.address));
+  const [own] = useState<Page>(() => ({ key: id, address: onPull ? "" : url, view: () => view.current, second: 0, count: 0 }));
   useEffect(() => {
+    if (!page) return;
     page.current = own;
     return () => void (page.current === own && (page.current = null));
   }, [own, page]);
@@ -101,14 +126,14 @@ function DesignPage({ width, scale, design, id, shown, page, onSide, onPull, onP
     if (message?.type === "error" && first.current === "error") fail(message.message);
     if (message?.type === "link") Alert.alert("Open this link?", message.url, [{ text: "Cancel", style: "cancel" }, { text: "Open", onPress: () => openLink(message.url, session) }]);
   };
-  // Where the field is, not the whole page: the thread brings that up over the keyboard.
-  const onField = ({ top, height }: { top: number; height: number }) =>
-    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top * scale, width, height * scale)) });
+  const opening = shown && !ready && !failed && url.startsWith("mockup://");
+  const notice: Notice | null = failed ? { again: onAgain } : opening ? { words: html ? undefined : "Loading design…" } : null;
+  useEffect(() => onNotice?.(notice), [failed, opening, html]);
   const picture = pictureOf(design);
   const image = picture ? <ThreadImage {...picture} still={!!onPull} style={{ width: "100%", aspectRatio: w && h ? w / h : 1.6 }} /> : null;
   const top = useRef(false);
   return (
-    <View ref={box} collapsable={false} style={StyleSheet.absoluteFill}>
+    <View style={StyleSheet.absoluteFill}>
       <View pointerEvents={ready ? "none" : "auto"} style={onPull && StyleSheet.absoluteFill}>
         {onPull ? (
           // Scrolls and closes as its page does.
@@ -128,22 +153,17 @@ function DesignPage({ width, scale, design, id, shown, page, onSide, onPull, onP
           shown={shown}
           accessibilityLabel={name}
           pointerEvents={ready ? "auto" : "none"}
-          style={[s.page, !ready && !sized && !onPull && { height: width === 393 ? 852 : 900 * scale }, broken && s.hidden]}
+          style={[s.page, broken && s.hidden]}
           onSaid={(event) => onSaid(event.nativeEvent.said, event.nativeEvent.back)}
-          onField={(event) => onField(event.nativeEvent)}
-          onSide={(event) => onSide(event.nativeEvent)}
+          commenting={commenting}
+          onSpot={onSpot && ((event) => onSpot(event.nativeEvent))}
+          onView={onView && ((event) => onView(event.nativeEvent))}
           onPull={onPull}
           onPainted={onPainted}
           onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}
         />
       ) : null}
-      {shown && !ready && !failed && url.startsWith("mockup://") && <Opening words={html ? undefined : "Loading design…"} />}
-      {failed ? (
-        <View accessibilityRole="alert" style={s.notice}>
-          <Text style={s.quiet}>This design didn’t open</Text>
-          <Pressable accessibilityRole="button" hitSlop={12} onPress={onAgain}><Text style={s.again}>Try again</Text></Pressable>
-        </View>
-      ) : null}
+      {notice && !onNotice ? <Noticed notice={notice} /> : null}
     </View>
   );
 }
