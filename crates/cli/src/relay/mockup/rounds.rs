@@ -352,10 +352,7 @@ fn said(b: &Board, r: &Round, why: &str) -> String {
     let why = &why[..why.floor_char_boundary(240)];
     let names = names(b, r.round);
     match (r.state.as_str(), names.is_empty()) {
-        ("ready", _) => format!(
-            "{head} is ready: {names}. Tell the user in one or two short sentences that round {} is ready and what they can do now: open a design to try it, comment on it, or build the one they like. The card shows the designs, so don't describe them, name their ids or repeat what you said before, and add nothing about checks or the app's code.",
-            r.round
-        ),
+        ("ready", _) => format!("{head} is ready: {names}."),
         (_, true) => format!("{head} failed, with nothing to show: {why}"),
         _ => format!("{head} failed, with only {names} to show: {why}"),
     }
