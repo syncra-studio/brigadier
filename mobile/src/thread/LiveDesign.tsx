@@ -134,13 +134,21 @@ function DesignPage({ design, id, screen, shown, page, onNotice, onPull, onPaint
   const picture = pictureOf(design);
   const image = picture ? <ThreadImage {...picture} still={!!onPull} style={{ width: "100%", aspectRatio: w && h ? w / h : 1.6 }} /> : null;
   const top = useRef(false);
+  /** Played as its picture alone: how large that shows, and where. */
+  const wide = widthOf(screen, design), place = useRef({ y: 0, w: 0 });
+  const look = (now: Partial<typeof place.current>) => {
+    const { y, w } = Object.assign(place.current, now);
+    if (still && w) onView?.({ x: 0, y: -y, z: w / wide, w: wide, h: 0 });
+  };
+  useEffect(() => look({}), [still]);
   return (
     <View style={StyleSheet.absoluteFill}>
       <View pointerEvents={ready ? "none" : "auto"} style={onPull && StyleSheet.absoluteFill}>
         {onPull ? (
           // Scrolls and closes as its page does.
-          <ScrollView contentInsetAdjustmentBehavior="always" onScrollBeginDrag={(e) => void (top.current = e.nativeEvent.contentOffset.y <= 0)} onScrollEndDrag={(e) => void (top.current && e.nativeEvent.contentOffset.y < -80 && onPull())}>
+          <ScrollView contentInsetAdjustmentBehavior="always" keyboardShouldPersistTaps="always" scrollEventThrottle={16} onLayout={(e) => look({ w: e.nativeEvent.layout.width })} onScroll={(e) => look({ y: e.nativeEvent.contentOffset.y })} onScrollBeginDrag={(e) => void (top.current = e.nativeEvent.contentOffset.y <= 0)} onScrollEndDrag={(e) => void (top.current && e.nativeEvent.contentOffset.y < -80 && onPull())}>
             {image}
+            {commenting && still ? <Pressable accessibilityLabel="Tap where something should change" onPress={({ nativeEvent: { locationX, locationY } }) => onSpot?.({ x: (locationX * wide) / place.current.w, y: (locationY * wide) / place.current.w })} style={StyleSheet.absoluteFill} /> : null}
           </ScrollView>
         ) : image}
       </View>
@@ -159,7 +167,7 @@ function DesignPage({ design, id, screen, shown, page, onNotice, onPull, onPaint
           onSaid={(event) => onSaid(event.nativeEvent.said, event.nativeEvent.back)}
           commenting={commenting}
           onSpot={onSpot && ((event) => onSpot(event.nativeEvent))}
-          onView={onView && ((event) => onView(event.nativeEvent))}
+          onView={still || !onView ? undefined : (event) => onView(event.nativeEvent)}
           onPull={onPull}
           onPainted={onPainted}
           onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}

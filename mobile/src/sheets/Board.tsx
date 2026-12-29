@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { FadeIn } from "react-native-reanimated";
-import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { featureId, features, statusWords } from "../../../app/shared/board";
 import { boardStatus, isDrawn, lastRound } from "../../../app/shared/mockup";
 import { roundsShown } from "../../../app/shared/rounds";
@@ -119,17 +119,21 @@ function Bar({ title, status, sets, why, onClose, children }: { title: string; s
     </View>
   );
   const says = [title, status].filter(Boolean).join(", ");
+  // The title is in the screen's middle, as in iOS's own bar: both sides are as wide as the wider one, and give that up
+  // first where a long title needs the room.
+  const { top, left, right } = useSafeAreaInsets();
   return (
-    <SafeAreaView pointerEvents="box-none" edges={["top", "left", "right"]} style={s.over}>
+    <View pointerEvents="box-none" style={[s.over, { paddingTop: top, paddingHorizontal: Math.max(left, right) }]}>
       <View pointerEvents="box-none" style={s.bar}>
-        {children}
+        {children ?? <View style={[s.even, { width: touch }]} />}
         <View pointerEvents="box-none" style={s.middle}>
           {sets ? <PullDown label={says} items={sets}>{name}</PullDown> : <View accessible accessibilityRole="header" accessibilityLabel={says}>{name}</View>}
         </View>
+        {children ? <View pointerEvents="none" accessibilityElementsHidden style={[s.even, s.twin]}><View style={s.lessClose}>{children}</View></View> : null}
         <Tool icon={X} label="Close" onPress={onClose} />
       </View>
       {why ? <Text accessibilityRole="alert" style={[st.error, s.why]}>{why}</Text> : null}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -173,8 +177,13 @@ const s = StyleSheet.create({
   empty: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: space(3), paddingHorizontal: space(8) },
   words: { ...text.label, color: color.mutedForeground, textAlign: "center" },
   over: { position: "absolute", top: 0, left: 0, right: 0 },
-  bar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingTop: space(1), paddingHorizontal: space(4) },
-  middle: { flex: 1, alignItems: "center" },
+  bar: { flexDirection: "row", alignItems: "center", paddingTop: space(1), paddingHorizontal: space(4) },
+  middle: { flexShrink: 1, marginHorizontal: "auto", paddingHorizontal: space(2), alignItems: "center" },
+  // Before the title gives up any of its own.
+  even: { flexShrink: 1e6 },
+  // As wide as the round button is wider than Close.
+  twin: { flexDirection: "row", overflow: "hidden", opacity: 0 },
+  lessClose: { marginRight: -touch },
   title: { height: touch, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3) },
   titled: { flexShrink: 1, alignItems: "center" },
   name: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },

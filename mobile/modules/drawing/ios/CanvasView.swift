@@ -124,6 +124,8 @@ final class CanvasView: ExpoView, UIScrollViewDelegate {
     /// As the desktop's canvas flies: 220 ms, easing out, the zoom even to the eye and the place along with it.
     func go(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat, _ animated: Bool) {
         land()
+        // A turn still to be laid out would move it off again.
+        layoutIfNeeded()
         // Stops what momentum is left.
         scroll.setContentOffset(scroll.contentOffset, animated: false)
         let to = Camera(x: x, y: y, z: min(scroll.maximumZoomScale, max(scroll.minimumZoomScale, z)))

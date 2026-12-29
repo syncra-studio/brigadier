@@ -41,7 +41,12 @@ export function PullDown({ label, items, children }: { label: string; items: Rea
   );
 }
 
-/** Copies a design's whole picture, without its comments. */
+/** Copies a design's whole picture, without its comments: true once it's there. `session`: the one it's in. */
+export async function copyDesign(design: BoardDesign, session: string) {
+  const picture = pictureOf(design)!;
+  return copyImage(await imageUri(picture.owner ?? session, picture.attachment, undefined, picture.rev));
+}
+
 export function CopyDesign({ design }: { design: BoardDesign }) {
   const { id } = useThreadSession();
   const [copied, setCopied] = useState(false);
@@ -50,13 +55,11 @@ export function CopyDesign({ design }: { design: BoardDesign }) {
     const timer = setTimeout(() => setCopied(false), 3000);
     return () => clearTimeout(timer);
   }, [copied]);
-  const picture = pictureOf(design);
-  const copy = async () => setCopied(await copyImage(await imageUri(picture!.owner ?? id, picture!.attachment, undefined, picture!.rev)));
-  return <Tool bare icon={copied ? Check : Copy} label={copied ? "Copied" : "Copy as image"} disabled={!picture} onPress={() => void copy()} />;
+  return <Tool bare icon={copied ? Check : Copy} label={copied ? "Copied" : "Copy as image"} disabled={!pictureOf(design)} onPress={() => void copyDesign(design, id).then(setCopied)} />;
 }
 
-/** Builds a design and stops that; once built, its picture opens. `quiet`: an older round's. */
-export function BuildButton({ board, design: { frame: own, is }, quiet }: { board: Board; design: RoundDesign; quiet?: boolean }) {
+/** Builds a design and stops that; once built, its picture opens. `quiet`: an older round's. `unseen`: another is still in sight. */
+export function BuildButton({ board, design: { frame: own, is }, quiet, unseen }: { board: Board; design: RoundDesign; quiet?: boolean; unseen?: boolean }) {
   const { id, mac } = useThreadSession();
   const connected = useConnected();
   const [asked, setAsked] = useState(false);
@@ -73,7 +76,7 @@ export function BuildButton({ board, design: { frame: own, is }, quiet }: { boar
   };
   return (
     <>
-      <DialogButton title={works ? "Stop" : says} size="sm" silent variant={works || quiet || says === "Built" ? "soft" : "default"} Icon={says === "Built" ? Check : undefined} disabled={!connected || isDraft(board, own.id) || busy || asked || (says === "Built" && !picture)} busy={asked} onPress={press} />
+      <DialogButton title={works ? "Stop" : says} size="sm" silent variant={works || quiet || says === "Built" ? "soft" : "default"} Icon={says === "Built" ? Check : undefined} disabled={unseen || !connected || isDraft(board, own.id) || busy || asked || (says === "Built" && !picture)} busy={asked} onPress={press} />
       {open && picture ? <Viewer images={[picture]} index={0} onClose={() => setOpen(false)} /> : null}
     </>
   );

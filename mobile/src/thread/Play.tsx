@@ -14,12 +14,12 @@ import { DialogButton } from "../Button";
 import { useStill } from "../compose/motion";
 import { haptic } from "../haptics";
 import { ROW_TEXT } from "../mac/Computer";
-import { Section, Toggle } from "../menu";
+import { menuOf, Section, Toggle } from "../menu";
 import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, space, text, touch } from "../theme";
 import { designKey, type Page, sizeOf, under, useConnected, useHeights } from "./design";
-import { BuildButton, canSee, PullDown, Tool } from "./design-tools";
-import { LiveDesign, Opening } from "./LiveDesign";
+import { BuildButton, canSee, copyDesign, PullDown, Tool } from "./design-tools";
+import { LiveDesign, Opening, pictureOf } from "./LiveDesign";
 import { FIELD, type Note, Over, Pins, type Spread, Words } from "./Pins";
 import { useThreadSession } from "./session-context";
 
@@ -79,7 +79,7 @@ function Played({ board, round, playing, visible, onTurn, onClose }: PlayProps) 
   // Over with the page it's on.
   const [on, setOn] = useState<string>();
   const [noted, setNote] = useState<Note | null>(null);
-  const takes = !!design && connected && takesComments(board, design);
+  const takes = !!design && now === before && connected && takesComments(board, design);
   const commenting = takes && on === now;
   const note = noted?.frame === playing ? noted : null;
   /** How far up the page is, so the spot stays in sight over the keyboard. */
@@ -107,6 +107,9 @@ function Played({ board, round, playing, visible, onTurn, onClose }: PlayProps) 
     const list = designs.map(({ frame }) => <Toggle key={frame.id} label={frame.name} isOn={frame.id === playing} onIsOnChange={() => frame.id !== playing && onTurn(each, frame.id)} />);
     return rounds.length > 1 ? <Section key={each} title={`Round ${each}`}>{list}</Section> : list;
   });
+  const shot = design && designOf(design.frame);
+  // The bar has no room for it.
+  const copy = shot && pictureOf(shot) ? menuOf([{ cut: true, label: "Copy as image", icon: "Copy", run: () => void copyDesign(shot, id) }]) : null;
   return (
     <View style={[s.fill, s.screen, { paddingTop: insets.top }]}>
       <Animated.View style={[s.page, { width: wide }, lifted]}>
@@ -134,7 +137,7 @@ function Played({ board, round, playing, visible, onTurn, onClose }: PlayProps) 
         <Tool bare icon={Comment} label={commenting ? "Stop commenting" : "Comment"} hint={design && !takesComments(board, design) ? "You can comment once it’s finished" : undefined} on={commenting} disabled={!takes} onPress={() => setOn(commenting ? undefined : now)} />
         {all.length > 1 ? <Tool bare icon={ChevronLeft} label="Previous design" onPress={() => turn(-1)} /> : null}
         <View style={s.picker}>
-          <PullDown label={`${design?.frame.name}, round ${round}`} items={items}>
+          <PullDown label={`${design?.frame.name}, round ${round}`} items={<>{items}{copy}</>}>
             <View style={s.picked}>
               <Text style={s.name} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{design?.frame.name}</Text>
               <ChevronDown width={14} height={14} color={color.mutedForeground} />
@@ -142,9 +145,9 @@ function Played({ board, round, playing, visible, onTurn, onClose }: PlayProps) 
           </PullDown>
         </View>
         {all.length > 1 ? <Tool bare icon={ChevronRight} label="Next design" onPress={() => turn(1)} /> : null}
-        {newer ? <DialogButton title="See it" size="sm" onPress={() => onTurn(design!.later!, newer.frame.id)} /> : design ? <BuildButton key={now} board={board} design={design} quiet={round !== lastRound(board) && design.is !== "building"} /> : null}
+        {newer ? <DialogButton title="See it" size="sm" onPress={() => onTurn(design!.later!, newer.frame.id)} /> : design ? <BuildButton key={now} board={board} design={design} quiet={round !== lastRound(board) && design.is !== "building"} unseen={now !== before} /> : null}
       </View>
-      {note && design ? <Words key={"n" in note ? note.n : `${note.x}:${note.y}`} board={board} design={designOf(design.frame)} note={note} onKeyboard={lift} onClose={() => setNote(null)} /> : null}
+      {note && design ? <Words key={"n" in note ? note.n : "new"} board={board} design={designOf(design.frame)} note={note} onKeyboard={lift} onClose={() => setNote(null)} /> : null}
     </View>
   );
 }

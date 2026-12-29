@@ -224,7 +224,7 @@ function Laid({ board, round, designs, set, places, playing, onPlay, onRound, on
             return (
               <Over key={frame.id} at={at} box={box}>
                 <View pointerEvents="none" style={s.edge} />
-                <Head at={at} wide={box.w} board={board} design={each} older={round !== lastRound(board)} onPlay={() => onPlay(frame.id)} />
+                <Head at={at} wide={box.w} over={cols && index >= cols ? row : Infinity} board={board} design={each} older={round !== lastRound(board)} onPlay={() => onPlay(frame.id)} />
                 {comments && takesComments(board, each) ? <View accessible accessibilityRole="button" accessibilityLabel={`Comment on ${name}`} onAccessibilityTap={() => comment(index, box.w / 2, Math.min(box.h, size.h) / 2)} pointerEvents="none" style={StyleSheet.absoluteFill} /> : null}
                 {later || is === "building" ? (
                   <View pointerEvents="box-none" style={s.foot}>
@@ -246,7 +246,7 @@ function Laid({ board, round, designs, set, places, playing, onPlay, onRound, on
         </View>
       </Stage>
       {note && noted !== null && noted >= 0 ? (
-        <Words key={"n" in note ? note.n : `${note.x}:${note.y}`} board={board} design={designOf(designs[noted]!.frame)} note={note} onKeyboard={lift} onClose={close} />
+        <Words key={"n" in note ? note.n : "new"} board={board} design={designOf(designs[noted]!.frame)} note={note} onKeyboard={lift} onClose={close} />
       ) : (
         <View pointerEvents="box-none" style={[s.bar, { bottom: foot - touch, left: area.x, right: insets.right + space(4) }]}>
           <Tool icon={Comment} label={comments ? "Stop commenting" : "Comment"} hint={finished ? undefined : "You can comment once it’s finished"} on={comments} disabled={!finished || !connected} onPress={() => setCommenting(!comments)} />
@@ -279,13 +279,15 @@ function Rounded({ at, style, children }: { at: SharedValue<Spread>; style: obje
 
 /** From how wide a design is on the screen there's room beside its name for Play, Build, its state and Copy: a name is never over the next design. */
 const ROOM = [96, 176, 260, 320];
-type HeadProps = { at: SharedValue<Spread>; wide: number; board: Board; design: RoundDesign; older: boolean; onPlay: () => void };
-function Head({ at, wide, board, design, older, onPlay }: HeadProps) {
+type HeadProps = { at: SharedValue<Spread>; wide: number; /** What's between it and the row over it. */ over: number; board: Board; design: RoundDesign; older: boolean; onPlay: () => void };
+function Head({ at, wide, over, board, design, older, onPlay }: HeadProps) {
   const { frame, is, from } = design;
   const [room, setRoom] = useState(0);
-  useAnimatedReaction(() => ROOM.filter((each) => wide * at.value.z >= each).length, (now, was) => {
+  // None at all where it would lie on the design over it.
+  useAnimatedReaction(() => (over * at.value.z < touch ? -1 : ROOM.filter((each) => wide * at.value.z >= each).length), (now, was) => {
     if (now !== was) scheduleOnRN(setRoom, now);
-  }, [wide]);
+  }, [wide, over]);
+  if (room < 0) return null;
   const done = isDone(design) && canSee(design);
   const says = is === "improving" ? <Shimmer style={s.says}>{doing(design) ?? ""}</Shimmer> : buildOf(board, designOf(frame)).says === "Try again" ? <Text style={[s.says, s.failed]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>Build failed</Text> : null;
   return (

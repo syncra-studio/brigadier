@@ -65,13 +65,16 @@ export function Words({ board, design, note, onKeyboard, onClose }: { board: Boa
   const { id, chips, pins } = usePins(board, design);
   const insets = useSafeAreaInsets();
   const [words, setWords] = useState("");
-  const [up, setUp] = useState(false);
+  /** How much of the screen the keyboard covers. */
+  const [up, setUp] = useState(0);
   const covers = useEffectEvent(onKeyboard);
   useEffect(() => {
-    const shows = Keyboard.addListener("keyboardWillShow", ({ endCoordinates }) => (setUp(true), covers(endCoordinates.height)));
-    const hides = Keyboard.addListener("keyboardWillHide", () => setUp(false));
+    const shows = Keyboard.addListener("keyboardWillShow", ({ endCoordinates }) => setUp(endCoordinates.height));
+    const hides = Keyboard.addListener("keyboardWillHide", () => setUp(0));
     return () => (shows.remove(), hides.remove());
   }, []);
+  // Again as its pin moves: the words stay, and the new spot comes in sight too.
+  useEffect(() => void (up && covers(up)), [up, note]);
   const opened = "n" in note ? pins.find((each) => each.n === note.n) : undefined;
   // Sent or dealt with meanwhile.
   const gone = "n" in note && !opened;
