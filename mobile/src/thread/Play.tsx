@@ -1,4 +1,4 @@
-// A design on the whole screen, at its real size, as the desktop's Play: one slim bar, and the page scrolls in itself.
+// A design on the whole screen, as the desktop's Play: one slim bar, and the page scrolls in itself.
 // It's the same live page as in the sheet (modules/drawing), so what the user did in it is there too.
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -11,7 +11,7 @@ import { Reveal } from "../kit";
 import { ROW_TEXT } from "../mac/Computer";
 import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, space, text, touch } from "../theme";
-import { designKey, type Page } from "./design";
+import { designKey, type Page, scaleOf } from "./design";
 import { LiveDesign, Opening } from "./LiveDesign";
 import { useThreadSession } from "./session-context";
 
@@ -72,7 +72,7 @@ export function Play({ board, designs: all, screen, playing, onTurn, onClose }: 
                 return (
                   <View key={key} pointerEvents={played ? "auto" : "none"} style={[StyleSheet.absoluteFill, !played && key !== before && { left: wide, right: -wide }, played && key !== before && s.waiting]}>
                     {/* Not shown as it closes: the place it came from has its page back while this fades. */}
-                    <LiveDesign width={wide} id={designKey(mac, id, board.id ?? 0, each.name, roundOfDesign(board, each))} design={each} shown={visible && played} page={page} onSide={() => undefined} onPull={close} onPainted={() => played && setSeen(each)} />
+                    <LiveDesign width={wide} scale={scaleOf(screen, each, wide)} id={designKey(mac, id, board.id ?? 0, each.name, roundOfDesign(board, each))} design={each} shown={visible && played} page={page} onSide={() => undefined} onPull={close} onPainted={() => played && setSeen(each)} />
                   </View>
                 );
               })}

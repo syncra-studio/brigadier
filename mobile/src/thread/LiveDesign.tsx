@@ -20,13 +20,14 @@ export function pictureOf(f: Pick<BoardFrame, "shot" | "name">): Picture | null 
   return m ? { owner: m[1], attachment: m[2]!, rev: m[3] ?? "", label: f.name } : null;
 }
 
-const HEAD = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${DESIGN_CSP}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=no"><style>html{-webkit-text-size-adjust:100%}</style>`;
+/** `wide`: a page wider than its place, shrunk whole to fit; played, it zooms in (modules/drawing). */
+const head = (wide?: number) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${DESIGN_CSP}"><meta charset="utf-8"><meta name="viewport" content="${wide ? `width=${wide},maximum-scale=2` : "width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=no"}"><style>html{-webkit-text-size-adjust:100%}</style>`;
 
 /** A live page's address: whose it is, and which. A board from before those has only pictures. */
 const LIVE = /^mockup:\/\/([^/]+)\/p(\d+)\/page/;
 
 /** A design's page, from the phone's own copy or brought over; null till then, and for a board from before live designs. */
-function useHtml(url: string, mac: string) {
+function useHtml(url: string, mac: string, wide?: number) {
   const connected = useConnected();
   const [html, setHtml] = useState<string | null>();
   useEffect(() => {
@@ -36,14 +37,15 @@ function useHtml(url: string, mac: string) {
     let live = true;
     void imageUri(owner, `board/pages/${n}.html`, "text/html", "", mac)
       .then((uri) => (uri ? new File(uri).text() : null))
-      .then((page) => live && setHtml(page ? HEAD + withHelper(page, color.mockupPin) : null))
+      // A wide page's own viewport would win over ours.
+      .then((page) => live && setHtml(page ? head(wide) + withHelper(wide ? page.replace(/<meta[^>]*\bviewport\b[^>]*>/gi, "") : page, color.mockupPin) : null))
       .catch(() => live && setHtml(null));
     return () => void (live = false);
   }, [url, mac, connected]);
   return html;
 }
 
-type Props = { width: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void; /** Played: its page has painted as the one shown, or there's only its picture. */ onPainted?: () => void };
+type Props = { width: number; /** `scaleOf`. */ scale: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void; /** Played: its page has painted as the one shown, or there's only its picture. */ onPainted?: () => void };
 
 /** Said over a design that takes more than a moment to open. */
 export function Opening({ words = "Opening design…" }: { words?: string }) {
@@ -61,10 +63,10 @@ export function LiveDesign(props: Props) {
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ width, design, id, shown, page, onSide, onPull, onPainted, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ width, scale, design, id, shown, page, onSide, onPull, onPainted, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
-  const html = useHtml(url, mac || macNow());
+  const html = useHtml(url, mac || macNow(), scale < 1 ? w || 1440 : undefined);
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
   const [kept] = useState(() => stateOf(id));
@@ -73,7 +75,7 @@ function DesignPage({ width, design, id, shown, page, onSide, onPull, onPainted,
   const view = useRef<DrawingHandle>(null);
   const box = useRef<ComponentRef<typeof View>>(null);
   const reveal = useContext(Reveal);
-  const [own] = useState<Page>(() => ({ key: id, address: onPull ? "" : `${width}:${url}`, view: () => view.current, second: 0, count: 0 }));
+  const [own] = useState<Page>(() => ({ key: id, address: onPull ? "" : `${width}:${url}`, scale, view: () => view.current, second: 0, count: 0 }));
   // One opened before has its height at once, not a screen's first.
   const [sized] = useState(() => heightKnown(own.address));
   useEffect(() => {
@@ -101,7 +103,7 @@ function DesignPage({ width, design, id, shown, page, onSide, onPull, onPainted,
   };
   // Where the field is, not the whole page: the thread brings that up over the keyboard.
   const onField = ({ top, height }: { top: number; height: number }) =>
-    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top, width, height)) });
+    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top * scale, width, height * scale)) });
   const picture = pictureOf(design);
   const image = picture ? <ThreadImage {...picture} still={!!onPull} style={{ width: "100%", aspectRatio: w && h ? w / h : 1.6 }} /> : null;
   const top = useRef(false);
@@ -126,7 +128,7 @@ function DesignPage({ width, design, id, shown, page, onSide, onPull, onPainted,
           shown={shown}
           accessibilityLabel={name}
           pointerEvents={ready ? "auto" : "none"}
-          style={[s.page, !ready && !sized && !onPull && { height: width === 393 ? 852 : 900 }, broken && s.hidden]}
+          style={[s.page, !ready && !sized && !onPull && { height: width === 393 ? 852 : 900 * scale }, broken && s.hidden]}
           onSaid={(event) => onSaid(event.nativeEvent.said, event.nativeEvent.back)}
           onField={(event) => onField(event.nativeEvent)}
           onSide={(event) => onSide(event.nativeEvent)}

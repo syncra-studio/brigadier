@@ -450,7 +450,11 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         scroll.showsVerticalScrollIndicator = whole
         scroll.scrollsToTop = whole
         scroll.contentInsetAdjustmentBehavior = whole ? .always : .never
-        if !whole { scroll.contentOffset = .zero }
+        scroll.pinchGestureRecognizer?.isEnabled = whole
+        if !whole {
+            scroll.zoomScale = scroll.minimumZoomScale
+            scroll.contentOffset = .zero
+        }
         sides()
     }
 
@@ -753,6 +757,11 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         let x = scrollView.isScrollEnabled ? scrollView.contentOffset.x : 0
         if scrollView.contentOffset != CGPoint(x: x, y: 0) { scrollView.contentOffset = CGPoint(x: x, y: 0) }
         if scrollView.isScrollEnabled { host?.onSide(["x": max(0, x), "width": scrollView.contentSize.width]) }
+    }
+
+    /// Only a page played zooms, by a double tap too.
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        if !whole, opened, scrollView.zoomScale > scrollView.minimumZoomScale { scrollView.zoomScale = scrollView.minimumZoomScale }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { pulls = whole && scrollView.contentOffset.y <= 0 }

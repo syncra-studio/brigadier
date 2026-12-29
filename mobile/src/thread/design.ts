@@ -5,7 +5,7 @@ import { Alert } from "react-native";
 import { type AppMessage, LIMITS, type PageMessage, pageMessage } from "../../../app/shared/design";
 import { featureId } from "../../../app/shared/board";
 import type { Line } from "../../../app/shared/lines";
-import type { Board, BoardAsk } from "../../../app/shared/mockup";
+import type { Board, BoardAsk, BoardDesign, BoardScreen } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import type { DrawingHandle } from "../../modules/drawing";
@@ -25,6 +25,8 @@ const states = new Map<string, string>();
 
 /** A design by its name in its round, so one drawn again keeps what was filled in. */
 export const designKey = (mac: string, session: string, feature: number, name: string, round: number) => [mac, session, feature, name, round].join("\n");
+/** How far a design shrinks to fit `width`: a desktop one is laid out at its own width, never the phone's. */
+export const scaleOf = (screen: BoardScreen | undefined, design: BoardDesign, width: number) => (screen === "phone" ? 1 : Math.min(1, width / (design.w || 1440)));
 export const stateOf = (key: string) => states.get(key) ?? "";
 export const heightKnown = (address: string) => heights.get().has(address);
 export const useHeights = () => useSyncExternalStore(heights.subscribe, heights.get);
@@ -50,8 +52,8 @@ export const sightOf = (session: () => string) => ({
     setSight(session(), viewableItems.flatMap(({ item: line }) => (line.type === "item" && line.item.kind === "board" ? [`${line.item.feature}:${line.item.round}`] : []))),
 });
 
-/** One live page of a design, with no `address` while it's played, where its height is the screen's; `at` waits for what lies under a spot. */
-export type Page = { key: string; address: string; view: () => DrawingHandle | null; second: number; count: number; at?: (under: string) => void };
+/** One live page of a design, with no `address` while it's played, where its height is the screen's; `scale`: `scaleOf`; `at` waits for what lies under a spot. */
+export type Page = { key: string; address: string; scale: number; view: () => DrawingHandle | null; second: number; count: number; at?: (under: string) => void };
 
 /** What a page said, once it's small enough, well formed and not too often; its state and height are kept here. `back`: said at its last place, maybe of another width. */
 export function hear(page: Page, said: string, back = false): PageMessage | null {
@@ -59,7 +61,7 @@ export function hear(page: Page, said: string, back = false): PageMessage | null
   if (page.second !== second) Object.assign(page, { second, count: 0 });
   if (++page.count > LIMITS.perSecond || said.length > LIMITS.message) return null;
   const message = pageMessage(JSON.parse(said));
-  if ((message?.type === "ready" || message?.type === "size") && page.address && !(back && heightKnown(page.address))) heights.set(new Map(heights.get()).set(page.address, message.h - 1));
+  if ((message?.type === "ready" || message?.type === "size") && page.address && !(back && heightKnown(page.address))) heights.set(new Map(heights.get()).set(page.address, (message.h - 1) * page.scale));
   if (message?.type === "state") states.set(page.key, message.state);
   if (message?.type === "at") page.at?.(message.under);
   return message;

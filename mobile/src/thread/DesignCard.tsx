@@ -17,7 +17,7 @@ import { Input, Menu, Reveal } from "../kit";
 import { ROW_TEXT } from "../mac/Computer";
 import { color, fontWeight, opacity, radius, shadow, space, text, touch } from "../theme";
 import { LiveDesign, pictureOf } from "./LiveDesign";
-import { act, designKey, type Page, show, under, useConnected, useHeights, useShowing } from "./design";
+import { act, designKey, type Page, scaleOf, show, under, useConnected, useHeights, useShowing } from "./design";
 import { copyImage, imageUri, Viewer } from "./Image";
 import { Play } from "./Play";
 import { Dots, goesOn, Ideas, Over, Still } from "./rows/board";
@@ -116,17 +116,20 @@ function Drawn({ board, design, size, rounded, shown, commenting, page }: DrawnP
   const waiting = useSyncExternalStore(chips.chips.subscribe, () => chips.of(id));
   const [side, setSide] = useState({ x: 0, width: 0 });
   const wide = { x: side.x, width: side.width || size.width };
+  const scale = scaleOf(board.screen, design, size.width);
+  // In the page's own pixels, as the desktop has them.
+  const own = { w: wide.width / scale, h: size.height / scale };
   // Numbered on from every set's comments, as Rust does once they're sent and as their chips show.
   const { pins, next } = designPins({ ...board, more: features(session?.board) }, design, waiting);
   const add = async ({ x, y }: Spot, under: string, words: string) => {
-    const comment = { frame: design.frame, name: design.name, x: Math.round(x * wide.width), y: Math.round(y * size.height), w: Math.round(wide.width), h: size.height, under: under || null, text: words };
+    const comment = { frame: design.frame, name: design.name, x: Math.round(x * own.w), y: Math.round(y * own.h), w: Math.round(own.w), h: Math.round(own.h), under: under || null, text: words };
     const reply = await chips.add(id, { kind: "design", id: newId(), comment });
     if (!reply.ok) Alert.alert(failure(reply));
   };
   return (
     <View style={[s.design, size, rounded && s.rounded]}>
-      <LiveDesign key={size.width} width={size.width} id={designKey(mac, id, board.id ?? 0, design.name, roundOfDesign(board, design))} design={design} shown={shown} page={page} onSide={setSide} />
-      <Pins pins={pins} next={next} size={size} page={wide} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
+      <LiveDesign key={size.width} width={size.width} scale={scale} id={designKey(mac, id, board.id ?? 0, design.name, roundOfDesign(board, design))} design={design} shown={shown} page={page} onSide={setSide} />
+      <Pins pins={pins} next={next} size={size} page={wide} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * own.w, y * own.h)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
     </View>
   );
 }
