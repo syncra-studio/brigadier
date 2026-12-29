@@ -444,7 +444,8 @@ await build({
       mimeTypes: ["inode/directory"],
       maintainer: "SYNCRA, SRL <hello@syncra.studio>",
       vendor: "SYNCRA, SRL",
-      description: "Run all your AI coding agents side by side, in one app.",
+      synopsis: "Every agent at full power",
+      description: "One chat splits the job between your agents, each in its own worktree. Adversarially reviewed, on your own subscriptions and your own computer.",
     },
     appImage: { executableArgs: [] },
     // Removing the package stops each user's background service [D233].
