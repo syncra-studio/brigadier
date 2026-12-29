@@ -135,7 +135,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
     if (to === "terminal") return launch(() => openTerminal(id, { id: tab.id, name: title(tab, all)[0], fromTabs: true }));
     if (to === "ref") return launch(() => (sheet.set(null), openPr(macNow(), tab.target!)));
     if (to === "live") return launch(() => sheet.set({ id, kind: "screen", tab: tab.id }));
-    if (to.kind === "device") return launch(() => sheet.set({ ...to, id }));
+    if (to.kind === "device" || to.kind === "board") return launch(() => sheet.set({ ...to, id }));
     inSheet(to);
   };
 
