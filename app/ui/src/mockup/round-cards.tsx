@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { featureId } from "../../../shared/board";
 import { type Board, directionsOf, lastRound } from "../../../shared/mockup";
-import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, roundHead, stillOf } from "../../../shared/rounds";
+import { doing, drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, roundHead, stillOf } from "../../../shared/rounds";
 import { cx } from "../components/cx";
 import { Check, Clock, ExclamationMarkCircle, SidebarSpinner } from "../icons";
 import { CHAT, openTab, useTabs } from "../shell/tab-store";
@@ -36,11 +36,10 @@ export function goOn(session: string, board: Board, round: number, designs: read
   return { frame, again: () => void act(session, { verb: "continue", frame }) };
 }
 
-const WORKS: Partial<Record<RoundDesign["is"], string>> = { drawing: "Drawing", changing: "Changing", building: "Building" };
-
 /** Over a design: what's done to it now and for how long, that it waits its turn, or how that ended. */
-export function Over({ design: { is, at, held }, again, small }: { design: RoundDesign; again?: () => void; small?: boolean }) {
-  const works = WORKS[is];
+export function Over({ design, again, small }: { design: RoundDesign; again?: () => void; small?: boolean }) {
+  const { is, at, held } = design;
+  const works = is !== "next" && is !== "improving" && doing(design);
   const ended = is === "stopped" || is === "failed";
   if (!works && !ended && is !== "queued") return null;
   const icon = small ? "size-icon-xs" : "size-icon-sm";
@@ -49,12 +48,15 @@ export function Over({ design: { is, at, held }, again, small }: { design: Round
       {works && !held && <SidebarSpinner className={cx("shrink-0 motion-safe:animate-row-spin", icon)} />}
       {(is === "queued" || (works && held)) && <Clock className={cx("shrink-0 text-muted-foreground", icon)} />}
       {is === "failed" && <ExclamationMarkCircle className={cx("shrink-0 text-destructive", small ? "size-icon-sm" : "size-icon-md")} />}
-      {works && !held ? <span role="status" className="shimmer" data-shimmer="">{works}</span> : <span role="status" title={held} className={cx("truncate", is === "failed" ? "text-destructive" : "text-muted-foreground")}>{works ? held : is === "queued" ? "Queued" : is === "failed" ? "Failed" : "Stopped"}</span>}
+      {works && !held ? <span role="status" className="shimmer truncate" data-shimmer="">{works}</span> : <span role="status" title={held} className={cx("truncate", is === "failed" ? "text-destructive" : "text-muted-foreground")}>{works ? held : is === "queued" ? "Queued" : is === "failed" ? "Failed" : "Stopped"}</span>}
       {works && !!at && <Since at={at} />}
       {ended && again && <button type="button" onClick={again} className={cx("pointer-events-auto flex shrink-0 cursor-pointer items-center rounded-capsule bg-foreground font-medium text-background hover:opacity-90 focus-visible:focus-ring", small ? "ms-0.5 h-5 px-2" : "h-7 px-3")}>{is === "failed" ? "Try again" : "Continue"}</button>}
     </span>
   );
 }
+
+/** What goes on before a round's designs have names. */
+export const Ideas = ({ design }: { design: RoundDesign }) => <span role="status" className={cx("text-sm whitespace-nowrap", design.held ? "text-muted-foreground" : "shimmer")} data-shimmer={design.held ? undefined : ""}>{design.held ?? doing(design)}</span>;
 
 const Mark = ({ children }: { children: ReactNode }) => <span className="ms-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">{children}</span>;
 
@@ -80,7 +82,7 @@ function Card({ design, label, older, phone, again, onOpen }: { design: RoundDes
       <button type="button" aria-label={`Open ${name || "this design"} in Mockups, ${label}`} onClick={onOpen} className="absolute inset-0 z-10 cursor-pointer rounded-thread focus-visible:focus-ring" />
       <div className="mt-1.5 flex h-5 min-w-0 items-center gap-2 px-1 text-sm">
         {name ? <span title={name} className={cx("truncate font-medium transition-colors", faded ? "text-muted-foreground group-hover/card:text-foreground" : !still && is !== "drawing" && "text-faint-foreground")}>{name}</span> : <span aria-hidden className="h-2 w-20 rounded-capsule bg-fill" />}
-        {is === "improving" && <Mark><SidebarSpinner className="size-icon-xs motion-safe:animate-row-spin" /><span role="status">Improving</span></Mark>}
+        {is === "improving" && <Mark><SidebarSpinner className="size-icon-xs motion-safe:animate-row-spin" /><span role="status">{doing(design)}</span></Mark>}
         {is === "built" && <Mark><Check className="size-icon-xs" />Built</Mark>}
       </div>
     </li>
@@ -148,7 +150,7 @@ export function RoundCards({ session, board, round }: { session: string; board: 
           {rest && <span className={cx("shrink-0", !older && "text-muted-foreground")}>· {rest}</span>}
         </span>
         {news?.round === round && news.now === "ready" && <span role="img" aria-label="New" className="size-1.5 shrink-0 rounded-capsule bg-link" />}
-        {drawn && designs.length > 1 && (named ? <span className="shrink-0 text-muted-foreground tabular-nums">{directionsOf(board, round).filter(hasLook).length} of {designs.length}</span> : <span role="status" className="shimmer shrink-0" data-shimmer="">Finding ideas</span>)}
+        {drawn && (!named ? <Ideas design={designs[0]!} /> : designs.length > 1 && <span className="shrink-0 text-muted-foreground tabular-nums">{directionsOf(board, round).filter(hasLook).length} of {designs.length}</span>)}
       </div>
       {!ended && <ul aria-label="Designs" data-count={designs.length}>
         {designs.map((design) => <Card key={design.frame.id} design={design} label={label} older={older} phone={board.screen === "phone"} again={next?.frame === design.frame.id ? next.again : undefined} onOpen={() => openRound(session, board, round, design.frame.name)} />)}

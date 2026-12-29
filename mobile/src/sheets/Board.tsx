@@ -1,46 +1,25 @@
 // A session's Mockups board, from its thread's cards or its tab: one round's designs side by side to swipe between, live,
-// with their controls; then what's built as a picture, its agents and its pins. Its chat is the thread itself; no canvas
-// or cursors here.
+// with their controls; then its agents and its pins. Its chat is the thread itself; no canvas or
+// cursors here.
 import { type ContextType, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Keyboard, StyleSheet, Text, View } from "react-native";
-import { agentState, featureId, features, FRAME_STATE, frameName, frameWork, frameWords, pinState, statusWords } from "../../../app/shared/board";
-import { boardStatus, type Board, type BoardFrame, isDrawn, lastRound } from "../../../app/shared/mockup";
+import { agentState, featureId, features, frameName, pinState, statusWords } from "../../../app/shared/board";
+import { boardStatus, isDrawn, lastRound } from "../../../app/shared/mockup";
 import { roundsShown } from "../../../app/shared/rounds";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import { Check } from "../../../app/ui/src/icons";
 import { Reveal, Segmented, Select } from "../kit";
 import { Spinning } from "../Loader";
 import { thread } from "../mac/mac";
-import { color, fontWeight, radius, space, text } from "../theme";
-import { ThreadImage } from "../thread/Image";
+import { color, fontWeight, space, text } from "../theme";
 import { act, show, useConnected } from "../thread/design";
 import { Designs } from "../thread/DesignCard";
-import { pictureOf } from "../thread/LiveDesign";
 import { groupColor, setKey, useRoundDesigns } from "../thread/rows/board";
 import { useThreadSession } from "../thread/session-context";
 import { Card, group } from "./group";
 import { Line, Sheet, SheetScroll, st } from "./Sheet";
 
 const RECONNECTING = "Reconnecting to your computer…";
-
-/** The app as built from the design picked. */
-function Built({ board, frame }: { board: Board; frame: BoardFrame }) {
-  const picture = pictureOf(frame);
-  const words = frameWords(board, frame) || FRAME_STATE[frame.state];
-  return (
-    <View style={s.built}>
-      {picture ? (
-        <ThreadImage {...picture} style={[s.shot, frame.state === "drawing" && s.changing]} />
-      ) : (
-        <View style={[s.shot, s.stage]}>{frameWork(board, frame) === "working" ? <Spinning words={words} /> : <Text style={st.note}>{words}</Text>}</View>
-      )}
-      <View style={s.meta}>
-        <Text style={st.heading} numberOfLines={1}>{frame.name}</Text>
-        <Text style={st.note} numberOfLines={2}>{[words, frame.state === "drawing" && frame.of ? `${frame.drawn} of ${frame.of}` : ""].filter(Boolean).join(" · ")}</Text>
-      </View>
-    </View>
-  );
-}
 
 /** The sheet's own `Reveal`: a comment's spot comes up over the keyboard with its field, where iOS brings up the field alone. */
 function Revealing({ children }: { children: ReactNode }) {
@@ -89,7 +68,6 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
   const drawing = held ? undefined : going;
   const toRound = (next: number) => setOlder(next === last ? undefined : next);
   const pick = { label: "Round", value: String(round), options: rounds.map((each) => ({ value: String(each), label: `Round ${each}`, busy: each === drawing ? "Being drawn" : undefined })), onChange: (next: string) => toRound(Number(next)) };
-  const built = board.frames.findLast((frame) => frame.kind === "built");
   const set = (each: number) => setKey(id, featureId(board), each);
 
   const agents = (
@@ -136,7 +114,6 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
         </Card>
       )}
       {rounds.length > 4 ? <Select {...pick} /> : rounds.length > 1 ? <Segmented {...pick} /> : null}
-      {built && <Built board={board} frame={built} />}
       {round === going && !designs.length && <Spinning words={`Drawing round ${round}`} />}
       {designs.length > 0 && (
         <Revealing key={set(round)}>
@@ -162,11 +139,6 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
 }
 
 const s = StyleSheet.create({
-  shot: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.control },
-  changing: { opacity: 0.45 },
-  stage: { alignItems: "center", justifyContent: "center", backgroundColor: color.card },
-  meta: { paddingHorizontal: space(1), gap: 2 },
-  built: { gap: space(2) },
   dot: { width: 8, height: 8, borderRadius: 4 },
   pin: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   pinN: { ...text.xs, fontWeight: fontWeight.semibold, color: color.background },

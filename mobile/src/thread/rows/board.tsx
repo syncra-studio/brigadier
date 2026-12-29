@@ -5,7 +5,7 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import Svg, { Circle, Defs, Pattern, Rect } from "react-native-svg";
 import { featureId, features } from "../../../../app/shared/board";
 import { type Board, type BoardFrame, isDrawn, lastRound } from "../../../../app/shared/mockup";
-import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, roundHead, stillOf } from "../../../../app/shared/rounds";
+import { doing, drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, roundHead, stillOf } from "../../../../app/shared/rounds";
 import type { Item } from "../../../../app/shared/thread";
 import { asWorker } from "../../../../app/shared/workers";
 import { duration } from "../../../../app/shared/words";
@@ -76,16 +76,16 @@ export function Since({ at }: { at: number }) {
   return <Text style={s.time} maxFontSizeMultiplier={ROW_TEXT}>{duration(now - at)}</Text>;
 }
 
-const WORKS: Partial<Record<RoundDesign["is"], string>> = { drawing: "Drawing", changing: "Changing", building: "Building" };
-const WORDS: Partial<Record<RoundDesign["is"], string>> = { ...WORKS, queued: "Queued", stopped: "Stopped", failed: "Failed" };
+const WORDS: Partial<Record<RoundDesign["is"], string>> = { queued: "Queued", stopped: "Stopped", failed: "Failed" };
 
 /** Over a design: what's done to it now and for how long, that it waits its turn, or how that ended, with the way on from there. */
-export function Over({ design: { is, at, held, frame }, again }: { design: RoundDesign; again?: boolean }) {
+export function Over({ design, again }: { design: RoundDesign; again?: boolean }) {
+  const { is, at, held, frame } = design;
   const { id, mac } = useThreadSession();
   const connected = useConnected();
   const capped = useCapped();
   const [asked, setAsked] = useState(false);
-  const works = WORKS[is], words = WORDS[is];
+  const works = is !== "next" && is !== "improving" && doing(design), words = works || WORDS[is];
   if (!words) return null;
   const goOn = is === "failed" ? "Try again" : "Continue";
   return (
@@ -110,6 +110,12 @@ export function Over({ design: { is, at, held, frame }, again }: { design: Round
       ) : null}
     </View>
   );
+}
+
+/** What goes on before a round's designs have names. */
+export function Ideas({ design }: { design: RoundDesign }) {
+  const capped = useCapped();
+  return design.held ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{design.held}</Text> : <Shimmer style={[s.count, capped(text.label)]}>{doing(design) ?? ""}</Shimmer>;
 }
 
 /** The Mac's `.design-dots`, 14 apart. */
@@ -163,7 +169,7 @@ function Card({ design, label, older, phone, again, width, onOpen }: CardProps) 
       </View>
       <View pointerEvents="none" style={s.under}>
         {name ? <Text style={[s.title, faded ? s.back : !still && is !== "drawing" && s.faint]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text> : <View style={s.unnamed} />}
-        {is === "improving" ? <Mark><Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin><Text style={s.quiet} maxFontSizeMultiplier={ROW_TEXT}>Improving</Text></Mark> : null}
+        {is === "improving" ? <Mark><Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin><Text style={s.quiet} maxFontSizeMultiplier={ROW_TEXT}>{doing(design)}</Text></Mark> : null}
         {is === "built" ? <Mark><Check width={12} height={12} color={color.mutedForeground} /><Text style={s.quiet} maxFontSizeMultiplier={ROW_TEXT}>Built</Text></Mark> : null}
       </View>
     </View>
@@ -180,7 +186,6 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
 function Round({ board, round }: { board: Board; round: number }) {
   const { id, mac } = useThreadSession();
   const connected = useConnected();
-  const capped = useCapped();
   const across = useWindowDimensions().width < 600 ? "50%" : "33.33%";
   const designs = useRoundDesigns(board, round);
   const feature = featureId(board);
@@ -206,7 +211,7 @@ function Round({ board, round }: { board: Board; round: number }) {
           {rest ? <Text style={[s.count, older && s.faint]} maxFontSizeMultiplier={ROW_TEXT}>· {rest}</Text> : null}
         </View>
         {news?.round === round && news.now === "ready" ? <View accessible accessibilityRole="image" accessibilityLabel="New" style={s.new} /> : null}
-        {drawn && designs.length > 1 ? (named ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${designs.filter(({ frame }) => hasLook(frame)).length} of ${designs.length}`}</Text> : <Shimmer style={[s.count, capped(text.label)]}>Finding ideas</Shimmer>) : null}
+        {!drawn ? null : !named ? <Ideas design={designs[0]!} /> : designs.length > 1 ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${designs.filter(({ frame }) => hasLook(frame)).length} of ${designs.length}`}</Text> : null}
       </View>
       {ended ? null : <View style={s.grid}>
         {designs.map((design) => <Card key={design.frame.id} design={design} label={label} older={older} phone={board.screen === "phone"} again={design.frame.id === again} width={across} onOpen={() => openRound(id, board, round, design.frame.id)} />)}

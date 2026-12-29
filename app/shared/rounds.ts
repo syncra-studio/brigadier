@@ -1,14 +1,14 @@
 // A round of designs as it stands, for both apps: what is done to each design now, and what there is of it to look at.
 // All of it is read off the board, so a chat's cards, the Mockups tab and their marks never differ.
 import { buildOf, features } from "./board";
-import { type Board, type BoardAgent, type BoardFrame, designOf, directionsOf, isDraft, isDrawn, lastRound, roundOf, roundsOf, stateOf } from "./mockup";
+import { type Board, type BoardAgent, type BoardFrame, designOf, directionsOf, drawingStep, isDraft, isDrawn, lastRound, roundOf, roundsOf, stateOf, STEPS } from "./mockup";
 import type { DrawingStep } from "./rows";
 import { onHand, type Worker } from "./workers";
 
-/** `next`: one of several whose names are still being thought of. `passed`: another of its round is the one built. */
+/** `next`: its name is still being thought of. `passed`: another of its round is the one built. */
 export type DesignIs = "next" | "queued" | "drawing" | "changing" | "improving" | "ready" | "stopped" | "failed" | "building" | "built" | "passed";
-/** `at`: since when it is worked on. `held`: why that stands still. `from`: the design whose look stands in till its own is there. `later`: the round that took it further. */
-export type RoundDesign = { frame: BoardFrame; is: DesignIs; at?: number; held?: string; from?: BoardFrame; later?: number };
+/** `step`: what is done to it, as its worker's row says it. `at`: since when. `held`: why that stands still. `from`: the design whose look stands in till its own is there. `later`: the round that took it further. */
+export type RoundDesign = { frame: BoardFrame; is: DesignIs; step?: DrawingStep; at?: number; held?: string; from?: BoardFrame; later?: number };
 
 /** Whether a design has its own look to show, its first draft too. */
 export const hasLook = (frame: BoardFrame) => frame.state === "ready" || !!frame.good;
@@ -20,8 +20,10 @@ export function roundHead(board: Board, round: number): { title: string; rest: s
   const [title, ...rest] = [board.title, (!board.title || lastRound(board) > 1) && `Round ${round}`, ended].filter(Boolean) as [string, ...string[]];
   return { title, rest: rest.join(" · "), ended, label: [board.title, `round ${round}`].filter(Boolean).join(", ") };
 }
+/** What is done to a design now, in the words its worker's row has; none where nothing is. */
+export const doing = ({ is, step }: RoundDesign) => (is === "building" ? "Building" : step && (step.kind === "reading" || !step.name ? drawingStep(step) : STEPS[step.kind]));
 /** What a design is called: one with no name yet goes by its set, or, of several, by what is going on. */
-export const nameOf = (board: Board, { frame, is }: RoundDesign) => frame.name || (is === "next" ? "Finding ideas" : board.title || `Round ${roundOf(frame)}`);
+export const nameOf = (board: Board, design: RoundDesign) => design.frame.name || (design.is === "next" && doing(design)) || board.title || `Round ${roundOf(design.frame)}`;
 /** Whether it is done, to use and to build. */
 export const isDone = ({ is }: RoundDesign) => is === "ready" || is === "building" || is === "built" || is === "passed";
 /** Whether it can be commented on: once its round ends, as its next look would leave a comment at the wrong spot. */
@@ -35,7 +37,7 @@ export const drawerOf = (board: Board | null | undefined): BoardAgent | undefine
 export function roundDesigns(board: Board, round: number, step?: DrawingStep | null, held?: string): RoundDesign[] {
   const frames = directionsOf(board, round);
   const shown = roundsShown(board);
-  const named = frames.length === 1 || frames.some(({ name }) => name);
+  const named = frames.some(({ name }) => name);
   const open = frames.filter(({ state }) => state === "drawing");
   const now = open.find(({ name }) => name && name === step?.name) ?? open.find((frame) => !hasLook(frame));
   // One starts as the one before it is there.
@@ -49,8 +51,11 @@ export function roundDesigns(board: Board, round: number, step?: DrawingStep | n
     const its = { frame, from, later };
     const state = stateOf(board, frame);
     if (state === "stopped" || state === "failed") return { ...its, is: state };
-    if (frame.state === "drawing" && !named) return { ...its, is: "next" };
-    if (frame === now) return { ...its, is: hasLook(frame) ? "improving" : from ? "changing" : "drawing", at, held };
+    if (frame.state === "drawing" && !named) return { ...its, is: "next", step: step ?? { kind: "drawing", name: null }, at, held };
+    if (frame === now) {
+      const is = hasLook(frame) ? "improving" : from ? "changing" : "drawing";
+      return { ...its, is, step: { kind: step && (!step.name || step.name === frame.name) ? step.kind : is, name: frame.name }, at, held };
+    }
     if (!hasLook(frame)) return { ...its, is: "queued" };
     if (!built) return { ...its, is: "ready" };
     return frame === picked ? { ...its, is: built, at: build?.frame?.at, held: build?.words } : { ...its, is: "passed" };

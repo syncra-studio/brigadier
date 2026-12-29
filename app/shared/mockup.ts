@@ -3,9 +3,9 @@
 
 import type { DrawingStep } from "./rows";
 
-const STEPS = { drawing: "Drawing", changing: "Changing", improving: "Improving", checking: "Checking" };
-/** What the worker drawing a set of designs does now. */
-export const drawingStep = ({ kind, name }: DrawingStep) => (kind === "reading" ? "Reading your app’s code" : `${STEPS[kind]} ${name ?? "the designs"}`);
+export const STEPS = { drawing: "Drawing", changing: "Changing", improving: "Improving", checking: "Checking" };
+/** What the worker drawing a set of designs does now, wherever it's said. */
+export const drawingStep = ({ kind, name }: DrawingStep) => (kind === "reading" ? "Reading your app’s code" : kind === "drawing" && !name ? "Finding ideas" : `${STEPS[kind]} ${name || "the designs"}`);
 
 /** How far a frame strays from the project's own design: 0 its components only, 1 those plus new pieces in its style, 2 a new look. */
 export type BoardLevel = 0 | 1 | 2;

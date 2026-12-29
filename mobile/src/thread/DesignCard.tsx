@@ -3,14 +3,13 @@
 import { type ComponentType, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { type BuildSays, buildOf, features } from "../../../app/shared/board";
+import { buildOf, features } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
 import { type Board, type BoardDesign, designOf, isDraft, roundOf, roundOfDesign } from "../../../app/shared/mockup";
-import { hasLook, isDone, nameOf, type RoundDesign, takesComments } from "../../../app/shared/rounds";
+import { doing, hasLook, isDone, nameOf, type RoundDesign, takesComments } from "../../../app/shared/rounds";
 import { failure } from "../../../app/shared/session/run";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Play as PlayIcon, Plus } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
-import { Grid } from "../../../app/ui/src/icons/tab";
 import { Shimmer, useStill } from "../compose/motion";
 import { forMac, newId } from "../compose/state";
 import { haptic } from "../haptics";
@@ -19,9 +18,9 @@ import { ROW_TEXT } from "../mac/Computer";
 import { color, fontWeight, opacity, radius, shadow, space, text, touch } from "../theme";
 import { LiveDesign, pictureOf } from "./LiveDesign";
 import { act, designKey, type Page, show, under, useConnected, useHeights, useShowing } from "./design";
-import { copyImage, imageUri } from "./Image";
+import { copyImage, imageUri, Viewer } from "./Image";
 import { Play } from "./Play";
-import { Dots, goesOn, Over, Still } from "./rows/board";
+import { Dots, goesOn, Ideas, Over, Still } from "./rows/board";
 import { useThreadSession } from "./session-context";
 
 /** A spot on a design, as parts of its page's width and height. */
@@ -155,19 +154,26 @@ function CopyDesign({ design }: { design: BoardDesign }) {
   return <Round icon={copied ? Check : Copy} label={copied ? "Copied" : "Copy as image"} disabled={!picture} onPress={() => void copy()} />;
 }
 
-function BuildButton({ says: board, name, disabled, onBuild }: { says: BuildSays; name: string; disabled: boolean; onBuild: () => Promise<unknown> }) {
+/** Builds a design and stops that; once built, its picture opens. */
+function BuildButton({ build: { says, frame }, design, disabled }: { build: ReturnType<typeof buildOf>; design: BoardDesign; disabled: boolean }) {
+  const { id, mac } = useThreadSession();
   const [asked, setAsked] = useState(false);
-  const says = asked ? "Building" : board;
-  const still = says === "Building" || says === "Waiting" || says === "Built";
+  const [open, setOpen] = useState(false);
+  const works = says === "Building" || says === "Waiting";
+  const picture = says === "Built" && frame ? pictureOf(frame) : null;
+  const still = asked || (says === "Built" && !picture);
+  const words = works ? "Stop" : says;
   const press = () => {
     haptic.medium();
+    if (picture) return setOpen(true);
     setAsked(true);
-    void onBuild().finally(() => setAsked(false));
+    void act(mac, id, { verb: works ? "stop" : "build", frame: works && frame ? frame.id : design.frame }).finally(() => setAsked(false));
   };
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${says} ${name}`} accessibilityState={{ disabled: disabled || still, busy: says === "Building" }} disabled={disabled || still} hitSlop={UPDOWN} onPress={press} style={({ pressed }) => [s.build, pressed && s.pressed, disabled && s.off]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={works ? `Stop building ${design.name}` : `${says} ${design.name}`} accessibilityState={{ disabled: disabled || still, busy: asked }} disabled={disabled || still} hitSlop={UPDOWN} onPress={press} style={({ pressed }) => [s.build, pressed && s.pressed, disabled && s.off]}>
       {says === "Built" ? <Check width={13} height={13} color={color.foreground} /> : null}
-      {says === "Building" ? <Shimmer style={s.strong}>Building</Shimmer> : <Text style={s.strong} maxFontSizeMultiplier={ROW_TEXT}>{says}</Text>}
+      <Text style={[s.strong, asked && s.off]} maxFontSizeMultiplier={ROW_TEXT}>{words}</Text>
+      {open && picture ? <Viewer images={[picture]} index={0} onClose={() => setOpen(false)} /> : null}
     </Pressable>
   );
 }
@@ -190,7 +196,7 @@ function Place({ design, size, live, again, children }: { design: RoundDesign; s
     <View style={size}>
       {page ? children : <View style={[s.design, s.rounded, s.waits, size]}>{hasLook(frame) || from ? <Still design={design} /> : <Dots />}</View>}
       {isDone(design) || is === "improving" ? null : (
-        <View pointerEvents="box-none" style={s.over}>{is === "next" ? <Shimmer style={s.finding}>Finding ideas</Shimmer> : <Over design={design} again={again} />}</View>
+        <View pointerEvents="box-none" style={s.over}>{is === "next" ? <Ideas design={design} /> : <Over design={design} again={again} />}</View>
       )}
     </View>
   );
@@ -256,7 +262,7 @@ export function Designs({ board, round, designs, set, onRound }: DesignsProps) {
   const row = Math.min(room, s.row.maxWidth);
   const tight = row - 3 * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
   const tall = { height: Math.max(ROW, Math.ceil(20 * scale) + space(3)) };
-  const build = isDone(designs[at]!) ? <BuildButton key={frame.id} says={buildOf(board, design).says} name={design.name} disabled={off || isDraft(board, frame.id)} onBuild={() => act(mac, id, { verb: "build", frame: frame.id })} /> : null;
+  const build = isDone(designs[at]!) ? <BuildButton key={frame.id} build={buildOf(board, design)} design={design} disabled={off || isDraft(board, frame.id)} /> : null;
   const comment = <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={!commentable} onPress={() => setCommenting(!commenting)} />;
   const copy = <CopyDesign key={frame.id} design={seen ? design : { ...design, shot: "" }} />;
   const play = <Round icon={PlayIcon} label="Play" disabled={!seen || !(design.url || design.shot)} onPress={() => (setCommenting(false), setPlaying(true))} />;
@@ -296,7 +302,7 @@ export function Designs({ board, round, designs, set, onRound }: DesignsProps) {
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={s.card}>
       {controls}
-      {is === "improving" ? <View style={s.aside}><Shimmer style={s.finding}>Improving</Shimmer></View> : null}
+      {is === "improving" ? <View style={s.aside}><Shimmer style={s.finding}>{doing(designs[at]!) ?? ""}</Shimmer></View> : null}
       {later ? (
         <Pressable accessibilityRole="button" hitSlop={SLOP} onPress={() => (haptic.light(), onRound(later, board.frames.find((each) => each.from === frame.id && roundOf(each) === later)!.id))} style={({ pressed }) => [s.quiet, s.later, pressed && s.pressed]}>
           <Text style={s.strong} maxFontSizeMultiplier={ROW_TEXT}>Changed in round {later}</Text>
@@ -314,7 +320,7 @@ export function Designs({ board, round, designs, set, onRound }: DesignsProps) {
         <Menu
           anchor={menu}
           value={frame.id}
-          options={designs.map((each) => ({ value: each.frame.id, label: nameOf(board, each), hint: HINT[each.is] }))}
+          options={designs.map((each) => ({ value: each.frame.id, label: nameOf(board, each), hint: each.is === "next" ? undefined : (doing(each) ?? HINT[each.is]) }))}
           onClose={() => setMenu(null)}
           onPick={(frame) => (setMenu(null), haptic.select(), turn(frame))}
         />
@@ -324,7 +330,7 @@ export function Designs({ board, round, designs, set, onRound }: DesignsProps) {
 }
 
 /** Beside a design's name in the list of them, where there's more to say of it than that it is there. */
-const HINT: Partial<Record<RoundDesign["is"], string>> = { queued: "Queued", drawing: "Drawing", changing: "Changing", improving: "Improving", stopped: "Stopped", failed: "Failed", building: "Building", built: "Built" };
+const HINT: Partial<Record<RoundDesign["is"], string>> = { queued: "Queued", stopped: "Stopped", failed: "Failed", built: "Built" };
 const GROW = { transitionProperty: "height" as const, transitionDuration: 180 };
 /** The row's look is slimmer than a finger: what it takes to press is `touch` all the same. */
 const ROW = 36;

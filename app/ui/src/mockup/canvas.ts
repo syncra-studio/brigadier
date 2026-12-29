@@ -102,7 +102,7 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
       detach(canvas);
     };
   }, [on, canvas]);
-  // Another set, or a build beside it, fits too while the user hasn't moved.
+  // Another set fits too while the user hasn't moved.
   useLayoutEffect(() => void (on && lay()), [on, what]);
   useLayoutEffect(() => void (on && refit()), [cols, row]);
   // The user's own Fit lays out what came since they moved, too.

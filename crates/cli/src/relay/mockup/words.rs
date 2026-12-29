@@ -30,7 +30,6 @@ A question: answer it, change nothing. \"Build this\": run build, never build it
 
 /// The forms a worker of a set can run, for a wrong call of its own.
 pub(super) const WORKER: &str = "brigadier mockup look <page> [--width <pixels>] [--click \"<words>\"] [--type \"<text>\"] [--press <key>]
-brigadier mockup building <local address or picture file>
 brigadier mockup built <local address or picture file>";
 
 /// How a page is written, checked and shown: in the drawing worker's brief alone.

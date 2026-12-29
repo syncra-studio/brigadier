@@ -5095,11 +5095,6 @@
   --z: attr(data-z type(<number>), 1);
   --inv: calc(1 / var(--z));
   transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
-  /* The build is last in the page, so its own page is never loaded again, and stands beside its design. */
-  reading-flow: grid-order;
-  & > .design-place {
-    order: attr(data-order type(<integer>), 0);
-  }
   /* The others run on, out of sight, each at its own size. */
   &[data-play] > :not([data-playing]) {
     position: absolute;
@@ -5242,9 +5237,6 @@
 }
 /* Play stays the longest: the smaller a design, the more it's needed. */
 @container (width < 210px) {
-  .frame-row > .frame-link {
-    display: none;
-  }
   .frame-row > .frame-play {
     margin-inline: -6px;
   }
