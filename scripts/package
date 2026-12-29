@@ -376,10 +376,12 @@ await build({
       if (profiled) copyFileSync(process.env.BRIGADIER_PROVISIONING_PROFILE, path.join(contents, "embedded.provisionprofile"));
       const keychain = process.env.BRIGADIER_SIGN_KEYCHAIN || (await packager.codeSigningInfo.value)?.keychainFile || undefined;
       const { version } = packager.appInfo;
-      for (const [name, pin, url] of [["Computer Use", "computer-use", "COMPUTER_USE_URL"], ["Simulator", "simulator", "SIMULATOR_URL"], ["Voice", "voice", "VOICE_URL"]]) {
-        const helper = path.resolve(`target/pkg/${Arch[arch]}/Brigadier ${name}.app`);
-        await signAsync({ app: helper, platform: "darwin", identity, identityValidation: false, keychain, optionsForFile, preAutoEntitlements: false });
-        if (hardenedRuntime) await packager.helper.notarizeIfProvided(helper);
+      const helpers = [["Computer Use", "computer-use", "COMPUTER_USE_URL"], ["Simulator", "simulator", "SIMULATOR_URL"], ["Voice", "voice", "VOICE_URL"]]
+        .map((h) => [...h, path.resolve(`target/pkg/${Arch[arch]}/Brigadier ${h[0]}.app`)]);
+      for (const [, , , app] of helpers) await signAsync({ app, platform: "darwin", identity, identityValidation: false, keychain, optionsForFile, preAutoEntitlements: false });
+      // Apple takes its time over each, so all three at once.
+      if (hardenedRuntime) await Promise.all(helpers.map(([, , , app]) => packager.helper.notarizeIfProvided(app)));
+      for (const [name, pin, url, helper] of helpers) {
         const zip = `Brigadier-${name.replace(" ", "-")}-${version}-${Arch[arch]}.zip`;
         // The helper is one arch, so one cdhash names all its code; the daemon checks it at each launch of its cached copy.
         const cdhash = /^CDHash=([0-9a-f]{40})$/m.exec(spawnSync("codesign", ["-dvvv", helper], { encoding: "utf8" }).stderr)[1];
