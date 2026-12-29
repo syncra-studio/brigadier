@@ -1,11 +1,12 @@
 // What the phone keeps of each mockup design and says to its pages, as the desktop's mockup/bridge.ts. A design can be
-// drawn twice (its card, the board's sheet): both show the same one, as the user left it.
+// live twice, on the canvas and played: both are as the user left it.
 import { useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { type AppMessage, LIMITS, type PageMessage, pageMessage } from "../../../app/shared/design";
 import { featureId } from "../../../app/shared/board";
 import type { Line } from "../../../app/shared/lines";
 import type { Board, BoardAsk, BoardDesign, BoardScreen } from "../../../app/shared/mockup";
+import { hasLook, type RoundDesign } from "../../../app/shared/rounds";
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import type { DrawingHandle } from "../../modules/drawing";
@@ -18,8 +19,6 @@ import { NOT_CONNECTED } from "../powers/powers";
 
 /** Each design's height as its page last said, by its address, in its own pixels. */
 const heights = store<ReadonlyMap<string, number>>(new Map());
-/** The design each round shows, by its frame: its card and the board's sheet agree. */
-const showing = store<ReadonlyMap<string, string>>(new Map());
 /** What a page keeps for itself, given back as its window's name, while the app runs. */
 const states = new Map<string, string>();
 
@@ -27,10 +26,15 @@ const states = new Map<string, string>();
 export const designKey = (mac: string, session: string, feature: number, name: string, round: number) => [mac, session, feature, name, round].join("\n");
 /** The width a design is drawn at, as the desktop's: never the phone's own. */
 export const widthOf = (screen: BoardScreen | undefined, frame: { w?: number }) => (screen === "phone" ? Math.min(frame.w || 393, 393) : frame.w || 1440);
+export const SCREENS = { desktop: { w: 1440, h: 900 }, phone: { w: 393, h: 852 } } as const;
 export const stateOf = (key: string) => states.get(key) ?? "";
 export const useHeights = () => useSyncExternalStore(heights.subscribe, heights.get);
-export const useShowing = (set: string) => useSyncExternalStore(showing.subscribe, () => showing.get().get(set));
-export const show = (set: string, frame: string) => showing.set(new Map(showing.get()).set(set, frame));
+/** A design's size on the canvas: as tall as its page last said, else as its picture. One with no look yet takes a screen's room, or what it's made from does. */
+export function sizeOf(screen: BoardScreen, { frame, from }: Pick<RoundDesign, "frame" | "from">, heights: ReadonlyMap<string, number>) {
+  const seen = hasLook(frame) || !from ? frame : from;
+  const w = widthOf(screen, frame);
+  return { w, h: (hasLook(frame) && heights.get(frame.url)) || (seen.w && seen.h ? Math.round((w * seen.h) / seen.w) : SCREENS[screen].h) };
+}
 
 /** The rounds whose cards are in view in each open thread, as `feature:round`; none kept for a thread not laid out yet. */
 const sights = store<ReadonlyMap<string, ReadonlySet<string>>>(new Map());

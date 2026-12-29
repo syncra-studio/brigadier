@@ -342,7 +342,7 @@ final class DrawingView: ExpoView {
 /// One page an agent drew. It has no network, no store, no other page to go to and no file to open; what it says comes
 /// from a script in a world of its own, which the page can't reach. JS checks every word of it (app/shared/draw.ts). A
 /// mockup's `design` may load over https, from no address of this phone or its network (app/shared/design.ts).
-final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIScrollViewDelegate {
+final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     /// None while it's parked.
     weak var host: DrawingView?
     let share: String
@@ -358,6 +358,9 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
 
     private var web: WKWebView?
     private lazy var spot = UITapGestureRecognizer(target: self, action: #selector(tapped))
+    /// For a page that keeps two fingers from the web view: a user zooms any of them.
+    private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
+    private var pinching: (spot: CGPoint, zoom: CGFloat)?
     /// The one load that is the app's own hasn't started yet.
     private var opening = false
     private var outbox: [String] = []
@@ -399,6 +402,8 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         guard let wall = design ? Self.designWall : Self.wall else { return nil }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store
+        // The user zooms a phone's design too, whose viewport is fixed so a field typed in doesn't zoom it.
+        config.ignoresViewportScaleLimits = design
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = design ? .audio : .all
@@ -422,6 +427,7 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     /// A height it told in another place isn't told again: said here too, once the page has had time to tell a new one.
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        reach()
         guard window != nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self, self.window != nil, let said = self.last["size"] else { return }
@@ -484,6 +490,8 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         scroll.showsVerticalScrollIndicator = whole
         scroll.scrollsToTop = whole
         scroll.pinchGestureRecognizer?.isEnabled = whole
+        pinch.isEnabled = whole
+        reach()
         let commenting = host?.commenting ?? false
         for view in scroll.subviews { view.isUserInteractionEnabled = !commenting }
         spot.isEnabled = commenting
@@ -493,6 +501,35 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         }
         look()
     }
+
+    /// Played, a finger that lands on a pin over the page moves the page too.
+    private func reach() {
+        guard let scroll = web?.scrollView else { return }
+        let place = whole && window != nil ? host?.superview ?? scroll : scroll
+        for fingers in [scroll.panGestureRecognizer, scroll.pinchGestureRecognizer, pinch] { if let fingers, fingers.view !== place { place.addGestureRecognizer(fingers) } }
+    }
+
+    @objc private func pinched() {
+        guard let scroll = web?.scrollView else { return }
+        if pinch.state == .began {
+            taken()
+            // The page's own drag ends here: both would move it.
+            pulls = false
+            scroll.panGestureRecognizer.isEnabled = false
+            scroll.panGestureRecognizer.isEnabled = true
+            let at = pinch.location(in: scroll)
+            pinching = (CGPoint(x: at.x / scroll.zoomScale, y: at.y / scroll.zoomScale), scroll.zoomScale / pinch.scale)
+        }
+        guard let from = pinching, pinch.state == .began || pinch.state == .changed else { return pinching = nil }
+        // The last finger alone would pull it to itself.
+        guard pinch.numberOfTouches == 2 else { return }
+        let z = min(scroll.maximumZoomScale, max(scroll.minimumZoomScale, from.zoom * pinch.scale)), at = pinch.location(in: self)
+        scroll.zoomScale = z
+        let (wide, high) = (scroll.contentSize.width - scroll.bounds.width, scroll.contentSize.height - scroll.bounds.height)
+        scroll.contentOffset = CGPoint(x: max(0, min(wide, from.spot.x * z - at.x)), y: max(0, min(high, from.spot.y * z - at.y)))
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     /// Where the page is in its place, for the pins on it: its corner, how large it shows, and its size.
     private func look() {
@@ -549,6 +586,8 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         // The thread scrolls, never the page: a drag over it is the thread's.
         web.scrollView.isScrollEnabled = false
         web.scrollView.addGestureRecognizer(spot)
+        pinch.delegate = self
+        if let theirs = web.scrollView.pinchGestureRecognizer { pinch.require(toFail: theirs) }
         web.scrollView.scrollsToTop = false
         web.scrollView.delegate = self
         addSubview(web)
@@ -798,7 +837,16 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         if !whole, opened, scrollView.zoomScale > scrollView.minimumZoomScale { scrollView.zoomScale = scrollView.minimumZoomScale }
     }
 
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { pulls = whole && scrollView.contentOffset.y <= 0 }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if whole { taken() }
+        pulls = whole && scrollView.contentOffset.y <= 0
+    }
+
+    /// Two fingers that go down with the page don't close it.
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        if whole { taken() }
+        pulls = false
+    }
 
     /// Pulled down from its top, far enough to mean it. By the finger: a page may not bounce.
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {

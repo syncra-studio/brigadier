@@ -17,7 +17,7 @@ import { ROW_TEXT } from "../mac/Computer";
 import { Section, Toggle } from "../menu";
 import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, space, text, touch } from "../theme";
-import { designKey, type Page, under, useConnected } from "./design";
+import { designKey, type Page, sizeOf, under, useConnected, useHeights } from "./design";
 import { BuildButton, canSee, PullDown, Tool } from "./design-tools";
 import { LiveDesign, Opening } from "./LiveDesign";
 import { FIELD, type Note, Over, Pins, type Spread, Words } from "./Pins";
@@ -53,6 +53,7 @@ function Played({ board, round, playing, visible, onTurn, onClose }: PlayProps) 
   const still = useStill();
   const insets = useSafeAreaInsets();
   const { width, height } = useSafeAreaFrame();
+  const heights = useHeights();
   const page = useRef<Page | null>(null);
   const inRound = (each: number) => roundDesigns(board, each).filter((design) => isDone(design) && canSee(design));
   const all = inRound(round);
@@ -87,7 +88,7 @@ function Played({ board, round, playing, visible, onTurn, onClose }: PlayProps) 
   const raise = (by: number) => up.set(still ? by : withTiming(by, { duration: 220 }));
   const spot = ({ x, y }: { x: number; y: number }) => {
     const { w, h } = view.get();
-    if (w && h) setNote({ frame: playing, x: x / w, y: y / h, w, h, under: under(page.current, x, y) });
+    if (w && h) setNote({ frame: playing, x: x / w, y: Math.min(y / h, 1), w, h, under: under(page.current, x, y) });
   };
   const lift = (covered: number) => {
     if (!note || !("x" in note)) return;
@@ -114,11 +115,17 @@ function Played({ board, round, playing, visible, onTurn, onClose }: PlayProps) 
           return (
             <View key={key} pointerEvents={played ? "auto" : "none"} style={[StyleSheet.absoluteFill, !played && key !== before && { left: wide, right: -wide }, played && key !== before && s.waiting]}>
               {/* Not shown as it closes: the canvas has its page back while this fades. */}
-              <LiveDesign id={designKey(mac, id, board.id ?? 0, each.frame.name, its)} design={designOf(each.frame)} screen={screen} shown={visible && played} page={played ? page : undefined} onPull={onClose} onPainted={() => played && setSeen({ key, design: each, round: its })} commenting={played && commenting} onSpot={spot} onView={({ x, y, z, w, h }) => (views.set(key, { x, y, z, w, h }), played && (view.value = { x, y, z, w, h }))} />
+              <LiveDesign id={designKey(mac, id, board.id ?? 0, each.frame.name, its)} design={designOf(each.frame)} screen={screen} shown={visible && played} page={played ? page : undefined} onPull={onClose} onPainted={() => played && setSeen({ key, design: each, round: its })} commenting={played && commenting} onSpot={spot} onView={({ x, y, z, w }) => {
+                // As tall as on the canvas, where its comments show too: played, a short page is as tall as the screen.
+                const next = { x, y, z, w, h: sizeOf(screen, each, heights).h };
+                views.set(key, next);
+                if (played) view.value = next;
+              }}>
+                {played && key === before ? <Over at={view}><Pins board={board} design={designOf(each.frame)} note={note} onNote={setNote} /></Over> : null}
+              </LiveDesign>
             </View>
           );
         })}
-        {design && now === before ? <Over at={view}><Pins board={board} design={designOf(design.frame)} note={note} onNote={setNote} /></Over> : null}
         {design && now !== before ? <Opening key={now} /> : null}
       </Animated.View>
       <View style={[s.bar, { paddingLeft: insets.left + space(2), paddingRight: insets.right + space(3), paddingBottom: insets.bottom }]}>

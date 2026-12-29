@@ -24,7 +24,7 @@ final class CanvasView: ExpoView, UIScrollViewDelegate {
 
     private static let gap: CGFloat = 20
     private let ground = UIView()
-    private let scroll = UIScrollView()
+    private let scroll = Fingertips()
     private let world = UIView()
     private var flight: (link: CADisplayLink, from: Camera, to: Camera, since: CFTimeInterval)?
     /// Set in steps: said once, at the last.
@@ -54,9 +54,6 @@ final class CanvasView: ExpoView, UIScrollViewDelegate {
         world.accessibilityElementsHidden = true
         scroll.addSubview(world)
         addSubview(scroll)
-        // Here, so a drag that starts on a name or a pin moves the canvas too.
-        addGestureRecognizer(scroll.panGestureRecognizer)
-        if let pinch = scroll.pinchGestureRecognizer { addGestureRecognizer(pinch) }
         for taps in 1...2 {
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
             tap.numberOfTapsRequired = taps
@@ -158,6 +155,14 @@ final class CanvasView: ExpoView, UIScrollViewDelegate {
         flight = nil
     }
 
+    /// On the whole screen it's on, so fingers that land on a name, a pin or a bar over the canvas move it too.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        var all: UIView = self
+        if window != nil { while !(all.next is UIViewController), let up = all.superview { all = up } }
+        for fingers in [scroll.panGestureRecognizer, scroll.pinchGestureRecognizer] { if let fingers { all.addGestureRecognizer(fingers) } }
+    }
+
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         if newWindow == nil { land() }
@@ -168,9 +173,24 @@ final class CanvasView: ExpoView, UIScrollViewDelegate {
         onTap(["x": at.x, "y": at.y, "twice": tap.numberOfTapsRequired == 2])
     }
 
-    /// The finger that moves the canvas no longer presses what it began on.
-    private func taken() {
+    private func began() {
         land()
+        taken()
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { world }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { moved() }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { moved() }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { began() }
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { began() }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { rested(true) } }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { rested(true) }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { rested(true) }
+}
+
+extension UIView {
+    /// The finger that moves what's under it no longer presses what it began on.
+    func taken() {
         var up: UIView? = self
         while let view = up {
             for touch in view.gestureRecognizers ?? [] where NSStringFromClass(type(of: touch)) == "RCTSurfaceTouchHandler" {
@@ -180,13 +200,16 @@ final class CanvasView: ExpoView, UIScrollViewDelegate {
             up = view.superview
         }
     }
+}
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { world }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { moved() }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { moved() }
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { taken() }
-    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { taken() }
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { rested(true) } }
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { rested(true) }
-    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { rested(true) }
+/// Leaves a field, and what scrolls by itself, their own fingers.
+private final class Fingertips: UIScrollView {
+    override func gestureRecognizerShouldBegin(_ fingers: UIGestureRecognizer) -> Bool {
+        var at = fingers.view?.hitTest(fingers.location(in: fingers.view), with: nil)
+        while let view = at {
+            if view is UITextField || (view is UIScrollView && view !== self) { return false }
+            at = view.superview
+        }
+        return super.gestureRecognizerShouldBegin(fingers)
+    }
 }

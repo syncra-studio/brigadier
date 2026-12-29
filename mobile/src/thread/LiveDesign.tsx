@@ -1,6 +1,6 @@
 // A mockup design's live page, as the desktop's mockup/frame.tsx: its file comes from the computer once and stays on
 // the phone, shown sealed by modules/drawing. Its picture is there till the page is, and when it won't start.
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DESIGN_CSP, withHelper } from "../../../app/shared/design-helper";
 import { File } from "expo-file-system";
@@ -63,6 +63,8 @@ type Props = {
   commenting?: boolean;
   onSpot?: (spot: { x: number; y: number }) => void;
   onView?: (view: Camera & { w: number; h: number }) => void;
+  /** Played: what lies over its page and moves with it. */
+  children?: ReactNode;
 };
 
 /** Words while it opens; `again`: it didn't. */
@@ -91,7 +93,7 @@ export function LiveDesign(props: Props) {
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ design, id, screen, shown, page, onNotice, onPull, onPainted, commenting, onSpot, onView, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ design, id, screen, shown, page, onNotice, onPull, onPainted, commenting, onSpot, onView, onAgain, children }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
   const html = useHtml(url, mac || macNow(), widthOf(screen, design), screen === "phone");
@@ -163,6 +165,7 @@ function DesignPage({ design, id, screen, shown, page, onNotice, onPull, onPaint
           onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}
         />
       ) : null}
+      {children}
       {notice && !onNotice ? <Noticed notice={notice} /> : null}
     </View>
   );

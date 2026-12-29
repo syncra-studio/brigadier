@@ -1,23 +1,23 @@
 // A session's Mockups board, from its thread's cards or its tab: the desktop's canvas on the whole screen, upright or
 // turned, with one round's designs live on it. Its chat is the thread itself, where the comments wait.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Animated, { FadeIn } from "react-native-reanimated";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { featureId, features, statusWords } from "../../../app/shared/board";
 import { boardStatus, isDrawn, lastRound } from "../../../app/shared/mockup";
 import { roundsShown } from "../../../app/shared/rounds";
 import { TAB_NAMES } from "../../../app/shared/tabs";
-import { ChevronDown, X } from "../../../app/ui/src/icons";
+import { Check, ChevronDown, X } from "../../../app/ui/src/icons";
 import { Asks } from "../Asks";
 import { haptic } from "../haptics";
 import { Spinning } from "../Loader";
-import { ROW_TEXT } from "../mac/Computer";
 import { thread } from "../mac/mac";
 import { Toggle } from "../menu";
-import { color, fontWeight, radius, space, text, touch } from "../theme";
+import { color, fontWeight, radius, shadow, space, text, touch } from "../theme";
 import { Canvas, type Place } from "../thread/Canvas";
-import { act, show, useConnected } from "../thread/design";
+import { act, useConnected } from "../thread/design";
 import { capsule, PullDown, Tool } from "../thread/design-tools";
 import { Play } from "../thread/Play";
 import { setKey, useRoundDesigns } from "../thread/rows/board";
@@ -52,6 +52,7 @@ function Shown({ id, feature, round: at, onClose }: BoardProps) {
   const [shown, setShown] = useState(feature);
   // An older round the user chose, else the newest.
   const [older, setOlder] = useState(at);
+  const [choosing, setChoosing] = useState(false);
   /** The design played; not `open` as it closes, when the canvas has its page back. */
   const [play, setPlay] = useState<{ frame: string; open: boolean } | null>(null);
   const places = useRef(new Map<string, Place>()).current;
@@ -84,10 +85,7 @@ function Shown({ id, feature, round: at, onClose }: BoardProps) {
 
   const drawing = held ? undefined : going;
   const set = (each: number) => setKey(id, featureId(board), each);
-  const toRound = (next: number, frame?: string) => {
-    if (frame) show(set(next), frame);
-    setOlder(next === last ? undefined : next);
-  };
+  const toRound = (next: number) => setOlder(next === last ? undefined : next);
   const status = boardStatus(board);
   const why = status.phase === "stopped" && status.failed ? board.agents.findLast((agent) => agent.state === "failed")?.line : undefined;
   const sets = all.length > 1 && all.map((each) => (
@@ -96,14 +94,15 @@ function Shown({ id, feature, round: at, onClose }: BoardProps) {
   return (
     <>
       {designs.length ? (
-        <Canvas key={set(round)} board={board} round={round} designs={designs} set={set(round)} places={places} playing={!!play?.open} onPlay={(frame) => (show(set(round), frame), setPlay({ frame, open: true }))} onRound={toRound} onChat={onClose} />
+        <Canvas key={set(round)} board={board} round={round} designs={designs} set={set(round)} places={places} playing={!!play?.open} onPlay={(frame) => setPlay({ frame, open: true })} onRound={toRound} onChat={onClose} />
       ) : (
         <View style={s.empty}>{round === going ? <Spinning words={`Drawing round ${round}`} /> : null}</View>
       )}
       <Bar title={board.title || TAB_NAMES.mockups} status={connected ? statusWords(status) : RECONNECTING} sets={sets} why={why} onClose={onClose}>
-        {rounds.length > 1 ? <Rounds rounds={rounds} round={round} drawing={drawing} onRound={toRound} /> : null}
+        {rounds.length > 1 ? <RoundButton round={round} drawing={drawing} open={choosing} onPress={() => setChoosing(true)} /> : null}
       </Bar>
-      {play ? <Play board={board} round={round} playing={play.frame} visible={play.open} onTurn={(next, frame) => (toRound(next, frame), setPlay({ frame, open: true }))} onClose={() => setPlay(Platform.OS === "ios" ? { ...play, open: false } : null)} onClosed={() => setPlay(null)} /> : null}
+      {choosing ? <RoundMenu rounds={rounds} round={round} drawing={drawing} onRound={toRound} onClose={() => setChoosing(false)} /> : null}
+      {play ? <Play board={board} round={round} playing={play.frame} visible={play.open} onTurn={(next, frame) => (toRound(next), setPlay({ frame, open: true }))} onClose={() => setPlay(Platform.OS === "ios" ? { ...play, open: false } : null)} onClosed={() => setPlay(null)} /> : null}
     </>
   );
 }
@@ -134,32 +133,37 @@ function Bar({ title, status, sets, why, onClose, children }: { title: string; s
   );
 }
 
-/** Side by side up to four, else a menu; the one being drawn has a spinner. */
-function Rounds({ rounds, round, drawing, onRound }: { rounds: number[]; round: number; drawing?: number; onRound: (round: number) => void }) {
-  const { width } = useWindowDimensions();
-  const label = (each: number) => `Round ${each}${each === drawing ? ", being drawn" : ""}`;
-  if (rounds.length > 4)
-    return (
-      <PullDown label={label(round)} items={rounds.map((each) => <Toggle key={each} label={label(each)} isOn={each === round} onIsOnChange={() => onRound(each)} />)}>
-        <View style={[capsule, s.rounds, s.menu]}>
-          {drawing ? <Spinning /> : null}
-          <Text style={[s.round, s.roundOn]} maxFontSizeMultiplier={ROW_TEXT}>Round {round}</Text>
-          <ChevronDown width={14} height={14} color={color.mutedForeground} />
-        </View>
-      </PullDown>
-    );
-  // The others go by their numbers alone where all of it takes too much of the bar.
-  const whole = rounds.length * 76 <= width * 0.45;
+/** The round shown, with a spinner while it's the one being drawn. */
+function RoundButton({ round, drawing, open, onPress }: { round: number; drawing?: number; open: boolean; onPress: () => void }) {
   return (
-    <View style={[capsule, s.rounds]}>
-      {rounds.map((each) => (
-        <Pressable key={each} accessibilityRole="button" accessibilityLabel={label(each)} accessibilityState={{ selected: each === round }} onPress={() => (haptic.select(), onRound(each))} style={s.segment}>
-          <View style={[s.pill, each === round && s.pillOn]}>
-            {each === drawing ? <Spinning /> : null}
-            <Text style={[s.round, each === round && s.roundOn]} maxFontSizeMultiplier={1.1}>{whole || each === round ? `Round ${each}` : each}</Text>
-          </View>
-        </Pressable>
-      ))}
+    <Pressable accessibilityRole="button" accessibilityLabel={roundName(round, drawing)} accessibilityState={{ expanded: open }} onPress={() => (haptic.select(), onPress())} style={({ pressed }) => [capsule, s.rounds, (pressed || open) && s.pressed]}>
+      <Text style={s.round} maxFontSizeMultiplier={1.1}>Round {round}</Text>
+      {round === drawing ? <Spinning /> : null}
+      <ChevronDown width={14} height={14} color={color.mutedForeground} />
+    </Pressable>
+  );
+}
+
+const roundName = (round: number, drawing?: number) => `Round ${round}${round === drawing ? ", being drawn" : ""}`;
+
+/** Under it, all of them. Not kit.tsx's Menu: iOS holds a see-through Modal upright. */
+function RoundMenu({ rounds, round, drawing, onRound, onClose }: { rounds: number[]; round: number; drawing?: number; onRound: (round: number) => void; onClose: () => void }) {
+  const inset = useSafeAreaInsets();
+  const list = useRef<ScrollViewInstance>(null);
+  return (
+    <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={[s.menuOver, { paddingTop: inset.top + space(1) + touch + space(1.5), paddingBottom: Math.max(inset.bottom, space(4)), paddingLeft: inset.left + space(4) }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPressIn={onClose} onPress={onClose} />
+      <Animated.View entering={FadeIn.duration(140)} accessibilityRole="menu" style={s.menu}>
+        <ScrollView ref={list} style={s.scroll} contentContainerStyle={s.items} alwaysBounceVertical={false}>
+          {rounds.map((each) => (
+            <Pressable key={each} accessibilityRole="menuitem" accessibilityLabel={roundName(each, drawing)} accessibilityState={{ checked: each === round }} onLayout={each === round ? ({ nativeEvent: { layout } }) => list.current?.scrollTo({ y: layout.y - 2 * touch, animated: false }) : undefined} onPress={() => (haptic.select(), onRound(each), onClose())} style={({ pressed }) => [s.item, pressed && s.pressed]}>
+              <Text style={s.itemText}>Round {each}</Text>
+              {each === drawing ? <Spinning /> : null}
+              <View style={s.mark}>{each === round ? <Check width={16} height={16} color={color.foreground} /> : null}</View>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </Animated.View>
     </View>
   );
 }
@@ -171,16 +175,19 @@ const s = StyleSheet.create({
   over: { position: "absolute", top: 0, left: 0, right: 0 },
   bar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingTop: space(1), paddingHorizontal: space(4) },
   middle: { flex: 1, alignItems: "center" },
-  title: { height: touch, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(4) },
+  title: { height: touch, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3) },
   titled: { flexShrink: 1, alignItems: "center" },
   name: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },
   status: { ...text.xs, color: color.mutedForeground },
   why: { textAlign: "center", marginTop: space(2), marginHorizontal: space(6) },
-  rounds: { height: touch, flexDirection: "row", alignItems: "center", paddingHorizontal: 3 },
-  menu: { gap: space(1.5), paddingHorizontal: space(4) },
-  segment: { minWidth: 38, height: touch, justifyContent: "center" },
-  pill: { height: 36, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(1), paddingHorizontal: space(2.5), borderRadius: radius.capsule },
-  pillOn: { backgroundColor: color.fillHover },
-  round: { ...text.label, fontWeight: fontWeight.medium, color: color.mutedForeground },
-  roundOn: { color: color.foreground },
+  rounds: { height: touch, flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3.5) },
+  round: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },
+  pressed: { backgroundColor: color.fill },
+  menuOver: { ...StyleSheet.absoluteFill, alignItems: "flex-start" },
+  menu: { flexShrink: 1, minWidth: 200, borderRadius: radius.menu, backgroundColor: color.popover, borderWidth: StyleSheet.hairlineWidth, borderColor: color.popoverEdge, boxShadow: shadow.overlay },
+  scroll: { flexGrow: 0, borderRadius: radius.menu },
+  items: { padding: space(1) },
+  item: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, paddingLeft: space(3), paddingVertical: space(2), borderRadius: radius.menuItem },
+  itemText: { flex: 1, fontSize: 16, color: color.foreground },
+  mark: { width: 36, alignItems: "center" },
 });

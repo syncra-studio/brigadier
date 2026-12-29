@@ -50,7 +50,7 @@ export function MockupNews({ id, board, news, several }: Shown & { id: string })
         {now === "drawing" && designs.length > 1 ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${seen.length} of ${designs.length}`}</Text> : null}
         {working && at ? <Since at={at} /> : null}
       </View>
-      <DialogButton size="sm" variant={now === "ready" ? "default" : "ghost"} silent title={now === "ready" ? (designs.length === 1 ? "See it" : "See them") : "Open"} onPress={() => openRound(id, board, round, doing?.frame.id)} />
+      <DialogButton size="sm" variant={now === "ready" ? "default" : "ghost"} silent title={now === "ready" ? (designs.length === 1 ? "See it" : "See them") : "Open"} onPress={() => openRound(id, board, round)} />
     </View>
   );
 }
