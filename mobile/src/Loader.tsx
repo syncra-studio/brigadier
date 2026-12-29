@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { ActivityIndicator, type ActivityIndicatorProps, StyleSheet, Text, View } from "react-native";
 import Reanimated, { Easing, type SharedValue, cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from "react-native-reanimated";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
-import { COLUMN_GAP, CORE_BARS, FIRST_COLUMN_X, STRIPES } from "../../app/shared/brand-mark";
+import { COLUMN_GAP, CORE_BARS, CORE_RADIUS, FIRST_COLUMN_X, STRIPES } from "../../app/shared/brand-mark";
 import { PROJECT_SPECTRUM } from "../../app/shared/projects";
 import { store } from "../../app/shared/store";
 import { BrigadierMark } from "./BrandMark";
@@ -46,6 +46,28 @@ function segWorklet(t: number, a: number, b: number): number {
   return Math.min(1, Math.max(0, (t - a) / (b - a)));
 }
 
+type Sweep = { clock: SharedValue<number>; loop: boolean; still: boolean; sweepAt: number; drainAt: number };
+
+/** How far a column's colour is in, as the sweep passes it. */
+function useTint(column: number, { clock, loop, still, sweepAt, drainAt }: Sweep) {
+  const pos = column / (STRIPES.length - 1);
+  return useAnimatedStyle(() => {
+    if (still) return { opacity: 0 };
+    const t = clock.value;
+    const turn = loop ? t % LOOP_S : t;
+    const sweepStart = loop ? 0.18 + pos * 0.45 : sweepAt + pos * 0.45;
+    const drainStart = loop ? LOOP_S / 2 + pos * 0.45 : drainAt + pos * 0.38;
+    const lit = segWorklet(turn, sweepStart, sweepStart + 0.22) * (1 - segWorklet(turn, drainStart, drainStart + 0.28));
+    return { opacity: lit };
+  });
+}
+
+/** One column's share of the solid core, in that column's colour. */
+function CoreSlice({ left, width, tint, column, ...sweep }: { left: number; width: number; tint: string; column: number } & Sweep) {
+  const tintStyle = useTint(column, sweep);
+  return <Reanimated.View style={[{ position: "absolute", left, top: 0, bottom: 0, width, backgroundColor: tint }, tintStyle]} />;
+}
+
 /** One column bar (thin stripe or core bar) running at 120fps on the UI thread. */
 function Bar({
   left,
@@ -68,12 +90,7 @@ function Bar({
   tint: string;
   column: number;
   coreIndex: number;
-  clock: SharedValue<number>;
-  loop: boolean;
-  still: boolean;
-  sweepAt: number;
-  drainAt: number;
-}) {
+} & Sweep) {
   const pos = column / (STRIPES.length - 1);
   const amp = coreIndex >= 0 ? 0.1 : 0.22;
   const phase = coreIndex >= 0 ? coreIndex * 0.6 - 1.2 : column * 0.5;
@@ -90,15 +107,7 @@ function Bar({
     return { transform: [{ scaleY }] };
   });
 
-  const tintStyle = useAnimatedStyle(() => {
-    if (still) return { opacity: 0 };
-    const t = clock.value;
-    const turn = loop ? t % LOOP_S : t;
-    const sweepStart = loop ? 0.18 + pos * 0.45 : sweepAt + pos * 0.45;
-    const drainStart = loop ? LOOP_S / 2 + pos * 0.45 : drainAt + pos * 0.38;
-    const lit = segWorklet(turn, sweepStart, sweepStart + 0.22) * (1 - segWorklet(turn, drainStart, drainStart + 0.28));
-    return { opacity: lit };
-  });
+  const tintStyle = useTint(column, { clock, loop, still, sweepAt, drainAt });
 
   const radius = width / 2;
   return (
@@ -109,7 +118,7 @@ function Bar({
 }
 
 /**
- * Desktop's exact IntroMark (15 thin stripes + 11 core bars) rendered natively on UI thread:
+ * Desktop's exact IntroMark (15 thin stripes + 11 core bars round a solid core) rendered natively on UI thread:
  * starts pure white on frame 0 (matching native splash.png), waves and sweeps left to right across
  * the 10 project colours, then drains cleanly back to white.
  */
@@ -163,6 +172,9 @@ export function SpectrumMark({
     return out;
   }, [size]);
 
+  const u = size / 256;
+  const core = CORE_RADIUS * u;
+  const sweep = { clock, loop, still, sweepAt, drainAt };
   return (
     <View style={{ width: size, height: size }}>
       {bars.map((b) => (
@@ -175,13 +187,17 @@ export function SpectrumMark({
           tint={b.tint}
           column={b.column}
           coreIndex={b.coreIndex}
-          clock={clock}
-          loop={loop}
-          still={still}
-          sweepAt={sweepAt}
-          drainAt={drainAt}
+          {...sweep}
         />
       ))}
+      {/* Over the bars, so none of their edges shows through it. */}
+      <View style={{ position: "absolute", left: size / 2 - core, top: size / 2 - core, width: core * 2, height: core * 2, borderRadius: core, backgroundColor: color.foreground, overflow: "hidden" }}>
+        {STRIPES.map((_, i) => {
+          const left = (FIRST_COLUMN_X + (i - 0.5) * COLUMN_GAP) * u - (size / 2 - core);
+          const width = COLUMN_GAP * u;
+          return left + width > 0 && left < core * 2 && <CoreSlice key={i} left={left} width={width} tint={COLUMN_COLORS[i]!} column={i} {...sweep} />;
+        })}
+      </View>
     </View>
   );
 }

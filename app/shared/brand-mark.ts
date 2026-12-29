@@ -7,6 +7,8 @@ export const COLUMN_GAP = 14.4;
 export const FIRST_COLUMN_X = 27.2;
 /** Each column's thin stroke height; the core's bars stand in columns 2 to 12. */
 export const STRIPES = [38.4, 108.8, 145.6, 171.2, 185.6, 198.4, 204.8, 211.2, 204.8, 198.4, 185.6, 171.2, 145.6, 108.8, 38.4];
+/** The solid core's radius, round the middle (128, 128). */
+export const CORE_RADIUS = 59;
 export const CORE_BARS = [0, 0, 57.6, 97.6, 124.8, 144, 153.6, 156.8, 153.6, 144, 124.8, 97.6, 57.6, 0, 0];
 /** Columns drawn at any moment: one more than at rest, entering from the left while spinning. */
 export const COLUMNS = [-1, ...STRIPES.map((_, i) => i)];
