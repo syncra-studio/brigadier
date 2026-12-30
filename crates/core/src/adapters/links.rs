@@ -16,6 +16,8 @@ pub struct Onboarding {
     /// Its `sign_in` prints a one-time code, good for this many minutes, to enter on any device: on
     /// this computer its `accounts().sign_in`, which opens the browser itself, is run first.
     pub code_minutes: Option<u32>,
+    /// Its sign-in page always ends in a code to paste back: the browser never hands the sign-in back.
+    pub code_only: bool,
     pub connected_note: Option<&'static str>,
     /// Its docs, linked from its card [D616].
     pub docs: Option<&'static str>,

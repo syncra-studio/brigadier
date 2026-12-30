@@ -133,6 +133,7 @@ impl Adapter for OpenCode {
             works_free: true,
             no_free_plan: None,
             code_minutes: None,
+            code_only: false,
             connected_note: Some(
                 "Some free models may use your chats to improve them. Keep private things out of them.",
             ),

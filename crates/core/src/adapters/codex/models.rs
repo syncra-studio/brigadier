@@ -110,7 +110,9 @@ pub(super) fn sign_in(exe: &Path) -> Result<(), String> {
         .as_str()
         .filter(|s| s.starts_with("https://auth.openai.com/") && !s.contains(char::is_whitespace))
         .ok_or("Codex didn't send a sign-in page.")?;
-    let id = login["loginId"].as_str().ok_or("Codex didn't start sign-in.")?;
+    let id = login["loginId"]
+        .as_str()
+        .ok_or("Codex didn't start sign-in.")?;
     println!("{page}");
     for event in server.rx.iter() {
         let result = &event["params"];

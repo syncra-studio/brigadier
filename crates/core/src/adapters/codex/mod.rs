@@ -98,6 +98,7 @@ impl Adapter for Codex {
             works_free: true,
             no_free_plan: None,
             code_minutes: Some(15),
+            code_only: false,
             connected_note: None,
             docs: Some("https://developers.openai.com/codex/cli"),
             changelog: Some("https://github.com/openai/codex/releases"),

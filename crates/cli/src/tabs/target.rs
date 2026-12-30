@@ -43,7 +43,9 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
         ("attachment", Some(target)) => target.split_once('/').is_some_and(|(id, name)| {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
-        ("note" | "workers" | "subagents" | "schedule" | "run", Some(id)) => core::check_id(id).is_ok(),
+        ("note" | "workers" | "subagents" | "schedule" | "run", Some(id)) => {
+            core::check_id(id).is_ok()
+        }
         // One Mockups tab per feature id; none keeps legacy single-tab boards opening.
         ("mockups", Some(id)) => id.parse::<u32>().is_ok(),
         ("mockups", None) => true,

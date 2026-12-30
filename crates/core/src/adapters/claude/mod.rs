@@ -84,6 +84,7 @@ impl Adapter for Claude {
             works_free: false,
             no_free_plan: Some("Claude Free isn't enough."),
             code_minutes: None,
+            code_only: false,
             connected_note: None,
             docs: Some("https://code.claude.com/docs/en/quickstart"),
             changelog: Some("https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"),
