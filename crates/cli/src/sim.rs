@@ -36,7 +36,6 @@ pub mod views;
 mod warm;
 
 pub(crate) use act::{played, shown};
-pub use asks::{answered, live};
 pub use fetch::started;
 pub use setup::run;
 
@@ -104,7 +103,7 @@ impl From<BootError> for String {
     }
 }
 
-/// An agent's `brigadier sim …`. A chat's lead hands driving to a worker, as computer use [D931].
+/// An agent's `brigadier sim …`.
 pub fn agent(
     data: &Path,
     me: &str,
@@ -124,14 +123,10 @@ pub fn agent(
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse("Not sent: Simulators isn't on.");
     }
-    // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     use crate::routing::asked;
-    // Not "computer": a custom computer-use job isn't the user's job for simulators; `drive` is.
-    let job = asked::device_job(data, me, &["simulator", "emulator"], args);
-    let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
     let lead = asked::is_lead(data, me);
     let args = asked::without_asked(args);
-    verbs::run(data, me, &args[1..], rows, here, (lead, line.as_deref()))
+    verbs::run(data, me, &args[1..], rows, here, lead)
 }
 
 /// What a wrong `brigadier sim <verb> …` gets: `why`, and the verb's form.

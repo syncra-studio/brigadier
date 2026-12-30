@@ -22,7 +22,7 @@ use std::{fs, io};
 use store::Store;
 
 pub use hub::kept_pdf;
-pub(crate) use hub::{HELP, answered, check, context::on_screen, drivable, handoff, ours, who};
+pub(crate) use hub::{HELP, check, context::on_screen, handoff, who};
 pub use hub::{
     agent, gone, leave, page, paused, rewound, row_seen, screen, turn_ended, unless_acting,
 };

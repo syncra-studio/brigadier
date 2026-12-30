@@ -9,34 +9,22 @@ use super::super::screen::{self, El, OWNER, Screen};
 use super::super::simctl::{self, Device};
 use super::super::verbs::Words;
 use super::super::{asks, lock};
+use super::aim::Aim;
 use super::{focused, landed, send, target};
 use crate::browser::vault;
-use brigadier_core::adapters;
-use brigadier_frames::system;
+use crate::cards::{Ask, Heard};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::io;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const OFF: &str = "Brigadier Vault is off for agents in Settings › Brigadier Vault, so nothing can be listed or filled. Ask the user to sign in on the device, and go on when they say so.";
 
 /// A fill's session, credential, and the site or app it fills on.
 type Key = (String, String, String);
 
-struct Card {
-    session: String,
-    key: Key,
-    label: String,
-    /// A yes for 30 days covers this site or app, when the setting is grants.
-    grant: bool,
-    /// A call waits on it now, so its session needs no message when it's answered.
-    waited: bool,
-}
-
-static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
-/// The user's answer to a fill whose call stopped waiting: used by the next fill of it.
+/// The user's answer to a fill: used by the next fill of it.
 static SAID: LazyLock<Mutex<HashMap<Key, Result<(), String>>>> = LazyLock::new(Mutex::default);
 
 /// `brigadier sim credentials [site]`: ids, labels and sites, never a secret.
@@ -125,15 +113,28 @@ fn place(d: &Device, s: &Screen) -> Result<(bool, String), String> {
     }
 }
 
-/// `brigadier sim fill [<field>] --credential <id> [--field password|username|both]`: into that
-/// field (tapped first), else the focused one.
-pub(in crate::sim) fn fill(
+/// What a fill types, and where it lands.
+struct Ready<'a> {
+    item: vault::CredentialItem,
+    field: &'a str,
+    now: Screen,
+    aimed: Option<Aim>,
+    /// The site or app it fills on.
+    on: String,
+    /// A yes for 30 days covers it there.
+    grants: bool,
+    /// It needs no yes of its own.
+    granted: bool,
+}
+
+/// Finds and checks what `fill` would do, before any card or tap.
+fn ready<'a>(
     data: &Path,
     here: &dyn Fn() -> bool,
     me: &str,
     d: &Device,
-    w: &Words,
-) -> Result<String, String> {
+    w: &'a Words,
+) -> Result<Ready<'a>, String> {
     let cred = (w.get("--credential"))
         .ok_or("Not sent: fill takes --credential <id>, from brigadier sim credentials.")?;
     let field = w.get("--field").unwrap_or("password");
@@ -175,56 +176,108 @@ pub(in crate::sim) fn fill(
         Some(_) => {}
         None => check(&now, field)?,
     }
-    let agent = crate::browser::who(data, me);
-    let key = (me.to_string(), item.id.clone(), on.clone());
     let grants = policy == "grants" && item.kind == "login";
-    let said = lock(&SAID).remove(&key);
-    let allowed = match said {
-        Some(Err(why)) => return Err(why),
-        Some(Ok(())) => true,
-        None => {
-            grants && ((web && !asks::asks(data, me)) || vault::has_site_grant(data, &item.id, &on))
-        }
-    };
-    if !allowed {
-        let question = format!("Fill {} on {on}?", item.label);
-        if (lock(&CARDS).values()).any(|c| c.key == key) {
-            return Ok(text(crate::cards::still(&question)));
-        }
-        let id = format!("simulator-fill-{}", &system::uuid()[..8]);
-        let card = Card {
-            session: me.into(),
-            key: key.clone(),
-            label: item.label.clone(),
-            grant: grants,
-            waited: true,
-        };
-        lock(&CARDS).insert(id.clone(), card);
-        let request = json!({"reason": question,
-            "body": format!("Brigadier types `{}` straight into {}; the agent never sees the secret.", item.label, d.name),
-            "grant": grants.then(|| json!({"scope": "site", "pattern": on}))});
-        if let Err(e) = crate::cards::raise(data, me, &id, request) {
-            lock(&CARDS).remove(&id);
-            return Err(format!("The user couldn't be asked: {e}"));
-        }
-        let start = Instant::now();
-        loop {
-            match lock(&SAID).remove(&key) {
-                Some(Ok(())) => break,
-                Some(Err(why)) => return Err(why),
-                None => {}
-            }
-            if !here() || start.elapsed() >= crate::cards::WAIT {
-                if let Some(c) = lock(&CARDS).get_mut(&id) {
-                    c.waited = false;
+    let granted =
+        grants && ((web && !asks::asks(data, me)) || vault::has_site_grant(data, &item.id, &on));
+    Ok(Ready {
+        item,
+        field,
+        now,
+        aimed,
+        on,
+        grants,
+        granted,
+    })
+}
+
+/// Asks for a fill's yes where it still needs one, before its device is held: the card waits on
+/// the user, and nobody else's call may wait on that. In words when it's still up.
+pub(in crate::sim) fn ask(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    w: &Words,
+) -> Result<Option<String>, String> {
+    if w.verb != "fill" {
+        return Ok(None);
+    }
+    if d.android() {
+        super::super::droid::verify(d)?;
+    }
+    let r = ready(data, here, me, d, w)?;
+    let key = (me.to_string(), r.item.id.clone(), r.on.clone());
+    if r.granted || lock(&SAID).contains_key(&key) {
+        return Ok(None);
+    }
+    let (label, on, grants) = (r.item.label.clone(), r.on, r.grants);
+    let ask = Ask {
+        event: "simulator",
+        key: json!(["fill", key]).to_string(),
+        about: Value::Null,
+        question: &format!("Fill {label} on {on}?"),
+        request: json!({
+            "body": format!("Brigadier types `{label}` straight into {}; the agent never sees the secret.", d.name),
+            "grant": grants.then(|| json!({"scope": "site", "pattern": on}))}),
+        then: "on a yes, make this same call again.",
+        within: None,
+        keep: {
+            let data = data.to_path_buf();
+            Box::new(move |a, _| {
+                let (me, cred, on) = &key;
+                if a.always && grants {
+                    let _ = vault::add_site_grant(&data, cred, &label, on);
                 }
-                return Ok(text(crate::cards::waiting(
-                    &question,
-                    "on a yes, make this same call again.",
-                )));
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
+                let why = format!(
+                    "{}. Nothing was filled; don't type it another way.",
+                    a.denied()
+                );
+                if !a.allow {
+                    let agent = crate::browser::who(&data, me);
+                    vault::record_activity(&data, &agent, cred, &label, on, "denied");
+                }
+                let said = if a.allow { Ok(()) } else { Err(why.clone()) };
+                lock(&SAID).insert(key.clone(), said);
+                let who = a.who();
+                match a.allow {
+                    true => format!(
+                        "{who} said yes: fill {label} on {on}. Make the same call again now."
+                    ),
+                    false => why,
+                }
+            })
+        },
+    };
+    match crate::cards::ask(data, me, ask, &|| None::<()>, here)? {
+        Heard::Waiting(v) => Ok(Some(v["text"].as_str().unwrap_or("").into())),
+        Heard::Gone => Err("Stopped.".into()),
+        Heard::Said(_) | Heard::Over(()) => Ok(None),
+    }
+}
+
+/// `brigadier sim fill [<field>] --credential <id> [--field password|username|both]`: into that
+/// field (tapped first), else the focused one, once `ask` has its yes.
+pub(in crate::sim) fn fill(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    w: &Words,
+) -> Result<String, String> {
+    let Ready {
+        item,
+        field,
+        mut now,
+        aimed,
+        on,
+        granted,
+        ..
+    } = ready(data, here, me, d, w)?;
+    let key = (me.to_string(), item.id.clone(), on.clone());
+    match lock(&SAID).remove(&key) {
+        Some(said) => said?,
+        None if granted => {}
+        None => return Err("Not sent: the screen changed while the user was asked, so nothing was filled. Snapshot again, then send it again.".into()),
     }
     if let Some((n, (x, y))) = aimed {
         let was = n.and_then(|n| now.get(n).cloned());
@@ -311,6 +364,7 @@ pub(in crate::sim) fn fill(
     let held = n.is_some()
         && screen::wait_for(data, here, me, d, Duration::from_secs(3), &holds)
             .is_ok_and(|s| holds(&s));
+    let agent = crate::browser::who(data, me);
     vault::record_activity(data, &agent, &item.id, &item.label, &on, "filled");
     Ok(match held {
         true => format!(
@@ -351,81 +405,7 @@ fn kind(n: u32, e: &El, field: &str) -> Result<(), String> {
     ))
 }
 
-fn text(v: Value) -> String {
-    v["text"].as_str().unwrap_or_default().to_string()
-}
-
-/// Session `session` was deleted: its fill cards, which outlive a turn, and its answers go.
+/// Session `session` was deleted: its answers go.
 pub(in crate::sim) fn ended(session: &str) {
-    lock(&CARDS).retain(|_, c| c.session != session);
     lock(&SAID).retain(|k, _| k.0 != session);
-}
-
-/// Whether card `id` is a fill of this daemon's.
-pub(in crate::sim) fn live(id: &str) -> bool {
-    lock(&CARDS).contains_key(id)
-}
-
-/// Whether card `request` is a fill's.
-pub(in crate::sim) fn ours(request: &str) -> bool {
-    request.starts_with("simulator-fill-")
-}
-
-/// The answer on a fill's card: a yes lets that fill through once, and for 30 days on its site or
-/// app when the user allows it for the chat; with no call waiting, its session hears it.
-pub(in crate::sim) fn answered(
-    data: &Path,
-    id: &str,
-    request: &str,
-    control: &Value,
-) -> io::Result<Value> {
-    let decision = control["decision"].as_str().unwrap_or("");
-    if !["allow", "allowSession", "deny"].contains(&decision) {
-        return Ok(crate::control::refused("invalid", "decision".into()));
-    }
-    let allow = decision != "deny";
-    let mine = lock(&CARDS).get(request).map(|c| c.session == id);
-    if mine == Some(false) {
-        return Ok(crate::control::refused("not_pending", Value::Null));
-    }
-    // Left up by a daemon before this one: nothing is filled.
-    let said = mine.map(|_| if allow { "approved" } else { "denied" });
-    let how = json!({"decision": said, "by": control["by"]});
-    crate::cards::settle(data, id, request, how)?;
-    let Some(card) = lock(&CARDS).remove(request) else {
-        return Ok(json!({"ok": true}));
-    };
-    let (_, cred, on) = &card.key;
-    if decision == "allowSession" && card.grant {
-        vault::add_site_grant(data, cred, &card.label, on)?;
-    }
-    let said = match allow {
-        true => Ok(()),
-        false => {
-            vault::record_activity(
-                data,
-                &crate::browser::who(data, id),
-                cred,
-                &card.label,
-                on,
-                "denied",
-            );
-            Err(format!(
-                "{}. Nothing was filled; don't type it another way.",
-                adapters::denied(control).trim_end_matches('.')
-            ))
-        }
-    };
-    lock(&SAID).insert(card.key.clone(), said.clone());
-    if !card.waited {
-        let text = match said {
-            Ok(()) => format!(
-                "[decision] The user said yes: fill {} on {on}. Make the same call again now.",
-                card.label
-            ),
-            Err(why) => format!("[decision] {why}"),
-        };
-        crate::control::tell(data, &card.session, &format!("{request}.{id}"), &text, true);
-    }
-    Ok(json!({"ok": true}))
 }

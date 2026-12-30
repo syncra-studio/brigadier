@@ -8,7 +8,7 @@
 
 mod acts;
 
-use super::cards::{self, Card, Heard, Key};
+use super::cards::{Card, Key, put_up};
 use super::keys::{key_of, keys, shown_script, web_address};
 use super::{HUB, Words, lock, tab_of};
 use crate::agent::form::{listed, taught};
@@ -392,35 +392,17 @@ pub(super) fn ask(
         return Ok(Some(approved));
     }
     let question = question(op, sensitive, what, url);
-    // The same call on this page: its no told again, or its card still up, at once [D518].
-    if let Some(heard) = cards::before(&key, &cards::page(asked)) {
-        return Err(heard);
-    }
-    let id = format!("browser-{}", &brigadier_frames::system::uuid()[..8]);
     let grant = site.map(|s| json!({"scope": "site", "pattern": s}));
-    let request = json!({"reason": question, "body": details(op, sensitive, what, url), "grant": grant, "tab": asked["tab"]});
+    let request =
+        json!({"body": details(op, sensitive, what, url), "grant": grant, "tab": asked["tab"]});
     let card = Card {
-        data: data.into(),
-        session: me.into(),
         key,
         site: site.map(String::from),
         approved,
-        question: question.clone(),
-        tab: asked["tab"].as_str().unwrap_or("").into(),
-        waiter: None,
+        question: &question,
+        tab: asked["tab"].as_str().unwrap_or(""),
+        then: "on a yes, make this same call once more and it goes through, on this page only.",
+        moved: "The page changed while the user was asked, so nothing was done. Read it again.",
     };
-    match cards::put_up(&id, card, request, here) {
-        Ok(Heard::Yes(_)) => Ok(None),
-        Ok(Heard::No(why, who)) => {
-            Err(json!({"ok": true, "text": cards::no(who, &question, &why)}))
-        }
-        Ok(Heard::Gone) => Err(refuse(
-            "The page changed while the user was asked, so nothing was done. Read it again.",
-        )),
-        Ok(Heard::Waiting) => Err(crate::cards::waiting(
-            &question,
-            "on a yes, make this same call once more and it goes through, on this page only.",
-        )),
-        Err(e) => Err(refuse(&format!("The user couldn't be asked: {e}"))),
-    }
+    put_up(data, me, card, request, here).map(|_| None)
 }

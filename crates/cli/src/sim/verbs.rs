@@ -30,7 +30,7 @@ mod batch;
 const VALUED: &str = "--device --expect --last --app --grep --ms --for --query --edge --at --in --corner --model --os --name --credential --field";
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
 const ACTS: &str = "boot shutdown install launch open tap double-tap swipe pinch twist type key set location push appearance record run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
-/// What a lead runs on a device with at most a soft hold: its workers drive right after.
+/// What a lead runs on a device with a soft hold: its workers can drive right after.
 const LEAD_ACTS: &str = "boot shutdown install uninstall launch terminate";
 /// The verbs that send input to the screen the agent last read.
 const INPUTS: &str = "tap double-tap swipe pinch twist type key button alert run fill";
@@ -121,18 +121,14 @@ pub(super) fn run(
     args: &[String],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
-    (lead, line): (bool, Option<&str>),
+    lead: bool,
 ) -> Value {
     let w = match words(args) {
         Ok(w) => w,
         Err(e) => return refuse(&e),
     };
-    // An unknown verb is answered as one, before a lead is told to hand driving to a worker.
     if !acts(w.verb) && !sees(w.verb) {
         return refuse(&unknown(w.verb));
-    }
-    if let Some(line) = line.filter(|_| !place::LEADS.contains(&w.verb)) {
-        return refuse(line);
     }
     let done = verb(data, me, &w, rows, here, lead).map(|text| match helper::unchecked() {
         Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
@@ -227,6 +223,15 @@ fn verb(
     if let Some(other) = acts(w.verb).then(other).flatten() {
         return refuse(other);
     }
+    // One Brigadier didn't start, on this boot, is the owner's: let go of, never shut down.
+    let owners = w.verb == "shutdown" && (d.booted || d.booting) && !records::ours(data, &d);
+    // The user is asked before the device is held, so no other call waits on their answer.
+    if acts(w.verb) && !owners {
+        asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
+        if let Some(waits) = act::secrets::ask(data, here, me, &d, w)? {
+            return Ok(waits);
+        }
+    }
     let busy = holder::one_at_a_time(&d.udid);
     let _one = acts(w.verb).then(|| lock(&busy));
     super::warm::touch(&d.udid);
@@ -254,15 +259,9 @@ fn verb(
         if let Some(other) = held {
             return refuse(other);
         }
-        // One Brigadier didn't start, on this boot, is the owner's: let go of, never shut down.
-        if w.verb == "shutdown" && (d.booted || d.booting) && !records::ours(data, &d) {
+        if owners {
             return Ok(place::leave_running(data, &chat, me, &d));
         }
-    }
-    if acts(w.verb) {
-        asks::ask(data, me, &d.udid, &d.name, here)
-            .map_err(|v| refused(&v))
-            .inspect_err(|_| undo())?;
         // The owner had it meanwhile: what the agent last read may not be the screen now.
         if super::live::wait_for_owner(&d.udid).inspect_err(|_| undo())? {
             screen::drop_kept(me, &d.udid);

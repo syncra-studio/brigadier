@@ -270,15 +270,20 @@ pub const SKIPPED: &str = "The user skipped this without choosing. That is no ye
 /// What a deny tells the agent: who denied it, the user or the session that started this worker
 /// (`by: parent`), or Brigadier in a night, with their reason when they gave one [D192, D131].
 pub fn denied(msg: &Value) -> String {
-    let who = match msg["by"].as_str() {
+    let who = who(msg);
+    match msg["reason"].as_str().unwrap_or("").trim() {
+        "" => format!("{who} denied this."),
+        why => format!("{who} denied this: {why}"),
+    }
+}
+
+/// Whose answer `msg` is, as the agent hears it.
+pub fn who(msg: &Value) -> &'static str {
+    match msg["by"].as_str() {
         Some("parent") => "Your lead",
         Some("relayed") => "The user, through your lead,",
         Some("overnight") => "Brigadier",
         _ => "The user",
-    };
-    match msg["reason"].as_str().unwrap_or("").trim() {
-        "" => format!("{who} denied this."),
-        why => format!("{who} denied this: {why}"),
     }
 }
 

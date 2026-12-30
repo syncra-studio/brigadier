@@ -393,6 +393,7 @@ fn main() -> io::Result<()> {
                     brigadier_core::kept::evict(&dir);
                     brigadier_core::fold::evict_history(&dir);
                     brigadier::evict_freed(id);
+                    brigadier::cards::gone(id);
                     brigadier::computer::gone(id);
                     brigadier::sim::removed(&data, id);
                     brigadier::rename::auto::gone(id);

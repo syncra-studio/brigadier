@@ -1,6 +1,5 @@
 //! `brigadier sim show` and `hide`: an agent places a device's view in its session's layout, as the
-//! owner's own move is kept (views.rs), and is told what's true afterwards. A chat's lead runs these
-//! and the lifecycle itself; its driving verbs go to a worker.
+//! owner's own move is kept (views.rs), and is told what's true afterwards.
 
 use super::Words;
 use crate::sim::simctl::Device;
@@ -8,29 +7,6 @@ use crate::sim::views::{self, Spot};
 use brigadier_core as core;
 use serde_json::Value;
 use std::path::Path;
-
-/// What a lead runs itself: its lifecycle, app and read verbs. It holds no turn drive for them (a
-/// boot, install or launch leaves a chat lease, not a turn lock, so its worker's first tap finds the
-/// device ready); its workers drive the screen.
-pub(in crate::sim) const LEADS: [&str; 17] = [
-    "list",
-    "boot",
-    "shutdown",
-    "create",
-    "delete",
-    "erase",
-    "install",
-    "uninstall",
-    "launch",
-    "terminate",
-    "show",
-    "hide",
-    "release",
-    "snapshot",
-    "screenshot",
-    "logs",
-    "apps",
-];
 
 /// A `shutdown` of a device Brigadier didn't start: it was the owner's, so it stays up and is only
 /// let go of here, as `hide` and putting it down would.
@@ -114,13 +90,7 @@ pub(super) fn after_boot(data: &Path, lead: bool, me: &str, udid: &str, rows: &[
             "{} holds it till its turn ends.",
             who(data, rows, me, me, &h)
         ),
-        (true, None) => {
-            let job = crate::routing::driver(data, &["simulator", "emulator"]).unwrap_or_default();
-            format!(
-                "It's attached to this session. Driving it is a worker's: brigadier start {job}--title \"<name>\" \"<brief>\"."
-            )
-        }
-        (false, _) => "It's attached to this session; brigadier sim install <app> next.".into(),
+        _ => "It's attached to this session; brigadier sim install <app> next.".into(),
     }
 }
 
