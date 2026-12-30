@@ -2,7 +2,7 @@
 //! adapter's lines on stdin (each one HTTP request to its V2 API) and prints the server's events
 //! for that session as lines, with the result of each request that names an id [D222].
 
-use super::grants::{allow, grant, granted, inside};
+use super::grants::{allow, asks, grant, granted, inside};
 use super::{events, http::Server};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -37,6 +37,8 @@ pub(super) struct State {
     busy: bool,
     /// The session's permission rules as its server last took them.
     pub(super) rules: Value,
+    /// Those of them the user's own settings hold.
+    own: Vec<Value>,
     /// Its folder, where its commands and skills are listed.
     dir: String,
     /// The folders it may write beyond its own [C73].
@@ -243,7 +245,9 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         grant(server, state, c["grant"].clone());
     }
     if c["permissions"].is_array() {
-        state.lock().unwrap().rules = c["permissions"].clone();
+        let mut st = state.lock().unwrap();
+        st.rules = c["permissions"].clone();
+        st.own = c["own"].as_array().cloned().unwrap_or_default();
     }
     Ok(())
 }
@@ -317,6 +321,7 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
                 v["data"]["command"] = command;
             }
             (v["data"]["cwd"], v["data"]["workdir"]) = (folder.display().to_string().into(), at);
+            v["data"]["always"] = asks(&st.own, &st.dir, &v["data"]).into();
             if (events::server(&v).into_iter().flatten()).any(crate::allowed::given) {
                 drop(st);
                 return allow(server, &v["data"]);

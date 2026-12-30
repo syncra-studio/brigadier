@@ -258,6 +258,8 @@ fn approval(d: &Value) -> Event {
         save = super::grants::scoped(&resources, save);
     }
     let mut a = json!({"id": d["id"], "action": "other", "reason": d["message"],
+                       // The user's own rule asks each time.
+                       "always": d["always"] == true,
                        "cli": {"session": d["sessionID"], "action": action, "save": save, "cwd": d["cwd"]}});
     if let Some(call) = d["parent"].as_str() {
         a["parent"] = call.into();

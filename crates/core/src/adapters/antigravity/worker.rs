@@ -184,7 +184,7 @@ fn login(from: &Path, home: &Path, app: &Path) -> Result<(), String> {
 /// `.agents` ones, which agy still starts, give it no tool. They make agy ask before each step the
 /// user's own rules don't allow: `server/perm.rs` answers by the chat's level. A worker's also make
 /// it ask before every command and every write in a fenced folder in any of its modes, so the worker
-/// guard judges each; as agy puts an ask over an allow, `ruled` then reads the user's rules.
+/// guard judges each; as agy puts an ask over an allow, `perm::ruled` then reads the user's rules.
 fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
     let mut settings = read_settings(from)?;
     unlifted(&mut settings);
@@ -238,45 +238,6 @@ fn unlifted(v: &mut Value) {
         Value::Array(a) => a.iter_mut().for_each(unlifted),
         _ => {}
     }
-}
-
-/// What the user's own rules say of a command agy asks for: "ask" for one anywhere in the line, else
-/// "allow" for the one command it is. `fences`: a worker's, whose agy asks by Brigadier's rule too.
-pub(super) fn ruled(dir: &Path, cmd: &str, fences: bool) -> Option<&'static str> {
-    let home = crate::os::unindexed(dir, "antigravity");
-    let files = ["antigravity-acp/settings.json", "config/config.json"].map(|f| home.join(f));
-    let [own, shared] = files.map(|f| json_file(&f).unwrap_or_default());
-    let rules = |key: &str| -> Vec<Vec<String>> {
-        let (own, shared) = (
-            &own["permissions"][key],
-            &shared["globalPermissionGrants"][key],
-        );
-        let own = own.as_array().map_or(&[][..], Vec::as_slice);
-        // A worker's last ask is Brigadier's own (`settings`).
-        let own = &own[..own.len() - usize::from(fences && key == "ask" && !own.is_empty())];
-        (own.iter().chain(shared.as_array().into_iter().flatten()))
-            .filter_map(|r| {
-                r.as_str()?
-                    .trim()
-                    .strip_prefix("command(")?
-                    .strip_suffix(')')
-            })
-            .map(|r| r.split_whitespace().map(String::from).collect())
-            .collect()
-    };
-    let any = |rules: &[Vec<String>], words: &[String]| {
-        (rules.iter()).any(|r| r.concat() == "*" || (!r.is_empty() && words.starts_with(r)))
-    };
-    let (asks, allows) = (rules("ask"), rules("allow"));
-    let found = |file: &str, words: std::vec::IntoIter<String>| {
-        let words: Vec<String> = [file.to_string()].into_iter().chain(words).collect();
-        any(&asks, &words).then(String::new)
-    };
-    if crate::adapters::guard::started(cmd, &found, 0, cfg!(windows)).is_some() {
-        return Some("ask");
-    }
-    let words = crate::agent::plain_words(cmd)?;
-    any(&allows, &words).then_some("allow")
 }
 
 /// The account's `config.json` and `projects`, whose grants and policies agy puts before its

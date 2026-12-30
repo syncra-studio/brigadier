@@ -63,6 +63,30 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     })
 }
 
+/// Whether the user's own rules ask for any part of an ask, as OpenCode judges them: the last match
+/// wins, a file goes by its full path too, and in any case where its disk ignores it. One their
+/// organisation requires is marked. (packages/core/src/permission/policy.ts)
+pub(super) fn asks(own: &[Value], dir: &str, ask: &Value) -> bool {
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+    let action = text(ask, "action");
+    let file = ["external_directory", "read", "edit"].contains(&action.as_str());
+    let cased = |s: String| match file && cfg!(any(target_os = "macos", windows)) {
+        true => s.to_lowercase(),
+        false => s,
+    };
+    let last = |r: &str| {
+        let full = file.then(|| Path::new(dir).join(r).display().to_string());
+        let names: Vec<String> = [r.to_string()].into_iter().chain(full).map(cased).collect();
+        (own.iter().rev()).find(|x| {
+            let by = cased(text(x, "resource"));
+            matches(&text(x, "action"), &action) && names.iter().any(|n| matches(&by, n))
+        })
+    };
+    ask["metadata"]["required"] == true
+        || (ask["resources"].as_array().into_iter().flatten())
+            .any(|r| last(r.as_str().unwrap_or("")).is_some_and(|x| x["effect"] == "ask"))
+}
+
 /// Whether a command's or a pattern's program is `brigadier`.
 fn ours(text: &str) -> bool {
     if !cfg!(windows) {

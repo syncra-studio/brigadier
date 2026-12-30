@@ -8,7 +8,7 @@ use crate::adapters::guard;
 use brigadier_frames::commands::asked_line;
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// The command line a tool's raw input names, if any.
@@ -89,18 +89,19 @@ fn handle_request(st: &mut State, v: Value) {
     // Live Full level, pure `brigadier` CLI calls (on Ask only those that run nothing else), in Auto
     // a worker's own edit or any command the guards passed (its agy asks for every command and each
     // fenced edit) but a tool call through `brigadier mcp`, which asks as a direct one does, a
-    // session grant, the user's own rule, or a yes for the whole project where no rule of theirs asks.
+    // session grant, the user's own rule, or a yes for the whole project where no rule of theirs asks
+    // and agy isn't planning.
     let fences = !st.fences.is_empty();
     let worker = fences && !cmd.is_empty() && !relays(cmd);
-    let ruled = folder::ruled(&st.session_dir, cmd, fences);
+    let ruled = ruled(st, tc, cmd);
     let card = || crate::adapters::antigravity::events::approval(&json!({"toolCall": tc}));
     if st.level == "full"
         || (st.level == "auto" && worker && ruled != Some("ask"))
         || (worker && ruled == Some("allow"))
         || guard::line::calls(cmd, st.level == "auto")
-        || (st.level == "auto" && fenced(&st.fences, tc))
+        || (st.level == "auto" && ruled != Some("ask") && fenced(&st.fences, tc))
         || grant_covers(&st.grants, tc, cmd)
-        || (ruled != Some("ask") && crate::allowed::given(card()))
+        || (ruled != Some("ask") && st.current_mode != "plan" && crate::allowed::given(card()))
     {
         respond_perm(st, rid, allow_id);
         return;
@@ -213,11 +214,90 @@ pub(super) fn rid_str(rid: &Value) -> String {
     rid.as_str().map_or_else(|| rid.to_string(), String::from)
 }
 
+/// What the user's own rules say of a step agy asks for: "ask" for a command, a server's tool or a
+/// written file one names anywhere in it, else "allow" for the one command it is.
+/// (antigravity.google/docs/permissions)
+fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
+    let (dir, fences) = (&st.session_dir, &st.fences);
+    let home = crate::os::unindexed(dir, "antigravity");
+    let saved = ["antigravity-acp/settings.json", "config/config.json"].map(|f| home.join(f));
+    let [own, shared] = saved.map(|f| folder::json_file(&f).unwrap_or_default());
+    let rules = |key: &str, kind: &str| -> Vec<&str> {
+        let own = own["permissions"][key].as_array();
+        let own = own.map_or(&[][..], Vec::as_slice);
+        // A worker's last asks are Brigadier's own: one a fence, then its commands' (`settings`).
+        let added = usize::from(key == "ask" && !fences.is_empty()) * (fences.len() + 1);
+        let shared = shared["globalPermissionGrants"][key].as_array();
+        (own[..own.len().saturating_sub(added)].iter())
+            .chain(shared.into_iter().flatten())
+            .filter_map(|r| r.as_str()?.trim().strip_prefix(kind)?.strip_prefix('('))
+            .filter_map(|r| Some(r.strip_suffix(')')?.trim()))
+            .collect()
+    };
+    let any = |rules: &[&str], words: &[String]| {
+        rules.iter().any(|r| {
+            let (regex, r) = r.strip_prefix("regex:").map_or((false, *r), |r| (true, r));
+            let is = |p: &str, w: &str| match regex {
+                true => regex::Regex::new(&format!("^(?:{p})$")).is_ok_and(|p| p.is_match(w)),
+                false => p == w,
+            };
+            let r: Vec<&str> = r.split_whitespace().collect();
+            r.concat() == "*"
+                || (!r.is_empty() && r.len() <= words.len())
+                    && r.iter().zip(words).all(|(p, w)| is(p, w))
+        })
+    };
+    let (asks, tools) = (rules("ask", "command"), rules("ask", "mcp"));
+    let tool = |server: &str, tool: &str| {
+        let named = ["*", &format!("{server}/*"), &format!("{server}/{tool}")].map(String::from);
+        tools.iter().any(|r| named.iter().any(|n| n == r))
+    };
+    let direct = crate::adapters::antigravity::servers::server_tool(tc);
+    if (direct.as_deref().and_then(|t| t.split_once('/'))).is_some_and(|(s, t)| tool(s, t)) {
+        return Some("ask");
+    }
+    if cmd.is_empty() {
+        let spec = (dir.ancestors().nth(2).zip(dir.file_name()))
+            .and_then(|(data, id)| crate::load(data, id.to_str()?).ok());
+        let cwd = PathBuf::from(spec.unwrap_or_default().cwd);
+        let real = |p: &str| guard::worker::real(&cwd.join(p));
+        let asked = rules("ask", "write_file").into_iter().any(|r| {
+            let at = real(r.trim_end_matches("/*"));
+            files(tc)
+                .iter()
+                .any(|f| r == "*" || real(f).starts_with(&at))
+        });
+        return asked.then_some("ask");
+    }
+    let found = |file: &str, words: std::vec::IntoIter<String>| {
+        let words: Vec<String> = [file.to_string()].into_iter().chain(words).collect();
+        let bare = words.iter().map(String::as_str);
+        let bare: Vec<&str> = bare.filter(|w| !w.starts_with("--")).collect();
+        let relayed = matches!(bare[..], ["brigadier", "mcp", "call", s, t, ..] if tool(s, t));
+        (relayed || any(&asks, &words)).then(String::new)
+    };
+    if guard::started(cmd, &found, 0, cfg!(windows)).is_some() {
+        return Some("ask");
+    }
+    let words = crate::agent::plain_words(cmd)?;
+    any(&rules("allow", "command"), &words).then_some("allow")
+}
+
 /// An edit, delete or move whose every file is in a worker's fences.
-fn fenced(fences: &[std::path::PathBuf], tc: &Value) -> bool {
+fn fenced(fences: &[PathBuf], tc: &Value) -> bool {
     if !matches!(tc["kind"].as_str(), Some("edit" | "delete" | "move")) {
         return false;
     }
+    let mut files = files(tc).into_iter().peekable();
+    files.peek().is_some()
+        && files.all(|f| {
+            let p = guard::worker::real(Path::new(f));
+            fences.iter().any(|d| p.starts_with(d))
+        })
+}
+
+/// The files a step names.
+fn files(tc: &Value) -> Vec<&str> {
     let raw = &tc["rawInput"];
     let keys = [
         "Path",
@@ -231,12 +311,7 @@ fn fenced(fences: &[std::path::PathBuf], tc: &Value) -> bool {
     let named = keys.iter().filter_map(|k| raw[*k].as_str());
     let located =
         (tc["locations"].as_array().into_iter().flatten()).filter_map(|l| l["path"].as_str());
-    let mut files = named.chain(located).peekable();
-    files.peek().is_some()
-        && files.all(|f| {
-            let p = guard::worker::real(Path::new(f));
-            fences.iter().any(|d| p.starts_with(d))
-        })
+    named.chain(located).collect()
 }
 
 fn grant_covers(grants: &[Value], tc: &Value, cmd: &str) -> bool {
