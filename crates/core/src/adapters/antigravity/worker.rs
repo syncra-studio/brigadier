@@ -73,7 +73,6 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
     }
     grants(&from.join("config"), &config)?;
     drop(unlink(&app.join("skills")));
-    crate::library::run_skill(spec, &app.join("skills"));
     let at = ["antigravity-acp", "antigravity-cli"].map(|a| from.join(a).join("plugin_data"));
     let to = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]);
     link(to, &app.join("plugin_data"));

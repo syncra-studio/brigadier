@@ -258,7 +258,7 @@ fn compose_on(
                 notes.push(chips::tool(&data, part["id"].as_str().unwrap_or("")).into());
             }
             // Another agent's, run there, a row the thread shows [D54, D60]; or a skill it reads.
-            (Some("command"), _) if let Some(note) = chips::told(spec, part, backend) => {
+            (Some("command"), _) if let Some(note) = chips::told(spec, part, &parts, backend) => {
                 agent += label.trim_start_matches('/');
                 notes.push(note);
             }

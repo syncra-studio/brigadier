@@ -1,7 +1,7 @@
 //! Claude Code's own commands and skills, from its init line and its folders [D164, D2098].
 
 use super::super::{Event, cli_home};
-use crate::{Run, Spec};
+use crate::Run;
 use brigadier_frames::system::{home_path, s};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -129,20 +129,23 @@ fn file_of(roots: &[PathBuf], kind: &str, name: &str) -> Option<PathBuf> {
 }
 
 /// Each listed skill's or command's file, the project's before the account's; it looks in every
-/// folder from the session's up to its repo's root.
+/// folder from the session's up to its repo's root. A list given whole calls skills commands: one
+/// with a skill's file is a skill.
 pub fn locate(run: &Run, list: &mut [Value]) {
     let roots = roots(Some(Path::new(&run.cwd)), Some(run));
+    let mut own = fixed(Some(Path::new(&run.cwd)), Some(run));
+    own.retain(|k| k["kind"] == "skill");
     for each in list {
         let (kind, name) = (s(each, &["kind"]), s(each, &["name"]));
-        // A linked one's own file, as the link goes with its session.
-        let link = || std::fs::read_link(kit(run).join(".claude/skills").join(name)).ok();
-        let linked = || {
-            link()
-                .filter(|_| kind == "skill")
-                .map(|d| d.join("SKILL.md"))
+        let skill = || {
+            let mine = own.iter().find(|k| k["name"] == name);
+            mine.and_then(|k| k["path"].as_str().map(PathBuf::from))
         };
-        if let Some(path) = file_of(&roots, kind, name).or_else(linked) {
+        if let Some(path) = file_of(&roots, kind, name) {
             each["path"] = json!(path);
+        } else if let ("skill" | "command", Some(path)) = (kind, skill()) {
+            each["path"] = json!(path);
+            each["kind"] = "skill".into();
         }
     }
 }
@@ -164,32 +167,10 @@ pub(super) fn built_in_skills() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The folder a launch adds for the user's skills, linked in its `.claude/skills`.
-pub(super) fn kit(spec: &Spec) -> PathBuf {
-    spec.dir.join("skill-kit")
-}
-
-/// Whether a session runs `name`, one of `library::skills`, itself: its plugin's, its project's
-/// own, or one its last launch linked, as its next will before a first.
-pub(super) fn runs_skill(spec: &Run, name: &str) -> bool {
-    if name.contains(':') {
-        return (super::mcp::plugin_skills(spec).iter()).any(|k| k["name"] == name);
-    }
-    let links = kit(spec).join(".claude/skills");
-    own(Path::new(&spec.cwd), name) || !links.exists() || links.join(name).exists()
-}
-
 /// The skill or command a session's Claude starts as `name`: its folder's name, else the one its
-/// file gives it; `skill-kit:` leads a linked one's whose name another has
-/// (code.claude.com/docs/en/skills).
+/// file gives it.
 pub(super) fn started(spec: &Run, name: &str) -> Option<Value> {
-    let name = name.strip_prefix("skill-kit:").unwrap_or(name);
-    let links = std::fs::read_dir(kit(spec).join(".claude/skills"));
-    let links = links.into_iter().flatten().flatten().map(|l| {
-        json!({"name": l.file_name().to_string_lossy(), "kind": "skill", "path": l.path().join("SKILL.md")})
-    });
-    let mut all: Vec<Value> = links.collect();
-    all.extend(fixed(Some(Path::new(&spec.cwd)), Some(spec)));
+    let all = fixed(Some(Path::new(&spec.cwd)), Some(spec));
     let called = |k: &&Value| {
         let text = std::fs::read_to_string(s(k, &["path"])).unwrap_or_default();
         k["kind"] == "skill" && crate::library::called(&text) == Some(name)
@@ -197,17 +178,6 @@ pub(super) fn started(spec: &Run, name: &str) -> Option<Value> {
     (all.iter().find(|k| k["name"] == name))
         .or_else(|| all.iter().find(called))
         .cloned()
-}
-
-/// Whether the project of a session in `cwd` has its own skill `name`.
-pub(super) fn own(cwd: &Path, name: &str) -> bool {
-    let mut folders = super::super::files::up_to_repo(cwd);
-    folders.any(|d| {
-        d.join(".claude/skills")
-            .join(name)
-            .join("SKILL.md")
-            .is_file()
-    })
 }
 
 /// Whether its `initialize` answer calls `name` built in.
@@ -310,6 +280,37 @@ pub fn fixed(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         }
     }
     list
+}
+
+/// The words Claude Code fills in a skill (code.claude.com/docs/en/skills), so one written for it
+/// reads the same on any agent.
+pub(super) fn skill_word(run: &Run, skill: &Path, name: &str) -> Option<String> {
+    let homes = || [cli_home(run, ".claude", ""), home_path(".claude")].into_iter();
+    // Its plugin's id, folder and home.
+    let plugin = || {
+        homes().find_map(|home| {
+            let (key, root, _) = plugins(&home)
+                .into_iter()
+                .find(|(_, root, _)| skill.starts_with(root))?;
+            Some((key, root, home))
+        })
+    };
+    let said = match name {
+        "CLAUDE_SKILL_DIR" => skill.parent()?.into(),
+        "CLAUDE_PROJECT_DIR" => PathBuf::from(&run.cwd),
+        "CLAUDE_SESSION_ID" => run.id.clone().into(),
+        "CLAUDE_EFFORT" => run.effort.clone()?.into(),
+        "CLAUDE_PLUGIN_ROOT" => plugin()?.1,
+        // Its data folder, named by its id (code.claude.com/docs/en/plugins-reference).
+        "CLAUDE_PLUGIN_DATA" => {
+            let (key, _, home) = plugin()?;
+            let kept = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+            let id = key.replace(|c| !kept(c), "-");
+            home.join("plugins/data").join(id)
+        }
+        _ => return None,
+    };
+    Some(said.display().to_string())
 }
 
 /// The user's plugins on in `home`, each with its folder and its manifest there.
