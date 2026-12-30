@@ -14,6 +14,7 @@ mod record;
 mod rewind;
 mod server;
 
+use super::setup::set_env;
 use super::{
     Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, ModelInfo, Retune, Rewound,
     base_env, version,
@@ -63,7 +64,9 @@ impl OpenCode {
             ("XDG_STATE_HOME", spec.dir.join("state")),
             ("OPENCODE_DB", db),
         ];
-        env.extend(paths.map(|(key, path)| (key.into(), path.display().to_string())));
+        for (key, path) in paths {
+            set_env(&mut env, key, &path.display().to_string());
+        }
         // The commit style the message writer follows, so the agent's own commits match [D1029], and the `brigadier` line [D2025]:
         // an instructions file in the session's folder, given as inline config, which OpenCode
         // merges with the user's own and loads beside AGENTS.md.
@@ -79,7 +82,7 @@ impl OpenCode {
         if let Err(e) = std::fs::write(&style, crate::agent::standing(spec, &rules)) {
             eprintln!("OpenCode wasn't given its rules: {e}");
         }
-        env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
+        set_env(&mut env, "OPENCODE_CONFIG_CONTENT", &config.to_string());
         env
     }
 

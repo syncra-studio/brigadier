@@ -34,14 +34,15 @@ pub fn rule_files(spec: &Spec) -> String {
     rules::text(&rules::gather(&picks, &|_| false))
 }
 
-/// Its inline config: the instructions file, and its compaction past the ceiling only, so
-/// Brigadier's cycle comes first and its own catches one turn that keeps growing: the room its
-/// model's window leaves above 1.2 × its line, never under 10% [D31; D65 Q13], else 10%; in the
-/// turn, as one counted path (proposed) [D31, D64]; in its own config folder (`naked`), with
-/// Brigadier's guard last [D28].
+/// Its inline config, over the user's own settings: the instructions file, and its compaction past
+/// the ceiling only, so Brigadier's cycle comes first and its own catches one turn that keeps
+/// growing: the room its model's window leaves above 1.2 × its line, never under 10% [D31; D65
+/// Q13], else 10%; in the turn, as one counted path (proposed) [D31, D64]; in its own config folder
+/// (`naked`), with Brigadier's guard last [D28].
 pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
-    let mut config =
-        json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
+    let mut config = naked::settings();
+    config["instructions"] = json!([style.display().to_string()]);
+    config["compaction"] = json!({"auto": false});
     // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
     if brigadier_frames::system::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
         // shortcut: a model picked live keeps the buffer its launch's window gave (OpenCode's
@@ -57,15 +58,23 @@ pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String
         config["compaction"] = json!({"auto": true, "background": false, "buffer": buffer});
     }
     // Its to-do tool, an experimental flag (packages/schema/src/config/flag.ts) [D104, D116].
-    config["experimental"] = json!({"todo": crate::rebirth::todo()});
+    naked::part(&mut config, "experimental")["todo"] = crate::rebirth::todo().into();
     // Where a rule names OpenCode, its subagent-mode agents start on the session's model and
     // capped effort; its task tool can still name others [D376].
     if let Some(model) = spec.model.as_deref().filter(|_| spec.ruled.touched) {
-        let mut agent = json!({"model": model});
-        if let Some(e) = &spec.effort {
-            agent["variant"] = e.as_str().into();
+        for name in ["general", "explore"] {
+            // The user's own newer form of one replaces the older whole.
+            let new = config["agents"][name].is_object();
+            let agents = naked::part(&mut config, if new { "agents" } else { "agent" });
+            let agent = naked::part(agents, name);
+            agent["model"] = match (&spec.effort, new) {
+                (Some(e), true) => format!("{model}#{e}").into(),
+                _ => model.into(),
+            };
+            if let Some(e) = spec.effort.as_deref().filter(|_| !new) {
+                agent["variant"] = e.into();
+            }
         }
-        config["agent"] = json!({"general": agent, "explore": agent});
     }
     // Every launch is naked, a lead's too [D58]: none of the user's own servers or
     // skills, the CLI's own built-in skills and commands kept [D60, D62].
@@ -151,7 +160,7 @@ pub(super) const RUNS: &[&str] = &["*brigadier*check*", "*brigadier*preview*--*"
 /// searches, asks questions and keeps its to-do list freely [D116], and asks before anything else
 /// and before reading secrets. Auto, on OpenCode's own per-tool rules: it also edits, runs commands,
 /// fetches pages and starts its subagents in the project unasked; outside the project, destructive
-/// commands and network installs still ask [D130].
+/// commands and network installs still ask [D130]. The user's own rules go over the level's.
 pub fn rules(spec: &Spec) -> Value {
     let rule = |action: &str, resource: &str, effect: &str| json!({"action": action, "resource": resource, "effect": effect});
     // A sealed one-shot has no tool at all [D56].
@@ -177,11 +186,18 @@ pub fn rules(spec: &Spec) -> Value {
     // Without its guard on disk no command runs: the guard never silently lapses.
     let bare = !naked::guarded(spec);
     let folder = folder.chain(bare.then(|| rule("shell", "*", "deny")));
+    // Its folders beyond its own, at every level as Claude's --add-dir and Codex's writableRoots
+    // [C73]: in them it asks what it asks in its own folder.
+    let skills = crate::library::skill_folders(spec);
+    let beyond = (super::grants::folders(spec).iter().chain(&skills))
+        .map(|f| rule("external_directory", &format!("{f}/*"), "allow"))
+        .collect::<Vec<_>>();
+    let folder = beyond.into_iter().chain(folder);
     if spec.level.as_deref() == Some("full") {
-        return [rule("*", "*", "allow")]
-            .into_iter()
-            .chain(folder)
-            .collect();
+        let mut all = vec![rule("*", "*", "allow")];
+        all.extend(naked::own_rules(&all));
+        all.extend(folder);
+        return all.into();
     }
     let free = ["read", "glob", "grep", "question", "todowrite"];
     let free = free.map(|a| rule(a, "*", "allow"));
@@ -192,13 +208,6 @@ pub fn rules(spec: &Spec) -> Value {
     ];
     let mut all = vec![rule("*", "*", "ask")];
     all.extend(free);
-    // Its folders beyond its own, at every level as Claude's --add-dir and Codex's writableRoots
-    // [C73]: in them it asks what it asks in its own folder.
-    for tmp in super::grants::folders(spec) {
-        all.push(rule("external_directory", &format!("{tmp}/*"), "allow"));
-    }
-    let skills = crate::library::skill_folders(spec);
-    all.extend((skills.iter()).map(|s| rule("external_directory", &format!("{s}/*"), "allow")));
     if spec.level.as_deref() == Some("auto") {
         all.extend(["edit", "shell", "webfetch", "subagent"].map(|a| rule(a, "*", "allow")));
         // OpenCode checks only a command's folder (cd), not the paths it names: a command naming
@@ -209,8 +218,9 @@ pub fn rules(spec: &Spec) -> Value {
     }
     // A skill is read, not changed: only a file outside the project goes by its full path here.
     all.extend((skills.iter()).map(|s| rule("edit", &format!("{s}/*"), "ask")));
-    all.extend(super::grants::drawings(spec));
     all.extend(secrets);
+    all.extend(naked::own_rules(&all));
+    all.extend(super::grants::drawings(spec));
     all.extend(folder);
     all.into()
 }
