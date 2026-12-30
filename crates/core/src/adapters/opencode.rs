@@ -23,7 +23,7 @@ use brigadier_frames::system::{home_path, run as bounded, s, sha1, uuid};
 use control::{answers, before_2, message, model_ref, rules, stopped};
 use events::tool_use;
 use serde_json::{Value, json};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub struct OpenCode;
@@ -415,32 +415,8 @@ impl Adapter for OpenCode {
         events
     }
 
-    /// Its commands' output files, as the session recorded them, only ever in its shell folder;
-    /// and the snapshot repo of the session's own worktree. One of a folder others use stays.
     fn external(&self, spec: &Run, _resume: &str) -> Vec<PathBuf> {
-        let mut files = vec![];
-        let _ = crate::read(&spec.dir, |item| {
-            if item["kind"] == "external" {
-                files.push(PathBuf::from(s(item, &["path"])));
-            }
-        });
-        files.retain(|p| {
-            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let shell = p.parent().and_then(Path::parent).and_then(Path::file_name);
-            let plain = (p.components()).all(|c| {
-                matches!(
-                    c,
-                    Component::Prefix(_) | Component::RootDir | Component::Normal(_)
-                )
-            });
-            p.is_absolute()
-                && plain
-                && name.starts_with("sh_")
-                && name.ends_with(".out")
-                && shell == Some("shell".as_ref())
-        });
-        files.extend(record::snapshot_dirs(spec));
-        files
+        record::external(spec)
     }
 
     /// The cheapest its server lists on the session model's own provider, never a free one [D1029].
