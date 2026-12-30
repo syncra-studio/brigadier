@@ -60,10 +60,10 @@ fn program(file: &str, mut words: std::vec::IntoIter<String>) -> Option<String> 
             }
             opens.then(|| format!("{file} <a browser or URL>"))
         }
-        // PowerShell's `open`, of an address or a browser's own program.
-        "start-process" => words
-            .any(|w| url(&w) || is_program(&super::line::program(&w, true)))
-            .then(|| "Start-Process <a browser or URL>".into()),
+        // PowerShell's `open`, of an address or a browser's own program; what it hands that isn't.
+        "start-process" => started(words)
+            .filter(|w| url(w) || is_program(&super::line::program(w, true)))
+            .map(|_| "Start-Process <a browser or URL>".into()),
         // A runner's package, as `npx playwright open` names it.
         "npx" | "bunx" | "pnpx" | "pnpm" | "yarn" | "bun" => {
             let mut rest = words
@@ -81,6 +81,32 @@ fn program(file: &str, mut words: std::vec::IntoIter<String>) -> Option<String> 
         f if is_program(f) && words.as_slice() != ["--version"] => Some(f.to_string()),
         _ => None,
     }
+}
+
+/// What `Start-Process` (cmd's `start` too) starts: `-FilePath`'s value, else its first word that is
+/// no option or an option's value.
+fn started(mut words: std::vec::IntoIter<String>) -> Option<String> {
+    const SWITCHES: [&str; 5] = [
+        "-wait",
+        "-passthru",
+        "-nonewwindow",
+        "-usenewenvironment",
+        "-loaduserprofile",
+    ];
+    let mut first = None;
+    while let Some(word) = words.next() {
+        let w = word.to_lowercase();
+        let is = |p: &str| w.len() > 1 && p.starts_with(&w);
+        if is("-filepath") {
+            return words.next();
+        } else if w == "/d" || w.starts_with('-') && !SWITCHES.iter().any(|s| is(s)) {
+            // Its value, a list's every word (`'a', 'b'`).
+            while words.next().is_some_and(|v| v.ends_with(',')) {}
+        } else if !w.starts_with(['-', '/']) {
+            first.get_or_insert(word);
+        }
+    }
+    first
 }
 
 /// A library MCP server's refusal while agents browse in Brigadier's and it drives a browser of
