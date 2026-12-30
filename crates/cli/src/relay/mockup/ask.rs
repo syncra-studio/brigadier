@@ -93,7 +93,12 @@ fn go_on(data: &Path, session: &str, frame: String) -> Result<(), String> {
 /// Stop: a frame's agents, a named or focused feature's, or every one's when none is scoped. A build
 /// not done yet goes with its Stop; a change to one already built stops alone and the build stays.
 fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String> {
-    let mut live = Vec::new();
+    let (mut live, mut ended) = (Vec::new(), Vec::new());
+    // What a Stop ended, for the chat: nothing where it changed nothing.
+    let mut said = |was: Vec<String>, b: &board::Board| {
+        let now = stop::doing(b);
+        ended.extend(was.into_iter().filter(|w| !now.contains(w)));
+    };
     if let Some(fid) = v["frame"].as_str().filter(|f| !f.is_empty()) {
         let b = board::read_on(dir, |b| b.has(fid)).ok_or(super::cmd::NONE)?;
         let f = b.frame(fid).ok_or(GONE)?;
@@ -107,7 +112,9 @@ fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String>
             dir,
             |b| b.has(fid),
             |b| {
+                let was = stop::doing(b);
                 stop::mark_frame(dir, b, fid, &mut live);
+                said(was, b);
                 rounds::clear_looks(dir, b);
                 Ok(())
             },
@@ -123,7 +130,9 @@ fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String>
             let one = one.filter(|id| b.all().any(|b| u64::from(b.id) == *id));
             b.each(|b| {
                 if one.is_none_or(|id| id == u64::from(b.id)) {
+                    let was = stop::doing(b);
                     stop::mark(dir, b, None, &mut live);
+                    said(was, b);
                 }
             });
             rounds::clear_looks(dir, b);
@@ -131,5 +140,8 @@ fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String>
         })?;
     }
     stop::stop(data, session, &live);
+    if !ended.is_empty() {
+        super::press(data, session, &format!("Stopped {}", ended.join(" and ")));
+    }
     Ok(())
 }

@@ -6,6 +6,7 @@ import { boardStatus } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
+import { ThreadLine } from "../components/thread/line";
 import { SidebarClock, SidebarError } from "../icons";
 import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
@@ -41,9 +42,10 @@ export function BoardTabMark({ session, feature, selected }: { session: string; 
   );
 }
 
-/** What one of the board's agents said as it finished: a quiet line, one row until it's opened. */
+/** What one of the board's agents said as it finished: a quiet line, one row until it's opened. With no agent, the user's own press. */
 export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line" }> }) {
   const [open, setOpen] = useState(false);
+  if (!item.name) return <ThreadLine>{item.text}</ThreadLine>;
   return (
     <button aria-expanded={open} className="flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-control text-start text-sm focus-visible:focus-ring" onClick={() => setOpen(!open)}>
       <span className="flex h-5 shrink-0 items-center">

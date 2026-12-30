@@ -46,18 +46,32 @@ enum Next {
 /// Gives what the chat reads.
 pub(super) fn start(data: &Path, owner: &str, design: &str, by: By) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
-    let (b, (id, next)) = board::update(&dir, |b| {
+    let (b, (id, again, next)) = board::update(&dir, |b| {
         let mut id = cmd::frame_id(b, design)?;
         // The feature worked on from now.
         b.bring(|b| b.has(&id));
         if b.frame(&id).is_some_and(|f| f.kind == "built") {
             id = b.picked.clone().ok_or(GONE)?;
         }
+        let again = b.picked.as_deref() == Some(id.as_str());
         let next = mark(data, b, &id, now_ms())?;
-        Ok((id, next))
+        Ok((id, again, next))
     })?;
     let mut f = b.frame(&id).ok_or(GONE)?.clone();
     let (data, owner, name) = (data.to_path_buf(), owner.to_string(), f.name.clone());
+    if by == By::Click {
+        let name = f.called();
+        let said = match &next {
+            Next::Same(_) => None,
+            _ if again => Some(format!("Continued building {name}")),
+            Next::Begin { was: Some(was), .. } => Some(format!("Switched from {was} to {name}")),
+            _ => Some(format!("Building {name}")),
+        };
+        // Before this answers, so two presses are said in their order.
+        if let Some(said) = said {
+            super::press(&data, &owner, &said);
+        }
+    }
     // One from before packed pages is built from its page; without one, from its picture.
     let renew = move |f: &mut Frame, data: &Path, owner: &str| {
         if let Ok(true) = old::renew(data, owner, &f.id)
@@ -185,7 +199,7 @@ fn mark(data: &Path, b: &mut Board, design: &str, at: u64) -> Result<Next, Strin
     let id = b.next_frame();
     let was = (b.picked.take())
         .and_then(|p| b.frame(&p))
-        .map(|p| p.name.clone());
+        .map(|p| p.called().to_string());
     let built = b.frames.iter().filter(|o| o.kind == "built").cloned();
     let (mut undo, mut halt) = (Vec::new(), Vec::new());
     for old in built.collect::<Vec<_>>() {

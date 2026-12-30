@@ -64,6 +64,16 @@ fn line(data: &std::path::Path, owner: &str, a: &Agent, text: &str) {
     );
 }
 
+/// The user's press of Build or Stop, said in the owner's thread as a quiet line that wakes nobody.
+fn press(data: &std::path::Path, owner: &str, text: &str) {
+    note(
+        data,
+        owner,
+        serde_json::json!({"event": "board", "card": "said", "name": "", "color": "", "frame": "",
+            "text": text, "press": true}),
+    );
+}
+
 /// Set `b` isn't being drawn any more.
 fn designed(b: &mut Board) {
     if b.phase == "designing" {
