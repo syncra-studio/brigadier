@@ -88,8 +88,8 @@ pub fn changes(data: &Path, me: &str, agent: &str, account: &str) -> Value {
 pub(super) fn own(runs: &[core::Run], a: &dyn Adapter, folder: &Path) -> Vec<Value> {
     let on = |s: &&core::Run| s.backend == a.name() && s.account.is_some();
     match runs.iter().find(on) {
-        Some(s) => a.mcp_profile(s, Some(folder)),
-        None => a.mcp_servers(folder),
+        Some(s) => a.mcp_servers(s, folder),
+        None => a.mcp_servers(&core::Run::own_login(&core::Spec::default()), folder),
     }
 }
 

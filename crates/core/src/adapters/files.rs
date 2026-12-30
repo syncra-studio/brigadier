@@ -118,6 +118,10 @@ pub fn plugin_servers(root: &Path, manifest: &str, key: &str, var: Option<&str>)
             if let Some(var) = var {
                 fill(&mut d, var, &at);
             }
+            // Its folder is told from the plugin's.
+            if let Some(cwd) = d["cwd"].as_str() {
+                d["cwd"] = root.join(cwd).display().to_string().into();
+            }
             (d["name"], d["source"]) = (name.as_str().into(), format!("plugin {key}").into());
             all.retain(|s| s["name"] != *name);
             all.push(d);

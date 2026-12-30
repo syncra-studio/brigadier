@@ -246,10 +246,9 @@ pub fn servers(spec: &Run) -> Vec<Value> {
 
 /// Its servers but those that work only inside Codex, not shared with other agents: its bundled
 /// plugins' (codex_app, cua_repl) and the ChatGPT app's (node_repl) [D722].
-/// Without a folder, the home's only.
-pub fn shared(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+pub fn shared(spec: &Run, folder: &Path) -> Vec<Value> {
     let home = super::super::cli_home(spec, ".codex", "");
-    let mut all = mcp::read(&crate::data_of(spec), &home, folder);
+    let mut all = mcp::read(&crate::data_of(spec), &home, Some(folder));
     let app = |c: &str| c.contains("/ChatGPT.app/") || c.contains("/Codex.app/");
     all.retain(|s| {
         let source = s["source"].as_str().unwrap_or("");

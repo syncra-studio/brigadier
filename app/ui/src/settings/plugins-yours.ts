@@ -7,31 +7,29 @@ import { scopesOf, type Thing } from "./plugins-things";
 
 /** The user's library as the page shows it: each edit at once, then what Rust says; and the sign-ins going on. */
 export function useYours(value: Plugins | null, actions: PluginActions) {
-  const [mine, setMine] = useState<{ base: Plugins; shown: Plugins } | null>(null);
+  // Shown over the page: an edit still on its way whatever page comes, then Rust's answer till a newer page.
+  const [mine, setMine] = useState<{ over: Plugins | null | "any"; shown: Plugins } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [devices, setDevices] = useState<Record<string, Device>>({});
   const ops = useRef(0);
-  const confirmed = useRef<{ base: Plugins; shown: Plugins } | null>(null);
+  const page = useRef(value);
+  page.current = value;
   const tries = useRef<Record<string, number>>({});
-  const shown = mine && mine.base === value ? mine.shown : value;
+  const shown = mine && (mine.over === "any" || mine.over === value) ? mine.shown : value;
 
-  const change = async (next: Plugins, send: () => Promise<Plugins>): Promise<boolean> => {
+  const change = async (next: Plugins, send: () => Promise<Plugins>) => {
     const op = ++ops.current;
-    const base = value!;
     setFailed(null);
     const back = send();
-    void glide(() => setMine({ base, shown: next }));
+    void glide(() => setMine({ over: "any", shown: next }));
+    const show = (shown: Plugins) => op === ops.current && setMine({ over: page.current, shown });
     try {
-      confirmed.current = { base, shown: await back };
-      if (op === ops.current) setMine(confirmed.current);
-      return true;
+      show(await back);
     } catch (cause) {
-      if (op === ops.current) {
-        setMine(confirmed.current?.base === value ? confirmed.current : null);
-        setFailed(errorText(cause));
-      }
-      return false;
+      if (op === ops.current) setFailed(errorText(cause));
+      // Some of it may be done: what Rust has, not what was before.
+      show(await actions.read());
     }
   };
   /** Each in turn; Rust's last answer has them all. */
@@ -67,9 +65,8 @@ export function useYours(value: Plugins | null, actions: PluginActions) {
 
   /** Shows what an add came back with; `also` changes with it, so the row is seen going up to yours. */
   const added = (back: Plugins, also: () => void) => {
-    confirmed.current = { base: value!, shown: back };
     ops.current++;
-    return glide(() => (setMine(confirmed.current), also()));
+    return glide(() => (setMine({ over: page.current, shown: back }), also()));
   };
 
   const clear = (key: string) => {

@@ -86,7 +86,7 @@ pub(super) fn launch(
     argv: &mut Vec<String>,
     env: &mut Vec<(String, String)>,
 ) {
-    let mut off: Vec<String> = (super::mcp::profile(spec, Some(cwd)).iter())
+    let mut off: Vec<String> = (super::mcp::mcp_servers(spec, cwd).iter())
         .filter_map(|s| s["name"].as_str().map(String::from))
         .collect();
     off.extend(connectors(Some(spec)).into_iter().filter(|c| c != name));

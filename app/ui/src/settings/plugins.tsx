@@ -40,6 +40,8 @@ export type PluginActions = {
   install: (id: string, scope: Scope, clientId?: string) => Promise<Plugins & { added?: string }>;
   set: (key: string, change: { on?: boolean; scope?: Scope }) => Promise<Plugins>;
   remove: (key: string) => Promise<Plugins>;
+  /** The library as Rust has it now; as last read, where it can't be. */
+  read: () => Promise<Plugins>;
   refresh: () => Promise<unknown>;
   signIn: (key: string, onDevice: (device: Device) => void) => Promise<unknown>;
   cancel: (key: string) => Promise<unknown>;
@@ -62,7 +64,8 @@ const send = (...args: string[]) => {
   chain = sent.catch(() => {});
   return sent;
 };
-const asked = () => run(["plugins", "ask"]).then((page) => (last = page as Plugins));
+/** Outside the chain, as it can take a while; the page is then read in turn, so no edit made meanwhile is lost. */
+const asked = () => run(["plugins", "ask"]).then(() => send());
 // This window at once, the other (Settings or the app) through its storage event.
 const notifyVoice = () => (window.dispatchEvent(new Event("brigadier:voice-changed")), localStorage.setItem("voiceChanged", String(Date.now())));
 const sendMods = (...args: string[]) =>
@@ -124,6 +127,7 @@ export function usePlugins() {
     install: (id, scope, clientId = "") => send("install", id, JSON.stringify(scope), clientId),
     set: (key, change) => send("set", key, JSON.stringify(change)),
     remove: (key) => send("remove", key).then((page) => (dropExtensionPin(key), page)),
+    read: () => send().catch(() => last!),
     refresh: () => {
       void run(["mods"]).then((page) => setMods((lastMods = page as ModsPageData)), () => {});
       return send("sync").then(asked).then((page) => glide(() => setValue(page)));
@@ -132,10 +136,12 @@ export function usePlugins() {
       const started = await run(["plugins", "signin", key]);
       if (typeof started.code === "string") onDevice({ code: started.code, page: String(started.url) });
       window.brigadier?.openLink(String(started.url));
-      last = (await run(["plugins", "wait", key])) as Plugins;
-      await glide(() => setValue(last));
+      await run(["plugins", "wait", key]);
+      const page = await send();
+      await glide(() => setValue(page));
     },
-    cancel: (key) => send("cancel", key).then((page) => glide(() => setValue(page))),
+    // At once, not after the edits before it.
+    cancel: (key) => run(["plugins", "cancel", key]).then(() => send()).then((page) => glide(() => setValue(page))),
     signOut: (key) => send("signout", key).then((page) => glide(() => setValue(page))),
     show: async (key) => (await run(["plugins", "show", key])).files as Shown[],
     reveal: (key) => run(["plugins", "reveal", key]),

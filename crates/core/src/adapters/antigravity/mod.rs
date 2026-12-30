@@ -14,7 +14,7 @@ use super::{
     Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Timing,
     files::shell_home,
 };
-use crate::{Run, Spec};
+use crate::Run;
 use brigadier_frames::system::run as bounded;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -182,16 +182,8 @@ impl Adapter for Antigravity {
         control::command(spec, name)
     }
 
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        servers::mcp_servers(&Run::own_login(&Spec::default()), Some(folder))
-    }
-
-    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         servers::mcp_servers(spec, folder)
-    }
-
-    fn launched_servers(&self, spec: &Run) -> Vec<Value> {
-        servers::mcp_servers(spec, Some(Path::new(&spec.cwd)))
     }
 
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {

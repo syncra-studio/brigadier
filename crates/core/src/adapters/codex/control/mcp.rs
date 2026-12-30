@@ -1,6 +1,7 @@
 //! The configured MCP servers and plugin manifests in a Codex profile.
 
 use super::config;
+use crate::adapters::codex::plugins;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -19,10 +20,12 @@ pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value
             all.push(d);
         }
     }
-    for (key, root) in on(data, home, folder) {
-        let manifest = ".codex-plugin/plugin.json";
+    for (key, root, manifest) in on(data, home, folder) {
         all.extend(crate::adapters::files::plugin_servers(
-            &root, manifest, &key, None,
+            &root,
+            manifest,
+            &key,
+            Some("${CLAUDE_PLUGIN_ROOT}"),
         ));
     }
     all
@@ -62,8 +65,8 @@ fn docs(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(toml_edit::Docu
 }
 
 /// Its plugins on, `[plugins."<plugin>@<marketplace>"] enabled = …`, the folder's word first, each
-/// with its cached copy's folder, less those its launches turn off [D943].
-fn on(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf)> {
+/// with its cached copy's folder and manifest, less those its launches turn off [D943].
+fn on(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf, &'static str)> {
     let mut on = std::collections::BTreeMap::new();
     for (doc, _) in docs(data, home, folder) {
         let plugins = doc.get("plugins").and_then(|t| t.as_table_like());
@@ -76,19 +79,18 @@ fn on(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf)>
     let mut all = vec![];
     for (key, _) in on.into_iter().filter(|(_, on)| *on) {
         let (plugin, market) = key.split_once('@').unwrap_or((&key, ""));
-        if super::super::plugins::competes(plugin) {
+        if plugins::competes(plugin) {
             continue;
         }
         // shortcut: the last version folder by name; upgrade if Codex records the one in use.
         let dir = home.join("plugins/cache").join(market).join(plugin);
-        let mut versions: Vec<_> = (std::fs::read_dir(dir).into_iter().flatten())
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.join(".codex-plugin/plugin.json").is_file())
-            .collect();
-        versions.sort();
-        if let Some(root) = versions.pop() {
-            all.push((key, root));
+        let versions = (std::fs::read_dir(dir).into_iter().flatten()).flatten();
+        let manifest = |p: &Path| (plugins::MANIFESTS.into_iter()).find(|m| p.join(m).is_file());
+        let last = versions
+            .filter_map(|e| Some((e.path(), manifest(&e.path())?)))
+            .max();
+        if let Some((root, manifest)) = last {
+            all.push((key, root, manifest));
         }
     }
     all
@@ -99,9 +101,7 @@ pub(in crate::adapters::codex) fn plugins(
     spec: &crate::Run,
 ) -> Vec<(String, PathBuf, &'static str)> {
     let home = crate::adapters::cli_home(spec, ".codex", "");
-    (on(&crate::data_of(spec), &home, None).into_iter())
-        .map(|(key, root)| (key, root, ".codex-plugin/plugin.json"))
-        .collect()
+    on(&crate::data_of(spec), &home, None)
 }
 
 /// Its skills; those it ships (`skills/.system`) are its own, on in its chats, never the library's [D191].
@@ -135,10 +135,10 @@ fn skill_roots(cwd: Option<&Path>, run: Option<&crate::Run>) -> Vec<(PathBuf, St
             home_path(".agents/skills"),
         ])
         .map(|r| (r, String::new()));
-    let plugins = (on(&data, &home, cwd).into_iter()).map(|(key, root)| {
+    let plugins = (on(&data, &home, cwd).into_iter()).map(|(key, root, _)| {
         (
             root.join("skills"),
-            format!("{}:", key.split('@').next().unwrap_or(&key)),
+            format!("{}:", crate::library::plugin_name(&key)),
         )
     });
     own.chain(plugins).collect()

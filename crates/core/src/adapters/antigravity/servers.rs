@@ -31,13 +31,12 @@ pub(super) fn plugins(spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
 
 /// The MCP servers of `<folder>/.agents/mcp_config.json`, the user's
 /// `~/.gemini/config/mcp_config.json` and each of their plugins that's on.
-pub fn mcp_servers(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+pub fn mcp_servers(spec: &Run, folder: &Path) -> Vec<Value> {
     let read = |p: PathBuf| super::worker::json_file(&p).unwrap_or_default();
     let config = cli_home(spec, ".gemini", "config");
     let plugins = plugins(spec);
-    let own = folder.map(|dir| (dir.join(".agents"), false));
-    let all = (own.into_iter())
-        .chain([(config, false)])
+    let all = [(folder.join(".agents"), false), (config, false)]
+        .into_iter()
         .chain(plugins.into_iter().map(|(_, p, _)| (p, true)));
     let mut found = vec![];
     for (dir, plugin) in all {

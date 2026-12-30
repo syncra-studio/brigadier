@@ -24,6 +24,14 @@ const BROWSER: Own = (
 /// Some of Codex's own tools: their features, and their bundled plugins.
 type Own = (&'static [&'static str], &'static [&'static str]);
 
+/// The manifests it reads a plugin by (utils/plugins plugin_namespace.rs).
+pub(super) const MANIFESTS: [&str; 4] = [
+    ".codex-plugin/plugin.json",
+    "plugin.json",
+    ".claude-plugin/plugin.json",
+    ".cursor-plugin/plugin.json",
+];
+
 /// A plugin name that competes with Brigadier, from any marketplace.
 pub(super) fn competes(name: &str) -> bool {
     let browser = ["chrome", "browser"].iter().any(|c| name.contains(c));
@@ -85,12 +93,7 @@ fn servers(root: &Path) -> Vec<String> {
         serde_json::from_slice(&fs::read(p).unwrap_or_default()).unwrap_or_default()
     };
     let mut files = vec![read(&root.join(".mcp.json")), read(&root.join("mcp.json"))];
-    for manifest in [
-        "plugin.json",
-        ".codex-plugin/plugin.json",
-        ".claude-plugin/plugin.json",
-        ".cursor-plugin/plugin.json",
-    ] {
+    for manifest in MANIFESTS {
         match &read(&root.join(manifest))["mcpServers"] {
             Value::String(p) => files.push(read(&root.join(p))),
             inline => files.push(serde_json::json!({ "mcpServers": inline })),

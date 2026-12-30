@@ -272,13 +272,9 @@ fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value>
     };
     let servers = |a: &dyn adapters::Adapter, folder: Option<&Path>| -> Vec<Value> {
         let mut all = vec![];
-        for (id, _, spec) in profiles::of(data, a) {
-            let read = |f: Option<&Path>| match id.is_empty() {
-                true => a.mcp_servers(f.unwrap_or(&home)),
-                false => a.mcp_profile(&spec, f),
-            };
-            let at_home = read(None);
-            let here = folder.map_or_else(|| at_home.clone(), |f| read(Some(f)));
+        for (_, _, spec) in profiles::of(data, a) {
+            let at_home = a.mcp_servers(&spec, &home);
+            let here = folder.map_or_else(|| at_home.clone(), |f| a.mcp_servers(&spec, f));
             all.extend(
                 here.into_iter()
                     .filter(|s| folder.is_none() || !at_home.contains(s)),

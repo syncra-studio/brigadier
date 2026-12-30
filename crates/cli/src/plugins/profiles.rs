@@ -70,7 +70,7 @@ pub fn servers(data: &Path, agent: &str, run: &Run, project: Option<&str>) -> Ve
     );
     let removed = library::removed(data);
     let mut all: Vec<Value> = vec![];
-    let own = agent.mcp_profile(run, Some(&crate::mcp::folder(data, project)));
+    let own = agent.mcp_servers(run, &crate::mcp::folder(data, project));
     // Those Settings › Plugins holds off, everywhere or for this project, show off as the agent has them.
     let off = library::own_off(data, project, &own);
     let items = (library::on_for(data, project).into_iter()).filter(|i| i["kind"] == "server");

@@ -5,7 +5,7 @@ use brigadier_core::adapters;
 use http::{Got, Link};
 use serde_json::{Map, Value};
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
@@ -45,7 +45,7 @@ pub(super) fn reach(
     let args = (server["args"].as_array().into_iter().flatten()).filter_map(Value::as_str);
     let env = filled(&server["env"]).map_err(unset)?;
     let env = env.as_object().cloned().unwrap_or_default();
-    let dir = (server["cwd"].as_str()).map_or(cwd.to_path_buf(), |d| PathBuf::from(plain(d)));
+    let dir = (server["cwd"].as_str()).map_or(cwd.to_path_buf(), |d| cwd.join(plain(d)));
     c.args(args.clone().map(plain))
         .current_dir(dir)
         .env_clear()
