@@ -42,10 +42,9 @@ pub(super) fn servers(
     let runs = connectors::runs(data, spec.as_ref(), on);
     for a in adapters::all() {
         let own = connectors::own(&runs, a, &folder);
-        // One the library found and holds off here stays out, as Settings › Plugins says.
-        let off = core::library::own_off(data, id.as_deref(), &own);
-        let held = |s: &Value| off.iter().any(|n| s["name"] == n.as_str());
-        for mut s in own.into_iter().filter(|s| !held(s)) {
+        // One held off here stays out, as Settings › Plugins says.
+        let off = crate::plugins::off(data, id.as_deref(), a, &own);
+        for mut s in own.into_iter().filter(|s| !off(s)) {
             s["agent"] = a.label().into();
             // One found on this machine runs as the agent has it, with its env [D721]; so does one
             // only each agent signs in to, added by hand too [wave4 D2045].
@@ -55,8 +54,14 @@ pub(super) fn servers(
                 && let Some(x) = all.iter_mut().find(|x| found(x))
             {
                 // One that signs in keeps its library name and Brigadier's own sign-in [D27, D23],
-                // unless the agent's entry brings its own key or token.
-                if x["url"].is_string() && !x["sign_in"].is_null() && !reach::has_key(&s) {
+                // unless the agent's entry brings its own key or token; one that isn't set doesn't
+                // stand in for a sign-in that works.
+                let works = || reach::filled(&s["headers"]).is_ok_and(|h| reach::has_key(&h));
+                let signed = || crate::signin::signed_in(data, str(&x["key"]));
+                if x["url"].is_string()
+                    && !x["sign_in"].is_null()
+                    && (!reach::has_key(&s["headers"]) || !works() && signed())
+                {
                     x["type"] = s["type"].take();
                     continue;
                 }
@@ -71,6 +76,9 @@ pub(super) fn servers(
         }
     }
     let mut listed = connectors::listed(data, me, on);
+    // A library one only an agent signs in to gives way to that account's own of its name.
+    let ours = |s: &Value| s["agent"] == "library" && s["url"].is_string() && s["sign_in"] == "cli";
+    all.retain(|s| !ours(s) || !listed.servers.iter().any(|c| c["name"] == s["name"]));
     (listed.servers).retain(|c| !all.iter().any(|s| s["name"] == c["name"]));
     all.append(&mut listed.servers);
     (all, cwd, listed)

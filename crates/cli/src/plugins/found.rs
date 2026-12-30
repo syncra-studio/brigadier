@@ -22,7 +22,6 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
     let removed = library::saved_removed(data)?;
     let mut want: Vec<Value> = vec![];
     let mut authors: Vec<String> = vec![];
-    let plugins = brought::all(data);
     for o in own(data, &mine, &all)
         .into_iter()
         .filter(|o| o["in_library"] != true)
@@ -63,10 +62,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
         w["on"] = (o["enabled"] != false && o["repo"] != true).into();
         w["repo"] = (o["repo"] == true).then_some(true).into();
         // Its plugin's switch is the only one it has.
-        w["plugin"] = (o["kind"] == "server")
-            .then(|| brought::of(&o["sources"], &plugins))
-            .flatten()
-            .into();
+        w["plugin"] = o["plugin"].clone();
         want.push(w);
     }
     // Skills from one source are one skillset [D720]: two or more whose SKILL.md names the same
@@ -258,6 +254,7 @@ pub(super) fn is(k: &Value, name: &str) -> bool {
 /// found too, so one only that profile has joins the one list [D62, D110].
 fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value> {
     let home = system::home_path("");
+    let plugins = brought::all(data);
     let agents: Vec<_> = crate::setup::available().into_iter().collect();
     let skills = |a: &dyn adapters::Adapter, folder: Option<&Path>| -> Vec<Value> {
         (a.fixed_commands(folder, None).into_iter())
@@ -301,6 +298,11 @@ fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value>
         for a in &agents {
             let found = skills(*a, folder.as_deref());
             for mut o in found.into_iter().chain(servers(*a, folder.as_deref())) {
+                // The plugin it's from; none where the user has it by itself too.
+                o["plugin"] = (o["kind"] == "server")
+                    .then(|| brought::of(a.label(), &o["source"], &plugins))
+                    .flatten()
+                    .into();
                 let kin = |x: &Value| x["kind"] == o["kind"] && same(&o, x);
                 // One at home too is shown there only.
                 if p.is_some() && all.iter().any(|x| x["place"] == "" && kin(x)) {
@@ -312,6 +314,9 @@ fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value>
                         names.push(a.label().into());
                     }
                     row["sources"][a.label()] = o["source"].clone();
+                    if o["plugin"].is_null() {
+                        row["plugin"] = Value::Null;
+                    }
                     continue;
                 }
                 let key = format!("own:{id}:{}:{}", str(&o["kind"]), str(&o["name"]));

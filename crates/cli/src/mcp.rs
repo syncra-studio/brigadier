@@ -337,7 +337,7 @@ fn open(data: &Path, server: &Value, cwd: &Path) -> Result<Conn, String> {
     }
     greet(conn).or_else(|e| match e.starts_with("HTTP 4") {
         true => greet(fresh(false, true).map_err(|_| e)?),
-        false => Err(e),
+        false => Err(e + &reach::hint(server)),
     })
 }
 

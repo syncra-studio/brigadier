@@ -19,21 +19,26 @@ pub(super) struct Plugin {
 
 /// Each plugin of each agent's every account.
 pub(super) fn all(data: &Path) -> Vec<Plugin> {
+    (crate::setup::available().into_iter())
+        .flat_map(|a| had(data, a))
+        .collect()
+}
+
+/// Each plugin of an agent's every account.
+fn had(data: &Path, a: &dyn adapters::Adapter) -> Vec<Plugin> {
     let mut all = vec![];
-    for a in crate::setup::available() {
-        for (_, _, spec) in profiles::of(data, a) {
-            all.extend(
-                a.plugins(&spec)
-                    .into_iter()
-                    .map(|(id, root, manifest)| Plugin {
-                        label: a.label(),
-                        key: library::plugin_key(&id, &root),
-                        id,
-                        root,
-                        manifest,
-                    }),
-            );
-        }
+    for (_, _, spec) in profiles::of(data, a) {
+        all.extend(
+            a.plugins(&spec)
+                .into_iter()
+                .map(|(id, root, manifest)| Plugin {
+                    label: a.label(),
+                    key: library::plugin_key(&id, &root),
+                    id,
+                    root,
+                    manifest,
+                }),
+        );
     }
     all
 }
@@ -179,20 +184,38 @@ fn read(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap_or_default()).unwrap_or_default()
 }
 
-/// The key of the plugin a found server's `sources` are from, each an agent's file or plugin; None
-/// where the user has it by itself too.
-// shortcut: one two makers' plugins both bring goes by the first's switch, when it's ever met.
-pub(super) fn of(sources: &Value, plugins: &[Plugin]) -> Option<String> {
-    let keys: Option<Vec<&String>> = (sources.as_object()?.iter())
-        .map(|(label, s)| {
-            let here = |p: &&Plugin| match str(s).strip_prefix("plugin ") {
-                Some(id) => p.label == label && p.id == id,
-                None => Path::new(str(s)).starts_with(&p.root),
-            };
-            Some(&plugins.iter().find(here)?.key)
-        })
-        .collect();
-    keys?.first().map(|key| key.to_string())
+/// The key of the plugin the agent of this label has a server from, by its `source`, a file or a
+/// plugin; None for one the user has by itself.
+pub(super) fn of(label: &str, source: &Value, plugins: &[Plugin]) -> Option<String> {
+    let here = |p: &&Plugin| match str(source).strip_prefix("plugin ") {
+        Some(id) => p.label == label && p.id == id,
+        None => Path::new(str(source)).starts_with(&p.root),
+    };
+    Some(plugins.iter().find(here)?.key.clone())
+}
+
+/// Which of agent `a`'s `own` servers are held off for `project`: a plugin's by the user's word on
+/// that maker's plugin, as another's may bring one of the same name; any other as the library says.
+pub(crate) fn off(
+    data: &Path,
+    project: Option<&str>,
+    a: &dyn adapters::Adapter,
+    own: &[Value],
+) -> impl Fn(&Value) -> bool + use<> {
+    let (label, plugins) = (a.label(), had(data, a));
+    let words = library::plugins(data).unwrap_or_default();
+    let names = library::own_off(data, project, own);
+    let project = project.map(String::from);
+    move |s| {
+        let key = of(label, &s["source"], &plugins);
+        if key.is_some() && !adapters::user_hooks() {
+            return true;
+        }
+        match key.and_then(|key| library::plugin_word(&words, &key)) {
+            Some(is) => !library::on(is, project.as_deref()),
+            None => names.iter().any(|n| s["name"] == n.as_str()),
+        }
+    }
 }
 
 /// `set plugin:<key>`: one switch for all that's inside it.

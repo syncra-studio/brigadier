@@ -45,8 +45,9 @@ pub(super) fn reach(
     let args = (server["args"].as_array().into_iter().flatten()).filter_map(Value::as_str);
     let env = filled(&server["env"]).map_err(unset)?;
     let env = env.as_object().cloned().unwrap_or_default();
-    let dir = (server["cwd"].as_str()).map_or(cwd.to_path_buf(), |d| cwd.join(plain(d)));
-    c.args(args.clone().map(plain))
+    let dir = filled(&server["cwd"]).map_err(unset)?;
+    let dir = (dir.as_str()).map_or(cwd.to_path_buf(), |d| cwd.join(d));
+    c.args(args.map(plain))
         .current_dir(dir)
         .env_clear()
         .envs(brigadier_frames::system::system_env())
@@ -58,12 +59,8 @@ pub(super) fn reach(
             ("LANG", "en_US.UTF-8".to_string()),
             ("PATH", adapters::setup::login().path),
         ])
-        // The secrets its arguments name, which `plain` leaves for it to fill in.
-        .envs(
-            args.flat_map(names)
-                .filter(|n| secret(n))
-                .filter_map(|n| Some((n, set(n)?))),
-        )
+        // What its arguments name and `plain` leaves for it to fill in.
+        .envs((unshown(server).into_iter()).filter_map(|n| Some((n, set(n)?))))
         .envs(env.iter().map(|(k, v)| (k, str(v))))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -84,10 +81,9 @@ pub(super) fn reach(
     Ok((Way::Pipe { child, stdin }, heard))
 }
 
-/// Whether an agent's own entry brings a key or token of its own.
-pub(super) fn has_key(server: &Value) -> bool {
-    (server["headers"].as_object())
-        .is_some_and(|h| h.keys().any(|k| k.eq_ignore_ascii_case("authorization")))
+/// Whether an agent's own headers bring a key or token.
+pub(super) fn has_key(headers: &Value) -> bool {
+    (headers.as_object()).is_some_and(|h| h.keys().any(|k| k.eq_ignore_ascii_case("authorization")))
 }
 
 /// What the user's terminal, else Brigadier itself, has for `name`.
@@ -131,21 +127,42 @@ fn names(text: &str) -> Vec<&str> {
     all
 }
 
-/// Whether a variable so named holds a secret.
-fn secret(name: &str) -> bool {
-    let name = name.to_ascii_uppercase();
-    let words = ["KEY", "TOKEN", "SECRET", "PASS", "AUTH", "CREDENTIAL"];
-    words.iter().any(|w| name.contains(w))
+/// Whether others may read a variable's value: the user's name, or a path on this computer. Any
+/// other may hold a secret, whatever it's called (`DATABASE_URL`).
+fn public(name: &str, value: &str) -> bool {
+    name == "USER" || Path::new(value).is_absolute() && Path::new(value).exists()
 }
 
-/// Part of a command line with its variables filled in. A secret is left to the server, which gets
-/// it in its environment: others can read a command line. So is one that isn't set.
+/// Part of a command line with its variables filled in, those `public`: others can read a command
+/// line. Any other is left to the server, which gets it in its environment. So is one that isn't set.
 fn plain(text: &str) -> String {
     let fill = |name: &str, or: Option<&str>, whole: &str| {
-        let value = (set(name).or(or.map(String::from))).filter(|_| !secret(name));
+        let value = match set(name) {
+            Some(v) => Some(v).filter(|v| public(name, v)),
+            None => or.map(String::from),
+        };
         Ok::<_, ()>(value.unwrap_or_else(|| whole.into()))
     };
     each(text, fill).unwrap_or_default()
+}
+
+/// The variables a server's arguments name that `plain` keeps off its command line.
+fn unshown(server: &Value) -> Vec<&str> {
+    let args = (server["args"].as_array().into_iter().flatten()).filter_map(Value::as_str);
+    args.flat_map(names)
+        .filter(|n| set(n).is_some_and(|v| !public(n, &v)))
+        .collect()
+}
+
+/// What a server that doesn't answer may be missing, after why.
+pub(super) fn hint(server: &Value) -> String {
+    match unshown(server).as_slice() {
+        [] => String::new(),
+        all => format!(
+            ". Its arguments name {}, which it gets in its environment only: others can read a command line",
+            all.join(", ")
+        ),
+    }
 }
 
 /// A server's values with their variables filled in as it's reached, those that come out empty left

@@ -153,7 +153,8 @@ fn answer(
 ) -> Result<Value, &'static str> {
     let message = str(&p["message"]).trim();
     let schema = &p["requestedSchema"];
-    let url = p["url"].as_str();
+    // Only a question that shows its page may open one.
+    let url = p["url"].as_str().filter(|_| p["mode"] == "url");
     let sure = |text: String, yes: &str, no: &str| {
         let options = [yes, no].map(|label| json!({"label": label, "description": ""}));
         json!([{"text": text, "options": options, "recommended": null, "multiSelect": false}])

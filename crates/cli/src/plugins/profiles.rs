@@ -70,9 +70,11 @@ pub fn servers(data: &Path, agent: &str, run: &Run, project: Option<&str>) -> Ve
     );
     let removed = library::removed(data);
     let mut all: Vec<Value> = vec![];
-    let own = agent.mcp_servers(run, &crate::mcp::folder(data, project));
-    // Those Settings › Plugins holds off, everywhere or for this project, show off as the agent has them.
-    let off = library::own_off(data, project, &own);
+    let mut own = agent.mcp_servers(run, &crate::mcp::folder(data, project));
+    // Those Settings › Plugins holds off, everywhere or for this project, show off as the agent has them;
+    // of two of one name, the one on is it.
+    let off = super::off(data, project, agent, &own);
+    own.sort_by_key(|s| off(s));
     let items = (library::on_for(data, project).into_iter()).filter(|i| i["kind"] == "server");
     let items = items.filter(|i| !own.iter().any(|s| same(s, i)));
     for (s, source) in (own.iter().map(|s| (s.clone(), source(s)))).chain(items.map(|i| (i, None)))
@@ -86,7 +88,7 @@ pub fn servers(data: &Path, agent: &str, run: &Run, project: Option<&str>) -> Ve
         }
         all.push(
             json!({"name": name, "agent": agent.label(), "profile": profile, "source": source,
-            "host": s["url"].as_str().and_then(library::host), "on": s["enabled"] != false && !off.iter().any(|o| o == name)}),
+            "host": s["url"].as_str().and_then(library::host), "on": s["enabled"] != false && !off(&s)}),
         );
     }
     all
