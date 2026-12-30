@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The folder, canonical, that holds `path` where `owner`'s agent or one of its workers, any
-/// depth, made it: that session's own `tmp`, the browser's, the simulator's or the computer's
-/// shots, or its checkout. None for any other file.
+/// depth, made it or was sent it: that session's own `tmp`, the browser's, the simulator's or the
+/// computer's shots, the files sent with its messages, or its checkout. None for any other file.
 pub fn artifact_root(data: &Path, owner: &str, path: &Path) -> Option<PathBuf> {
     let canonical = |p: &Path| brigadier_frames::canonical(p).ok();
     let real = canonical(path)?;
@@ -20,7 +20,8 @@ pub fn artifact_root(data: &Path, owner: &str, path: &Path) -> Option<PathBuf> {
             let dir = crate::session_dir(data, by);
             let shots = ["simulator", "browser", "computer"].map(|d| dir.join(d));
             let checkout = crate::git::files_of(data, &crate::git::Target::Session(by));
-            return (std::iter::once(crate::background::tmp(&dir)).chain(shots))
+            return ([crate::background::tmp(&dir), crate::message::sent(&dir)].into_iter())
+                .chain(shots)
                 .chain(checkout.map(|c| c.root))
                 .filter_map(|d| canonical(&d))
                 .find(|d| real.starts_with(d));
