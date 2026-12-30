@@ -11,6 +11,10 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+/// Proposed: the user's own messages the writer reads, newest first, and each one's length.
+const ASKS: usize = 10;
+const ASK_CHARS: usize = 500;
+
 /// Each model an agent's last check listed, in any folder, the first folder's list that has any.
 pub(crate) fn models(data: &Path, name: &str) -> Vec<ModelInfo> {
     let path = data.join("agents").join(format!("{name}.json"));
@@ -99,6 +103,27 @@ pub(crate) fn written_for(
     written_in(data, spec, f, active, chosen, writer::WRITE_SECS, prompt)
 }
 
+/// The user's own messages in the session at `dir`, newest first, each cut short.
+fn asks(dir: &Path) -> Vec<String> {
+    let mut all = vec![];
+    let _ = core::read(dir, |item| {
+        if item["kind"] == "input"
+            && let Some(text) = item["text"].as_str().filter(|t| !t.trim().is_empty())
+        {
+            all.push(text.split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+    });
+    all.dedup();
+    all.into_iter()
+        .rev()
+        .take(ASKS)
+        .map(|t| match t.chars().count() > ASK_CHARS {
+            true => t.chars().take(ASK_CHARS).collect::<String>() + "…",
+            false => t,
+        })
+        .collect()
+}
+
 /// `written_for`, each run ended after `secs`.
 pub(crate) fn written_in(
     data: &Path,
@@ -114,7 +139,7 @@ pub(crate) fn written_in(
     if core::taken(data, &f.accounts) {
         return Err("This account is being removed.".into());
     }
-    let prompt = prompt(&writer::asks(&spec.dir));
+    let prompt = prompt(&asks(&spec.dir));
     // Each candidate a rule bars is skipped for the next: the chosen, the cheap, the session's own,
     // the offline one [D376].
     let ok = |b: &str, m: Option<&str>| crate::routing::launch(data, &spec.cwd, b, m, None);

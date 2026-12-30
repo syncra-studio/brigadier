@@ -1,10 +1,17 @@
 //! A note's side chats (`<note>.chat`), their session bindings, and launch argument builders.
 
 use super::flags::Flags;
-use crate::{models, remove};
+use super::{images, list, locate, lock_dir, settle};
+use crate::{models, remove, sessions};
 use brigadier_core::{self as core, check_id, projects};
+use brigadier_frames::procs;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 use std::{fs, io};
+
+/// How long an emptied note keeps its chats, for an undo.
+const KEPT_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The note's side chats, oldest first.
 pub(super) fn chats_of(dir: &Path, note: &str) -> Vec<String> {
@@ -78,6 +85,62 @@ pub(crate) fn drop_chat(data: &Path, dir: &Path, note: &str) -> io::Result<()> {
         }
     }
     remove(&dir.join(format!("{note}.chat")))
+}
+
+/// Deletes the note at `path` with all that is its own: its chats, images and pins.
+pub(super) fn delete(data: &Path, home: &Path, note: &str, path: &Path) -> io::Result<()> {
+    drop_chat(data, home, note)?;
+    images::remove(path)?;
+    remove(path)?;
+    list::pin(home, note, false)?;
+    list::invalidate(path);
+    crate::pins::drop_note(data, note)
+}
+
+/// Emptied, so its file goes: its chats stay `KEPT_FOR` from here, as undo can bring it back.
+pub(super) fn emptied(home: &Path, note: &str) -> io::Result<()> {
+    match chats_of(home, note) {
+        chats if chats.is_empty() => Ok(()),
+        chats => set_chats(home, note, &chats),
+    }
+}
+
+/// The daemon's start: deletes what notes that are gone (emptied, never written, or their file
+/// removed) left, once `KEPT_FOR` has passed over their chats, in no open tab.
+pub(crate) fn sweep(data: &Path) {
+    settle(data);
+    let old = |p: &Path| {
+        (fs::metadata(p).and_then(|m| m.modified()).ok())
+            .is_some_and(|at| at < SystemTime::now() - KEPT_FOR)
+    };
+    let within = |dir: PathBuf| fs::read_dir(dir).into_iter().flatten().flatten();
+    let open: Vec<Value> = (within(data.to_path_buf()).map(|e| e.path()))
+        .filter(|p| (p.file_name()).is_some_and(|n| n.to_string_lossy().starts_with("home-tabs")))
+        .chain(within(data.join("sessions")).map(|e| e.path().join("tabs.json")))
+        .filter_map(|p| serde_json::from_slice::<Value>(&fs::read(p).ok()?).ok())
+        .flat_map(|t| t["tabs"].as_array().cloned().unwrap_or_default())
+        .collect();
+    let dirs = within(data.join("projects"))
+        .map(|e| e.path().join("notes"))
+        .chain([data.join("notes")]);
+    for dir in dirs.filter(|d| d.is_dir()) {
+        let Ok(_lock) = lock_dir(&dir) else { continue };
+        let mut notes: Vec<String> = all_chats(&dir).into_iter().map(|(n, _)| n).collect();
+        notes.dedup();
+        for note in notes {
+            let all = procs::all();
+            let kept = locate(data, &dir, &note).map_or(true, |p| p.exists())
+                || !old(&dir.join(format!("{note}.chat")))
+                || open.iter().any(|t| t["target"] == *note)
+                || chats_of(&dir, &note).iter().any(|c| {
+                    let log = core::session_dir(data, c).join("log");
+                    (log.exists() && !old(&log)) || sessions::busy(data, c, &all)
+                });
+            if !kept && let Err(e) = delete(data, &dir, &note, &dir.join(format!("{note}.md"))) {
+                eprintln!("brigadierd: chats of note {note}: {e}");
+            }
+        }
+    }
 }
 
 /// Every side chat of a notes folder's notes and their workers: Remove project checks and deletes

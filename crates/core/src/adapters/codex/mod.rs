@@ -206,6 +206,10 @@ impl Adapter for Codex {
         &["codex-code-mode-host", "node_repl"]
     }
 
+    fn spare_helpers(&self) -> &[&str] {
+        &["codex-code-mode-host"]
+    }
+
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }

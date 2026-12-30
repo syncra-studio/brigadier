@@ -13,6 +13,17 @@ mod windows;
 #[cfg(windows)]
 pub use windows::*;
 
+/// A `grouped` or `alone` child that ends, with all it started, and is reaped however its owner
+/// lets go of it. Never waited on before: its pid is its own till then.
+pub struct Tree(pub std::process::Child);
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        kill_tree(self.0.id());
+        let _ = self.0.wait();
+    }
+}
+
 /// `Command::new` that opens no console window on Windows: the daemon and hosts have no console,
 /// so a console program they start plainly gets a window of its own.
 pub fn windowless(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
