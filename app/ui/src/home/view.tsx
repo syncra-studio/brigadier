@@ -225,7 +225,7 @@ export function HomeView(props: HomeProps) {
   const night = level && props.onOvernight && <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} />;
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
-      <ModelPill groups={props.groups ?? shown.current.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />
+      {!noAgent && <ModelPill groups={props.groups ?? shown.current.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />}
     </span>
   );
   const composer = (
