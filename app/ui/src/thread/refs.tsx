@@ -6,6 +6,7 @@ import { ChipContext, ComposerChip, type OpenKind } from "../components/composer
 import type { Chip } from "../components/composer/draft";
 import { openLink, swapped } from "../browser/links";
 import { ask, useFolderChat, useOnline, useRow } from "../daemon";
+import { reveal as showFile } from "../files/open-with";
 import { STATE_WORDS } from "../landing/pr-words";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import type { Pr } from "../panel/types";
@@ -20,7 +21,7 @@ import { menuSurface } from "../components/menu";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { urlOf } from "../session/files";
-import { pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../shared/markdown";
+import { LINE, pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../shared/markdown";
 import { pastedRef } from "../../../shared/prs";
 import { commandsByLabel, hitOf, lineOf, prNumber, SESSION_ID } from "../../../shared/refs";
 
@@ -72,8 +73,7 @@ function SessionRef({ id, plain, chip }: { id: string; plain: ReactNode; chip: (
  * any other file or folder outside the checkout in Finder; one in it in a preview tab.
  */
 export function openHit(owner: string, hit: Hit, line?: number) {
-  const failed = (reply: Record<string, any>) => !reply.ok && showToast(String(reply.error ?? `Couldn't open ${hit.path}`), { tone: "error" });
-  const reveal = () => void daemonRun(["attach", owner, "reveal", hit.at]).then(failed);
+  const reveal = () => void showFile(hit.at);
   if (hit.image) {
     // Its copy is this Mac's page's alone (`peek`), read anew each time. One the viewer can't draw (too large, unreadable,
     // not a picture after all) is still there: it shows in Finder, to open on the Mac.
@@ -83,14 +83,24 @@ export function openHit(owner: string, hit: Hit, line?: number) {
       else reveal();
     }, reveal);
   }
-  if (hit.outside) return reveal();
+  if (hit.outside || hit.folder) return reveal();
   openFile(owner, hit.path, { line, preview: true });
+}
+
+// A click can beat the batch, or the agent may have written the file since the last lookup.
+function resolveLink(owner: string, word: string) {
+  const path = word.replace(LINE, "");
+  ask({ op: "paths", owner, paths: [path] }, (reply) => {
+    const hit = reply.ok && hitOf<Hit>(reply.found, word);
+    if (hit) openHit(owner, hit, lineOf(word));
+    else showToast(reply.error ?? `Couldn't find ${path}`, { tone: "error", report: false });
+  });
 }
 
 /**
  * An answer's refs: the files and folders its words name in the session's checkout (Rust's, resolved live as it streams
  * and refreshed once whole), its PRs from the card's list, its sessions, its `/` commands and skills as the composer
- * lists them. A file draws as a link [D113]; the rest as the composer's chip; anything the session doesn't know stays text [D251].
+ * lists them. An explicit file link can be tried even before the lookup returns. Other unknown words stay text [D251].
  */
 export function AnswerRefs({ text, done, children }: { text: string; done: boolean; children: ReactNode }) {
   const session = useContext(SessionOfThread);
@@ -150,10 +160,9 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
       const line = lineOf(word);
       const hit = hitOf(found, word);
       if (hit?.folder && !hit.outside) return chip({ kind: "mention", id: hit.path, type: "folder", label: hit.path });
-      const file = hit && <FileRef word={label ?? word} open={() => openHit(owner, hit, line)} />;
-      if (hit?.image) return <ImageHoverCard owner={owner} at={hit.at}>{file as ReactElement}</ImageHoverCard>;
-      if (file) return file;
-      return null;
+      if (!hit && !label) return null;
+      const file = <FileRef word={label ?? word} open={() => hit ? openHit(owner, hit, line) : resolveLink(owner, word)} />;
+      return hit?.image ? <ImageHoverCard owner={owner} at={hit.at}>{file}</ImageHoverCard> : file;
     };
   }, [owner, prs, listed, found]);
   return <RefsContext value={value}>{children}</RefsContext>;

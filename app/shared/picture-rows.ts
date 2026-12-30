@@ -1,5 +1,5 @@
 // Pictures that follow each other in a reply are one row, which each app draws as its grid; one alone keeps its look.
-import { type Node, pathOf, VIDEO_FILE } from "./markdown";
+import { FILE_ADDRESS, type Node, pathOf, VIDEO_FILE } from "./markdown";
 
 /** A reply's picture as its markdown names it. */
 export type Named = { src: string; alt?: string };
@@ -11,7 +11,7 @@ const HOLDS = /^(ul|ol|li|blockquote)$/;
 const isImage = (node: Node): node is Image => {
   const src = node.tagName === "img" ? (node.properties as { src?: unknown }).src : undefined;
   // One on this computer, by its path: a web one is only a link.
-  return typeof src === "string" && /^(?:file:|(?![a-z][a-z\d+.-]*:|\/\/|#).)/i.test(src) && !VIDEO_FILE.test(pathOf(src));
+  return typeof src === "string" && (FILE_ADDRESS.test(src) || /^(?![a-z][a-z\d+.-]*:|\/\/|#)./i.test(src)) && !VIDEO_FILE.test(pathOf(src));
 };
 /** The pictures a row (`figure`) holds. */
 export const rowPictures = (row: Node | undefined): Named[] => (row?.children as Image[] | undefined)?.map(({ properties: { src, alt } }) => ({ src, alt })) ?? [];

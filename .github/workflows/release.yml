@@ -1,6 +1,6 @@
 name: Release
-# Builds each package on its own system's runner [D159, D160] and, for a version tag or a dispatch with publish on,
-# puts them all on one draft release, which the owner publishes (proposed). Signing and notarizing run
+# Builds each package on its own system's runner [D159, D160] and, for a nightly, beta or draft run,
+# puts them all on one release: a stable one stays a draft until the owner publishes it (proposed). Signing and notarizing run
 # only where their secrets are set; a draft needs GPG-signed checksums and both Mac packages signed and
 # notarized. Windows ships unsigned [D39].
 #
@@ -11,11 +11,10 @@ name: Release
 # - Stable release:
 #   1. Set the version to X.Y.Z in package.json and Cargo.toml's [workspace.package]
 #      (scripts/limits fails if they differ), run cargo check so Cargo.lock follows, and merge.
-#   2. Tag the merge vX.Y.Z and push the tag; wait for this workflow's draft release.
-#   3. Write the notes: what changed for users, in plain words. Publish it as the latest release.
+#   2. Actions › Release › Run workflow (mode: draft) on the merge; wait for the draft release.
+#   3. Write the notes: what changed for users, in plain words. Publish it as the latest release, which makes the tag.
+#   Never push the tag first: the releases feed lists a bare tag, and Beta updates then ask for files it doesn't have.
 on:
-  push:
-    tags: ["v*"]
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
@@ -99,7 +98,7 @@ jobs:
             prerelease=false
             case "${pkg_ver%%+*}" in *-*) prerelease=true ;; esac
             publish=false
-            if [ "${{ github.event_name }}" = "push" ] || [ "$mode" = "draft" ]; then publish=true; fi
+            if [ "$mode" = "draft" ]; then publish=true; fi
             {
               echo "run=true"
               echo "version=$pkg_ver"
