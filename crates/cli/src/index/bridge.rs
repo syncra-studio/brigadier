@@ -84,7 +84,7 @@ pub(super) fn mark(
         }
     }
     let live = e.marks.archived.is_none() && clear;
-    let reborn = matches!(row["rebirth"].as_str(), Some("cut" | "switch"));
+    let reborn = matches!(row["rebirth"].as_str(), Some("cut" | "switch" | "back"));
     let ended = matches!(
         state.as_str(),
         "idle" | "idle_jobs" | "stopped" | "failed" | "undelivered" | "interrupted"

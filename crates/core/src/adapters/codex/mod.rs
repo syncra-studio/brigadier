@@ -327,6 +327,11 @@ impl Adapter for Codex {
         rules::drive(input)
     }
 
+    #[rustfmt::skip]
+    fn looks(&self) -> &'static [&'static str] {
+        &["help", "features list", "mcp list", "mcp get", "login status"]
+    }
+
     /// What lands within 150 ms goes at once [D48].
     // shortcut: each its own `turn/steer`, back to back; merge them if Codex ever takes them apart.
     fn gather_ms(&self) -> u64 {

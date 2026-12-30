@@ -1,21 +1,14 @@
-//! The agent CLIs' guard [D175]: an agent's shell command that starts an agent CLI itself is refused,
-//! in every agent. Run that way it is unseen by Brigadier, outside its launch and on the user's own
-//! account; another agent's skill runs through `brigadier skill run`, other work through a worker.
-//! Brigadier's own launches (hosts, `skill run`, workers) start no shell command, so pass by.
+//! The guards on what an agent runs, in every agent: each its own part below, all of them read
+//! through one shell reader, here. Brigadier's own launches (hosts, `skill run`, workers) start no
+//! shell command, so pass by.
 
 pub mod asked;
 pub mod browser;
 pub mod device;
 pub mod line;
+pub mod shell;
 pub mod steer;
 pub mod worker;
-
-/// Its refusal, naming the CLI.
-pub fn refusal(cli: &str) -> String {
-    format!(
-        "Refused: `{cli}` is an agent's CLI, and an agent here never starts one itself: it would run unseen, on the user's account. Another agent's skill runs with `brigadier skill run <name>` (`brigadier skill` lists them); other work goes to a worker, `brigadier start`."
-    )
-}
 
 /// A heredoc body's mark, as the first character of its word.
 const BODY: char = '\0';
@@ -57,47 +50,6 @@ const BEFORE: [(&str, &[&str]); 20] = [
     ("do", &[]),
     ("!", &[]),
 ];
-
-/// The agent CLI `command` starts as a program of its own, by an adapter's name, its program's name
-/// or the file the user chose for it in Settings, if any. Each part between `;`, `&&`, `|`, `(`, a
-/// backtick or a new line outside quotes, and each `$(…)` in double quotes, is read, past `NAME=value`s
-/// redirections and wrappers (`command` too, but not its `-v` look-up); `sh -c`'s, `env -S`'s and
-/// `eval`'s script too, and a heredoc a shell reads; a comment, or a heredoc another program reads, isn't.
-// shortcut: a program an interpreter starts (python's subprocess, node's spawn) isn't read, nor a `$(…)` in an
-// unquoted heredoc's body, nor a heredoc piped into a shell; a PATH shim would catch them. A `case`
-// pattern (`claude|codex)`) reads as a command and is refused; upgrade if a real script hits it.
-pub fn starts_agent(command: &str) -> Option<String> {
-    let names: Vec<String> = (super::all().into_iter())
-        .filter(|a| a.name() != "fake")
-        .flat_map(|a| {
-            let chosen = super::setup::chosen(a.name())
-                .and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()));
-            [
-                Some(a.name().to_string()),
-                Some(a.bin().0.to_string()),
-                chosen,
-            ]
-        })
-        .flatten()
-        .filter(|n| !n.is_empty())
-        .collect();
-    started(
-        command,
-        &|file, words| {
-            if !names.contains(&file.to_string()) {
-                return None;
-            }
-            let rest: Vec<String> = words.collect();
-            let info_only = !rest.is_empty()
-                && rest
-                    .iter()
-                    .all(|w| matches!(w.as_str(), "--version" | "-V" | "--help" | "-h"));
-            (!info_only).then(|| file.into())
-        },
-        0,
-        false,
-    )
-}
 
 /// What of `command` can run: all of it, as written, but a lone brief to Brigadier (a worker's brief,
 /// a message, a note) is words, which may name what the reader mustn't run [D28]. Beside anything
@@ -174,7 +126,14 @@ fn lone(command: &str, depth: u8) -> Option<String> {
     Some(kept.join(" ; "))
 }
 
-/// What a program `command` starts, with its words, gives `found`, as `starts_agent` reads it.
+/// What a program `command` starts, with its words, gives `found`. Each part between `;`, `&&`, `|`,
+/// `(`, a backtick or a new line outside quotes, and each `$(…)` in double quotes, is read, past
+/// `NAME=value`s, redirections and wrappers (`command` too, but not its `-v` look-up); `sh -c`'s,
+/// `env -S`'s and `eval`'s script too, and a heredoc a shell reads; a comment, or a heredoc another
+/// program reads, isn't.
+// shortcut: a program an interpreter starts (python's subprocess, node's spawn) isn't read, nor a `$(…)` in an
+// unquoted heredoc's body, nor a heredoc piped into a shell; a PATH shim would catch them. A `case`
+// pattern (`claude|codex)`) reads as a command and is refused; upgrade if a real script hits it.
 pub(crate) type Found<'a> = &'a dyn Fn(&str, std::vec::IntoIter<String>) -> Option<String>;
 
 pub(crate) fn started(
@@ -187,7 +146,7 @@ pub(crate) fn started(
 }
 
 /// `started`, giving `writes` too each part's words whole, a nested shell's or `eval`'s script's as
-/// well: its redirections, a lone or leading one too, before `found` drops them.
+/// well: its redirections too, which `found` never gets.
 pub(crate) fn scan(
     command: &str,
     found: Found,
@@ -289,8 +248,9 @@ pub(crate) fn scan(
                     .then(|| scan(&script, found, writes, depth + 1, windows_paths))
                     .flatten();
             }
-            // `command -v claude` only looks it up; `command claude` runs it.
-            if file == "command" && words.clone().next().is_some_and(|w| w == "-v" || w == "-V") {
+            // `command -v claude` (`-pv`) only looks it up; `command claude` runs it.
+            let looks = |w: String| w.starts_with('-') && w.contains(['v', 'V']);
+            if file == "command" && words.clone().next().is_some_and(looks) {
                 return None;
             }
             if let Some((_, options)) = BEFORE.iter().find(|(w, _)| *w == file) {
@@ -300,10 +260,24 @@ pub(crate) fn scan(
             if assigns || word.starts_with('-') || length || file == "command" {
                 continue;
             }
-            return found(&file, words);
+            return found(&file, arguments(words));
         }
         None
     })
+}
+
+/// A program's `words` as it gets them, its redirections and their files gone. One with a space in
+/// it was quoted, so is text.
+fn arguments(mut words: std::vec::IntoIter<String>) -> std::vec::IntoIter<String> {
+    let mut own = vec![];
+    while let Some(word) = words.next() {
+        match redirection(&word).filter(|_| !word.contains(char::is_whitespace)) {
+            Some(true) => _ = words.next(),
+            Some(false) => {}
+            None => own.push(word),
+        }
+    }
+    own.into_iter()
 }
 
 /// A redirection word (`2>/dev/null`, `>`): whether its target is the next word.
@@ -340,6 +314,13 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
     let mut i = 0;
     while let Some(&ch) = c.get(i) {
         i += 1;
+        // `>"a file"`, `>a\ file`: its target a word of its own, as after a space.
+        if quote.is_none()
+            && !(ch.is_whitespace() || "<>&|(#".contains(ch) || word.ends_with('&'))
+            && redirection(&word) == Some(true)
+        {
+            words.push(std::mem::take(&mut word));
+        }
         match (quote, ch) {
             (Some('\''), '\'') => quote = None,
             (Some('\''), ch) => word.push(ch),

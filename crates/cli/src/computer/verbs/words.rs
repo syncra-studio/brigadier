@@ -14,14 +14,21 @@ pub(super) struct Words<'a> {
 }
 
 pub(super) fn words(args: &[String]) -> Result<Words<'_>, Value> {
+    // `--asked "<words>"` may come before the verb.
+    let at = if args.get(1).is_some_and(|a| a == "--asked") {
+        3
+    } else {
+        1
+    };
     let mut w = Words {
-        verb: args.get(1).map_or("", String::as_str),
+        verb: args.get(at).map_or("", String::as_str),
         rest: vec![],
         values: HashMap::new(),
         flags: HashSet::new(),
     };
     let wrong = |why: &str| refuse(&taught(why, super::HELP, args));
-    let mut it = args.iter().skip(2).map(String::as_str);
+    let before = args.iter().take(at).skip(1);
+    let mut it = before.chain(args.iter().skip(at + 1)).map(String::as_str);
     while let Some(a) = it.next() {
         match a {
             "--window" | "--query" | "--pages" | "--stdin" | "--at" | "--region" | "--asked" => {

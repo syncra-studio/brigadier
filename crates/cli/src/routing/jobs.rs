@@ -209,7 +209,6 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
 
 /// Model IDs of `agent` referenced by saved jobs, the old quick row, static seeds, or Git writer.
 pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
-    scores::use_dir(data);
     let saved = read(&data.join(FILE));
     let mut ids: Vec<String> = if saved["jobs"].is_array() {
         all(&saved, &[])

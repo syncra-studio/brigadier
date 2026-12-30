@@ -104,7 +104,11 @@ pub(super) fn put_up(
     }
     let call = key.as_ref().map_or(question, |k| k.2.as_str());
     let ask = Ask {
-        event: "browser",
+        // The app opens the secure form by this start of its card's id.
+        event: match approved["secureForm"] == true {
+            true => "browser-secret",
+            false => "browser",
+        },
         key: json!([me, tab, call, on]).to_string(),
         about: json!({"tab": tab, "page": on}),
         question,

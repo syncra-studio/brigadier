@@ -23,6 +23,12 @@ fn carry_on(moved: &str, next: bool) -> String {
 /// What the same agent is told when a stricter level stopped its running step [D17, D70].
 pub const STRICTER: &str = "[The permission level became stricter, so the running step was stopped. A step that stop cut may read as refused or rejected; nobody refused it: redo it under the new level if still needed. Carry on from where you stopped: a reply cut off goes on from its last word, none of it repeated. Don't redo anything you already did.]";
 
+/// What the working agent is told, once, when another agent or account is picked for its chat.
+pub const HAND_OVER: &str = "[The user picked another agent or account for this chat, so it takes over from here. Finish the step you are on and start no new one. Wait for any command still running, or stop it if it never ends by itself, such as a server, and name it. Then say in a few lines what is done, what is left and what comes next, and end your turn. The new agent reads this chat and carries on by itself.]";
+
+/// What it's told when the user picked it again after it handed over, before the other took it.
+pub const BACK: &str = "[The user switched back before the other agent took over, so this chat stays yours. Carry on from where you stopped; don't redo anything already done. If all of it is done, say so in one line.]";
+
 /// Where the session goes: a backend, its account ("" is the computer's login), and its model
 /// when it changes; `label` and `from` name both sides (the model apart) for the thread's row.
 pub struct Target<'a> {
@@ -199,8 +205,9 @@ pub fn switch(
     if let Some(m) = to.model {
         run.model = Some(m.into());
     }
-    if let Some(e) = to.effort {
-        run.effort = Some(e.into());
+    // An automatic move to another agent's model never takes the effort last used there.
+    if to.effort.is_some() || auto && to.backend != from {
+        run.effort = to.effort.map(String::from);
     }
     if let Some(p) = pick {
         (run.effort, run.fast) = (p.effort.clone(), p.fast);
@@ -241,10 +248,10 @@ pub fn switch(
     if let Some(parts) = replay.map(|m| m.parts).filter(|p| !p.is_null()) {
         req["parts"] = parts;
     }
-    crate::rewind::records::switched(spec, f, &cid);
     if !still() {
         return json!({"ok": false, "error": "off", "message": "Automatic switching was turned off."});
     }
+    crate::rewind::records::switched(spec, f, &cid);
     let mut reply =
         crate::host::accounts::launch(&run, call, req).unwrap_or_else(crate::send::unanswered);
     if reply["error"] == "changed" {
@@ -253,8 +260,8 @@ pub fn switch(
     reply
 }
 
-/// The user's next message after picking another agent (`to`, its model and effort) [D90, D129]:
-/// the input's `switch` and what the CLI is sent, the hand-off and then the user's own words. The
+/// The first input after picking another agent (`to`, its model and effort) [D90, D129]: its
+/// `switch` and what the CLI is sent, the hand-off and then the user's own words, if any. The
 /// log keeps only the words. A new conversation on `to`'s current account; its row says so.
 #[allow(clippy::too_many_arguments)]
 pub fn picked(
@@ -280,7 +287,7 @@ pub fn picked(
         (from_label, to_label) = (p.from_label.clone(), p.to_label.clone());
     }
     let account = (p.account.as_deref()).or(f.accounts.get(to).map(String::as_str));
-    // None of the user's words: picked mid-turn, it takes over right after that turn ended [D98].
+    // None of the user's words: picked mid-turn, it takes over once that turn ended [D98].
     let why = if text.is_empty() {
         "switched"
     } else {
@@ -317,10 +324,7 @@ pub fn picked(
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
         "to": {"backend": to, "account": account.unwrap_or(""), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
         "auto": false, "fresh": true, "why": "picked", "note": format!("Switched to {to_label} · {}", p.name),
-        "from_label": from_label, "to_label": to_label,
-        // Only the reply to a hand-off after a turn ended done is kept out; one that carries on
-        // unfinished work owes the user its answer [D76].
-        "quiet": text.is_empty() && last["outcome"] == "done"});
+        "from_label": from_label, "to_label": to_label});
     // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D210].
     let sent = match text.is_empty() || alone {
         true => seed,

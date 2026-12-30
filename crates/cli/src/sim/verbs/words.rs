@@ -22,10 +22,7 @@ impl Words<'_> {
             Some(_) => asked::NOT_QUOTED,
             None => "",
         };
-        format!(
-            "{wrong}Only if the user asked for {what}, add --asked and, {}.",
-            asked::QUOTE
-        )
+        wrong.to_string() + &asked::way(what, asked::FLAG)
     }
 
     pub fn get(&self, name: &str) -> Option<&str> {

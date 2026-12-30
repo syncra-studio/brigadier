@@ -49,7 +49,7 @@ impl Fold {
         self.agents.clear();
         self.pending = Default::default();
         self.unsettled();
-        self.halt();
+        self.halt(&item["by"]);
         self.close_all("stopped", item["by"].clone(), ts)
     }
 

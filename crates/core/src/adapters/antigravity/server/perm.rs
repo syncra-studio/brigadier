@@ -1,10 +1,9 @@
 //! Handles incoming ACP requests: `elicitation/create` forms go to their own module, and
-//! `session/request_permission`: sealed veto, D28
-//! computer-use, agent-spawn, device and kill-by-name guards, native `interaction_*` questions, live Full/Auto grants,
+//! `session/request_permission`: sealed veto, the guards on a command or device tool, native `interaction_*` questions, live Full/Auto grants,
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::{antigravity::hooks, claude, guard};
+use crate::adapters::{antigravity::hooks, guard};
 use brigadier_frames::commands::asked_line;
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
@@ -39,12 +38,9 @@ fn handle_request(st: &mut State, v: Value) {
         respond_perm(st, rid, deny_id);
         return;
     }
-    // Computer-use (osascript/cliclick) and raw agent CLI spawn guards.
     let cmd = command(&tc["rawInput"]).unwrap_or("");
-    // A device opened, booted or driven past `brigadier sim`, while Simulators is on and the user
-    // didn't ask for it; a kill by name.
     let data = st.session_dir.parent().and_then(|p| p.parent());
-    let sims = || data.is_none_or(crate::mods::simulators_on);
+    let data = data.unwrap_or(Path::new(""));
     // An MCP tool that runs a device outside Brigadier: by ACP's `name`, else its title's
     // (`boot_sim(simulatorId: …)`). Only an MCP server's: a question's or a file's title is prose.
     let title = s(tc, &["title"]).split('(').next().unwrap_or("");
@@ -52,13 +48,10 @@ fn handle_request(st: &mut State, v: Value) {
     let mcp = tc["_meta"]["mcpServerName"].is_string();
     // Its reason goes with agy's next step, as a user's deny's does: the reply here takes none.
     let why = match cmd.is_empty() {
-        true => mcp
-            .then(|| guard::device::mcp(tool, guard::device::SHELL))
-            .flatten(),
-        false => guard::device::refused(cmd, Some(&st.session_dir)),
+        true => (guard::device::mcp(tool).filter(|_| mcp && crate::mods::simulators_on(data)))
+            .and_then(|why| guard::asked::unless(&why, &[], guard::asked::TOOL, None)),
+        false => guard::shell::refused(cmd, data, Some(&st.session_dir)),
     }
-    .filter(|_| sims())
-    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd, data)).flatten())
     .or_else(|| {
         // A worker's destructive git, or a change to a worktree not its own: ACP's kind names a
         // file's edit, delete or move.
@@ -190,17 +183,6 @@ pub(super) fn cancel(st: &mut State) {
         );
         emit("brigadier.resolved", json!({"id": id}));
     }
-}
-
-/// A shell command another guard refuses, with its reason: the user's apps driven in front of
-/// them, an agent's CLI started, a kill by name, a page opened in another browser, a commit that
-/// credits an agent.
-fn guarded(cmd: &str, data: Option<&Path>) -> Option<String> {
-    (claude::hooks::drives(cmd).then(|| claude::hooks::refusal(data.unwrap_or(Path::new("")))))
-        .or_else(|| guard::starts_agent(cmd).map(|cli| guard::refusal(&cli)))
-        .or_else(|| guard::steer::kills(cmd))
-        .or_else(|| guard::browser::opens(cmd))
-        .or_else(|| guard::steer::attribution(cmd))
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {

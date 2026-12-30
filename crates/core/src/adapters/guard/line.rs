@@ -11,14 +11,21 @@ use crate::agent::{Runs, filter, piped, plain_words, runs};
 pub fn calls(line: &str, auto: bool) -> bool {
     let mut any = false;
     let words = |s: &str| plain_words(s).filter(|w| !w.is_empty());
+    // Only to and from `/dev/null`: a file's name says nothing of what it holds.
     fn quiet(mut s: &str) -> &str {
-        while let Some(r) = [" 2>&1", " >/dev/null", " 2>/dev/null"]
-            .iter()
-            .find_map(|r| s.strip_suffix(r))
-        {
-            s = r.trim_end();
+        const NULL: [&str; 9] = [
+            " 2>>", " 1>>", " &>>", " >>", " 2>", " 1>", " &>", " >", " <",
+        ];
+        let ends =
+            |s: &'_ str, all: &[&str]| all.iter().find(|r| s.ends_with(**r)).map(|r| r.len());
+        loop {
+            let to = s.strip_suffix("/dev/null").map_or("", str::trim_end);
+            s = match (ends(s, &[" 2>&1", " 1>&2", " >&2"]), ends(to, &NULL)) {
+                (Some(n), _) => s[..s.len() - n].trim_end(),
+                (_, Some(n)) => to[..to.len() - n].trim_end(),
+                _ => return s,
+            };
         }
-        s
     }
     for step in steps(line).into_iter().filter(|s| !s.trim().is_empty()) {
         // Its new lines are inside quotes, a brief's: `steps` cut at every other one.

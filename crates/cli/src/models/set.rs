@@ -11,7 +11,7 @@ use std::path::Path;
 /// `set <session> --agent B --model M [--effort E] [--fast] --op OP` [D129]: the
 /// conversation's own agent takes M, E and the fast tier (where M has one) live [D17];
 /// another agent is picked, and the next message goes to it in a new conversation with the
-/// hand-off, or right after the running turn ends [D90, D98]; so is another login of its agent
+/// hand-off, or the running turn hands over to it [D90]; so is another login of its agent
 /// (`--account A`, "" the computer's login) [D226]. `--look` writes nothing: it says which
 /// servers and connectors that login gains and loses, for the user's yes first [D225]. Checked
 /// against B's last check in the session's folder. One note in the log carries it, with the app's

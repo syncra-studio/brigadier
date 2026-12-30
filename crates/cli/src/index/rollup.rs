@@ -126,7 +126,7 @@ pub fn end_lost(data: &Path, id: &str, thread: &mut Thread, stuck: bool) {
         return;
     }
     let due = core::load(data, id).map(|s| core::rebirth::due(&s, f));
-    let cuts = stuck || !matches!(due, Ok(Some("cut" | "switch")));
+    let cuts = stuck || !matches!(due, Ok(Some("cut" | "switch" | "back")));
     thread.unwoken(live.child.is_some(), cuts, live.now);
 }
 

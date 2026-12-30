@@ -81,6 +81,19 @@ pub(super) fn next(
                 "{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again."
             )
         }
+        "switched" => {
+            let asked = newest.map_or(String::new(), |n| {
+                format!(" of the newest message ({id}#{})", n.at)
+            });
+            let check = if branch.is_empty() {
+                "Carry on"
+            } else {
+                "Check `git status` first, then carry on"
+            };
+            format!(
+                "The user moved this chat to you in the middle of the work. Brigadier asked the agent before you to finish its step and end its turn, and its last reply says where the work stands; nobody stopped or refused anything. {check} with the next step{asked}; don't redo what's done. If everything asked is done, say so in one line."
+            )
+        }
         "lost" | "picked" | "forked" if ahead => {
             "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into()
         }

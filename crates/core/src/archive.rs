@@ -315,19 +315,6 @@ pub fn answer(item: &Value) -> Option<String> {
     Some(text).filter(|t| !t.trim().is_empty())
 }
 
-/// What the user still says in session `dir`, as `plain` text: their messages and card answers,
-/// none a rewind dropped.
-pub fn user_said(dir: &Path) -> Vec<String> {
-    let mut all = vec![];
-    let _ = crate::rewind::read_said(dir, |i| {
-        if i["kind"] == "input" && i["origin"] == "user" {
-            let text = answer(i).unwrap_or_else(|| i["text"].as_str().unwrap_or("").into());
-            all.push(plain(&text));
-        }
-    });
-    all
-}
-
 /// Lowercase text with its whitespace collapsed, for matching the user's words.
 pub fn plain(t: &str) -> String {
     t.split_whitespace()

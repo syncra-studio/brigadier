@@ -264,7 +264,7 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         .filter_map(|n| n["made"]["said"].as_u64())
         .max();
     if no_here.is_some() || offer::declined(data, f.id) {
-        let said = archive::user_said(&spec.dir);
+        let said = core::adapters::guard::asked::user_said(&spec.dir);
         let since = said.get(no_here.unwrap_or(0) as usize..).unwrap_or(&[]);
         if !archive::quoted(since, quote) {
             return Err("The user said Not now to this. Go on without it and don't offer it again. Only if they ask for it since: add --asked \"<their words>\".".into());

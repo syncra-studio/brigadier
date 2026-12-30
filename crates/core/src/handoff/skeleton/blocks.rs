@@ -1,7 +1,7 @@
 //! Per-turn rendering and deterministic receipts for skeleton hand-off packets.
 
 use super::super::Past;
-use super::super::records::{failure, key};
+use super::super::records::{ANSWERED, failure, key};
 use super::super::text::{head, tail};
 use super::fact::{Fact, FactOpen, Facts, LONG_FACT, report};
 use crate::Spec;
@@ -106,6 +106,9 @@ fn brief_out(out: &str, ends: bool) -> String {
     if o.is_empty() {
         return o;
     }
+    if o.starts_with(ANSWERED) {
+        return format!(" {o}");
+    }
     if let Some((size, _)) = o.split_once("; whole output:") {
         let size = size.strip_prefix("returned ").unwrap_or(size).trim();
         // An end that is one long word is a file's bytes, not words.
@@ -132,10 +135,12 @@ fn keep_step(e: &Entry, outcome: Option<&str>) -> bool {
         || first.contains("brigadier check")
         || first.contains("brigadier start")
         || first.contains("brigadier send")
+        || e.out.starts_with(ANSWERED)
 }
 
 /// Flushes a contiguous run of tool entries, collapsing runs of 3+ older routine read/shell steps
-/// into one line while preserving edits, failures, images, key commands, and the newest 3 steps.
+/// into one line while preserving edits, changing commands, subagents' answers, failures, images,
+/// key commands, and the newest 3 steps.
 /// The last `ENDS` steps since the newest message that set a task show their output's end.
 fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &Entry)>) {
     if buf.is_empty() {
@@ -172,7 +177,7 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
         let next_err = buf
             .get(i + 1)
             .is_some_and(|(_, n)| matches!(n.from, "error" | "cut" | "stopped" | "led"));
-        if i >= tail_from || next_err || keep_step(e, outcome) {
+        if i >= tail_from || next_err || p.changed.contains(&orig) || keep_step(e, outcome) {
             emit_skipped(cur, &mut skipped);
             let mut line = receipt(spec, e, orig >= last);
             // A step that failed beside others: the line above isn't its own.
@@ -193,7 +198,7 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
 
 /// One-line deterministic receipt for a tool step: what it ran, the files it changed, and its
 /// compact output size with one reference that opens it whole; a step that didn't finish says how.
-pub(super) fn receipt(spec: &Spec, e: &Entry, ends: bool) -> String {
+fn receipt(spec: &Spec, e: &Entry, ends: bool) -> String {
     let (id, cwd) = (spec.id.as_str(), spec.cwd.as_str());
     let first = rel(cwd, e.text.lines().next().unwrap_or(""));
     let files: Vec<&str> = e.files.iter().map(|f| rel(cwd, f)).collect();

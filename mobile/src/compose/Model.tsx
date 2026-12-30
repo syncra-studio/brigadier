@@ -3,7 +3,7 @@
 // ID first (switch-agent.tsx, rows.rs `set`); a worker's shown but fixed [D293].
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
-import { asGroups, choiceOf, loadModels, loginOf, type ModelChoice, type ModelGroup, type ModelRow, modelScope, retiringOf, retiringWords, setArgs } from "../../../app/shared/session/model";
+import { asGroups, choiceOf, loadModels, type ModelChoice, type ModelGroup, type ModelRow, modelScope, retiringOf, retiringWords, setArgs } from "../../../app/shared/session/model";
 import { loginName as nameLogin, trackSet } from "../../../app/shared/session/start";
 import { signed } from "../act/act";
 import { Bolt } from "../../../app/ui/src/icons";
@@ -17,11 +17,11 @@ import type { Runner } from "../../../app/shared/session/run";
 import { forMac, modelPicks, newId, sayProblem } from "./state";
 import { effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
-import { accountChoices, accountId, effectiveAccount, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
+import { accountChoices, accountId, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
 import type { Connections } from "../../../app/shared/words";
 import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
-import { asksSwitch, pickedLine, usePending } from "../../../app/shared/session/picks";
+import { asksSwitch, choiceOn, loginShown, pickedLine, usePending } from "../../../app/shared/session/picks";
 
 
 
@@ -102,13 +102,8 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   const pickLogin = (provider: string, account: string, choice?: ModelChoice) => {
     const targetGroup = ownGroups?.find((each) => each.provider === provider);
     const firstModel = targetGroup?.models.find((each) => each.default && !each.legacy) ?? targetGroup?.models.find((each) => !each.legacy) ?? targetGroup?.models[0];
-    const targetChoice = choice ?? (real?.provider === provider
-      ? real
-      : provider === row?.backend && row?.model
-        ? { provider: row.backend, model: row.model, effort: row.effort ?? null, fast: row.fast === true }
-        : firstModel
-          ? { provider, model: firstModel.id, effort: firstModel.defaultEffort ?? null }
-          : null);
+    const targetChoice = choice ?? choiceOn(provider, real, row)
+      ?? (firstModel ? { provider, model: firstModel.id, effort: firstModel.defaultEffort ?? null } : null);
     if (!targetChoice) return;
     if (provider !== row?.backend) setOtherAccounts((was) => ({ ...was, [provider]: account }));
     const op = newId();
@@ -189,13 +184,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
           value={value}
           accounts={accounts}
           logins={loginsOf}
-          on={(provider) => {
-            const agent = accounts?.find((each) => each.name === provider && each.accounts);
-            if (provider === row?.backend) return pending?.account !== undefined && pending.choice.provider === provider ? accountId(agent, pending.account) : loginOf(row, own);
-            if (pending?.account !== undefined && pending.choice.provider === provider) return accountId(agent, pending.account);
-            if (picked?.backend === provider && picked.account != null) return accountId(agent, picked.account);
-            return otherAccounts[provider] ?? (agent ? accountId(agent, effectiveAccount(agent) ?? "") : undefined);
-          }}
+          on={(provider) => loginShown(accounts, provider, row, pending, otherAccounts[provider])}
           onLogin={pickLogin}
           onPick={change}
           onClose={() => setOpen(false)}

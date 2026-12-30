@@ -473,13 +473,6 @@ impl Fold {
         Some(woke).filter(|w| !w.is_empty()).unwrap_or(last)
     }
 
-    /// A Stop between turns ends the wait to resume the one the network cut [D339].
-    pub(super) fn halt(&mut self) {
-        if let Some(l) = self.last.as_mut().filter(|_| self.turn.is_none()) {
-            l["halted"] = true.into();
-        }
-    }
-
     /// The app's quit stopped the turn that ended last: it offers Resume when the app opens again.
     pub(super) fn quit(&mut self) {
         if let Some(l) = self.last.as_mut().filter(|_| self.turn.is_none()) {

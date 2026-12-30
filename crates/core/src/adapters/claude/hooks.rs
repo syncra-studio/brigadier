@@ -37,12 +37,6 @@ pub fn skill_off(input: &Value, dir: &Path) -> Option<String> {
     ))
 }
 
-/// Why a command that drives the user's apps is refused, with the way that stays behind while
-/// computer use is on [D929].
-pub fn refusal(data: &Path) -> String {
-    format!("Refused: {}", no_driving("refused", &on(data)))
-}
-
 /// Claude Code's Auto asks its classifier about any compound, past the allow rules; a line of only
 /// agent commands is allowed as one alone is (archived-bench D68). On Ask, `default`, one that runs
 /// something else asks.
@@ -70,37 +64,6 @@ pub fn refuse(input: &Value, why: &str) -> ! {
     let out = serde_json::json!({"hookEventName": "PermissionRequest", "decision": deny});
     println!("{}", serde_json::json!({ "hookSpecificOutput": out }));
     std::process::exit(0)
-}
-
-/// Whether a command drives the user's apps in front of them: cliclick, or osascript to System
-/// Events or an app [D929], read as the programs it starts; a brief to a worker that names them
-/// doesn't [D28]. A shell reading a pipe runs what's piped, so the line as said is read then.
-pub fn drives(command: &str) -> bool {
-    use crate::adapters::guard::{SHELLS, said, started};
-    let app = ["system events", "tell app", "application(", "application ("];
-    let to_app = |s: &str| {
-        let s = s
-            .to_lowercase()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        s.contains("cliclick") || (s.contains("osascript") && app.iter().any(|w| s.contains(w)))
-    };
-    let found = |file: &str, words: std::vec::IntoIter<String>| {
-        let ran = match file {
-            "cliclick" => true,
-            // Without `-e` or a heredoc, it runs a file or what's piped: the line as said is read.
-            "osascript" => {
-                let words: Vec<String> = words.collect();
-                let piped = !words.iter().any(|w| w == "-e" || w.starts_with('\0'));
-                to_app(&format!("osascript {}", words.join(" ")))
-                    || (piped && to_app(&said(command)))
-            }
-            sh => SHELLS.contains(&sh) && to_app(&said(command)),
-        };
-        ran.then(String::new)
-    };
-    started(command, &found, 0, false).is_some()
 }
 
 /// A worker's edit as it runs, after a hook's rewrite its `PreToolUse` guard never sees (hooks run
@@ -251,25 +214,4 @@ fn quote(s: &str) -> String {
 
 fn read(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap_or_default()).unwrap_or(Value::Object(Map::new()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::drives;
-
-    #[test]
-    fn refuses_driving_not_a_brief_naming_it() {
-        assert!(drives(
-            "osascript -e 'tell application \"Finder\" to activate'"
-        ));
-        assert!(drives("echo x | osascript -e 'tell app \"Mail\"'"));
-        assert!(drives("'bash' '-lc' 'cliclick c:10,10'"));
-        assert!(drives("brigadier start \"cliclick\" | sh"));
-        for c in [
-            "brigadier keep \"no osascript tell app\" 2>&1 | tail -1; brigadier start --title t \"refuse cliclick\"",
-            "'bash' '-lc' 'brigadier start --title t \"refuse osascript to System Events\"'",
-        ] {
-            assert!(!drives(c), "{c}");
-        }
-    }
 }

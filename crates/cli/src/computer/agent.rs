@@ -48,9 +48,9 @@ fn outside(data: &Path, me: &str, args: &[String]) -> Option<Value> {
     let name = path
         .file_name()
         .map_or(app.clone(), |n| n.to_string_lossy().into());
-    let refused = device::outside_app(&name)
-        && crate::mods::simulators_on(data)
-        && !crate::routing::asked::user_asked(&brigadier_core::session_dir(data, me), args);
+    if !(device::outside_app(&name) && crate::mods::simulators_on(data)) {
+        return None;
+    }
     let way = device::sim_verbs(&["show", "snapshot", "tap", "type"]);
-    refused.then(|| crate::agent::refuse(&device::outside(&name, &way, "add --asked")))
+    crate::routing::asked::unless(data, me, args, &device::outside(&name, &way))
 }

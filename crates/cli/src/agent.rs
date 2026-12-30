@@ -494,7 +494,7 @@ fn device_tool(data: &Path, me: &str, args: &[String]) -> Option<Value> {
     let ["call", _, tool, ..] = words[..] else {
         return None;
     };
-    let why = brigadier_core::adapters::guard::device::mcp(tool, "add --asked")?;
-    let asked = crate::routing::asked::user_asked(&brigadier_core::session_dir(data, me), args);
-    (crate::mods::simulators_on(data) && !asked).then(|| refuse(&why))
+    let why = core::adapters::guard::device::mcp(tool);
+    let why = why.filter(|_| crate::mods::simulators_on(data))?;
+    crate::routing::asked::unless(data, me, args, &why)
 }

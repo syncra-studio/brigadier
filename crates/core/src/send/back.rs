@@ -67,7 +67,8 @@ pub(super) fn unconfirmed(
         let took = resume.is_some_and(|id| a.accepted(&run, id, cid));
         // A worker's question goes again from its own record, once this one is settled as unread.
         let asks = (input["origin"].as_str()).is_some_and(|o| o.starts_with("result:asks:"));
-        if took || asks {
+        // An ask to hand over is over with the agent it went to.
+        if took || asks || cid.starts_with(crate::rebirth::ASK) {
             let note = match took {
                 true => json!({"event": "confirmed", "cid": cid, "how": "accepted"}),
                 false => json!({"event": "confirmed", "cid": cid, "error": "unconfirmed"}),

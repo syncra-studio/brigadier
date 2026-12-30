@@ -54,9 +54,11 @@ impl OpenCode {
             rules += SERVERS;
         }
         rules += &crate::library::listed(spec, &[]);
-        if std::fs::write(&style, crate::agent::standing(spec, &rules)).is_ok() {
-            env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
+        // Its guard is in the config, so that goes in even where the rules can't be written.
+        if let Err(e) = std::fs::write(&style, crate::agent::standing(spec, &rules)) {
+            eprintln!("OpenCode wasn't given its rules: {e}");
         }
+        env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
         env
     }
 
@@ -458,6 +460,17 @@ impl Adapter for OpenCode {
     /// Its server's own command (research/opencode §built-ins).
     fn review(&self) -> Option<&'static str> {
         Some("review")
+    }
+
+    fn looks(&self) -> &'static [&'static str] {
+        &[
+            "-v",
+            "models",
+            "auth list",
+            "mcp list",
+            "agent list",
+            "stats",
+        ]
     }
 
     fn plugins(&self, _spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
