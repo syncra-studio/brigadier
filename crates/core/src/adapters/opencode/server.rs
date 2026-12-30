@@ -295,7 +295,7 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
     let kind = v["type"].as_str().unwrap_or("").to_string();
     match kind.as_str() {
         "permission.asked"
-            if granted(&st.grants, d) || inside(&st.rules, &st.dir, &st.writes, d) =>
+            if granted(&st.grants, d) || inside(&st.rules, &st.own, &st.dir, &st.writes, d) =>
         {
             let d = d.clone();
             drop(st);

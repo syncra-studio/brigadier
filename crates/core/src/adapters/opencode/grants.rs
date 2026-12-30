@@ -156,8 +156,15 @@ pub(super) fn drawings(spec: &crate::Spec) -> Vec<Value> {
 
 /// Whether a shell ask only the Auto path rules made names nothing outside the project and the
 /// folders it may write: each path, resolved against the project, stays inside one [D130, D152,
-/// C82]. A risky command's own later rule still asks, and so does one `brigadier` runs for it.
-pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -> bool {
+/// C82]. A risky command's own later rule still asks, so does one `brigadier` runs for it, and so
+/// does a rule of the user's `own`, though written as one of these.
+pub(super) fn inside(
+    rules: &Value,
+    own: &[Value],
+    dir: &str,
+    writes: &[String],
+    ask: &Value,
+) -> bool {
     let rules = rules.as_array().map_or(&[][..], Vec::as_slice);
     let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
     let last = |r: &str| {
@@ -184,7 +191,7 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
         last(r).is_some_and(|x| {
             let by = text(x, "resource");
             let mut judged = super::control::PATHS.iter().chain(super::control::RUNS);
-            text(x, "effect") == "allow" || judged.any(|p| *p == by) && paths(r)
+            text(x, "effect") == "allow" || !own.contains(x) && judged.any(|p| *p == by) && paths(r)
         })
     };
     // Each part of the line `brigadier check` or `preview` runs; one of these started inside it asks.
@@ -206,6 +213,7 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
         crate::adapters::guard::scan(&line, &nested, Some(&part), 0, cfg!(windows))
     };
     ask["action"] == "shell"
+        && ask["metadata"]["required"] != true
         && !dir.is_empty()
         && !resources.is_empty()
         && resources.iter().all(|r| {
@@ -336,7 +344,5 @@ fn matches(pattern: &str, value: &str) -> bool {
         }
     }
     let (p, v) = (norm_chars(pattern), norm_chars(value));
-    go(&p, &v)
-        || p.strip_suffix(&[' ', '*'])
-            .is_some_and(|bare| bare == v.as_slice())
+    go(&p, &v) || p.strip_suffix(&[' ', '*']).is_some_and(|bare| go(bare, &v))
 }
