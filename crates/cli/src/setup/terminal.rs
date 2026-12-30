@@ -172,3 +172,14 @@ pub fn close(data: &Path, id: &str) -> io::Result<()> {
         _ => Ok(()),
     }
 }
+
+/// The app's quit: each ended setup run's host goes, its folder kept so a failed one still says why
+/// when the app opens again. One still going is left: an install cut short could break the CLI.
+pub(crate) fn release_ended(data: &Path) {
+    for entry in (fs::read_dir(data.join("setup")).into_iter().flatten()).flatten() {
+        let id = format!("{SETUP}{}", entry.file_name().to_string_lossy());
+        if !super::state::runs(data, &id).0 {
+            let _ = owner::release(data, &id);
+        }
+    }
+}

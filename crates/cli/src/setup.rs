@@ -25,7 +25,7 @@ mod test_prompt;
 use kept::{keep_check, last_check};
 pub use state::{run_state, still_running};
 pub use terminal::{close, in_terminal, setup_spec};
-pub(crate) use terminal::{no_other_sign_in, start};
+pub(crate) use terminal::{no_other_sign_in, release_ended, start};
 use terminal::{send_code, setup_state};
 
 fn agent(name: &str) -> io::Result<&'static dyn Adapter> {
