@@ -7,7 +7,7 @@ pub(super) use page::{given, op as read_op, since};
 
 use super::{HUB, Words, forget, lock};
 use crate::agent::{cap, refuse};
-use brigadier_core as core;
+use brigadier_core::{self as core, message::context::shown};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -193,8 +193,29 @@ fn saved(data: &Path, me: &str, b64: &str, kind: &str) -> Result<(String, f64), 
     Ok((path.display().to_string(), scale))
 }
 
+/// The app's answer as an agent may hear it: no address in it holds a sign-in's secrets, whatever
+/// the app left in. Of a page's own words only its links, and nothing a script of the agent's says.
+fn bare(answer: &mut Value) {
+    match answer {
+        Value::String(s) if s.contains("://") => *s = shown::text(s, true),
+        Value::Array(each) => each.iter_mut().for_each(bare),
+        Value::Object(of) => {
+            let script = of.get("result").is_some_and(|r| r == "evaluated");
+            for (key, value) in of.iter_mut() {
+                match value {
+                    Value::String(_) if key == "text" && script => {}
+                    Value::String(s) if key == "text" => *s = shown::text(s, false),
+                    _ => bare(value),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// What the agent hears of the app's answer to `op`.
-pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, result: Value) -> Value {
+pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, mut result: Value) -> Value {
+    bare(&mut result);
     let s = |k: &str| result[k].as_str().unwrap_or("").to_string();
     let tab = s("tab");
     let mut file: Option<String> = None;

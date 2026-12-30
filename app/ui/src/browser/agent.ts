@@ -423,6 +423,8 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
     }
     case "resize":
       return runResize(tab, op);
+    case "origins":
+      return { result: "origins", tab, origins: await window.brigadierShell.agent({ call: "origins", guest: agentPage(tab).guest }) };
     case "fillSecret":
       cancelTabCleanup(tab);
       return runFillSecret(tab, op, (id) => page(id, owner, driver));

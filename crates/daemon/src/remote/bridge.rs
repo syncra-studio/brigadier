@@ -253,17 +253,7 @@ pub(super) fn request(
         answer["re"] = req["id"].clone();
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
-    if matches!(
-        op,
-        "site_stop" | "tcp_open" | "tcp" | "tcp_ack" | "tcp_close"
-    ) {
-        let Some(mut answer) = super::site::op(s, id, req) else {
-            return Ok(());
-        };
-        answer["re"] = req["id"].as_u64().into();
-        return link::reply(s, id, &answer).map_err(|e| e.to_string());
-    }
-    // A site preview's grant [D16]: answered here, never sent on (the CLI's own `preview` is another).
+    // The phone's local page: answered here, never sent on (the CLI's own `preview` is another).
     if op == "run" && req["args"][0] == "site" {
         let cx = allow::Ctx {
             device,
@@ -276,7 +266,6 @@ pub(super) fn request(
             .map(|a| a.as_str().map(String::from).ok_or(allow::REFUSED))
             .collect::<Result<_, _>>()
             .unwrap_or_default();
-        // "Open on the computer", answered here too.
         let answer = match args.get(2).map(String::as_str) {
             Some("open") => match (super::site::open(&cx, &args), signed) {
                 (Ok(argv), Some(signed)) => {
@@ -295,17 +284,7 @@ pub(super) fn request(
                 (Ok(_), None) => Err(super::fresh::NEEDS),
                 (Err(why), _) => Err(why),
             },
-            _ => match super::site::port(&cx, &args) {
-                Ok(port) => {
-                    super::powers::log(&data, device, "site", &args);
-                    let stream = s.streams.get_mut(&id).ok_or("gone")?;
-                    super::site::grant(stream, port, signed);
-                    let mut shown = super::site::shown(s, id);
-                    shown["ok"] = true.into();
-                    Ok(shown)
-                }
-                Err(why) => Err(why),
-            },
+            _ => Err(allow::REFUSED),
         };
         let mut answer =
             answer.unwrap_or_else(|why| serde_json::json!({"ok": false, "error": why}));

@@ -3,6 +3,7 @@
 use super::{Words, held, owner, tab_of, text, who};
 use crate::agent::{CAP, ago, refuse};
 use crate::browser::{profiles::Places, store::Download, store::Store};
+use brigadier_core::message::context::shown;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -154,6 +155,9 @@ fn downloads(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Resul
         if let Some(newest) = ended.first() {
             mine.told_downloads(me, newest.id)
                 .map_err(|e| refuse(&e.to_string()))?;
+        }
+        for d in &mut ended {
+            d.url = shown::link(&d.url);
         }
         return Ok(said(w, &ended, &result["going"], wait));
     }

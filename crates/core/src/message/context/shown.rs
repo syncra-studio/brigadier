@@ -9,7 +9,7 @@ const ADDRESS: usize = 500;
 const TITLE: usize = 200;
 
 /// The names whose values an address keeps to itself, as words joined by `_`: the app's own list
-/// for a page an agent reads (browserShownUrl.ts), and what signs an address.
+/// for a page an agent reads (browserShownUrl.ts).
 static SENSITIVE: LazyLock<RegexSet> = LazyLock::new(|| {
     RegexSet::new([
         r"(^|_)(o?auth2?|authorization|jwt|t?otp|sid|passcode|passphrase|passkey)(_|$)",
@@ -102,6 +102,11 @@ fn cut(s: String, most: usize) -> String {
 
 /// An address as an agent sees it: no name or password, nor a sign-in's secrets.
 pub fn address(url: &str) -> String {
+    cut(link(url), ADDRESS)
+}
+
+/// `address`, whole, as the agent may have to open it again; one within its site too (`/a?b=c`).
+pub fn link(url: &str) -> String {
     let (page, tail) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
     let page = match page.split_once("://") {
         Some((scheme, rest)) => {
@@ -110,7 +115,7 @@ pub fn address(url: &str) -> String {
         }
         None => page.to_string(),
     };
-    cut(page + &bare(tail), ADDRESS)
+    page + &bare(tail)
 }
 
 /// A page's title as an agent sees it, on one line: a page with none is titled by its address,
@@ -132,6 +137,22 @@ pub fn words(text: &str) -> String {
         false => w.to_string(),
     });
     words.collect::<Vec<_>>().join(" ")
+}
+
+/// `text` as it stands, but each link a page's read gives in it (` -> /a?b=c`), and with `all` each
+/// address, as `link` gives it.
+pub fn text(text: &str, all: bool) -> String {
+    let mut linked = false;
+    (text.split_inclusive(char::is_whitespace))
+        .map(|part| {
+            let word = part.trim_end();
+            let after = std::mem::replace(&mut linked, word == "->");
+            match after || all && word.contains("://") {
+                true => link(word) + &part[word.len()..],
+                false => part.to_string(),
+            }
+        })
+        .collect()
 }
 
 /// A page's address at `at` and its title, in the app's own record, as an agent sees them.
