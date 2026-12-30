@@ -11,7 +11,6 @@ use std::path::Path;
 /// The user's MCP servers in its global config, user scope, this folder's local scope, its
 /// `.mcp.json` and its plugins', read only, the local first (code.claude.com/docs/en/mcp) [D100];
 /// each with its `source`, the file or plugin it comes from [D565].
-// shortcut: `${VAR}` in values isn't expanded; upgrade when a relay call needs one.
 pub fn mcp_servers(folder: &Path) -> Vec<Value> {
     read_servers(
         Some(folder),

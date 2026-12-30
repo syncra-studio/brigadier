@@ -10,8 +10,8 @@ mod http;
 mod list;
 mod picture;
 mod reach;
+use http::{Got, SIDE};
 use list::{list, missing, tools};
-use reach::reach;
 
 use brigadier_core::{self as core, adapters, projects};
 use brigadier_frames::system;
@@ -41,23 +41,13 @@ const VERSION: &str = "2025-06-18";
 pub(super) const STATELESS: &str = "2026-07-28";
 
 enum Way {
-    Pipe {
-        child: Child,
-        stdin: ChildStdin,
-        lines: Receiver<String>,
-    },
-    Http {
-        url: String,
-        /// A 0600 file of its headers, so no secret shows in the process list.
-        headers: Option<PathBuf>,
-        session: Option<String>,
-        /// A library server's data folder, key and the Authorization it was sent with [D417].
-        signed: Option<(PathBuf, String, Option<String>)>,
-    },
+    Pipe { child: Child, stdin: ChildStdin },
+    Http(http::Link),
 }
 
 struct Conn {
     way: Way,
+    heard: Receiver<Got>,
     next: u64,
     used: Instant,
     /// It speaks `STATELESS`: no handshake, its version and ours on each request.
@@ -71,15 +61,10 @@ struct Conn {
 
 impl Drop for Conn {
     fn drop(&mut self) {
-        match &mut self.way {
-            Way::Pipe { child, .. } => {
-                // Its whole group: an `npx` or shell launcher leaves the server itself behind.
-                brigadier_frames::spawn::kill_tree(child.id());
-                let _ = child.wait();
-            }
-            Way::Http { headers, .. } => {
-                headers.take().map(std::fs::remove_file);
-            }
+        if let Way::Pipe { child, .. } = &mut self.way {
+            // Its whole group: an `npx` or shell launcher leaves the server itself behind.
+            brigadier_frames::spawn::kill_tree(child.id());
+            let _ = child.wait();
         }
     }
 }
@@ -290,7 +275,7 @@ fn request(
     let slot = slot(me, name);
     let mut held = slot.lock().unwrap();
     if held.is_none() {
-        *held = Some(open(data, me, server, cwd)?);
+        *held = Some(open(data, server, cwd)?);
     }
     let conn = held.as_mut().unwrap();
     // Only a broken connection is dropped; the server's own error keeps it.
@@ -323,10 +308,10 @@ fn about(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str) -> Resul
     let slot = slot(me, str(&server["name"]));
     let mut held = slot.lock().unwrap();
     if held.is_none() {
-        *held = Some(open(data, me, server, cwd)?);
+        *held = Some(open(data, server, cwd)?);
     }
     let conn = held.as_mut().unwrap();
-    let http = matches!(conn.way, Way::Http { .. }) && conn.stateless;
+    let http = matches!(conn.way, Way::Http(_)) && conn.stateless;
     if !conn.tools.contains_key(tool) && (http || !conn.listed) {
         conn.listed = true;
         let mut cursor = Value::Null;
@@ -357,12 +342,14 @@ fn about(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str) -> Resul
 
 /// Starts or reaches a server and greets it: `server/discover` first, then, from a server that
 /// doesn't answer it with our revision, `initialize` (SEP-2575), on a fresh connection where the
-/// first broke or stayed silent [D62].
-fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, String> {
-    let fresh = |stateless| -> Result<Conn, String> {
-        let way = reach(data, me, server, cwd)?;
+/// first broke or stayed silent [D62]. One that takes no `initialize` over Streamable HTTP is an
+/// old one, reached over HTTP+SSE, as is one its config calls that.
+fn open(data: &Path, server: &Value, cwd: &Path) -> Result<Conn, String> {
+    let fresh = |stateless, old| -> Result<Conn, String> {
+        let (way, heard) = reach::reach(data, server, cwd, old)?;
         Ok(Conn {
             way,
+            heard,
             next: 1,
             used: Instant::now(),
             stateless,
@@ -371,7 +358,10 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
             offers: app::offers(data),
         })
     };
-    let mut conn = fresh(true)?;
+    if server["type"] == "sse" {
+        return greet(fresh(false, true)?);
+    }
+    let mut conn = fresh(true, false)?;
     match ask(&mut conn, "server/discover", json!({}), START) {
         Ok(Ok(r))
             if r["supportedVersions"]
@@ -381,16 +371,27 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
             return Ok(conn);
         }
         Ok(_) => conn.stateless = false,
-        Err(_) => conn = fresh(false)?,
+        Err(_) => conn = fresh(false, false)?,
     }
+    greet(conn).or_else(|e| match e.starts_with("HTTP 4") {
+        true => greet(fresh(false, true).map_err(|_| e)?),
+        false => Err(e),
+    })
+}
+
+/// The handshake of a server that takes `initialize`.
+fn greet(mut conn: Conn) -> Result<Conn, String> {
     let hello = json!({"protocolVersion": VERSION, "capabilities": conn.offers,
         "clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")}});
-    ask(&mut conn, "initialize", hello, START)??;
-    send(
-        &mut conn,
-        &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-        START,
-    )?;
+    let r = ask(&mut conn, "initialize", hello, START)??;
+    if let Way::Http(link) = &mut conn.way {
+        link.version = r["protocolVersion"].as_str().map(String::from);
+    }
+    let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    send(&mut conn, &ready, START)?;
+    if let Way::Http(link) = &mut conn.way {
+        link.listen()?;
+    }
     Ok(conn)
 }
 
@@ -414,10 +415,16 @@ fn ask(
     }
     let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
     let end = Instant::now() + wait;
-    let mut answers = send(conn, &msg, wait)?;
+    send(conn, &msg, wait)?;
+    let (mut again, mut listened) = (false, false);
     loop {
-        for v in answers.drain(..) {
-            if v["id"] == id && v.get("method").is_none() {
+        let left = end.saturating_duration_since(Instant::now());
+        let got = conn.heard.recv_timeout(left).map_err(|e| match e {
+            RecvTimeoutError::Timeout => format!("no answer in {}s", wait.as_secs()),
+            RecvTimeoutError::Disconnected => ENDED.into(),
+        })?;
+        match (got, &mut conn.way) {
+            (Got::Said(v), _) if v["id"] == id && v.get("method").is_none() => {
                 return Ok(match v.get("error") {
                     Some(e) => Err(e["message"]
                         .as_str()
@@ -425,53 +432,51 @@ fn ask(
                     None => Ok(v["result"].clone()),
                 });
             }
-            if let (Some(m), Some(rid)) = (v["method"].as_str(), v.get("id")) {
-                let reply = match m {
-                    "ping" => json!({"jsonrpc": "2.0", "id": rid, "result": {}}),
-                    _ => {
-                        json!({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "Brigadier doesn't serve this."}})
-                    }
-                };
-                send(conn, &reply, wait)?;
+            (Got::Said(v), _) => {
+                if let (Some(m), Some(rid)) = (v["method"].as_str(), v.get("id")) {
+                    let reply = match m {
+                        "ping" => json!({"jsonrpc": "2.0", "id": rid, "result": {}}),
+                        _ => {
+                            json!({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "Brigadier doesn't serve this."}})
+                        }
+                    };
+                    send(conn, &reply, wait)?;
+                }
             }
-        }
-        let Way::Pipe { lines, .. } = &conn.way else {
-            return Err("it gave no answer".into());
-        };
-        let left = end.saturating_duration_since(Instant::now());
-        match lines.recv_timeout(left) {
-            Ok(line) => answers.extend(serde_json::from_str::<Value>(&line).ok()),
-            Err(RecvTimeoutError::Timeout) => {
-                return Err(format!("no answer in {}s", wait.as_secs()));
+            (Got::Over(of, why), Way::Http(link)) if of == id => {
+                if link.over(why, &mut again)? {
+                    send(conn, &msg, wait)?;
+                }
             }
-            Err(RecvTimeoutError::Disconnected) => return Err(ENDED.into()),
+            (Got::Over(Value::Null, why), _) => {
+                return Err(if why.is_empty() { ENDED.into() } else { why });
+            }
+            // A server that has no such stream refuses it; one that ended opens again.
+            (Got::Over(of, why), Way::Http(link))
+                if of == SIDE && !listened && why != http::REFUSED && !why.starts_with("HTTP") =>
+            {
+                listened = true;
+                link.listen()?;
+            }
+            _ => {}
         }
     }
 }
 
-/// Sends one message: on a pipe, its line; over HTTP, its POST, whose answers come back at once.
-fn send(conn: &mut Conn, msg: &Value, wait: Duration) -> Result<Vec<Value>, String> {
+/// Sends one message: on a pipe, its line; over HTTP, its POST.
+fn send(conn: &mut Conn, msg: &Value, wait: Duration) -> Result<(), String> {
     match &mut conn.way {
-        Way::Pipe { stdin, .. } => {
-            writeln!(stdin, "{msg}")
-                .and_then(|_| stdin.flush())
-                .map_err(|_| ENDED.to_string())?;
-            Ok(vec![])
-        }
-        Way::Http {
-            url,
-            headers,
-            session,
-            signed,
-        } => {
+        Way::Pipe { stdin, .. } => writeln!(stdin, "{msg}")
+            .and_then(|_| stdin.flush())
+            .map_err(|_| ENDED.to_string()),
+        Way::Http(link) => {
             // A stateless one's call: its tool's schema, for the headers it mirrors.
             let tool = msg["params"]["name"].as_str().unwrap_or("");
             let schema = conn
                 .tools
                 .get(tool)
                 .map_or(&Value::Null, |t| &t["inputSchema"]);
-            let stateless = conn.stateless.then_some(schema);
-            http::send(url, headers, session, signed, msg, wait, stateless)
+            link.send(msg, wait, conn.stateless.then_some(schema))
         }
     }
 }

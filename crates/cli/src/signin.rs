@@ -8,7 +8,7 @@ mod flow;
 pub(crate) use flow::PRESET_PORT;
 mod oauth;
 
-pub use oauth::check;
+pub use oauth::{check, parts};
 
 use brigadier_core::library::{self, secrets};
 use oauth::{Client, Failed};

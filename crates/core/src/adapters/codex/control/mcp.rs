@@ -1,13 +1,12 @@
 //! The configured MCP servers and plugin manifests in a Codex profile.
 
 use super::config;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// Its MCP servers in the folder's `.codex/config.toml` and its home's, read only, each as the
 /// relay takes it [D100], and those of the plugins on in them, each with the file or plugin it
 /// comes from [D565].
-// shortcut: `env_vars` isn't passed (the relay fills `bearer_token_env_var`, `mcp/reach.rs`); upgrade with the library (4.12).
 pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value> {
     let mut all = vec![];
     for (doc, file) in docs(data, home, folder) {
@@ -15,7 +14,7 @@ pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value
         for (name, item) in servers.into_iter().flat_map(|t| t.iter()) {
             let mut d = json_of(item);
             d["name"] = name.into();
-            d["headers"] = d["http_headers"].take();
+            by_name(&mut d);
             d["source"] = file.display().to_string().into();
             all.push(d);
         }
@@ -27,6 +26,31 @@ pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value
         ));
     }
     all
+}
+
+/// Its headers and environment, those it names a variable for as `${NAME}`, which `brigadier mcp`
+/// fills in: one that isn't set is left out, but a token it needs is missed [D209].
+fn by_name(d: &mut Value) {
+    let token = d["bearer_token_env_var"].as_str();
+    let token = token.map(|n| json!({"Authorization": format!("Bearer ${{{n}}}")}));
+    let named =
+        |(k, n): (&String, &Value)| Some((k.clone(), format!("${{{}:-}}", n.as_str()?).into()));
+    let mut headers = d["http_headers"].as_object().cloned().unwrap_or_default();
+    headers.extend(
+        token
+            .iter()
+            .filter_map(Value::as_object)
+            .flatten()
+            .map(|(k, v)| (k.clone(), v.clone())),
+    );
+    headers.extend((d["env_http_headers"].as_object().into_iter().flatten()).filter_map(named));
+    let mut env: serde_json::Map<String, Value> = (d["env_vars"].as_array().into_iter().flatten())
+        // Either a name, or a table with one.
+        .filter_map(|v| v.as_str().or(v["name"].as_str()))
+        .map(|n| (n.to_string(), format!("${{{n}:-}}").into()))
+        .collect();
+    env.extend(d["env"].as_object().cloned().unwrap_or_default());
+    (d["headers"], d["env"]) = (headers.into(), env.into());
 }
 
 /// The folder's config and its home's, each with its file, those that read.
