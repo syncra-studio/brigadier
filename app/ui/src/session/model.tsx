@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, type Retiring, retiringOf, setArgs } from "../../../shared/session/model";
 import { loginName as nameLogin, modelSetSettled, pickedLabel as pickedName, trackSet } from "../../../shared/session/start";
-import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
+import { takesOver, MODEL_WORDS } from "../../../shared/session/composer";
 import { asksSwitch, pickedLine, pickRow, pickState, usePending } from "../../../shared/session/picks";
 import { accountChoices, accountId, maskEmails, nowOn } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
@@ -106,7 +106,7 @@ export const useRetiring = (id: string): Retiring | undefined =>
  * The session's model pill [D129, D190]: the list from each agent's last check at once,
  * then fresh [D128]. A pick shows at once as pending and goes to Rust with its op id; the row's `setup_op` reaching that
  * id settles it, and a refusal puts the last value back with Rust's words [D30, D40]. Another agent's model asks
- * "Switch to {name}?" first, and the next message goes to it [D90]. Offline it can't be opened.
+ * "Switch to {name}?" first; it takes over in the middle of the work, else with the next message [D90]. Offline it can't be opened.
  */
 /** `locked`: shown, never changed, as a worker's in its own tab [D293]. */
 export function useSessionModel(id: string, row: ModelRow | undefined, offline: boolean, locked = false): ReactNode {
@@ -276,7 +276,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   return (
     <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
-      {pickedLabel && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(pickedLabel)}</span> : null}
+      {pickedLabel && row?.running ? <span className="truncate text-sm text-muted-foreground">{takesOver(pickedLabel)}</span> : null}
       <ModelPill groups={groups ?? []} value={value} currentProvider={row?.backend} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} usageFor={usageFor} login={row?.backend && row.account_label ? { provider: row.backend, name: logins.find((each) => each.value === login)?.label ?? maskEmails(row.account_label) } : undefined} />
       <SwitchAgentDialog
         to={asking && loginName(asking.account, asking.choice.provider)}

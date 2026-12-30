@@ -81,10 +81,11 @@ fn add_chats_own(list: &mut Vec<Value>, parent: &Spec, f: &Fold) {
 }
 
 /// The entry that ran past those before it, in its note's words.
-fn next_in(e: &Value, job: &str) -> String {
-    match e["chats_own"] == true {
-        true => "this chat's own model ran".into(),
-        false => format!("the next in {job} ran"),
+fn next_in(e: &Value, job: Option<&str>) -> String {
+    match job {
+        _ if e["chats_own"] == true => "this chat's own model ran".into(),
+        Some(job) => format!("the next in {job} ran"),
+        None => "the next agent's default model ran".into(),
     }
 }
 
@@ -343,7 +344,7 @@ pub(crate) fn resolve(
                     (kept["label"].clone(), kept["quota"].clone());
                 if let Some(job) = name.as_ref().filter(|_| !by_why.is_empty()) {
                     pick.ran["note"] =
-                        format!("{}, so {}", jobs::reasons(&by_why), next_in(e, job)).into();
+                        format!("{}, so {}", jobs::reasons(&by_why), next_in(e, Some(job))).into();
                 }
                 if pick.ran["same_company"] == true {
                     let next = pick.ran["note"]

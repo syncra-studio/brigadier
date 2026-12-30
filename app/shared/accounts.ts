@@ -359,7 +359,7 @@ export const AT_LIMIT = {
   options: {
     wait: { label: "Wait for the reset", hint: "Carries on by itself a minute after the limit resets" },
     accounts: { label: "Move to my other accounts", hint: "Carries on with the agent's other signed-in accounts, in a new conversation, and starts new work on them too" },
-    switch: { label: "Other accounts, then the next agent", hint: "Once all accounts are at their limit, leads follow Plan & orchestrate in Routing and workers follow their own job" },
+    switch: { label: "Other accounts, then the next agent", hint: "Once all accounts are at their limit, leads follow Plan & orchestrate in Routing and workers follow their own job. With Routing off, the next agent's default model is used" },
   },
 } as const;
 

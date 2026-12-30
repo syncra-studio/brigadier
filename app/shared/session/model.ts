@@ -105,14 +105,13 @@ export function star(key: string): void {
 /** One signed-in account's limits as Rust serves them on a model group (C1): `used` and `resets` null where unknown. */
 export type Quota = { account: string; name: string; limits: { name: string; used: number | null; resets: number | null }[] };
 
-/** A session's row with what its next turn runs on, from Rust's fold [D129]; `picked` is another agent the next message goes to. */
+/** A session's row with what its next turn runs on, from Rust's fold [D129]; `picked` is another agent waiting to take over. */
 export type ModelRow = Row & {
   model?: string | null;
   effort?: string | null;
   /** On its model's fast tier. */
   fast?: boolean;
-  /** `now`: picked while a turn ran, so it takes over as that turn ends [D98]. */
-  picked?: { backend: string; model: string; effort: string | null; fast?: boolean; now?: boolean; account?: string | null; to_label?: string } | null;
+  picked?: { backend: string; model: string; effort: string | null; fast?: boolean; account?: string | null; to_label?: string } | null;
   running?: boolean;
   /** The last `set` Rust took, by the app's op id [D30]. */
   setup_op?: string | null;
