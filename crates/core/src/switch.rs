@@ -24,7 +24,7 @@ fn carry_on(moved: &str, next: bool) -> String {
 pub const STRICTER: &str = "[The permission level became stricter, so the running step was stopped. A step that stop cut may read as refused or rejected; nobody refused it: redo it under the new level if still needed. Carry on from where you stopped: a reply cut off goes on from its last word, none of it repeated. Don't redo anything you already did.]";
 
 /// What the working agent is told, once, when another agent or account is picked for its chat.
-pub const HAND_OVER: &str = "[The user picked another agent or account for this chat, so it takes over from here. Finish the step you are on and start no new one. Wait for any command still running, or stop it if it never ends by itself, such as a server, and name it. Then say in a few lines what is done, what is left and what comes next, and end your turn. The new agent reads this chat and carries on by itself.]";
+pub const HAND_OVER: &str = "[The user picked another agent or account for this chat, so it takes over from here. Run no further command and make no further edit, even if only one small thing is left: the new agent does it. Only wait for any command or subagent of yours still running, or stop it if it never ends by itself, such as a server, and name it. Then say in a few lines what is done, what is left and what comes next, and end your turn. The new agent reads this chat and carries on by itself.]";
 
 /// What it's told when the user picked it again after it handed over, before the other took it.
 pub const BACK: &str = "[The user switched back before the other agent took over, so this chat stays yours. Carry on from where you stopped; don't redo anything already done. If all of it is done, say so in one line.]";
