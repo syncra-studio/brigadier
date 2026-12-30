@@ -1,9 +1,8 @@
 import { run, store } from "../onboarding/api";
-import { getSettings } from "../settings/api";
 import { selectTab } from "../shell/tab-store";
 import { typing } from "./focus-guard";
 import { agentPage } from "./layer";
-import { driverOf, isDriven, levelOf, pausedFor, type SignInStop } from "./pause";
+import { driverOf, isDriven, pausedFor, type SignInStop } from "./pause";
 import { forgetPrAccess, type PrAccessIssue, prAccessSeen } from "./pr-access";
 
 /**
@@ -51,34 +50,33 @@ export function forgetSignIn(tab: string): void {
 /** What a page asks of the user now, looked into while an agent drives its tab. */
 export const signInStopOf = (tab: string) => window.brigadierShell.agent({ call: "signInStop", guest: agentPage(tab).guest }) as Promise<SignInStop | null>;
 
-/** Whether `stop` lets tab `tab`'s agent go on: at Auto and Full, unless the user chose to sign in themselves, but never Google's refusal. */
-export function goesOn(tab: string, stop: SignInStop): boolean {
-  const level = levelOf(driverOf(tab)?.driver);
-  return stop.kind !== "rejected" && (level === "auto" || level === "full") && getSettings()?.vault_agent_access !== "off";
+/** Whether `driver` goes on through `stop` by itself, and whether the vault holds a login for it: Rust's to say (hub/pause.rs). */
+export async function atStop(driver: string, stop: SignInStop): Promise<{ saved: boolean; goesOn: boolean }> {
+  try {
+    const { saved, goesOn } = await run(["browser", driver, "sign-in", JSON.stringify(stop)]);
+    return { saved: saved === true, goesOn: goesOn === true };
+  } catch {
+    return { saved: false, goesOn: false };
+  }
 }
 
-/** True when Brigadier Vault is enabled for agents and already holds a login for `stop.site`. */
-export async function canVaultSignIn(stop: SignInStop): Promise<boolean> {
-  if (stop.kind !== "signIn" || stop.window || !stop.site) return false;
-  const settings = getSettings();
-  if (settings?.vault_enabled === false || settings?.vault_agent_access === "off") return false;
-  try {
-    const reply = await run(["browser", "-", "credentials", "for-origin", `https://${stop.site}`]);
-    return Array.isArray(reply?.items) && reply.items.length > 0;
-  } catch {
-    return false;
-  }
+/** Stops tab `tab`'s agent at `stop`, unless it goes on by itself. */
+async function stopUnless(tab: string, stop: SignInStop): Promise<void> {
+  const driver = driverOf(tab)?.driver;
+  if (!driver) return;
+  const { saved, goesOn } = await atStop(driver, stop);
+  if (!saved && !goesOn) stopAgent(tab, stop);
 }
 
 export function signInSeen(tab: string, { look, stop, rejected: refused, prAccess }: SignInSeen): void {
   if (prAccess !== undefined) prAccessSeen(tab, prAccess);
   if (refused === true) rejected.set({ ...rejected.get(), [tab]: true });
   if (refused === false) dismissSignInRejected(tab);
-  if (stop && !goesOn(tab, stop)) void canVaultSignIn(stop).then((saved) => !saved && stopAgent(tab, stop));
+  if (stop) void stopUnless(tab, stop);
   if (!look || !isDriven(tab)) return;
-  signInStopOf(tab).then(async (found) => {
-    if (!found) signInCleared(tab);
-    else if (!goesOn(tab, found) && !(await canVaultSignIn(found))) stopAgent(tab, found);
+  signInStopOf(tab).then((found) => {
+    if (found) return stopUnless(tab, found);
+    signInCleared(tab);
   }).catch((error: unknown) => console.error("looking for a sign-in page failed", error));
 }
 

@@ -3,7 +3,7 @@
 
 mod page;
 
-pub(super) use page::{given, op as read_op, since};
+pub(super) use page::{LastRead, op as read_op, since};
 
 use super::{HUB, Words, forget, lock};
 use crate::agent::{cap, refuse};

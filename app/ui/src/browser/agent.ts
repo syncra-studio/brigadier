@@ -13,9 +13,9 @@ import { typing, writing } from "./focus-guard";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { endPasskeys } from "./passkeys";
-import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
+import { askedOf, devToolsOpen, driverOf, handBack, isPaused, onPauseChanged, pausedFor, type SignInStop } from "./pause";
 import { onProfileChanged, resolveProfile } from "./profiles";
-import { canVaultSignIn, goesOn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
+import { atStop, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
@@ -43,8 +43,6 @@ export function installBrowserAgent(): void {
       return;
     }
     const before = ending.get(call.driver) ?? Promise.resolve();
-    if (call.op.op === "gone") setLevel(call.driver);
-    else if (typeof call.op.level === "string") setLevel(call.driver, call.op.level);
     if (call.op.op === "gone") {
       ending.delete(call.driver);
       begun.delete(call.driver);
@@ -214,7 +212,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
       if (fresh) await openPage(owner, tab, op.url, backgroundBounds(), false, partition);
       await agentDrive(tab, true);
       if (fresh) await loaded(tab);
-      return await page(tab, owner, driver);
+      return await page(tab, owner, driver, op.allowPassword);
     } finally {
       agentDoing(tab, null);
     }
@@ -322,12 +320,12 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       }
       const { lines } = await agentEvents(tab, since, ["navigation"]) as { lines?: string[] };
       const stayed = lines?.some((line) => line.endsWith("the page asked to stay (unsaved changes), so it didn't leave"));
-      return stayed ? failed("The page asked to stay (unsaved changes); nothing was done.") : page(tab, owner, driver);
+      return stayed ? failed("The page asked to stay (unsaved changes); nothing was done.") : page(tab, owner, driver, op.allowPassword);
     }
     case "read":
-      return page(tab, owner, driver, op.target);
+      return page(tab, owner, driver, op.allowPassword, op.target);
     case "wait":
-      return waited(tab, op, (id) => page(id, owner, driver));
+      return waited(tab, op, (id) => page(id, owner, driver, op.allowPassword));
     case "hover":
     case "scroll": {
       const started = Date.now();
@@ -338,7 +336,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       if (error) return withDialogs(failed(error), answer);
       const left = await settled(tab, started);
       // What a panel scrolled to is at its own middle, not the screen's.
-      return withDialogs(await page(left, owner, driver, undefined, (answer as { look?: unknown } | null)?.look), answer);
+      return withDialogs(await page(left, owner, driver, op.allowPassword, undefined, (answer as { look?: unknown } | null)?.look), answer);
     }
     case "click":
     case "type":
@@ -359,7 +357,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
         ...(op.op === "upload" ? { files: op.files } : {}),
         modifiers: op.modifiers,
         answer: op.answer ?? undefined,
-        allowPassword: op.level === "auto" || op.level === "full",
+        allowPassword: op.allowPassword,
         confirm: op.confirm,
         declared: op.declared,
         always: op.always,
@@ -372,10 +370,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
         if (!isWindow(tab) || windowOf(tab)) throw error;
         return { done: true };
       });
-      let answer = await ask(approvedHere(tab, op.approved));
-      // Full answers the page's own question yes at once, Auto a sign-in's, for what it asked then: paying and cards always ask.
-      const own = askOf(answer);
-      if (own && answersItself(op.level, own.reasons)) answer = await ask({ url: urlOf(answer) ?? "", for: own.reasons });
+      const answer = await ask(approvedHere(tab, op.approved));
       const overtaken = pausedAnswer(answer, tab);
       if (overtaken) return overtaken;
       const asked = askOf(answer);
@@ -390,7 +385,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       const key = String(op.key ?? "");
       const delayed = op.op === "press" ? [...key].length === 1 || ["Enter", "Space", "Backspace", "Delete"].includes(key) : input?.delayed !== false;
       const left = await settled(tab, input?.sentAt ?? started, delayed && !opened);
-      const after = withDialogs(await withPopups(await page(left, owner, driver), owner, driver, before), answer);
+      const after = withDialogs(await withPopups(await page(left, owner, driver, op.allowPassword), owner, driver, before), answer);
       return left === tab ? after : { ...after, note: [after.note, `The window ${tab} closed; this is its tab.`].filter(Boolean).join(" ") };
     }
     case "eval": {
@@ -427,7 +422,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return { result: "origins", tab, origins: await window.brigadierShell.agent({ call: "origins", guest: agentPage(tab).guest }) };
     case "fillSecret":
       cancelTabCleanup(tab);
-      return runFillSecret(tab, op, (id) => page(id, owner, driver));
+      return runFillSecret(tab, op, (id) => page(id, owner, driver, op.allowPassword));
     case "close":
       cancelTabCleanup(tab);
       closeAgentTab(owner, tab);
@@ -436,11 +431,6 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return failed(`Unknown browser call ${op.op}.`);
   }
 }
-
-const ALWAYS_ASK = new Set(["pay", "card"]);
-const SIGN_IN_KINDS = new Set(["signIn", "credentials", "oneTimeCode"]);
-const answersItself = (level: unknown, reasons: string[]) => level === "full" ? !reasons.some((each) => ALWAYS_ASK.has(each))
-  : level === "auto" && reasons.length > 0 && reasons.every((each) => SIGN_IN_KINDS.has(each));
 
 /** The user's yes, while the tab is still on the page it was given on: its address, and what it was for, or that it is one for the session. */
 function approvedHere(tab: string, approved: { generation: number; url: string; for?: string[]; covered?: boolean } | undefined): { url: string; for?: string[]; covered?: boolean } | null {
@@ -452,7 +442,7 @@ const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(ta
   op.asks && (approvedHere(tab, op.approved)?.url ?? null) !== url ? { result: "needsApproval", tab, url: url ?? "", generation: agentPage(tab).generation, sensitive, what: "" } : null;
 
 /** The tab's page, read for the agent, or only its part `target`; `look` is the point it hears what shows at, else the screen's middle. */
-async function page(tab: string, owner: string, driver: string, target?: string, look?: unknown): Promise<Result> {
+async function page(tab: string, owner: string, driver: string, allowPassword: unknown, target?: string, look?: unknown): Promise<Result> {
   const { stopped, vaultSite } = await stoppedAt(tab, driver);
   if (stopped) return stopped;
   const taken = () => driverOf(tabOf(tab))?.driver === driver && isPaused(tabOf(tab));
@@ -461,7 +451,7 @@ async function page(tab: string, owner: string, driver: string, target?: string,
   const loading = taken() ? shownPage(tab) : undefined;
   if (loading?.loading && !devToolsOpen(tabOf(tab)))
     return { result: "page", tab, note: TAKEN, page: { ...(await agentShown(tab, loading.url, loading.title)), generation: agentPage(tab).generation, loading: true, text: "" }, user: false };
-  const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", ...(target ? { target } : {}), ...(look ? { look } : {}), max: READ_MOST, allowPassword: level === "auto" || level === "full" });
+  const answer = await agentRun(tab, { kind: "read", ...(target ? { target } : {}), ...(look ? { look } : {}), max: READ_MOST, allowPassword });
   if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
   const error = errorOf(answer);
   if (error) return failed(error);
@@ -486,9 +476,12 @@ async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result 
     const found = await signInStopOf(id);
     if (!found) {
       if (!isWindow(id)) signInCleared(tab);
-    } else if (!isWindow(id) && (await canVaultSignIn(found))) {
-      return { stopped: null, vaultSite: found.site };
-    } else if (!goesOn(tab, found) && stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
+    } else {
+      const at = { ...found, window: isWindow(id) }, { saved, goesOn } = await atStop(driver, at);
+      if (saved) return { stopped: null, vaultSite: found.site };
+      // The page's own word of it (signInSeen) may have stopped the agent meanwhile.
+      if (!goesOn) stop = stopAgent(tab, at) ? found : askedOf(tab);
+    }
   }
   if (!stop) return { stopped: null };
   // A window that closed meanwhile leaves its tab.

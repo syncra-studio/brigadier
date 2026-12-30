@@ -308,7 +308,7 @@ fn fill_credential(
         "value": item.secret,
         "origins": origins,
         "submit": w.flags.contains("--submit"),
-        "level": level,
+        "allowPassword": super::pause::signs_in(level),
     });
     if wallet {
         // The form's own boxes and nothing else: a number never goes where a ref points.
