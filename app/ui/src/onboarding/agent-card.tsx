@@ -98,7 +98,9 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
             ? `Enter this code in your browser${agent.code_minutes ? ` within ${agent.code_minutes} minutes` : ""}.`
             : agent.code_minutes
               ? <>Sign in with your browser. {pageLink("Open the page")} or {useCode}</>
-              : <>Sign in with your browser. Not working? {pageLink("Get a code", () => setPasting(setup!.created))}.</>
+              : agent.code_only
+                ? <>Sign in with your browser, then paste the code it shows. {pageLink("Open the page")}</>
+                : <>Sign in with your browser. Not working? {pageLink("Get a code", () => setPasting(setup!.created))}.</>
     : testing
       ? "Testing connection… This can take up to a minute."
       : state === "checking"
@@ -208,8 +210,8 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
           )
         )}
       </div>
-      {/* A code to enter on its page; or, asked for when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
-      {page && agent && <SetupCode agent={agent} label={label} run={setup} card pasting={pasting !== undefined && pasting === setup?.created} />}
+      {/* A code to enter on its page; or, always needed or asked for when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
+      {page && agent && <SetupCode agent={agent} label={label} run={setup} card pasting={agent.code_only || (pasting !== undefined && pasting === setup?.created)} />}
     </li>
   );
 }

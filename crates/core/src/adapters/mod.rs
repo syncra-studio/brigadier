@@ -192,6 +192,10 @@ pub trait Adapter: Sync {
     fn code_page(&self) -> bool {
         false
     }
+    /// Whether that code is the only way in: its browser never hands the sign-in back.
+    fn code_only(&self) -> bool {
+        false
+    }
     /// Whether its sign-in asks in its own prompt (a picker, a key), so its output is shown open.
     fn sign_in_prompts(&self) -> bool {
         false

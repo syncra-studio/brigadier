@@ -135,8 +135,8 @@ function ConnectCode({ agent, label, runId, page, account, card = false }: { age
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Isolated Antigravity sign-in runs in headless code-paste mode so it never touches the OS keychain; open the URL for the user automatically once.
-  const autoOpen = agent.name === "antigravity" && Boolean(account);
+  // An added account's code-only sign-in runs headless, so it never touches the OS keychain and opens no page: we do, once.
+  const autoOpen = Boolean(agent.code_only && account);
 
   useEffect(() => {
     if (!autoOpen || !page) return;
@@ -165,7 +165,7 @@ function ConnectCode({ agent, label, runId, page, account, card = false }: { age
     <form data-own-enter onSubmit={(event) => void submit(event)} className="flex min-w-0 flex-col gap-1.5">
       {!card && (
         <p className="text-xs text-muted-foreground">
-          {autoOpen ? (
+          {agent.code_only ? (
             <>
               Sign-in opened in your browser — paste the code it shows below, or{" "}
               <a href={page} target="_blank" rel="noreferrer" className={LINK}>

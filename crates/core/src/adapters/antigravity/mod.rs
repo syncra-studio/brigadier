@@ -97,6 +97,10 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn code_only(&self) -> bool {
+        true
+    }
+
     fn sign_in_args(&self, spec: &Run) -> Vec<String> {
         control::account_flags(spec)
     }

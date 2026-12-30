@@ -10,7 +10,7 @@ export type Agent = {
   requirement?: string | null; works_free?: boolean;
   connected_note?: string | null;
   install: boolean;
-  sign_in: string | null; /** Its sign-in can also go by a one-time code, good for this many minutes. */ code_minutes?: number | null; /** Its sign-in asks in its terminal, so it needs one shown. */ sign_in_prompts?: boolean;
+  sign_in: string | null; /** Its sign-in can also go by a one-time code, good for this many minutes. */ code_minutes?: number | null; /** Its sign-in asks in its terminal, so it needs one shown. */ sign_in_prompts?: boolean; /** Its sign-in page always ends in a code to paste back. */ code_only?: boolean;
   /** Its mark, one SVG from its adapter [D118, D123]; none: a generic terminal. */
   mark: string | null;
   /** Its card's surface once installed, a theme name (`--agent-card-<brand>`), and its docs page [D616]. */
