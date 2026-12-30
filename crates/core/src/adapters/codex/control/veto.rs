@@ -73,7 +73,7 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
 
 /// Codex's own hint on subagents comes after the start text and else holds a session back from its
 /// own and from starting workers too, so this one frees the first and tells them apart.
-const HINT: &str = "Spawn sub-agents whenever you see fit, code included. Brigadier's workers are not sub-agents: start one with `brigadier start` whenever your developer instructions say to, without asking.";
+const HINT: &str = "Spawn sub-agents with `spawn_agent` whenever you see fit, code included. Asked for a sub-agent, call `spawn_agent`, never `brigadier start`. Brigadier's workers are not sub-agents: start one with `brigadier start` whenever your developer instructions say to, without asking.";
 
 /// A code-mode-only model (gpt-6.2-sol) otherwise gets the blocking question tool only inside
 /// `exec`, and its async one top-level, which asks in text and sleeps (0.177.4). Only a Codex known
