@@ -17,7 +17,7 @@ import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
 import { openFeedback } from "../feedback/Feedback";
 import { lostRewinds } from "../rewind/Rewind";
-import { isRef, kindName, TAB_NAMES, tabName } from "../../../app/shared/tabs";
+import { isRef, kindName, TAB_NAMES, tabName, terminalName } from "../../../app/shared/tabs";
 import { openPr } from "../prs/open";
 import type { Scope } from "./Changes";
 import { color, fontWeight, radius, space, touch } from "../theme";
@@ -40,10 +40,7 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
     const at = bare.indexOf("/");
     return at < 0 ? [bare || "Browser"] : [bare.slice(0, at), bare.slice(at).replace(/^\/$/, "")];
   }
-  if (tab.kind === "terminal") {
-    const terminals = all.filter((each) => each.kind === "terminal");
-    return [terminals.length > 1 ? `${TERMINAL_WORDS.name} ${terminals.indexOf(tab) + 1}` : TERMINAL_WORDS.name];
-  }
+  if (tab.kind === "terminal") return [terminalName(tab.id, all)];
   if (tab.kind === "file") return [tabName(tab), target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : undefined];
   if (tab.kind === "device") return [target || TAB_NAMES.device, "Live device"];
   return [tabName(tab)];

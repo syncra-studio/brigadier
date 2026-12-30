@@ -19,7 +19,6 @@ import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./ch
 import { OtherTab } from "./other-tab";
 import { endOf, isChip, isHeld, type Item, itemsOf, startOf, TabSlides, useTabDrag } from "./tab-drag";
 import { useTabKeys } from "./tab-keys";
-import { closeTerminal, panelHasKeys, stripOf, termsOf } from "../terminal/dock";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
 import { tabsBlocked } from "./titlebar";
@@ -171,9 +170,7 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: string; row?: SessionRow | undefined; offline: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
-  // Terminals show in their panel, not here.
-  const all = useTabs(owner);
-  const now = useMemo(() => stripOf(all), [all]);
+  const now = useTabs(owner);
   const { tabs, active } = now;
   useTabsFromRust(owner);
   useFocus(owner);
@@ -234,9 +231,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
       window.brigadier?.onMenu((command) => {
         if (command !== "close-tab" || tabsBlocked()) return;
         const front = tabsOf(owner).active;
-        // File › Close, as ⌘W: the terminal in front, while the panel has the keyboard (tab-keys.ts).
-        if (panelHasKeys(owner)) closeTerminal(owner, termsOf(owner).front!);
-        else if (front === CHAT) leave(row);
+        if (front === CHAT) leave(row);
         else closeTab(owner, front);
       }),
     [owner, row],

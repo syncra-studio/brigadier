@@ -41,3 +41,9 @@ export function tabName(tab: { kind: string; target?: string | null }): string {
   if (target === undefined || ["review", "workers", "subagents", "note", "notes", "schedule", "scheduled", "mockups"].includes(tab.kind)) return kindName(tab.kind);
   return tab.kind === "pr" ? prTabName(target) : baseName(target);
 }
+
+/** A terminal tab's name among its chat's `tabs`: numbered in their order when there are several. */
+export function terminalName(id: string, tabs: readonly { id: string; kind: string }[]): string {
+  const ids = tabs.filter((tab) => tab.kind === "terminal").map((tab) => tab.id);
+  return ids.length > 1 && ids.includes(id) ? `${TERMINAL_WORDS.name} ${ids.indexOf(id) + 1}` : TERMINAL_WORDS.name;
+}

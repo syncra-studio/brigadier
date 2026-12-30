@@ -79,7 +79,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     ...(owner
       ? [
           press("new-tab", "New tab", <Plus />),
-          ...(archived ? [] : [press("terminal", "Toggle terminal", <TAB_KINDS.terminal.icon />, "panel shell show hide"), press("new-terminal", "New terminal", <TAB_KINDS.terminal.icon />, "panel shell")]),
+          ...(archived ? [] : [press("terminal", "Go to terminal", <TAB_KINDS.terminal.icon />, "tab shell show"), press("new-terminal", "New terminal", <TAB_KINDS.terminal.icon />, "tab shell")]),
           ...(project ? [tab("review", "Review changes", "diff files tab", () => openReview(owner))] : []),
           ...(thread
             ? [

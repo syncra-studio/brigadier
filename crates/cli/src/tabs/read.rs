@@ -76,14 +76,6 @@ fn normalize(tabs: &mut Tabs) {
     if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
         tabs.active = CHAT.into();
     }
-    // A strip saved with a terminal in front; a newer one keeps the terminal a change brought up.
-    if tabs
-        .tabs
-        .iter()
-        .any(|t| t.id == tabs.active && t.kind == TERMINAL)
-    {
-        tabs.front_terminal();
-    }
     // A tab of an old mockup's group is a plain browser tab of the user's. Not written here, off
     // the lock: the next change writes it so, `group` never serialized.
     let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
