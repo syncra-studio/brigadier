@@ -1,10 +1,12 @@
+import { type ReactNode, useState } from "react";
+
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ArrowUpRight, Plug, Spinner, Terminal, Warning } from "../icons";
 import { type Agent, planName, runFailure, type State, stateOf } from "../../../shared/accounts";
 import type { Closing } from "./agents";
 import { HERE, PILL } from "./parts";
-import { SetupCode } from "./setup-code";
+import { LINK, SetupCode } from "./setup-code";
 
 /** A test prompt's answer: `why` it didn't pass in plain words, what `kind` of problem it is, and its CLI's own words. */
 export type Answer = { passed: boolean; kind?: string; why?: string; reason?: string | null };
@@ -12,22 +14,22 @@ export type Answer = { passed: boolean; kind?: string; why?: string; reason?: st
 /** A card's button: solid, so it reads on any agent's surface. */
 const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background px-3 text-foreground enabled:hover:bg-muted");
 
-/** What stands in an agent's way: in plain words, its CLI's own under them, and the one next step: its `run` again, a new `sign-in`, or a `check`. */
-type Problem = { text: string; raw?: string | null; next: "run" | "sign-in" | "check" };
+/** What stands in an agent's way: in plain words, its CLI's own under them, and the one next step: its `run` again, a new `sign-in`, or a `check`. `code`: a one-time code may do without the browser. */
+type Problem = { text: string; code?: boolean; raw?: string | null; next: "run" | "sign-in" | "check" };
 
 function problemOf(agent: Agent, label: string, state: State, failed: string | undefined, answer: Answer | undefined, instead: string | undefined): Problem | null {
   const { setup } = agent;
   // A sign-in that ended badly yet left the agent signed in is no problem: its test prompt says whether it works.
   const ended = state === "ready" && setup?.action === "sign-in" ? null : runFailure(setup, label);
-  const free = instead ? ` You can use ${instead} for free instead.` : "";
+  const free = instead ? ` ${instead} is free to use.` : "";
   if (failed !== undefined ? state === "install" : ended && setup?.action === "install")
     return { text: `${label} couldn't be installed. Check your internet, then try again.`, raw: failed ?? setup?.reason, next: "run" };
   if (failed !== undefined ? state === "signIn" : ended && setup?.action === "sign-in")
-    return { text: `Signing in to ${label} didn't finish. Try again.`, raw: failed ?? setup?.reason ?? setup?.error, next: "run" };
+    return { text: `Signing in to ${label} didn't finish. Try again`, code: true, raw: failed ?? setup?.reason ?? setup?.error, next: "run" };
   if (failed !== undefined || state === "error") return { text: `${label} couldn't be checked. Try again.`, raw: failed ?? agent.error, next: "check" };
   if (ended) return { text: ended, next: "check" };
   if (agent.refused) return { text: agent.refused + free, next: "sign-in" };
-  if (state === "noModel") return { text: `You're signed in, but this account has no AI model to use in ${label}.${free}`, next: "sign-in" };
+  if (state === "noModel") return { text: `This account has no AI model for ${label}.${free}`, next: "sign-in" };
   if (state !== "ready" || !answer || answer.passed) return null;
   const { kind, why = `${label} couldn't answer. Try again.`, reason } = answer;
   return { text: kind === "access" ? why + free : why, raw: reason, next: kind === "access" || kind === "sign-in" ? "sign-in" : "check" };
@@ -62,6 +64,8 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
 }) {
   const state = stateOf(agent);
   const setup = agent?.setup;
+  // The sign-in run whose code goes in here, once asked for.
+  const [pasting, setPasting] = useState<string | null>(null);
   const label = (plain ? agent?.plain_label : null) ?? agent?.label ?? "";
   const waiting = starting || settingUp || state === "running";
   const problem = agent && !waiting && !testing ? problemOf(agent, label, state, failed, answer, instead) : null;
@@ -69,25 +73,42 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
   const updating = setup?.action === "update";
   const connected = state === "ready" && !waiting && !testing && !problem;
   const brand = agent?.brand && state !== "install" && state !== "checking" && !installing ? agent.brand : null;
-  // What the installer adds, by its own name: "<label>, a small free program from … that lets <plain name> work on this computer".
-  const thing = agent?.about ? `${agent.label}, ${agent.about}${agent.plain_label ? ` that lets ${agent.plain_label} work on ${HERE}` : ""}` : agent?.label;
   const browser = agent?.sign_in && !agent.sign_in_prompts;
 
-  const words = waiting
+  const page = state === "running" && setup?.action === "sign-in" ? setup.code_page : null;
+  const useCode = (
+    <button type="button" disabled={!online || starting || Boolean(closing)} onClick={() => onAction("sign-in", true)} className={cx(LINK, "cursor-pointer disabled:cursor-default")}>
+      use a code
+    </button>
+  );
+  const pageLink = (text: string, onClick?: () => void) => (
+    <a href={page!} target="_blank" rel="noreferrer" onClick={onClick} className={LINK}>
+      {text}
+    </a>
+  );
+
+  // Two lines at most, so every card keeps one height.
+  const words: ReactNode = waiting
     ? installing
       ? glass
-        ? `Brigadier is installing ${thing}. This takes a minute or two.`
+        ? `Installing ${agent?.label}. This takes a minute or two.`
         : `Installing ${label}…`
       : updating
         ? `Updating ${label}…`
-        : "Sign in on the page in your browser, then come back here."
+        : !page || !agent
+          ? "Sign in on the page in your browser, then come back here."
+          : setup?.device_code
+            ? `Enter this code in your browser${agent.code_minutes ? ` within ${agent.code_minutes} minutes` : ""}.`
+            : agent.code_minutes
+              ? <>Sign in with your browser. {pageLink("Open it again")} or {useCode}.</>
+              : <>Sign in with your browser. Not working? {pageLink("Get a code", () => setPasting(setup!.id))}.</>
     : testing
       ? "Testing connection… This can take up to a minute."
       : state === "checking"
         ? "Checking…"
         : state === "install"
           ? glass && agent?.install
-            ? `Connect installs ${thing}.`
+            ? `Connect installs ${agent.label}${agent.about ? `, ${agent.about}` : ""}.`
             : "Not installed"
           : glass
             ? `Found on ${HERE}.${browser ? " Connect opens its sign-in page in your browser." : ""}`
@@ -100,7 +121,7 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
       data-state={waiting ? "waiting" : state}
       data-brand={brand ?? undefined}
       className={cx(
-        "agent-card flex min-h-36 min-w-0 flex-col gap-4 rounded-settings border p-5",
+        "agent-card flex min-h-39 min-w-0 flex-col gap-4 rounded-settings border p-5",
         brand ? "border-transparent" : glass ? "border-border bg-fill-subtle" : "border-border bg-card",
         !online && "opacity-disabled",
       )}
@@ -130,10 +151,13 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
             <div role="alert" className="flex min-w-0 flex-col gap-1 text-xs">
               <p className={cx("flex min-w-0 gap-1.5", !brand && "text-destructive")}>
                 <Warning className="mt-0.5 size-icon-sm shrink-0" />
-                <span className="min-w-0 break-words">{problem.text}</span>
+                <span className="min-w-0 break-words">
+                  {problem.text}
+                  {problem.code && <>{agent?.code_minutes ? <> or {useCode}</> : null}.</>}
+                </span>
               </p>
               {problem.raw && (
-                <p title={problem.raw} className="line-clamp-2 break-words text-muted-foreground">
+                <p title={problem.raw} className="truncate text-muted-foreground">
                   Details: {problem.raw}
                 </p>
               )}
@@ -181,19 +205,13 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
           !connected &&
           !testing && (
             <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online || retrying || Boolean(closing)} onClick={() => onAction(action)}>
-              {problem ? (problem.next === "run" ? "Retry" : "Sign in again") : glass ? "Connect" : action === "install" ? "Install" : agent?.sign_in}
+              {problem ? (problem.next === "run" ? "Retry" : "Sign in") : glass ? "Connect" : action === "install" ? "Install" : agent?.sign_in}
             </Button>
           )
         )}
       </div>
-      {/* The browser didn't finish it: a code entered on its page does without. Outside onboarding SetupCode offers it. */}
-      {glass && problem?.next === "run" && action === "sign-in" && Boolean(agent?.code_minutes) && (
-        <Button variant={null} size={null} className={cx(CARD_BUTTON, "self-start")} disabled={!online || Boolean(closing)} onClick={() => onAction("sign-in", true)}>
-          Use a code instead
-        </Button>
-      )}
-      {/* Its page again, a device code to enter on it; or, when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
-      {(state === "running" || !glass) && agent && <SetupCode agent={agent} label={label} run={setup} />}
+      {/* A code to enter on its page; or, asked for when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
+      {page && agent && <SetupCode agent={agent} label={label} run={setup} card pasting={pasting === setup?.id} />}
     </li>
   );
 }

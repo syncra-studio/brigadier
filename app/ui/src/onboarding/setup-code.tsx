@@ -11,7 +11,7 @@ import { type Run, runFailure } from "../../../shared/accounts";
 
 const autoOpened = new Set<string>();
 /** A link that reads on any agent's card: in the text's own ink. */
-const LINK = "font-medium underline hover:no-underline";
+export const LINK = "font-medium underline hover:no-underline";
 
 export type SetupAction = "install" | "sign-in" | "update";
 /** Each agent whose run was asked for and hasn't answered yet, with which: one window-wide, so a view drawn again (the sidebar collapsed) or another of the same agent still knows. */
@@ -38,9 +38,10 @@ export async function startSetup(name: string, action: SetupAction, byCode = fal
 /**
  * While a sign-in runs: the device code to enter on its page, the page its browser sign-in opened, or, for when the
  * browser can't hand the sign-in back, a field for the code its page shows. Once a sign-in failed, a code instead,
- * where the agent has one. `account`: an added account's sign-in. Nothing otherwise.
+ * where the agent has one. `account`: an added account's sign-in. `card`: on an agent's card, whose own line says
+ * what to do; so only the code, or the field once `pasting`. Nothing otherwise.
  */
-export function SetupCode({ agent, label = agent.label, run, account }: { agent: Agent; label?: string; run: Run | null | undefined; account?: string }) {
+export function SetupCode({ agent, label = agent.label, run, account, card = false, pasting = false }: { agent: Agent; label?: string; run: Run | null | undefined; account?: string; card?: boolean; pasting?: boolean }) {
   const page = run?.running ? run.code_page : null;
   const code = page ? run?.device_code : null;
   useEffect(() => {
@@ -48,6 +49,20 @@ export function SetupCode({ agent, label = agent.label, run, account }: { agent:
   }, [page, code, account, agent.name]);
   if (run?.action === "sign-in" && runFailure(run, label) && agent.code_minutes && !account) return <BrowserSignIn name={agent.name} />;
   if (!run || !page) return null;
+  if (code && card)
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        <DeviceCode code={code} />
+        <p className="text-xs opacity-70">
+          New account? Make it first, then{" "}
+          <a href={page} target="_blank" rel="noreferrer" className={LINK}>
+            open the page again
+          </a>
+          .
+        </p>
+      </div>
+    );
+  if (card) return pasting ? <ConnectCode agent={agent} label={label} runId={run.id} page={page} card /> : null;
   if (code)
     return (
       <div className="flex min-w-0 flex-col gap-2">
@@ -94,24 +109,26 @@ function BrowserSignIn({ name, page }: { name: string; page?: string }) {
   );
 }
 
-/** A device code sign-in: its one-time code in a mono chip with Copy, and the page to enter it on, as the old app's GitHub sign-in. */
-export function DeviceCode({ page, code }: { page: string; code: string }) {
+/** A device code sign-in: its one-time code in a mono chip with Copy, and the page to enter it on where given, as the old app's GitHub sign-in. */
+export function DeviceCode({ page, code }: { page?: string; code: string }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="flex h-control-md items-center gap-1.5 rounded-control border border-fill-hover bg-fill-subtle ps-3 pe-1">
         <span className="font-mono text-base font-medium tracking-widest">{code}</span>
         <CopyButton text={code} tooltip="Copy code" size="icon-xs" className="text-muted-foreground" />
       </span>
-      <Button variant="ghost" size="sm" nativeButton={false} render={<a href={page} target="_blank" rel="noreferrer" />}>
-        Open the sign-in page
-        <ArrowUpRight className="size-icon-sm text-muted-foreground" />
-      </Button>
+      {page && (
+        <Button variant="ghost" size="sm" nativeButton={false} render={<a href={page} target="_blank" rel="noreferrer" />}>
+          Open the sign-in page
+          <ArrowUpRight className="size-icon-sm text-muted-foreground" />
+        </Button>
+      )}
     </div>
   );
 }
 
 /** For when the browser can't hand the sign-in back: a link to the page that shows a code, and a field to paste it into. */
-function ConnectCode({ agent, label, runId, page, account }: { agent: Agent; label: string; runId: string; page: string; account?: string }) {
+function ConnectCode({ agent, label, runId, page, account, card = false }: { agent: Agent; label: string; runId: string; page: string; account?: string; card?: boolean }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,25 +160,27 @@ function ConnectCode({ agent, label, runId, page, account }: { agent: Agent; lab
 
   return (
     <form data-own-enter onSubmit={(event) => void submit(event)} className="flex min-w-0 flex-col gap-1.5">
-      <p className="text-xs text-muted-foreground">
-        {autoOpen ? (
-          <>
-            Sign-in opened in your browser — paste the code it shows below, or{" "}
-            <a href={page} target="_blank" rel="noreferrer" className={LINK}>
-              open the page again
-            </a>
-            .
-          </>
-        ) : (
-          <>
-            Browser didn't open or finish?{" "}
-            <a href={page} target="_blank" rel="noreferrer" className={LINK}>
-              Open the code page
-            </a>
-            , then paste the code it shows.
-          </>
-        )}
-      </p>
+      {!card && (
+        <p className="text-xs text-muted-foreground">
+          {autoOpen ? (
+            <>
+              Sign-in opened in your browser — paste the code it shows below, or{" "}
+              <a href={page} target="_blank" rel="noreferrer" className={LINK}>
+                open the page again
+              </a>
+              .
+            </>
+          ) : (
+            <>
+              Browser didn't open or finish?{" "}
+              <a href={page} target="_blank" rel="noreferrer" className={LINK}>
+                Open the code page
+              </a>
+              , then paste the code it shows.
+            </>
+          )}
+        </p>
+      )}
       <div className="flex min-w-0 items-center gap-2">
         <Input
           aria-label={`Code for ${label}`}

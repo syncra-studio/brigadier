@@ -134,7 +134,7 @@ fn problem(label: &str, failure: writer::Failure, late: bool) -> Option<Value> {
     {
         (
             "access",
-            format!("Your account's plan or credits don't cover {label}."),
+            format!("Your plan or credits don't cover {label}."),
         )
     } else if failure.sign_in || matches!(said, Some(Event::SignIn(_))) {
         (

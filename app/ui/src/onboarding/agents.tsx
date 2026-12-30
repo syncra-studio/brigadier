@@ -5,7 +5,7 @@ import { ErrorLine } from "../components/error-line";
 import { useDaemon } from "../daemon";
 import { AgentCard, type Answer } from "./agent-card";
 import { type Agent, checkAll, checkOne, errorText, run, store, useAgents } from "./api";
-import { RAISED_BUTTON, StepFooter, StepHeader } from "./parts";
+import { HERE, RAISED_BUTTON, StepFooter, StepHeader } from "./parts";
 import { DeviceCode, SetupCode, type SetupAction, startingRuns, startSetup } from "./setup-code";
 import { type Run, type State, runFailure, stateOf } from "../../../shared/accounts";
 
@@ -103,7 +103,7 @@ export function useAgentSetup(list: Agent[] | undefined, online: unknown) {
  * (the vendor's own installer) or Sign in (its own, in the browser), the card
  * waiting meanwhile; both run unseen on a host. Every word on a card comes from its adapter;
  * nothing here names a provider. Connected is only said once its test prompt was answered; Continue needs
- * one such agent, and Continue without an agent needs none.
+ * one such agent, and Skip for now needs none.
  */
 /**
  * Each agent's test prompt and its answer, by how it stood when asked: kept for the rest of onboarding, so Back
@@ -332,10 +332,10 @@ export function AgentsStep({
             </ul>
           )}
           <ErrorLine size="sm" error={finishError} />
-          <p className="text-xs text-setup-hint">{connectedNote ?? "You can connect more accounts anytime in Settings."}</p>
+          <p className="text-xs text-setup-hint">{connectedNote ?? (missing ? `Connect adds the small program an AI needs to work on ${HERE}.` : "You can connect more accounts anytime in Settings.")}</p>
           {passed.length === 0 && (
             <Button variant="ghost" size="sm" disabled={finishing} onClick={onContinue} className="self-center text-muted-foreground">
-              Continue without an agent
+              Skip for now
             </Button>
           )}
         </div>
