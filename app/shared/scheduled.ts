@@ -293,7 +293,7 @@ export const unmergedIn = (held: Held[] | null, ran: Ran[], each: Ran) =>
 export const runKey = ({ run }: Ran) => `${run.due} ${run.ran}`;
 
 /** A new schedule before it's saved. Rust takes its id, so it's the same one once saved. */
-export const blankOf = (uuid: string, start: string[]): Schedule => ({ id: `sch-${uuid.replaceAll("-", "").slice(0, 8)}`, name: "", on: true, when: { kind: "daily", time: "09:00" }, next: null, start: [...start, "--text", ""], same: true, runs: [] });
+export const blankOf = (uuid: string, start: string[]): Schedule => ({ id: `sch-${uuid.replaceAll("-", "").slice(0, 8)}`, name: "", on: true, when: { kind: "daily", time: "09:00" }, next: null, start: [...start, "--text", ""], same: false, runs: [] });
 
 /** Under its time: when it runs next, or what keeps it from it. */
 export function nextLine(each: Schedule, next: number | null): string {
