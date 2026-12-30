@@ -48,6 +48,7 @@ const TAB_INKS: Record<TabKind, string> = {
   mockups: "text-group-teal!",
   workers: "text-group-purple!",
   subagents: "text-group-purple!",
+  run: "text-group-red!",
 };
 
 /** A pinned tab's picture in its colour; a file's is its type's glyph. */

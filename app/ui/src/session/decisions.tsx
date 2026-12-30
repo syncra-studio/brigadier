@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
@@ -261,9 +261,9 @@ export function SessionQuestions(props: QuestionsProps) {
   );
 }
 
-type QuestionsProps = { id: string; run: Runner; waiting: Decisions; /** Kept as the card a message typed in this composer answers. */ open: RefObject<PendingQuestion | null>; /** Asked before a night, which starts once they're answered. */ night?: boolean; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean };
+type QuestionsProps = { id: string; run: Runner; waiting: Decisions; /** Kept as the card a message typed in this composer answers. */ open: RefObject<PendingQuestion | null>; /** Asked before a night, which starts once they're answered. */ night?: boolean; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean; /** Over the question and at its end, where it's shown away from its chat. */ title?: string; actions?: ReactNode };
 
-function Questions({ id, run, waiting, open, night, ...takes }: QuestionsProps) {
+function Questions({ id, run, waiting, open, night, title, actions, ...takes }: QuestionsProps) {
   const { questions, error, dismiss } = waiting;
   const [aside, setAside] = useState(false);
   // The card shown, by id, so another coming or going doesn't change it; where it was, for the one after it when it goes.
@@ -304,7 +304,8 @@ function Questions({ id, run, waiting, open, night, ...takes }: QuestionsProps) 
         session={target}
         run={run}
         {...takes}
-        question={question}
+        question={title ? { ...question, title } : question}
+        actions={actions}
         error={error(question.id)}
         dismiss={dismiss(question.id)}
         onAnswer={(answers) => send(run, target, { request: question, answers }, undefined, id)}

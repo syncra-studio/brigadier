@@ -13,7 +13,6 @@ export type { Given, ScheduledState } from "../../../shared/schedules";
 const kept = scheduledStore((args, done) => ask({ op: "run", args }, done), failure);
 
 export const useScheduled = (): ScheduledState => useSyncExternalStore(kept.subscribe, kept.get);
-export const scheduledNow = () => kept.get().schedules;
 export const dismissFailed = kept.dismiss;
 export const rereadScheduled = kept.reread;
 
@@ -40,4 +39,4 @@ export function useWaitingRuns(): Row[] {
   return useRows()?.filter((row) => row.mark === "needs" && !closed(row) && (row.scheduling || schedules?.some((each) => each.id === row.schedule))) ?? [];
 }
 
-export const { archive: archiveSchedule, add: addSchedule, edit: editSchedule, setOn: setScheduleOn, run: runSchedule, remove: deleteSchedule } = kept;
+export const { archive: archiveSchedule, add: addSchedule, edit: editSchedule, setOn: setScheduleOn, run: runSchedule, forget: forgetRuns, remove: deleteSchedule } = kept;

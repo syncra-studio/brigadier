@@ -1,63 +1,110 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
-import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
-import type { Schedule } from "../../../shared/schedules";
-import { deletes } from "../../../shared/scheduled";
-import type { Held, Ran } from "./state";
+import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
+import { Dialog, DialogContent } from "../components/dialog";
+import { showToast } from "../components/toast";
+import { store } from "../onboarding/api";
+import { DeleteForm } from "../sessions/archived";
+import { deletes, type Held, runDay, timeWords } from "../../../shared/scheduled";
+import { plural } from "../../../shared/words";
+import { schedulePlace } from "./route";
+import { type Brief, type Ran, useBriefs, useHeld } from "./state";
+import { deleteSchedule, forgetRuns } from "./store";
 
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+/** What's asked about: a schedule, or one of its runs. */
+type Asking = { schedule: string; run?: Ran };
+const asking = store<Asking | null>(null);
+export const askDelete = (what: Asking) => asking.set(what);
+const close = () => asking.set(null);
 
-/** Asked right on the page: what goes, how much room it frees, and what stays. `held`: null till Rust says what its chats hold. */
-export function DeleteAsk({ schedule, name, ran, held, onCancel, onDelete }: { schedule: Schedule; name: string; ran: Ran[]; held: Held[] | null; onCancel: () => void; /** `unmerged`: the chats whose unmerged work goes too. */ onDelete: (unmerged: string[], said: string) => void }) {
-  const [too, setToo] = useState<string[]>([]);
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => void cancel.current?.focus(), []);
-  const { kept, goes, size, chats, stops } = deletes(ran, held, too);
-  const stays = kept.length - too.length;
-  const said = `${name} deleted${goes.length ? `, ${size} freed` : ""}.${stays ? ` Its unmerged work is in Recents.` : ""}`;
+/** Where Scheduled's deletes ask first, mounted once by the sidebar: what goes, and what stays. */
+export function ScheduleDeleteAsk() {
+  const ask = asking.use();
+  return ask && <Ask key={ask.schedule} {...ask} />;
+}
+
+function Ask({ schedule, run }: Asking) {
+  const brief = useBriefs()?.find((one) => one.each.id === schedule);
+  if (!brief) return null;
+  if (!run) return <DeleteBrief brief={brief} />;
+  if (!run.row)
+    return (
+      <ConfirmDialog
+        open
+        onOpenChange={close}
+        title={run.end === "missed" ? "Delete the missed run?" : "Delete the failed run?"}
+        description={`${runDay(run.at)} ${timeWords(run.at)}. The schedule stays.`}
+        confirm="Delete run"
+        destructive
+        onConfirm={() => (close(), forgetRuns(schedule, [run.run.due]))}
+      />
+    );
   return (
-    <div role="group" aria-label={`Delete ${name}?`} onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), onCancel())} className="mt-2 mb-6 flex shrink-0 flex-col gap-3 rounded-settings border border-divider bg-destructive-wash p-4 text-label">
-      <h2 className="text-sm font-semibold">Delete {name}?</h2>
-      <ul className="flex list-disc flex-col gap-1 ps-4.5 marker:text-faint-foreground">
-        <li>
-          The schedule. It won't run again.
-          {stops && " The run going on now stops."}
-        </li>
-        {chats > 0 && (
-          <li>
-            {chats === 1 ? "Its chat" : `Its ${plural(chats, "chat")}`}, with everything said in {chats === 1 ? "it" : "them"}.
-          </li>
-        )}
-        {chats > 0 && (
-          <li>
-            {chats === 1 ? "Its" : "Their"} files, {held ? size : "being measured"}.
-          </li>
-        )}
-      </ul>
-      {kept.map(({ chat, unmerged }) => {
-        const goesToo = too.includes(chat);
-        return (
-          <div key={chat} className="flex flex-col gap-2 rounded-control bg-fill-subtle px-3 py-2.5">
-            <p>
-              {goesToo ? "This unmerged work goes too" : "This unmerged work is kept, in Recents"}: <span className="font-medium">{unmerged!.name}</span>
-              {unmerged!.files > 0 && `, ${plural(unmerged!.files, "file")}`}.
-            </p>
-            <label className="flex w-fit cursor-pointer items-center gap-2">
-              <Checkbox checked={goesToo} onCheckedChange={(next) => setToo(next ? [...too, chat] : too.filter((each) => each !== chat))} />
-              Delete it too
-            </label>
-          </div>
-        );
-      })}
-      <div className="flex justify-end gap-2">
-        <Button ref={cancel} size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button size="sm" variant="destructive" onClick={() => onDelete(too, said)}>
-          {goes.length ? `Delete and free ${size}` : "Delete"}
-        </Button>
-      </div>
-    </div>
+    <Dialog open onOpenChange={close}>
+      <DialogContent showCloseButton={false}>
+        <DeleteForm rows={[run.row]} about={`${brief.ran.filter((one) => one.row?.id === run.row!.id).length > 1 ? "Every run in this chat goes, with its files." : "Its chat and files go."} The schedule stays.`} onClose={close} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DeleteBrief({ brief: { each, name, ran } }: { brief: Brief }) {
+  const onDelete = (unmerged: string[], words: string) => {
+    if (schedulePlace.get().item === each.id) schedulePlace.set({});
+    deleteSchedule(each.id, unmerged);
+    showToast(words);
+  };
+  return <DeleteSchedule name={name} ran={ran} held={useHeld(each)} onClose={close} onDelete={onDelete} />;
+}
+
+type Props = { name: string; ran: Ran[]; /** What its chats hold; null till Rust says. */ held: Held[] | null; onClose: () => void; /** `unmerged`: the chats whose unmerged work goes too. */ onDelete: (unmerged: string[], words: string) => void };
+/** Asks before a schedule goes, with what goes and what stays. */
+export function DeleteSchedule({ name, ran, held, onClose, onDelete }: Props) {
+  const [too, setToo] = useState<string[]>([]);
+  const { kept, goes, size, chats, stops } = deletes(ran, held, too);
+  const stays = kept.length > too.length;
+  const confirm = () => {
+    onClose();
+    onDelete(too, `${name} deleted${goes.length ? `, ${size} freed` : ""}.${stays ? " Its unmerged work is in Recents." : ""}`);
+  };
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={onClose}
+      frame={LONG_CONFIRM}
+      title={`Delete ${name}?`}
+      description={`The schedule won't run again.${stops ? " The run going on now stops." : ""}`}
+      confirm={goes.length ? `Delete and free ${size}` : "Delete"}
+      destructive
+      onConfirm={confirm}
+    >
+      {chats + kept.length > 0 && (
+        <div className="flex max-h-96 flex-col gap-3 overflow-y-auto text-label">
+          {chats > 0 && (
+            <ul className="flex list-disc flex-col gap-1 ps-4.5 marker:text-faint-foreground">
+              <li>
+                {chats === 1 ? "Its chat goes" : `Its ${plural(chats, "chat")} go`}, with everything said in {chats === 1 ? "it" : "them"}.
+              </li>
+              <li>
+                {chats === 1 ? "Its" : "Their"} files go, {held ? size : "being measured"}.
+              </li>
+            </ul>
+          )}
+          {kept.map(({ chat, unmerged }) => (
+            <div key={chat} className="flex flex-col gap-2 rounded-control bg-fill-subtle px-3 py-2.5">
+              <p>
+                {too.includes(chat) ? "This unmerged work goes too" : "This unmerged work is kept, in Recents"}: <span className="font-medium break-words">{unmerged!.name}</span>
+                {unmerged!.files > 0 && `, ${plural(unmerged!.files, "file")}`}.
+              </p>
+              <label className="flex w-fit cursor-pointer items-center gap-2">
+                <Checkbox checked={too.includes(chat)} onCheckedChange={(next) => setToo(next ? [...too, chat] : too.filter((one) => one !== chat))} />
+                Delete it too
+              </label>
+            </div>
+          ))}
+        </div>
+      )}
+    </ConfirmDialog>
   );
 }

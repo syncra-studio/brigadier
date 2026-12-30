@@ -48,6 +48,8 @@ export const TAB_KINDS = {
   // One Agents tab for both: `workers` on a worker or none, `subagents` on a CLI's own subagent [D80].
   workers: { name: TAB_NAMES.workers, icon: TeamGlyph },
   subagents: { name: TAB_NAMES.subagents, icon: TeamGlyph },
+  // A schedule's run beside its schedule, by its chat's id.
+  run: { name: TAB_NAMES.run, icon: Clock },
 } satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
 export type TabKind = keyof typeof TAB_KINDS;
 /**

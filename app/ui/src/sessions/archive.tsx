@@ -178,6 +178,9 @@ export const hideDeleting = (id: string, on: boolean) => {
   deleting.set(next);
 };
 
+/** The chats a delete under way hides. */
+export const useDeleting = () => deleting.use();
+
 export const pruneDeleting = (live: ReadonlySet<string>) => {
   const cur = deleting.get();
   if (cur.size === 0) return;

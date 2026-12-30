@@ -16,6 +16,7 @@ import { FileIcon } from "../icons/file-types";
 import { boardTabTitle } from "../../../shared/board";
 import { useBoardOf } from "../mockup/board";
 import { BoardTabMark } from "../mockup/board-card";
+import { RunTabIcon, useRunTitle } from "../scheduled/tab";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import type { Place } from "../../../shared/pins";
 import { tabName, terminalName } from "../../../shared/tabs";
@@ -31,6 +32,7 @@ export function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} /><TabProfileDot owner={owner} tab={tab} /></span>;
   if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={tabName(tab)} />;
   if (tab.kind === "note") return <NoteTabIcon note={tab.target ?? ""} />;
+  if (tab.kind === "run") return <RunTabIcon chat={tab.target ?? ""} />;
   const Icon = TAB_KINDS[tab.kind].icon;
   return <Icon className="size-icon-md shrink-0" />;
 }
@@ -153,6 +155,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
   const noteEmoji = useNoteEmoji(tab.kind === "note" ? (tab.target ?? "") : "");
   const knownNoteProject = useNoteProject(tab.kind === "note" ? (tab.target ?? "") : "");
+  const run = useRunTitle(tab.kind === "run" ? (tab.target ?? "") : "");
   const { rows } = useDaemon();
   const tabsProject = useTabsProject();
   // A page is named by its title, else its site, as a browser's tab.
@@ -164,7 +167,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   const mockupLabel = useBoardOf(owner, (board) => (tab.kind === "mockups" ? boardTabTitle(board, mockupUnread) : ""), mockupFeature);
   // Several terminals are told apart by number.
   const { tabs } = useTabs(owner);
-  const name = tab.kind === "note" ? note : tab.kind === "terminal" ? terminalName(tab.id, tabs) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
+  const name = tab.kind === "note" ? note : tab.kind === "run" ? run || tabName(tab) : tab.kind === "terminal" ? terminalName(tab.id, tabs) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = knownNoteProject ?? (owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? ""));
   // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab, a page not on the web and an app page's own terminal and the like, none.

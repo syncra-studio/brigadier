@@ -169,7 +169,7 @@ export const autoShown = store<string[]>([]);
 
 /**
  * A folder no one made, there by itself in `space` while `shown`: it can't be moved or renamed. Folded unless it just came
- * for the first time; folded, `mark` rolls up what's in it, and resting on it peeks. It comes and goes as a folder made or
+ * for the first time (Scheduled's starts open); folded, `mark` rolls up what's in it, and resting on it peeks. It comes and goes as a folder made or
  * deleted does, but comes as new only once what fills it (`ready`) had it hidden, not as that loads.
  */
 export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu, onDragStart, onDragEnd, children }: { kind: Live["kind"]; space: string; title: string; shown: boolean; ready: boolean; count: number | string | null; mark?: ReactNode; menu: ReactNode; onDragStart?: (event: DragEvent) => void; onDragEnd?: () => void; children: ReactNode }) {
@@ -184,7 +184,7 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
       const seen = (localStorage.getItem(SEEN) ?? "").split(" ");
       if (!seen.includes(key)) {
         localStorage.setItem(SEEN, [...seen, key].join(" ").trim());
-        if (hid.current) foldLive(key, true);
+        if (hid.current || kind === "runs") foldLive(key, true);
       }
       if (hid.current) head.current?.setAttribute("data-new", "");
       hid.current = false;
