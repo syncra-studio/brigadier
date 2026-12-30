@@ -1,10 +1,11 @@
 //! What a finished worker left running is ended by itself, once its parent has its result and
 //! nothing holds it; a board agent's only once its board ships or it's stopped. What can't be ended stays
 //! on its lead's card.
-//! Its agent's process is closed once nothing has run in it for a while: the next message starts it
-//! again on the same conversation, its worktree, freed with it, back first. Its worktree's build
-//! output goes at once.
+//! Its agent's process and host are closed once nothing has run in it for a while (`quiet::limit`):
+//! the next message starts them again on the same conversation, its worktree, freed later, back
+//! first. Its worktree's build output goes at once.
 
+use super::quiet;
 use crate::control::enter;
 use crate::owner;
 use crate::sessions;
@@ -40,11 +41,13 @@ impl Left {
     }
 }
 
-/// How long a finished worker's agent stays up with nothing in its log: past its prompt cache's
-/// hour, so a follow-up in that hour finds it warm; each holds memory, its MCP servers' too.
-pub(super) const IDLE: Duration = Duration::from_secs(65 * 60);
-/// One closes at a time.
+/// How long a finished worker's worktree stays with nothing in its log, and the build output of a
+/// failed one or of one its lead's next worker may take.
+const IDLE: Duration = Duration::from_secs(65 * 60);
+/// One closes at a time, the rest waiting their turn: many gone quiet at once go one after another.
 pub(super) static CLOSING: Mutex<()> = Mutex::new(());
+/// Those closing or waiting to, by id: a later pass starts no second wait for one.
+pub(super) static GOING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 /// Throttles `end` retries while a worker still has live waking tasks.
 static END_TRY: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 const END_GAP: Duration = Duration::from_secs(10);
@@ -52,7 +55,7 @@ const END_GAP: Duration = Duration::from_secs(10);
 static KEPT: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 const KEPT_GAP: Duration = Duration::from_secs(5 * 60);
 
-/// Ends what its finished worker left running, then, idle, its agent.
+/// Ends what its finished worker left running, then, idle, its agent and host.
 pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     let path = core::session_dir(data, wid).join("left.json");
     let left = read_json::<Left>(&path).unwrap_or_default();
@@ -129,16 +132,22 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
         (kept.as_ref().and_then(|m| m.get(wid))).is_some_and(|at| at.elapsed() < KEPT_GAP)
     };
-    // Its agent may have ended before this, and left its worktree.
-    let holds = || {
-        row["child"] == true || !looked() && core::worktrees::present(&core::session_dir(data, wid))
+    // Its agent may have ended before this, and left its host or worktree.
+    let kept = || {
+        owner::state(data, wid) != core::fold::Owner::Dead
+            || quiet >= IDLE.as_millis() as u64
+                && core::worktrees::present(&core::session_dir(data, wid))
     };
-    if idle && quiet >= IDLE.as_millis() as u64 && holds() {
+    let due = quiet >= quiet::limit(row["resumable"] == true).as_millis() as u64;
+    if idle
+        && due
+        && (row["child"] == true || !looked() && kept())
+        && let Some(going) = enter(&GOING, wid.to_string())
+    {
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
-            let Ok(_one) = CLOSING.try_lock() else {
-                return;
-            };
+            let _going = going;
+            let _one = quiet::lock(&CLOSING);
             (KEPT.lock().unwrap_or_else(|e| e.into_inner()))
                 .get_or_insert_default()
                 .insert(wid.clone(), Instant::now());
@@ -351,9 +360,9 @@ fn still(data: &Path, wid: &str) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Closes a finished worker's idle agent, its host kept: nothing runs in it or will wake it. Its
-/// worktree goes with it, or after an agent already gone, when that loses nothing and no worker of
-/// its own needs its folder.
+/// Closes a finished worker's idle agent, then its host: nothing runs in it or will wake it. Its
+/// worktree goes once it's quiet for `IDLE`, when that loses nothing and no worker of its own needs
+/// its folder.
 fn close(data: &Path, wid: &str) -> io::Result<()> {
     let Some(_held) = over(data, wid)? else {
         return Ok(());
@@ -362,26 +371,31 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     let f = core::fold(&dir, true)?.fold;
     let live = core::fold::live(&f, owner::state(data, wid), &dir, &procs::all());
     let quiet = fs::metadata(dir.join("log"))?.modified()?.elapsed();
+    let young = |limit: Duration| quiet.as_ref().is_ok_and(|q| *q < limit);
+    let status = core::fold::status(&f, &live);
+    let resumable = core::fold::resumable(&f, status["state"].as_str().unwrap_or(""));
     let wakes = f.pending.wakes() || !f.agents.is_empty();
     if live.owner == core::fold::Owner::Frozen
         || (live.jobs, live.left.len()) != (0, 0)
         || !f.turn.is_none()
         || wakes
         || busy(data, wid)
-        || quiet.is_ok_and(|q| q < IDLE)
+        || young(quiet::limit(resumable))
     {
         return Ok(());
     }
     if live.child.is_some() {
         owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
     }
+    // A host that stays doesn't keep the worktree, which needs none to go.
+    let released = quiet::release(data, wid, &f);
     // A tab opens under the lock held here; its terminal starts after, bringing the folder back.
     let unused =
         crate::workers::records(data, wid).is_empty() && terminal::terminals(data, wid).is_empty();
-    if unused {
+    if unused && !young(IDLE) {
         core::session::free_finished(data, &core::load(data, wid)?)?;
     }
-    Ok(())
+    released.map(drop)
 }
 
 /// A worker that's over, judged under the locks a send takes, in its order, while they're held: no
