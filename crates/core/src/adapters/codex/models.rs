@@ -117,6 +117,8 @@ pub(super) fn sign_in(exe: &Path) -> Result<(), String> {
         if event["method"] == "account/login/completed" && result["loginId"] == id {
             return if result["success"] == true {
                 Ok(())
+            } else if result["error"] == "Login timed out" {
+                Err("Page expired. Retry opens a new one.".into())
             } else {
                 Err(result["error"].as_str().unwrap_or("Sign-in failed.").into())
             };
