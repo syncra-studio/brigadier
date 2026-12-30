@@ -29,7 +29,7 @@ pub use family::{below_ids, delete, outside, tree};
 pub(crate) use family::{git, settle_starts};
 pub(crate) use make::{begin, ours};
 use pause::end;
-pub(crate) use pause::{end_all, end_run};
+pub(crate) use pause::{end_all, end_each, end_run};
 pub(crate) use result::{board_unsent, board_word, hands_on};
 pub use result::{
     carry_cut, cut_short, deliver, handing, take, take_ask, told_take, unreported, went_with,

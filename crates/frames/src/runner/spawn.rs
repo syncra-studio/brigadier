@@ -61,6 +61,9 @@ impl Runner {
         let req = req.as_ref();
         let cid = req["cid"].as_str();
         let pty = req["pty"].as_bool().unwrap_or(false);
+        let browsers = (pty && self.dir.parent().is_some_and(|p| p.ends_with("setup")))
+            .then(|| serde_json::from_value::<Vec<String>>(req["browsers"].clone()).ok())
+            .flatten();
         let argv: Vec<&str> = req["argv"]
             .as_array()
             .into_iter()
@@ -109,6 +112,8 @@ impl Runner {
                     &mut command,
                     size(&req["cols"], 120),
                     size(&req["rows"], 40),
+                    #[cfg(unix)]
+                    browsers.is_none(),
                 )
             } else {
                 spawn_pipes(&mut command, req["keep_stdin"].as_bool().unwrap_or(false))
@@ -147,6 +152,9 @@ impl Runner {
                 return json!({"ok": false, "cid": cid, "result": "logged", "error": e.to_string()});
             }
         };
+        if let Some(names) = browsers {
+            let _ = self.browsers.set(names);
+        }
         (self.groups.lock().unwrap()).push((pid, start_us));
         (self.watch)(&self.groups.lock().unwrap());
         // A stop that ran while this spawn was under way couldn't see this group: honour it now.
@@ -195,6 +203,9 @@ impl Runner {
         let me = self.clone();
         thread::spawn(move || {
             let status = child.wait().ok();
+            if let Some(browsers) = me.browsers.get() {
+                me.stop_sign_in(browsers, 0);
+            }
             if let Some(c) = me.child.lock().unwrap().as_mut().filter(|c| c.pid == pid) {
                 c.exited = true;
             }

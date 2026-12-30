@@ -5,7 +5,7 @@ import { store } from "../../../shared/store";
 import { HOME_DRAFT } from "../session/draft";
 import { raiseMinichat } from "../session/minichat-place";
 import { putBack, putChip } from "../session/side";
-import { CHAT, driveTab, HOME, selectTab, tabsOf, ungroupTabs, userTab } from "../shell/tab-store";
+import { CHAT, driveTab, HOME, isHome, selectTab, tabsOf, ungroupTabs, userTab } from "../shell/tab-store";
 import { pressShortcut } from "../shortcuts";
 import { agentShown } from "./hands";
 import { browserPage } from "./pages";
@@ -31,7 +31,7 @@ function giveTab(owner: string, id: string): boolean {
   const tab = tabOf(owner, id);
   const url = browserPage(id)?.url || tab?.target || "";
   // Home has no agent yet to give it to.
-  if (owner === HOME_DRAFT || !tab || !/^https?:/i.test(url) || (tab.driver && tab.driver !== owner)) return false;
+  if (isHome(owner) || !tab || !/^https?:/i.test(url) || (tab.driver && tab.driver !== owner)) return false;
   if (tab.driver !== owner) driveTab(owner, id, url, owner);
   return true;
 }
@@ -121,7 +121,7 @@ export function ungroup(owner: string, driver: string): void {
 export function bringTab(owner: string, id: string, driver: string): boolean {
   const tab = tabOf(owner, id);
   const url = browserPage(id)?.url || tab?.target || "";
-  if (owner === HOME_DRAFT || !tab || !/^https?:/i.test(url)) return false;
+  if (isHome(owner) || !tab || !/^https?:/i.test(url)) return false;
   if (tab.driver === driver) return true;
   if (tab.driver) takeBackTab(owner, id);
   driveTab(owner, id, url, driver);

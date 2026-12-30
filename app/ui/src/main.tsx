@@ -31,7 +31,8 @@ import { SettingsPanel } from "./settings-panel/panel";
 import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere, SessionThread } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
-import { HOME } from "./shell/tab-store";
+import { trackPage } from "./shell/page-place";
+import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, useTabs } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings, useSettings } from "./settings/api";
@@ -59,6 +60,10 @@ import "./theme.css";
 window.postMessage("daemon-port-ready", window.location.origin);
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
+const PAGE_VIEWS = {
+  notes: lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage }))),
+  scheduled: lazy(() => import("./scheduled/page").then((m) => ({ default: m.ScheduledPage }))),
+} satisfies Record<Page, unknown>;
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
 const onHash = (listener: () => void) => {
@@ -80,40 +85,25 @@ if (linked !== null) {
 // A project's settings were a page; they're a panel now.
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
 
-/** Old `#notes`, `#notes/<project>/<note>`, `#scheduled`, and `#scheduled/<id>` addresses open as tabs where the user is. */
+/** `#notes/<project>/<note>` and `#scheduled/<id>`: one note or schedule, opened in its page, whose own address is `#notes` or `#scheduled`. */
 function takeLibraryHash(hash: string): boolean {
-  const note = notesPageOf(hash);
-  if (note !== null) {
-    if (note === "") openNotes();
-    else openNote(note);
-    return true;
-  }
-  const schedule = scheduledPageOf(hash);
-  if (schedule !== null) {
-    openScheduled(schedule || undefined);
-    return true;
-  }
-  return false;
+  const [note, schedule] = [notesPageOf(hash), scheduledPageOf(hash)];
+  if (pageAt(hash) || (note === null && schedule === null)) return false;
+  history.replaceState(null, "", `${location.pathname}${location.search}${lastAppHash}`);
+  if (note) openNote(note);
+  else if (schedule) openScheduled(schedule);
+  else openNotes();
+  return true;
 }
 
-// Legacy `#notes` / `#scheduled` on launch open as tabs on Home.
 let lastAppHash = "";
-if (notesPageOf(window.location.hash) !== null || scheduledPageOf(window.location.hash) !== null) {
-  const initial = window.location.hash;
-  history.replaceState(null, "", location.pathname + location.search);
-  takeLibraryHash(initial);
-} else {
-  lastAppHash = window.location.hash;
-}
+if (!takeLibraryHash(window.location.hash)) lastAppHash = window.location.hash;
 window.addEventListener(
   "hashchange",
   () => {
     const hash = window.location.hash;
-    if (notesPageOf(hash) !== null || scheduledPageOf(hash) !== null) {
-      history.replaceState(null, "", `${location.pathname}${location.search}${lastAppHash}`);
-      takeLibraryHash(hash);
-      return;
-    }
+    if (takeLibraryHash(hash)) return;
+    trackPage(lastAppHash, hash);
     lastAppHash = hash;
     localStorage.setItem("route", hash);
   },
@@ -224,6 +214,14 @@ function App() {
       </Shell>
     );
   }
+  const page = pageAt(hash);
+  if (page) {
+    return (
+      <Shell hash={hash} active={null}>
+        <AppPage key={page} page={page} />
+      </Shell>
+    );
+  }
   return (
     <Shell hash={hash} active={null}>
       <Home>
@@ -264,7 +262,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
     const open = openOf(window.location.hash);
     const openRow = rowOf(open);
     if (openRow) keepLeft(seen.ofRow(openRow), { chat: openRow.id });
-    else if (open === null && draft?.id !== from) keepLeft(from, { chat: null });
+    else if (open === null && !pageAt(window.location.hash) && draft?.id !== from) keepLeft(from, { chat: null });
     const projectOf = (id: string | null) => projectsHere(to)?.some((each) => each.id === id);
     const row = rowOf(leftIn(to)?.chat ?? null) as (SessionRow & { worker?: unknown; noteChat?: boolean }) | undefined;
     const chat = row && !row.archived && !row.worker && !row.noteChat && seen.ofRow(row) === to && (!row.project || projectOf(row.project)) && !elsewhere.has(row.id) ? row.id : null;
@@ -291,7 +289,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
       }),
     [projects, seen],
   );
-  const home = active === null;
+  const home = active === null && !pageAt(hash);
   // Home's draft, and ⌘K's, is one of the space's projects: another space's (a chat opened there, a project moved or
   // hidden) gives way to the one last picked here; a switch has put its own. Never before the projects come.
   const drawn = useRef<string | null>(null);
@@ -378,7 +376,8 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   }, [active, activeRow, space, seen, favorite]);
   // Home, and the draft picked on it, is what this space shows.
   const { project } = useHomeDraft();
-  const home = active === null;
+  const page = pageAt(hash);
+  const home = active === null && !page;
   useEffect(() => void (home && seen.list.some((each) => each.id === space) && (keepLeft(space, { chat: null }), project && keepPick(project, space))), [home, project]);
   useSeen(activeRow);
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
@@ -393,10 +392,10 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   if (!rows || !stableTrail.current || rows.length !== stableTrail.current.length || rows.some((row, at) => row.id !== stableTrail.current![at]!.id)) {
     stableTrail.current = rows;
   }
-  useWindowShows(active, name, active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(active, name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
-      <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={offline} />
+      <TabBar owner={active ?? ownerAt(hash)} row={active ? titled : undefined} offline={offline} />
       <TitlebarNav hash={hash} rows={stableTrail.current} />
     </>
   );
@@ -408,6 +407,20 @@ function Home({ children }: { children: ReactNode }) {
   return (
     <TabbedMain owner={HOME}>
       {children}
+    </TabbedMain>
+  );
+}
+
+/** One of the app's own pages, the first tab of its own strip. */
+function AppPage({ page }: { page: Page }) {
+  const owner = pageOwner(page);
+  const active = useTabs(owner).active === CHAT;
+  const View = PAGE_VIEWS[page];
+  return (
+    <TabbedMain owner={owner}>
+      <Suspense fallback={null}>
+        <View active={active} />
+      </Suspense>
     </TabbedMain>
   );
 }

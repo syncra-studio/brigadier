@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { ask, useDaemonStatus, useRow } from "../daemon";
 import { newId } from "../session/store";
-import { CHAT, groupOf, HOME, isFolded, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
+import { CHAT, groupOf, HOME, isFolded, ownerAt, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
 
 export * from "./tab-kinds";
 
@@ -215,13 +215,10 @@ export const justOpened = (id: string): boolean => opened.delete(id);
 const has = (now: Tabs, id: string) => id === CHAT || now.tabs.some((tab) => tab.id === id);
 
 /** Kinds a session has one of, as Rust's `ONE` [D478, D1114]. */
-const ONE: readonly TabKind[] = ["review", "background", "notes", "actions", "workers", "subagents", "mockup", "scheduled"];
+const ONE: readonly TabKind[] = ["review", "background", "actions", "workers", "subagents", "mockup"];
 
-/** The open chat's id, or Home when in no chat: where new Notes, Scheduled, Note and Schedule tabs open. */
-export function currentOwner(): string {
-  const { hash } = window.location;
-  return hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : HOME;
-}
+/** Whose tabs are in front: the open chat's, the page's, else Home's. */
+export const currentOwner = (): string => ownerAt(window.location.hash);
 // An attachment is one tab by its id, whichever name it was opened by, as Rust has it.
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const TEAM: readonly TabKind[] = ["workers", "subagents"];
@@ -234,6 +231,12 @@ function beside(now: { tabs: readonly Tab[]; active: string }, behind = false): 
   const key = groupOf(now.tabs[at - 1]);
   while ((key && groupOf(now.tabs[at]) === key) || (behind && now.tabs[at]?.opener === now.active)) at += 1;
   return at;
+}
+
+/** A schedule's run shows chat `owner` without the chat's own tabs: what the user opens from it there comes up in the chat itself. */
+export function toOwnTabs(owner: string): void {
+  const { tabs, active } = tabsOf(currentOwner());
+  if (tabs.some((tab) => tab.id === active && tab.kind === "run" && tab.target === owner)) window.location.hash = `#thread/${encodeURIComponent(owner)}`;
 }
 
 /** Returns the new tab's id, or `id` where Forward opens that one again. `behind` keeps the front tab. */
@@ -249,6 +252,7 @@ export function openTab(owner: string, kind: TabKind, target?: string, id = `t-$
       return { ...now, tabs: now.tabs.toSpliced(beside(now, behind), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }), ...(kind === "terminal" ? { made } : {}) }), active: behind ? now.active : id };
     },
   });
+  if (!behind) toOwnTabs(owner);
   return id;
 }
 
@@ -261,7 +265,7 @@ export function replaceTab(owner: string, id: string, kind: TabKind, target?: st
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, kind === "browser" ? undefined : target));
       if (same) return { ...now, active: same.id };
-      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "browser" && kind === "new") || (tab.kind === kind && ["note", "file"].includes(kind)))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, target, line: undefined } : tab)), active: id } : now;
+      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "browser" && kind === "new") || (tab.kind === kind && ["note", "file", "run"].includes(kind)))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, target, line: undefined } : tab)), active: id } : now;
     },
   });
 }
@@ -288,6 +292,7 @@ export function openFile(owner: string, path: string, { line, preview, id = `t-$
       return { ...now, tabs: now.tabs.toSpliced(beside(now), 0, file), active: id };
     },
   });
+  toOwnTabs(owner);
   if (line !== undefined) {
     const at = tabsOf(owner).active;
     reveals.set(at, revealOf(at) + 1);

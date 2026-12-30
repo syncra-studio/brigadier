@@ -32,7 +32,7 @@ pub(crate) use designers::{ended, held};
 pub(crate) use lines::pass as lines;
 pub(crate) use plain::{AWAKE, woken};
 pub(crate) use step::step;
-pub(crate) use stop::ending;
+pub(crate) use stop::{ending, pressed};
 pub use words::HELP;
 
 fn note(data: &std::path::Path, owner: &str, said: serde_json::Value) {
@@ -61,6 +61,16 @@ fn line(data: &std::path::Path, owner: &str, a: &Agent, text: &str) {
         owner,
         serde_json::json!({"event": "board", "card": "said", "name": a.name, "color": a.color,
             "frame": a.frame, "text": said, "error": true}),
+    );
+}
+
+/// The user's press of Build or Stop, said in the owner's thread as a quiet line that wakes nobody.
+fn press(data: &std::path::Path, owner: &str, text: &str) {
+    note(
+        data,
+        owner,
+        serde_json::json!({"event": "board", "card": "said", "name": "", "color": "", "frame": "",
+            "text": text, "press": true}),
     );
 }
 

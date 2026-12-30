@@ -61,6 +61,7 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>): 
     // Whole, when Rust's files for them changed; a board is null once it's gone.
     board: "board" in frame ? frame.board : session.board,
     tabs: frame.tabs ?? session.tabs,
+    places: frame.places ?? session.places,
   };
 }
 

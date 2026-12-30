@@ -29,18 +29,29 @@ function mediaItems(contents: WebContents, { mediaType, mediaFlags, srcURL, x, y
   ];
 }
 
+function spellingItems(contents: WebContents, { misspelledWord, dictionarySuggestions }: ContextMenuParams): Item[] {
+  return [
+    ...dictionarySuggestions.map((word, at) => ({ id: `spelling-${at}`, label: short(word), run: () => contents.replaceMisspelling(word) })),
+    ...(dictionarySuggestions.length === 0 ? [{ id: "no-spelling", label: "No Guesses Found", enabled: false, run: () => {} }] : []),
+    { id: "learn-spelling", label: "Add to Dictionary", run: () => void contents.session.addWordToSpellCheckerDictionary(misspelledWord) },
+  ];
+}
+
+function editItems(contents: WebContents, { editFlags }: ContextMenuParams): Item[] {
+  return [
+    { id: "cut", label: "Cut", enabled: editFlags.canCut, run: () => contents.cut() },
+    { id: "copy", label: "Copy", enabled: editFlags.canCopy, run: () => contents.copy() },
+    { id: "paste", label: "Paste", enabled: editFlags.canPaste, run: () => contents.paste() },
+    { id: "select-all", label: "Select All", enabled: editFlags.canSelectAll, run: () => contents.selectAll() },
+  ];
+}
+
 function sections(contents: WebContents, params: ContextMenuParams, openAsTab: OpenAsTab): Item[][] {
-  const { editFlags, isEditable, linkURL, misspelledWord, dictionarySuggestions } = params;
+  const { editFlags, isEditable, linkURL, misspelledWord } = params;
   const selected = params.selectionText.trim().replace(/\s+/g, " ");
   const media = mediaItems(contents, params, openAsTab);
   const found: Item[][] = [];
-  if (misspelledWord) {
-    found.push([
-      ...dictionarySuggestions.map((word, at) => ({ id: `spelling-${at}`, label: short(word), run: () => contents.replaceMisspelling(word) })),
-      ...(dictionarySuggestions.length === 0 ? [{ id: "no-spelling", label: "No Guesses Found", enabled: false, run: () => {} }] : []),
-      { id: "learn-spelling", label: "Add to Dictionary", run: () => void contents.session.addWordToSpellCheckerDictionary(misspelledWord) },
-    ]);
-  }
+  if (misspelledWord) found.push(spellingItems(contents, params));
   if (linkURL) {
     found.push([
       ...(isWeb(linkURL) ? [{ id: "open-link", label: "Open Link in New Tab", run: () => openAsTab(contents, linkURL, true) }] : []),
@@ -49,12 +60,7 @@ function sections(contents: WebContents, params: ContextMenuParams, openAsTab: O
   }
   if (media.length > 0) found.push(media);
   if (isEditable) {
-    found.push([
-      { id: "cut", label: "Cut", enabled: editFlags.canCut, run: () => contents.cut() },
-      { id: "copy", label: "Copy", enabled: editFlags.canCopy, run: () => contents.copy() },
-      { id: "paste", label: "Paste", enabled: editFlags.canPaste, run: () => contents.paste() },
-      { id: "select-all", label: "Select All", enabled: editFlags.canSelectAll, run: () => contents.selectAll() },
-    ]);
+    found.push(editItems(contents, params));
   } else if (selected) {
     found.push([
       { id: "copy", label: "Copy", run: () => contents.copy() },
@@ -86,14 +92,25 @@ function sections(contents: WebContents, params: ContextMenuParams, openAsTab: O
   return found;
 }
 
+function popUp(contents: WebContents, found: Item[][]): void {
+  const template: MenuItemConstructorOptions[] = found.flatMap((section, index) => [
+    ...(index > 0 ? [{ type: "separator" as const }] : []),
+    ...section.map(({ id, label, enabled, run }) => ({ id, label, enabled: enabled ?? true, click: run })),
+  ]);
+  const window = BrowserWindow.fromWebContents(contents.hostWebContents ?? contents);
+  if (window) Menu.buildFromTemplate(template).popup({ window });
+}
+
 export function installGuestMenu(contents: WebContents, openAsTab: OpenAsTab): void {
   contents.on("context-menu", (_event, params) => {
     if (agentRightClicked(contents)) return;
-    const template: MenuItemConstructorOptions[] = sections(contents, params, openAsTab).flatMap((section, index) => [
-      ...(index > 0 ? [{ type: "separator" as const }] : []),
-      ...section.map(({ id, label, enabled, run }) => ({ id, label, enabled: enabled ?? true, click: run })),
-    ]);
-    const window = BrowserWindow.fromWebContents(contents.hostWebContents ?? contents);
-    if (window) Menu.buildFromTemplate(template).popup({ window });
+    popUp(contents, sections(contents, params, openAsTab));
+  });
+}
+
+/** The app's own text fields. A right-click the page answers with its own menu never gets here. */
+export function installFieldMenu(contents: WebContents): void {
+  contents.on("context-menu", (_event, params) => {
+    if (params.isEditable) popUp(contents, [...(params.misspelledWord ? [spellingItems(contents, params)] : []), editItems(contents, params)]);
   });
 }

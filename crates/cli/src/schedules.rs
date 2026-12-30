@@ -1,5 +1,5 @@
 //! `schedule [list | add <json> [--after <id>] | edit <id> <json> | on|off|archive|unarchive|run <id>
-//! | next <when json> | holds <id> | delete <id> [--by <chat>] [--chats [--unmerged <chat>]…]]`:
+//! | next <when json> | holds <id> | forget <id> <due>… | delete <id> [--by <chat>] [--chats [--unmerged <chat>]…]]`:
 //! scheduled chats, each a saved New chat and a time, kept in `schedules.json` in the data folder
 //! across every project. The daemon's pass starts each one due as an ordinary new session, or as
 //! the next message of the one chat its runs share, so every agent works. Times are the computer's local time. Every change
@@ -385,6 +385,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             "off" => find(saved, arg(args, 2)?)?.turn_off(),
             "archive" | "unarchive" => find(saved, arg(args, 2)?)?.archive(cmd == "archive", now),
+            // Single runs off its list, by when they were due; their chats stay.
+            "forget" => {
+                let s = find(saved, arg(args, 2)?)?;
+                s.runs.retain(|r| !args[3..].contains(&r.due.to_string()));
+            }
             // Its chats stay, but with `--chats`; a run going on stops, but `--by`'s own.
             "delete" => {
                 let id = arg(args, 2)?;

@@ -9,7 +9,7 @@ import { PictureInPicture } from "../../icons/note";
 import { usePanelMemory } from "../../panel/memory";
 import { daemonRun } from "../../session/composer";
 import { ToolFixLine } from "../../session/tool-fix";
-import { allTabs, own, selectTab, useTabs } from "../../shell/tab-store";
+import { allTabs, own, selectTab, toOwnTabs, useTabs } from "../../shell/tab-store";
 import type { Item, Turn } from "../../thread/item";
 import { useKept } from "../../thread/kept";
 import { isLive, running } from "../../thread/lines";
@@ -167,7 +167,7 @@ function useBrowserWork(session: string, steps: ToolStep[], live: boolean): Show
     uses: WORDS.usingBrowser(site ?? (live && url && URL.canParse(url) ? new URL(url).host : null)),
     // A tab in front covers the chat: no pictures of it meanwhile.
     of: tab && active !== tab.id ? { tab: tab.id } : null,
-    onOpen: tab && (() => selectTab(owner, tab.id)),
+    onOpen: tab && (() => (selectTab(owner, tab.id), toOwnTabs(owner))),
   };
 }
 

@@ -288,6 +288,7 @@ fn add(
     // Before its home is made, so one that can't be listed leaves none.
     drop(change(data)?);
     let id = format!("a{}", &system::uuid()[..8]);
+    setup::no_other_sign_in(data, a, &sign_in_id(a.name(), &id))?;
     let home = account_home(data, &id);
     let mut folder = fs::DirBuilder::new();
     folder.recursive(true);
@@ -326,8 +327,7 @@ fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
     remove_with(data, id, check_only, false)
 }
 
-/// Removes an account, skipping the pre-signout CLI probe when `skip_check` is true (e.g. a
-/// freshly cancelled or already-checked unsigned-in account from `settle`).
+/// Removes an account; `skip_check` skips the CLI's probe, for one `settle` knows is signed out.
 pub(super) fn remove_with(
     data: &Path,
     id: &str,

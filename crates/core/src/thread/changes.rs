@@ -17,7 +17,10 @@ impl Thread {
         let work = self.work[self.sent_work..].to_vec();
         self.sent_work = self.work.len();
         let quiet = items.is_empty() && turns.is_empty() && work.is_empty();
-        let mut out = json!({"items": items, "turns": turns, "work": work});
+        let mut out = json!({"items": &items, "turns": turns, "work": work});
+        if items.iter().any(|row| row["kind"] == "board") {
+            out["places"] = self.board_places();
+        }
         let setup_changed = std::mem::take(&mut self.setup_changed);
         if setup_changed {
             out["setup"] = self.setup.clone();

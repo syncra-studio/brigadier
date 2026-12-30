@@ -141,6 +141,7 @@ s#requirement: Some\("Needs [C]hatGPT Plus or higher"\)##
 s#`node_repl`, the [C]hatGPT app.s MCP server##
 }' \
   -e '\#^crates/core/src/adapters/codex/models\.rs:#{
+s#json!\(\{"type": "[c]hatgpt"\}\)##
 s#"[c]hatgpt" => "[C]hatGPT account"##
 s#\["[c]hatgptAccountId"\]##
 }' |

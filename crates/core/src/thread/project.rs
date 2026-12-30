@@ -434,7 +434,8 @@ impl Thread {
 
     /// A quiet turn hides whole, its rows hidden by quietness alone, never those hidden for
     /// themselves; any row the user should see shows it all. A summary or compaction turn stays
-    /// quiet, its divider and the user's stop shown. Whether the turn is quiet.
+    /// quiet, its divider and the user's stop shown. A press on a mockup shows in any, and shows no
+    /// more of it. Whether the turn is quiet.
     fn quieten(&mut self, o: &mut Open) -> bool {
         if o.quiet || o.internal {
             // Its own rows: those hidden for themselves stay as they are.
@@ -448,8 +449,10 @@ impl Thread {
             let mut moved = false;
             for &at in span.iter().filter(|_| o.quiet || o.internal) {
                 let r = &self.items[at];
-                let show = o.internal
-                    && (kind(r) == "compaction" || kind(r) == "line" && r["reason"] == "stopped");
+                let show = r["press"] == true
+                    || o.internal
+                        && (kind(r) == "compaction"
+                            || kind(r) == "line" && r["reason"] == "stopped");
                 if show != (r["hidden"] == true) {
                     continue;
                 }

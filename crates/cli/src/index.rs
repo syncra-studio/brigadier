@@ -343,6 +343,7 @@ impl Index {
             row["account_label"] = login.into();
             // Its CLI's own queue key: with one, Enter goes into the running work.
             row["queue_key"] = json!(adapter.zip(run.as_ref()).and_then(|(a, r)| a.queue_key(r)));
+            row["unseen"] = (f.fold.finished > e.marks.seen).into();
             row["ask"] = json!(f.fold.users_ask()); // the question or approval its card reads out
             row["quit"] = fold::quit(&f.fold, state.as_str().unwrap_or("")).into(); // that Stop was the app's quit: its rail offers Resume
             // A drag's place, till a later send moves it up.

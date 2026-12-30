@@ -126,8 +126,11 @@ pub trait Adapter: Sync {
     fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {
         None
     }
-    /// Its mark, one SVG drawn on its card only to name it, as the old app had it [D118, D123].
-    /// None: a generic terminal is drawn.
+    /// Whether the helper prints the browser sign-in page for Brigadier to open itself.
+    fn browser_helper(&self) -> bool {
+        false
+    }
+    /// Its mark, one SVG drawn on its card only to name it, as the old app had it [D118, D123]. None: a generic terminal is drawn.
     fn mark(&self) -> Option<&'static str> {
         None
     }

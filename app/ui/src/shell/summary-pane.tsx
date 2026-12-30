@@ -9,7 +9,7 @@ import { tokenMs } from "../components/tooltip";
 import { useRow } from "../daemon";
 import { useSettings } from "../settings/api";
 import { useSide } from "./right-panel";
-import { CHAT, HOME, tabsOf, useTabs } from "./tab-store";
+import { CHAT, isHome, tabsOf, useTabs } from "./tab-store";
 
 /*
  * Where the summary card sits [D132–D137]: pinned at the thread pane's top end, 8 from its edges.
@@ -108,11 +108,14 @@ export const showSummary = (owner: string) => {
   else if (card.layout !== null && !card.pinned) setPinned(true);
 };
 
+/** Closes the card where it floats over the thread, for what a press in it goes to there. */
+export const closeFloating = (owner: string) => void (cardOf(owner).floating && setCard(owner, { floating: false }));
+
 /** Whether `owner` has the card: every session but an archived one, whose worktree went with it by design: its page has
  *  Restore, its card would only say "gone" [D180]. None for New chat. */
 export function useHasSummary(owner: string): boolean {
   const row = useRow(owner);
-  return owner !== HOME && !row?.archived;
+  return !isHome(owner) && !row?.archived;
 }
 
 /** The toggle's state and click: it pins and unpins the card, or where it floats, opens it over the thread. */

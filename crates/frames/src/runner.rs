@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 /// The gate's pipe in the child, and the shell that waits on it and then becomes the agent ($0).
@@ -49,6 +49,10 @@ pub struct Runner {
     cids: Mutex<HashMap<String, bool>>,
     child: Mutex<Option<Child>>,
     groups: Mutex<Groups>,
+    /// A sign-in host runs just one command. The browser it opens belongs to the user.
+    browsers: OnceLock<Vec<String>>,
+    #[cfg(windows)]
+    job: crate::win::Handle,
     forks: Forks,
     op: Mutex<()>,
     sizing: Mutex<()>,
@@ -110,6 +114,9 @@ impl Runner {
             cids: Mutex::new(cids),
             child: Mutex::new(None),
             groups: Mutex::new(groups),
+            browsers: OnceLock::new(),
+            #[cfg(windows)]
+            job: crate::win::own_job(crate::win::HOST, true)?,
             forks: Forks::open(dir)?,
             op: Mutex::new(()),
             sizing: Mutex::new(()),
@@ -163,16 +170,23 @@ impl Runner {
     /// so the caller can exit or exec without leaving work unsupervised.
     pub fn retire(&self) -> Option<MutexGuard<'_, ()>> {
         let op = self.op.lock().unwrap();
-        if self.busy() || self.pumping.load(Ordering::SeqCst) > 0 {
+        // A browser may still hold the sign-in's terminal after the CLI's final drain.
+        if self.busy() || self.browsers.get().is_none() && self.pumping.load(Ordering::SeqCst) > 0 {
             return None;
         }
         let all = procs::all();
         let mut groups = self.groups.lock().unwrap();
         groups.retain(|&(g, s)| !procs::group(&all, g, s).is_empty());
-        groups.is_empty().then(|| {
-            self.forks.keep();
-            op
-        })
+        if !groups.is_empty() {
+            return None;
+        }
+        // Only after every sign-in process has stopped may the browser outlive this host.
+        #[cfg(windows)]
+        if self.browsers.get().is_some() {
+            crate::win::release(&self.job).ok()?;
+        }
+        self.forks.keep();
+        Some(op)
     }
 
     pub fn handle(self: &Arc<Self>, req: &Value) -> Value {

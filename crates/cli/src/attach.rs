@@ -457,6 +457,7 @@ pub fn sweep_home(data: &Path) {
         } else if let Some(pid) = name
             .strip_prefix("home-tabs-")
             .and_then(|n| n.strip_suffix(".json"))
+            && !crate::tabs::is_page(pid)
             && !live_projects.contains(pid)
         {
             let _ = fs::remove_file(entry.path());

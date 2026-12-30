@@ -45,7 +45,7 @@ const keptStatus = (): Status => {
 const known = (next: Status, last: Status): Status => ({ ...next, ...Object.fromEntries(ROWS.map((each) => [each, next[each].kind === "checking" ? last[each] : next[each]])) });
 
 /** Settings › Simulators, read from Rust every 2 s (0.5 s while something runs); a click shows as going at once. */
-export function SimulatorsPage({ embedded = false, before = false }: { embedded?: boolean; before?: boolean } = {}) {
+export function SimulatorsPage({ embedded = false, before = false, onDownload }: { embedded?: boolean; before?: boolean; onDownload?: () => void } = {}) {
   const { daemon } = useDaemon();
   const [status, setStatus] = useState<Status>(keptStatus);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +86,13 @@ export function SimulatorsPage({ embedded = false, before = false }: { embedded?
   const show = (key: "helper" | "runtime" | "android" | "jdk" | "openh264") => setStatus((last) => ({ ...last, [key]: { kind: "going", done: 0, size: 1 } }));
   const fail = (cause: unknown) => { setError(errorText(cause)); void load(); };
   const acts: Acts = {
-    download: () => (show("helper"), void run(["sim", "download"]).then(load, fail)),
+    download: () => {
+      show("helper");
+      void run(["sim", "download"]).then(() => {
+        onDownload?.();
+        void load();
+      }, fail);
+    },
     install: (which) => (show(which === "ios" ? "runtime" : which), void run(["sim", "install", which, ...(which === "android" ? ["--accept-licence"] : [])]).then(load, fail)),
     remove: () => run(["sim", "remove"]).then(load, fail),
     licence: () => run(["sim", "licence"]).then((reply) => (reply as { text: string }).text),

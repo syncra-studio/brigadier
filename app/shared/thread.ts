@@ -37,6 +37,8 @@ export type Session = {
   rewind?: string[];
   /** Its Mockups board, whole, as Rust keeps it, or null; a frame's own `board` replaces it. */
   board?: Board | null;
+  /** The row each round of its mockups has its cards in, oldest first, whether `items` holds it or not; absent from a computer on an older version. */
+  places?: { feature: number; round: number; n: number }[];
   /** Its tabs on the computer, as Rust lists them for the phone; a frame's own `tabs` replaces them. */
   tabs?: { open: SessionTab[]; closed: SessionTab[] };
 };

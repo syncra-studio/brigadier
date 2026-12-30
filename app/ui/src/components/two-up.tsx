@@ -9,7 +9,7 @@ import { TooltipIconButton } from "./icon-button";
 import { Input } from "./input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./menu";
 
-/* The page both Scheduled and Notes are: the list on the left, the open one on the right; with no room for both they take turns. */
+/* The page Scheduled is: the list on the left, the open one on the right; with no room for both they take turns. */
 
 export type Turn = "list" | "item";
 export const TwoUp = ({ turn, list, children }: { turn: Turn; list: ReactNode; children: ReactNode }) => (

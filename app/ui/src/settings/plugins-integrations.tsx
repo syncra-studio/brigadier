@@ -9,7 +9,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ProgressLine } from "../components/progress-line";
 import { Switch } from "../components/switch";
 import { ChevronDown, Pin, PinFilled, Spinner, Trash } from "../icons";
-import { errorText } from "../onboarding/api";
+import { errorText, run } from "../onboarding/api";
 import { togglePin, usePins } from "../sidebar/pin-store";
 import { type ModItem, type ModsPageData, modSizeText } from "../../../shared/mods";
 import { findPin, PIN_WORDS, type Place } from "../../../shared/pins";
@@ -92,7 +92,7 @@ export function ModRows({ mods, open, actions, onOpen, onChange }: { mods: ModIt
               </button>
               {end(mod)}
             </div>
-            {open === at && <ModTray mod={mod} error={failed?.id === mod.id ? failed.text : null} onReveal={() => void actions.reveal(mod.id).catch((cause: unknown) => setFailed({ id: mod.id, text: errorText(cause) }))} onRemove={() => setRemoving(mod)} />}
+            {open === at && <ModTray mod={mod} error={failed?.id === mod.id ? failed.text : null} onDownload={() => void work(mod, () => run(["mods"]) as Promise<ModsPageData>)} onReveal={() => void actions.reveal(mod.id).catch((cause: unknown) => setFailed({ id: mod.id, text: errorText(cause) }))} onRemove={() => setRemoving(mod)} />}
           </Fragment>
         );
       })}
@@ -112,10 +112,10 @@ export function ModRows({ mods, open, actions, onOpen, onChange }: { mods: ModIt
   );
 }
 
-function ModTray({ mod, error, onReveal, onRemove }: { mod: ModItem; error: string | null; onReveal: () => void; onRemove: () => void }) {
+function ModTray({ mod, error, onDownload, onReveal, onRemove }: { mod: ModItem; error: string | null; onDownload: () => void; onReveal: () => void; onRemove: () => void }) {
   const disk = modSizeText(mod.disk_bytes || (mod.id === "voice" ? mod.size : 0));
   const settings: ReactNode =
-    mod.id === "simulators" ? <SimulatorsPage embedded before={!mod.installed} /> : !mod.installed ? null : mod.id === "computer-use" ? <ComputerUsePage embedded on={mod.on} /> : mod.id === "connections" ? <ConnectionsPage embedded enabled={mod.on} /> : null;
+    mod.id === "simulators" ? <SimulatorsPage embedded before={!mod.installed} onDownload={onDownload} /> : !mod.installed ? null : mod.id === "computer-use" ? <ComputerUsePage embedded on={mod.on} /> : mod.id === "connections" ? <ConnectionsPage embedded enabled={mod.on} /> : null;
   return (
     <div className="tray-in col-span-full my-1.5 flex min-w-0 flex-col gap-5 rounded-settings bg-background p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -125,8 +125,8 @@ function ModTray({ mod, error, onReveal, onRemove }: { mod: ModItem; error: stri
           <PinButton place={{ kind: "settings", route: `plugins/${encodeURIComponent(`mod:${mod.id}`)}`, label: mod.name }} />
         </span>
       </div>
-      {mod.id !== "computer-use" && mod.status === "downloading" && mod.size && <ProgressLine title={`Downloading ${mod.name}`} done={mod.done ?? 0} total={mod.size} meta={`${percent(mod)}% · ${modSizeText(mod.done)} of ${modSizeText(mod.size)}`} />}
-      <ErrorLine error={error ?? (mod.status === "failed" ? (mod.error ?? "It couldn't be installed.") : null)} />
+      {mod.id !== "computer-use" && mod.id !== "simulators" && mod.status === "downloading" && mod.size && <ProgressLine title={`Downloading ${mod.name}`} done={mod.done ?? 0} total={mod.size} meta={`${percent(mod)}% · ${modSizeText(mod.done)} of ${modSizeText(mod.size)}`} />}
+      <ErrorLine error={error ?? (mod.id !== "simulators" && mod.status === "failed" ? (mod.error ?? "It couldn't be installed.") : null)} />
       {settings && <div className="flex flex-col gap-6">{settings}</div>}
       {mod.installed && (
         <div className="flex flex-wrap items-center justify-between gap-3">

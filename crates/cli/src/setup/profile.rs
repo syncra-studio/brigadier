@@ -29,6 +29,19 @@ fn fill_writer(data: &Path, p: &mut Value) -> bool {
     false
 }
 
+/// Whether an agent's CLI is already here, decided once, as the first thing onboarding keeps and so before it
+/// installs any: a restart part way never moves a newcomer to the longer setup. A fresh profile's first read
+/// leaves it, as looking reads the login shell, which would hold up the first window; one from before this,
+/// left part way, is decided as it's read.
+fn fill_developer(args: &[String], p: &mut Value) -> bool {
+    let started = args.len() > 1 || p["name"].as_str().is_some_and(|n| !n.is_empty());
+    if p["onboarded"] == true || p["developer"].is_boolean() || !started {
+        return false;
+    }
+    p["developer"] = available().iter().any(|a| a.exe().is_some()).into();
+    true
+}
+
 /// The home catalogue has just been checked; save its first writer if one is still missing.
 pub(super) fn checked(data: &Path) -> io::Result<Value> {
     if let Ok(p) = read_profile(data)
@@ -76,7 +89,7 @@ pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
     if has("--replay") {
         p["intro_version"] = 0.into();
     }
-    let filled = fill_writer(data, &mut p);
+    let filled = fill_writer(data, &mut p) | fill_developer(args, &mut p);
     if args.len() > 1 {
         p.as_object_mut().unwrap().remove("projects");
     }

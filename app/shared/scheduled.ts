@@ -11,7 +11,6 @@ export const SCHEDULE_WORDS = {
   title: "Scheduled",
   new: "New schedule",
   edit: "Edit schedule",
-  schedules: "Schedules",
   search: "Search",
   noMatch: "No matches",
   paused: "Paused",
@@ -34,7 +33,7 @@ export const SCHEDULE_WORDS = {
   limit: "Time limit",
   noLimit: "No limit",
   limitLine: "A run still working then is stopped.",
-  limitOf: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
+  limitOf: (minutes: number) => (minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${minutes / 60} hours`),
   pause: "Pause",
   resume: "Resume",
   stop: "Stop",
@@ -63,6 +62,18 @@ export const SCHEDULE_WORDS = {
   notSaved: "Not saved yet",
   open: "Open Scheduled",
   view: "View",
+  comingUp: "Coming up",
+  all: "All schedules",
+  fresh: "New results",
+  noFresh: "No new results.",
+  noPaused: "Nothing is paused.",
+  noNext: "No next run",
+  runNew: "Open in new tab",
+  runAgain: "Run again",
+  stopRun: "Stop this run",
+  copyAnswer: "Copy the answer",
+  openChat: "Open chat",
+  openTabs: (count: number) => `Open its ${count === 1 ? "tab" : `${count} tabs`}`,
   alwaysCopy: "A schedule works in a new copy each run.",
   failed: (error: string) => `Couldn't change the schedule: ${error}`,
   loadFailed: "Couldn't load the schedules.",
@@ -96,7 +107,7 @@ export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string; wh
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (at: Date) => `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 const startOfDay = (at: number) => new Date(at).setHours(0, 0, 0, 0);
-const dayDiff = (at: number, now: number) => Math.round((startOfDay(at) - startOfDay(now)) / 86_400_000);
+export const dayDiff = (at: number, now: number) => Math.round((startOfDay(at) - startOfDay(now)) / 86_400_000);
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** "today", "tomorrow", "yesterday", "Monday" within the week, else "18 Dec". */
@@ -107,7 +118,7 @@ export function dayWords(at: number, now = Date.now()): string {
   if (diff === 1) return "tomorrow";
   if (diff === -1) return "yesterday";
   if (diff > 1 && diff < 7) return date.toLocaleDateString(undefined, { weekday: "long" });
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
 /** "10:00". */
@@ -120,6 +131,13 @@ export function tookWords(ms: number): string {
   return minutes < 60 ? `${minutes} min` : [`${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
 }
 
+/** The same in a sentence: "40 seconds", "6 minutes", "1 h 20 min". */
+export function tookLong(ms: number): string {
+  const [count, unit] = tookWords(ms).split(" ");
+  const many = { s: "second", min: "minute" }[ms < 3_570_000 ? unit! : ""];
+  return many ? `${count} ${many}${count === "1" ? "" : "s"}` : tookWords(ms);
+}
+
 /** "tomorrow at 09:00". */
 export const atWords = (at: number, now = Date.now()) => `${dayWords(at, now)} at ${clock(new Date(at))}`;
 
@@ -127,7 +145,7 @@ export const atWords = (at: number, now = Date.now()) => `${dayWords(at, now)} a
 export function runTime(at: number, now = Date.now()): string {
   const diff = dayDiff(at, now);
   const date = new Date(at);
-  const day = diff === 0 ? "Today" : diff === -1 ? "Yesterday" : diff > -7 && diff < 0 ? date.toLocaleDateString(undefined, { weekday: "short" }) : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const day = diff === 0 ? "Today" : diff === -1 ? "Yesterday" : diff > -7 && diff < 0 ? date.toLocaleDateString(undefined, { weekday: "short" }) : date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   return `${day} ${clock(date)}`;
 }
 
@@ -217,15 +235,18 @@ export function nameOf(task: string): string {
 export type End = "working" | "needs" | "failed" | "missed" | "stopped" | "done";
 const ENDS: Record<End, string> = { working: "Running", needs: "Needs you", failed: "Failed", missed: "Missed", stopped: "Stopped", done: "Finished" };
 /** What a run's chat says of it. */
-type RunRow = Pick<Row, "id" | "title" | "mark"> & Parameters<typeof statusWords>[0];
+type RunRow = Pick<Row, "id" | "title" | "mark" | "running"> & Parameters<typeof statusWords>[0];
 export type Ran<R extends RunRow = RunRow> = { run: ScheduleRun; at: number; end: End; said: string; /** Its chat, while it's there. */ row?: R };
+
+/** Its turn still runs, also once it's been quiet long enough to be marked stuck. */
+const works = (row: RunRow) => row.mark === "working" || (row.mark === "amber" && Boolean(row.running));
 
 const endOf = (run: ScheduleRun, row: RunRow | undefined): End => {
   if (run.error) return "failed";
   if (!run.ran) return "missed";
   if (run.how) return run.how === "done" ? "done" : run.how === "stopped" ? "stopped" : "failed";
   // Not over yet, or from before Rust kept how.
-  if (row) return row.mark === "needs" ? "needs" : row.mark === "working" ? "working" : "done";
+  if (row) return row.mark === "needs" ? "needs" : works(row) ? "working" : "done";
   return run.session ? "done" : "working";
 };
 const saidOf = (run: ScheduleRun, end: End, row: RunRow | undefined): string =>
@@ -276,7 +297,7 @@ export const unmergedIn = (held: Held[] | null, ran: Ran[], each: Ran) =>
 export const runKey = ({ run }: Ran) => `${run.due} ${run.ran}`;
 
 /** A new schedule before it's saved. Rust takes its id, so it's the same one once saved. */
-export const blankOf = (uuid: string, start: string[]): Schedule => ({ id: `sch-${uuid.replaceAll("-", "").slice(0, 8)}`, name: "", on: true, when: { kind: "daily", time: "09:00" }, next: null, start: [...start, "--text", ""], same: true, runs: [] });
+export const blankOf = (uuid: string, start: string[]): Schedule => ({ id: `sch-${uuid.replaceAll("-", "").slice(0, 8)}`, name: "", on: true, when: { kind: "daily", time: "09:00" }, next: null, start: [...start, "--text", ""], same: false, runs: [] });
 
 /** Under its time: when it runs next, or what keeps it from it. */
 export function nextLine(each: Schedule, next: number | null): string {
@@ -336,7 +357,7 @@ export const optionsLine = ({ model, effort, level, same, limit = 0, decide = 0 
     effort && `${effort} effort`,
     level === "full" ? "full access" : level && `permissions on ${LEVEL_WORDS.find((each) => each.level === level)?.label}`,
     same ? "one chat that goes on" : "a new chat each time",
-    limit ? `${SCHEDULE_WORDS.limitOf(limit)} limit` : "no time limit",
+    limit ? `stops after ${SCHEDULE_WORDS.limitOf(limit)}` : "no time limit",
     decide ? `decides after ${SCHEDULE_WORDS.limitOf(decide)}` : "waits for you",
   ]
     .filter(Boolean)
@@ -349,4 +370,71 @@ export function deletes(ran: Ran[], held: Held[] | null, too: string[]) {
   // Only what goes: not the chat that set it up, whose run has no turn; a chat with unmerged work stays whole, runs and all, unless it's told to go too.
   const gone = ran.filter((each) => each.row && each.run.turn && !kept.some(({ chat }) => chat === each.row!.id && !too.includes(chat)));
   return { kept, goes, size: gb(goes.reduce((sum, each) => sum + each.bytes, 0)), chats: new Set(gone.map((each) => each.row!.id)).size, stops: ran.some((each) => each.end === "working") };
+}
+
+// The brief: every schedule once, with its news while it has some.
+
+/** A schedule's news: its run that waits for you, works, or ended and wasn't opened yet; `ran`, that run. */
+export type News<R extends RunRow = RunRow> = { kind: "needs" | "working" | "new"; ran: Ran<R> };
+export function newsOf<R extends RunRow & Pick<Row, "unseen" | "archived">>(ran: Ran<R>[]): News<R> | null {
+  const there = ran.filter((each) => each.row && !each.row.archived);
+  const needs = there.find((each) => each.row!.mark === "needs");
+  if (needs) return { kind: "needs", ran: needs };
+  const working = there.find((each) => works(each.row!)) ?? ran.find((each) => each.end === "working" && !each.row);
+  if (working) return { kind: "working", ran: working };
+  // Only the newest: an older one it left unread is behind it. One that broke has its own mark, so it's news till it's seen.
+  const last = there[0];
+  return last && (last.row!.mark === "unread" || (last.row!.mark === "amber" && last.row!.unseen)) ? { kind: "new", ran: last } : null;
+}
+
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+export const scheduleName = (schedule: Schedule) => schedule.name.trim() || nameOf(textOf(schedule.start)) || SCHEDULE_WORDS.new;
+
+/** What a run said, as a headline and the words under it, up to its first list, table or code: its first line where that's short, else its first sentence. */
+export function storyOf(said: string): { title: string; rest: string } {
+  const all = said.split("\n").filter((line) => line.trim() && !/^\s*(-|\*|_){3,}\s*$/.test(line));
+  const ends = all.findIndex((line, at) => at > 0 && /^\s*(\||```|~~~|[-*+] |\d+[.)] )/.test(line));
+  const lines = (ends < 0 ? all : all.slice(0, ends)).map(peek).filter(Boolean);
+  const first = lines[0] ?? "";
+  const sentence = /^.{6,}?[.!?](?=\s)/.exec(first)?.[0] ?? first;
+  const title = first.length <= 90 && lines.length > 1 ? first : sentence;
+  // Rust keeps the start alone, so a long one ends in the middle of a word.
+  const cut = ends < 0 && said.length >= 400 && !/[.!?]$/.test(said) ? "…" : "";
+  const rest = [first.slice(title.length).trim(), ...lines.slice(1)].filter(Boolean).join(" ") + cut;
+  // "Two places need it:" says nothing without its list.
+  return { title: title.replace(/[.:]$/, ""), rest: ends < 0 ? rest : rest.replace(/(^|(?<=[.!?]) )[^.!?]*:$/, "") };
+}
+
+/** A run's own headline once it's over, else its schedule's name. */
+export const runTitle = (schedule: Schedule, ran: Ran | undefined) => (ran && (ran.end === "done" || ran.end === "failed") && ran.run.said && storyOf(ran.run.said).title) || scheduleName(schedule);
+
+/** A run in a few words, for its line: "Nothing new", "Working". */
+export const briefOf = (ran: Ran) => (ran.end === "working" ? "Working" : ran.end === "needs" ? "Needs you" : ran.end === "missed" ? (ran.run.note === "working" ? "Skipped" : "Missed") : ran.end === "stopped" ? "Stopped" : storyOf(ran.run.said ?? ran.said).title);
+
+/** "03:30" today, "yesterday", else "Mon 28 Dec": when its last run was. */
+export function lastDay(at: number, now = Date.now()): string {
+  const diff = dayDiff(at, now);
+  if (diff === 0) return timeWords(at);
+  if (diff === -1) return "yesterday";
+  return new Date(at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+}
+/** A run's day in its schedule's list: "Today", "Yesterday", "Mon 28 Dec". */
+export const runDay = (at: number, now = Date.now()) => (dayDiff(at, now) === 0 ? "Today" : capital(lastDay(at, now)));
+
+/** "Today 17:00", "Friday 16:00". */
+export const nextWords = (at: number, now = Date.now()) => `${capital(dayWords(at, now))} ${timeWords(at)}`;
+
+const COUNT = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+const counted = (count: number) => COUNT[count] ?? String(count);
+/** The brief's heading: what ran in the night till noon, then what ran today; and who waits for you. */
+export function briefHeading(ran: readonly Ran[][], needs: number, now = Date.now()): { ran: string; needs: string } {
+  const from = startOfDay(now);
+  const morning = new Date(now).getHours() < 12;
+  const count = (until: number) => ran.filter((runs) => runs.some((each) => each.run.ran && each.at >= from && each.at < until)).length;
+  const night = morning ? count(new Date(from).setHours(9)) : 0;
+  const today = count(Infinity);
+  return {
+    ran: night ? `${counted(night)} ran while you slept.` : today ? `${counted(today)} ran today.` : "Nothing ran today.",
+    needs: needs ? `${counted(needs)} ${needs === 1 ? "needs" : "need"} you.` : "All clear.",
+  };
 }

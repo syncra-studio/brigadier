@@ -154,13 +154,15 @@ impl Adapter for OpenCode {
 
     fn onboarding(&self) -> super::links::Onboarding {
         super::links::Onboarding {
-            plain_label: None,
+            about: Some("a small free program for many AI models"),
             requirement: Some("Free to start, no account"),
+            works_free: true,
             connected_note: Some(
                 "Some free models may use your chats to improve them. Keep private things out of them.",
             ),
             docs: Some("https://opencode.ai/docs"),
             changelog: Some("https://github.com/sst/opencode/releases"),
+            ..Default::default()
         }
     }
 
@@ -414,7 +416,6 @@ impl Adapter for OpenCode {
         events
     }
 
-    /// Its commands' output files, only ever in its shell folder, and its snapshot repo.
     fn external(&self, spec: &Run, _resume: &str) -> Vec<PathBuf> {
         record::external(spec)
     }
@@ -483,7 +484,6 @@ impl Adapter for OpenCode {
     fn user_rules(&self) -> Vec<PathBuf> {
         Vec::from_iter(control::global_rules())
     }
-
     fn keeps_memory(&self) -> bool {
         false
     }

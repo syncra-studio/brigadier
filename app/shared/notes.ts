@@ -1,10 +1,34 @@
 // A project's notes as both apps show them [D913 D921]: a note as `note list` gives it, its `# ` line's emoji and
 // title, its images' Markdown form (the form Rust reads too, crates/core/src/message/notes.rs), and their words.
 import type { Project, Row } from "./rows";
+import { dayDiff, timeWords } from "./scheduled";
 import { latestOf, type ModelChoice, type ModelGroup, type ModelPicks, type ModelRow, reconcileEffort, startModel } from "./session/model";
 
 /** A note as `note list` gives it: its name as shown and whole (what a rename starts from), its `# ` line, the line under the name, and the line a search matched. */
 export type Listed = { id: string; title: string; name: string; head: string; preview: string; at: number; pinned: boolean; match: string | null };
+
+/** Notes of one day or month, under `label`; `older` than this month, so out of sight at first. */
+export type NoteGroup<N> = { label: string; older: boolean; notes: N[] };
+
+/** `notes`, the newest first, as the Notes page lists them: today's, yesterday's, the rest of this month's, then each month's. */
+export function noteGroups<N extends { at: number }>(notes: readonly N[], now = Date.now()): NoteGroup<N>[] {
+  const groups: NoteGroup<N>[] = [];
+  const today = new Date(now);
+  for (const note of notes) {
+    const [days, date] = [dayDiff(note.at, now), new Date(note.at)];
+    const sameYear = date.getFullYear() === today.getFullYear();
+    const older = days < -1 && !(sameYear && date.getMonth() === today.getMonth());
+    const month = () => date.toLocaleDateString("en-GB", { month: "long", ...(!sameYear && { year: "numeric" }) });
+    const label = days >= 0 ? "Today" : days === -1 ? "Yesterday" : older ? month() : `Earlier in ${month()}`;
+    const last = groups.at(-1);
+    if (last?.label === label) last.notes.push(note);
+    else groups.push({ label, older, notes: [note] });
+  }
+  return groups;
+}
+
+/** When a note was last changed, at its row's end: "10:00" today and yesterday, else "18 Dec". */
+export const noteTime = (at: number, now = Date.now()) => (dayDiff(at, now) >= -1 ? timeWords(at) : new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
 
 /** What a note with nothing written yet is called, by its tab and the New tab. */
 export const UNTITLED_NOTE = "Untitled note";
@@ -158,7 +182,6 @@ export const draftNote = (session: string, text: string) => {
 export const NOTE_WORDS = {
   search: "Search notes",
   new: "New note",
-  none: "No notes yet.",
   noMatch: "No notes match.",
   save: "Save as note",
   /** On a finished draft in a reply. */
@@ -178,8 +201,6 @@ export const NOTE_WORDS = {
   newIn: "New note in",
   /** Under a new note's name in the list. */
   asYouType: "Saved as you type",
-  pinned: "Pinned",
-  recent: "Recent",
   recents: "Recents",
   noProjects: "Add a project to keep notes.",
   first: "Start your first note",

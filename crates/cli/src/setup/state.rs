@@ -33,9 +33,9 @@ pub fn still_running(data: &Path, id: &str) -> io::Result<Option<Value>> {
     Ok(None)
 }
 
-/// A setup run's state; with the agent, the code page or device code a running sign-in printed,
-/// or its own error words once it failed; and once it failed, or an update ended, its last line in
-/// the CLI's own words [D2077].
+/// A setup run's state; with the agent, the page (a code's, or the one its own browser sign-in opened)
+/// or device code a running sign-in printed, or its own error words once it failed; and once it
+/// failed, or an update ended, its last line in the CLI's own words [D2077].
 pub fn run_state(data: &Path, id: &str, agent: Option<&dyn Adapter>) -> Value {
     let Ok(spec) = core::load(data, id) else {
         return Value::Null;
@@ -64,7 +64,9 @@ pub fn run_state(data: &Path, id: &str, agent: Option<&dyn Adapter>) -> Value {
     }
     let text = String::from_utf8_lossy(&out);
     let device_code = agent.filter(|_| running).and_then(|a| a.device_code(&text));
-    let shows = (running && agent.is_some_and(|a| a.code_page())) || device_code.is_some();
+    let browser = spec.opts.contains_key("browser");
+    let shows =
+        (running && (browser || agent.is_some_and(|a| a.code_page()))) || device_code.is_some();
     let failed = !running && page && exited["code"] != 0;
     let error = agent
         .filter(|_| failed)
@@ -82,12 +84,13 @@ pub fn run_state(data: &Path, id: &str, agent: Option<&dyn Adapter>) -> Value {
 /// A run's reason, in our words when there was no network: the downloader's own (curl, PowerShell)
 /// say nothing to most people.
 fn plain(reason: String) -> String {
-    const OFFLINE: [&str; 5] = [
+    const OFFLINE: [&str; 6] = [
         "could not resolve host",
         "failed to connect to",
         "couldn't connect to server",
         "remote name could not be resolved",
         "no such host is known",
+        "unable to connect to the remote server",
     ];
     let low = reason.to_lowercase();
     if OFFLINE.iter().any(|words| low.contains(words)) {

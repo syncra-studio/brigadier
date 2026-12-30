@@ -42,7 +42,7 @@ export type Schedule = {
   archived?: boolean;
 };
 
-/** `run ["schedule", …]` answers this after `list`, `add <json> [--after <id>]`, `edit <id> <json>`, `on <id>`, `off <id>`, `archive <id>`, `unarchive <id>`, `run <id>` and `delete <id> [--chats [--unmerged <chat>]…]`. The JSON's `limit` and `decide` take 0 for none. */
+/** `run ["schedule", …]` answers this after `list`, `add <json> [--after <id>]`, `edit <id> <json>`, `on <id>`, `off <id>`, `archive <id>`, `unarchive <id>`, `run <id>`, `forget <id> <due>…` and `delete <id> [--chats [--unmerged <chat>]…]`. The JSON's `limit` and `decide` take 0 for none. */
 export type Schedules = { schedules: Schedule[]; rev: number };
 
 type Action = { args: string[]; change: (now: Schedule[]) => Schedule[]; out?: boolean; edit?: { id: string; given: Partial<Given> } };
@@ -154,6 +154,8 @@ export function scheduledStore(ask: (args: string[], done: (reply: Reply) => voi
       const at = Date.now();
       act({ args: ["run", id], change: swap(id, (each) => ({ ...each, runs: [{ due: at, ran: at }, ...each.runs] })) });
     },
+    /** Takes single runs off its list, by when they were due. */
+    forget: (id: string, due: number[]) => act({ args: ["forget", id, ...due.map(String)], change: swap(id, (each) => ({ ...each, runs: each.runs.filter((run) => !due.includes(run.due)) })) }),
     /** With the chats its runs started; one with unmerged work stays unless it's in `unmerged`. */
     remove: (id: string, unmerged: string[]) => act({ args: ["delete", id, "--chats", ...unmerged.flatMap((chat) => ["--unmerged", chat])], change: (now) => now.filter((each) => each.id !== id) }),
   };

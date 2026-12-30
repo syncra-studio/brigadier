@@ -4,18 +4,18 @@ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../componen
 import { cx } from "../components/cx";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
-import { showToast } from "../components/toast";
-import { setHomeDraft } from "../home/start";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { store } from "../onboarding/api";
 import { Archive, Chat, DotsHorizontal, X } from "../icons";
 import { useProjects } from "../projects/projects";
 import { useMark } from "../session/turn";
 import { rename } from "../sidebar/actions";
 import { RenameDialog, RowMenuItems } from "../sidebar/menu";
+import { PinMenuItem } from "../sidebar/pin-menu";
 import { ProjectBadge, SidebarMark } from "../sidebar/row";
 import { type SessionRow, useStatusWords } from "../sidebar/words";
-import { CHAT, closeOthers, closeRight, HOME, selectTab } from "./tab-store";
+import { leave, leavePage } from "./page-place";
+import { CHAT, closeOthers, closeRight, HOME, type Page, pageOf, PAGES, selectTab } from "./tab-store";
 import { CHAT_TAB_WORDS } from "../../../shared/words";
 
 /* The tabs that aren't a session's own: its Chat tab and the draft's (tab-bar.tsx) [D848]. */
@@ -46,12 +46,13 @@ export const noAutoscroll = (event: ReactMouseEvent) => event.button === 1 && ev
 const closingAll = store<string | null>(null);
 export function CloseAllDialog() {
   const owner = closingAll.use();
+  const page = pageOf(owner ?? "");
   return (
     <ConfirmDialog
       open={owner !== null}
       onOpenChange={(open) => !open && closingAll.set(null)}
       title="Close all tabs?"
-      description="Every tab but the chat closes."
+      description={`Every tab but ${page ? PAGES[page].name : "the chat"} closes.`}
       confirm="Close"
       destructive
       onConfirm={() => {
@@ -60,13 +61,6 @@ export function CloseAllDialog() {
       }}
     />
   );
-}
-
-/** Leaves the session for Home; it goes on working and stays in the sidebar. */
-export function leave(row: SessionRow | undefined): void {
-  if (row) setHomeDraft({ project: row.project ?? null });
-  window.location.hash = "";
-  if (row?.mark === "working" || row?.mark === "needs") showToast("Still running. Reopen it from the sidebar.");
 }
 
 export function TabMenuItems({ owner, id, order, onClose }: { owner: string; id: string; order: string[]; onClose: () => void }) {
@@ -162,6 +156,41 @@ export function ChatTab({ owner, row, active, plain, separator }: { owner: strin
       </ContextMenuTrigger>
       <ContextMenuContent>{actions}</ContextMenuContent>
       <RenameDialog row={renaming ? row : null} onClose={() => setRenaming(false)} onRename={(name, branch) => rename(row, name, branch)} />
+    </ContextMenu>
+  );
+}
+
+/** An app page's own first tab, never moved, as a chat's: its name, plain while it's alone, and its "…". No ×: ⌘W, Close
+ *  and middle-click leave the page (page-place.ts). */
+export function PageTab({ owner, page, active, plain, separator, order }: { owner: string; page: Page; active: boolean; plain: boolean; separator: boolean; order: string[] }) {
+  const { name, icon: Icon } = PAGES[page];
+  const middleLeaves = (event: ReactMouseEvent) => {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    leavePage();
+  };
+  const actions = (
+    <>
+      <PinMenuItem place={{ kind: "page", page }} />
+      <DropdownMenuSeparator />
+      <TabMenuItems owner={owner} id={CHAT} order={order} onClose={leavePage} />
+    </>
+  );
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<div data-tab-id={CHAT} data-plain={plain || undefined} data-separator={separator || undefined} data-active={active || undefined} className={cx(TAB, LOOK(active))} />}>
+        <button type="button" role="tab" aria-selected={active} tabIndex={active ? 0 : -1} title={name} onMouseDown={noAutoscroll} onMouseUp={middleLeaves} onClick={() => selectTab(owner, CHAT)} className={cx(BUTTON, plain && "cursor-default!")}>
+          <Icon className="size-icon-md shrink-0" />
+          <span className={TITLE}>{name}</span>
+        </button>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip="More" className="ms-1.5 shrink-0" /> : <button type="button" data-slot="tab-close" aria-label="More" className={cx(DOTS_AT_REST, CLOSE_SHOWS)} />}>
+            <DotsHorizontal className={plain ? undefined : "size-icon-sm"} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align={plain ? "start" : "end"}>{actions}</DropdownMenuContent>
+        </DropdownMenu>
+      </ContextMenuTrigger>
+      <ContextMenuContent>{actions}</ContextMenuContent>
     </ContextMenu>
   );
 }

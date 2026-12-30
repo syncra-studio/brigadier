@@ -4,7 +4,7 @@ import { ask, useDaemonStatus } from "../daemon";
 import type { LineRange } from "../review/diff-view";
 import { onChipsBack } from "../session/draft";
 import { heldChips } from "../session/uncertain";
-import { HOME } from "../shell/tab-store";
+import { isHome } from "../shell/tab-store";
 
 /*
  * What waits above a session's composer for the agent, sent with the next message and never on its own [D1019,
@@ -51,7 +51,7 @@ export function useChips(session: string): readonly Chip[] {
   const { daemon } = useDaemonStatus();
   useEffect(() => {
     // Home's composer starts a session and carries no chips.
-    if (!daemon || session === HOME || loaded.get(session) === daemon) return;
+    if (!daemon || isHome(session) || loaded.get(session) === daemon) return;
     loaded.set(session, daemon);
     load(session);
   }, [daemon, session]);

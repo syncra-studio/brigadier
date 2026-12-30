@@ -3,6 +3,30 @@
 //! sees the page and their own browsers stay theirs. Test runs (`playwright test`, `vitest`,
 //! `cypress run`) and plain requests (`curl`, `wget`) stay the agent's.
 
+/// Each browser's own program or app, by its whole name, lowercased.
+pub const PROGRAMS: [&str; 20] = [
+    "safari",
+    "google chrome",
+    "google-chrome",
+    "google-chrome-stable",
+    "chrome",
+    "chromium",
+    "chromium-browser",
+    "firefox",
+    "brave",
+    "brave browser",
+    "brave-browser",
+    "microsoft edge",
+    "microsoft-edge",
+    "msedge",
+    "arc",
+    "dia",
+    "zen",
+    "zen browser",
+    "opera",
+    "vivaldi",
+];
+
 /// A word of each browser's name, lowercased.
 const BROWSERS: [&str; 13] = [
     "chrome", "chromium", "safari", "firefox", "edge", "msedge", "brave", "arc", "dia", "opera",

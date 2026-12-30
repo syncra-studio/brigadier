@@ -4,10 +4,11 @@ import { Skeleton } from "../Loader";
 import { Fragment, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { type Listed, NOTE_STARTERS, NOTE_WORDS, splitHead, UNTITLED_NOTE, modelArgs, noteChatModel } from "../../../app/shared/notes";
+import { PIN_WORDS } from "../../../app/shared/pins";
 import { asGroups } from "../../../app/shared/session/model";
 import { type Project } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
-import { Bug, Chats, ChevronDown, ChevronRight, DotsHorizontal, EditPencil, ListBullets, MagnifyingGlassSmSearch, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
+import { Bug, Chats, ChevronDown, ChevronRight, DotsHorizontal, EditPencil, ListBullets, MagnifyingGlassSmSearch, Plus, Star, StarFilled, StickyNote, Trash } from "../../../app/ui/src/icons";
 import { Input } from "../kit";
 import { signed } from "../act/act";
 import { macNow } from "../link";
@@ -25,7 +26,7 @@ import { draftKey, dropDraft, landed } from "./note-drafts";
 /** Waits this long after typing before the search is asked, as the desktop's. */
 const SEARCH_AFTER_MS = 120;
 
-// Home's Notes are the desktop's Notes page (app/ui/src/notes): every project's notes or one's, the pick kept, Pinned
+// Home's Notes are the desktop's Notes page (app/ui/src/notes): every project's notes or one's, the pick kept, Favorites
 // and Recents each folded or not, a row wearing its project's badge with All projects, where New note asks which.
 // The phone also keeps the notes of chats in no project ("", Rust's own notes folder), as it did [phone D42].
 // Outside a project id's characters (core check_id), so no project is taken for it.
@@ -217,12 +218,12 @@ function NoteList({ id, ids, badges, templates, into, onOpen }: { id: string; id
           </>
         )
       ) : null}
-      {notes ? [section("pinned", NOTE_WORDS.pinned, notes.filter((each) => each.pinned)), section("recents", NOTE_WORDS.recents, notes.filter((each) => !each.pinned))] : null}
+      {notes ? [section("pinned", PIN_WORDS.listLabel, notes.filter((each) => each.pinned)), section("recents", NOTE_WORDS.recents, notes.filter((each) => !each.pinned))] : null}
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.
         <MenuSheet visible={next === null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setMenu(null))}>
           <MenuItem icon={icon(EditPencil)} title="Rename" onPress={() => pick(() => rename(menu))} />
-          <MenuItem icon={icon(menu.pinned ? Unpin : Pin)} title={menu.pinned ? "Unpin" : "Pin"} onPress={() => pick(() => act(menu, ["pin", menu.id, menu.pinned ? "off" : "on"]))} />
+          <MenuItem icon={icon(menu.pinned ? StarFilled : Star)} title={menu.pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites} onPress={() => pick(() => act(menu, ["pin", menu.id, menu.pinned ? "off" : "on"]))} />
           <MenuItem icon={icon(Trash)} title="Delete" onPress={() => pick(() => remove(menu))} />
         </MenuSheet>
       ) : null}

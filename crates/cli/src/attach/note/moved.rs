@@ -146,7 +146,7 @@ fn still(data: &Path, m: &Move, all: &[procs::Proc]) -> io::Result<bool> {
 }
 
 /// `note <id> move <note> <project>`: the note at `path` to that project's folder, or with none to
-/// the shared one, with its images, its side chats, its pin in the list and the sidebar's.
+/// the shared one, with its images, its side chats and its favorite.
 pub(super) fn to_project(
     data: &Path,
     path: &Path,
@@ -180,13 +180,9 @@ pub(super) fn to_project(
             return refused("Its chat is working. Move the note once it stops.");
         }
         carry_recorded(data, &m)?;
-        if list::pins(&from).iter().any(|id| id == note) {
-            list::pin(&to, note, true)?;
-            list::pin(&from, note, false)?;
-        }
         list::invalidate(path);
     }
-    // The sidebar's pin of it opens it in its new project, "" for none.
+    // Its favorite opens it in its new project, "" for none.
     let pins = crate::pins::run(data, &["pins".into()])?;
     for pin in pins["pins"].as_array().into_iter().flatten() {
         if pin["kind"] == "note" && pin["note"] == note {

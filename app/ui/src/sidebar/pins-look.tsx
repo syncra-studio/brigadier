@@ -42,14 +42,13 @@ const TAB_INKS: Record<TabKind, string> = {
   attachment: "text-group-cyan!",
   background: "text-group-brown!",
   note: "text-group-yellow!",
-  notes: "text-group-yellow!",
   actions: "text-group-red!",
   browser: "text-group-grey!",
   mockup: "text-group-teal!",
   mockups: "text-group-teal!",
-  scheduled: "text-group-teal!",
   workers: "text-group-purple!",
   subagents: "text-group-purple!",
+  run: "text-group-red!",
 };
 
 /** A pinned tab's picture in its colour; a file's is its type's glyph. */

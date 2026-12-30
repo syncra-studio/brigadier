@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { showToast } from "../components/toast";
 import { useDaemonProjects, useDaemonSpaces, view } from "../daemon";
 import { run } from "../onboarding/api";
-import { allTabs, HOME, setTabProfile, setTabUrl, tabsOf } from "../shell/tab-store";
+import { allTabs, HOME, isHome, pageOf, setTabProfile, setTabUrl, tabsOf } from "../shell/tab-store";
 import { spaceToAdd, useSpaceHere } from "../sidebar/here";
 import { changeDev, devOf } from "./dev";
 import { go } from "./layer";
@@ -106,14 +106,15 @@ export const useSessionPicks = (): Record<string, string> => useSyncExternalStor
 /** Where a page opens, for the profile it gets: its tab, address, space and project. */
 type PageSpot = { tab?: string; url?: string; space?: string | null; project?: string | null };
 
-/** The profile a page of `owner` opens on, by Rust, and the site a pick for `url` is kept for; null for none. */
+/** The profile a page of `owner` opens on, by Rust (an app page's as Home's), and the site a pick for `url` is kept for; null for none. */
 export async function resolveProfile(owner: string, { tab, url, space, project }: PageSpot = {}): Promise<{ profile: string; site: string | null }> {
+  const page = pageOf(owner);
   const reply = await run([
     "browser",
-    owner,
+    page ? HOME : owner,
     "profiles",
     "resolve",
-    ...(tab ? [tab] : []),
+    ...(tab && !page ? [tab] : []),
     ...(url ? ["--url", url] : []),
     ...(space ? ["--space", space] : []),
     ...(project ? ["--project", project] : []),
@@ -144,9 +145,9 @@ const picksNow = () => JSON.stringify([view.projects?.map((each) => [each.id, ea
 const resolved = new Map<string, Promise<string>>();
 let resolvedFor = "";
 function sessionProfile(session: string): Promise<string> {
-  const read = () => resolveProfile(session, { space: session === HOME ? spaceToAdd() : null }).then(({ profile }) => profile, () => defaultOf().id);
+  const read = () => resolveProfile(session, { space: isHome(session) ? spaceToAdd() : null }).then(({ profile }) => profile, () => defaultOf().id);
   // Home's changes with the space showing and that space's own settings.
-  if (session === HOME) return read();
+  if (isHome(session)) return read();
   const picks = picksNow();
   if (picks !== resolvedFor) resolved.clear();
   resolvedFor = picks;
@@ -158,7 +159,7 @@ function sessionProfile(session: string): Promise<string> {
 /** The profile a session's new tabs open on; optimistic pick if known, else resolved from Rust or default. Home's is its space's. */
 export function useSessionProfile(session: string): string {
   const at = useSyncExternalStore(subscribe, () => version);
-  const home = session === HOME;
+  const home = isHome(session);
   useSpaceHere();
   const here = spaceToAdd();
   const space = home ? here : null;
@@ -177,7 +178,7 @@ export function useSessionProfile(session: string): string {
 }
 
 /** The profile tab `id`'s page opens on, from now on its own. Its session's stays unpicked, so its next tab follows the project's or space's then. */
-export async function pinTab(owner: string, id: string, { url, space = owner === HOME ? spaceToAdd() : null, project }: Omit<PageSpot, "tab"> = {}): Promise<string> {
+export async function pinTab(owner: string, id: string, { url, space = isHome(owner) ? spaceToAdd() : null, project }: Omit<PageSpot, "tab"> = {}): Promise<string> {
   await loadProfiles();
   const tab = tabsOf(owner).tabs.find((each) => each.id === id);
   const pinned = known(tab?.profile);
@@ -207,7 +208,7 @@ export async function switchProfile(owner: string, profile: string, { keyboard =
   const tab = tabs.find((each) => each.id === active);
   // Resolve the tab's current profile BEFORE pickSession mutates places.sessions[owner].
   const current = tab?.kind === "browser" ? (known(tab.profile) ?? (await sessionProfile(owner))) : null;
-  const home = owner === HOME;
+  const home = isHome(owner);
   if (!home) void pickSession(owner, profile);
   if (tab?.kind !== "browser" || current === null) {
     // One with its own, as a New tab picked for at Home and moved to a chat, wouldn't follow its chat's.
@@ -326,7 +327,7 @@ export async function deleteProfile(id: string): Promise<void> {
 async function moveTabsOff(id: string): Promise<void> {
   const space = spaceToAdd();
   const moves = browserTabsOn(id).map(async ({ owner, tab }) => {
-    const to = await resolveProfile(owner, { url: tab.target, space: owner === HOME ? space : null }).then(({ profile }) => profile, () => defaultOf().id);
+    const to = await resolveProfile(owner, { url: tab.target, space: isHome(owner) ? space : null }).then(({ profile }) => profile, () => defaultOf().id);
     // Closed or switched meanwhile.
     if (!browserTabsOn(id).some((each) => each.tab.id === tab.id)) return;
     profileChanged({ tabId: tab.id, from: id, to, reason: "deleted" });

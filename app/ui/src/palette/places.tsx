@@ -13,6 +13,7 @@ import { useAgents } from "../onboarding/api";
 import type { Project } from "../projects/projects";
 import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
+import { runTabTitle } from "../scheduled/tab";
 import { openProject, openSpace } from "../settings-panel/store";
 import { SETTINGS_PAGES } from "../settings/pages";
 import { isModOn, PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
@@ -21,7 +22,8 @@ import { openSettings, openSettingsRoute } from "../settings/shell";
 import { closeSheets } from "../shell/close-sheets";
 import { TabIcon, tabName } from "../shell/other-tab";
 export { closeSheets };
-import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
+import { openPage } from "../shell/page-place";
+import { allTabs, HOME, isHome, pageOf, PAGES, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { goSpace, setSpaceHere } from "../sidebar/here";
 import { activeSpace } from "../sidebar/active";
@@ -83,20 +85,23 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
 
   // Home's tabs are kept by its project, a chat's by the chat; a pull request's review draft has no place to open.
   const tabs = allTabs().flatMap(({ owner, tab }): Place[] => {
-    const home = owner === HOME || owner.startsWith(`${HOME}:`);
+    const page = pageOf(owner);
+    const home = isHome(owner);
     const project = home ? projectOf.get(owner.slice(HOME.length + 1)) : undefined;
     const row = rowOf.get(owner);
-    if (tab.kind === "new" || tab.kind === "notes" || tab.kind === "scheduled" || ((tab.kind === "mockups" || tab.kind === "mockup") && !mockupsOn) || (home ? owner !== HOME && !project : !row)) return [];
+    if (tab.kind === "new" || ((tab.kind === "mockups" || tab.kind === "mockup") && !mockupsOn) || (home ? !page && owner !== HOME && !project : !row)) return [];
     const run = () => {
       if (!home) return selectTab(owner, tab.id), openChat(owner);
+      if (page) return selectTab(owner, tab.id), openPage(page);
       openHome(project?.id ?? null);
       void tabsRead(HOME).then(() => selectTab(HOME, tab.id));
     };
-    return [{ id: `tab:${owner}:${tab.id}`, title: titleOf(tab), also: "tab", icon: <TabIcon owner={owner} tab={tab} />, place: row?.title ?? project?.name ?? "New chat", typed: true, run }];
+    return [{ id: `tab:${owner}:${tab.id}`, title: titleOf(tab), also: "tab", icon: <TabIcon owner={owner} tab={tab} />, place: page ? PAGES[page].name : (row?.title ?? project?.name ?? "New chat"), typed: true, run }];
   });
   function titleOf(tab: Tab): string {
     if (tab.kind === "browser") return browserPage(tab.id)?.title || tabName(tab);
     if (tab.kind === "note") return notes.find((each) => each.id === tab.target)?.title || UNTITLED_NOTE;
+    if (tab.kind === "run") return runTabTitle(schedules, tab.target ?? "") || tabName(tab);
     return tabName(tab);
   }
 

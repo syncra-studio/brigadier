@@ -23,7 +23,7 @@ import { StarFilled } from "../icons/composer";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, openNote, openNotes } from "../notes/route";
 import { useKnownNoteTitle, useNoteEmoji, useNoteProject } from "../shell/note-tab";
-import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, tabsRead, useTabs } from "../shell/tab-store";
+import { CHAT, HOME, openFile, openTab, ownerAt, pageAt, selectTab, type TabKind, tabsRead, useTabs } from "../shell/tab-store";
 import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { openScheduled } from "../scheduled/route";
@@ -62,7 +62,7 @@ export function runPinCommand(id: string): boolean {
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-/** Opens an app page, from its tile or ⌘K. Notes and Scheduled open as tabs where the user is; Plugins in its sheet. */
+/** Opens an app page, from its tile or ⌘K. Notes and Scheduled each with tabs of its own; Plugins in its sheet. */
 export function openAppPage(page: AppPagePinId): void {
   if (page === "notes") return openNotes();
   if (page === "scheduled") return openScheduled();
@@ -139,7 +139,7 @@ function PinTile({
     icon = project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat className="text-group-blue" />;
   } else if (pin.kind === "tab") {
     fullLabel = pin.label;
-    icon = tabIcon(pin.tabKind === "schedule" ? "scheduled" : pin.tabKind, pin.label);
+    icon = pin.tabKind === "schedule" ? pageIcon("scheduled", PAGE_LOOKS.scheduled.ink) : tabIcon(pin.tabKind, pin.label);
   } else if (pin.kind === "folder") {
     const folder = folders.find((each) => each.id === pin.folder);
     fullLabel = folder?.name || pin.label;
@@ -212,12 +212,13 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   const extensionsOpen = extensions.open;
   const extensionRoute = extensionsOpen && extensions.detail ? `plugins/${encodeURIComponent(extensions.detail)}` : null;
 
-  const inTabsView = hash === "" || hash.startsWith("#thread/");
-  const tabs = useTabs(inTabsView ? (active ?? HOME) : "");
+  const page = pageAt(hash);
+  const inTabsView = page !== null || hash === "" || hash.startsWith("#thread/");
+  const tabs = useTabs(inTabsView ? ownerAt(hash) : "");
   const frontTab = inTabsView && tabs.active !== CHAT ? tabs.tabs.find((tab) => tab.id === tabs.active) : undefined;
   const frontBrowser = frontTab?.kind === "browser" ? browserPages.get(frontTab.id) : undefined;
   const frontWebUrl = frontTab?.kind === "browser" ? (frontBrowser?.url || frontTab.target || "") : "";
-  const frontProject = active ? (rows?.find((row) => row.id === active)?.project ?? "") : homeProject;
+  const frontProject = active ? (rows?.find((row) => row.id === active)?.project ?? "") : page ? "" : homeProject;
   const frontNoteId = frontTab?.kind === "note" && frontTab.target && !deletedNotes.has(frontTab.target) ? frontTab.target : "";
   const frontNoteProject = useNoteProject(frontNoteId);
   const activeNote = frontNoteId ? { project: frontNoteProject ?? frontProject, note: frontNoteId } : null;
@@ -226,11 +227,9 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
 
   const currentAppPage: AppPagePinId | null = extensionsOpen
     ? "extensions"
-    : frontTab?.kind === "scheduled"
-      ? "scheduled"
-      : frontTab?.kind === "notes"
-        ? "notes"
-        : null;
+    : frontTab
+      ? null
+      : page;
 
   const owner = active ?? "";
   const isLit = (pin: Pin): boolean => {
@@ -238,7 +237,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     if (pin.kind === "web") return Boolean(frontWebUrl) && frontWebUrl === pin.url;
     if (pin.kind === "note") return activeNote !== null && activeNote.project === pin.project && activeNote.note === pin.note;
     if (pin.kind === "session") return inTabsView && active === pin.session && !frontTab;
-    if (pin.kind === "tab") return frontTab !== undefined && pin.owner === owner && pin.project === (active ? "" : homeProject) && (frontTab.id === pin.tab || (frontTab.kind === pin.tabKind && frontTab.target !== undefined && frontTab.target === pin.target));
+    if (pin.kind === "tab") return frontTab !== undefined && !page && pin.owner === owner && pin.project === (active ? "" : homeProject) && (frontTab.id === pin.tab || (frontTab.kind === pin.tabKind && frontTab.target !== undefined && frontTab.target === pin.target));
     if (pin.kind === "settings") return extensionRoute === pin.route;
     return false;
   };
@@ -298,7 +297,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   } else if (activeNote) {
     const label = activeNoteTitle || UNTITLED_NOTE;
     offers.push(offerOf({ kind: "note", project: activeNote.project, note: activeNote.note, label, ...(activeNoteEmoji ? { emoji: activeNoteEmoji } : {}) }, label));
-  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note" && frontTab.kind !== "notes" && frontTab.kind !== "scheduled") {
+  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note" && !page) {
     const label = tabName(frontTab);
     offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label));
   }

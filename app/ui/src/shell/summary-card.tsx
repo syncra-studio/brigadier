@@ -5,6 +5,7 @@ import { EmptyState } from "../components/empty-state";
 import { type Row, threadSource, useDaemonProjects, useDaemonStatus, useRow } from "../daemon";
 import { useStart } from "../home/start";
 import { BackgroundCard } from "../panel/background";
+import { MockupsCard } from "../mockup/summary";
 import { AttachmentsCard, type CardFile, ChangesCard, FolderChanges, summaryReady, type TouchedRepo } from "../panel/card";
 import { PrsCard } from "../panel/card-prs";
 import { frontBranch } from "../panel/create-pr";
@@ -105,7 +106,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
   const ready = has && (loose || (folderChat ? touched !== null : summaryReady(shown)));
   const card = ready ? (
     <>
-      <div className={cx(SURFACE, "min-h-13 shrink-9999 overflow-y-auto hide-scrollbar empty:hidden")}>
+      <div data-slot="summary" className={cx(SURFACE, "min-h-13 shrink-9999 overflow-y-auto hide-scrollbar empty:hidden")}>
         {loose ? null : folderChat ? (
           <FolderChanges
             key={projectId ?? ""}
@@ -123,6 +124,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
         {!loose && <PrsCard owner={owner} prs={prs} kept={kept} nowMs={Date.now()} offline={shown.offline} />}
         <AgentsCard owner={owner} />
         <BackgroundCard owner={owner} />
+        <MockupsCard key={`mockups-${owner}`} owner={owner} />
         <ResultsCard owner={owner} />
         <SourcesCard key={`sources-${owner}`} owner={owner} />
         <AttachmentsCard key={owner} files={files} onOpen={(file, label) => openAttachment(owner, file.id, label)} />
