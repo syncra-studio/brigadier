@@ -11,10 +11,10 @@ import { ArrowLeft, ArrowRotateCw, Spinner } from "../icons";
  * Back, a count and the step's one action.
  */
 
-export type Step = "intro" | "name" | "agents" | "browser" | "git" | "projects" | "capabilities";
+export type Step = "intro" | "name" | "agents" | "browser" | "git" | "projects";
 export const NEW_STEPS: readonly Step[] = ["name", "agents"];
-export const STEPS: readonly Step[] = ["name", "agents", "browser", "git", "projects", "capabilities"];
-const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Choose your AI", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Extensions" };
+export const STEPS: readonly Step[] = ["name", "agents", "browser", "git", "projects"];
+const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Choose your AI", browser: "Browser", git: "GitHub or GitLab", projects: "Projects" };
 
 export const MAC = navigator.userAgent.includes("Mac");
 export const HERE = MAC ? "this Mac" : "this computer";

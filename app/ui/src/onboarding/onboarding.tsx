@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useDaemon } from "../daemon";
+import { newSession } from "../home/start";
 import { daemonSource } from "../projects/store";
+import { activeSpace } from "../sidebar/active";
+import { keepLeft } from "../sidebar/here";
 import { AgentsStep } from "./agents";
-import { errorText, type Profile, run, setProfile, useAgents } from "./api";
+import { errorText, type Profile, run, setProfile } from "./api";
 import { BrowserStep } from "./browser";
-import { CapabilitiesStep } from "./capabilities";
 import { IntroCanvas } from "./intro-canvas";
 import "./onboarding.css";
 import { GitStep } from "./git";
@@ -23,16 +25,8 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
  */
 export function Onboarding({ profile }: { profile: Profile }) {
   const { daemon } = useDaemon();
-  const { list, checking } = useAgents();
-  // Latched once from what was already installed on this computer before onboarding installs anything.
-  const [developer, setDeveloper] = useState<boolean | null>(null);
-  const enabledAgents = (list ?? []).filter((agent) => agent.enabled);
-  const allChecked = list !== undefined && !checking.has("*") && enabledAgents.every((agent) => agent.path !== undefined);
-  useEffect(() => {
-    if (developer !== null) return;
-    if (enabledAgents.some((agent) => Boolean(agent.path))) setDeveloper(true);
-    else if (allChecked) setDeveloper(false);
-  }, [developer, allChecked, enabledAgents]);
+  // Rust decides it once, before anything is installed here, and keeps it.
+  const { developer } = profile;
   const steps = developer ? STEPS : NEW_STEPS;
   const [step, setStep] = useState<Step>(() => (profile.intro_version < profile.intro_current ? "intro" : profile.name ? "agents" : "name"));
   const [reached, setReached] = useState(() => Math.max(steps.indexOf(step), 0));
@@ -58,11 +52,18 @@ export function Onboarding({ profile }: { profile: Profile }) {
     setStep(next);
     setReached((current) => Math.max(current, steps.indexOf(next)));
   };
-  const finish = () => {
+  /** Marks it done and opens Home, in `project` when one was picked; New chat there stays in it. */
+  const finish = (project?: string) => {
+    window.location.hash = "";
+    // With none too, as an earlier finish that couldn't be saved may have left its own.
+    keepLeft(activeSpace(), { project });
+    newSession(project ?? null);
+    return setProfile(["--done"], {}, { onboarded: true });
+  };
+  const finishNew = () => {
     setFinishing(true);
     setFinishError(null);
-    window.location.hash = "";
-    void setProfile(["--done"], {}).catch((cause: unknown) => {
+    finish().catch((cause: unknown) => {
       setFinishError(errorText(cause));
       setFinishing(false);
     });
@@ -118,16 +119,14 @@ export function Onboarding({ profile }: { profile: Profile }) {
             finishing={finishing}
             finishError={finishError}
             onBack={() => go("name")}
-            onContinue={() => (developer ? go("browser") : finish())}
+            onContinue={() => (developer ? go("browser") : finishNew())}
           />
         ) : step === "browser" ? (
           <BrowserStep onBack={() => go("agents")} onContinue={() => go("git")} />
         ) : step === "git" ? (
           <GitStep onBack={() => go("browser")} onContinue={() => go("projects")} />
-        ) : step === "projects" ? (
-          <ProjectsStep source={daemonSource} offline={!daemon} onBack={() => go("git")} onContinue={() => go("capabilities")} />
         ) : (
-          <CapabilitiesStep offline={!daemon} onBack={() => go("projects")} />
+          <ProjectsStep source={daemonSource} offline={!daemon} onBack={() => go("git")} onContinue={finish} />
         )}
       </div>
     </main>
