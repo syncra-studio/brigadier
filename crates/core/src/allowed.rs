@@ -3,7 +3,7 @@
 //! the same way, with the card it would show, so a yes covers what its card said and no more. And the
 //! tools of a skill being followed, which run unasked until the chat's next message.
 
-use crate::adapters::{Event, guard::worker::real};
+use crate::adapters::{Event, SHELL_TOOLS, guard::worker::real};
 use crate::agent::{mcp_prefix, plain_words, web_host};
 use crate::projects::{self, Project};
 use crate::{Spec, load};
@@ -232,7 +232,11 @@ fn skilled(rules: &[String], a: &Value, cwd: &str) -> bool {
             None => (r.as_str(), "*"),
         };
         match (said["scope"].as_str(), tool) {
-            (Some("command" | "tool"), "Bash") if a["action"] == "command" => fits(of, pattern),
+            (Some("command" | "tool"), t)
+                if SHELL_TOOLS.contains(&t) && a["action"] == "command" =>
+            {
+                fits(of, pattern)
+            }
             (Some("edits"), "Edit" | "Write" | "MultiEdit" | "NotebookEdit") => {
                 let files = files(a).unwrap_or_default();
                 of == "*" && files.iter().all(|f| open(&real(f), &real(Path::new(cwd))))

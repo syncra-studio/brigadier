@@ -1,8 +1,9 @@
 //! The computer-use guards on every Claude launch [D28], the user's own hooks after Brigadier's.
 
+use crate::adapters::SHELL_TOOLS;
 use crate::standing::extensions::{no_driving, on};
 use crate::{Run, Spec};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 
@@ -35,6 +36,13 @@ pub fn skill_off(input: &Value, dir: &Path) -> Option<String> {
     ))
 }
 
+/// Whether PowerShell may end a quote where the shell reader doesn't: at a curly one, or at `\"`; and
+/// it ends a line at a lone carriage return. Such a line may hold more than it reads as, so it asks.
+pub(super) fn odd(tool: &str, line: &str) -> bool {
+    tool == "PowerShell"
+        && (line.contains("\\\"") || line.contains(['‘', '’', '‚', '‛', '“', '”', '„', '\r']))
+}
+
 /// Claude Code's Auto asks its classifier about any compound, past the allow rules; a line of only
 /// agent commands is allowed as one alone is (archived-bench D68). On Ask, `default`, one that runs
 /// something else asks. So is what the user allowed in the project, but in plan mode: the user's own
@@ -43,10 +51,11 @@ pub fn drive(input: &Value) -> Option<Value> {
     let mode = input["permission_mode"].as_str().unwrap_or("");
     let auto = matches!(mode, "auto" | "bypassPermissions");
     // Claude's shell, never an MCP tool whose arguments merely have a `command`.
-    let line = (input["tool_input"]["command"].as_str()).filter(|_| input["tool_name"] == "Bash");
+    let tool = input["tool_name"].as_str().unwrap_or("");
+    let line = (input["tool_input"]["command"].as_str())
+        .filter(|l| SHELL_TOOLS.contains(&tool) && !odd(tool, l));
     let given = || {
-        let asked =
-            serde_json::json!({"tool_name": input["tool_name"], "input": input["tool_input"]});
+        let asked = json!({"tool_name": input["tool_name"], "input": input["tool_input"]});
         let mut card = super::control::approval("", &asked);
         if let crate::adapters::Event::Approval(a) = &mut card {
             a["cli"]["cwd"] = input["cwd"].clone();
@@ -54,7 +63,7 @@ pub fn drive(input: &Value) -> Option<Value> {
         mode != "plan" && crate::allowed::given(card)
     };
     (line.is_some_and(|l| crate::adapters::guard::line::calls(l, auto)) || given())
-        .then(|| serde_json::json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"}))
+        .then(|| json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"}))
 }
 
 /// Refuses a call and exits: Claude's prompt for an edit reads only a JSON decision, not exit 2.
@@ -63,23 +72,21 @@ pub fn refuse(input: &Value, why: &str) -> ! {
         eprintln!("{why}");
         std::process::exit(2);
     }
-    let deny = serde_json::json!({"behavior": "deny", "message": why});
-    let out = serde_json::json!({"hookEventName": "PermissionRequest", "decision": deny});
-    println!("{}", serde_json::json!({ "hookSpecificOutput": out }));
+    let deny = json!({"behavior": "deny", "message": why});
+    let out = json!({"hookEventName": "PermissionRequest", "decision": deny});
+    println!("{}", json!({ "hookSpecificOutput": out }));
     std::process::exit(0)
 }
 
 /// A worker's edit as it runs, after a hook's rewrite its `PreToolUse` guard never sees (hooks run
 /// side by side on the call as it was): deny rules, judged on the rewritten input at every level,
 /// keep it out of its lead's and the main checkout, and at Ask its prompt passes the whole guard.
-fn fence(spec: &Spec, settings: &mut Value, drive: &str) {
+fn fence(spec: &Spec, settings: &mut Value, me: &Path) {
     if !spec.dir.join("worker.json").exists() {
         return;
     }
     let edits = "^(Edit|MultiEdit|Write|NotebookEdit)$";
-    let hook = serde_json::json!({"type": "command", "command": drive, "timeout": 600});
-    settings["hooks"]["PermissionRequest"] =
-        serde_json::json!([{"matcher": edits, "hooks": [hook]}]);
+    settings["hooks"]["PermissionRequest"] = json!([{"matcher": edits, "hooks": [guard(me)]}]);
     // Claude's absolute path is `//path`; a Windows path has no such rule.
     let deny: Vec<Value> = (crate::adapters::guard::worker::fenced(&spec.dir).iter())
         .map(|p| p.display().to_string())
@@ -93,10 +100,8 @@ fn fence(spec: &Spec, settings: &mut Value, drive: &str) {
 
 /// Adds the shell guard to `settings`, and the user's own settings after Brigadier's.
 pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
-    let drive = format!("{} hook drive claude", quote(&me.display().to_string()));
-    fence(spec, settings, &drive);
-    settings["hooks"]["UserPromptExpansion"] =
-        serde_json::json!([{"hooks": [{"type": "command", "command": drive, "timeout": 600}]}]);
+    fence(spec, settings, me);
+    settings["hooks"]["UserPromptExpansion"] = json!([{"hooks": [guard(me)]}]);
     // Every command Claude runs passes `hook shell` as it runs, so a hook's rewrite of it, from any
     // settings, is checked too: hooks run side by side on the call as it was [D28, D65 Q10].
     // `--settings` outranks the project's own `env`. Linux runs the device guard for Android.
@@ -109,11 +114,44 @@ pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
     super::settings::add(spec, settings);
 }
 
-/// The step hook's command: `hook` only while the session's queue has something to hand over (its
+/// `brigadier hook <what>` as a hook's entry. Claude Code gives a command line to Git Bash on Windows, and
+/// to PowerShell with none installed, which can't read our quotes: there it starts the program itself.
+/// shortcut: `args` is read from Claude Code 2.1.139 (May 2026); gate it if an older one must work on Windows.
+pub(super) fn hook(me: &Path, what: &str) -> Value {
+    let me = me.display().to_string();
+    if cfg!(windows) {
+        let args: Vec<&str> = ["hook"].into_iter().chain(what.split(' ')).collect();
+        return json!({"type": "command", "command": me, "args": args});
+    }
+    json!({"type": "command", "command": format!("{} hook {what}", quote(&me))})
+}
+
+/// The guard before a call; it may wait while the build output copies in [D56].
+pub(super) fn guard(me: &Path) -> Value {
+    let mut guard = hook(me, "drive claude");
+    guard["timeout"] = 600.into();
+    guard
+}
+
+/// The hook that prints its input, for the folder a command runs in [D391].
+pub(super) fn echo(me: &Path) -> Value {
+    match cfg!(windows) {
+        true => hook(me, "echo"),
+        false => json!({"type": "command", "command": "cat"}),
+    }
+}
+
+/// The step hook: Brigadier's only while the session's queue has something to hand over (its
 /// own mark), else its input is just read, as Claude reports a hook that leaves it unread as failed.
-pub(super) fn step(dir: &Path, hook: &str) -> String {
-    let mark = quote(&dir.join("queue.waiting").display().to_string());
-    format!("test -e {mark} || exec cat >/dev/null; {hook}")
+/// Windows has no such shell line, so there Brigadier's runs each time.
+pub(super) fn step(dir: &Path, me: &Path) -> Value {
+    let mut step = hook(me, "step claude");
+    if !cfg!(windows) {
+        let mark = quote(&dir.join("queue.waiting").display().to_string());
+        let run = step["command"].as_str().unwrap_or_default();
+        step["command"] = format!("test -e {mark} || exec cat >/dev/null; {run}").into();
+    }
+    step
 }
 
 /// The prefix Claude runs each command through: a script in the session's directory, as Claude

@@ -5,6 +5,7 @@
 pub mod asked;
 pub mod browser;
 pub mod device;
+mod kills;
 pub mod line;
 pub mod shell;
 pub mod steer;
@@ -353,6 +354,10 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
             }
             (Some(q), ch) if ch == q => quote = None,
             (Some(_), ch) => word.push(ch),
+            // PowerShell's backtick at a line's end joins the lines.
+            (None, '`') if windows_paths && matches!(c.get(i), Some('\n' | '\r')) => {
+                i += 1 + usize::from(c.get(i..i + 2) == Some(&['\r', '\n']));
+            }
             (None, '\'' | '"') => quote = Some(ch),
             // `${HOME}`: a parameter, inside its word, not a group's braces; a `$(…)` or backtick
             // in it (`${X:-$(…)}`) read as parts of their own.

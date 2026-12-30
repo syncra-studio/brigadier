@@ -21,6 +21,8 @@ pub fn run(args: &[String]) -> bool {
         #[cfg(unix)]
         "shell" => shell(second),
         "step" => step(),
+        // Claude's own on Windows, where no `cat` is sure to be there.
+        "echo" => drop(io::copy(&mut io::stdin(), &mut io::stdout())),
         "edit" => edit(),
         "agy" => agy(second),
         _ => return false,

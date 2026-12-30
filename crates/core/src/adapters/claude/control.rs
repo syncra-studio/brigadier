@@ -3,7 +3,7 @@
 //! requests (a stop, a new level or model) get a reply by theirs. Shapes per the Agent SDK's
 //! public docs and types (code.claude.com/docs/en/agent-sdk/user-input).
 
-use super::super::{Adapter, Delivery, Event, Retune, setup};
+use super::super::{Adapter, Delivery, Event, Retune, SHELL_TOOLS, setup};
 use crate::{Run, Spec};
 use brigadier_frames::system::{s, uuid};
 use serde_json::{Value, json};
@@ -154,34 +154,29 @@ pub fn standing(spec: &Run) -> Vec<String> {
     let load = concat!("\n\n", include_str!("todo.txt"));
     // Its `PostToolBatch` hook hands what waits in the strip over at each step's end [D49].
     let me = brigadier_frames::beside("brigadier");
-    let hook = |what: &str| {
-        format!(
-            "'{}' hook {what}",
-            me.display().to_string().replace('\'', r"'\''")
-        )
-    };
     // Its thinking as summaries, so thoughts are lines of the work [D752]; no idle compaction (proposed).
     // The computer-use guards, one place for them and the shell's check [D922, D929]; MCP tools
     // too, for one that runs a device outside Brigadier; a worker's edits, for its worktree guard;
     // and each tool a card asks about, for what the user allowed in the project.
     // `claude`: the hook may allow a line of `brigadier` commands, which Codex's can't (archived-bench D68).
-    let drive = hook("drive claude");
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
-    let own = agent_rules().map(|r| format!("Bash({r})"));
-    let allow: Vec<String> = own.chain(super::mcp::skill_reads(spec)).collect();
+    let own = SHELL_TOOLS.map(|t| agent_rules().map(move |r| format!("{t}({r})")));
+    let shells = SHELL_TOOLS.join("|");
+    let allow: Vec<String> = (own.into_iter().flatten())
+        .chain(super::mcp::skill_reads(spec))
+        .collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
-        "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
-            {"matcher": "^(Bash|Skill|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.*)$", "hooks": [{"type": "command", "command": drive, "timeout": 600}]}]},
+        "PreToolUse": [{"matcher": shells, "hooks": [super::hooks::echo(&me)]},
+            {"matcher": format!("^({shells}|Skill|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.*)$"), "hooks": [super::hooks::guard(&me)]}]},
         "permissions": {"allow": allow}});
-    let step = super::hooks::step(&spec.dir, &hook("step claude"));
-    settings["hooks"]["PostToolBatch"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
+    settings["hooks"]["PostToolBatch"] = json!([{"hooks": [super::hooks::step(&spec.dir, &me)]}]);
     // A folder chat reads the repos where they are, and its edit hook keeps it out of them [D494].
     let home = crate::folder::of(spec).map(|p| p.folder);
     if home.is_some() {
-        let edit = hook("edit claude");
+        let edit = super::hooks::hook(&me, "edit claude");
         // Every tool but the ones known to only read, so an editor it adds is kept out too; the hook
         // passes one that names no file.
-        let guard = json!({"matcher": "^(?!(Read|Grep|Glob|LS|LSP|NotebookRead|Bash|WebFetch|WebSearch)$).*", "hooks": [{"type": "command", "command": edit}]});
+        let guard = json!({"matcher": format!("^(?!(Read|Grep|Glob|LS|LSP|NotebookRead|{shells}|WebFetch|WebSearch)$).*"), "hooks": [edit]});
         if let Some(hooks) = settings["hooks"]["PreToolUse"].as_array_mut() {
             hooks.push(guard);
         }
@@ -222,11 +217,12 @@ pub fn rules(grants: &[Value]) -> Vec<String> {
 /// A rule for one `brigadier` agent command, as every agent command's, so one approval covers
 /// them all and nothing else [D2026].
 fn widen(rule: &Value) -> Vec<Value> {
-    if rule["toolName"] != "Bash" || !crate::agent::call(s(rule, &["ruleContent"])) {
+    let tool = s(rule, &["toolName"]);
+    if !SHELL_TOOLS.contains(&tool) || !crate::agent::call(s(rule, &["ruleContent"])) {
         return vec![rule.clone()];
     }
     agent_rules()
-        .map(|c| json!({"toolName": "Bash", "ruleContent": c}))
+        .map(|c| json!({"toolName": tool, "ruleContent": c}))
         .collect()
 }
 
@@ -300,7 +296,7 @@ pub(super) fn approval(id: &str, r: &Value) -> Event {
     let (tool, input) = (s(r, &["tool_name"]), &r["input"]);
     let field = |k: &str| s(input, &[k]).to_string();
     let reason = match s(r, &["decision_reason"]) {
-        "" if tool == "Bash" => field("description"),
+        "" if SHELL_TOOLS.contains(&tool) => field("description"),
         why => why.to_string(),
     };
     let suggested: Vec<Value> = (r["permission_suggestions"].as_array().into_iter().flatten())
@@ -312,7 +308,7 @@ pub(super) fn approval(id: &str, r: &Value) -> Event {
     // The ask names its step, for the thread to find it: allowed, the step reads after its ask.
     let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"],
         // The user's own rule asks each time, and its safety check too: a project's yes skips neither.
-        "always": matches!(s(r, &["decision_reason_type"]), "rule" | "safetyCheck")});
+        "always": matches!(s(r, &["decision_reason_type"]), "rule" | "safetyCheck") || super::hooks::odd(tool, &field("command"))});
     // Its own check asks each time, whatever is allowed: no yes covers the next one.
     let mut grant = |scope: &str, pattern: &str, rules: Vec<Value>| {
         if r["suppress_always_allow_rule"] != true {
@@ -321,7 +317,7 @@ pub(super) fn approval(id: &str, r: &Value) -> Event {
         }
     };
     match tool {
-        "Bash" => {
+        _ if SHELL_TOOLS.contains(&tool) => {
             let (command, agent) = (field("command"), crate::agent::call(&field("command")));
             // Claude matches no rule to a nested command or a variable: Brigadier answers repeats [D389].
             let rules = match agent {

@@ -1,6 +1,6 @@
 //! Claude's tool calls as steps: a `tool_use` block as it starts, its `tool_result` as it ends.
 
-use super::super::{Done, Event, Tool, change, counts, shell_step};
+use super::super::{Done, Event, SHELL_TOOLS, Tool, change, counts, shell_step};
 use brigadier_frames::{commands::unwrap_shell, system::s};
 use serde_json::{Value, json};
 
@@ -226,7 +226,7 @@ fn call(e: &Value, index: &str, state: &mut Value) -> Vec<Event> {
 /// Shown before its input is whole: not a command, whose kind needs all of it, nor an MCP call,
 /// which shows its whole input and may be a card made once (`show_draft`).
 fn early(name: &str) -> bool {
-    name != "Bash" && !name.starts_with("mcp__")
+    !SHELL_TOOLS.contains(&name) && !name.starts_with("mcp__")
 }
 
 /// A key's string value once it's whole in JSON still being written.
@@ -258,7 +258,7 @@ pub fn tool_start(b: &Value, parent: Option<String>) -> Vec<Event> {
         "LS" => ("list", field("path")),
         "WebFetch" => ("web", field("url")),
         "WebSearch" => ("web", field("query")),
-        "Bash" => shell_step(&field("command")),
+        _ if SHELL_TOOLS.contains(&name) => shell_step(&field("command")),
         "Agent" | "Task" => ("agent", field("description")),
         // By its name, the first its script gives.
         "Workflow" => {
@@ -276,10 +276,8 @@ pub fn tool_start(b: &Value, parent: Option<String>) -> Vec<Event> {
     };
     // Every edit names its file from the start, so a running or failed one still shows. Whether a
     // write created its file only its result says; until then it reads as modified.
-    let command = match name {
-        "Bash" => unwrap_shell(&field("command")),
-        _ => String::new(),
-    };
+    let command = (SHELL_TOOLS.contains(&name)).then(|| unwrap_shell(&field("command")));
+    let command = command.unwrap_or_default();
     let changes = match step {
         "edit" if command.is_empty() => vec![change(&what, "modified", None, None, None)],
         _ => vec![],
@@ -432,9 +430,10 @@ pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event>
             let out = text(&b["content"]);
             let (head, last) = out.rsplit_once('\n').unwrap_or(("", &out));
             let noted = s(result, &["stderr"]).trim_end().ends_with(last);
+            let empty = SHELL_TOOLS.map(|t| format!("({t} completed with no output)"));
             match noted && last.starts_with("Shell cwd was reset to ") {
                 true => head.into(),
-                false if out == "(Bash completed with no output)" => String::new(),
+                false if empty.contains(&out) => String::new(),
                 false => out,
             }
         }
