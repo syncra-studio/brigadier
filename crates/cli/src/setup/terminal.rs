@@ -1,5 +1,5 @@
 use super::{run_state, still_running};
-use crate::owner;
+use crate::{accounts, owner};
 use brigadier_core::adapters::{self, Adapter};
 use brigadier_core::{self as core, Run, SETUP, Spec, session_dir};
 use brigadier_frames::log;
@@ -45,7 +45,8 @@ pub(super) fn send_code(data: &Path, a: &dyn Adapter, id: &str, code: &str) -> i
 /// sign-in is its CLI's own, with its home variable on the account.
 /// `browser`: a sign-in on this computer, by its own browser where the agent's `sign_in` gives a code.
 /// A run still going is shown again, unless the code is asked for in place of the browser; an ended
-/// one is replaced.
+/// one is replaced. One sign-in per agent at a time, on whichever account: a second browser one would
+/// end the first.
 pub(crate) fn start(
     data: &Path,
     a: &dyn Adapter,
@@ -66,6 +67,23 @@ pub(crate) fn start(
             return Ok(running);
         }
         close(data, id)?;
+    }
+    if action == "sign-in" {
+        let own = format!("{SETUP}{}", a.name());
+        let added = accounts::accounts_of(&accounts::load(data), a.name()).into_iter();
+        let open = added
+            .filter(|(acc, _)| !acc.is_empty())
+            .map(|(acc, _)| accounts::sign_in_id(a.name(), &acc))
+            .chain([own])
+            .filter(|other| other != id)
+            .map(|other| run_state(data, &other, None))
+            .any(|s| s["running"] == true && s["action"] == "sign-in");
+        if open {
+            return Err(io::Error::other(format!(
+                "Another {} sign-in is still open. Finish or cancel it first.",
+                a.label()
+            )));
+        }
     }
     let mut run = Run::own_login(&setup_spec(a, id, action));
     if browser {

@@ -186,14 +186,14 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
           )
         )}
       </div>
-      {/* The browser didn't finish it: a code entered on its page does without. */}
+      {/* The browser didn't finish it: a code entered on its page does without. Outside onboarding SetupCode offers it. */}
       {glass && problem?.next === "run" && action === "sign-in" && Boolean(agent?.code_minutes) && (
         <Button variant={null} size={null} className={cx(CARD_BUTTON, "self-start")} disabled={!online || Boolean(closing)} onClick={() => onAction("sign-in", true)}>
           Use a code instead
         </Button>
       )}
       {/* Its page again, a device code to enter on it; or, when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
-      {state === "running" && agent && <SetupCode agent={agent} label={label} run={setup} />}
+      {(state === "running" || !glass) && agent && <SetupCode agent={agent} label={label} run={setup} />}
     </li>
   );
 }

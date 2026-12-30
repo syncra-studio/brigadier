@@ -7,7 +7,7 @@ import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
 import { ArrowUpRight } from "../icons";
 import { type Agent, checkOne, errorText, run, store } from "./api";
-import type { Run } from "../../../shared/accounts";
+import { type Run, runFailure } from "../../../shared/accounts";
 
 const autoOpened = new Set<string>();
 /** A link that reads on any agent's card: in the text's own ink. */
@@ -37,8 +37,8 @@ export async function startSetup(name: string, action: SetupAction, byCode = fal
 
 /**
  * While a sign-in runs: the device code to enter on its page, the page its browser sign-in opened, or, for when the
- * browser can't hand the sign-in back, a field for the code its page shows. `account`: an added account's sign-in.
- * Nothing otherwise.
+ * browser can't hand the sign-in back, a field for the code its page shows. Once a sign-in failed, a code instead,
+ * where the agent has one. `account`: an added account's sign-in. Nothing otherwise.
  */
 export function SetupCode({ agent, label = agent.label, run, account }: { agent: Agent; label?: string; run: Run | null | undefined; account?: string }) {
   const page = run?.running ? run.code_page : null;
@@ -46,6 +46,7 @@ export function SetupCode({ agent, label = agent.label, run, account }: { agent:
   useEffect(() => {
     if (page && code && !account && opensPage.delete(agent.name)) window.brigadier?.openLink(page);
   }, [page, code, account, agent.name]);
+  if (run?.action === "sign-in" && runFailure(run, label) && agent.code_minutes && !account) return <BrowserSignIn name={agent.name} />;
   if (!run || !page) return null;
   if (code)
     return (
@@ -60,8 +61,8 @@ export function SetupCode({ agent, label = agent.label, run, account }: { agent:
   return <ConnectCode agent={agent} label={label} runId={run.id} page={page} account={account} />;
 }
 
-/** While its browser sign-in goes: its page again, or a code instead for when this computer's browser can't finish it. */
-function BrowserSignIn({ name, page }: { name: string; page: string }) {
+/** While its browser sign-in goes, its page again; then, or once it failed, a code instead for when this computer's browser can't finish it. */
+function BrowserSignIn({ name, page }: { name: string; page?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const useCode = () => {
@@ -74,11 +75,16 @@ function BrowserSignIn({ name, page }: { name: string; page: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <p className="text-xs text-muted-foreground">
-        Didn't open?{" "}
-        <a href={page} target="_blank" rel="noreferrer" className={LINK}>
-          Open the page again
-        </a>
-        . Still stuck?{" "}
+        {page && (
+          <>
+            Didn't open?{" "}
+            <a href={page} target="_blank" rel="noreferrer" className={LINK}>
+              Open the page again
+            </a>
+            .{" "}
+          </>
+        )}
+        Still stuck?{" "}
         <button type="button" disabled={busy} onClick={useCode} className={cx(LINK, "cursor-pointer disabled:cursor-default disabled:opacity-disabled")}>
           Use a code instead
         </button>

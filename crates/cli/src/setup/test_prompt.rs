@@ -44,7 +44,8 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
     fs::create_dir_all(&dir)?;
     // The account's own default, the one it runs unpicked: a cheaper one may not be the account's to
     // use. None named: left unpicked, so its CLI takes it.
-    let default = models.iter().find(|m| m["default"] == true);
+    // Nor from a list kept from an earlier check: it may be another account's.
+    let default = (models.iter()).find(|m| m["default"] == true && card["models_kept"] != true);
     let text = |v: &Value| v.as_str().map(String::from);
     let model = default.and_then(|m| text(&m["id"]));
     let effort = default.and_then(|m| text(&m["efforts"][0]));
@@ -73,9 +74,25 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
     for (_, _, id, paths) in writer::left(&dir) {
         let _ = writer::remove(a, &run, &id, &paths);
     }
-    let began = Instant::now();
-    let outcome = writer::write(a, &run, &account, "Reply with OK.", &active, SECS);
-    let late = began.elapsed() >= Duration::from_secs(SECS);
+    let ask = |run: &Run| {
+        let began = Instant::now();
+        let outcome = writer::write(a, run, &account, "Reply with OK.", &active, SECS);
+        let late = began.elapsed() >= Duration::from_secs(SECS);
+        outcome.err().and_then(|f| problem(a.label(), f, late))
+    };
+    let mut wrong = ask(&run);
+    // The account can't be used, but a local model needs none: it works all the same if one answers.
+    if let (Some("access" | "sign-in"), Some(m)) = (
+        wrong.as_ref().and_then(|w| w["kind"].as_str()),
+        local.first(),
+    ) {
+        let mut on_local = run.clone();
+        (on_local.model, on_local.effort) = (text(&m["id"]), None);
+        on_local.cid = Some(system::uuid());
+        if ask(&on_local).is_none() {
+            wrong = None;
+        }
+    }
     // Clean up throwaway test conversation asynchronously so onboarding never waits 15-60s on
     // CLI session deletion after the agent already answered.
     let cleanup_run = run.clone();
@@ -89,49 +106,48 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
             let _ = fs::remove_dir_all(&dir);
         }
     }));
-    let label = a.label();
-    let failed = |kind: &str, why: String, reason: Option<String>| json!({"ok": true, "passed": false, "kind": kind, "why": why, "reason": reason});
-    Ok(match outcome {
-        Ok(_) => json!({"ok": true, "passed": true}),
-        // Silent to the end: any error it named would have ended the wait.
-        Err(_) if late => failed(
+    Ok(wrong.unwrap_or_else(|| json!({"ok": true, "passed": true})))
+}
+
+/// Why a test prompt failed, as its reply; none where the agent works all the same: a limit ends by itself.
+fn problem(label: &str, failure: writer::Failure, late: bool) -> Option<Value> {
+    let failed = |kind: &str, why: String, reason: Option<String>| {
+        Some(json!({"ok": true, "passed": false, "kind": kind, "why": why, "reason": reason}))
+    };
+    // Silent to the end: any error it named would have ended the wait.
+    if late {
+        return failed(
             "timeout",
             format!("{label} didn't answer in time. Check your internet, then try again."),
             None,
-        ),
-        Err(failure) => {
-            // Its last line, the CLI's own words, without the terminal's escapes.
-            let reason = system::reason(failure.why.as_bytes()).unwrap_or(failure.why);
-            let said = adapters::classify(&reason);
-            let low = reason.to_lowercase();
-            let no_access = matches!(said, Some(Event::OutOfCredits))
-                || NO_ACCESS.iter().any(|words| low.contains(words));
-            let signed_out = failure.sign_in || matches!(said, Some(Event::SignIn(_)));
-            // It works all the same: a limit ends by itself, and its local models need no account.
-            if matches!(said, Some(Event::Limited(..)))
-                || ((signed_out || no_access) && !local.is_empty())
-            {
-                return Ok(json!({"ok": true, "passed": true}));
-            }
-            let (kind, why) = if no_access {
-                (
-                    "access",
-                    format!("Your account's plan or credits don't cover {label}."),
-                )
-            } else if signed_out {
-                (
-                    "sign-in",
-                    format!("{label} isn't signed in. Sign in again."),
-                )
-            } else if failure.offline {
-                (
-                    "offline",
-                    format!("{label} couldn't get online. Check your internet, then try again."),
-                )
-            } else {
-                ("failed", format!("{label} couldn't answer. Try again."))
-            };
-            failed(kind, why, Some(reason))
-        }
-    })
+        );
+    }
+    // Its last line, the CLI's own words, without the terminal's escapes.
+    let reason = system::reason(failure.why.as_bytes()).unwrap_or(failure.why);
+    let said = adapters::classify(&reason);
+    if matches!(said, Some(Event::Limited(..))) {
+        return None;
+    }
+    let low = reason.to_lowercase();
+    let (kind, why) = if matches!(said, Some(Event::OutOfCredits))
+        || NO_ACCESS.iter().any(|words| low.contains(words))
+    {
+        (
+            "access",
+            format!("Your account's plan or credits don't cover {label}."),
+        )
+    } else if failure.sign_in || matches!(said, Some(Event::SignIn(_))) {
+        (
+            "sign-in",
+            format!("{label} isn't signed in. Sign in again."),
+        )
+    } else if failure.offline {
+        (
+            "offline",
+            format!("{label} couldn't get online. Check your internet, then try again."),
+        )
+    } else {
+        ("failed", format!("{label} couldn't answer. Try again."))
+    };
+    failed(kind, why, Some(reason))
 }

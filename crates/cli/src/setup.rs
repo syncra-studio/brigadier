@@ -373,6 +373,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                         .map(|v| v["models"].clone())
                         .filter(Value::is_array);
                     out["models"] = last.unwrap_or_else(|| json!([]));
+                    out["models_kept"] = true.into();
                 }
             }
             Err(e) => out["error"] = e.trim().into(),
