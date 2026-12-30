@@ -5,12 +5,14 @@
 //! call; it closes after `IDLE` unused.
 
 pub(crate) mod app;
+mod asks;
 pub(crate) mod connectors;
 mod http;
 mod list;
 mod picture;
 mod reach;
 mod servers;
+use asks::Asks;
 use http::{Got, SIDE};
 use list::{list, missing, tools};
 pub(crate) use servers::folder;
@@ -118,7 +120,7 @@ pub fn agent(
     }
     let found = servers(data, me, None);
     connectors::run(data, me, args, &found.0, rows, here)
-        .unwrap_or_else(|| crate::relay::worded(args, |w| run(data, me, w, &found)))
+        .unwrap_or_else(|| crate::relay::worded(args, |w| run(data, me, w, &found, here)))
 }
 
 /// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` on the servers `found`.
@@ -127,6 +129,7 @@ fn run(
     me: &str,
     words: &[&str],
     (all, cwd, listed): &(Vec<Value>, PathBuf, connectors::Listed),
+    here: &dyn Fn() -> bool,
 ) -> Value {
     let notes = listed.notes.join(" ");
     let find = |name: &str| named(all, name);
@@ -147,7 +150,7 @@ fn run(
                 }
             };
             match find(name) {
-                Some(s) => call(data, me, s, cwd, tool, args),
+                Some(s) => call(data, me, s, cwd, (tool, args), here),
                 None => missing(name, &notes),
             }
         }
@@ -161,7 +164,14 @@ fn str(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
 
-fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Value) -> Value {
+fn call(
+    data: &Path,
+    me: &str,
+    server: &Value,
+    cwd: &Path,
+    (tool, args): (&str, Value),
+    here: &dyn Fn() -> bool,
+) -> Value {
     let entry = match about(data, me, server, cwd, tool) {
         Ok(entry) => entry,
         Err(e) => return refuse(&e),
@@ -171,7 +181,7 @@ fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Val
     }
     let card = app::start(data, me, server, &entry);
     let params = json!({"name": tool, "arguments": args});
-    let r = request(data, me, server, cwd, "tools/call", params, CALL);
+    let r = request(data, me, server, cwd, "tools/call", params, CALL, here);
     let shown = card.is_some_and(|card| card.end(data, server, cwd, &args, &r));
     let r = match r {
         Ok(r) => r,
@@ -209,7 +219,9 @@ fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Val
 }
 
 /// One request on `me`'s kept connection to `server`, opened first if there is none; a connection
-/// that failed is dropped, so the next call opens a fresh one.
+/// that failed is dropped, so the next call opens a fresh one. What the server asks the user
+/// meanwhile waits for them while `here()`.
+#[allow(clippy::too_many_arguments)]
 fn request(
     data: &Path,
     me: &str,
@@ -218,6 +230,7 @@ fn request(
     method: &str,
     params: Value,
     wait: Duration,
+    here: &dyn Fn() -> bool,
 ) -> Result<Value, String> {
     let name = str(&server["name"]);
     let slot = slot(me, name);
@@ -227,7 +240,8 @@ fn request(
     }
     let conn = held.as_mut().unwrap();
     // Only a broken connection is dropped; the server's own error keeps it.
-    let r = match ask(conn, method, params, wait) {
+    let mut asks = Asks::new(data, me, name, here);
+    let r = match asks::settled(conn, method, params, wait, &mut asks) {
         Ok(answer) => {
             conn.used = Instant::now();
             if let (Ok(r), "tools/list") = (&answer, method) {
@@ -268,7 +282,7 @@ fn about(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str) -> Resul
                 Value::Null => json!({}),
                 c => json!({"cursor": c}),
             };
-            match ask(conn, "tools/list", page, LIST) {
+            match ask(conn, "tools/list", page, LIST, None) {
                 Ok(Ok(r)) => {
                     known(conn, &r);
                     cursor = r["nextCursor"].clone();
@@ -310,7 +324,7 @@ fn open(data: &Path, server: &Value, cwd: &Path) -> Result<Conn, String> {
         return greet(fresh(false, true)?);
     }
     let mut conn = fresh(true, false)?;
-    match ask(&mut conn, "server/discover", json!({}), START) {
+    match ask(&mut conn, "server/discover", json!({}), START, None) {
         Ok(Ok(r))
             if r["supportedVersions"]
                 .as_array()
@@ -331,7 +345,7 @@ fn open(data: &Path, server: &Value, cwd: &Path) -> Result<Conn, String> {
 fn greet(mut conn: Conn) -> Result<Conn, String> {
     let hello = json!({"protocolVersion": VERSION, "capabilities": conn.offers,
         "clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")}});
-    let r = ask(&mut conn, "initialize", hello, START)??;
+    let r = ask(&mut conn, "initialize", hello, START, None)??;
     if let Way::Http(link) = &mut conn.way {
         link.version = r["protocolVersion"].as_str().map(String::from);
     }
@@ -344,12 +358,14 @@ fn greet(mut conn: Conn) -> Result<Conn, String> {
 }
 
 /// One request and its answer, Err inside for the server's own error, outside for a broken
-/// connection; a server's own requests meanwhile are answered: a ping, and "not served" for the rest.
+/// connection; a server's own requests meanwhile are answered: a ping, what it asks the user where
+/// `asks` can put that up, and "not served" for the rest.
 fn ask(
     conn: &mut Conn,
     method: &str,
     params: Value,
     wait: Duration,
+    mut asks: Option<&mut Asks>,
 ) -> Result<Result<Value, String>, String> {
     let id = conn.next;
     conn.next += 1;
@@ -362,15 +378,34 @@ fn ask(
         });
     }
     let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-    let end = Instant::now() + wait;
+    let mut end = Instant::now() + wait;
     send(conn, &msg, wait)?;
     let (mut again, mut listened) = (false, false);
     loop {
-        let left = end.saturating_duration_since(Instant::now());
-        let got = conn.heard.recv_timeout(left).map_err(|e| match e {
-            RecvTimeoutError::Timeout => format!("no answer in {}s", wait.as_secs()),
-            RecvTimeoutError::Disconnected => ENDED.into(),
-        })?;
+        while let Some((rid, said)) = asks.as_mut().and_then(|a| a.next()) {
+            let reply = json!({"jsonrpc": "2.0", "id": rid, "result": said});
+            send(conn, &reply, wait)?;
+        }
+        let since = Instant::now();
+        // The user's time to answer isn't the server's.
+        let waits = asks.as_ref().is_some_and(|a| a.waits());
+        let left = if waits {
+            asks::TICK
+        } else {
+            end.saturating_duration_since(since)
+        };
+        let got = conn.heard.recv_timeout(left);
+        if waits {
+            end += since.elapsed();
+        }
+        let got = match got {
+            Ok(got) => got,
+            Err(RecvTimeoutError::Timeout) if waits => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(format!("no answer in {}s", wait.as_secs()));
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err(ENDED.into()),
+        };
         match (got, &mut conn.way) {
             (Got::Said(v), _) if v["id"] == id && v.get("method").is_none() => {
                 return Ok(match v.get("error") {
@@ -381,6 +416,15 @@ fn ask(
                 });
             }
             (Got::Said(v), _) => {
+                if let Some(asks) = &mut asks {
+                    if v["method"] == "elicitation/create" && v.get("id").is_some() {
+                        asks.ask(&v["id"], &v["params"]);
+                        continue;
+                    }
+                    if v["method"] == "notifications/cancelled" {
+                        asks.drop(&v["params"]["requestId"]);
+                    }
+                }
                 if let (Some(m), Some(rid)) = (v["method"].as_str(), v.get("id")) {
                     let reply = match m {
                         "ping" => json!({"jsonrpc": "2.0", "id": rid, "result": {}}),

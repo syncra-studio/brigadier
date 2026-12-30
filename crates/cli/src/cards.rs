@@ -22,7 +22,7 @@ pub(crate) const WAIT: Duration = Duration::from_secs(20);
 const TICK: Duration = Duration::from_millis(500);
 
 /// What a card's id starts with: the surface that asks.
-const EVENTS: [&str; 3] = ["browser", "computer", "simulator"];
+const EVENTS: [&str; 4] = ["browser", "computer", "simulator", "question"];
 
 /// The answer on a card. `control` is the app's whole reply, with what else it carries.
 #[derive(Clone)]
@@ -64,7 +64,7 @@ pub(crate) struct Ask<'a> {
     /// The surface's own words for it, for `withdraw`.
     pub about: Value,
     pub question: &'a str,
-    /// The card's `body`, `input`, `grant` and the like.
+    /// The card's `body`, `input`, `grant` and the like; with `items`, a question's.
     pub request: Value,
     /// What a yes asks of a call that stopped waiting.
     pub then: &'a str,
@@ -240,8 +240,11 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
     let allow = match decision {
         Some("allow" | "allowSession") => true,
         Some("deny") => false,
-        // A question's: what they picked or wrote is the yes.
-        None if control["answers"].is_array() => true,
+        // A question's: what they picked or wrote is the yes, all of it skipped the no.
+        None if control["reply"].is_string() => true,
+        None if let Some(given) = control["answers"].as_array() => {
+            given.iter().any(|a| !a.is_null())
+        }
         _ => return Ok(crate::control::refused("invalid", "decision".into())),
     };
     let not_pending = || Ok(crate::control::refused("not_pending", Value::Null));
@@ -260,24 +263,38 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
             let f = core::fold(&core::session_dir(data, id), true)?.fold;
             let asked = (f.turn.as_ref()).and_then(|t| t.asks.get(request));
             match asked.or(f.kept.get(request)) {
-                Some(r) => Some(r["reason"].as_str().unwrap_or("").to_string()),
+                Some(r) => {
+                    let said = r["items"].is_array();
+                    let (did, lost) = if said {
+                        ("answered", "answer")
+                    } else {
+                        ("said yes on", "yes")
+                    };
+                    let question = r["reason"].as_str().unwrap_or("");
+                    Some(format!(
+                        "[decision] The user {did} your card (\u{201c}{question}\u{201d}), but Brigadier restarted after you asked, so the {lost} was lost and nothing was done. Make that call again if you still need it: it asks them once more."
+                    ))
+                }
                 None => return not_pending(),
             }
         }
     };
     let how = ours.then_some(if allow { "approved" } else { "denied" });
-    let how = json!({"decision": how, "by": control["by"]});
+    let how = match ours && decision.is_none() {
+        // Its row shows what they answered.
+        true => {
+            json!({"decision": "answered", "cid": brigadier_frames::system::uuid(), "control": control})
+        }
+        false => json!({"decision": how, "by": control["by"]}),
+    };
     if let Err(e) = settle(data, id, request, how) {
         if let Some(c) = lock().get_mut(request) {
             c.answering = false;
         }
         return Err(e);
     }
-    if let Some(question) = lost {
+    if let Some(text) = lost {
         if allow {
-            let text = format!(
-                "[decision] The user said yes on your card (\u{201c}{question}\u{201d}), but Brigadier restarted after you asked, so the yes was lost and nothing was done. Make that call again if you still need it: it asks them once more."
-            );
             crate::control::tell(data, id, &format!("{request}.lost"), &text, false);
         }
         return Ok(json!({"ok": true}));
@@ -343,7 +360,12 @@ pub(crate) fn level(data: &Path, me: &str) -> (bool, Option<String>) {
 fn raise(data: &Path, session: &str, card: &str, request: Value) -> io::Result<()> {
     let base = json!({"id": card, "action": event(card), "outlives": true});
     let request = with(base, request);
-    let item = json!({"kind": "approval", "id": card, "request": request});
+    let mut item = json!({"kind": "approval", "id": card, "request": request});
+    if let Some(first) = item["request"]["items"].get(0).cloned() {
+        let options = first["options"].as_array().into_iter().flatten();
+        item["options"] = options.map(|o| o["label"].clone()).collect();
+        (item["kind"], item["text"]) = ("question".into(), first["text"].clone());
+    }
     note(data, session, card, item)
 }
 

@@ -35,10 +35,11 @@ const BUSY: usize = 8;
 
 /// What a server is told: Brigadier shows pages, unless the user turned interactive replies off.
 pub(super) fn offers(data: &Path) -> Value {
-    match answer::enabled(data) {
-        true => json!({"extensions": {"io.modelcontextprotocol/ui": {"mimeTypes": [KIND]}}}),
-        false => json!({}),
+    let mut all = json!({"elicitation": super::asks::offers()});
+    if answer::enabled(data) {
+        all["extensions"] = json!({"io.modelcontextprotocol/ui": {"mimeTypes": [KIND]}});
     }
+    all
 }
 
 /// Whether `who`, the "model" or the "app" (the page), may call `tool`: both, unless it says.
@@ -151,7 +152,16 @@ impl Card {
             return Err("Its result is too big to show.".into());
         }
         let ask = |method: &str, params: Value| {
-            request(data, &self.spec.id, server, cwd, method, params, READ)
+            request(
+                data,
+                &self.spec.id,
+                server,
+                cwd,
+                method,
+                params,
+                READ,
+                &|| true,
+            )
         };
         let read = ask("resources/read", json!({"uri": self.uri}))?;
         let all = read["contents"].as_array().map_or(&[][..], Vec::as_slice);
@@ -376,8 +386,17 @@ fn call(
         about(data, me, &server, &cwd, tool).map_err(|e| stopped(&server, e, "gone"))?;
     if entry.is_null() {
         // Its list may have changed since, or never came: what stops it says why.
-        request(data, me, &server, &cwd, "tools/list", json!({}), READ)
-            .map_err(|e| stopped(&server, e, "refused"))?;
+        request(
+            data,
+            me,
+            &server,
+            &cwd,
+            "tools/list",
+            json!({}),
+            READ,
+            &|| true,
+        )
+        .map_err(|e| stopped(&server, e, "refused"))?;
         entry = about(data, me, &server, &cwd, tool).map_err(|e| stopped(&server, e, "gone"))?;
     }
     if entry.is_null() || !takes(&entry, "app") {
@@ -396,8 +415,10 @@ fn call(
         }
     }
     let params = json!({"name": tool, "arguments": args});
-    let r = request(data, me, &server, &cwd, "tools/call", params, CALL)
-        .map_err(|e| stopped(&server, e, "refused"))?;
+    let r = request(data, me, &server, &cwd, "tools/call", params, CALL, &|| {
+        true
+    })
+    .map_err(|e| stopped(&server, e, "refused"))?;
     fits(r)
 }
 
@@ -417,6 +438,7 @@ fn resource(data: &Path, spec: &Spec, card: &str, uri: &str) -> Result<Value, St
         "resources/read",
         params,
         READ,
+        &|| true,
     )
     .map_err(|e| stopped(&server, e, "refused"))?;
     fits(r)

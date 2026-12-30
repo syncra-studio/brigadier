@@ -10,6 +10,7 @@ pub mod background;
 pub mod board;
 pub mod checked;
 pub mod draw;
+pub mod elicitation;
 pub mod feedback;
 pub mod fold;
 pub mod folder;

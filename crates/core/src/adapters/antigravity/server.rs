@@ -2,7 +2,7 @@
 //! JSON-RPC 2.0 over stdio, and emits Brigadier helper lines on stdout.
 
 mod command;
-pub(super) mod elicitation;
+mod elicitation;
 mod notices;
 mod open;
 mod perm;

@@ -272,7 +272,7 @@ fn answer(spec: &Run, msg: &Value) -> Result<Value, String> {
     let allowed = decision != "deny";
     if cli["elicitation"] == true {
         let result = match allowed {
-            true => super::server::elicitation::content(cli, msg),
+            true => crate::elicitation::content(cli, msg),
             false => json!({"action": "decline"}),
         };
         return Ok(json!({"id": spec.cid, "answer": {"rid": cli["rid"], "result": result}}));

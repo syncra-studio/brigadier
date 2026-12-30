@@ -47,7 +47,7 @@ pub(super) fn tools(
             Value::Null => json!({}),
             c => json!({"cursor": c}),
         };
-        match request(data, me, server, cwd, "tools/list", params, START) {
+        match request(data, me, server, cwd, "tools/list", params, START, &|| true) {
             Ok(r) => {
                 all.extend(r["tools"].as_array().cloned().unwrap_or_default());
                 cursor = r["nextCursor"].clone();
