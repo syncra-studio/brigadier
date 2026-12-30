@@ -268,18 +268,8 @@ fn disk_edits_after(cwd: &str, at_ms: u64) -> Option<usize> {
 /// shortcut: an earlier turn's wait on an answer counts as work, as `End` keeps no wait; add one
 /// if it matters. The calls log is the worker's own folder's, so a worker could write lines in it:
 /// log in the daemon if one does.
-#[allow(dead_code)]
-pub(super) fn measured(
-    dir: &Path,
-    f: &core::fold::Fold,
-    turn: &str,
-    ended: Option<&Value>,
-) -> (String, String) {
-    measured_in(dir, "", f, turn, None, ended, |_, _| None)
-}
-
 /// `held`: the job turn a review held, when `turn` is its fix turn: its work counts too.
-pub(super) fn measured_in(
+pub(super) fn measured(
     dir: &Path,
     cwd: &str,
     f: &core::fold::Fold,

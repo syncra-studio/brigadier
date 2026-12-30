@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSy
 
 import { pageAsks } from "../../../shared/app-card";
 import { ParentName } from "../components/thread/cards";
+import { ErrorState } from "../components/thread/error-state";
 import { ask, type Row, sideSource, useDaemonStatus, useRow, useThreadId, view } from "../daemon";
 import { useFamilyRows, useRowsOf } from "../daemon-hooks";
 import { sideNow } from "../thread/side";
@@ -14,7 +15,6 @@ import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
 import { openTab } from "../shell/tab-store";
 import type { Item, Session, Turn } from "../thread/item";
-import type { Source } from "../thread/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { ArrivingBubbles, useArriving } from "../peers/live";
 import { type ComposerRow, SessionComposer } from "../session/composer";
@@ -227,20 +227,27 @@ const NO_TURNS: Turn[] = [];
 /**
  * Session `id`'s thread as a source: followed live beside the open thread while `follow` (one such at a time), else
  * Rust's snapshot read for each `at`, and while `at` again as its row changes, at most every 1.5s; its kept rows
- * meanwhile. One followed while another holds the side (a second review, a note's chat) reads so too.
+ * meanwhile. One followed while another holds the side (a second review, a note's chat) reads so too. `error`: why it
+ * can't be read, till a read works; one the connection dropped is read again once it's back.
  */
-function useLive(id: string, follow: boolean, at?: unknown): Source {
+function useLive(id: string, follow: boolean, at?: unknown): ReturnType<typeof sideSource> {
+  const { daemon } = useDaemonStatus();
+  const [again, setAgain] = useState(0);
   const read = useMemo(() => {
     let session: Session | null = null;
+    let error: string | null = null;
     const listeners = new Set<() => void>();
     return {
       subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)),
       get: () => session ?? sideSource(id, false).get(),
-      set(next: Session) {
-        session = next;
+      error: () => error,
+      retry: () => setAgain((n) => n + 1),
+      took(reply: Record<string, any>) {
+        if (reply.ok) session = reply.session;
+        error = reply.ok || reply.error === "disconnected" ? null : (reply.error ?? "error");
         for (const listener of listeners) listener();
       },
-    } satisfies Source & { set(next: Session): void };
+    } satisfies ReturnType<typeof sideSource> & { took(reply: Record<string, any>): void };
   }, [id]);
   const tick = useRow(at ? id : undefined)?.updated;
   const last = useRef({ at: 0, asked: 0 });
@@ -249,16 +256,23 @@ function useLive(id: string, follow: boolean, at?: unknown): Source {
       if (follow && sideNow() === id) return;
       const asked = ++last.current.asked;
       last.current.at = performance.now();
-      ask({ op: "peek", session: id }, (reply) => asked === last.current.asked && reply.ok && read.set(reply.session));
+      ask({ op: "peek", session: id }, (reply) => asked === last.current.asked && read.took(reply));
     }, Math.max(0, last.current.at + 1500 - performance.now()));
     return () => clearTimeout(timer);
-  }, [id, follow, at, tick, read]);
+  }, [id, follow, at, tick, read, daemon, again]);
   return useMemo(() => {
     if (!follow) return read;
     const followed = sideSource(id);
     // While another holds the side, the rows read here are the newer.
-    return { ...followed, subscribe: (listener) => ((off, offRead) => () => (off(), offRead()))(followed.subscribe(listener), read.subscribe(listener)), get: () => (sideNow() === id ? followed.get() : read.get()) } satisfies Source;
+    return { ...followed, subscribe: (listener) => ((off, offRead) => () => (off(), offRead()))(followed.subscribe(listener), read.subscribe(listener)), get: () => (sideNow() === id ? followed.get() : read.get()), error: () => (sideNow() === id ? followed.error() : read.error()), retry: () => (sideNow() === id ? followed : read).retry() };
   }, [id, follow, read]);
+}
+
+/** Why a worker's thread, or its review's, can't be read, with Try again unless it's gone. */
+function LiveError({ source, gone, failed }: { source: ReturnType<typeof useLive>; gone: string; failed: string }) {
+  const error = useSyncExternalStore(source.subscribe, source.error);
+  if (!error) return null;
+  return error === "not_found" ? <ErrorState summary={gone} /> : <ErrorState summary={failed} details={error} onRetry={source.retry} />;
 }
 
 /**
@@ -303,7 +317,7 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
             <WorkerDetails worker={worker} />
           ) : (
             // Its own folder, where its images are kept [D289].
-            <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} setup={shown?.setup} reviews={reviews} footer={(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>} />
+            <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} setup={shown?.setup} reviews={reviews} footer={<><LiveError source={source} gone="This worker is no longer on your computer." failed="Couldn’t open this worker" />{(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>}</>} />
           )}
         </ParentName>
         {!details && <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker isolated />}
@@ -322,7 +336,12 @@ function useReviewers(id: string): Worker[] {
 function TimelineReview({ reviewer, owner, follow }: { reviewer: Worker; owner: string; follow: boolean }) {
   const source = useLive(reviewer.id, follow, onHand(reviewer));
   const session = useSyncExternalStore(source.subscribe, source.get);
-  return <ReviewBlock reviewer={reviewer} items={session?.items ?? NO_ITEMS} turns={session?.turns ?? NO_TURNS} onEnd={() => stop(owner, [reviewer.id])} />;
+  return (
+    <>
+      <ReviewBlock reviewer={reviewer} items={session?.items ?? NO_ITEMS} turns={session?.turns ?? NO_TURNS} onEnd={() => stop(owner, [reviewer.id])} />
+      <LiveError source={source} gone="This review is no longer on your computer." failed="Couldn’t load this review" />
+    </>
+  );
 }
 
 /**

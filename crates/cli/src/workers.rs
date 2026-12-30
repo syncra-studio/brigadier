@@ -41,7 +41,7 @@ pub(crate) use review::record as review_record;
 pub(crate) use review::stop as stop_review;
 pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews, review_now};
 pub(crate) use row::cause;
-pub use row::{holding, holds, row};
+pub use row::{holding, row};
 pub use {make::start, pause::held, pause::run, skill::still};
 
 use crate::{owner, queue};

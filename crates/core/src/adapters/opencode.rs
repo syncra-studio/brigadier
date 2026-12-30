@@ -419,6 +419,9 @@ impl Adapter for OpenCode {
     fn cheap(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         models::cheap(current, models)
     }
+    fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+        self.cheap(current, models)
+    }
 
     /// Its log and its commands' output files, in the session's own data folder: nothing reads
     /// them once it stops, and a restored session makes them again.

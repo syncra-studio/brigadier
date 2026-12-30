@@ -256,7 +256,7 @@ impl Index {
             let auto = fold::switchable(&f.fold).is_some_and(|why| {
                 crate::wants(&self.data, &f.fold.backend, why, f.fold.limit_on.as_deref())
             });
-            let holds = crate::workers::holds(&self.data, id, &f.fold, live.child.is_some());
+            let holds = f.fold.holding(live.child.is_some());
             let state_str = state.as_str().unwrap_or("");
             let worker = crate::workers::row(&dir, state_str, &f.fold);
             // A worker's mark says working as its row does, and one between turns whose queue, a

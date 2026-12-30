@@ -10,7 +10,7 @@ import type { Item, Session } from "../../../app/shared/thread";
 import { failure } from "../../../app/shared/session/run";
 import { messageTo } from "../../../app/shared/session/composer";
 import { duration, hhmm } from "../../../app/shared/words";
-import { ago, asWorker, familyOf, finished, onHand, pauseResumeTargets, reviewer, reviewerModel, reviewersOf, reviewTime, reviewWork, subagentItems, subagentOf, type Worker, workersOf, workerThread } from "../../../app/shared/workers";
+import { ago, asWorker, familyOf, finished, onHand, pauseResumeTargets, reviewer, reviewerModel, reviewersOf, reviewTime, reviewWork, subagentItems, subagentOf, waiting, type Worker, workersOf, workerThread } from "../../../app/shared/workers";
 import { PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { type Line as RowLine, lineMaker } from "../../../app/shared/lines";
@@ -32,7 +32,7 @@ import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 
 export type { Worker } from "../../../app/shared/workers";
-export { waiting } from "../../../app/shared/workers";
+export { waiting };
 type Agent = Extract<Item, { kind: "childAgent" }>;
 
 const NO_ROWS: readonly ListRow[] = [];
@@ -114,7 +114,7 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
   // A review whose worker isn't on hand stands on its own line, with End review.
   const active = [...workers.filter(onHand), ...ordered.filter(reviewer)];
   const done = workers.filter((worker) => !onHand(worker));
-  const held = active.filter((worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded").length;
+  const held = active.filter(waiting).length;
   const paused = active.filter((worker) => worker.kind === "paused").length;
   const line = (worker: Worker) => <WorkerLine key={worker.id} worker={worker} review={reviewOf.get(worker.id)} busy={busy.has(worker.id)} onOpen={() => setOpen(worker.id)} onAct={(how, target) => act(how, [target], worker.id)} />;
   return (

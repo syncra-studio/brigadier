@@ -42,7 +42,7 @@ impl Adapter for Codex {
         super::Access::of(check, model)
     }
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
-    fn glance(&self, models: &[super::ModelInfo]) -> Option<String> {
+    fn glance(&self, _current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
         let luna = |m: &&super::ModelInfo| super::family(&m.name).filter(|f| f.0 == "gptluna");
         let newest = models.iter().filter_map(|m| Some((luna(&m)?.1, m)));
         newest
@@ -50,8 +50,8 @@ impl Adapter for Codex {
             .map(|(_, m)| m.id.clone())
     }
     /// The message writer's and the queue judge's, as Claude's Haiku is [beat-competitors D78].
-    fn cheap(&self, _current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
-        self.glance(models)
+    fn cheap(&self, current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
+        self.glance(current, models)
     }
 
     fn draws_first(&self) -> bool {

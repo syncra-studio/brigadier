@@ -265,13 +265,6 @@ pub(crate) fn written(data: &Path, from: &str, to: &str) -> Vec<String> {
     outs.into_iter().map(|o| o.mid).collect()
 }
 
-/// Whether `from` already wrote `to` this very text, its delivery left to the daemon's pass if a
-/// restart cut it short: a caller that runs again after a restart sends it never twice.
-pub(crate) fn wrote(data: &Path, from: &str, to: &str, text: &str) -> bool {
-    (all::<Out>(data, from, "out").iter())
-        .any(|o| o.to == to && o.text == text && !matches!(o.state.as_str(), "stopped" | "dropped"))
-}
-
 /// Hands those on now. One that fails goes in a later pass, as any other.
 pub(crate) fn hand_all(data: &Path, from: &str, sent: &[String]) {
     for mid in sent {

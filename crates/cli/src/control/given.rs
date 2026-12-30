@@ -123,8 +123,15 @@ pub(super) fn late(
     Ok(Some(json!({"ok": true, "result": "delivered", "cid": cid})))
 }
 
-/// A lead's answer to `request` of its worker's, one a limit left up, as its message to it.
-pub(super) fn lead(data: &Path, id: &str, request: &str, text: &str) -> io::Result<Option<Value>> {
+/// A lead's answer to `request` of its worker's, its own or the user's (`by`), one a limit left up,
+/// as its message to it.
+pub(super) fn lead(
+    data: &Path,
+    id: &str,
+    request: &str,
+    text: &str,
+    by: &str,
+) -> io::Result<Option<Value>> {
     let dir = core::session_dir(data, id);
     let f = core::fold(&dir, true)?.fold;
     let asked = f.kept.get(request).filter(|r| r["left"].is_u64());
@@ -136,13 +143,7 @@ pub(super) fn lead(data: &Path, id: &str, request: &str, text: &str) -> io::Resu
     let said = format!("{text}\n\n(In answer to your question: {q})");
     let origin = format!("peer:{}", l.parent);
     crate::queue::add_peer(&dir, &cid, &origin, &said, |_| Ok(None))?;
-    close(
-        data,
-        id,
-        request,
-        &cid,
-        json!({"reply": text, "by": "parent"}),
-    )?;
+    close(data, id, request, &cid, json!({"reply": text, "by": by}))?;
     if f.turn.is_some() {
         crate::queue::late(data, id);
     }

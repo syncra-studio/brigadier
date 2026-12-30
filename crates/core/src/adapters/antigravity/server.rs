@@ -62,6 +62,9 @@ pub(super) struct State {
     pub(super) seen_tools: HashSet<String>,
     pub(super) open_bg: HashSet<String>,
     pub(super) schedules: HashSet<String>,
+    /// The turn's subagents, each with its call's end held till the turn's: agy ends the call as it starts one, and
+    /// the turn once all are done.
+    subagents: HashMap<String, Value>,
     pub(super) grants: Vec<Value>,
     supports_system_append: bool,
     /// Turn prompts agy hasn't answered: a steer's ends the one before it, not the turn.
@@ -162,6 +165,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         seen_tools: HashSet::new(),
         open_bg: HashSet::new(),
         schedules: HashSet::new(),
+        subagents: HashMap::new(),
         grants: vec![],
         supports_system_append: false,
         prompts: 0,

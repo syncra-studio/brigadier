@@ -2,7 +2,8 @@
 //! time, drawn as its caller's tool row, never a worker; closed as the chat's background work is.
 
 use super::super::{
-    Link, Record, at_work, end, link, record, records, refuse, relink, relinked, save,
+    Link, Record, at_work, end, family_lock, link, place, record, records, refuse, relink,
+    relinked, save,
 };
 use super::{CALL, Here, Rows, after};
 use brigadier_frames::procs;
@@ -115,11 +116,13 @@ pub(super) fn again(
 ) -> Option<(Value, Option<String>)> {
     let cid = crate::control::new_cid();
     let dir = brigadier_core::session_dir(data, wid);
-    let (was, mut r) = (record(data, me, wid)?, record(data, me, wid)?);
-    let had = {
+    let root = place(data, me).0;
+    let (was, had) = {
+        let _family = family_lock(data, &root).ok()?;
+        let mut r = record(data, me, wid)?;
         let _queue = crate::queue::hold(&dir).ok()?;
         let had = link(data, wid)?;
-        r.cid = cid.clone();
+        let was = std::mem::replace(&mut r.cid, cid.clone());
         save(data, me, &r).ok()?;
         relinked(data, wid, |l| {
             l.report.push(cid.clone());
@@ -127,7 +130,7 @@ pub(super) fn again(
             true
         })
         .ok()?;
-        had
+        (was, had)
     };
     let sent = crate::run(data, &["send", wid, ask, "--cid", &cid].map(String::from));
     // Queued behind a call its caller stopped waiting for goes next, never twice. One not sent
@@ -144,8 +147,13 @@ pub(super) fn again(
         return Some((refuse(why), Some(wid.into())));
     }
     if !sent.as_ref().is_ok_and(took) {
-        let _ = save(data, me, &was);
         // Only this call's own change: another's since stays.
+        if let Ok(_family) = family_lock(data, &root)
+            && let Some(mut r) = record(data, me, wid).filter(|r| r.cid == cid)
+        {
+            r.cid = was;
+            let _ = save(data, me, &r);
+        }
         let _ = relink(data, wid, |l| {
             l.report.retain(|t| t != &cid);
             if l.last.is_null() {
@@ -173,7 +181,9 @@ pub(super) fn refresh(data: &Path, me: &str, wid: &str) {
 
 /// Never reused again: the next call starts a fresh helper.
 pub(super) fn retire(data: &Path, me: &str, wid: &str) {
-    if let Some(mut r) = record(data, me, wid) {
+    if let Ok(_family) = family_lock(data, &place(data, me).0)
+        && let Some(mut r) = record(data, me, wid)
+    {
         r.asked["skill"]["retired"] = true.into();
         let _ = save(data, me, &r);
     }

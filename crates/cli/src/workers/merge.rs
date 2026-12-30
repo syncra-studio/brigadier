@@ -40,8 +40,6 @@ pub(crate) struct State {
     pub state: String,
     pub note: String,
     pub at: u64,
-    /// Who asked: auto (its finish or review), user (Land, Retry), pass (the daemon's retry).
-    pub by: String,
     /// It was asked to rebase after its conflict.
     #[serde(default)]
     pub steered: bool,
@@ -98,10 +96,10 @@ pub(super) fn unpaused(data: &Path, wid: &str) {
 pub(in crate::workers) fn why(data: &Path, wid: &str) -> Option<String> {
     let s = read(&core::session_dir(data, wid));
     let then = match s.state.as_str() {
-        "conflict" if !s.steered && s.by != "user" => {
+        "conflict" if !s.steered => {
             "Brigadier asks it to rebase in its own folder, then merges again"
         }
-        "conflict" => "resolve the conflict and merge by hand, or Reset its merge",
+        "conflict" => "resolve the conflict and merge by hand",
         "waiting_lead" => "Brigadier merges it by itself once that clears",
         _ => return None,
     };
@@ -112,41 +110,13 @@ pub(in crate::workers) fn why(data: &Path, wid: &str) -> Option<String> {
     Some(format!("{note}; {then}"))
 }
 
-/// The user's Land, or Retry of a merge: the same queue, now. Refused while it works. Landed only
-/// once its branch is in its lead's own checkout.
-pub(super) fn land(data: &Path, wid: &str) -> Result<State, String> {
-    if working(data, wid) {
-        return Err("It's still working: it merges once it finishes.".into());
-    }
-    let s = attempt(data, wid, "user");
-    match s.state.as_str() {
-        "merged" => Ok(s),
-        "" if s.note.is_empty() => Err("It has no branch of its own to merge.".into()),
-        _ => Err(s.note),
-    }
-}
-
-/// The user's Reset: its merge state cleared, in its family's line, and it asked to rebase onto
-/// its base's latest.
-pub(super) fn reset(data: &Path, wid: &str) -> Result<(), String> {
-    if working(data, wid) {
-        return Err("It's still working.".into());
-    }
-    let l = link(data, wid).ok_or("It has ended.")?;
-    {
-        let _line = line(data, &l, true).map_err(|e| e.to_string())?;
-        let _ = fs::remove_file(core::session_dir(data, wid).join(FILE));
-    }
-    steer(data, wid, "Your lead reset your merge.")
-}
-
 /// The daemon's look at a finished worker that isn't merged: a wait on its lead's folder is tried
 /// again once that folder or its branch changed, one that conflicts is asked to rebase, and a
 /// queue a crash or restart cut short goes on. Off the loop, one at a time each.
 pub(super) fn pass(data: &Path, wid: &str) {
     let s = read(&core::session_dir(data, wid));
     let now = log::now_ms();
-    let conflict = s.state == "conflict" && !s.steered && s.by != "user" && s.retry_at <= now;
+    let conflict = s.state == "conflict" && !s.steered && s.retry_at <= now;
     let cut = matches!(s.state.as_str(), "queued" | "merging") && now > s.at + STALE;
     if s.state != "waiting_lead" && !conflict && !cut {
         return;
@@ -186,7 +156,7 @@ fn steered(data: &Path, wid: &str, s: &State) {
     };
     let dir = core::session_dir(data, wid);
     let mut now = read(&dir);
-    // Reset, or merged again, meanwhile.
+    // Merged again meanwhile.
     if now.state != "conflict" || now.at != s.at {
         return;
     }
@@ -361,7 +331,6 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
     };
     let mut s = State {
         state: "queued".into(),
-        by: by.into(),
         at: log::now_ms(),
         steered: before.steered,
         tips,
@@ -373,7 +342,7 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
     }
     let lead_dir = core::session_dir(data, &l.parent);
     let was = by == "auto" && super::busy(data, wid);
-    // Held till its state is saved, so a Reset can't come between.
+    // Held till its state is saved.
     let in_line = line(data, &l, true);
     let (state, note, moved) = match &in_line {
         Err(e) => (
@@ -383,12 +352,9 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
         ),
         Ok(_) => {
             // What changed while it waited in line: its state as it was, the queue not shown.
-            // Reset while it waited: its state cleared, none of it comes back.
-            if read(&dir).state.is_empty() {
-                return State {
-                    note: "Its merge was reset.".into(),
-                    ..State::default()
-                };
+            // Its own finish queued or merged it since the daemon looked: that one's tips are newer.
+            if by == "pass" && read(&dir).at != before.at {
+                return State::default();
             }
             if let Some(why) = held(data, wid, by, was) {
                 if by != "pass" && !dir.join("archived").exists() {
@@ -424,7 +390,7 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
     }
     // A new conflict is asked about again.
     s.steered &= before.state == "conflict" && before.note == s.note;
-    // Archived, ended or reset meanwhile: nothing of it is kept.
+    // Archived or ended meanwhile: nothing of it is kept.
     if core::session::retired(&dir).is_none() && link(data, wid).is_some() {
         save(&dir, &s);
         if state == "merged" {
@@ -451,7 +417,7 @@ fn each(
         let (state, note, commit) = match now.get(&r.name) != then.get(&r.name) {
             true => (
                 "waiting_lead",
-                "It has commits since it finished that no review saw: Land merges them."
+                "It has commits since it finished that no review saw: merge them by hand."
                     .to_string(),
                 None,
             ),

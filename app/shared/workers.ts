@@ -217,8 +217,6 @@ export type Worker = {
   startedAt: number;
   /** When its CLI last said anything, for a finished one's "4m ago". */
   lastAt?: number;
-  /** When its log last changed: a held block's quiet clock starts again [D552]. */
-  heardAt?: number;
   added?: number;
   removed?: number;
   /** The provider adapter's id, for its mark in the Agents header. */
@@ -243,15 +241,6 @@ export type Worker = {
   repos?: string[];
   /** Rust's line under its name in the list, finished or not [D384]. */
   note?: string;
-  /** Its branch and merge as Rust's row has them. */
-  branch?: string;
-  base?: string;
-  commits?: number;
-  dirty?: number;
-  merge?: WorkerRow["merge"];
-  mergeNote?: string;
-  files?: string[];
-  overlaps?: WorkerRow["overlaps"];
 };
 
 type WorkerListRow = Pick<Row, "id" | "title" | "state" | "updated" | "backend"> & { worker: WorkerRow };
@@ -266,8 +255,8 @@ export function nowWords({ step, name, input, description }: NonNullable<WorkerR
   return step === "run" && /[;&|<>`$(]/.test(input) ? "Running a command" : `${VERBS[step][0]} ${toolObject(step, name, input)}`;
 }
 
-/** A worker's list row as a worker; `nowOf`, its newest call in words. */
-export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({
+/** A worker's list row as a worker. */
+export const asWorker = (row: WorkerListRow): Worker => ({
   id: row.id,
   name: row.title,
   kind: row.worker.kind,
@@ -277,7 +266,6 @@ export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({
   // When it last said anything: its last turn's end, else its row's last change (a paused one); a finished one's
   // row changes later on don't move it, so its "4m ago" never ticks off its row.
   lastAt: row.worker.ended ?? (row.worker.kind === "paused" || !finished(row.worker) ? row.updated : undefined),
-  heardAt: row.updated,
   backend: row.backend,
   model: row.worker.model,
   brief: row.worker.brief,
@@ -292,23 +280,15 @@ export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({
   removed: row.worker.removed ?? undefined,
   repos: row.worker.repos,
   note: row.worker.note ?? undefined,
-  branch: row.worker.branch ?? undefined,
-  base: row.worker.base ?? undefined,
-  commits: row.worker.commits ?? undefined,
-  dirty: row.worker.dirty ?? undefined,
-  merge: row.worker.merge,
-  mergeNote: row.worker.mergeNote ?? undefined,
-  files: row.worker.files,
-  overlaps: row.worker.overlaps,
   // While its review runs, that is what it does [D60].
-  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.drawing ? drawingStep(row.worker.drawing) : row.worker.now ? nowOf(row.worker.now) : undefined,
+  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.drawing ? drawingStep(row.worker.drawing) : row.worker.now ? nowWords(row.worker.now) : undefined,
 });
 
 const isWorker = <R extends { worker?: WorkerRow | null }>(row: R): row is R & { worker: WorkerRow } => Boolean(row.worker);
 
 /** Session `parent`'s own workers, reviewers included, oldest first. */
-export const workersOf = (rows: readonly (Omit<WorkerListRow, "worker"> & { worker?: WorkerRow | null })[], parent: string, nowOf = nowWords) =>
-  rows.filter(isWorker).filter((row) => row.worker.parent === parent).map((row) => asWorker(row, nowOf)).sort((a, b) => a.startedAt - b.startedAt);
+export const workersOf = (rows: readonly (Omit<WorkerListRow, "worker"> & { worker?: WorkerRow | null })[], parent: string) =>
+  rows.filter(isWorker).filter((row) => row.worker.parent === parent).map((row) => asWorker(row)).sort((a, b) => a.startedAt - b.startedAt);
 
 /** The workers under a session, theirs too, oldest first, each with its row. */
 export function familyOf<R extends { id: string; worker?: WorkerRow | null }>(rows: readonly R[], id: string): (R & { worker: WorkerRow })[] {
@@ -325,8 +305,8 @@ export function familyOf<R extends { id: string; worker?: WorkerRow | null }>(ro
 export const reviewersOf = <R extends { worker?: WorkerRow | null }>(rows: readonly R[], id: string) =>
   rows.filter(isWorker).filter((row) => row.worker.reviews === id).sort((a, b) => a.worker.started - b.worker.started);
 
-/** Whether it waits rather than works: for the user, a limit to reset, or the message that continues it. */
-export const waiting = (worker: { kind: WorkerStateKind }) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";
+/** Whether it waits rather than works: for the user, or a limit to reset. */
+export const waiting = (worker: { kind: WorkerStateKind }) => worker.kind === "needsYou" || worker.kind === "limit";
 
 /** "4m ago": how long since a finished worker's CLI last said anything. */
 export function ago(at: number, now: number): string {
