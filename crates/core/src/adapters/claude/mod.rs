@@ -34,9 +34,36 @@ impl Adapter for Claude {
         "Claude Code"
     }
 
-    /// The tag's off switch, read from the login shell.
-    fn keys(&self) -> Vec<String> {
-        vec![control::SWITCH.into(), "CLAUDE_CONFIG_DIR".into()]
+    /// In print mode a key or token bills in place of the user's subscription; the effort picked is
+    /// the app's; `CLAUDECODE` has it refuse to start.
+    fn login_keys(&self, spec: &Run) -> Vec<&'static str> {
+        const TOKENS: &[&str] = &[
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+            "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+        ];
+        let mut held = TOKENS.to_vec();
+        held.extend([
+            control::ENTRYPOINT,
+            "CLAUDECODE",
+            "CLAUDE_CODE_EFFORT_LEVEL",
+        ]);
+        // The gateway a held key is for would get the subscription's token instead.
+        let vars = super::setup::login().vars;
+        if TOKENS.iter().any(|k| vars.contains_key(*k)) {
+            held.push("ANTHROPIC_BASE_URL");
+        }
+        if spec.account.is_some() {
+            held.extend([
+                "CLAUDE_CODE_USE_BEDROCK",
+                "CLAUDE_CODE_USE_VERTEX",
+                "CLAUDE_CODE_USE_FOUNDRY",
+            ]);
+        }
+        held
     }
 
     fn short_label(&self) -> &'static str {
@@ -131,10 +158,16 @@ impl Adapter for Claude {
         ))
     }
 
-    /// `claude auth status` exits 0 when signed in and says how in its JSON. No key variable is
-    /// passed on: in print mode one would bill it in place of the user's subscription.
+    /// `claude auth status` exits 0 when signed in and says how in its JSON.
     fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
-        let out = probe_as(spec, exe, cwd, &[], &["auth", "status"], 15)?;
+        let out = probe_as(
+            spec,
+            exe,
+            cwd,
+            &self.login_keys(spec),
+            &["auth", "status"],
+            15,
+        )?;
         let status: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
         let signed_in = out.status.success();
         let how = match s(&status, &["authMethod"]) {

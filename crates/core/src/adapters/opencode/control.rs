@@ -317,15 +317,14 @@ pub(super) fn before_2(version: &str) -> bool {
 }
 
 /// Environment for a short-lived OpenCode probe or model catalogue without user MCP servers.
-pub(super) fn probe_env(exe: &std::path::Path, keys: &[String]) -> Vec<(String, String)> {
-    naked::probe_env(exe, keys)
+pub(super) fn probe_env(exe: &std::path::Path) -> Vec<(String, String)> {
+    naked::probe_env(exe)
 }
 
 /// Bounded OpenCode probe in an isolated config environment without MCP servers or plugins.
 pub(super) fn probe(
     exe: &std::path::Path,
     cwd: &std::path::Path,
-    keys: &[String],
     args: &[&str],
     secs: u64,
 ) -> Result<std::process::Output, String> {
@@ -333,7 +332,7 @@ pub(super) fn probe(
     command
         .args(args)
         .env_clear()
-        .envs(probe_env(exe, keys))
+        .envs(probe_env(exe))
         .current_dir(cwd);
     brigadier_frames::system::run(&mut command, secs)
 }
@@ -391,7 +390,7 @@ pub(super) fn update_args(exe: Option<&std::path::Path>) -> Option<&'static [&'s
     }
     let cwd = std::env::temp_dir();
     let offers = |e: &std::path::Path| {
-        probe(e, &cwd, &[], &["upgrade", "--help"], 10).is_ok_and(|o| {
+        probe(e, &cwd, &["upgrade", "--help"], 10).is_ok_and(|o| {
             String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).contains("--major")
         })
     };

@@ -1,7 +1,7 @@
 //! Requests to a short-lived app-server, or a pooled one for deletes: Codex's own model list [D128, D129], `model/list` being its
 //! documented list, paged, with each model's efforts; and its thread delete [D35].
 
-use super::super::{Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
+use super::super::{Adapter, Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
 use crate::Run;
 use brigadier_frames::spawn::{Tree, grouped, windowless};
 use serde_json::{Value, json};
@@ -37,7 +37,7 @@ impl Server {
         command
             .args(["app-server"])
             .env_clear()
-            .envs(base_env(spec, exe, &[]))
+            .envs(base_env(spec, exe, &super::Codex.login_keys(spec)))
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

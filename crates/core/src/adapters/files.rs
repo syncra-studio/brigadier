@@ -12,18 +12,11 @@ pub fn question(id: &str, text: &str, options: &[String]) -> super::Event {
         {"text": text, "options": options, "recommended": null, "multiSelect": false}]}))
 }
 
-/// The computer's own login's home for the CLI whose default home is `default`: its home variable
-/// (Codex's `CODEX_HOME`) as the login shell has it, where the adapter passes that variable on to
-/// its CLI so both read one home; else `default` under HOME.
+/// The computer's own login's home for the CLI whose default home is `default`: where its home
+/// variable (Codex's `CODEX_HOME`) points in the user's terminal, else `default` under HOME.
 pub fn own_home(default: &str) -> PathBuf {
-    let var = (all().into_iter())
-        .filter_map(|a| {
-            a.accounts()
-                .filter(|x| x.home == default)
-                .map(|x| (a, x.var))
-        })
-        .find(|(a, var)| a.keys().iter().any(|k| k == var));
-    var.and_then(|(_, var)| setup::login().vars.get(var).map(PathBuf::from))
+    let var = (all().into_iter().filter_map(|a| a.accounts())).find(|x| x.home == default);
+    var.and_then(|x| setup::login().vars.get(x.var).map(PathBuf::from))
         .unwrap_or_else(|| home_path(default))
 }
 

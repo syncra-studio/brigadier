@@ -166,7 +166,14 @@ impl Adapter for Codex {
     /// `codex login status` exits 0 when signed in and says how on stderr. Only the kind of
     /// sign-in is kept: its API-key line shows part of the key.
     fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
-        let out = probe_as(spec, exe, cwd, &[], &["login", "status"], 15)?;
+        let out = probe_as(
+            spec,
+            exe,
+            cwd,
+            &self.login_keys(spec),
+            &["login", "status"],
+            15,
+        )?;
         let said = String::from_utf8_lossy(&out.stderr).to_string()
             + &String::from_utf8_lossy(&out.stdout);
         let signed_in = out.status.success();
@@ -195,9 +202,9 @@ impl Adapter for Codex {
         })
     }
 
-    /// A `CODEX_HOME` the user set goes on to Codex, and Brigadier reads that home too (`own_home`).
-    fn keys(&self) -> Vec<String> {
-        vec!["CODEX_HOME".into()]
+    /// `OPENAI_API_KEY` signs nothing in: only a provider the user's config names reads it.
+    fn login_keys(&self, _spec: &Run) -> Vec<&'static str> {
+        vec!["CODEX_ACCESS_TOKEN", "CODEX_API_KEY"]
     }
 
     /// `CODEX_HOME` holds its login, in `auth.json` or a keyring entry keyed by that folder
@@ -292,7 +299,7 @@ impl Adapter for Codex {
                 .into_iter()
                 .chain(flags)
                 .collect(),
-            env: base_env(spec, &exe, &self.keys()),
+            env: base_env(spec, &exe, &self.login_keys(spec)),
             keep_stdin: true,
             input: Some(lines.iter().flatten().map(|l| format!("{l}\n")).collect()),
         }

@@ -73,8 +73,7 @@ pub(super) fn start(
     exe: &str,
     password: &str,
 ) -> Result<(Arc<Server>, Shared, Option<process::ChildStdin>), String> {
-    std::fs::create_dir_all(brigadier_frames::system::home_path(".local/share/opencode"))
-        .map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(super::data_home()).map_err(|e| e.to_string())?;
     let mut child = super::models::serve(
         &mut brigadier_frames::spawn::windowless(exe),
         password,

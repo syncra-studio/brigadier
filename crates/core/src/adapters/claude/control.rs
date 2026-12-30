@@ -3,7 +3,7 @@
 //! requests (a stop, a new level or model) get a reply by theirs. Shapes per the Agent SDK's
 //! public docs and types (code.claude.com/docs/en/agent-sdk/user-input).
 
-use super::super::{Delivery, Event, Retune};
+use super::super::{Adapter, Delivery, Event, Retune, setup};
 use crate::{Run, Spec};
 use brigadier_frames::system::{s, uuid};
 use serde_json::{Value, json};
@@ -95,16 +95,16 @@ pub fn naked(argv: &mut Vec<String>) {
 /// It is undocumented, so the documented app name goes with it, which only names it in the
 /// User-Agent. MCP Tasks fail under either, as untagged.
 pub const ENTRYPOINT: &str = "CLAUDE_CODE_ENTRYPOINT";
-/// `0` or `off` in the login shell, or the daemon's env that shell inherits, takes the tag off.
+/// `0` or `off` in the login shell, or in the daemon's own env, takes the tag off.
 pub const SWITCH: &str = "BRIGADIER_ENTRYPOINT";
 
 /// A `claude` process's env, tagged unless the switch is off; an inherited tag never passes.
 pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
-    let mut env = super::super::base_env(spec, exe, &[]);
+    let mut env = super::super::base_env(spec, exe, &super::Claude.login_keys(spec));
     let app = format!("brigadier/{}", env!("CARGO_PKG_VERSION"));
     env.push(("CLAUDE_AGENT_SDK_CLIENT_APP".into(), app));
-    let login = super::super::setup::login();
-    let off = (login.vars.get(SWITCH)).is_some_and(|v| matches!(v.as_str(), "0" | "off"));
+    let off = std::env::var(SWITCH).or_else(|_| setup::login().vars.remove(SWITCH).ok_or(()));
+    let off = off.is_ok_and(|v| matches!(v.as_str(), "0" | "off"));
     // An API key's subscriber credits refuse a tag Claude doesn't know [D235].
     if !off && !super::mcp::api_key(spec) {
         env.push((ENTRYPOINT.into(), "brigadier".into()));

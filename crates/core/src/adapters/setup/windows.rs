@@ -1,7 +1,7 @@
 //! Windows' side of setup: the registry's environment, PowerShell, and PATHEXT finds.
 
 use super::{LOGIN, Login};
-use brigadier_frames::system::powershell;
+use brigadier_frames::system::{long_paths, powershell};
 use std::path::{Path, PathBuf};
 
 /// PowerShell 7 where it's installed, else the Windows PowerShell every Windows has.
@@ -10,7 +10,8 @@ pub fn shell() -> String {
 }
 
 /// The registry's environment again, as a new process would get it (an install may have changed
-/// it): the machine's PATH then the user's, and each credential variable, the user's first.
+/// it): the machine's PATH then the user's, and this process's variables under the machine's, then
+/// the user's.
 pub fn refresh() -> Login {
     let (machine, user) = crate::os::registry_env("Path");
     let path = [machine, user]
@@ -18,19 +19,29 @@ pub fn refresh() -> Login {
         .flatten()
         .collect::<Vec<_>>()
         .join(";");
-    let all = crate::adapters::all();
-    let vars = (all.iter().flat_map(|a| a.keys()))
-        .chain(super::build::WANTED.iter().map(|s| (*s).into()))
-        .filter_map(|k| {
-            let (machine, user) = crate::os::registry_env(&k);
-            let v = user.or(machine).or_else(|| std::env::var(&k).ok())?;
-            (!v.is_empty()).then_some((k, v))
-        });
+    let mut vars: Vec<_> = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .filter(|(k, _)| !k.starts_with("BRIGADIER_"))
+        .collect();
+    for k in crate::os::registry_names() {
+        let (machine, user) = crate::os::registry_env(&k);
+        if let Some(v) = user.or(machine) {
+            super::set_env(&mut vars, &k, &v);
+        }
+    }
+    for (k, v) in long_paths() {
+        super::set_env(&mut vars, &k, &v);
+    }
+    // The temp folders are this process's own: the registry's machine ones are the system's.
+    for (k, v) in ["TEMP", "TMP"].map(|k| (k, std::env::var(k))) {
+        v.into_iter().for_each(|v| super::set_env(&mut vars, k, &v));
+    }
+    vars.retain(|(k, v)| !super::own(k) && !v.is_empty());
     let mut login = Login {
         path: Some(path)
             .filter(|p| !p.is_empty())
             .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()),
-        vars: vars.collect(),
+        vars: vars.into_iter().collect(),
     };
     super::build::append_toolchains(&mut login.path);
     *LOGIN.lock().unwrap_or_else(|e| e.into_inner()) =

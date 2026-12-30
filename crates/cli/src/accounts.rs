@@ -401,7 +401,7 @@ fn take_away(
         match (c["kept_apart"] == true, a.accounts(), a.exe()) {
             (true, Some(acc), Some(exe)) if !acc.sign_out.is_empty() => {
                 let spec = on_account(a, data, id, "");
-                let out = probe_as(&spec, &exe, &home, &a.keys(), acc.sign_out, 30)
+                let out = probe_as(&spec, &exe, &home, &a.login_keys(&spec), acc.sign_out, 30)
                     .map_err(io::Error::other)?;
                 if !out.status.success() {
                     let said = String::from_utf8_lossy(&out.stderr).trim().to_string();

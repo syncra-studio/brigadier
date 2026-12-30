@@ -98,8 +98,11 @@ impl Adapter for Antigravity {
         control::env(spec, exe)
     }
 
-    fn keys(&self) -> Vec<String> {
-        vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
+    fn login_keys(&self, spec: &Run) -> Vec<&'static str> {
+        match spec.account {
+            Some(_) => vec!["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+            None => vec![],
+        }
     }
 
     fn can_ask_once(&self) -> bool {

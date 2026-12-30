@@ -5,7 +5,6 @@
 //! and Brigadier's guard goes after every plugin [D28].
 
 use crate::{Run, Spec};
-use brigadier_frames::system::home_path;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -60,12 +59,12 @@ fn copy_keys(config: &mut Value, saved: &Value, keys: &[&str]) {
 
 /// Environment for a short-lived OpenCode probe or model catalogue: providers and default model
 /// from the user's config, with no MCP servers, user plugins, project config or skills.
-pub(super) fn probe_env(exe: &Path, keys: &[String]) -> Vec<(String, String)> {
-    let mut env = super::super::super::base_env(&Run::own_login(&Spec::default()), exe, keys);
+pub(super) fn probe_env(exe: &Path) -> Vec<(String, String)> {
+    let mut env = super::super::super::base_env(&Run::own_login(&Spec::default()), exe, &[]);
     isolate(&crate::data_dir().join("agents/opencode-check"), &mut env);
     let mut config = json!({"plugins": ["-opencode.config.compatibility"]});
     let keep: Vec<&str> = PROVIDERS.iter().copied().chain(["model"]).collect();
-    for saved in saved_configs(&home_path(".config/opencode")) {
+    for saved in saved_configs(&super::super::config_home()) {
         copy_keys(&mut config, &saved, &keep);
     }
     env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
@@ -76,7 +75,7 @@ pub(super) fn probe_env(exe: &Path, keys: &[String]) -> Vec<(String, String)> {
 pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, String)>) {
     let dir = spec.dir.join("oc-config");
     isolate(&dir, env);
-    let user = home_path(".config/opencode");
+    let user = super::super::config_home();
     let on = crate::adapters::user_hooks();
     let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     // `~/.agents/skills` has no switch of its own: its loader goes (research/opencode §6).
@@ -131,7 +130,7 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
 
 /// The user's plugins: their config's entries, then the files of its plugin folders.
 pub(in crate::adapters::opencode) fn plugins() -> Vec<(String, PathBuf, &'static str)> {
-    let user = home_path(".config/opencode");
+    let user = super::super::config_home();
     let named = (saved_configs(&user).iter())
         .flat_map(|saved| entries(saved, &user))
         .map(|e| (id(&e), PathBuf::from(package(&e))))

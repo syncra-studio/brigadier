@@ -274,8 +274,8 @@ pub fn as_cleanup(spec: &Spec, f: &Fold, backend: &str, account: &str) -> Run {
 /// its own (`own_home`): a CODEX_HOME changed or set since, or a build before it was passed on,
 /// which ran in the default home. Recorded at its first run, so it stays [D186, D35].
 fn own_kept(spec: &Spec, f: &Fold, backend: &str) -> Option<(String, PathBuf)> {
-    let (a, x) = adapters::get(backend).and_then(|a| Some((a, a.accounts()?)))?;
-    if !a.keys().iter().any(|k| k == x.var) || !spec.dir.is_dir() {
+    let x = adapters::get(backend)?.accounts()?;
+    if !spec.dir.is_dir() {
         return None;
     }
     let file = spec.dir.join(format!("{backend}.home"));

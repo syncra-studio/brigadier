@@ -1,6 +1,7 @@
 //! Antigravity CLI launch config, stdin commands for its ACP helper, and skills.
 
-use super::super::{Delivery, base_env, cli_home, denied, files, stopped};
+use super::super::setup::set_env;
+use super::super::{Adapter, Delivery, base_env, cli_home, denied, files, stopped};
 use crate::Run;
 use brigadier_frames::system::{home_path, s};
 use serde_json::{Value, json};
@@ -8,14 +9,9 @@ use std::path::{Path, PathBuf};
 
 /// Environment for `agy acp`: disables background self-update, and keeps extra Brigadier accounts
 /// strictly in file-backed storage under `GEMINI_HOME` so they don't collide with the OS keyring
-/// or inherit the host shell's `GEMINI_API_KEY`.
+/// or take the terminal's `GEMINI_API_KEY`.
 pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
-    let keys: Vec<String> = if spec.account.is_some() {
-        vec!["GEMINI_HOME".into()]
-    } else {
-        vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
-    };
-    let mut env = base_env(spec, exe, &keys);
+    let mut env = base_env(spec, exe, &super::Antigravity.login_keys(spec));
     set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     // Its own compaction no later than ours, in tokens [D31].
     let cap = crate::rebirth::net(spec, "antigravity").to_string();
@@ -71,14 +67,6 @@ pub(super) fn own(home: &Path, name: &str) -> Option<PathBuf> {
 
 fn has_env(env: &[(String, String)], key: &str) -> bool {
     env.iter().any(|(k, _)| k.eq_ignore_ascii_case(key))
-}
-
-fn set_env(env: &mut Vec<(String, String)>, key: &str, val: &str) {
-    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
-        *v = val.into();
-    } else {
-        env.push((key.into(), val.into()));
-    }
 }
 
 #[cfg(target_os = "linux")]

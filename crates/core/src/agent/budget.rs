@@ -106,39 +106,29 @@ pub fn is_brigadier_wrapper(path: &str) -> bool {
         || (cfg!(windows) && name.eq_ignore_ascii_case("brigadier.exe"))
 }
 
-/// Budget environment variables for a session's agent: sets `RUSTC_WRAPPER` to Brigadier's
-/// wrapper entry point and chains any existing wrapper (`RUSTC_WRAPPER` /
-/// `CARGO_BUILD_RUSTC_WRAPPER`) inside ours.
-pub(crate) fn env_vars(
-    existing_wrapper: Option<String>,
-    existing_inner: Option<String>,
-) -> Vec<(String, String)> {
+/// Budget environment variables for a session's agent, whose builds share the machine-wide pool:
+/// `RUSTC_WRAPPER` is Brigadier's entry point, with the user's own wrapper (`RUSTC_WRAPPER` /
+/// `CARGO_BUILD_RUSTC_WRAPPER`) chained inside.
+pub(crate) fn env_vars() -> Vec<(String, String)> {
     #[cfg(unix)]
     let path = unix::wrapper_path();
     #[cfg(windows)]
     let path = windows::wrapper_path();
+    let login = crate::adapters::setup::login().vars;
+    let var = |k: &str| std::env::var(k).ok().or_else(|| login.get(k).cloned());
+    let inner = ["RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", INNER_WRAPPER]
+        .into_iter()
+        .find_map(|k| var(k).filter(|w| !is_brigadier_wrapper(w)));
     let mut vars = vec![("RUSTC_WRAPPER".into(), path)];
-    let inner = existing_wrapper
-        .filter(|w| !is_brigadier_wrapper(w))
-        .or_else(|| existing_inner.filter(|w| !is_brigadier_wrapper(w)));
-    if let Some(w) = inner {
-        vars.push((INNER_WRAPPER.into(), w));
-    }
+    vars.extend(inner.map(|w| (INNER_WRAPPER.into(), w)));
     vars
 }
 
 /// Applies the machine-wide budget wrapper (and user's login job settings when missing) to a
 /// command started outside a session's agent shell, such as daemon checks and previews.
 pub fn apply(cmd: &mut Command) {
+    cmd.envs(env_vars());
     let login = crate::adapters::setup::login().vars;
-    let var = |k: &str| std::env::var(k).ok().or_else(|| login.get(k).cloned());
-    let existing = var("RUSTC_WRAPPER")
-        .filter(|w| !is_brigadier_wrapper(w))
-        .or_else(|| var("CARGO_BUILD_RUSTC_WRAPPER").filter(|w| !is_brigadier_wrapper(w)));
-    let inner = var(INNER_WRAPPER);
-    for (k, v) in env_vars(existing, inner) {
-        cmd.env(k, v);
-    }
     for k in ["CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"] {
         if std::env::var_os(k).is_none()
             && let Some(v) = login.get(k)

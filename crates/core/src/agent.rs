@@ -56,7 +56,6 @@ pub use crate::standing::{COMMITS, HELP, LEAD, lead_only, standing};
 pub mod budget;
 mod limits;
 mod runs;
-use limits::bounded;
 pub use limits::{lower, rank, within};
 pub use runs::Runs;
 pub(crate) use runs::verb;
@@ -412,7 +411,7 @@ pub(crate) fn env(spec: &Spec) -> Option<(String, Vec<(String, String)>)> {
     vars.extend(windows);
     vars.extend(crate::ports::env(&spec.dir));
     vars.extend(browser_shim(spec).map(|shim| ("BROWSER".into(), shim)));
-    vars.extend(bounded(spec));
+    vars.extend(budget::env_vars());
     Some((me.parent()?.display().to_string(), vars))
 }
 

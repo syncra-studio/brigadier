@@ -156,12 +156,13 @@ pub trait Adapter: Sync {
     fn sign_in_args(&self, _spec: &Run) -> Vec<String> {
         vec![]
     }
-    /// Environment for `sign_in` on `spec`; defaults to `base_env` with `self.keys()`.
+    /// Environment for `sign_in` on `spec`; defaults to `base_env`.
     fn sign_in_env(&self, spec: &Run, exe: &Path) -> Vec<(String, String)> {
-        base_env(spec, exe, &self.keys())
+        base_env(spec, exe, &self.login_keys(spec))
     }
-    /// Credential variables it reads, passed on from the login shell, never stored or logged.
-    fn keys(&self) -> Vec<String> {
+    /// The terminal's variables its CLI would sign in with in place of the account `spec` runs on:
+    /// the only ones it never gets.
+    fn login_keys(&self, _spec: &Run) -> Vec<&'static str> {
         vec![]
     }
     /// Why a worker on it runs without the guard that keeps it in its own worktree, for its start

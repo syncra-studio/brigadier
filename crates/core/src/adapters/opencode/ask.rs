@@ -2,7 +2,6 @@
 
 use super::control;
 use crate::Run;
-use brigadier_frames::system::home_path;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
@@ -22,7 +21,6 @@ pub fn ask_once(
     system: &Path,
     text: &str,
     secs: u64,
-    keys: &[String],
     stop: &AtomicBool,
 ) -> super::super::AskResult {
     let fallback = std::env::temp_dir();
@@ -31,7 +29,7 @@ pub fn ask_once(
     } else {
         fallback.as_path()
     };
-    let mut env = control::probe_env(exe, keys);
+    let mut env = control::probe_env(exe);
     let mut config: Value = env
         .iter()
         .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
@@ -56,7 +54,7 @@ pub fn ask_once(
         "XDG_STATE_HOME".into(),
         dir.join("oc-state").display().to_string(),
     ));
-    let db = home_path(".local/share/opencode/opencode.db");
+    let db = super::data_home().join("opencode.db");
     let use_real_db = db.is_file();
     if use_real_db {
         env.push(("OPENCODE_DB".into(), db.display().to_string()));
