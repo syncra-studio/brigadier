@@ -7,7 +7,7 @@ pub(super) use ends::begun;
 pub(super) use stale::{after, fresh, stale};
 pub(super) use words::{doing, naming};
 
-mod ends;
+pub(in crate::computer) mod ends;
 mod stale;
 mod words;
 use brigadier_frames::log::now_ms;
@@ -179,8 +179,8 @@ fn held(me: &str, here: &dyn Fn() -> bool) -> Result<(), Value> {
     let start = Instant::now();
     let late = || UNTIL.get().is_some_and(|u| Instant::now() >= u);
     let mut l = lock(&LINE);
-    let was = l.paused.contains(me);
-    while l.paused.contains(me) {
+    let was = ends::pauses(&l, me);
+    while ends::pauses(&l, me) {
         // Stop pauses first, then ends the turn: what waits here is never sent.
         if !here() {
             return Err(refuse("Stopped."));
@@ -217,7 +217,7 @@ pub(in crate::computer) fn hold(
     me: &str,
     here: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    if !lock(&LINE).paused.contains(me) {
+    if !ends::pauses(&lock(&LINE), me) {
         return Ok(());
     }
     // shortcut: no strip rows here, so a line still busy at the deadline names its holder by
@@ -336,7 +336,10 @@ pub(super) fn take(
     l.next += 1;
     let ticket = l.next;
     let ms = now_ms();
-    l.used.entry(me.into()).or_insert((Doing::default(), ms));
+    // An undo may come after its turn's end, which took its row.
+    if !crate::computer::UNDOING.get() {
+        l.used.entry(me.into()).or_insert((Doing::default(), ms));
+    }
     l.waiting.push((ticket, me.into(), what));
     drop(l);
     nudge(me);
@@ -347,17 +350,13 @@ pub(super) fn take(
     let mut l = lock(&LINE);
     loop {
         // Paused in line: it steps out so the line moves on, and comes back at its end on Resume.
-        if l.paused.contains(me)
+        if ends::pauses(&l, me)
             && let Some(at) = l.waiting.iter().position(|w| w.0 == ticket)
         {
             let w = l.waiting.remove(at);
-            // Its row keeps the app it waits for, before any call of its ran.
             // Its row says the app and window it waits for, the window blank till it's read.
-            if let Some(u) = l
-                .used
-                .get_mut(me)
-                .filter(|u| u.0.app.is_empty() || !w.2.app.is_empty())
-            {
+            let row = l.used.get_mut(me);
+            if let Some(u) = row.filter(|u| u.0.app.is_empty() || !w.2.app.is_empty()) {
                 u.0 = w.2.clone();
             }
             FREED.notify_all();

@@ -19,7 +19,6 @@
 mod chromium;
 mod default_browser;
 mod firefox;
-mod icons;
 mod keys;
 mod layout;
 mod permissions;
@@ -42,7 +41,6 @@ mod types;
 pub use types::*;
 
 pub use default_browser::default_browser_bundle_id;
-pub use icons::app_icon_file;
 pub use keys::{ChromiumKeys, chromium_keys};
 pub use layout::{Layout, Os};
 pub use running::running;
@@ -331,12 +329,6 @@ pub fn key_off_limits(profile: &Profile) -> bool {
     profile.keychain_service.as_deref() == Some(OFF_LIMITS_KEY)
         || (cfg!(target_os = "linux")
             && profile.linux_secret_application.as_deref() == Some("chromium"))
-}
-
-/// Whether a profile has no cookies to bring. Reads no secret. A store that can't be read counts as
-/// having some, so a problem shows when importing rather than as an empty profile.
-pub fn profile_is_empty(profile: &Profile) -> bool {
-    !profile.has_cookies || matches!(count_cookies(profile), Ok(0))
 }
 
 /// Whether a file exists, and whether it can be opened. A file whose metadata the OS refuses

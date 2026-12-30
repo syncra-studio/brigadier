@@ -1,138 +1,37 @@
 //! The phone watches a local page in its tab on the computer (screen.rs). A mockup's page comes
-//! as an attachment (files.rs). No port is listed for a new tunnel grant. Under a grant, the phone
-//! opens TCP connections, each naming its port (`tcp_open {cid, port}`), writes (`tcp {cid, d}`),
-//! acks what it took (`tcp_ack {cid, n}`) and closes them (`tcp_close {cid}`). The daemon connects
-//! only to loopback on a granted port and sends what it reads as `{tcp: cid, n, z|d}` (`n` bytes,
-//! raw deflate when smaller) and `{tcp: cid, end}`. A grant ends when the phone leaves
-//! (`site_stop`), its sign-in ends or the stream does: its connections are shut
-//! with it (`Drop`). `run ["site", <session>, "open", <url>]` opens a local page in a browser tab on
-//! the computer, answering its id for the phone to watch. Opening needs no Face ID
-//! [D19, D20]; each grant and opened tab goes into the device's Activity.
+//! as an attachment (files.rs). `run ["site", <session>, "open", <url>]` opens a local page in a
+//! browser tab on the computer, answering its id for the phone to watch. Opening needs no Face ID
+//! [D19, D20]; each opened tab goes into the device's Activity.
 
-use super::allow::{Ctx, REFUSED, plain};
-use super::fresh;
-use super::link::{self, Stream};
+use super::allow::{Ctx, REFUSED};
+use super::link;
 use super::{STATE, State, lock, powers};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
+use brigadier_core::agent::{local_address, web_host};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
+use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, SyncSender};
-use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-/// Proposed: bytes a connection may have on the way to the phone unacked, the most read at once,
-/// and connections a grant may hold (a browser opens about 6 per host).
-const WINDOW: u64 = 256 * 1024;
-const PIECE: usize = 32 * 1024;
-const CONNS: usize = 64;
-/// Phone writes a connection may have queued for the site; past it the site isn't reading and the connection ends.
-const QUEUE: usize = 64;
-const CONNECT: Duration = Duration::from_secs(2);
-
-static MADE: AtomicU64 = AtomicU64::new(0);
-
-pub(super) struct Grant {
-    ports: HashSet<u16>,
-    signed: Instant,
-    conns: HashMap<u64, Conn>,
-}
-
-struct Conn {
-    key: u64,
-    tcp: TcpStream,
-    flow: Arc<(Mutex<Flow>, Condvar)>,
-    /// To the connection's writer, so a site that stops reading never blocks `STATE`.
-    to: SyncSender<Vec<u8>>,
-}
-
-#[derive(Default)]
-struct Flow {
-    unacked: u64,
-    gone: bool,
-}
-
-impl Drop for Conn {
-    fn drop(&mut self) {
-        let _ = self.tcp.shutdown(Shutdown::Both);
-        lock(&self.flow.0).gone = true;
-        self.flow.1.notify_all();
-    }
-}
-
-/// A tab the phone opened on the computer, to watch there: its port never becomes one the phone may
-/// reach [phone D70].
+/// A tab the phone opened on the computer, to watch there.
 const PHONE_TAB: &str = "phone-";
 
-/// Mockup HTML pages come through `attachment` now.
-fn listed(_cx: &Ctx, _owner: &str, _port: u16) -> bool {
-    false
-}
-
 /// A local development URL the phone opens in the desktop browser (shared/browser.ts).
-/// This never grants a connection to its port.
-fn local(url: &str) -> Option<()> {
-    let (scheme, rest) = url.split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return None;
-    }
-    let origin = rest.split(['/', '?', '#']).next()?;
-    // Only a plain host and port: a browser reads `\` as `/`, so `a.com\@x.localhost` is a.com.
-    let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
-    if url.contains('\\') || !origin.chars().all(plain) {
-        return None;
-    }
-    let host = match origin.rsplit_once(':') {
-        Some((host, p)) if !p.ends_with(']') => host,
-        _ => origin,
-    }
-    .to_ascii_lowercase();
-    let named = host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".test")
-        || host.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
-        || host == "[::1]"
-        || host == "0.0.0.0";
-    (named && port_of(origin).is_some()).then_some(())
+fn local(url: &str) -> bool {
+    local_address(url) || web_host(url).is_some_and(|host| host.ends_with(".test"))
 }
 
-/// An http origin's port; with none (`localhost`, `[::1]`), HTTP's 80.
-fn port_of(origin: &str) -> Option<u16> {
-    match origin.rsplit_once(':') {
-        Some((_, p)) if !p.ends_with(']') => p.parse().ok(),
-        _ => Some(80),
-    }
-}
-
-/// `run ["site", <session>, <port>]`: the port it may have, or why not.
-pub(super) fn port(cx: &Ctx, args: &[String]) -> Result<u16, &'static str> {
-    let [_, owner, port] = args else {
-        return Err(REFUSED);
-    };
-    cx.visible(owner)?;
-    plain(port)?;
-    let port: u16 = port.parse().map_err(|_| REFUSED)?;
-    if !listed(cx, owner, port) {
-        return Err("That site isn't running now");
-    }
-    Ok(port)
-}
-
-/// `run ["site", <session>, "open", <url>]`: a local page the phone may not reach, to open behind in
-/// a browser tab of the session on the computer, marked as the phone's so it stays unreachable; the
-/// phone watches it there.
+/// `run ["site", <session>, "open", <url>]`: a local page, to open behind in a browser tab of the
+/// session on the computer, which the phone watches there.
 /// The checks pass here; `open_behind` opens it.
 pub(super) fn open(cx: &Ctx, args: &[String]) -> Result<Vec<String>, &'static str> {
     let [_, owner, _, url] = args else {
         return Err(REFUSED);
     };
     cx.visible(owner)?;
-    local(url).ok_or(REFUSED)?;
+    if !local(url) {
+        return Err(REFUSED);
+    }
     let mut n = [0u8; 8];
     getrandom::fill(&mut n).map_err(|_| REFUSED)?;
     let tab = format!("{PHONE_TAB}{:016x}", u64::from_le_bytes(n));
@@ -177,22 +76,6 @@ pub(super) fn open_behind(at: Behind, args: Vec<String>, argv: Vec<String>) {
     });
 }
 
-/// The signature passed: this stream may reach that port too, under the grant it holds in this sign-in.
-pub(super) fn grant(stream: &mut Stream, port: u16, signed: Option<Instant>) {
-    match (stream.site.as_mut(), signed) {
-        (Some(grant), Some(at)) if grant.signed == at => {
-            grant.ports.insert(port);
-        }
-        _ => {
-            stream.site = signed.map(|signed| Grant {
-                ports: HashSet::from([port]),
-                signed,
-                conns: HashMap::new(),
-            })
-        }
-    }
-}
-
 /// How this stream reaches the computer, and the relay's month, for the preview's line.
 pub(super) fn shown(s: &State, id: u32) -> Value {
     let source = s.streams.get(&id).map_or("", |st| st.source.as_str());
@@ -220,161 +103,5 @@ pub(super) fn link_local(source: &str) -> bool {
             None => v6.is_unicast_link_local(),
         },
         Err(_) => false,
-    }
-}
-
-/// `site_stop`, `tcp_open`, `tcp`, `tcp_ack` and `tcp_close`. Returns the reply, if one is owed.
-pub(super) fn op(s: &mut State, id: u32, req: &Value) -> Option<Value> {
-    let signed = super::terminal::signed_in(s, s.streams.get(&id));
-    let stream = s.streams.get_mut(&id)?;
-    let op = req["op"].as_str().unwrap_or("");
-    if op == "site_stop" {
-        stream.site = None;
-        return Some(json!({"ok": true}));
-    }
-    let cid = req["cid"].as_u64();
-    // A grant made in an earlier sign-in holds nothing.
-    if stream
-        .site
-        .as_ref()
-        .is_some_and(|g| Some(g.signed) != signed)
-    {
-        stream.site = None;
-    }
-    let Some(grant) = stream.site.as_mut() else {
-        return (op == "tcp_open").then(|| json!({"ok": false, "error": fresh::NEEDS}));
-    };
-    match (op, cid) {
-        ("tcp_open", Some(cid)) => {
-            if grant.conns.len() >= CONNS || grant.conns.contains_key(&cid) {
-                return Some(json!({"ok": false, "error": "busy"}));
-            }
-            // The port this connection asked for, granted; a phone from before ports named none, holding one.
-            let port = match req["port"].as_u64() {
-                Some(port) => u16::try_from(port).ok().filter(|p| grant.ports.contains(p)),
-                None => (grant.ports.len() == 1)
-                    .then(|| grant.ports.iter().copied().next())
-                    .flatten(),
-            };
-            let Some(port) = port else {
-                return Some(json!({"ok": false, "error": "That site isn't open on the phone"}));
-            };
-            let Some(tcp) = connect(port) else {
-                return Some(json!({"ok": false, "error": "That site isn't answering"}));
-            };
-            let (key, flow) = (MADE.fetch_add(1, Ordering::SeqCst), Arc::default());
-            let from = tcp.try_clone().ok()?;
-            let mut into = tcp.try_clone().ok()?;
-            let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
-            let (to, queue) = mpsc::sync_channel::<Vec<u8>>(QUEUE);
-            let conn = Conn {
-                key,
-                tcp,
-                flow: Arc::clone(&flow),
-                to,
-            };
-            grant.conns.insert(cid, conn);
-            thread::spawn(move || pump(id, cid, key, from, flow));
-            // A failed write shuts the socket, so `pump` reads 0 and ends the connection.
-            thread::spawn(move || {
-                for bytes in queue {
-                    if into.write_all(&bytes).is_err() {
-                        let _ = into.shutdown(Shutdown::Both);
-                        return;
-                    }
-                }
-            });
-            let mut answer = shown(s, id);
-            answer["ok"] = true.into();
-            Some(answer)
-        }
-        ("tcp", Some(cid)) => {
-            let bytes = B64
-                .decode(req["d"].as_str().unwrap_or(""))
-                .unwrap_or_default();
-            let wrote = (grant.conns.get(&cid)).map(|c| c.to.try_send(bytes).is_ok());
-            if wrote == Some(false) {
-                grant.conns.remove(&cid);
-                let _ = link::reply(s, id, &json!({"tcp": cid, "end": true}));
-            }
-            None
-        }
-        ("tcp_ack", Some(cid)) => {
-            if let Some(c) = grant.conns.get(&cid) {
-                let mut flow = lock(&c.flow.0);
-                flow.unacked = flow.unacked.saturating_sub(req["n"].as_u64().unwrap_or(0));
-                c.flow.1.notify_all();
-            }
-            None
-        }
-        ("tcp_close", Some(cid)) => {
-            grant.conns.remove(&cid);
-            None
-        }
-        _ => Some(json!({"ok": false, "error": REFUSED})),
-    }
-}
-
-/// The site's port on loopback, IPv4 first, as `servers::answers` checks it.
-fn connect(port: u16) -> Option<TcpStream> {
-    let v4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
-    [v4, v6]
-        .iter()
-        .find_map(|a| TcpStream::connect_timeout(a, CONNECT).ok())
-}
-
-/// What the site sends on connection `cid`, to the phone, within its window, until either side ends.
-fn pump(id: u32, cid: u64, key: u64, mut tcp: TcpStream, flow: Arc<(Mutex<Flow>, Condvar)>) {
-    let mut buf = vec![0; PIECE];
-    loop {
-        {
-            let mut f = lock(&flow.0);
-            while f.unacked >= WINDOW && !f.gone {
-                f = flow.1.wait(f).unwrap_or_else(|e| e.into_inner());
-            }
-            if f.gone {
-                return;
-            }
-        }
-        let n = tcp.read(&mut buf).unwrap_or(0);
-        let mut s = lock(&STATE);
-        let signed = super::terminal::signed_in(&s, s.streams.get(&id));
-        let Some(grant) = (s.streams.get_mut(&id))
-            .and_then(|st| st.site.as_mut())
-            .filter(|g| {
-                Some(g.signed) == signed && g.conns.get(&cid).is_some_and(|c| c.key == key)
-            })
-        else {
-            return;
-        };
-        let frame = match n {
-            0 => {
-                grant.conns.remove(&cid);
-                json!({"tcp": cid, "end": true})
-            }
-            n => {
-                lock(&flow.0).unacked += n as u64;
-                let packed = miniz_oxide::deflate::compress_to_vec(&buf[..n], 6);
-                match packed.len() < n {
-                    true => json!({"tcp": cid, "n": n, "z": B64.encode(packed)}),
-                    false => json!({"tcp": cid, "n": n, "d": B64.encode(&buf[..n])}),
-                }
-            }
-        };
-        if link::reply(&mut s, id, &frame).is_err() || n == 0 {
-            return;
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn port_of() {
-        assert_eq!(super::port_of("localhost:5173"), Some(5173));
-        assert_eq!(super::port_of("[::1]:3000"), Some(3000));
-        assert_eq!(super::port_of("localhost"), Some(80));
-        assert_eq!(super::port_of("[::1]"), Some(80));
     }
 }

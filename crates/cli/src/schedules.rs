@@ -1,5 +1,5 @@
 //! `schedule [list | add <json> [--after <id>] | edit <id> <json> | on|off|archive|unarchive|run <id>
-//! | next <when json> | holds <id> | delete <id> [--chats [--unmerged <chat>]…]]`:
+//! | next <when json> | holds <id> | delete <id> [--by <chat>] [--chats [--unmerged <chat>]…]]`:
 //! scheduled chats, each a saved New chat and a time, kept in `schedules.json` in the data folder
 //! across every project. The daemon's pass starts each one due as an ordinary new session, or as
 //! the next message of the one chat its runs share, so every agent works. Times are the computer's local time. Every change
@@ -385,7 +385,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             "off" => find(saved, arg(args, 2)?)?.turn_off(),
             "archive" | "unarchive" => find(saved, arg(args, 2)?)?.archive(cmd == "archive", now),
-            // Its chats stay, but with `--chats`.
+            // Its chats stay, but with `--chats`; a run going on stops, but `--by`'s own.
             "delete" => {
                 let id = arg(args, 2)?;
                 let at = saved.schedules.iter().position(|s| s.id == id);
@@ -403,8 +403,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         runs::repick(data, &chat, &was, &start)?;
     }
     // Off the list first: no run starts in a chat on its way out.
-    if let Some(s) = gone.filter(|_| crate::has(args, "--chats")) {
-        holds::delete_chats(data, &s, args)?;
+    if let Some(s) = gone {
+        let deleted = match crate::has(args, "--chats") {
+            true => holds::delete_chats(data, &s, args),
+            false => Ok(()),
+        };
+        holds::stop_runs(data, &s, crate::flag(args, "--by"))?;
+        deleted?;
     }
     Ok(reply(&read(data)?))
 }

@@ -393,6 +393,10 @@ pub(in crate::workers) fn write_as(
         text.truncate(text.trim_end().len());
         text += "\n\nTick off on your to-do list what this settles.";
     }
+    // Its schedule was deleted, and its parent has had no turn since: it waits for the next one.
+    let unasked = l.unscheduled > 0
+        && core::fold(&core::session_dir(data, &l.parent), true)
+            .is_ok_and(|f| f.fold.finished < l.unscheduled);
     let tries = l.asked["skill"]["tries"].is_string(); // Overnight's own: it said it with `tried`.
     let res = Res {
         id: format!(
@@ -411,6 +415,7 @@ pub(in crate::workers) fn write_as(
             _ if tries || crate::workers::skill::helper_of(data, &l.parent, wid) => "taken",
             _ if review::ours(l) => "review",
             "stopped" => "held",
+            _ if unasked => "held",
             _ => "written",
         }
         .into(),

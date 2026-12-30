@@ -4,6 +4,7 @@
 
 use super::cards::{Card, last_read, page, page_site, put_up};
 use super::parse::Words;
+use super::text::page_on;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
 use crate::browser::vault::{self, access};
@@ -43,6 +44,7 @@ pub(super) fn subprofile_partition(id: &str) -> Result<String, Value> {
     Ok(format!("browser-subprofile-{}", sp.id))
 }
 
+const PAUSED: &str = "The tab is paused by the user; try again once handed back.";
 const VAULT_OFF: &str = "Brigadier Vault is off for agents in Settings › Brigadier Vault, so no saved credential can be listed or filled. Ask the user to sign in in this tab, and go on when they say so.";
 
 /// Handles `credentials`, `ask-secret`, `fill`, and `subprofile` when matched; `None` otherwise.
@@ -209,7 +211,7 @@ fn fill_credential(
     }
     let (site, on) = if wallet {
         match page_site(data, me, &tab, &item.kind, here) {
-            Ok(found) => found,
+            Ok((site, on)) => (site, page_on(&on)),
             Err(e) => return e,
         }
     } else {
@@ -262,13 +264,37 @@ fn fill_credential(
         lock(&HUB.grants).remove(&fill_key);
         if card {
             match page_site(data, me, &tab, &item.kind, here) {
-                Ok((_, now)) if page(&now) == page(&on) => {}
+                Ok((_, now)) if page(&page_on(&now)) == page(&on) => {}
                 Ok(_) => return refuse("The page changed before the fill was approved."),
                 Err(e) => return e,
             }
         }
     }
     let owner_session = owner(data, me);
+    // Asked right before the fill: main then holds each frame to the ones that may have it.
+    let seen = held(
+        &owner_session,
+        me,
+        &agent_name,
+        &json!({"op": "origins", "tab": tab}),
+        here,
+    );
+    if seen["result"] == "paused" {
+        return refuse(PAUSED);
+    }
+    if seen["result"] != "origins" {
+        return refuse((seen["message"].as_str()).unwrap_or("Could not read the tab's page."));
+    }
+    let frames: Vec<&str> = (seen["origins"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    let origins = match vault::fills(&item, &frames) {
+        Ok(origins) => origins,
+        Err(why) => return refuse(&why),
+    };
+    if wallet && vault::site_of(&origins[0]) != site {
+        return refuse("The page changed before the fill.");
+    }
     let target_ref = w
         .rest
         .first()
@@ -281,9 +307,9 @@ fn fill_credential(
         "field": field,
         "username": item.username,
         "value": item.secret,
-        "expectedSite": site,
+        "origins": origins,
         "submit": w.flags.contains("--submit"),
-        "level": level,
+        "allowPassword": super::pause::signs_in(level),
     });
     if wallet {
         // The form's own boxes and nothing else: a number never goes where a ref points.
@@ -304,7 +330,7 @@ fn fill_credential(
         );
     }
     if result["result"] == "paused" {
-        return refuse("The tab is paused by the user; try again once handed back.");
+        return refuse(PAUSED);
     }
     vault::record_activity(data, &agent_name, &item.id, &item.label, &site, "filled");
     let field = if wallet { &item.kind } else { field };

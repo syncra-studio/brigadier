@@ -59,7 +59,6 @@ import "./theme.css";
 window.postMessage("daemon-port-ready", window.location.origin);
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
 const onHash = (listener: () => void) => {
@@ -184,8 +183,8 @@ function App() {
     if (daemon) void loadSettings();
   }, [daemon]);
   // A window held clear for the intro (main's intro.ts) shows at once when this version has already been seen.
-  const playsIntro = profile.value && profile.value.intro_version < profile.value.intro_current && hash !== "#states";
-  const knownNot = playsIntro === false || hash === "#states" || Boolean(refused || profile.error);
+  const playsIntro = profile.value && profile.value.intro_version < profile.value.intro_current;
+  const knownNot = playsIntro === false || Boolean(refused || profile.error);
   useEffect(() => {
     if (knownNot) void intro.release()?.catch((error: unknown) => console.error(error));
   }, [knownNot]);
@@ -193,7 +192,7 @@ function App() {
   // the open chat, so the app appears once with the right layout, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
   const threadStatus = useThreadStatus();
   const settingsReady = settings.value !== undefined || settings.error !== undefined;
-  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && settingsReady && (open === null || (threadStatus.startsWith(`${open}\0`) && !threadStatus.endsWith("\0loading"))))));
+  const loaded = profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && settingsReady && (open === null || (threadStatus.startsWith(`${open}\0`) && !threadStatus.endsWith("\0loading")))));
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (loaded) setShown(true);
@@ -216,7 +215,6 @@ function App() {
   useEffect(() => {
     if (loaded) void window.brigadier?.recovered?.().then((yes) => yes && showToast("The window stopped unexpectedly and reloaded. Your chats kept running."));
   }, [loaded]);
-  if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
   if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
   if (open !== null) {

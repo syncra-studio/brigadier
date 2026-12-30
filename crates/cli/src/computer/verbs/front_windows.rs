@@ -121,6 +121,23 @@ pub(super) fn type_in_front(
     })
 }
 
+const NO_PASTE: &str = "This window has a password field, so no pasting. Ask the user.";
+
+/// Whether the window has a password field now: one may have opened since the last read.
+pub(super) fn secret(
+    data: &Path,
+    me: &str,
+    s: &Sess,
+    here: &dyn Fn() -> bool,
+) -> Result<bool, Value> {
+    let mut st = window::state_args(s, me);
+    st.as_object_mut().unwrap().remove("session");
+    let found = call(data, "get_window_state", st, here)
+        .map_err(|_| refuse("Couldn't check the window for password fields. Read it again."))?;
+    let mut rows = found["elements"].as_array().into_iter().flatten();
+    Ok(!s.secure.is_empty() || rows.any(roles::secure))
+}
+
 /// Sends a key or modifier chord in the front lane, re-verifying password protection right before
 /// pasting so a newly opened password field can never receive foreground paste.
 pub(super) fn key_in_front(
@@ -131,39 +148,12 @@ pub(super) fn key_in_front(
     no: Value,
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
-    let parts: Vec<String> = keys.split('+').map(|k| k.trim().to_lowercase()).collect();
-    let ctrl = parts.iter().any(|m| m == "ctrl" || m == "control");
-    let shift = parts.iter().any(|m| m == "shift");
-    let paste = (ctrl && parts.last().is_some_and(|k| k == "v"))
-        || (shift
-            && parts
-                .last()
-                .is_some_and(|k| matches!(k.as_str(), "insert" | "ins")));
-    if paste && !s.secure.is_empty() {
-        return Err(refuse(
-            "This window has a password field, so no pasting. Ask the user.",
-        ));
-    }
     let (tool, mut args) = act::key(s, me, keys)?;
     args["delivery_mode"] = "foreground".into();
     let line = format!("Pressed {keys}");
     front::run_in_front(data, me, s, no, here, &mut |s| {
-        if paste {
-            let mut st = window::state_args(s, me);
-            st.as_object_mut().unwrap().remove("session");
-            let found = call(data, "get_window_state", st, here).map_err(|_| {
-                refuse("Couldn't verify password fields before pasting. Ask the user.")
-            })?;
-            let has_secret = found["elements"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(roles::secure);
-            if has_secret {
-                return Err(refuse(
-                    "This window has a password field, so no pasting. Ask the user.",
-                ));
-            }
+        if act::pastes(keys) && secret(data, me, s, here)? {
+            return Err(refuse(NO_PASTE));
         }
         act(data, me, s, &line, tool, args.clone(), here)
     })
@@ -250,14 +240,12 @@ pub(super) fn pixels(s: &Sess, at: &str) -> Result<([f64; 2], [f64; 4]), Value> 
 
 /// Maps a key or native menu shortcut to the helper's Win32 background request.
 pub(super) fn bg_key(name: &str, no_paste: bool) -> Result<Value, Value> {
+    if no_paste && act::pastes(name) {
+        return Err(refuse(NO_PASTE));
+    }
     let keys = name.to_ascii_lowercase();
     let keys: Vec<_> = keys.split('+').map(str::trim).collect();
     match keys.as_slice() {
-        ["ctrl" | "control", "v"] if no_paste => {
-            return Err(refuse(
-                "This window has a password field, so no pasting. Ask the user.",
-            ));
-        }
         ["ctrl" | "control", rest @ .., key]
             if (matches!(rest, [] | ["shift"]))
                 && key.len() == 1

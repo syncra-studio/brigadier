@@ -36,6 +36,7 @@ pub(crate) use peer::{answers, own, stopped_at};
 pub(crate) use push::{LATE, late};
 use push::{gone, passing, went};
 pub use step::{settle, step};
+pub(crate) use stop::waits;
 pub use stop::{started, stop, stopping};
 pub use to::held as give_held;
 pub use wake::{drop_rewound, running};

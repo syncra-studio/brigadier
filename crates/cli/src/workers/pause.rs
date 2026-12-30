@@ -5,8 +5,8 @@
 //! "Resumed ‹name›". With them, the user's Stop of its workers (`run`).
 
 use super::{
-    below, busy, end, ended, family_lock, halt, link, make, merge, note, outcomes, place, record,
-    refuse, relink, relinked, working,
+    below, below_ids, busy, end_but, ended, family_lock, halt, link, make, merge, note, outcomes,
+    place, record, records, refuse, relink, relinked, result, working,
 };
 use crate::arg;
 use brigadier_core::{self as core};
@@ -256,4 +256,49 @@ pub fn held(dir: &Path, mut queue: Value) -> Value {
         queue["paused"] = true.into();
     }
     queue
+}
+
+/// End `wid` and all its workers on hand.
+pub(super) fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
+    end_but(data, top, wid, by, &[])
+}
+
+/// The user is back mid-night, or the app quits (`by` "quit"): every worker still at it ends with its session's turn.
+pub(crate) fn end_all(data: &Path, id: &str, by: &str) -> io::Result<()> {
+    end_rest(data, id, by, &[])
+}
+
+/// A deleted schedule's run in `id` ends: its workers with it, but one in a turn of the user's own,
+/// and all below that one. What the kept one still owes the run wakes no lead (`report`).
+pub(crate) fn end_run(data: &Path, id: &str) -> io::Result<()> {
+    let users = |w: &String| {
+        core::fold(&core::session_dir(data, w), true).is_ok_and(|f| result::told::asking(&f.fold))
+    };
+    let theirs: Vec<String> = working(data, id).into_iter().filter(users).collect();
+    for w in &theirs {
+        relink(data, w, |l| {
+            l.unscheduled = brigadier_frames::log::now_ms();
+            true
+        })?;
+    }
+    let kept: Vec<String> = (theirs.into_iter())
+        .flat_map(|w| [below_ids(data, &w), vec![w]].concat())
+        .collect();
+    end_rest(data, id, "user", &kept)
+}
+
+fn end_rest(data: &Path, id: &str, by: &str, kept: &[String]) -> io::Result<()> {
+    let mut now = working(data, id);
+    now.retain(|w| !kept.contains(w));
+    let mine: Vec<String> = (records(data, id).into_iter().map(|r| r.wid))
+        .filter(|w| !kept.contains(w))
+        .filter(|w| now.contains(w) || below(data, w).iter().any(|r| now.contains(&r.wid)))
+        .collect();
+    for w in &mine {
+        end_but(data, id, w, by, kept)?;
+    }
+    if !mine.is_empty() {
+        ended(data, id, &mine, by);
+    }
+    Ok(())
 }
