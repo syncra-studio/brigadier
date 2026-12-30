@@ -80,6 +80,9 @@ pub struct Project {
     pub colour: Option<u8>,
     /// Its folder's own logo as last found, its path from there (logo.rs) [D505].
     pub logo: Option<String>,
+    /// What the user allowed here from an agent's card, on every agent (allowed.rs).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<crate::allowed::Allowed>,
     /// What a newer build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,

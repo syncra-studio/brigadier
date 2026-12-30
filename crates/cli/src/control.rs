@@ -122,7 +122,7 @@ pub(crate) fn written(
     Ok(refused("busy", Value::Null))
 }
 
-/// `answer <id> <request> allow|allowSession|deny [--reason R]` for an approval, or
+/// `answer <id> <request> allow|allowSession|allowProject|deny [--reason R]` for an approval, or
 /// `answer <id> <request> --answers JSON` for a question: one answer per item, null skipped, one
 /// with images or files as its draft [D177], `--from` the session whose composer holds them.
 pub fn answer(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -257,6 +257,14 @@ fn answered(
             None => match decision.as_deref() {
                 Some("allow") => {}
                 Some("allowSession") if asked["grant"].is_object() => {}
+                // The user's alone to give; the agent hears a plain yes, as Brigadier holds the list.
+                Some("allowProject") if control["by"].is_null() && asked["lasting"].is_object() => {
+                    let kept = core::load(data, id)
+                        .and_then(|spec| core::allowed::allow(data, &spec, asked));
+                    if let Err(e) = kept {
+                        return wrong(&e.to_string());
+                    }
+                }
                 // A plan has no bare deny: only one with words, its reply [D177, D400].
                 Some("deny") if asked["action"] != "plan" || control["reason"].is_string() => {}
                 _ => return wrong("decision"),
@@ -264,6 +272,9 @@ fn answered(
         }
         let mut msg = control.clone();
         msg["request"] = asked.clone();
+        if decision.as_deref() == Some("allowProject") {
+            msg["decision"] = "allow".into();
+        }
         if answers.is_some() {
             msg["answers"] = given.told.clone().into();
         }

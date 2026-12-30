@@ -386,7 +386,7 @@ fn commands(d: &Value) -> Vec<Value> {
     out
 }
 
-fn approval(d: &Value) -> Event {
+pub(super) fn approval(d: &Value) -> Event {
     let tc = &d["toolCall"];
     let raw = &tc["rawInput"];
     let kind = s(tc, &["kind"]);
@@ -421,6 +421,7 @@ fn approval(d: &Value) -> Event {
     }
     if let Some(tool) = server_tool(tc).filter(|_| cmd.is_none()) {
         a["grant"] = json!({"scope": "tool", "pattern": tool});
+        a["exact"] = a["grant"]["pattern"].clone();
     }
     if let Some(c) = cwd {
         a["cwd"] = c.into();

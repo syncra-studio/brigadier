@@ -23,6 +23,27 @@ pub fn text(run: Option<&Run>, name: &str, path: &Path, args: &str) -> Option<St
     ))
 }
 
+/// The tools the skill in the file `path` says run unasked while it's followed, each as its rule:
+/// `Bash(git add *)`, `Edit`.
+pub fn tools(run: &Run, path: &Path) -> Vec<String> {
+    let whole = std::fs::read_to_string(path).unwrap_or_default();
+    let said = field(split(&whole).0, "allowed-tools");
+    let (mut all, mut depth) = (vec![String::new()], 0);
+    for c in fill(Some(run), path, "", &said, "").chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        match depth == 0 && (c == ',' || c.is_whitespace()) {
+            true => all.push(String::new()),
+            false => all.last_mut().unwrap().push(c),
+        }
+    }
+    all.retain(|t| !t.is_empty());
+    all
+}
+
 /// A file's front matter and the text after it: all text unless `---` opens it and closes again.
 pub(super) fn split(whole: &str) -> (&str, &str) {
     let inside = whole.strip_prefix("---");

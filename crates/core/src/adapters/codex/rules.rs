@@ -21,6 +21,8 @@ pub fn install(config: &Value) -> io::Result<()> {
         "prefix_rule(pattern = [{}], decision = \"allow\")\n",
         serde_json::json!(exe)
     );
+    // Its real folder: a session's own home links to it, and uninstall follows the record.
+    let home = brigadier_frames::canonical(home).unwrap_or(home.into());
     let dir = home.join("rules");
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{}.rules", name(&crate::data_dir())));

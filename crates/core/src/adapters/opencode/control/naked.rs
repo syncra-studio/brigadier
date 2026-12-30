@@ -164,9 +164,8 @@ pub(super) fn part<'a>(at: &'a mut Value, name: &str) -> &'a mut Value {
 
 /// The user's own permission rules, to go over `level`'s, the last match winning: their main
 /// agent's after the rest, as in OpenCode. One that allows or asks for everything is a level: the
-/// picked one replaces it and all before it. One that allows a whole tool is the level's in that
-/// tool, so all of it asks where the level asks for everything but its own free tools. At a level
-/// that never asks, theirs don't either; a deny always holds.
+/// picked one replaces it and all before it. At a level that never asks, theirs don't either; a
+/// deny always holds.
 pub(super) fn own_rules(level: &[Value]) -> Vec<Value> {
     let saved = saved_configs();
     let main = (saved.iter())
@@ -183,16 +182,7 @@ pub(super) fn own_rules(level: &[Value]) -> Vec<Value> {
         if !asks && r["effect"] == "ask" {
             r["effect"] = "allow".into();
         }
-        let tool = r["action"].clone();
-        let allows = whole && r["effect"] == "allow";
         all.push(r);
-        if allows {
-            let own = |l: &&Value| l["action"] == "*" || l["action"] == tool;
-            all.extend(level.iter().filter(own).cloned().map(|mut l| {
-                l["action"] = tool.clone();
-                l
-            }));
-        }
     }
     all
 }

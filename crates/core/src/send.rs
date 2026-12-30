@@ -299,6 +299,7 @@ fn sent(
         Ok(run) => run,
         Err(e) => return json!({"ok": false, "result": "refused", "error": e}),
     };
+    crate::allowed::message(spec, msg, origin);
     let ruled = run.ruled.clone();
     let setup = adapters::setup(&run);
     let mut base = json!({"cid": cid, "origin": origin, "text": msg.text, "backend": b, "retry_of": retry_of, "setup": setup, "direct": (retry_of.is_none() && crate::message::direct(&spec.dir, cid, origin)).then_some(true)});

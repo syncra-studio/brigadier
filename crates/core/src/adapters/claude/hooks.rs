@@ -37,18 +37,23 @@ pub fn skill_off(input: &Value, dir: &Path) -> Option<String> {
 
 /// Claude Code's Auto asks its classifier about any compound, past the allow rules; a line of only
 /// agent commands is allowed as one alone is (archived-bench D68). On Ask, `default`, one that runs
-/// something else asks.
+/// something else asks. So is what the user allowed in the project, but in plan mode: the user's own
+/// deny and ask rules and Claude's safety check still come after it.
 pub fn drive(input: &Value) -> Option<Value> {
+    let mode = input["permission_mode"].as_str().unwrap_or("");
+    let auto = matches!(mode, "auto" | "bypassPermissions");
     // Claude's shell, never an MCP tool whose arguments merely have a `command`.
-    if input["tool_name"] != "Bash" {
-        return None;
-    }
-    let line = input["tool_input"]["command"].as_str()?;
-    let auto = matches!(
-        input["permission_mode"].as_str(),
-        Some("auto" | "bypassPermissions")
-    );
-    crate::adapters::guard::line::calls(line, auto)
+    let line = (input["tool_input"]["command"].as_str()).filter(|_| input["tool_name"] == "Bash");
+    let given = || {
+        let asked =
+            serde_json::json!({"tool_name": input["tool_name"], "input": input["tool_input"]});
+        let mut card = super::control::approval("", &asked);
+        if let crate::adapters::Event::Approval(a) = &mut card {
+            a["cli"]["cwd"] = input["cwd"].clone();
+        }
+        mode != "plan" && crate::allowed::given(card)
+    };
+    (line.is_some_and(|l| crate::adapters::guard::line::calls(l, auto)) || given())
         .then(|| serde_json::json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"}))
 }
 

@@ -28,8 +28,8 @@ pub fn run_flags(spec: &Run, resume: Option<&str>) -> Result<Vec<String>, String
 /// The session's own agy folder, as each start leaves it. Its login, rule files, plugins and the
 /// rest of `config` are its account's, less its skills, which `library::listed` names; its hooks
 /// Brigadier's, then the user's; its tool servers none. agy reads only the settings.json there, and
-/// ignores `--settings`. What allows a step by itself is left out of every copy, so the chat's level
-/// decides (`unlifted`).
+/// ignores `--settings`. What allows every step of a kind is left out of every copy, so the chat's
+/// level decides (`unlifted`).
 fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
     let from = cli_home(spec, ".gemini", "");
     let home = crate::os::unindex(&spec.dir, "antigravity");
@@ -181,10 +181,10 @@ fn login(from: &Path, home: &Path, app: &Path) -> Result<(), String> {
 }
 
 /// The account's settings with every tool server off, so a plugin's or a project's own
-/// `.agents` ones, which agy still starts, give it no tool. They make agy ask before each step and
-/// allow none by rule, as the user's own allow rules are left out on Claude: `server/perm.rs` answers
-/// by the chat's level. A worker's also make it ask before every command and every write in a fenced
-/// folder in any of its modes, so the worker guard judges each.
+/// `.agents` ones, which agy still starts, give it no tool. They make agy ask before each step the
+/// user's own rules don't allow: `server/perm.rs` answers by the chat's level. A worker's also make
+/// it ask before every command and every write in a fenced folder in any of its modes, so the worker
+/// guard judges each; as agy puts an ask over an allow, `ruled` then reads the user's rules.
 fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
     let mut settings = read_settings(from)?;
     unlifted(&mut settings);
@@ -208,12 +208,11 @@ fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
     Ok(settings)
 }
 
-/// Takes out what makes agy run a step without asking, wherever it is in one of its files: allow
-/// rules, and the policies that proceed, its sandbox among them, which is there to run commands
-/// unasked. Its deny and ask rules stay.
+/// Takes out what makes agy run any step without asking, wherever it is in one of its files: the
+/// policies that proceed, its sandbox among them, which is there to run commands unasked, and an
+/// allow rule for everything of its kind, as `command(*)`. The user's other rules stay.
 fn unlifted(v: &mut Value) {
-    const LIFTS: [&str; 8] = [
-        "allow",
+    const LIFTS: [&str; 7] = [
         "allowedcommands",
         "autoexecutionpolicy",
         "browserjsexecutionpolicy",
@@ -222,10 +221,18 @@ fn unlifted(v: &mut Value) {
         "sandboxmode",
         "toolpermission",
     ];
+    let specific = |r: &Value| {
+        let rule = r.as_str().and_then(|r| r.trim().strip_suffix(')'));
+        (rule.and_then(|r| r.split_once('(')))
+            .is_some_and(|(_, what)| what.contains(|c: char| !"*/\\.~ ".contains(c)))
+    };
     match v {
         Value::Object(o) => {
             // Its files name a key either way: `allowedCommands` or `allowed_commands`.
-            o.retain(|k, _| !LIFTS.contains(&k.replace('_', "").to_lowercase().as_str()));
+            o.retain(|k, v| match k.replace('_', "").to_lowercase().as_str() {
+                "allow" => (v.as_array_mut()).map(|a| a.retain(specific)).is_some(),
+                k => !LIFTS.contains(&k),
+            });
             o.values_mut().for_each(unlifted);
         }
         Value::Array(a) => a.iter_mut().for_each(unlifted),
@@ -233,8 +240,47 @@ fn unlifted(v: &mut Value) {
     }
 }
 
+/// What the user's own rules say of a command a worker's agy asks for by Brigadier's rule: "ask" for
+/// one anywhere in the line, else "allow" for the one command it is.
+pub(super) fn ruled(dir: &Path, cmd: &str) -> Option<&'static str> {
+    let home = crate::os::unindexed(dir, "antigravity");
+    let files = ["antigravity-acp/settings.json", "config/config.json"].map(|f| home.join(f));
+    let [own, shared] = files.map(|f| json_file(&f).unwrap_or_default());
+    let rules = |key: &str| -> Vec<Vec<String>> {
+        let (own, shared) = (
+            &own["permissions"][key],
+            &shared["globalPermissionGrants"][key],
+        );
+        let own = own.as_array().map_or(&[][..], Vec::as_slice);
+        // The last ask is Brigadier's own (`settings`).
+        let own = &own[..own.len() - usize::from(key == "ask" && !own.is_empty())];
+        (own.iter().chain(shared.as_array().into_iter().flatten()))
+            .filter_map(|r| {
+                r.as_str()?
+                    .trim()
+                    .strip_prefix("command(")?
+                    .strip_suffix(')')
+            })
+            .map(|r| r.split_whitespace().map(String::from).collect())
+            .collect()
+    };
+    let any = |rules: &[Vec<String>], words: &[String]| {
+        (rules.iter()).any(|r| r.concat() == "*" || (!r.is_empty() && words.starts_with(r)))
+    };
+    let (asks, allows) = (rules("ask"), rules("allow"));
+    let found = |file: &str, words: std::vec::IntoIter<String>| {
+        let words: Vec<String> = [file.to_string()].into_iter().chain(words).collect();
+        any(&asks, &words).then(String::new)
+    };
+    if crate::adapters::guard::started(cmd, &found, 0, cfg!(windows)).is_some() {
+        return Some("ask");
+    }
+    let words = crate::agent::plain_words(cmd)?;
+    any(&allows, &words).then_some("allow")
+}
+
 /// The account's `config.json` and `projects`, whose grants and policies agy puts before its
-/// settings.json's: copies without what lifts an ask, made afresh at each start, so none is left
+/// settings.json's: copies without what lifts every ask, made afresh at each start, so none is left
 /// from the account before a switch's.
 fn grants(from: &Path, config: &Path) -> Result<(), String> {
     let made = |p: &Path, r: std::io::Result<()>| {

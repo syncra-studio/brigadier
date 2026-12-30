@@ -3,7 +3,8 @@
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::{antigravity::hooks, guard};
+use crate::adapters::antigravity::{hooks, worker as folder};
+use crate::adapters::guard;
 use brigadier_frames::commands::asked_line;
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
@@ -87,14 +88,18 @@ fn handle_request(st: &mut State, v: Value) {
     }
     // Live Full level, pure `brigadier` CLI calls (on Ask only those that run nothing else), in Auto
     // a worker's own edit or any command the guards passed (its agy asks for every command and each
-    // fenced edit) but a tool call through `brigadier mcp`, which asks as a direct one does, or a
-    // session grant.
-    let worker = !st.fences.is_empty() && !relays(cmd);
+    // fenced edit) but a tool call through `brigadier mcp`, which asks as a direct one does, a
+    // session grant, a yes for the whole project, or the user's own rule.
+    let worker = !st.fences.is_empty() && !cmd.is_empty() && !relays(cmd);
+    let ruled = (worker.then(|| folder::ruled(&st.session_dir, cmd))).flatten();
+    let card = || crate::adapters::antigravity::events::approval(&json!({"toolCall": tc}));
     if st.level == "full"
-        || (st.level == "auto" && !cmd.is_empty() && worker)
+        || (st.level == "auto" && worker && ruled != Some("ask"))
+        || ruled == Some("allow")
         || guard::line::calls(cmd, st.level == "auto")
         || (st.level == "auto" && fenced(&st.fences, tc))
         || grant_covers(&st.grants, tc, cmd)
+        || crate::allowed::given(card())
     {
         respond_perm(st, rid, allow_id);
         return;

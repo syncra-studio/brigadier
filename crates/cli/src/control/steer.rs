@@ -68,6 +68,7 @@ pub fn steer_turn(
     priority: &str,
 ) -> io::Result<Value> {
     let msg = core::message::compose(spec, text, parts.clone(), None).map_err(unsent)?;
+    core::allowed::message(spec, &msg, origin);
     let mut req = json!({"cid": cid, "text": text, "steer": true, "origin": origin});
     // Waiting in its agent's inbox for the turn's end: its bubble comes with its receipt [D65 Q19].
     if priority == "queue" {

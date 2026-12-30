@@ -305,6 +305,8 @@ fn edit(v: &Value) -> Event {
         .filter_map(Value::as_str)
         .collect();
     let mut a = json!({"id": v["id"], "action": "edit", "reason": p["reason"], "paths": paths, "cli": cli(v)});
+    // A yes to a whole root is more than these files, so a project never holds it.
+    a["always"] = p["grantRoot"].is_string().into();
     let root = p["grantRoot"].as_str().map(String::from).or(parent(&paths));
     if let Some(root) = root {
         a["grant"] = json!({"scope": "edits", "pattern": root});

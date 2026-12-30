@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
@@ -10,6 +10,7 @@ import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource } from "../daemon";
 import { useFamilyRows, useOnline } from "../daemon-hooks";
 import type { Session } from "../thread/item";
+import { RowsHere } from "./thread";
 import type { Source } from "../thread/thread";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
 import { answering, approvalPrioritySort, askingWorkers, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers, workerCards } from "../../../shared/cards-state";
@@ -225,16 +226,18 @@ export function useDecisions(id: string, source: Source) {
 
 /**
  * The approvals waiting [D199, D203, D317]: in the composer's place, the field kept hidden under it. Deny with what
- * to do instead [D192], Allow … for this session from Rust's grant structure [D65, D193], Allow once; nothing else
+ * to do instead [D192], a lasting yes from Rust's grant structure [D65, D193], Allow once; nothing else
  * while one waits [D327]. A refusal's error is Rust's, kept with the answer.
  */
 export type Decisions = ReturnType<typeof useDecisions>;
 
 export function SessionApprovals({ id, run, waiting, onEsc }: { id: string; run: Runner; waiting: Decisions; onEsc: CardEsc }) {
   const { approvals, dismiss, error } = waiting;
+  const project = Boolean(use(RowsHere)?.find((row) => row.id === id)?.project);
   return (
     <ApprovalSlot
       session={id}
+      project={project}
       approvals={approvals}
       dismiss={dismiss}
       error={error}

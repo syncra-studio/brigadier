@@ -162,7 +162,8 @@ pub fn standing(spec: &Run) -> Vec<String> {
     };
     // Its thinking as summaries, so thoughts are lines of the work [D752]; no idle compaction (proposed).
     // The computer-use guards, one place for them and the shell's check [D922, D929]; MCP tools
-    // too, for one that runs a device outside Brigadier; a worker's edits, for its worktree guard.
+    // too, for one that runs a device outside Brigadier; a worker's edits, for its worktree guard;
+    // and each tool a card asks about, for what the user allowed in the project.
     // `claude`: the hook may allow a line of `brigadier` commands, which Codex's can't (archived-bench D68).
     let drive = hook("drive claude");
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
@@ -170,7 +171,7 @@ pub fn standing(spec: &Run) -> Vec<String> {
     let allow: Vec<String> = own.chain(super::mcp::skill_reads(spec)).collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
-            {"matcher": format!("^(Bash|Skill|{}mcp__.*)$", if spec.dir.join("worker.json").exists() { "Edit|MultiEdit|Write|NotebookEdit|" } else { "" }), "hooks": [{"type": "command", "command": drive, "timeout": 600}]}]},
+            {"matcher": "^(Bash|Skill|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.*)$", "hooks": [{"type": "command", "command": drive, "timeout": 600}]}]},
         "permissions": {"allow": allow}});
     let step = super::hooks::step(&spec.dir, &hook("step claude"));
     settings["hooks"]["PostToolBatch"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
@@ -295,7 +296,7 @@ fn question(id: &str, r: &Value) -> Event {
 /// A permission prompt as D177's PendingApproval. Its grant is the rule Claude suggests, else the
 /// narrowest that allows this request again, kept for this session only [D167]; the rule rides
 /// along for the answer.
-fn approval(id: &str, r: &Value) -> Event {
+pub(super) fn approval(id: &str, r: &Value) -> Event {
     let (tool, input) = (s(r, &["tool_name"]), &r["input"]);
     let field = |k: &str| s(input, &[k]).to_string();
     let reason = match s(r, &["decision_reason"]) {
@@ -309,7 +310,9 @@ fn approval(id: &str, r: &Value) -> Event {
         .collect();
     let content = (suggested.first()).map(|rule| s(rule, &["ruleContent"]).to_string());
     // The ask names its step, for the thread to find it: allowed, the step reads after its ask.
-    let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"]});
+    let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"],
+        // The user's own rule asks each time, and its safety check too: a project's yes skips neither.
+        "always": matches!(s(r, &["decision_reason_type"]), "rule" | "safetyCheck")});
     // Its own check asks each time, whatever is allowed: no yes covers the next one.
     let mut grant = |scope: &str, pattern: &str, rules: Vec<Value>| {
         if r["suppress_always_allow_rule"] != true {
@@ -377,6 +380,10 @@ fn approval(id: &str, r: &Value) -> Event {
             }
             a["action"] = "network".into();
             a["host"] = self::host(&url).into();
+            // An address whose host isn't what the card reads (`good.com:x@evil.com`).
+            if crate::agent::web_host(&url).as_deref() != Some(self::host(&url)) {
+                a["always"] = true.into();
+            }
         }
         // Its plan mode's end: build the plan, or reply to change it; nothing to grant [D177, §6].
         "ExitPlanMode" => {
@@ -389,6 +396,12 @@ fn approval(id: &str, r: &Value) -> Event {
             let rule = (suggested.first().cloned()).unwrap_or(json!({"toolName": tool}));
             grant("tool", &pattern, vec![rule]);
             a["input"] = format!("{tool} {input}").into();
+            a["exact"] = match tool {
+                "Skill" => format!("Skill {}", field("skill")).into(),
+                "WebSearch" => tool.into(),
+                _ if tool.starts_with("mcp__") => tool.into(),
+                _ => Value::Null,
+            };
         }
     }
     Event::Approval(a)
