@@ -1,0 +1,199 @@
+import { Button } from "../components/button";
+import { cx } from "../components/cx";
+import { ArrowUpRight, Plug, Spinner, Terminal, Warning } from "../icons";
+import { type Agent, planName, runFailure, type State, stateOf } from "../../../shared/accounts";
+import type { Closing } from "./agents";
+import { HERE, PILL } from "./parts";
+import { SetupCode } from "./setup-code";
+
+/** A test prompt's answer: `why` it didn't pass in plain words, what `kind` of problem it is, and its CLI's own words. */
+export type Answer = { passed: boolean; kind?: string; why?: string; reason?: string | null };
+
+/** A card's button: solid, so it reads on any agent's surface. */
+const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background px-3 text-foreground enabled:hover:bg-muted");
+
+/** What stands in an agent's way: in plain words, its CLI's own under them, and the one next step: its `run` again, a new `sign-in`, or a `check`. */
+type Problem = { text: string; raw?: string | null; next: "run" | "sign-in" | "check" };
+
+function problemOf(agent: Agent, label: string, state: State, failed: string | undefined, answer: Answer | undefined, instead: string | undefined): Problem | null {
+  const { setup } = agent;
+  // A sign-in that ended badly yet left the agent signed in is no problem: its test prompt says whether it works.
+  const ended = state === "ready" && setup?.action === "sign-in" ? null : runFailure(setup, label);
+  const free = instead ? ` You can use ${instead} for free instead.` : "";
+  if (failed !== undefined ? state === "install" : ended && setup?.action === "install")
+    return { text: `${label} couldn't be installed. Check your internet, then try again.`, raw: failed ?? setup?.reason, next: "run" };
+  if (failed !== undefined ? state === "signIn" : ended && setup?.action === "sign-in")
+    return { text: `Signing in to ${label} didn't finish. Try again.`, raw: failed ?? setup?.reason ?? setup?.error, next: "run" };
+  if (failed !== undefined || state === "error") return { text: `${label} couldn't be checked. Try again.`, raw: failed ?? agent.error, next: "check" };
+  if (ended) return { text: ended, next: "check" };
+  if (agent.refused) return { text: agent.refused + free, next: "sign-in" };
+  if (state === "noModel") return { text: `You're signed in, but this account has no AI model to use in ${label}.${free}`, next: "sign-in" };
+  if (state !== "ready" || !answer || answer.passed) return null;
+  const { kind, why = `${label} couldn't answer. Try again.`, reason } = answer;
+  return { text: kind === "access" ? why + free : why, raw: reason, next: kind === "access" || kind === "sign-in" ? "sign-in" : "check" };
+}
+
+/**
+ * An agent's card, our shape [D616]: its mark at the top, then its name (with its docs) over how it
+ * stands, and the one thing it needs next. Installed, it takes its own surface, by the name its adapter gives.
+ */
+export function AgentCard({ agent, online, plain = false, starting, closing, settingUp = false, retrying, failed, testing = false, answer, instead, glass = false, onAction, onCancel, onRetry }: {
+  agent: Agent | undefined;
+  online: boolean;
+  /** First-run newcomer mode: use each provider's plain name where it has one. */
+  plain?: boolean;
+  starting: boolean;
+  closing?: Closing | undefined;
+  /** Install ended cleanly and onboarding is handing straight over to sign-in. */
+  settingUp?: boolean;
+  retrying: boolean;
+  failed: string | undefined;
+  /** Its test prompt is out, or about to be [D617]: it doesn't read Connected yet. */
+  testing?: boolean;
+  /** Its test prompt's answer, where one was asked. */
+  answer?: Answer;
+  /** Another agent that works without paying, offered where this account can't use this one. */
+  instead?: string;
+  /** Onboarding's: it says what Connect does and what the agent needs. Over the glow, unbranded (loading, installing) it's see-through, like the other steps' cards. */
+  glass?: boolean;
+  onAction: (action: "install" | "sign-in", byCode?: boolean) => void;
+  onCancel: () => void;
+  onRetry: () => void;
+}) {
+  const state = stateOf(agent);
+  const setup = agent?.setup;
+  const label = (plain ? agent?.plain_label : null) ?? agent?.label ?? "";
+  const waiting = starting || settingUp || state === "running";
+  const problem = agent && !waiting && !testing ? problemOf(agent, label, state, failed, answer, instead) : null;
+  const installing = (starting && state === "install") || setup?.action === "install" || (settingUp && state !== "signIn");
+  const updating = setup?.action === "update";
+  const connected = state === "ready" && !waiting && !testing && !problem;
+  const brand = agent?.brand && state !== "install" && state !== "checking" && !installing ? agent.brand : null;
+  // What the installer adds, by its own name: "<label>, a small free program from … that lets <plain name> work on this computer".
+  const thing = agent?.about ? `${agent.label}, ${agent.about}${agent.plain_label ? ` that lets ${agent.plain_label} work on ${HERE}` : ""}` : agent?.label;
+  const browser = agent?.sign_in && !agent.sign_in_prompts;
+
+  const words = waiting
+    ? installing
+      ? glass
+        ? `Brigadier is installing ${thing}. This takes a minute or two.`
+        : `Installing ${label}…`
+      : updating
+        ? `Updating ${label}…`
+        : "Sign in on the page in your browser, then come back here."
+    : testing
+      ? "Testing connection… This can take up to a minute."
+      : state === "checking"
+        ? "Checking…"
+        : state === "install"
+          ? glass && agent?.install
+            ? `Connect installs ${thing}.`
+            : "Not installed"
+          : glass
+            ? `Found on ${HERE}.${browser ? " Connect opens its sign-in page in your browser." : ""}`
+            : `Found on ${HERE} · Not signed in`;
+
+  const action = agent && state !== "checking" && (state === "install" ? (agent.install ? "install" : null) : agent.sign_in ? "sign-in" : null);
+  const again = problem && (problem.next === "check" || !action || (problem.next === "sign-in" && !browser));
+  return (
+    <li
+      data-state={waiting ? "waiting" : state}
+      data-brand={brand ?? undefined}
+      className={cx(
+        "agent-card flex min-h-36 min-w-0 flex-col gap-4 rounded-settings border p-5",
+        brand ? "border-transparent" : glass ? "border-border bg-fill-subtle" : "border-border bg-card",
+        !online && "opacity-disabled",
+      )}
+    >
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <span className={cx("grid size-8 shrink-0 place-items-center", state === "checking" && "animate-pulse")}>
+          {agent?.mark ? (
+            // Its mark, from its adapter (trusted, built in).
+            <span aria-hidden className="grid size-full place-items-center svg:size-full" dangerouslySetInnerHTML={{ __html: agent.mark }} />
+          ) : (
+            <Terminal className="size-full" />
+          )}
+        </span>
+        {glass && agent?.requirement && <span className="text-end text-xs text-muted-foreground">{agent.requirement}</span>}
+      </div>
+      <div className="mt-auto flex min-w-0 items-end gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <p className="flex min-w-0 items-center gap-1.5 text-lg font-medium">
+            <span className="truncate">{label || " "}</span>
+            {agent?.docs && (
+              <a href={agent.docs} target="_blank" rel="noreferrer" aria-label={glass ? `Open ${label}` : `Open ${label} docs`} className="shrink-0 opacity-50 hover:opacity-100">
+                <ArrowUpRight className="size-icon-md" />
+              </a>
+            )}
+          </p>
+          {problem ? (
+            <div role="alert" className="flex min-w-0 flex-col gap-1 text-xs">
+              <p className={cx("flex min-w-0 gap-1.5", !brand && "text-destructive")}>
+                <Warning className="mt-0.5 size-icon-sm shrink-0" />
+                <span className="min-w-0 break-words">{problem.text}</span>
+              </p>
+              {problem.raw && (
+                <p title={problem.raw} className="line-clamp-2 break-words text-muted-foreground">
+                  Details: {problem.raw}
+                </p>
+              )}
+            </div>
+          ) : connected ? (
+            <p title={agent?.path ?? undefined} className="flex min-w-0 items-center gap-1.5 text-xs">
+              <Plug className="size-icon-md shrink-0" />
+              <span className="truncate font-medium">Connected</span>
+              {(agent?.plan || agent?.how) && <span className="truncate opacity-70">· {agent.plan ? planName(agent.plan) : agent.how}</span>}
+            </p>
+          ) : (
+            <p role={waiting || testing ? "status" : undefined} title={agent?.path ?? undefined} className="flex min-w-0 gap-1.5 text-xs">
+              {testing && <Spinner className="mt-0.5 size-icon-sm shrink-0 animate-spin" />}
+              <span className="min-w-0 break-words opacity-70">{words}</span>
+            </p>
+          )}
+        </div>
+        {waiting ? (
+          // While it runs: a spinner, which reads Cancel under the pointer [D616].
+          <Button
+            variant={null}
+            size={null}
+            aria-label={glass ? `Cancel connecting ${label}` : `Cancel ${installing ? "installing" : "signing in to"} ${label}`}
+            disabled={starting || Boolean(closing)}
+            onClick={onCancel}
+            className={cx(CARD_BUTTON, "group")}
+          >
+            <span className="grid">
+              <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.75 group-enabled:group-hover:invisible">
+                <Spinner className="size-3.25 animate-spin" />
+                {closing === "cancelled" ? "Cancelling…" : installing ? "Installing…" : updating ? "Updating…" : "Signing in…"}
+              </span>
+              <span aria-hidden className="invisible col-start-1 row-start-1 group-enabled:group-hover:visible">
+                Cancel
+              </span>
+            </span>
+          </Button>
+        ) : again ? (
+          <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online || retrying} onClick={onRetry}>
+            {retrying && <Spinner className="size-icon-md animate-spin" />}
+            Retry
+          </Button>
+        ) : (
+          action &&
+          !connected &&
+          !testing && (
+            <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online || retrying || Boolean(closing)} onClick={() => onAction(action)}>
+              {problem ? (problem.next === "run" ? "Retry" : "Sign in again") : glass ? "Connect" : action === "install" ? "Install" : agent?.sign_in}
+            </Button>
+          )
+        )}
+      </div>
+      {/* The browser didn't finish it: a code entered on its page does without. Outside onboarding SetupCode offers it. */}
+      {glass && problem?.next === "run" && action === "sign-in" && Boolean(agent?.code_minutes) && (
+        <Button variant={null} size={null} className={cx(CARD_BUTTON, "self-start")} disabled={!online || Boolean(closing)} onClick={() => onAction("sign-in", true)}>
+          Use a code instead
+        </Button>
+      )}
+      {/* Its page again, a device code to enter on it; or, when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
+      {(state === "running" || !glass) && agent && <SetupCode agent={agent} label={label} run={setup} />}
+    </li>
+  );
+}

@@ -5,12 +5,12 @@ import { CANT_RUN } from "./words";
 export type Agent = {
   name: string;
   label: string;
-  /** First-run copy from the adapter: plain name for newcomers, requirement line, and connected note. */
-  plain_label?: string | null;
-  requirement?: string | null;
+  /** First-run copy from the adapter: plain name for newcomers, what its installer adds, its plan need, whether it works free, and connected note. */
+  plain_label?: string | null; about?: string | null;
+  requirement?: string | null; works_free?: boolean;
   connected_note?: string | null;
   install: boolean;
-  sign_in: string | null; /** Its sign-in asks in its terminal, so it needs one shown. */ sign_in_prompts?: boolean;
+  sign_in: string | null; /** Its sign-in can also go by a one-time code, good for this many minutes. */ code_minutes?: number | null; /** Its sign-in asks in its terminal, so it needs one shown. */ sign_in_prompts?: boolean;
   /** Its mark, one SVG from its adapter [D118, D123]; none: a generic terminal. */
   mark: string | null;
   /** Its card's surface once installed, a theme name (`--agent-card-<brand>`), and its docs page [D616]. */
@@ -37,8 +37,8 @@ export type Agent = {
   outdated?: boolean;
   signed_in?: boolean;
   how?: string | null;
-  /** Its plan where its CLI names one ("max"). */
-  plan?: string | null;
+  /** Its plan where its CLI names one ("max"); `refused`: why that plan can't use it. */
+  plan?: string | null; refused?: string | null;
   /** Each login of an agent that keeps several in one home. */
   logins?: string[];
   models?: {

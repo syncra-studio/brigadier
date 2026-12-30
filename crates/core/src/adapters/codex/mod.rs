@@ -92,14 +92,20 @@ impl Adapter for Codex {
     fn onboarding(&self) -> super::links::Onboarding {
         super::links::Onboarding {
             plain_label: Some("ChatGPT"),
-            requirement: Some("Needs ChatGPT Plus or higher"),
+            about: Some("a small free program from OpenAI"),
+            // help.openai.com/en/articles/11369540: on every plan, Free and Go too.
+            requirement: Some("Works with every plan, the free one too"),
+            works_free: true,
+            no_free_plan: None,
+            code_minutes: Some(15),
             connected_note: None,
             docs: Some("https://developers.openai.com/codex/cli"),
             changelog: Some("https://github.com/openai/codex/releases"),
         }
     }
 
-    /// The device code sign-in: no callback to this computer's browser, so any browser works.
+    /// The device code sign-in: no callback to this computer's browser, so any browser works. The
+    /// fallback here to `accounts().sign_in`, and a phone's way.
     fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {
         Some(("Sign in", &["login", "--device-auth"]))
     }
