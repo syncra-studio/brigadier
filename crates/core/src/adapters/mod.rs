@@ -203,6 +203,11 @@ pub trait Adapter: Sync {
     fn inbox(&self) -> bool {
         false
     }
+    /// Its CLI's own key that queues a message while a turn runs, as an accelerator, two presses as
+    /// "Ctrl+X Enter": there, Enter sends into the running work. None where its Enter waits.
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        None
+    }
     /// Its CLI's own helper processes, by name: never work the agent left running [D105].
     fn helpers(&self) -> &[&str] {
         &[]

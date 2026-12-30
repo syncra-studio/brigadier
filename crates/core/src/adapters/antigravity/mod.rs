@@ -150,6 +150,9 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn queue_key(&self, spec: &Run) -> Option<&'static str> {
+        worker::sends_at_once(spec).then_some("Alt+M")
+    }
     fn steer_waits_for_ack(&self) -> bool {
         true
     }

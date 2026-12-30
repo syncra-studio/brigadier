@@ -257,6 +257,9 @@ impl Adapter for OpenCode {
     fn inbox(&self) -> bool {
         true
     }
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        Some("Ctrl+X Enter")
+    }
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]

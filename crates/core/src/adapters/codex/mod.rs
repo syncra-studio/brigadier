@@ -238,6 +238,9 @@ impl Adapter for Codex {
         server::run(args)
     }
 
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        Some("Tab")
+    }
     fn can(&self) -> Can {
         Can::ALL
     }

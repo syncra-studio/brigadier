@@ -126,6 +126,8 @@ export type ComposerRow = ModelRow & {
   /** `error`: why Rust couldn't send it; the queue waits on it. `editing`: the message pulled back to edit, kept by Rust; any device's. */
   queue?: { paused: boolean; items: RustQueued[]; editing?: { id: string; text: string; parts?: Draft; slot: number; to?: string; shell?: string } | null; /** The `!` commands what waits here goes after. */ running?: string[]; /** Stops so far: a push clicked before one never goes. */ stops?: number; /** A Stop is under way. */ stopping?: boolean } | null;
   steer?: boolean;
+  /** Its CLI's own key that queues a message ("Tab"): with one, Enter goes into the running work; with none it waits. */
+  queue_key?: string | null;
   running?: boolean;
   /** Its carry-on at its usage limit's reset, when due (Rust's `reset`) [C34, D182]. */
   reset?: { due?: number | null; held?: string } | null;

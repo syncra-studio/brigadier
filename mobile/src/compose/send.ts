@@ -5,8 +5,8 @@ import type { Chip as PanelChip } from "../../../app/shared/chips";
 import { body, type Draft, EMPTY_DRAFT, inlineFiles, isEmpty, payload, picksCommand, plainText, sentDraft } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { askEdit, changedFrom, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, queueAdd, type QueuedMessage, queueFailure, steerOp, toArgs, wordsBack } from "../../../app/shared/session/queued";
-import { sendMode, sendWay } from "../../../app/shared/session/send";
+import { askEdit, changedFrom, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, pushOf, queueAdd, type QueuedMessage, queueFailure, steerOp, toArgs, wordsBack } from "../../../app/shared/session/queued";
+import { type SendKey, sendMode, sendWay } from "../../../app/shared/session/send";
 import { prependParts } from "../../../app/shared/session/draft";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
@@ -197,7 +197,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     fileStore.restore(id, tilesOf(kept.parts ?? EMPTY_DRAFT));
   };
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
-  const submit = (other: boolean, chosen?: "now" | "queue"): void => {
+  const submit = (key: SendKey, chosen?: "now" | "queue"): void => {
     const parts = sentParts();
     tellFocus(id);
     // A page pick's picture is in the Mac's own draft, which a message from here can't carry: the pick waits for the Mac.
@@ -242,13 +242,13 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (waitsFor()) return;
     // A file or folder named by its Mac path goes signed, to this session only.
     if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? sayProblem(`A file or folder from your computer goes only to this chat from iPhone, with no To: or /new`) : submitWide(parts, tiles);
-    if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, other);
+    if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, key);
     // With a To:, nothing falls to this session's own send: what waits above the field is this session's.
     if (to) return void (sent.length > 0 && sayProblem("Clear the To: to send what waits to this chat"));
     if (inProject && parts.some(isNew)) return submitNew(parts, tiles);
     if (isEmpty({ parts, attachmentIds: tiles }) && sent.length === 0) {
       // Held with nothing typed, it steers the first queued message [D183].
-      if (other && running && canSteer && items[0]?.state === "queued" && !items[0].shell) steerQueued(items[0].id);
+      if (key !== "enter" && running && canSteer && !commands && items[0]?.state === "queued" && pushOf(items[0], true, false, false) === "steer") steerQueued(items[0].id);
       // Only a page pick waits: it goes with a message from the Mac, so say so rather than do nothing.
       else if (waitingChips.of(id).length > 0) sayProblem("A page pick goes only with a message sent from your computer");
       return;
@@ -260,7 +260,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const filed = tiles.length > 0 || inlineFiles(parts).length > 0;
     // shortcut: an older Mac takes no files in an answer from here (its `hello` doesn't say so), so one with them goes as any message; drop with them.
     const card = openCards.has(id) && (!filed || answerFiles(mac.pk));
-    const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), other, canSteer: canSteer && turning, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
+    const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), key, canSteer: canSteer && turning, queueKey: row?.queue_key, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
     if (mode === "answer") {
       // The card closed first: it comes back to the field, what waited above it too. Refused, only that waits again.
       let closed = false;
@@ -278,25 +278,26 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (!chosen && mode === "now" && paused && items.length > 0) {
       const words = pausedWords(items.length);
       return Alert.alert(words.title, words.body, [
-        { text: words.cancel, onPress: () => submit(other, "queue") },
-        { text: words.confirm, style: "default", onPress: () => submit(other, "now") },
+        { text: words.cancel, onPress: () => submit(key, "queue") },
+        { text: words.confirm, style: "default", onPress: () => submit(key, "now") },
       ]);
     }
     const msg = (mode === "queue" && editing.get()?.qid) || newId();
     goes(parts, sent, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled, draft, sub) : sendNow(message, pulled, mode === "steer", msg, draft, sub)));
   };
   /**
-   * To the worker alone, as the user's own message: steered (Send held, where it can) into its turn; else Rust gives it
+   * To the worker alone, as the user's own message: steered into its turn where Send, or Send held, does that; else Rust gives it
    * now or holds it in this session's queue, "To ‹name›", till that worker's turn is over. Taken, the To: goes; refused,
    * the message and its To: come back [D3006, D3013, D3050].
    */
-  const sendTo = (target: To, parts: Draft["parts"], tiles: string[], other: boolean) => {
+  const sendTo = (target: To, parts: Draft["parts"], tiles: string[], key: SendKey) => {
     if (toSending || toGone) return;
     const [cid, message, draft] = [newId(), plainText(parts), payload(parts, tiles)];
     if (message.startsWith("--")) return sayProblem("A message can't start with --");
     // A steer can't take files from here, nor another worker's mention, which the Mac reads as the target's [allow.rs
     // `send --from`]: with them it goes through the queue.
-    const steer = tiles.length === 0 && !parts.some((part) => typeof part !== "string" && part.kind === "mention" && part.type === "worker") && sendMode(true, other, (lists.get().rows.find((each) => each.id === target.id) as ComposerRow | undefined)?.steer === true) === "steer";
+    const worker = lists.get().rows.find((each) => each.id === target.id) as ComposerRow | undefined;
+    const steer = tiles.length === 0 && !parts.some((part) => typeof part !== "string" && part.kind === "mention" && part.type === "worker") && sendMode(worker?.running === true, key, worker?.steer === true && worker.worker?.kind !== "paused", worker?.queue_key) === "steer";
     // A message pulled back to edit for this worker goes back to its slot; any other goes back to its place.
     const pulled = take();
     const back = pulled?.to === target.id ? pulled : null;

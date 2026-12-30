@@ -17,7 +17,7 @@ use setup::{idle, retuned, unheld};
 
 use crate::adapters::{Delivery, Retune};
 use crate::fold::Fold;
-use crate::message::Message;
+use crate::message::{Message, context::marks::Mark};
 use crate::{Ready, adapters, as_run, cli_version};
 use serde_json::{Value, json};
 use std::{io, thread};
@@ -43,8 +43,11 @@ pub fn send(
     backend: Option<&str>,
     retry_of: Option<&str>,
 ) -> Value {
-    let reply = sent(spec, f, child, call, cid, origin, msg, backend, retry_of);
-    lead::told(spec, origin, &reply);
+    let mut marks = vec![];
+    let reply = sent(
+        spec, f, child, call, cid, origin, msg, backend, retry_of, &mut marks,
+    );
+    lead::told(spec, origin, &marks, &reply);
     reply
 }
 
@@ -59,6 +62,7 @@ fn sent(
     msg: &Message,
     backend: Option<&str>,
     retry_of: Option<&str>,
+    marks: &mut Vec<Mark>,
 ) -> Value {
     crate::handoff::remember(spec, f);
     // Brigadier's renewal right after a turn ended past its line: its own input, never a cut [D10, D76].
@@ -66,7 +70,7 @@ fn sent(
     let origin = if renew { "system" } else { origin };
     // The hand-off sent alone ahead of a native command (below) [D210].
     let ahead = renew && cid.starts_with("ho-");
-    let (led, night) = lead::led(spec, f, origin, msg, retry_of);
+    let (led, night) = lead::led(spec, f, origin, msg, retry_of, marks);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());
     // The user's next turn or Resume, including a resent brief, or a worker's result, uses their
     // pick; a message into a running turn stays with it, the pick waiting for the next [D90, D76;
@@ -117,6 +121,7 @@ fn sent(
             },
             backend,
             None,
+            &mut vec![],
         );
         // With no hand-off to give, a lost conversation starts fresh from the command, as before.
         if reply["error"] != "no_handoff" {

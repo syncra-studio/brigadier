@@ -4,19 +4,15 @@
 use super::{epoch, fresh, hash};
 use crate::{Spec, fold::Fold, write_atomic};
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::path::Path;
 
-/// What a message tells, by session folder: each marker file and its hash, until the message went
-/// through (`told`).
-type Pending = HashMap<PathBuf, Vec<(&'static str, String)>>;
-static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(Default::default);
+/// What one message tells: its marker file and its hash, kept by `told` once the message went through.
+pub struct Mark(&'static str, String);
 
-/// Whether `spec`'s agent doesn't know `text` yet, by what its marker `file` says it was told last.
-/// If so the message says it, and `told` keeps it once that went through.
-pub(crate) fn due(spec: &Spec, f: &Fold, file: &'static str, text: &str) -> bool {
+/// The mark for the message to carry when `spec`'s agent doesn't know `text` yet, by what its
+/// marker `file` says it was told last.
+pub(crate) fn due(spec: &Spec, f: &Fold, file: &'static str, text: &str) -> Option<Mark> {
     let was: Value = (fs::read(spec.dir.join(file)).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
@@ -25,25 +21,19 @@ pub(crate) fn due(spec: &Spec, f: &Fold, file: &'static str, text: &str) -> bool
     let read = (f.replies.get(cid)).is_some_and(|r| r["error"].is_null());
     let knows = read && !fresh(spec, f) && was["epoch"] == epoch(f).as_str();
     let h = hash(text);
-    if knows && was["hash"] == h.as_str() {
-        return false;
-    }
-    let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-    pending.entry(spec.dir.clone()).or_default().push((file, h));
-    true
+    (!knows || was["hash"] != h.as_str()).then_some(Mark(file, h))
 }
 
 /// The message went through: what it told is what the agent knows now. A refused or failed one
 /// leaves it for the next message.
-pub fn told(dir: &Path, reply: &Value) {
-    let now = (PENDING.lock().unwrap_or_else(PoisonError::into_inner)).remove(dir);
-    let Some(now) = now.filter(|_| reply["ok"] == true) else {
+pub fn told(dir: &Path, marks: &[Mark], reply: &Value) {
+    if marks.is_empty() || reply["ok"] != true {
         return;
-    };
+    }
     // The conversation it went to, a fresh one's once it started.
     if let Ok(f) = crate::fold(dir, true) {
         let epoch = epoch(&f.fold);
-        for (file, hash) in now {
+        for Mark(file, hash) in marks {
             let mark = json!({"hash": hash, "epoch": epoch, "cid": reply["cid"]}).to_string();
             let _ = write_atomic(&dir.join(file), mark.as_bytes());
         }
