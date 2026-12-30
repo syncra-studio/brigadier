@@ -97,7 +97,7 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
           : setup?.device_code
             ? `Enter this code in your browser${agent.code_minutes ? ` within ${agent.code_minutes} minutes` : ""}.`
             : agent.code_minutes
-              ? <>Sign in with your browser. {pageLink("Open it again")} or {useCode}</>
+              ? <>Sign in with your browser. {pageLink("Open the page")} or {useCode}</>
               : <>Sign in with your browser. Not working? {pageLink("Get a code", () => setPasting(setup!.id))}.</>
     : testing
       ? "Testing connection… This can take up to a minute."
