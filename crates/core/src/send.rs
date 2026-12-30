@@ -292,10 +292,8 @@ fn sent(
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
     } else {
-        (None, recover::recalled(spec, f, origin, text, command))
+        (None, text.to_string())
     };
-    // Its recovery went in, noted given once delivered; never a pick's, rebirth's or hand-off's.
-    let recovering = change.is_none() && !picking && !reborn && !handoff && sent != text;
     // Settings › Routing's rules hold at every launch: a model one bars is refused, an effort above
     // a cap runs at the cap; a turn already running goes on [D376, D388 Q9 Q10, D392 P9].
     let mut run = match run.ruled(&b) {
@@ -330,12 +328,6 @@ fn sent(
     if running && f.child.as_ref().is_some_and(|c| c.backend != b) {
         return json!({"ok": false, "result": "refused", "error": "another backend's process is running; stop it first"});
     }
-    let delivered = move |reply: Value| {
-        if recovering && reply["ok"] == true {
-            recover::given(spec, f, origin, text, command);
-        }
-        reply
-    };
     let refolded;
     let mut f = f;
     // An agent that doesn't queue takes a message mid-turn only as a steer.
@@ -393,7 +385,7 @@ fn sent(
             let reply = call(req).unwrap_or_else(unanswered);
             // "sent", to an agent that acks: its caller waits for the reply once it holds no lock.
             if reply["error"] != "no_child" {
-                return delivered(reply);
+                return reply;
             }
         }
     } else if running {
@@ -453,7 +445,7 @@ fn sent(
         reply["message"] = "The chat changed while switching. Try again.".into();
     }
     // "sent", as an input's: caller waits outside locks so Stop never waits on a slow start [D66].
-    delivered(reply)
+    reply
 }
 struct Snap(Option<thread::JoinHandle<()>>);
 impl Snap {

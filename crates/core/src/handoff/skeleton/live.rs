@@ -77,7 +77,7 @@ fn sent(spec: &Spec, p: &Past) -> String {
 
 /// What each step of session `id` ran with `brigadier check`, by any path to it, with its last
 /// verdict and where that is, the newest last.
-pub(super) fn checks(id: &str, p: &Past) -> Vec<(String, String)> {
+fn checks(id: &str, p: &Past) -> Vec<(String, String)> {
     let mut checks = Vec::<(String, String)>::new();
     for (i, e) in p.entries.iter().enumerate() {
         if e.from != "tool" {
@@ -138,7 +138,7 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
 
 /// Each slot within its fair share of `max`: one that needs less gives the rest to the others, so
 /// no long slot cuts off those after it.
-pub(super) fn shares(slots: &[String], max: usize) -> String {
+fn shares(slots: &[String], max: usize) -> String {
     let mut caps: Vec<usize> = slots.iter().map(String::len).collect();
     let (mut left, mut open): (usize, Vec<usize>) = (max, (0..slots.len()).collect());
     while !open.is_empty() {

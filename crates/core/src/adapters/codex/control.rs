@@ -140,12 +140,8 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
     open["config"]["features.memories"] = memory.into();
     open["config"]["memories.generate_memories"] = memory.into();
     // Its compaction only past the ceiling of its model's window: Brigadier's rebirth comes
-    // first, and its own catches one turn that keeps growing [D7, D31]. A model whose window isn't
-    // known has none: it compacts at its model's own limit.
-    let m = spec.model.as_deref().unwrap_or_default();
-    if let Some(w) = crate::rebirth::window(spec, "codex", m) {
-        open["config"]["model_auto_compact_token_limit"] = crate::rebirth::ceiling(Some(w)).into();
-    }
+    // first, and its own catches one turn that keeps growing [D7, D31].
+    open["config"]["model_auto_compact_token_limit"] = crate::rebirth::net(spec, "codex").into();
     // Its plan tool, off unless asked for (codex-rs config `tools.update_plan`) [D104, D116].
     open["config"]["tools.update_plan.enabled"] = crate::rebirth::todo().into();
     // Where a rule names Codex, its subagents start on the session's model and capped effort; its

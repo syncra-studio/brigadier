@@ -8,14 +8,11 @@ mod bank;
 mod blocks;
 mod fact;
 mod live;
-mod recovery;
 mod rules;
-mod waiting;
 
 use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
 use self::live::live;
-pub(super) use self::recovery::recovery;
 use self::rules::{rules, user_range};
 use super::Past;
 use super::text::{head_lines, tail_lines};

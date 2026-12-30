@@ -66,8 +66,7 @@ struct Past {
     ran: String,
 }
 
-/// `tails`: a step's output also shows its end, not only its size and reference.
-fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
+fn past(spec: &Spec) -> io::Result<Past> {
     let dir = spec.dir.as_path();
     let mut p = Past::default();
     // Answers as Brigadier gave them, on every agent (Codex logs no answer of its own), kept once
@@ -190,7 +189,7 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
                     .and_then(|i| p.entries.get_mut(i));
                 if let Some(e) = step.filter(|e| e.from == "tool") {
                     e.at = at.clone();
-                    e.out = records::tool_out(&spec.id, &at, o, tails);
+                    e.out = records::tool_out(&spec.id, &at, o);
                 }
             }
             _ => {}
@@ -276,24 +275,6 @@ pub fn renewal(spec: &Spec, f: &Fold, why: &str, last: &Value, from: &str) -> io
 /// A renewal's step when a message comes after its note.
 const FOLLOWS: &str = "The new message follows: take it from here.";
 
-/// What a compaction may drop, rebuilt from the records, for its CLI to give back after it
-/// [session-design-research D101].
-pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
-    // Always return recovery from the hook (a subagent may compact before the main chat, sharing
-    // no boundary); `recall_given` caps the noted count so the next turn doesn't repeat it.
-    let r = recovered(spec, f)?;
-    if !r.is_empty() {
-        open::recall_given(spec, f);
-    }
-    Ok(r)
-}
-
-/// `recall`'s words, without noting them given.
-pub(crate) fn recovered(spec: &Spec, f: &Fold) -> io::Result<String> {
-    let p = past(spec, false)?;
-    Ok(skeleton::recovery(spec, f, &p))
-}
-
 /// The hand-off for session `spec` with fold `f`. `why`: rebirth (the next message follows), cut
 /// (its last turn was stopped mid-way for a fresh context, or its window filled), limited,
 /// unresumable, picked, switched (picked mid-turn, which it carries on) or forked; `from` names where it came from; `last` is its last turn.
@@ -312,7 +293,7 @@ pub fn build(
     pending: &str,
     ahead: bool,
 ) -> io::Result<String> {
-    let p = past(spec, true)?;
+    let p = past(spec)?;
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);

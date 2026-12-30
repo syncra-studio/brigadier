@@ -170,40 +170,6 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
         .collect()
 }
 
-/// Where the compactions whose recovery went in are noted, in the session's folder.
-const RECALLED: &str = "recalled.json";
-
-/// How many of this conversation's compactions had their recovery put back, by its CLI's own hook
-/// or Brigadier's next turn; none for another conversation's, or since a rewind, which may have
-/// dropped it. A hook runs at its compaction's end, which the fold may not have read yet: one
-/// ahead counts, more is stale.
-pub(crate) fn recalled(spec: &Spec, f: &fold::Fold) -> u64 {
-    let v: Value = (std::fs::read(spec.dir.join(RECALLED)).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    let same = v["generation"] == f.generation && v["rewinds"] == f.rewinds.len();
-    let n = (v["done"].as_u64()).filter(|_| same);
-    n.filter(|&n| n <= f.cycle.done + 1).unwrap_or(0)
-}
-
-/// The compaction count that an in-flight or just-finished recall serves, never drifting past
-/// `f.cycle.done + 1` if a CLI fires its post-compaction hook more than once before the boundary.
-fn recall_target(f: &fold::Fold) -> u64 {
-    if f.cycle.running {
-        f.cycle.done + 1
-    } else {
-        f.cycle.done.max(1)
-    }
-}
-
-/// Notes the newest compaction's recovery as given: the one the fold read, or the one ending now.
-pub(crate) fn recall_given(spec: &Spec, f: &fold::Fold) {
-    let n = recall_target(f);
-    let v = serde_json::json!({"generation": f.generation, "rewinds": f.rewinds.len(), "done": n});
-    // A lost write only gives the recovery once more.
-    let _ = crate::write_atomic(&spec.dir.join(RECALLED), v.to_string().as_bytes());
-}
-
 /// The user's `!` commands still running, by their marks: the line and its terminal.
 pub(super) fn commands(spec: &Spec) -> Vec<(String, String)> {
     let marks = std::fs::read_dir(spec.dir.join("commands"))

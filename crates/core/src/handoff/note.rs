@@ -56,15 +56,3 @@ pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> String {
     }
     out
 }
-
-/// Who answered for the user [O50].
-pub(super) fn by(by: &str) -> &str {
-    match by {
-        "parent" => "your lead",
-        "relayed" => "the user, through your lead",
-        "overnight" | "decided" => "Overnight",
-        "review" => "the reviewer",
-        "brigadier" => "Brigadier",
-        other => other,
-    }
-}

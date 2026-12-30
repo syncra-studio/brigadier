@@ -84,7 +84,7 @@ pub(super) fn names(cwd: &str, steps: &[&Entry], seen: &str) -> String {
 }
 
 /// Strips Brigadier's `[From session …]` wrapper and wake instruction from a peer message.
-pub(super) fn peer_body(who: &str, text: &str) -> String {
+fn peer_body(who: &str, text: &str) -> String {
     let body = text
         .starts_with(crate::agent::PEER_HEAD)
         .then(|| text.split_once("]\n\n").or_else(|| text.split_once("]\n")))
@@ -193,7 +193,7 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
 
 /// One-line deterministic receipt for a tool step: what it ran, the files it changed, and its
 /// compact output size with one reference that opens it whole; a step that didn't finish says how.
-pub(super) fn receipt(spec: &Spec, e: &Entry, ends: bool) -> String {
+fn receipt(spec: &Spec, e: &Entry, ends: bool) -> String {
     let (id, cwd) = (spec.id.as_str(), spec.cwd.as_str());
     let first = rel(cwd, e.text.lines().next().unwrap_or(""));
     let files: Vec<&str> = e.files.iter().map(|f| rel(cwd, f)).collect();

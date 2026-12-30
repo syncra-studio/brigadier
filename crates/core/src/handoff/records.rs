@@ -167,23 +167,19 @@ pub(super) fn tool_fail(cutting: &str) -> &'static str {
     }
 }
 
-/// Formats a finished step's output pointer (and optional tail) for `e.out`.
-pub(super) fn tool_out(id: &str, at: &str, o: &str, tails: bool) -> String {
+/// A finished step's output for `e.out`: whole where short, else its size, reference and end.
+pub(super) fn tool_out(id: &str, at: &str, o: &str) -> String {
     let end = super::tail(o, 300);
     let whole = end.len() == o.len();
     let end = end.replace('\n', "\n    ");
-    let mut out = match (tails, whole) {
-        (true, true) => format!("  returned:\n    {end}\n"),
-        _ => format!(
-            "  returned {} lines, {} chars; whole output: `brigadier read {id}#{at}`\n",
-            o.lines().count(),
-            o.chars().count(),
-        ),
-    };
-    if tails && !whole {
-        out += &format!("  it ends:\n    …{end}\n");
+    if whole {
+        return format!("  returned:\n    {end}\n");
     }
-    out
+    format!(
+        "  returned {} lines, {} chars; whole output: `brigadier read {id}#{at}`\n  it ends:\n    …{end}\n",
+        o.lines().count(),
+        o.chars().count(),
+    )
 }
 
 /// What a failed step's output says went wrong, on one line: its first line, or where that only

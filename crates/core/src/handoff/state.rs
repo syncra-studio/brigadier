@@ -85,7 +85,7 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
 }
 
 /// The turn that took the user's newest words (`at`) and was done: its last reply's reference.
-pub(super) fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
+fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
     let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.iter().any(|t| t == at));
     done.and_then(|t| t.texts.last())
 }
@@ -306,7 +306,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
 }
 
 /// What it left running: its own background jobs, and the user's `!` commands.
-pub(super) fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
+fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
     let jobs = open::jobs(spec, f);
     let mut listed: Vec<String> = jobs
         .iter()

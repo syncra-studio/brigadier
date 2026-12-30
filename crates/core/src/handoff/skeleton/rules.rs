@@ -141,7 +141,7 @@ fn only_rule(t: &str) -> bool {
 
 /// A user message that reads as a standing rule, correction or decision; a long one by its
 /// opening, which is what its pinned line keeps.
-pub(super) fn ruling(text: &str) -> bool {
+fn ruling(text: &str) -> bool {
     let text = text.trim_start();
     let open = if text.len() > 1_000 { 500 } else { 1_000 };
     let t = text
