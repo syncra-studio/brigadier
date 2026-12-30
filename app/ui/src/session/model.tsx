@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
-import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, type Retiring, retiringOf, setArgs } from "../../../shared/session/model";
+import { asGroups, choiceOf, loadModels, type ModelRow, modelScope, modelState, type Retiring, retiringOf, setArgs } from "../../../shared/session/model";
 import { loginName as nameLogin, modelSetSettled, pickedLabel as pickedName, trackSet } from "../../../shared/session/start";
-import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
-import { asksSwitch, pickedLine, pickRow, pickState, usePending } from "../../../shared/session/picks";
-import { accountChoices, accountId, maskEmails, nowOn } from "../../../shared/accounts";
+import { takesOver, MODEL_WORDS } from "../../../shared/session/composer";
+import { asksSwitch, choiceOn, loginShown, pickedLine, pickRow, pickState, usePending } from "../../../shared/session/picks";
+import { accountChoices, accountId, maskEmails } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
 import type { PickerUsage } from "../accounts/usage-menu";
@@ -106,7 +106,7 @@ export const useRetiring = (id: string): Retiring | undefined =>
  * The session's model pill [D129, D190]: the list from each agent's last check at once,
  * then fresh [D128]. A pick shows at once as pending and goes to Rust with its op id; the row's `setup_op` reaching that
  * id settles it, and a refusal puts the last value back with Rust's words [D30, D40]. Another agent's model asks
- * "Switch to {name}?" first, and the next message goes to it [D90]. Offline it can't be opened.
+ * "Switch to {name}?" first; it takes over in the middle of the work, else with the next message [D90]. Offline it can't be opened.
  */
 /** `locked`: shown, never changed, as a worker's in its own tab [D293]. */
 export function useSessionModel(id: string, row: ModelRow | undefined, offline: boolean, locked = false): ReactNode {
@@ -177,7 +177,6 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     return () => window.removeEventListener("focus", load);
   }, [missing, scope, offline, starting]);
 
-  const picked = row?.picked;
   const shown = choiceOf(row);
   // No model Rust can name (one started on its CLI's default, which the CLI doesn't report): the pill stays, its agent's,
   // to choose one, never a guessed model [plan D74].
@@ -194,7 +193,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     told.dispatchEvent(new Event("change"));
   });
 
-  const login = pending?.account !== undefined && pending.choice.provider === row?.backend ? accountId(own, pending.account) : loginOf(row, own);
+  const login = loginShown(allAccounts, row?.backend ?? "", row, pending);
   const currentLogin = accountId(own, row?.account ?? "");
   const loginName = (account: string, provider?: string) => nameLogin(allAccounts, groups, row, account, provider);
   /** A model, or `account`, another login of the chat's agent or another provider; Rust keeps a login picked for its models [D226]. */
@@ -223,11 +222,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const disabled = offline || starting || ownGroups === null || locked;
   /** Another login picked: one whose servers and connectors differ asks first, naming them [D225]. */
   const pickLogin = (provider: string, account: string) => {
-    const baseChoice = real?.provider === provider
-      ? real
-      : provider === row?.backend && row?.model
-        ? { provider: row.backend, model: row.model, effort: row.effort ?? null, fast: row.fast === true }
-        : null;
+    const baseChoice = choiceOn(provider, real, row);
     if (!baseChoice) return;
     const mine = ++looked.current;
     if (provider === row?.backend && account === currentLogin) return change(baseChoice, account);
@@ -250,11 +245,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     }
     const other = allAccounts?.find((each) => each.name === provider && each.accounts);
     const otherLogins = other ? accountChoices(other) : [];
-    const active = pending?.choice.provider === provider && pending.account !== undefined
-      ? accountId(other, pending.account)
-      : picked?.backend === provider && picked.account != null
-        ? accountId(other, picked.account)
-        : otherAccounts[provider] ?? nowOn(other);
+    const active = loginShown(allAccounts, provider, row, pending, otherAccounts[provider]);
     if (otherLogins.length < 2 || locked) return { account: active };
     return {
       account: active,
@@ -276,7 +267,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   return (
     <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
-      {pickedLabel && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(pickedLabel)}</span> : null}
+      {pickedLabel && row?.running ? <span className="truncate text-sm text-muted-foreground">{takesOver(pickedLabel)}</span> : null}
       <ModelPill groups={groups ?? []} value={value} currentProvider={row?.backend} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} usageFor={usageFor} login={row?.backend && row.account_label ? { provider: row.backend, name: logins.find((each) => each.value === login)?.label ?? maskEmails(row.account_label) } : undefined} />
       <SwitchAgentDialog
         to={asking && loginName(asking.account, asking.choice.provider)}

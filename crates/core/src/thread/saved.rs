@@ -417,6 +417,10 @@ impl Saved {
                     self.thread.dropped(&item);
                 }
             }
+            // Any output is a sign of life, as `fold_from` takes it.
+            if matches!(frame.kind, crate::log::OUT | crate::log::ERR) {
+                self.thread.fold.last_out = frame.ts;
+            }
             // Per frame, so a damaged one later leaves the fold and its place agreeing.
             (self.pos, self.seq) = (reader.pos, reader.seq);
             // A long log (a first save) is saved as it folds, so its rows never all sit in memory
@@ -427,6 +431,7 @@ impl Saved {
                 self.thread.items.unload();
             }
         }
+        crate::account::drop_gone(dir, &mut self.thread.fold);
         self.thread.project_live();
         for kept in std::mem::take(&mut self.thread.looks) {
             let _ = kept.write(dir);

@@ -35,7 +35,7 @@ export function loginName(accounts: readonly SwitchAgent[] | null | undefined, g
   return who ? `${who} (${label})` : label;
 }
 
-/** The agent or login the next message goes to, named for "‹it› after this turn" [D98]; null when none is picked. */
+/** The agent or login picked to go on, named for "‹it› takes over next"; null when none is picked. */
 export function pickedLabel(row: ModelRow | undefined, groups: readonly ModelGroup[] | null | undefined, nameOf: (account: string, provider: string) => string): string | null {
   const picked = row?.picked;
   if (!picked) return null;

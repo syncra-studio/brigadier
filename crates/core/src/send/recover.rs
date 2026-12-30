@@ -6,7 +6,7 @@ use super::{Call, Running, send};
 use crate::account::{first_run, unavailable_login};
 use crate::fold::{self, Fold, Live};
 use crate::message::{Message, again};
-use crate::{Ready, Spec, adapters, as_run, sweep};
+use crate::{Ready, adapters, as_run, sweep};
 use brigadier_frames::{log, procs};
 use serde_json::{Value, json};
 
@@ -21,31 +21,6 @@ pub(crate) const RECONNECT: &str = "[Your last turn was cut off: the connection 
 
 /// What carries on a turn its agent's or host's death cut, when nobody chose it [D58].
 pub(crate) const DIED: &str = "[Your last turn was cut off: its process ended unexpectedly. Continue from where you left off.]";
-
-/// The next turn's words after a compaction, on any agent: the recovery first, once per compaction
-/// of this conversation, unless its CLI's own hook (Claude's) already put it back
-/// [session-design-research D101]. Never into a running turn, a command, a summary or compaction.
-pub(crate) fn recalled(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) -> String {
-    if !due(spec, f, origin, text, command) {
-        return text.into();
-    }
-    match crate::handoff::recovered(spec, f) {
-        Ok(r) if !r.is_empty() => format!("{r}\n\n{text}"),
-        _ => text.into(),
-    }
-}
-
-/// Notes the recovery `recalled` put in as given, once nothing before the turn's send refuses it.
-pub(crate) fn given(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) {
-    if due(spec, f, origin, text, command) {
-        crate::handoff::open::recall_given(spec, f);
-    }
-}
-
-fn due(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) -> bool {
-    let quiet = command || f.turn.is_some() || matches!(origin, "summary" | "compact");
-    !quiet && !text.is_empty() && f.cycle.done > crate::handoff::open::recalled(spec, f)
-}
 
 /// Carries on a last turn a passing failure or a death nobody chose ended, in the same
 /// conversation, under the command id `fold::reconnect` gives that try, so it goes once
@@ -385,6 +360,7 @@ fn unsent(last: &Value) -> fold::Turn {
         parts: last["parts"].clone(),
         origin: text("origin"),
         backend: text("backend"),
+        switch: last["switch"].clone(),
         ..Default::default()
     }
 }
@@ -409,6 +385,14 @@ fn resend(
     carry(&mut msg, &Back::default());
     let msg = followed(msg, more);
     let carried = turn.parts["back"].clone();
+    // A switch in the middle of work has no words of its own: its hand-off is built again, as a cut's.
+    let wordless = turn.switch["why"] == "picked" && msg.agent.is_empty();
+    let now = wordless.then(|| crate::fold(&spec.dir, true).map(|f| f.fold));
+    let f = match &now {
+        Some(Ok(f)) => f,
+        Some(Err(e)) => return json!({"ok": false, "error": e.to_string()}),
+        None => f,
+    };
     let mut reply = send(
         spec,
         f,
@@ -417,7 +401,7 @@ fn resend(
         &cid,
         &turn.origin,
         &msg,
-        f.picked.is_none().then_some(turn.backend.as_str()),
+        (f.picked.is_none() && !wordless).then_some(turn.backend.as_str()),
         Some(&old),
     );
     (reply["recovered"], reply["cid"]) = ("resent".into(), cid.as_str().into());

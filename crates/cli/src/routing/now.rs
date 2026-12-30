@@ -4,36 +4,11 @@
 use super::place::{Snapshot, place_in};
 use super::*;
 
-/// Why an entry can't run, using an already-loaded `settings.json` snapshot.
-fn why_off(
-    snap: &Snapshot,
-    groups: &[Value],
-    rules: &[Value],
-    agent: &str,
-    id: &str,
-) -> Option<&'static str> {
-    if !groups.iter().any(|g| g["provider"] == agent) {
-        return Some("its agent is off or not set up");
-    }
-    if settings::models_off_in(&snap.settings, agent)
-        .iter()
-        .any(|m| m == id)
-    {
-        return Some("hidden in Settings");
-    }
-    if model_of(groups, agent, id).is_none() {
-        return Some("its agent doesn't list it now");
-    }
-    if barred(rules, agent, id) {
-        return Some("barred by your rule");
-    }
-    None
-}
-
 /// Structured state for one entry: text summary, `off` flag, and raw quota fields for UsageBar UI.
 fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Value, bool) {
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
-    if let Some(why) = why_off(snap, groups, rules, agent, id) {
+    if let Some(why) = why_off(&snap.settings, groups, rules, agent, id) {
+        let why = why.trim_start_matches("can't run (").trim_end_matches(')');
         return (json!({"text": capital(why), "off": true}), true);
     }
     let Some(a) = adapters::get(agent) else {

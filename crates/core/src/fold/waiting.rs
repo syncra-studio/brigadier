@@ -34,6 +34,17 @@ impl Turn {
 }
 
 impl Fold {
+    /// A Stop between turns ends the wait to resume the one the network cut [D339], and a switch
+    /// under way, unless it's that switch's own stop of the agent it replaces.
+    pub(super) fn halt(&mut self, by: &Value) {
+        if let Some(l) = self.last.as_mut().filter(|_| self.turn.is_none()) {
+            l["halted"] = true.into();
+            if by != "handoff" {
+                l["left"] = true.into();
+            }
+        }
+    }
+
     /// Its CLI started a turn. One while a turn is open joins it: the message its last turn left
     /// is that turn's, and a ⌘Enter split's next start is the same block [D75 T1, D73].
     pub(super) fn turn_started(&mut self, ts: u64) {

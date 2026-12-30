@@ -6,11 +6,10 @@ use crate::handoff::estimate::tokens;
 use serde_json::Value;
 use std::path::Path;
 
-/// The most a line, and the whole list, may hold, in estimated tokens; and its lines. Past them a
-/// new line is refused with the usage, never dropped silently; every hand-off carries them all.
+/// The most a line, and the whole list, may hold, in estimated tokens. Past them a new line is
+/// refused with the usage, never dropped silently.
 pub const LINE: usize = 100;
 pub const ALL: usize = 6_000;
-pub const LINES: usize = 60;
 
 /// One kept line: its immutable id, its words, and when they were written (ms; 0 unknown).
 pub struct Line {
@@ -69,14 +68,8 @@ pub fn refused(list: &[Line], replacing: Option<&str>, text: &str) -> Option<Str
         ));
     }
     let others = list.iter().filter(|l| Some(l.id.as_str()) != replacing);
-    let (count, sum) = others.fold((0, 0), |(c, s), l| (c + 1, s + tokens(&l.text)));
-    let usage = format!("{count}/{LINES} lines, {sum}/{ALL} estimated tokens in use");
-    if count + 1 > LINES {
-        return Some(format!(
-            "the kept list is at its line limit ({usage}): drop a line first"
-        ));
-    }
+    let sum: usize = others.map(|l| tokens(&l.text)).sum();
     (sum + n > ALL).then(|| {
-        format!("the kept list would pass its token limit ({usage}; this line adds {n}): drop or shorten a line first")
+        format!("the kept list would pass its token limit ({sum}/{ALL} in use; this line adds {n}): drop or shorten a line first")
     })
 }

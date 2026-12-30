@@ -10,7 +10,13 @@ use serde_json::Value;
 const REVIEWS: usize = 8;
 
 /// The sections after the workers: reviews, open cards, and `You now` (using destination `to` and `model` when switching so state is true).
-pub(super) fn section(spec: &Spec, f: &Fold, p: &Past, to: Option<(&str, Option<&str>)>) -> String {
+pub(super) fn section(
+    spec: &Spec,
+    f: &Fold,
+    p: &Past,
+    to: Option<(&str, Option<&str>)>,
+    view: bool,
+) -> String {
     let mut out = String::new();
     // Each worker's review, from its own link: verdict, findings and how they were answered.
     let reviews: Vec<String> = open::workers(&spec.dir, &p.entries)
@@ -69,12 +75,12 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past, to: Option<(&str, Option<
         out += &format!("- {older} older: `brigadier sessions`\n");
     }
 
-    out + &now(spec, f, to)
+    out + &now(spec, f, to, view)
 }
 
 /// What waits on the user now: the turn's cards and approvals, and kept cards; what it runs on, and
-/// its subagents still running.
-pub(super) fn now(spec: &Spec, f: &Fold, to: Option<(&str, Option<&str>)>) -> String {
+/// in a live `view`, its subagents still running: a hand-off ends them (`state::running`).
+fn now(spec: &Spec, f: &Fold, to: Option<(&str, Option<&str>)>, view: bool) -> String {
     // Only the user's: a request routed to a parent, a reviewer or Brigadier isn't theirs to answer.
     let asks =
         (f.turn.as_ref()).map_or(0, |t| t.asks.values().filter(|r| r["to"].is_null()).count());
@@ -113,7 +119,7 @@ pub(super) fn now(spec: &Spec, f: &Fold, to: Option<(&str, Option<&str>)>) -> St
     let on = format!("{backend} {model}").trim().to_string();
     out += &format!("- You run on {on}{effort}\n");
     // A subagent can outlive its turn, whose calls are gone: then only its id is known.
-    let subs: Vec<String> = (f.agents.iter())
+    let subs: Vec<String> = (f.agents.iter().filter(|_| view))
         .map(
             |id| match f.calls.iter().rfind(|c| c["id"] == id.as_str()) {
                 Some(c) => one(c["description"].as_str().unwrap_or("a subagent"), 60),

@@ -21,7 +21,6 @@ pub fn run(args: &[String]) -> bool {
         #[cfg(unix)]
         "shell" => shell(second),
         "step" => step(),
-        "recall" => recall(),
         "edit" => edit(),
         "agy" => agy(second),
         _ => return false,
@@ -149,24 +148,6 @@ fn step() {
     let input = input();
     if let Some(dir) = session().filter(|_| !input["agent_id"].is_string()) {
         let _ = brigadier::queue::step(&dir);
-    }
-}
-
-/// A compaction ended: the note's parts it may have dropped go back in [session-design-research D101].
-fn recall() {
-    drain();
-    let dir = session();
-    let at = dir
-        .as_deref()
-        .and_then(|d| Some((d.parent()?.parent()?, d.file_name()?.to_str()?)));
-    let text = at.and_then(|(data, id)| {
-        let spec = brigadier_core::load(data, id).ok()?;
-        let f = brigadier_core::fold(&spec.dir, true).ok()?.fold;
-        brigadier_core::handoff::recall(&spec, &f).ok()
-    });
-    if let Some(text) = text {
-        let hook = json!({"hookEventName": "SessionStart", "additionalContext": text});
-        println!("{}", json!({ "hookSpecificOutput": hook }));
     }
 }
 

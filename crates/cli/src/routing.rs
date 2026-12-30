@@ -36,7 +36,9 @@ pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, rooms, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
 pub(crate) use retry::plan as retry;
-use rules::{FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, rules_of, unusable};
+use rules::{
+    FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, rules_of, unusable, why_off,
+};
 pub(crate) use rules::{launch, picks};
 pub(crate) use sync::{on_start_note, record_launch, updated as jobs_updated};
 pub use sync::{pass, stamp};
@@ -44,8 +46,9 @@ pub(crate) use words::said;
 
 const FILE: &str = "routing.json";
 const RESERVED: &str = "reservations.json";
-/// How long a hold with no known reset waits: the shortest plan window (proposed, as D51's).
-const SKIP_MS: u64 = 5 * 3600 * 1000;
+/// How long a hold with no known reset waits, and an account at its limit is skipped by an automatic
+/// pick when its CLI gave no reset time: the shortest plan window (proposed, D51).
+pub(crate) const SKIP_MS: u64 = 5 * 3600 * 1000;
 
 fn read(path: &Path) -> Value {
     fs::read(path)
@@ -140,19 +143,23 @@ pub(crate) fn check_unchecked(data: &Path, cwd: &str) {
 /// run on; None where it has none.
 pub(crate) fn default_model(data: &Path, me: &str, agent: &str) -> Option<String> {
     let groups = groups(data, Some(me));
-    let rules = table(data, &groups)["rules"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let rules = rules_of(&table(data, &groups));
+    default_in(data, &groups, &rules, agent).map(String::from)
+}
+
+fn default_in<'a>(
+    data: &Path,
+    groups: &'a [Value],
+    rules: &[Value],
+    agent: &str,
+) -> Option<&'a str> {
     let mut all: Vec<&Value> = (groups.iter().filter(|g| g["provider"] == agent))
         .flat_map(|g| g["models"].as_array().into_iter().flatten())
         .collect();
     all.sort_by_key(|m| m["default"] != true);
-    let ok = |id: &&str| rules::allowed(data, &groups, &rules, agent, id).is_ok();
     all.iter()
         .filter_map(|m| m["id"].as_str())
-        .find(ok)
-        .map(String::from)
+        .find(|id| allowed(data, groups, rules, agent, id).is_ok())
 }
 
 /// The agents and models the user lets work run on: on, installed, set up, none hidden [D2079,
@@ -208,7 +215,6 @@ pub(crate) fn name_of(data: &Path, me: &str, agent: &str, id: &str) -> Option<St
 /// The table [C5]: the user's jobs (the seeds until the first save), rules, and the switches for
 /// Routing and review.
 fn table(data: &Path, groups: &[Value]) -> Value {
-    jobs::scores::use_dir(data);
     let saved = renamed::settled(data, groups);
     let now = jobs::held::settle(&saved, groups);
     json!({"jobs": now.jobs, "news": now.news, "rules": rules_of(&saved),
@@ -450,8 +456,8 @@ pub(crate) fn asked(asked: &Value, ran: &Value) -> Option<String> {
     differs.then(|| format!("Asked for {}", words.join(" · ")))
 }
 
-/// Lead backups in the user's order, independent of the model chosen for the chat.
-/// A full legacy table may have no room for the new job.
+/// Lead backups in the user's order, independent of the model chosen for the chat; with Routing
+/// off, each other agent's default. A full legacy table may have no room for the new job.
 pub(crate) fn after(
     data: &Path,
     agent: &str,
@@ -459,31 +465,34 @@ pub(crate) fn after(
 ) -> Result<Vec<(String, String, Option<String>)>, String> {
     let groups = groups(data, Some(session));
     let t = table(data, &groups);
-    if t["on"] == false {
-        return Err("Routing is off, so work stays on its own agent.".into());
-    }
     let rules = t["rules"].as_array().map_or(&[][..], Vec::as_slice);
     let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let job = jobs::by_id(all, jobs::ORCHESTRATE_ID)
-        .or_else(|| jobs::by_id(all, jobs::CODE_ID))
-        .ok_or("Choose backup models for the lead in Settings › Routing.")?;
-    let found: Vec<_> = job["entries"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let (entries, none) = if t["on"] == false {
+        let none = "No other agent is on and set up with a model you allow.".to_string();
+        (off::nexts(data, &groups, rules, agent), none)
+    } else {
+        let job = jobs::by_id(all, jobs::ORCHESTRATE_ID)
+            .or_else(|| jobs::by_id(all, jobs::CODE_ID))
+            .ok_or("Choose backup models for the lead in Settings › Routing.")?;
+        let none = format!(
+            "No other agent is eligible. Add an allowed model from another agent to {} in Settings › Routing.",
+            job["name"].as_str().unwrap_or("Its job")
+        );
+        (job["entries"].as_array().cloned().unwrap_or_default(), none)
+    };
+    let found: Vec<_> = (entries.iter())
         .filter(|e| e["agent"] != agent)
         .filter_map(|e| {
             let (a, id) = (str_of(e, "agent"), str_of(e, "model"));
             let m = allowed(data, &groups, rules, a, id).ok()?;
             let (effort, _) = effort_of(rules, a, m, e["effort"].as_str()).ok()?;
+            // Said outright: the effort the chat last had on that agent was for another model.
+            let effort = effort.or(m["default_effort"].as_str().map(String::from));
             Some((a.to_string(), id.to_string(), effort))
         })
         .collect();
     if found.is_empty() {
-        return Err(format!(
-            "No other agent is eligible. Add an allowed model from another agent to {} in Settings › Routing.",
-            job["name"].as_str().unwrap_or("Its job")
-        ));
+        return Err(none);
     }
     Ok(found)
 }

@@ -247,21 +247,12 @@ static REBIRTHS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 /// Sessions whose last rebirth tries failed: its rebirth kind, how many in a row, and when the next may run.
 static FAILS: Mutex<BTreeMap<String, (String, u32, Instant)>> = Mutex::new(BTreeMap::new());
 
-/// Starts each rebirth Rust found due [D88, D108]: a last turn ended past its threshold, or one its
-/// window refused. Its fixed command id keeps a repeat or a racing pass to one.
+/// Starts each rebirth Rust found due [D88, D108]: a last turn its window refused, or a switch in
+/// the middle of work. Its fixed command id keeps a repeat or a racing pass to one.
 pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
-    // A renewal after a turn's end leaves a waiting message to start the fresh conversation [D10].
-    let waits = |r: &Value| {
-        r["queue"]["items"]
-            .as_array()
-            .is_some_and(|i| !i.is_empty())
-            && r["queue"]["paused"] != true
-    };
     // An archived session renews once restored, as its limit moves on.
     let archived = |r: &Value| !matches!(r["archived"], Value::Null | Value::Bool(false));
-    let due = |r: &Value| {
-        !r["rebirth"].is_null() && !archived(r) && !(r["rebirth"] == "renew" && waits(r))
-    };
+    let due = |r: &Value| !r["rebirth"].is_null() && !archived(r);
     // A stricter level ("switch") clears an earlier renew/cut backoff so its first try never waits [D17],
     // while repeated failures of the same kind still back off.
     lock(&FAILS).retain(|id, (k, _, _)| {

@@ -180,11 +180,59 @@ fn began_past(spec: &Spec, f: &Fold) -> bool {
     c.is_some_and(|c| c["redo"] == true && c["start"].as_u64().is_some_and(|s| s >= line(spec, f)))
 }
 
+/// Whether it can go on after `last`: not at a usage limit, a sign-in or a refused resume, nor past
+/// a window that refused it, the loop guard's stop or the user's Stop or Pause or a lead's stop
+/// [C76].
+fn runs(f: &Fold, last: &Value) -> bool {
+    let blocked = f.limit.is_some() || f.sign_in.is_some() || f.refused.is_some();
+    let window = last["outcome"] == "failed" && last["why"] == "context";
+    // A turn the user stopped or paused, or a lead stopped, stays as they left it, a pick waiting
+    // or not [D95].
+    let left = matches!(last["reason"].as_str(), Some("user" | "pause" | "lead"));
+    !blocked && !window && !left && last["reason"] != "stall"
+}
+
+/// The id of Brigadier's ask that turn `id` hands over to the agent picked while it ran: in the
+/// log, it says the turn was asked, once and past a restart.
+pub fn ask_id(id: &str) -> String {
+    format!("{ASK}{id}")
+}
+pub(crate) const ASK: &str = "hand-";
+
+/// Whether turn `id` was asked to hand over, or is one its CLI started from that ask.
+fn asked(f: &Fold, id: &Value) -> bool {
+    let id = id.as_str().filter(|id| !id.is_empty());
+    id.is_some_and(|id| id.starts_with(ASK) || f.cids.contains_key(&ask_id(id)))
+}
+
+/// Whether the last turn ended as asked, for the agent picked, and nothing carried it on yet:
+/// never past the user's Stop, nor at a limit. One that never read the ask ended on its own.
+pub fn handed(f: &Fold) -> bool {
+    let last = f.last.as_ref().filter(|_| f.turn.is_none());
+    last.is_some_and(|l| {
+        let ids = [&l["id"], &l["of"]];
+        let carried = |id: &&Value| id.as_str().is_some_and(|id| f.carried.contains_key(id));
+        let unread = |id: &Value| id.as_str().is_some_and(|id| f.unread(&ask_id(id)));
+        l["outcome"] == "done"
+            && l["left"] != true
+            && runs(f, l)
+            && ids.iter().any(|id| asked(f, id) && !unread(id))
+            && !ids.iter().any(carried)
+    })
+}
+
+/// Whether the user may still be picking: several picks close together are one switch.
+pub fn settling(f: &Fold, due: &str) -> bool {
+    let at = f.picked.as_ref().map_or(0, |p| p.at);
+    (due == "hand_over" || handed(f)) && now_ms().abs_diff(at) < 5_000
+}
+
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
-/// "switch" for a running turn a stricter level stops, or the turn cut for that [D17]; "late" for
-/// an old summary turn still open; none otherwise: a turn past its threshold finishes, and the
-/// next input renews [D7, D10]; another agent or login picked waits for the next input too
-/// [session-design-research D99]. A stopped or paused session is left as the user left it.
+/// "hand_over" for a running turn to be asked to end for the agent or login picked; "switch" once
+/// it did, for a running turn a stricter level stops, or the turn cut for that [D17]; "back" for
+/// one that handed over to a pick since taken back; "late" for an old summary turn still open;
+/// none otherwise: a turn past its threshold finishes, and the next input renews [D7, D10]. A
+/// stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if let Some(t) = f.turn.as_ref() {
         // One a version before 0.2.0 left open: nothing reads its summary any more, so it's
@@ -198,9 +246,19 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let calm = !t.stopping && t.question.is_none() && t.began;
         let calm = calm && t.asks.is_empty() && f.waiting.iter().all(|w| w.inbox);
         // Only a stricter level, picked, held or a night ended, stops it, not waiting for the
-        // running tool [D17, D166, C39]. A model, an effort or a wider level goes on live [D17];
-        // another agent or login picked waits for the next input [session-design-research D99].
-        return (calm && stricter(spec, f, t)).then_some("switch");
+        // running tool [D17, D166, C39]. A model, an effort or a wider level goes on live [D17].
+        if calm && stricter(spec, f, t) {
+            return Some("switch");
+        }
+        // Another agent or login picked: asked once its subagents are back, as they can't move.
+        let of = [&t.id, &t.of].map(|id| json!(id));
+        let hands = (f.picked.as_ref()).is_some_and(|p| p.at > 0)
+            && !of.iter().any(|id| asked(f, id))
+            && f.agents.is_empty()
+            && t.origin != "compact"
+            && !compacting(f)
+            && adapters::get(&t.backend).is_some_and(|a| a.can().steer);
+        return (calm && hands).then_some("hand_over");
     }
     // The last turn: the window refused it, Brigadier stopped it for this, or this rebirth's own
     // input provably never reached a CLI; one that may have, isn't sent twice [D54]. The user's
@@ -218,6 +276,13 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let stopped = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
     if stopped && f.switched {
         return Some("switch");
+    }
+    // It said where it stands: the one picked goes on, once what it left running ended.
+    if handed(f) {
+        return match f.picked.is_some() {
+            true => (!busy(f) && !jobs(spec, f)).then_some("switch"),
+            false => Some("back"),
+        };
     }
     let refused = last["outcome"] == "failed" && last["why"] == "context" && again_last(f, last);
     let lost = last["switch"]["why"] == "cut" && last["never_ran"] == true;

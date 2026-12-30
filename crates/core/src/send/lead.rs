@@ -10,14 +10,14 @@ use crate::{
         context::{led as join, marks},
     },
     reset::LIMIT_RESET,
-    switch::STRICTER,
+    switch::{BACK, STRICTER},
 };
 
 /// Whether this input carries on a turn cut off or stopped, whose own message says what it owes.
 fn carries_on(msg: &Message, retry_of: Option<&str>) -> bool {
     retry_of.is_some()
         || !msg.parts.is_null()
-        || ["", CONTINUE, RECONNECT, DIED, LIMIT_RESET, STRICTER].contains(&msg.text.as_str())
+        || ["", CONTINUE, RECONNECT, DIED, LIMIT_RESET, STRICTER, BACK].contains(&msg.text.as_str())
 }
 
 /// The message as led, if it is, and Overnight's line alone, for a fresh conversation's hand-off.

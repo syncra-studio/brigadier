@@ -11,7 +11,7 @@ mod ask;
 mod carry;
 mod text;
 pub(super) use carry::unchosen;
-pub use carry::{RECONNECTS, host_died, reconnect};
+pub use carry::{RECONNECTS, host_died, reconnect, resumable};
 use text::{ask_text, first_question, reply_preview};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -41,16 +41,6 @@ pub fn status(fold: &Fold, live: &Live) -> Value {
            "undelivered": undelivered, "dup_cids": dups, "unknown": fold.unknown, "compactions": fold.compactions,
            "items": fold.items, "backend": fold.backend, "resume": fold.resume, "versions": fold.versions,
            "account": fold.accounts.get(&fold.backend), "switchable": switchable(fold)})
-}
-
-/// The last turn ended on the user's Stop and nothing ran since, background jobs or not: Resume
-/// carries it on [D373, D2004]. Not a summary turn: its Stop ended its renewal too [D95, D102].
-pub fn resumable(fold: &Fold, state: &str) -> bool {
-    matches!(state, "stopped" | "idle_jobs")
-        && fold.turn.is_none()
-        && (fold.last.as_ref()).is_some_and(|l| {
-            l["outcome"] == "stopped" && l["reason"] != "handoff" && l["origin"] != "summary"
-        })
 }
 
 impl Fold {
@@ -283,6 +273,7 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         _ if turn.is_some() && !fold.handoffs.is_empty() => fold.tab_notice()?,
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.
         _ if turn.is_some() || fold.finished == 0 || fold.last.is_none() => return None,
+        _ if crate::rebirth::handed(fold) => return None, // the next agent goes on by itself
         // A quiet turn's end is no news [D119]; a summary's tells the done turn it served, once [D92].
         "idle" | "idle_jobs" if fold.last.as_ref().is_some_and(|l| l["quiet"] == true) => {
             let served = crate::summary::served(fold).filter(|l| l["outcome"] == "done")?;

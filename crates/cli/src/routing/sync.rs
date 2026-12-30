@@ -14,9 +14,10 @@ use std::sync::Mutex;
 use std::thread;
 
 static SYNCING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-/// Last `routing.json` stamp observed per session id in this daemon process.
+/// Last `told_stamp` observed per session id in this daemon process.
 static CHECKED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
-/// The same for the effort caps, kept apart so a steer that has to wait never asks for them again.
+/// The last `routing.json` stamp for the effort caps, kept apart so a steer that has to wait never
+/// asks for them again.
 static CAPPED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
 
 /// What the picks were last worked out from, as `settle` saw it.
@@ -38,6 +39,13 @@ fn stamp_of(path: &Path) -> u64 {
 /// Change stamp for `routing.json` alone.
 fn file_stamp(data: &Path) -> u64 {
     stamp_of(&data.join(FILE))
+}
+
+/// Change stamp for all a lead is told: `routing.json` and what turns an extension on or off.
+fn told_stamp(data: &Path) -> u64 {
+    let mods = core::mods::dir(data);
+    let ext = ["simulators", "mockups"].map(|m| stamp_of(&mods.join(m).join("state.json")));
+    file_stamp(data) ^ stamp_of(&data.join("settings.json")) ^ ext[0] ^ ext[1].rotate_left(1)
 }
 
 /// Works out Brigadier's picks again when the scores, the agents or the table changed, so a move is
@@ -296,14 +304,14 @@ pub(crate) fn on_start_note(data: &Path, sid: &str) -> String {
     format!("\n\n{}", diff_note(data, &state, &now, &all))
 }
 
-/// Daemon pass: whenever `routing.json` changed, gives each running turn the effort caps, and steers
-/// a concise CRUD update into any currently running lead session's open turn (`priority: "next"` /
-/// `turn/steer` / `/synthetic`).
+/// Daemon pass: whenever `routing.json` changed, gives each running turn the effort caps, and for
+/// that or an extension turned on, steers a concise update into any currently running lead
+/// session's open turn (`priority: "next"` / `turn/steer` / `/synthetic`).
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     jobs::scores::maybe_refresh(data);
     settle(data);
-    let cur = file_stamp(data);
-    if cur == 0 {
+    let (cur, all) = (file_stamp(data), told_stamp(data));
+    if all == 0 {
         return;
     }
     let mut targets = vec![];
@@ -319,7 +327,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
             if archived || row["state"] != "working" {
                 continue;
             }
-            if map.get(id).copied() == Some(cur) {
+            if map.get(id).copied() == Some(all) {
                 continue;
             }
             targets.push((id.clone(), row["worker"].is_null()));
@@ -333,7 +341,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         thread::spawn(move || {
             let _going = going;
             let had = (CAPPED.lock().unwrap().as_ref()).and_then(|m| m.get(&sid).copied());
-            let capped = had == Some(cur) || recap(&data, &sid);
+            let capped = cur == 0 || had == Some(cur) || recap(&data, &sid);
             if capped {
                 let mut seen = CAPPED.lock().unwrap();
                 seen.get_or_insert_with(BTreeMap::new)
@@ -343,7 +351,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
             if capped && told {
                 let mut seen = CHECKED.lock().unwrap();
                 seen.get_or_insert_with(BTreeMap::new)
-                    .insert(sid.clone(), cur);
+                    .insert(sid.clone(), all);
             }
         });
     }

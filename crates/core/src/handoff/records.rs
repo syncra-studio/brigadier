@@ -61,6 +61,7 @@ pub(super) fn carry_input(
         carried.clear();
     } else if !carried.is_empty()
         && (item["retry_of"].is_string()
+            || item["cid"].as_str().is_some_and(|c| c.starts_with("rb-"))
             || matches!(
                 item["switch"]["why"].as_str(),
                 Some("limited" | "cut" | "switched")
@@ -167,23 +168,60 @@ pub(super) fn tool_fail(cutting: &str) -> &'static str {
     }
 }
 
-/// Formats a finished step's output pointer (and optional tail) for `e.out`.
-pub(super) fn tool_out(id: &str, at: &str, o: &str, tails: bool) -> String {
+/// A finished step's output for `e.out`: whole where short, else its size, reference and end.
+pub(super) fn tool_out(id: &str, at: &str, o: &str) -> String {
     let end = super::tail(o, 300);
     let whole = end.len() == o.len();
     let end = end.replace('\n', "\n    ");
-    let mut out = match (tails, whole) {
-        (true, true) => format!("  returned:\n    {end}\n"),
-        _ => format!(
-            "  returned {} lines, {} chars; whole output: `brigadier read {id}#{at}`\n",
-            o.lines().count(),
-            o.chars().count(),
-        ),
-    };
-    if tails && !whole {
-        out += &format!("  it ends:\n    …{end}\n");
+    if whole {
+        return format!("  returned:\n    {end}\n");
     }
-    out
+    format!(
+        "  returned {} lines, {} chars; whole output: `brigadier read {id}#{at}`\n  it ends:\n    …{end}\n",
+        o.lines().count(),
+        o.chars().count(),
+    )
+}
+
+/// How a subagent's answer opens in `e.out`.
+pub(super) const ANSWERED: &str = "answered: ";
+
+/// A finished subagent's answer for `e.out`, on one line: whole up to 1,000 characters, else its
+/// start and end.
+pub(super) fn answer(o: &str) -> String {
+    let o = o.split_whitespace().collect::<Vec<_>>().join(" ");
+    match o.chars().count() > 1_000 {
+        true => format!("{ANSWERED}{} …{}", head(&o, 700), super::tail(&o, 300)),
+        false => format!("{ANSWERED}{o}"),
+    }
+}
+
+/// Whether a step's command may have changed something: neither a look, a test nor a build.
+pub(super) fn changes(item: &serde_json::Value) -> bool {
+    let ran = [&item["command"], &item["input"]];
+    let ran = ran.iter().find_map(|v| v.as_str()).unwrap_or("");
+    let looks = |part: &String| {
+        let mut words = part.split_whitespace();
+        match words.next().unwrap_or("") {
+            "git" => words.find(|w| !w.starts_with('-')).is_some_and(|sub| {
+                matches!(
+                    sub,
+                    "status" | "log" | "diff" | "show" | "blame" | "rev-parse" | "rev-list"
+                )
+            }),
+            "cd" | "echo" | "sleep" | "sort" | "uniq" | "cut" | "tr" | "jq" | "diff" | "stat"
+            | "du" | "df" | "ps" | "lsof" | "date" | "test" | "[" | "" => true,
+            _ => false,
+        }
+    };
+    match item["step"].as_str() {
+        Some("edit") => true,
+        Some("run") => {
+            !crate::fold::runs::tests_or_builds(ran)
+                && !brigadier_frames::commands::programs(ran).iter().all(looks)
+        }
+        _ => false,
+    }
 }
 
 /// What a failed step's output says went wrong, on one line: its first line, or where that only

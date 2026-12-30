@@ -24,6 +24,10 @@ pub struct Picked {
     pub from_label: String,
     #[serde(default)]
     pub to_label: String,
+    /// When (ms): picked while a turn runs, it takes over once that turn hands over. 0 waits for
+    /// the user's next message.
+    #[serde(default)]
+    pub at: u64,
 }
 
 impl Picked {
@@ -112,6 +116,7 @@ impl Fold {
                 account: item["account"].as_str().map(String::from),
                 from_label: item["from_label"].as_str().unwrap_or("").into(),
                 to_label: item["to_label"].as_str().unwrap_or("").into(),
+                at: item["ts"].as_u64().unwrap_or(0),
             });
             return;
         }
@@ -277,10 +282,10 @@ impl Fold {
                 false => self.fast.remove(to),
             };
             // A rebirth or cut renews the same agent, and an automatic move goes past a pick that
-            // couldn't run: the pick still waits for its own turn.
-            if !matches!(switch["why"].as_str(), Some("rebirth" | "cut")) && switch["auto"] != true
-            {
-                self.picked = None;
+            // couldn't run: the pick still waits, for the user's next message then.
+            if !matches!(switch["why"].as_str(), Some("rebirth" | "cut")) {
+                self.picked = self.picked.take().filter(|_| switch["auto"] == true);
+                self.picked.iter_mut().for_each(|p| p.at = 0);
             }
             // For delete, `convs` keeps the old conversation, or the same one's new account.
             if switch["fresh"] == true {
