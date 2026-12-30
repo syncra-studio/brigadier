@@ -307,3 +307,57 @@ pub fn probe_as(
         .current_dir(cwd);
     run(&mut command, secs)
 }
+
+pub struct Launch {
+    pub argv: Vec<String>,
+    pub env: Vec<(String, String)>,
+    /// Long-lived children read later messages from stdin.
+    pub keep_stdin: bool,
+    /// Bytes written right after spawn: the first message, for children that read stdin.
+    pub input: Option<String>,
+}
+
+pub struct Timing {
+    /// Silence shorter than this still reads as working.
+    pub silent_ms: u64,
+    /// Silence longer than this, with no tool running, reads as stalled.
+    pub stall_ms: u64,
+    /// A delivered message with no sign of a turn after this reads as not started.
+    pub no_start_ms: u64,
+}
+
+/// What an adapter's CLI can do beyond a message [D109, D129, D170]: steer a running turn, stop
+/// one without ending the process, resume a conversation, and its permission levels out of
+/// `ask` | `auto` | `full`, most restrictive first. Empty levels: the CLI runs as it always has.
+pub struct Can {
+    pub steer: bool,
+    pub stop: bool,
+    pub resume: bool,
+    pub levels: &'static [&'static str],
+}
+
+impl Can {
+    pub const ALL: Can = Can {
+        steer: true,
+        stop: true,
+        resume: true,
+        levels: &["ask", "auto", "full"],
+    };
+}
+
+/// What a turn runs with, as its input frame records it.
+pub fn setup(spec: &crate::Run) -> serde_json::Value {
+    let mut setup =
+        serde_json::json!({"model": spec.model, "effort": spec.effort, "level": spec.level});
+    // Only where on, so a setup without them reads as before; a worker's asks go to its parent
+    // [D131]. A plan reviewer's go to the user, as a session's: its author is held on that plan
+    // while it lives, so it can't answer them [D395, D355].
+    let reviewer = spec.opts.contains_key("plan_review");
+    let on = [("fast", spec.fast), ("worker", spec.naked && !reviewer)];
+    (on.iter().filter(|k| k.1)).for_each(|(k, _)| setup[*k] = true.into());
+    // Its subagents' allowlist, launch-only, so a change restarts an idle child [D376].
+    if let Some(models) = &spec.ruled.models {
+        setup["allowed"] = models.clone().into();
+    }
+    setup
+}

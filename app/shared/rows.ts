@@ -60,6 +60,8 @@ export type Row = {
   quit?: boolean;
   /** Answered, its block open on its live subagents. */
   holding?: boolean;
+  /** A rebirth/compaction or slow (> 500 ms) hand-off refresh is under way. */
+  optimizing?: boolean;
   /** One or more workers in its family are currently working. */
   workersBusy?: boolean;
   /** One or more workers in its family wait on the user. */

@@ -25,7 +25,7 @@ export type Line =
   | { type: "marks"; id: string; gap: Gap; item: Extract<Item, { kind: "message" }>; turn: Turn | undefined }
   /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started or cards put up together, its item first; `results`, how each of
    * several workers ended, one after another, its item first. */
-  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" | "offer" }>[]; results?: TeamItem[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** What a turn's live card shows. */ used?: Used; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
+  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" | "offer" }>[]; results?: TeamItem[]; /** Every picture its turn made, in one row. */ pictures?: Picture[]; /** The row a turn's pictures or mockup cards came under. */ over?: Line; /** What a turn's live card shows. */ used?: Used; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
   /**
    * A group row. `steps`: what it shows opened, in one capped box; `live`: its running step or thinking, drawn under its line;
    * `members`: every step it holds, which its words say [D755].
@@ -83,8 +83,8 @@ const opens = (item: Item | undefined) => item?.kind === "message" && item.role 
 /** A step or a reply: where the work of a turn with no input starts. */
 const works = (item: Item) => ["reasoning", "group", "tool", "fileChange", "childAgent", "approval", "question", "team", "team_step", "team_still"].includes(item.kind) || (item.kind === "message" && item.role === "assistant");
 
-/** A drawn row's number in the session: a header's is its first folded row's; a turn's pictures, out of their place, have none. */
-export const numberOf = (line: Line): number | undefined => (line.type === "work" ? (line.fold?.folded[0] ?? line.turn.workStart ?? undefined) : "item" in line && !("pictures" in line) ? line.item.n : undefined);
+/** A drawn row's number in the session: a header's is its first folded row's; a turn's pictures and mockup cards, out of their place, have none. */
+export const numberOf = (line: Line): number | undefined => (line.type === "work" ? (line.fold?.folded[0] ?? line.turn.workStart ?? undefined) : "item" in line && !("over" in line) ? line.item.n : undefined);
 
 /** How a worker's run ended. */
 const isResult = (item: Item): item is TeamItem => item.kind === "team" && item.word !== "started";
@@ -127,7 +127,7 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   const { item } = tail;
   // Its row stands still while they work.
   if (item.kind === "childAgent") return false;
-  if (tail.pictures) return tail.pictures.some(running) || tailLive(tail.over, last, reconnectTurn);
+  if ("over" in tail) return Boolean(tail.pictures?.some(running)) || tailLive(tail.over, last, reconnectTurn);
   if (running(item)) return true;
   if (item.kind === "reasoning" || (item.kind === "message" && item.role === "assistant")) return item.streaming === true;
   if (item.kind === "approval") return item.decision === null;
@@ -141,10 +141,10 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
 }
 
 /** Show activity until a step, a streaming reply or the session's own status takes over, and while an answered turn is held open. */
-export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; holding?: boolean; reconnect?: { turn: string } | null }) {
+export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; holding?: boolean; optimizing?: boolean; reconnect?: { turn: string } | null }) {
   const working = last?.status === "running" || (last?.held === true && row?.holding === true);
   if (after != null || !working || last.quiet || tailLive(tail, last, row?.reconnect?.turn)) return null;
-  return liveLine(row?.state);
+  return liveLine(row?.state, row?.optimizing);
 }
 
 /** `seen`: each work row's id and where in `out` it first is. */
@@ -246,6 +246,8 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
   // The turn's pictures, in one row right above its reply, wherever they were made [f5].
   let pictures: Picture[] = [];
   let gathered = false;
+  // The mockup cards put up since the user last spoke, under all the agent says of them, so its words before and after a draw stay apart.
+  let boards: Item[] = [];
   const end = () => {
     const last = out.at(-1);
     // Straight under its reply it's part of that row, so hovering the reply shows the time [D297].
@@ -287,6 +289,12 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
     pictures = pictures.filter((picture) => !(picture.progress === "done" && picture.name && shown.has(picture.name)));
     if (!pictures.length) return;
     push({ type: "item", id: `${pictures[0]!.turnId}:pictures`, gap: gap(pictures[0]!, false), item: pictures[0]!, turn, step: false, pictures, over: out.at(-1) });
+  };
+  const under = () => {
+    end();
+    const over = out.at(-1);
+    for (const item of boards) push({ type: "item", id: item.id, gap: gap(item, false), item, turn, step: false, over });
+    boards = [];
   };
   const header = (turn: Turn, id: string, at: Item | undefined, rest: Partial<Extract<Line, { type: "work" }>>) => {
     const drawn: number[] = [];
@@ -330,7 +338,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
     if (turn && (done || block)) while (next < folds.length) place(turn, done, folds[next++]!);
     else if (turn && !headed && (isLive(turn) ? !turn.quiet && turn.workStart != null && !seen.has(workKey(turn.id)) : input >= 0 && out.length === input && (turn.status !== "done" || turn.denied))) header(turn, workKey(turn.id), undefined, {});
     if (turn && block && !isLive(turn) && (turn.status !== "done" || turn.denied) && !seen.has(workKey(block.head))) top(block);
-    end();
+    under();
   };
 
   for (let at = from; at < items.length; at++) {
@@ -355,7 +363,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       pictures = [];
       gathered = false;
       woke = opens(item) ? null : item.turnId;
-    } else if (opens(item)) end();
+    } else if (item.kind === "message" && item.role === "user" && !unsaid(item) && (boards.length || opens(item))) under();
     // With no opening message drawn (a Resume's), the header goes over its first row even when that's a steer, so the steer sits in the block [D189].
     const wakes = woke === item.turnId && (works(item) || (item.kind === "message" && item.steer === true));
     if (wakes) woke = null;
@@ -430,9 +438,13 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       pictures.push(item);
       continue;
     }
+    if (item.kind === "board") {
+      boards.push(item);
+      continue;
+    }
     if (item.kind === "reasoning" && !thoughts) continue;
-    // What came after the reply follows it, so the reply's actions stay directly under it [D204].
-    if (item.after) end();
+    // What came after the reply follows it, so the reply's actions stay directly under it [D204]; the user's press on a mockup, the cards too.
+    if (item.kind === "board_line" && !item.name) under(); else if (item.after) end();
     if (item.kind === "group") {
       // Every run of steps between the agent's words, one step or many, is one group line, the same live,
       // ended, stopped, resumed or reloaded: one line saying what its steps did [D697, D755].

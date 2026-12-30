@@ -165,9 +165,10 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // Said once a turn ran here, not for one that ended before the view opened.
   const ran = useRef(false);
   if (running) ran.current = true;
-  // The latest turn's phase, from its last row: an assistant message under way is its answer, anything else its work.
+  // The latest turn's phase, from its last row over its mockup cards: an assistant message under way is its answer, anything else its work.
   const tail = all.at(-1);
-  const phase: Phase = !running ? "idle" : tail?.type === "marks" || (tail?.type === "item" && tail.item.kind === "message" && tail.item.role === "assistant") ? "answer" : "work";
+  const said = tail?.type === "item" && tail.item.kind === "board" ? tail.over : tail;
+  const phase: Phase = !running ? "idle" : said?.type === "marks" || (said?.type === "item" && said.item.kind === "message" && said.item.role === "assistant") ? "answer" : "work";
   // The newest user message: the latest turn's top.
   const newest = useMemo(() => {
     for (let at = all.length - 1; at >= 0; at--) {

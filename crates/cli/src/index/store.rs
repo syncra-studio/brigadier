@@ -85,7 +85,7 @@ pub(super) fn open_db(data: &Path, cold: bool, want_ver: i64) -> std::io::Result
            backend TEXT, updated INTEGER, items INTEGER, folded BLOB, archived INTEGER NOT NULL DEFAULT 0);
          CREATE INDEX IF NOT EXISTS idx_sessions_archived ON sessions(archived);
          CREATE VIRTUAL TABLE IF NOT EXISTS text USING fts5(id UNINDEXED, at UNINDEXED, src UNINDEXED,
-           ts UNINDEXED, body, files, tokenize='unicode61');
+           ts UNINDEXED, body, files, tokenize='porter unicode61');
          CREATE TABLE IF NOT EXISTS text_ids(id TEXT NOT NULL, rid INTEGER NOT NULL,
            PRIMARY KEY(id, rid)) WITHOUT ROWID;
          PRAGMA user_version={want_ver};",

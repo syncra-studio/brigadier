@@ -216,7 +216,7 @@ fn sent(
         run.model = Some(p.model.clone());
         run.effort = p.effort.clone();
         run.fast = p.fast;
-        match crate::switch::picked(spec, f, &b, p, text, ahead) {
+        match crate::switch::picked(spec, f, a, &run, &b, p, text, ahead) {
             Ok((mut change, sent)) => {
                 if ahead {
                     change["quiet"] = true.into(); // a hand-off ahead of a command [D210]
@@ -244,12 +244,22 @@ fn sent(
         };
         match built {
             Ok(seed) => {
+                let account_id = f.accounts.get(&b).map(String::as_str);
+                let out = crate::handoff::helper::enhance(
+                    spec, f, a, &run, account_id, None, seed, why, after,
+                );
+                if out.stopped {
+                    return json!({"ok": false, "result": "refused", "error": "stopped"});
+                }
                 let sent = match after.is_empty() || ahead {
-                    true => seed,
-                    false => format!("{seed}\n\n{after}"),
+                    true => out.packet,
+                    false => format!("{}\n\n{after}", out.packet),
                 };
                 crate::handoff::skeleton::dump(spec, f, &sent);
                 let mut change = crate::rebirth::record(spec, f, why, &sent);
+                if why == "rebirth" && out.regime2 {
+                    change["silent"] = false.into();
+                }
                 change["quiet"] = (!cut && (after.is_empty() || ahead)).into(); // its reply kept out, as a summary's (proposed) [D76]
                 (Some(change), sent)
             }
@@ -268,7 +278,7 @@ fn sent(
         {
             return json!({"ok": false, "error": e.to_string()});
         }
-        match crate::switch::forked(spec, f, text, ahead) {
+        match crate::switch::forked(spec, f, a, &run, text, ahead) {
             // Ahead of a command, its reply kept out as a pick's is [D219].
             Ok(sent) => (
                 ahead.then(|| json!({"why": "forked", "fresh": true, "quiet": true})),

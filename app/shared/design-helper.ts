@@ -198,6 +198,12 @@ const helper = (pin: string) => String.raw`(() => {
     return Math.ceil(Math.max(low + scrollY + around, bodyHeight));
   };
 
+  // A design made from an app's own CSS often has its rule that the window never scrolls, which played, in a frame shorter than it, would cut it off.
+  const unlock = () => {
+    const [page, body] = [document.documentElement, document.body].map((el) => getComputedStyle(el).overflowY);
+    if (/hidden|clip/.test(page === "visible" ? body : page)) document.adoptedStyleSheets.push(sheet("html { overflow: hidden auto !important; } body { overflow: visible !important; }"));
+  };
+
   let ready = false, told = 0;
   // The app makes the frame as tall as this says, which itself grows a design sized by its window: that growth is told
   // once after things settle, never followed, or it would never end.
@@ -352,6 +358,7 @@ const helper = (pin: string) => String.raw`(() => {
   addEventListener("load", async () => {
     await Promise.race([document.fonts.ready, new Promise((late) => setTimeout(late, 1000))]);
     try { pins(JSON.parse(asked.get("pins")) ?? []); } catch {}
+    unlock();
     ready = true;
     told = was = height();
     sync();

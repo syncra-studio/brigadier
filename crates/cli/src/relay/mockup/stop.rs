@@ -46,6 +46,32 @@ pub(super) fn mark_frame(dir: &Path, b: &mut Board, frame: &str, stopped: &mut V
     halted(b, live, |f| f == frame, stopped);
 }
 
+/// What is being made on `b` now, in the words its Stop is said with.
+pub(super) fn doing(b: &Board) -> Vec<String> {
+    let mut all = Vec::new();
+    if b.going().is_some() {
+        all.push(match b.title.as_str() {
+            "" => "drawing the designs".into(),
+            title => format!("drawing {title}"),
+        });
+    }
+    if let Some(f) = b.frames.iter().rev().find(|f| f.kind == "built") {
+        if f.state == "drawing" {
+            all.push(format!("building {}", picked(b)));
+        } else if b.agents.iter().any(|a| a.frame == f.id && at_work(a)) {
+            // Already built: its Stop ends the change alone.
+            all.push(format!("changing {}", picked(b)));
+        }
+    }
+    all
+}
+
+/// The design being built, by name.
+fn picked(b: &Board) -> &str {
+    let f = b.picked.as_deref().and_then(|p| b.frame(p));
+    f.map_or("the design", Frame::called)
+}
+
 fn at_work(a: &Agent) -> bool {
     matches!(a.state.as_str(), "working" | "waiting")
 }
@@ -103,11 +129,7 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String]) {
 }
 
 fn workers_stop(data: &Path, session: &str, ids: &[String]) -> std::io::Result<()> {
-    let args: Vec<String> = ["workers".into(), session.into(), "stop".into()]
-        .into_iter()
-        .chain(ids.iter().cloned())
-        .collect();
-    crate::workers::run(data, &args).map(|_| ())
+    crate::workers::end_each(data, session, ids)
 }
 
 /// Agents `ids`' turns have ended: their ends told.
@@ -148,6 +170,37 @@ pub(crate) fn ending<T>(data: &Path, lead: &str, wid: &str, halt: impl FnOnce() 
     let halted = halt();
     stopped(data, &ids);
     halted
+}
+
+/// The user's End (`halt`) of workers `ids` of `session`, from its rows: what it stopped on the
+/// board is said in the chat, as the board's own Stop says it.
+pub(crate) fn pressed<T, E>(
+    data: &Path,
+    session: &str,
+    ids: &[String],
+    halt: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let dir = core::session_dir(data, session);
+    let theirs = |b: &&Board| (b.agents.iter()).any(|a| at_work(a) && ids.contains(&a.id));
+    let was: Vec<(u32, Vec<String>)> = (board::read(&dir).iter().flat_map(Board::all))
+        .filter(theirs)
+        .map(|b| (b.id, doing(b)))
+        .collect();
+    let halted = halt()?;
+    if was.is_empty() {
+        return Ok(halted);
+    }
+    let now = board::read(&dir);
+    let mut ended = Vec::new();
+    for (id, was) in was {
+        let left = (now.iter().flat_map(Board::all)).find(|b| b.id == id);
+        let left = left.map(doing).unwrap_or_default();
+        ended.extend(was.into_iter().filter(|w| !left.contains(w)));
+    }
+    if !ended.is_empty() {
+        super::press(data, session, &format!("Stopped {}", ended.join(" and ")));
+    }
+    Ok(halted)
 }
 
 /// Ends builders `ids` and drops their work, waiting until it's done. Err, their work kept: one
@@ -202,22 +255,26 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<(), Stri
     };
     let known = builders(&b);
     undo(data, session, &known)?;
-    let (_, late) = board::update_on(
+    let (_, (name, late)) = board::update_on(
         &dir,
         |b| b.has(&built),
         |b| {
             // Another build was picked while this one's builder stopped: that one goes on.
             if !b.has(&built) {
-                return Ok(vec![]);
+                return Ok((None, vec![]));
             }
+            let name = picked(b).to_string();
             let late = builders(b).into_iter().filter(|w| !known.contains(w));
             let late = late.collect::<Vec<_>>();
             b.remove_frame(&built);
             (b.picked, b.phase) = (None, "designing".into());
             super::designed(b);
-            Ok(late)
+            Ok((Some(name), late))
         },
     )?;
+    if let Some(name) = name {
+        super::press(data, session, &format!("Stopped building {name}"));
+    }
     // One that joined meanwhile.
     if let Err(e) = undo(data, session, &late) {
         eprintln!("brigadierd: board build stop: {e}");

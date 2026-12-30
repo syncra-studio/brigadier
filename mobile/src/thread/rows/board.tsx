@@ -22,6 +22,7 @@ import { act, useConnected, useSight } from "../design";
 import { type Picture, usePicture } from "../Image";
 import { pictureOf } from "../LiveDesign";
 import { useThreadSession } from "../session-context";
+import { Divider } from "./parts";
 import { useSecond } from "./work";
 
 /** An agent's tab group colour, by its name. */
@@ -219,9 +220,10 @@ function Round({ board, round }: { board: Board; round: number }) {
   );
 }
 
-/** What one of the board's agents said as it ended: one quiet line, whole on a tap. */
+/** What one of the board's agents said as it ended: one quiet line, whole on a tap. With no agent, the user's own press. */
 export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line" }> }) {
   const [open, setOpen] = useState(false);
+  if (!item.name) return <Divider>{item.text}</Divider>;
   return (
     <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={s.said}>
       <View style={[s.dot, { backgroundColor: groupColor(item.color) }]} />

@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import { headOf } from "../../../../app/shared/blocks";
-import { liveLine, STILL_STARTING } from "../../../../app/shared/session/turn";
+import { liveLine, REFRESHING_MEMORY, STILL_STARTING } from "../../../../app/shared/session/turn";
 import { lists } from "../../mac/mac";
 import type { Item, Turn } from "../../../../app/shared/thread";
 import { type Group, type Picture, running, type StepLine } from "../../../../app/shared/lines";
@@ -149,9 +149,11 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
 function StepsLine({ item, turn, open, steps, live, members, onToggle }: Parameters<typeof GroupLine>[0]) {
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const { id } = useThreadSession();
-  const line = liveLine(useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.state));
+  const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((r) => r.id === id));
+  const line = liveLine(row?.state, row?.optimizing);
   const meta = useGroupRow({ item, turn, live, members, open, line });
   if (!meta) return null;
+  if (meta.wait && line === "refreshing") return <Text style={s.row}>{REFRESHING_MEMORY}</Text>;
   if (meta.wait && line === "starting") return <Text style={s.row}>{STILL_STARTING}</Text>;
   const { verb, what, kind, mcp, uses, mark, counts, live: moving } = meta;
   const icon = !kind ? Lightbulb : uses ? SURFACE_ICONS[uses] : mcp ? Mcp : undefined;
