@@ -76,27 +76,27 @@ export function destination(id: string, tab: SessionTab): Open | "live" | "termi
   }
 }
 
-// Sign only the creation here. Each existing terminal's screen gets its own grant.
+// Sign only the creation here. Each existing terminal's screen gets its own grant. Answers its name, by its place in the strip.
 async function createTerminal(id: string, tab: string, size: ReturnType<typeof phoneSize>) {
   const pk = macNow();
   const open = sheet.get();
   const ready = await linkOf(pk).ready();
-  if (pk !== macNow() || open !== sheet.get()) return false;
+  if (pk !== macNow() || open !== sheet.get()) return;
   if (!ready) {
     Alert.alert("Couldn't open a new terminal", refusal({ error: "closed" }));
-    return false;
+    return;
   }
   const reply = await signed(terminalArgs(id, tab, size, true), undefined, pk);
-  if (pk !== macNow() || open !== sheet.get()) return false;
-  if (!reply.ok) Alert.alert("Couldn't open a new terminal", refusal(reply));
-  return !!reply.ok;
+  if (pk !== macNow() || open !== sheet.get()) return;
+  if (!reply.ok) return Alert.alert("Couldn't open a new terminal", refusal(reply));
+  return terminalName(tab, reply.tabs ?? []);
 }
 
 export function openTerminal(id: string, tab: { id: string; name: string; fresh?: boolean; fromTabs?: boolean }) {
   const size = phoneSize(Dimensions.get("window"));
-  const show = () => sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined, fromTabs: tab.fromTabs });
-  if (tab.fresh) void createTerminal(id, tab.id, size).then((ok) => ok && show());
-  else show();
+  const show = (name: string) => sheet.set({ id, kind: "terminal", tab: tab.id, name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined, fromTabs: tab.fromTabs });
+  if (tab.fresh) void createTerminal(id, tab.id, size).then((name) => name && show(name));
+  else show(tab.name);
 }
 
 export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
@@ -140,12 +140,10 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
     if (busyTerminal) return;
     setBusyTerminal(true);
     const tabId = `t-${newId()}`;
-    const existing = (tabs?.open ?? []).filter((each) => each.kind === "terminal").length;
-    const name = existing > 0 ? `${TERMINAL_WORDS.name} ${existing + 1}` : TERMINAL_WORDS.name;
     const size = phoneSize(Dimensions.get("window"));
-    void createTerminal(id, tabId, size).then((ok) => {
+    void createTerminal(id, tabId, size).then((name) => {
       setBusyTerminal(false);
-      if (!ok) return;
+      if (!name) return;
       launch(() => sheet.set({ id, kind: "terminal", tab: tabId, name, start: terminalStart(id, tabId, size), fromTabs: true }));
     });
   };

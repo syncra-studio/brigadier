@@ -211,6 +211,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 } else {
                     // One preview at a time: a closed one comes back kept if another is open.
                     tab.preview &= !now.tabs.iter().any(|t| t.preview);
+                    tab.made = (tab.kind == TERMINAL).then(brigadier_frames::log::now_ms);
                     now.active = tab.id.clone();
                     let index = index.min(now.tabs.len());
                     now.tabs.insert(index, tab);

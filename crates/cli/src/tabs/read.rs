@@ -73,6 +73,11 @@ fn normalize(tabs: &mut Tabs) {
             tab.driver = None;
         }
     }
+    // Terminals saved before `made` stood in the order they were opened: kept so before one is moved.
+    let terminals = tabs.tabs.iter_mut().filter(|t| t.kind == TERMINAL);
+    for (n, tab) in (0..).zip(terminals) {
+        tab.made.get_or_insert(n);
+    }
     if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
         tabs.active = CHAT.into();
     }
