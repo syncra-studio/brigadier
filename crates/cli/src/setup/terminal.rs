@@ -43,7 +43,9 @@ pub(super) fn send_code(data: &Path, a: &dyn Adapter, id: &str, code: &str) -> i
 /// Runs the vendor's installer, or the CLI's own sign-in or updater (else its installer again), in a
 /// terminal on a host [D45, D60, D2082]. The setup run's action names which; an added account's
 /// sign-in is its CLI's own, with its home variable on the account.
-/// A run still going is shown again; an ended one is replaced.
+/// `browser`: a sign-in on this computer, by its own browser where the agent's `sign_in` gives a code.
+/// A run still going is shown again, unless the code is asked for in place of the browser; an ended
+/// one is replaced.
 pub(crate) fn start(
     data: &Path,
     a: &dyn Adapter,
@@ -52,16 +54,30 @@ pub(crate) fn start(
     account: Option<&str>,
     (cols, rows): (Option<u16>, Option<u16>),
 ) -> io::Result<Value> {
+    let browser = action == "browser" && account.is_none() && a.onboarding().code_minutes.is_some();
+    let action = if action == "browser" {
+        "sign-in"
+    } else {
+        action
+    };
     if let Some(running) = still_running(data, id)? {
-        return Ok(running);
+        let by_browser = |s: Spec| s.opts.contains_key("browser");
+        if browser || action != "sign-in" || !core::load(data, id).is_ok_and(by_browser) {
+            return Ok(running);
+        }
+        close(data, id)?;
     }
     let mut run = Run::own_login(&setup_spec(a, id, action));
+    if browser {
+        run.opts.insert("browser".into(), String::new());
+    }
     let home = account.zip(a.accounts());
     if let Some((acc, x)) = &home {
         run.account = Some((x.var.into(), core::account_home(data, acc)));
     }
     let words = match (action, home) {
         ("sign-in", Some((_, x))) => Some(x.sign_in),
+        ("sign-in", None) if browser => a.accounts().map(|x| x.sign_in),
         ("sign-in", None) => Some(a.sign_in().ok_or_else(|| io::Error::other("no sign-in"))?.1),
         ("update", _) => a.update(a.exe().as_deref()),
         _ => None,

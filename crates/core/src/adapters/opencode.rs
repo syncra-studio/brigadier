@@ -128,7 +128,11 @@ impl Adapter for OpenCode {
     fn onboarding(&self) -> super::links::Onboarding {
         super::links::Onboarding {
             plain_label: None,
+            about: Some("a small free program that works with many AI models"),
             requirement: Some("Free to start, no account"),
+            works_free: true,
+            no_free_plan: None,
+            code_minutes: None,
             connected_note: Some(
                 "Some free models may use your chats to improve them. Keep private things out of them.",
             ),

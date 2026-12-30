@@ -78,7 +78,12 @@ impl Adapter for Claude {
     fn onboarding(&self) -> super::links::Onboarding {
         super::links::Onboarding {
             plain_label: Some("Claude"),
+            about: Some("a small program from Anthropic"),
+            // code.claude.com/docs/en/setup: the free plan doesn't include it.
             requirement: Some("Needs a paid Claude plan"),
+            works_free: false,
+            no_free_plan: Some("Claude Free doesn't include Claude Code."),
+            code_minutes: None,
             connected_note: None,
             docs: Some("https://code.claude.com/docs/en/quickstart"),
             changelog: Some("https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"),
