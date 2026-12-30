@@ -208,6 +208,7 @@ pub(super) fn devices_checked() -> (Vec<Device>, bool) {
             Some(Device {
                 name: ini(&config, "avd.ini.displayname").unwrap_or(name.replace('_', " ")),
                 udid: name,
+                model: String::new(),
                 os: format!("Android {}", level.unwrap_or("?".into())),
                 booted,
                 booting: !booted && (serial.is_some() || lock_pid(&at).is_some()),

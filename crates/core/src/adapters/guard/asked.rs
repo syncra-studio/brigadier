@@ -1,7 +1,7 @@
 //! An agent's `--asked`: the user's own words, quoted, for what Brigadier keeps for the user to ask
 //! [D21]. Brigadier can't judge intent; each refusal says when to use it, in these words.
 
-use crate::archive::{plain, quoted, user_said};
+use crate::archive::{plain, quoted};
 use serde_json::Value;
 use std::path::Path;
 
@@ -13,7 +13,7 @@ pub const NOT_QUOTED: &str = "Those aren't three or more words the user wrote in
 /// Whether `quote` is three or more words in a row the user wrote in session `dir`, or of a
 /// question card they said yes to.
 pub fn user_asked(dir: &Path, quote: &str) -> bool {
-    quoted(&[user_said(dir), confirmed_questions(dir)].concat(), quote)
+    quoted(&[user_wrote(dir), confirmed_questions(dir)].concat(), quote)
 }
 
 /// Question card prompt texts that the human user affirmatively answered in session `dir`
