@@ -3,8 +3,8 @@
 import { File } from "expo-file-system";
 import { type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { DRAW_WORDS as D, drawAnswerArgs, drawFailedArgs, type Drawing, drawSkipArgs, type DrawValue, type FromPage } from "../../../../app/shared/draw";
-import { useAnswering } from "../../../../app/shared/draw-answer";
+import { DRAW_WORDS as D, type Drawing, type FromPage } from "../../../../app/shared/draw";
+import { useDrawingRow } from "../../../../app/shared/draw-answer";
 import { sends } from "../../../../app/shared/session/sent";
 import { liveLine } from "../../../../app/shared/session/turn";
 import type { Item } from "../../../../app/shared/thread";
@@ -12,7 +12,7 @@ import type { DrawingHandle } from "../../../modules/drawing";
 import { Expand } from "../../../../app/ui/src/icons";
 import { DialogButton } from "../../Button";
 import { Shimmer } from "../../compose/motion";
-import { forMac, newId } from "../../compose/state";
+import { forMac } from "../../compose/state";
 import { Card } from "../../kit";
 import { macNow } from "../../link";
 import { lists } from "../../mac/mac";
@@ -94,16 +94,7 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   // Where it can be answered from: not a fork's copy, nor with no connection.
   const able = run && !item.inherited ? session : undefined;
   const key = JSON.stringify([mac, session, drawing]);
-  const { answer, send, retry, edit } = useAnswering({ draftKey: key, answer: item.answer, run: able ? run : undefined });
-  const [broken, setBroken] = useState(0);
-  const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
-  const [missing, setMissing] = useState(false);
-  // One seen while it's written is drawn in the page it began in, also once done; any other fetches its revision.
-  const [live, setLive] = useState<"writing" | "done" | null>(rev === 0 ? "writing" : null);
-  if (live === "writing" && rev > 0) setLive(rev === 1 && item.page !== undefined ? "done" : null);
-  // An answer takes the page away: opened again once its row let the source go, it loads its revision.
-  else if (live === "done" && (rev !== 1 || (answer && item.page === undefined))) setLive(null);
-  const [begun, setBegun] = useState(false);
+  const { answer, retry, edit, rows, failed, live, begun, filled, ready, missing, fail, onSaid: heard, submit, skip } = useDrawingRow({ item, draftKey: key, able, run });
   const page = useRef<DrawingHandle>(null);
   const whole = useRef<DrawingHandle>(null);
   const [full, setFull] = useState(false);
@@ -112,25 +103,14 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   const done = () => JSON.stringify([stateOf(key), filled]);
   const before = useRef("");
 
-  if (answer) {
-    const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || D.blank }));
-    return <AnsweredCard title={title} rows={rows} answer={answer} onRetry={retry} onEdit={edit} />;
-  }
-  if (item.failed || (rev > 0 && broken === rev)) return off && rev === 0 ? null : <Failed item={item} session={session} mac={mac} able={able !== undefined} />;
+  if (answer) return <AnsweredCard title={title} rows={rows} answer={answer} onRetry={retry} onEdit={edit} />;
+  if (failed) return off && rev === 0 ? null : <Failed item={item} session={session} mac={mac} able={able !== undefined} />;
   // Turned off while one was being drawn: nothing new shows.
   if ((rev === 0 || !session) && off) return null;
 
-  const fail = (error: string) => {
-    setBroken(rev);
-    if (able) void run!(drawFailedArgs(able, drawing, rev, error));
-  };
   const onSaid = (said: FromPage) => {
-    if (said.type === "error") fail(said.message);
-    else if (said.type === "height") setBegun(true);
-    else if (said.type === "values") {
-      setFilled({ rev, values: said.values, valid: said.valid });
-      if (said.valid) setMissing(false);
-    } else if (said.type === "ask" && able) {
+    heard(said);
+    if (said.type === "ask" && able) {
       // Only a real press gets this far: ios/DrawingView.swift.
       const { sends: sending, run: runner } = forMac(mac);
       void sending.sendMessage(runner, able, said.text);
@@ -160,25 +140,11 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
     );
   }
 
-  const now = filled?.rev === rev ? filled : undefined;
-  const submit = () => {
-    if (!able || !now) return;
-    if (!now.valid) {
-      setMissing(true);
-      return tell(page.current, { type: "check" });
-    }
-    const id = newId();
-    send?.({ id, kind: "answered", values: now.values, args: drawAnswerArgs(able, drawing, now.values, id) });
-  };
-  const skip = () => {
-    const id = newId();
-    if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
-  };
   let foot: ReactNode = null;
   if (able && rev > 0) {
     foot = (
       <View style={d.foot}>
-        <DialogButton title={ask} size="card" disabled={!now} onPress={submit} />
+        <DialogButton title={ask} size="card" disabled={!ready} onPress={() => submit(() => tell(page.current, { type: "check" }))} />
         <DialogButton title={D.skip} variant="ghost" size="card" onPress={skip} />
       </View>
     );

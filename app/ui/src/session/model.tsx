@@ -90,7 +90,6 @@ export function PendingModelLine({ id }: { id: string }) {
 export const askModel = new EventTarget();
 
 /** The session's model, by name, and what its CLI says of its retiring, for the rail (D487); none when it says nothing. */
-export type { Retiring };
 const retiring = new Map<string, Retiring>();
 const told = new EventTarget();
 export const useRetiring = (id: string): Retiring | undefined =>

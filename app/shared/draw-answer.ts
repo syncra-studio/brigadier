@@ -1,5 +1,5 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { DRAW_WORDS, type Drawing, type DrawValue } from "./draw";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { DRAW_WORDS, drawAnswerArgs, drawFailedArgs, type Drawing, drawSkipArgs, type DrawValue, type FromPage } from "./draw";
 
 type Answer = NonNullable<Drawing["answer"]>;
 
@@ -27,7 +27,7 @@ export type DrawAnswer = { id: string; kind: Answer["kind"]; state: "sending" | 
 type Answering = { draftKey: string; answer?: Answer; run?: (args: string[]) => Promise<string | null> };
 
 /** `answer`: the row's own, once Rust has it. `run` sends the command and gives back what went wrong; none while it can't be sent. */
-export function useAnswering({ draftKey, answer, run }: Answering) {
+function useAnswering({ draftKey, answer, run }: Answering) {
   const sent = useSyncExternalStore(subscribe, () => sents.get(draftKey));
   const cid = answer?.cid;
   useEffect(() => {
@@ -61,5 +61,68 @@ export function useAnswering({ draftKey, answer, run }: Answering) {
     } : undefined,
     /** Back to the open drawing, with what was filled in. */
     edit: () => put(draftKey, undefined),
+  };
+}
+
+/**
+ * A drawing's row in the chat, as both apps keep it: its page's life, what the user filled in, and its answer. `able`:
+ * the session it can be answered from, none for a fork's copy or with no connection; `run` as `useAnswering` has it.
+ */
+export function useDrawingRow({ item, draftKey, able, run }: { item: Drawing; draftKey: string; able: string | undefined; run: Answering["run"] }) {
+  const { drawing, rev } = item;
+  const { answer, send, retry, edit } = useAnswering({ draftKey, answer: item.answer, run: able ? run : undefined });
+  const [broken, setBroken] = useState(0);
+  const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
+  const [missing, setMissing] = useState(false);
+  // One seen while it's written is drawn in the page it began in, also once done; any other loads its revision.
+  const [live, setLive] = useState<"writing" | "done" | null>(rev === 0 ? "writing" : null);
+  if (live === "writing" && rev > 0) setLive(rev === 1 && item.page !== undefined ? "done" : null);
+  // An answer takes the page away: opened again once its row let the source go, it loads its revision.
+  else if (live === "done" && (rev !== 1 || (answer && item.page === undefined))) setLive(null);
+  const [begun, setBegun] = useState(false);
+  const fail = (error: string) => {
+    setBroken(rev);
+    if (able) void run?.(drawFailedArgs(able, drawing, rev, error));
+  };
+  const now = filled?.rev === rev ? filled : undefined;
+  return {
+    answer,
+    retry,
+    edit,
+    /** What was answered, as its card lists it. */
+    rows: (answer?.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || DRAW_WORDS.blank })),
+    failed: Boolean(item.failed) || (rev > 0 && broken === rev),
+    live,
+    /** Its page has something to show. */
+    begun,
+    filled,
+    /** Its send button works. */
+    ready: now !== undefined,
+    /** Sent before it was whole: says what's missing. */
+    missing,
+    fail,
+    /** What the page said of itself; anything else it says is the app's. */
+    onSaid(said: FromPage) {
+      if (said.type === "error") fail(said.message);
+      else if (said.type === "height") setBegun(true);
+      else if (said.type === "values") {
+        setFilled({ rev, values: said.values, valid: said.valid });
+        if (said.valid) setMissing(false);
+      }
+    },
+    /** Sends the answer; `check` has the page mark what's missing instead. */
+    submit(check: () => void) {
+      if (!able || !now) return;
+      if (!now.valid) {
+        setMissing(true);
+        return check();
+      }
+      const id = crypto.randomUUID();
+      send?.({ id, kind: "answered", values: now.values, args: drawAnswerArgs(able, drawing, now.values, id) });
+    },
+    skip() {
+      const id = crypto.randomUUID();
+      if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
+    },
   };
 }
