@@ -278,9 +278,14 @@ pub fn run_held(pid: u32) -> io::Result<()> {
     resume(pid)?;
     let held = HELD.lock().unwrap();
     match held.iter().rev().find(|h| h.0 == pid) {
-        Some(h) => limit(&h.2, JOB_OBJECT_LIMIT_BREAKAWAY_OK),
+        Some(h) => release(&h.2),
         None => Ok(()),
     }
+}
+
+/// Keep the job's remaining processes alive when the last handle closes.
+pub fn release(job: &Handle) -> io::Result<()> {
+    limit(job, JOB_OBJECT_LIMIT_BREAKAWAY_OK)
 }
 
 /// Every process in a group job this process holds now.

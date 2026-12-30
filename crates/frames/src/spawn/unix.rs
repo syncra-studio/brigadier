@@ -36,7 +36,12 @@ pub fn spawn_pipes(command: &mut Command, keep_stdin: bool) -> io::Result<Spawne
     Ok((child, input, vec![(log::OUT, out), (log::ERR, err)]))
 }
 
-pub fn spawn_pty(command: &mut Command, cols: u16, rows: u16) -> io::Result<Spawned> {
+pub fn spawn_pty(
+    command: &mut Command,
+    cols: u16,
+    rows: u16,
+    controlling: bool,
+) -> io::Result<Spawned> {
     let (mut master, mut slave) = (0, 0);
     let mut size = libc::winsize {
         ws_row: rows,
@@ -68,8 +73,9 @@ pub fn spawn_pty(command: &mut Command, cols: u16, rows: u16) -> io::Result<Spaw
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave));
     unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() < 0 || libc::ioctl(0, TIOCSCTTY, 0) < 0 {
+        // A controlling terminal sends the browser SIGHUP when the sign-in leader exits.
+        command.pre_exec(move || {
+            if libc::setsid() < 0 || controlling && libc::ioctl(0, TIOCSCTTY, 0) < 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(())
