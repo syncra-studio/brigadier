@@ -9,6 +9,7 @@ mod control;
 pub mod hooks;
 pub mod mcp;
 pub(super) mod models;
+mod settings;
 mod tools;
 mod trust;
 mod turn;
@@ -34,8 +35,8 @@ impl Adapter for Claude {
         "Claude Code"
     }
 
-    /// In print mode a key or token bills in place of the user's subscription; the effort picked is
-    /// the app's; `CLAUDECODE` has it refuse to start.
+    /// In print mode a key or token bills in place of the user's subscription; the effort
+    /// and compaction are the app's; `CLAUDECODE` has it refuse to start.
     fn login_keys(&self, spec: &Run) -> Vec<&'static str> {
         const TOKENS: &[&str] = &[
             "ANTHROPIC_API_KEY",
@@ -50,10 +51,15 @@ impl Adapter for Claude {
             control::ENTRYPOINT,
             "CLAUDECODE",
             "CLAUDE_CODE_EFFORT_LEVEL",
+            "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+            "DISABLE_AUTO_COMPACT",
+            "DISABLE_COMPACT",
         ]);
         // The gateway a held key is for would get the subscription's token instead.
         let vars = super::setup::login().vars;
-        if TOKENS.iter().any(|k| vars.contains_key(*k)) {
+        let user = settings::read(&super::setup::setup_home(spec, ".claude").join("settings.json"));
+        let set = |k: &&str| vars.contains_key(*k) || user["env"][*k].is_string();
+        if TOKENS.iter().any(set) {
             held.push("ANTHROPIC_BASE_URL");
         }
         if spec.account.is_some() {
@@ -203,7 +209,8 @@ impl Adapter for Claude {
         Some(Accounts {
             var: "CLAUDE_CONFIG_DIR",
             home: ".claude",
-            links: &["projects", "CLAUDE.md"],
+            links: &["projects"],
+            shared: &["CLAUDE.md"],
             vendor: "Anthropic",
             sign_in: &["auth", "login", "--claudeai"],
             sign_out: &["auth", "logout"],
@@ -304,6 +311,7 @@ impl Adapter for Claude {
         let mut env = control::env(spec, &exe);
         control::own(spec, &mut env);
         mcp::launch(spec, &mut argv, &mut env);
+        settings::shorten(spec, &mut argv);
         // The queue's judge has no tools (code.claude.com/docs/en/cli-reference) [D771].
         if spec.opts.contains_key("no_tools") || spec.opts.contains_key("sealed") {
             argv.extend(["--tools".into(), "".into()]);
@@ -436,7 +444,7 @@ impl Adapter for Claude {
     }
 
     fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
-        commands::plugins(&super::cli_home(spec, ".claude", ""))
+        commands::plugins(&super::setup::setup_home(spec, ".claude"))
     }
     fn user_rules(&self) -> Vec<PathBuf> {
         vec![

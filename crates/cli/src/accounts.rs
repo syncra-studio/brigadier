@@ -294,25 +294,7 @@ fn add(
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
     folder.create(&home)?;
-    let main = adapters::own_home(acc.home);
-    for link in acc.links {
-        let target = main.join(link);
-        // A history folder the CLI hasn't made yet is made now, so the account writes into it.
-        if !link.contains('.') {
-            fs::create_dir_all(&target)?;
-        }
-        if target.exists() {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&target, home.join(link))?;
-            // A folder by junction, a file by hard link: neither needs Developer Mode. A CLI that
-            // saves a shared file by rename leaves that account its own copy (port.md).
-            #[cfg(windows)]
-            match target.is_dir() {
-                true => brigadier_core::os::junction(&target, &home.join(link))?,
-                false => fs::hard_link(&target, home.join(link))?,
-            }
-        }
-    }
+    adapters::share(acc.var, &home)?;
     {
         let (_one, mut v) = change(data)?;
         let name: String = name.unwrap_or("").trim().chars().take(60).collect();

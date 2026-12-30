@@ -118,7 +118,7 @@ pub fn refresh() -> Login {
 }
 
 /// A variable that is one shell's or this process's own, not the user's: never handed on.
-fn own(k: &str) -> bool {
+pub(super) fn own(k: &str) -> bool {
     const OWN: &[&str] = &[
         "PATH", "PWD", "OLDPWD", "SHLVL", "_", "TERM", "COLUMNS", "LINES",
     ];
@@ -176,6 +176,15 @@ pub fn cli_home(spec: &crate::Run, default: &str, rest: &str) -> PathBuf {
     match &spec.account {
         Some((_, home)) => home.join(rest),
         None => super::own_home(default).join(rest),
+    }
+}
+
+/// Where the user's hooks, plugins and CLI settings are for this spec: the main setup, for an
+/// account added in Brigadier too; a linked profile has its own.
+pub fn setup_home(spec: &crate::Run, default: &str) -> PathBuf {
+    match &spec.account {
+        Some((_, home)) if !super::files::added(home) => home.clone(),
+        _ => super::own_home(default),
     }
 }
 
@@ -269,6 +278,12 @@ pub fn base_env(spec: &crate::Run, exe: &Path, held: &[&str]) -> Vec<(String, St
         env.retain(|(k, _)| k != var);
         if !super::files::is_default_home(var, home) {
             env.push((var.clone(), home.display().to_string()));
+        }
+        if let Err(e) = super::share(var, home) {
+            eprintln!(
+                "brigadier: {} lacks some of the main setup: {e}",
+                home.display()
+            );
         }
     }
     build::add(&mut env, &crate::data_dir());

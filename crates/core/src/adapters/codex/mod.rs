@@ -213,7 +213,14 @@ impl Adapter for Codex {
         Some(Accounts {
             var: "CODEX_HOME",
             home: ".codex",
-            links: &["sessions", "archived_sessions", "config.toml", "AGENTS.md"],
+            links: &["sessions", "archived_sessions"],
+            shared: &[
+                "config.toml",
+                "AGENTS.md",
+                "AGENTS.override.md",
+                "hooks.json",
+                "plugins",
+            ],
             vendor: "OpenAI",
             sign_in: &["login"],
             sign_out: &["logout"],

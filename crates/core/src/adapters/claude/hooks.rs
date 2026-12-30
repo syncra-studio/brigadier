@@ -1,10 +1,8 @@
-//! The computer-use guards on every Claude launch [D28], and, as every launch is naked [D58], the
-//! user's own hooks after Brigadier's, and their plugins with their options [D55, D56, D61, D41].
+//! The computer-use guards on every Claude launch [D28], the user's own hooks after Brigadier's.
 
-use crate::adapters::cli_home;
 use crate::standing::extensions::{no_driving, on};
 use crate::{Run, Spec};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
@@ -88,7 +86,7 @@ fn fence(spec: &Spec, settings: &mut Value, drive: &str) {
     }
 }
 
-/// Adds the shell guard to `settings`, and the user's hooks after Brigadier's.
+/// Adds the shell guard to `settings`, and the user's own settings after Brigadier's.
 pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
     let drive = format!("{} hook drive claude", quote(&me.display().to_string()));
     fence(spec, settings, &drive);
@@ -103,59 +101,7 @@ pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
     // The vendor computer-use skill held off too, so Claude refuses a hook's rewrite into it, from
     // any settings, as its Skill hook sees only the call as it was [D28, D922].
     settings["skillOverrides"]["computer-use"] = "off".into();
-    let home = cli_home(spec, ".claude", "");
-    let user = read(&home.join("settings.json"));
-    // Claude reads plugin options only from the user's settings or these, so a plugin the project
-    // turns on keeps the user's options [D56].
-    if user["pluginConfigs"].is_object() {
-        settings["pluginConfigs"] = user["pluginConfigs"].clone();
-    }
-    // Off, or the user's own `disableAllHooks`: neither their hooks nor their plugins [D61, D43].
-    if !crate::adapters::user_hooks() || user["disableAllHooks"] == true {
-        return;
-    }
-    // The project's settings as Claude reads them: shared in its folder, local there or at the
-    // main checkout's root (code.claude.com/docs/en/settings).
-    let cwd = Path::new(&spec.cwd);
-    let main = crate::projects::root(cwd).unwrap_or_else(|| cwd.into());
-    let theirs = [
-        cwd.join(".claude/settings.json"),
-        cwd.join(".claude/settings.local.json"),
-        main.join(".claude/settings.local.json"),
-    ]
-    .map(|f| read(&f));
-    // The user's plugins load whole, as Claude loads them: under their installed name with their
-    // saved options, their commands, agents, skills and hooks; `--strict-mcp-config` keeps their
-    // servers out [D41, D44, D209]. One the project turns on or off is Claude's, as it does.
-    let enabled = user["enabledPlugins"].as_object().into_iter().flatten();
-    let set = |k: &String| theirs.iter().any(|t| !t["enabledPlugins"][k].is_null());
-    settings["enabledPlugins"] = (enabled.filter(|(k, _)| !set(k)))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect::<Map<_, _>>()
-        .into();
-    // One the user holds off here stays off, whoever turned it on.
-    let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
-    let installed = read(&home.join("plugins/installed_plugins.json"));
-    let root = |k: &str| {
-        let at = installed["plugins"][k][0]["installPath"].as_str();
-        std::path::PathBuf::from(at.unwrap_or_default())
-    };
-    for k in (theirs.iter().chain([&user]))
-        .filter_map(|t| t["enabledPlugins"].as_object())
-        .flat_map(|all| all.keys())
-        .filter(|k| hidden.plugin(k, &root(k)))
-    {
-        settings["enabledPlugins"][k] = false.into();
-    }
-    for (event, groups) in user["hooks"].as_object().into_iter().flatten() {
-        let Some(groups) = groups.as_array() else {
-            continue;
-        };
-        match settings["hooks"][event].as_array_mut() {
-            Some(ours) => ours.extend(groups.iter().cloned()),
-            None => settings["hooks"][event] = groups.clone().into(),
-        }
-    }
+    super::settings::add(spec, settings);
 }
 
 /// The step hook's command: `hook` only while the session's queue has something to hand over (its
@@ -210,8 +156,4 @@ fn executable(_: &Path) -> std::io::Result<()> {
 
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
-}
-
-fn read(path: &Path) -> Value {
-    serde_json::from_slice(&fs::read(path).unwrap_or_default()).unwrap_or(Value::Object(Map::new()))
 }

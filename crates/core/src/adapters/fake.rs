@@ -52,6 +52,7 @@ impl Adapter for Fake {
             var: "FAKE_ACCOUNT",
             home: ".brigadier-fake",
             links: &[],
+            shared: &[],
             vendor: "the fake agent's vendor",
             sign_in: &["login"],
             sign_out: &["logout"],

@@ -77,9 +77,8 @@ pub fn retune(last: &Run, next: &Run) -> Retune {
 /// The commit style the message writer follows, so the agent's own commits match [D1029], and
 /// the `brigadier` line [D2025]. No other session's own messages come in: those go through
 /// Brigadier and show in the thread [D2035].
-/// Every launch is naked, a lead's too [D58]: no MCP servers or user settings, only the project's
-/// [D89], Claude's own commands and skills kept [D60]; every server only through `brigadier mcp`
-/// [D209].
+/// Every launch is naked, a lead's too [D58]: no MCP servers, only the project's settings [D89],
+/// the user's coming by `settings::add`; every server only through `brigadier mcp` [D209].
 pub fn naked(argv: &mut Vec<String>) {
     let flags = [
         "--strict-mcp-config",
@@ -101,6 +100,7 @@ pub const SWITCH: &str = "BRIGADIER_ENTRYPOINT";
 /// A `claude` process's env, tagged unless the switch is off; an inherited tag never passes.
 pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
     let mut env = super::super::base_env(spec, exe, &super::Claude.login_keys(spec));
+    super::settings::env(spec, &mut env);
     let app = format!("brigadier/{}", env!("CARGO_PKG_VERSION"));
     env.push(("CLAUDE_AGENT_SDK_CLIENT_APP".into(), app));
     let off = std::env::var(SWITCH).or_else(|_| setup::login().vars.remove(SWITCH).ok_or(()));
@@ -116,11 +116,11 @@ pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
 }
 
 /// Every launch's own env: its compaction past the ceiling only, as Brigadier's cycle comes first
-/// [D7, D31]: Claude Code compacts (or clears old tool results) at its window less its output
-/// reserve (20k at most) and 13k, so the window is the ceiling plus those (100k at least, its own
-/// floor), held under its model's own: its model's window sets it [D65 Q13]. No `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: it only lowers that. Its to-do tool on every
-/// model, as TodoWrite's whole list (tools-reference) [D104, D116]; its auto memory as the switch
-/// says, `0` even over `autoMemoryEnabled: false` [D2049].
+/// [D7, D31]: Claude Code compacts (or clears old tool results) at its window less its output reserve
+/// (20k at most) and 13k, so the window is the ceiling plus those (100k at least, its own floor), held
+/// under its model's own: its model's window sets it [D65 Q13]. Its to-do tool on every model, as
+/// TodoWrite's whole list (tools-reference) [D104, D116]; its auto memory as the switch says, `0` even
+/// over `autoMemoryEnabled: false` [D2049].
 /// shortcut: the 20k and 13k are Claude Code 2.1.336's (`rVr`, `wKe`); recheck if it fires off C.
 /// A worker or helper, its turns seconds apart, caches at the 5-minute rate (`FORCE_PROMPT_CACHING_5M`).
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {

@@ -22,7 +22,7 @@ pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
     SKIPPED, account_connectors, change, counts, denied, drop_lines, own_file, own_home, pages,
-    question, repeat, stopped, under, up_to_repo, user_hooks, who,
+    question, repeat, share, stopped, under, up_to_repo, user_hooks, who,
 };
 pub use model::{
     Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, map_effort,
@@ -43,9 +43,12 @@ pub struct Accounts {
     pub var: &'static str,
     /// Its default home under HOME, the computer's own login.
     pub home: &'static str,
-    /// Entries of the default home linked into each account's home, so a conversation resumes on
-    /// any account: history and instructions, never a credential.
+    /// Folders of the main setup linked into the home of each account added in Brigadier, its
+    /// history first, so a conversation resumes on any account; made there when missing.
     pub links: &'static [&'static str],
+    /// The user's instructions, settings, hooks and plugins there, linked where they have them;
+    /// never a credential.
+    pub shared: &'static [&'static str],
     /// The company whose terms the warning names.
     pub vendor: &'static str,
     /// Its own sign-in and sign-out, as arguments to its binary, run with `var` set.

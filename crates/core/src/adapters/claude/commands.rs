@@ -1,8 +1,8 @@
 //! Claude Code's own commands and skills, from its init line and its folders [D164, D2098].
 
-use super::super::{Event, cli_home};
+use super::super::{Event, own_home, setup::setup_home};
 use crate::Run;
-use brigadier_frames::system::{home_path, s};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -101,14 +101,15 @@ pub fn commands(v: &Value) -> Option<Event> {
         .then_some(Event::Commands(list))
 }
 
+/// The user's setup a run uses; None on Home's draft, on the main one.
+fn home(run: Option<&Run>) -> PathBuf {
+    run.map_or_else(|| own_home(".claude"), |s| setup_home(s, ".claude"))
+}
+
 /// Where it keeps skills and commands, in the old app's order: the project's `.claude` folders, from
-/// the session's up to its repo's root, then the account's home (its CLAUDE_CONFIG_DIR), else
-/// ~/.claude (registry skills.rs, plugins/resolve.rs) [D2098].
+/// the session's up to its repo's root, then the user's (registry skills.rs, plugins/resolve.rs) [D2098].
 fn roots(cwd: Option<&Path>, run: Option<&Run>) -> Vec<PathBuf> {
-    let home = run.map_or_else(
-        || home_path(".claude"),
-        |spec| cli_home(spec, ".claude", ""),
-    );
+    let home = home(run);
     (cwd.into_iter().flat_map(super::super::files::up_to_repo))
         .map(|d| d.join(".claude"))
         .chain([home])
@@ -269,8 +270,7 @@ pub fn fixed(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
             list.push(json!({"name": name, "description": "", "kind": kind, "path": path, "instant": false}));
         }
     }
-    let home = run.map_or_else(|| home_path(".claude"), |s| cli_home(s, ".claude", ""));
-    let plugins = (plugins(&home).into_iter()).map(|(key, root, _)| {
+    let plugins = (plugins(&home(run)).into_iter()).map(|(key, root, _)| {
         let name = key.split('@').next().unwrap_or(&key);
         (root.join("skills"), format!("{name}:"))
     });
@@ -285,7 +285,7 @@ pub fn fixed(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
 /// The words Claude Code fills in a skill (code.claude.com/docs/en/skills), so one written for it
 /// reads the same on any agent.
 pub(super) fn skill_word(run: &Run, skill: &Path, name: &str) -> Option<String> {
-    let homes = || [cli_home(run, ".claude", ""), home_path(".claude")].into_iter();
+    let homes = || [setup_home(run, ".claude"), own_home(".claude")].into_iter();
     // Its plugin's id, folder and home.
     let plugin = || {
         homes().find_map(|home| {

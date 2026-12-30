@@ -136,7 +136,8 @@ impl Adapter for Antigravity {
         Some(Accounts {
             var: "GEMINI_HOME",
             home: ".gemini",
-            links: &["AGENTS.md", "GEMINI.md", "config"],
+            links: &["config"],
+            shared: &["AGENTS.md", "GEMINI.md"],
             vendor: "Google",
             sign_in: &["acp", "--login"],
             sign_out: &[],
