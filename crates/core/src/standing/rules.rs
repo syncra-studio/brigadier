@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// An `@path` a rule file names is part of it, as Claude Code reads it; this many files deep.
+/// An `@path` a rule file names is part of it; this many files deep.
 const HOPS: usize = 5;
 
 /// One rule file: where it is, its words, and whether the agent's CLI loads it by itself.
@@ -27,12 +27,12 @@ pub fn home(spec: &crate::Spec) -> (PathBuf, bool) {
     }
 }
 
-/// Each folder's first file of `names` that is there, from the repo root holding `cwd` down to it.
+/// Each folder's first file of `names` that is there, from the repo root holding `cwd` down to it;
+/// outside a repo, only `cwd`'s own.
 pub fn project(cwd: &Path, names: &[&str]) -> Vec<PathBuf> {
     let mut dirs: Vec<&Path> = cwd.ancestors().collect();
-    if let Some(top) = dirs.iter().position(|d| d.join(".git").exists()) {
-        dirs.truncate(top + 1);
-    }
+    let top = dirs.iter().position(|d| d.join(".git").exists());
+    dirs.truncate(top.map_or(1, |t| t + 1));
     let first = |d: &&Path| names.iter().map(|n| d.join(n)).find(|p| p.is_file());
     dirs.iter().rev().filter_map(first).collect()
 }

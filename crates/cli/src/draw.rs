@@ -11,7 +11,7 @@ use std::path::Path;
 
 pub(super) const GUIDE: &str = include_str!("../../../app/shared/draw/guide.txt");
 /// `brigadier help draw`, short: the guide comes with the start, and a user waits while one is read twice.
-pub(super) const HELP: &str = "Once you have your facts, run `brigadier draw start \"<title>\"` right away, with `--ask \"<send button>\"` for a form. It puts the drawing's place in the chat, where the user sees it at once, and prints all you need to write it. Read nothing else first.\n`brigadier draw show <id> [--text \"<plain summary>\"]` shows one again after you changed its file, and `brigadier draw help` prints the guide again.";
+pub(super) const HELP: &str = "Once you have your facts, run `brigadier draw start \"<title>\"` right away, with `--ask \"<send button>\"` for a form: only to choose between pictures or to fill in several answers, as a plain choice goes on your question tool. It puts the drawing's place in the chat, where the user sees it at once, and prints all you need to write it. Read nothing else first.\n`brigadier draw show <id> [--text \"<plain summary>\"]` shows one again after you changed its file, and `brigadier draw help` prints the guide again.";
 /// What only some drawings need, by its name: `brigadier draw help charts`.
 const PARTS: [(&str, &str); 4] = [
     (

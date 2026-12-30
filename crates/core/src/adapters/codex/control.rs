@@ -28,7 +28,7 @@ fn level(spec: &Spec) -> (&'static str, &'static str, &'static str, &'static str
 
 /// Codex's own Default mode says to assume rather than ask, so its question tool is named, with its
 /// flag on [D16, D36].
-const ASK: &str = include_str!("../../standing/codex-ask.txt");
+const ASK: &str = include_str!("ask.txt");
 
 /// The rule files Codex doesn't load itself [D11]: it reads its home's AGENTS.override.md, else
 /// AGENTS.md, and each folder's AGENTS.override.md, else AGENTS.md, else the user's fallback names

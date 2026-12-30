@@ -96,7 +96,7 @@ fn note_step(s: &Value, ran: &mut HashSet<String>, changed: &mut bool) {
 
 /// One line of coaching where a worker on a job that isn't the one that drives apps drove them
 /// (`calls` computer calls, its browser and simulator ones counted here) and changed nothing: that
-/// job, as its routing names it now.
+/// job, as its routing names it now, where the user picked its model.
 fn drove(dir: &Path, spans: &[(u64, u64)], turns: &HashSet<String>, calls: usize) -> String {
     let link: Option<Value> = crate::workers::read_json(&dir.join("worker.json"));
     let Some(data) = dir.parent().and_then(Path::parent) else {
@@ -112,7 +112,8 @@ fn drove(dir: &Path, spans: &[(u64, u64)], turns: &HashSet<String>, calls: usize
     .filter_map(|words| crate::routing::job_for(data, words))
     .collect();
     let Some(job) = (jobs.first()).filter(|j| {
-        !j.starts_with('<') && link.is_some_and(|l| !jobs.iter().any(|on| l["ran"]["job"] == *on))
+        crate::routing::on_users_pick(data, j)
+            && link.is_some_and(|l| !jobs.iter().any(|on| l["ran"]["job"] == *on))
     }) else {
         return String::new();
     };

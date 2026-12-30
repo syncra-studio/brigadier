@@ -4,7 +4,10 @@
 //! the models is `held`'s.
 
 use super::*;
-use brigadier_core::standing::extensions::{self, QUICK_FOR};
+use brigadier_core::standing::{
+    Job,
+    extensions::{self, QUICK_FOR},
+};
 use std::collections::BTreeSet;
 
 pub(super) mod held;
@@ -316,23 +319,39 @@ pub(super) fn said(data: &Path, jobs: &[Value]) -> Vec<Value> {
 /// Startable jobs with their "Use this for" descriptions, one per line.
 pub(super) fn listed(jobs: &[Value]) -> String {
     startable(jobs)
-        .map(|j| {
-            let (name, line) = (str_of(j, "name"), str_of(j, "for"));
-            if line.is_empty() {
-                format!("  {name}")
-            } else {
-                format!("  {name}: {line}")
-            }
-        })
+        .map(|j| format!("  {}", told(j).line()))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// Startable `(name, for)` pairs for a lead's standing prompt.
-pub(super) fn pairs(jobs: &[Value]) -> Vec<(String, String)> {
-    startable(jobs)
-        .map(|j| (str_of(j, "name").to_string(), str_of(j, "for").to_string()))
-        .collect()
+/// The model a job runs on by the user's own choice, first in their order; None on Brigadier's pick.
+pub(super) fn users_pick(j: &Value) -> Option<String> {
+    if j["mode"] != "yours" {
+        return None;
+    }
+    let own = j["own"].as_array().or(j["entries"].as_array());
+    let e = own?.first()?;
+    Some(format!("{} · {}", str_of(e, "agent"), str_of(e, "model")))
+}
+
+/// Whether the job named `name` is on such a model.
+pub(crate) fn on_users_pick(data: &Path, name: &str) -> bool {
+    let t = current(data);
+    let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+    named(jobs, name).is_some_and(|j| users_pick(j).is_some())
+}
+
+fn told(j: &Value) -> Job {
+    Job {
+        name: str_of(j, "name").into(),
+        what: str_of(j, "for").into(),
+        picked: users_pick(j),
+    }
+}
+
+/// The startable jobs for a lead's standing prompt.
+pub(super) fn for_lead(jobs: &[Value]) -> Vec<Job> {
+    startable(jobs).map(told).collect()
 }
 
 /// Refusal message when `--job` is missing, unknown, or names a system job.

@@ -82,7 +82,15 @@ pub fn stamp(data: &Path) -> u64 {
 /// Startable job snapshot stored in `jobs-told.json` and compared for CRUD diffs.
 pub(super) fn snapshot(all: &[Value]) -> Vec<Value> {
     jobs::startable(all)
-        .map(|j| json!({"id": str_of(j, "id"), "name": str_of(j, "name"), "for": str_of(j, "for")}))
+        .map(|j| {
+            let mut told =
+                json!({"id": str_of(j, "id"), "name": str_of(j, "name"), "for": str_of(j, "for")});
+            // Only a model the user picked: Brigadier's own moves are no news to a lead.
+            if let Some(on) = jobs::users_pick(j) {
+                told["on"] = on.into();
+            }
+            told
+        })
         .collect()
 }
 
@@ -437,7 +445,9 @@ fn steer_one(data: &Path, sid: &str) -> bool {
     let in_flight = reconcile(data, sid, &mut state);
     // Read saved jobs without the agents' models so daemon ticks never probe provider CLIs.
     let saved = super::read(&data.join(FILE));
-    let all = match saved["jobs"].as_array().is_some_and(|a| !a.is_empty()) {
+    // A job without its mode yet has it from `current`, or who picked its model would flip.
+    let moded = |a: &Vec<Value>| !a.is_empty() && a.iter().all(|j| j["mode"].is_string());
+    let all = match saved["jobs"].as_array().is_some_and(moded) {
         true => jobs::all(&saved, &[]),
         false => list(&super::current(data), "jobs"),
     };

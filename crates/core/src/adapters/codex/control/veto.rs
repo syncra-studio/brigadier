@@ -70,9 +70,9 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     open["config"]["hooks"] = hooks;
 }
 
-/// Codex's own hint on subagents comes after the start text and else stops a lead from starting
-/// workers too, so this one tells them apart.
-const HINT: &str = "Do not spawn sub-agents unless the user, AGENTS.md, a skill or your developer instructions ask for them. Brigadier's workers are not sub-agents: the user's settings already ask for them, so start one with `brigadier start` whenever your developer instructions say to, without asking.";
+/// Codex's own hint on subagents comes after the start text and else holds a session back from its
+/// own and from starting workers too, so this one frees the first and tells them apart.
+const HINT: &str = "Spawn sub-agents whenever you see fit, code included. Brigadier's workers are not sub-agents: start one with `brigadier start` whenever your developer instructions say to, without asking.";
 
 /// A code-mode-only model (gpt-6.2-sol) otherwise gets the blocking question tool only inside
 /// `exec`, and its async one top-level, which asks in text and sleeps (0.177.4). Only a Codex known

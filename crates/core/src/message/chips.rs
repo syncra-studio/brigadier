@@ -195,11 +195,10 @@ pub(super) fn told(spec: &Spec, part: &Value, parts: &Value, to: Option<&str>) -
 /// The same for a skill typed out at the start of what the agent reads, unless that's a command of
 /// the agent's own.
 pub(super) fn typed_skill(spec: &Spec, mut m: super::Message, to: Option<&str>) -> super::Message {
-    let typed = m.agent.trim_start().strip_prefix('/').map(String::from);
-    let Some(typed) = typed.filter(|_| m.commands.is_empty()) else {
+    let typed = m.agent.trim_start();
+    let Some(name) = super::context::command(typed).filter(|_| m.commands.is_empty()) else {
         return m;
     };
-    let name = typed.split_whitespace().next().unwrap_or("");
     let said = match m.parts["parts"].as_array() {
         Some(parts) => words(spec, parts.iter()),
         None => m.text.clone(),
@@ -207,7 +206,7 @@ pub(super) fn typed_skill(spec: &Spec, mut m: super::Message, to: Option<&str>) 
     let args = said.trim_start().strip_prefix('/');
     let args = args.and_then(|w| w.strip_prefix(name)).unwrap_or("");
     if let Some(note) = skill(spec, name, None, args, to) {
-        m.agent = format!("{typed}\n{note}");
+        m.agent = format!("{}\n{note}", &typed[1..]);
     }
     m
 }

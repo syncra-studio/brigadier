@@ -47,7 +47,7 @@ pub(super) fn create(data: &Path, chat: &str, w: &Words) -> Result<String, Strin
             })
             .collect();
         return Ok(format!(
-            "Each OS with its models. When the user asked for a new one: brigadier sim create {platform} --os \"<OS>\" --model \"<model>\" --asked \"<their words>\".\n{}",
+            "Each OS with its models. When the user asked for a new one: brigadier sim create {platform} --os \"<OS>\" --model \"<model>\" --asked \"<three or more words in a row from their message>\".\n{}",
             lines.join("\n")
         ));
     }

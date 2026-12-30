@@ -73,7 +73,9 @@ answered. One connection per server is kept for you while you use it, so what a 
 good for your next call. A library server uses Brigadier's one sign-in; one whose sign-in ended says
 so: `brigadier offer mcp <server>` asks the user to sign in again. Connectors from the user's agent
 accounts are off until the user turns them on (`brigadier offer connectors`); one (`list` says so) is
-called through a short child of its agent: slower, and what it prints is that child's reply.",
+called through a short child of its agent: slower, and what it prints is that child's reply.
+A server may ask the user something during a call, which then waits up to 10 minutes for them: give your
+shell call that long and don't stop it.",
             &[],
             &[],
         ),

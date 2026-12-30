@@ -193,7 +193,6 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         _ => return Err("Use `brigadier offer <feature> [target] --why \"<one line>\"`. `brigadier help features` lists them.".into()),
     };
     let f = find(id)
-        .filter(|f| !off(data, f.id))
         .ok_or_else(|| format!("There's no feature {id}. `brigadier help features` lists them."))?;
     let say = |text: &str| Ok(json!({"ok": true, "text": text}));
     if let Some(why) = (f.cannot)(target) {
@@ -270,7 +269,7 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         let said = core::adapters::guard::asked::user_said(&spec.dir);
         let since = said.get(no_here.unwrap_or(0) as usize..).unwrap_or(&[]);
         if !archive::quoted(since, quote) {
-            return Err("The user said Not now to this. Go on without it and don't offer it again. Only if they ask for it since: add --asked \"<their words>\".".into());
+            return Err("The user said Not now to this. Go on without it and don't offer it again. Only if they ask for it since: add `--asked \"<three or more words in a row from their message>\"`.".into());
         }
     }
     if !f.setup
@@ -337,18 +336,6 @@ fn here(data: &Path, mut offer: Value) -> Value {
         offer["accept"] = sign_in.accept.into();
     }
     offer
-}
-
-/// Whether feature `id` is a built-in extension that isn't on: agents hear nothing of it.
-fn off(data: &Path, id: &str) -> bool {
-    !match id {
-        "computer" => crate::computer::on(data),
-        "sim" => crate::mods::simulators_on(data),
-        "mockups" => core::mods::mockups_on(data),
-        "dictation" => crate::voice::is_on(data),
-        "phone" => data.join("remote/on").exists(),
-        _ => true,
-    }
 }
 
 /// Whether agents browse outside Brigadier's browser.

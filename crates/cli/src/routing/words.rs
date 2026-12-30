@@ -3,7 +3,7 @@
 
 use super::sync::{list, unheard};
 use super::*;
-use brigadier_core::standing::extensions;
+use brigadier_core::standing::{PICKED, extensions};
 
 /// "A", "A and B", "A, B and C".
 pub(super) fn and(words: &[String]) -> String {
@@ -91,8 +91,12 @@ pub(crate) fn said(data: &Path, t: &Value) -> String {
     let jobs = jobs::said(data, t["jobs"].as_array().map_or(&[], Vec::as_slice));
     let mut text = "Your jobs (`brigadier start --job \"<job>\" [--effort low|medium|high|max]`); each runs its first model with room:\n".to_string();
     for j in jobs::startable(&jobs) {
+        let who = match jobs::users_pick(j) {
+            Some(_) => "the user's pick: ",
+            None => "Brigadier's pick: ",
+        };
         text += &format!(
-            "  {}: {}\n    {}\n{}",
+            "  {}: {}\n    {who}{}\n{}",
             str_of(j, "name"),
             str_of(j, "for"),
             entries(j),
@@ -153,7 +157,7 @@ pub(super) fn diff_note(data: &Path, was: &Value, now: &Value, all: &[Value]) ->
     if off != (was["off"] == true) {
         parts.push(match off {
             true => "The user turned Routing off: its jobs no longer apply. Start workers without --job; they run on your own model, unless the user names another.".into(),
-            false => "The user turned Routing on: start workers with --job again; `brigadier models` lists the jobs.".into(),
+            false => format!("The user turned Routing on: start workers with --job again.\n{}", current_jobs(data, all)),
         });
     } else if had != jobs {
         parts.push(jobs_note(data, &had, &jobs, all));
@@ -204,6 +208,10 @@ fn jobs_note(data: &Path, was: &[Value], now: &[Value], all: &[Value]) -> String
             Some(w) if str_of(w, "for") != line => {
                 changes.push(format!("~ Updated {name}: {desc}"));
             }
+            Some(w) if w["on"] != n["on"] => changes.push(match n["on"].as_str() {
+                Some(on) => format!("~ {name} is on {on} now, the user's pick"),
+                None => format!("~ {name} names no model any more"),
+            }),
             Some(_) => {}
         }
     }
@@ -219,7 +227,19 @@ fn jobs_note(data: &Path, was: &[Value], now: &[Value], all: &[Value]) -> String
         format!("{}\n", changes.join("\n"))
     };
     format!(
-        "The user updated their jobs in Settings › Routing (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`):\n{body}Current jobs:\n{}",
+        "The user updated their jobs in Settings › Routing (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`):\n{body}{}",
+        current_jobs(data, all)
+    )
+}
+
+/// The jobs whole, with how one on a model the user picked works.
+fn current_jobs(data: &Path, all: &[Value]) -> String {
+    let rule = match jobs::startable(all).any(|j| jobs::users_pick(j).is_some()) {
+        true => format!("\n{PICKED}"),
+        false => String::new(),
+    };
+    format!(
+        "Current jobs:\n{}{rule}",
         jobs::listed(&jobs::said(data, all))
     )
 }

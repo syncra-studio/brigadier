@@ -328,12 +328,12 @@ pub(super) fn agent(
     };
     if !on {
         return Err(workers::refuse(&format!(
-            "{tried}Drop --agent, and the worker runs on your own; only if the user asked for {agent} in this session, add --asked \"<their words naming it, as they wrote them>\"."
+            "{tried}Drop --agent, and the worker runs on your own; only if the user asked for {agent} in this session, add `--asked \"<three or more words in a row from their message, naming it>\"`."
         )));
     }
     let target = job.map_or("the job".into(), |j| format!("{j:?}"));
     Err(workers::refuse(&format!(
-        "{tried}--agent overrides Settings › Routing. Drop --agent so {target} runs in the user's Routing order; only if the user asked for {agent} in this session, add --asked \"<their words, as they wrote them>\"."
+        "{tried}--agent overrides Settings › Routing. Drop --agent so {target} runs in the user's Routing order; only if the user asked for {agent} in this session, add `--asked \"<three or more words in a row from their message>\"`."
     )))
 }
 

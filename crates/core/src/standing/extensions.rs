@@ -1,8 +1,9 @@
 //! Brigadier's own extensions in what agents read: every word on one is in `extensions.txt`, a
 //! `<id>|<place>|<words>` line each, beside the one check of whether it's installed and on. One
-//! that isn't adds no words anywhere.
+//! that isn't adds only its name, to the line of what can be turned on. A `chat` line's id is no
+//! extension: it's on for the chats that have it.
 
-use crate::{Run, mods};
+use crate::{Run, Spec, mods};
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,18 @@ pub fn on(data: &Path) -> Vec<String> {
     .collect()
 }
 
+/// `on`, and what only this chat has: its Overnight, its folder of repos.
+pub fn here(data: &Path, spec: &Spec) -> Vec<String> {
+    let mut on = on(data);
+    if !spec.naked && crate::overnight::load(&spec.dir).on() {
+        on.push("overnight".into());
+    }
+    if crate::folder::of(spec).is_some() {
+        on.push("repos".into());
+    }
+    on
+}
+
 /// What the extensions in `on` say at `place`, in the file's order.
 pub fn words(place: &str, on: &[String]) -> Vec<&'static str> {
     rows()
@@ -52,6 +65,19 @@ pub fn for_workers(on: Vec<String>) -> Vec<String> {
         lines.iter().any(|l| !super::lead_only(l))
     };
     on.into_iter().filter(theirs).collect()
+}
+
+/// The extensions not in `on` that this computer can run, as `brigadier offer` calls them, a
+/// lead's alone left out for a worker.
+pub fn off_words(on: &[String], worker: bool) -> impl Iterator<Item = &'static str> {
+    rows()
+        .filter(move |[id, place, _]| *place == "off" && !on.iter().any(|o| o == id))
+        .filter(move |[id, ..]| !worker || !for_workers(vec![(*id).into()]).is_empty())
+        .map(|[.., words]| words)
+        .filter(|w| {
+            let id = w.split(' ').next().and_then(crate::offer::find);
+            id.is_some_and(|f| (f.cannot)("").is_none())
+        })
 }
 
 /// `text` with each `{place}` said; one alone on its line gets a line for each extension.
@@ -87,6 +113,13 @@ pub fn off_commands(data: &Path) -> Vec<&'static str> {
 /// Whether `brigadier <command>` is an extension's that isn't on.
 pub fn off(data: &Path, command: &str) -> bool {
     off_commands(data).contains(&command)
+}
+
+/// What an agent hears of such a command.
+pub fn off_note(command: &str) -> String {
+    format!(
+        "`brigadier {command}` is off here. If the task needs it, offer it to the user once with `brigadier offer`: `brigadier help features` says how."
+    )
 }
 
 /// Why the user's apps can't be driven that way: `place`'s words, or that it can't be done here.
