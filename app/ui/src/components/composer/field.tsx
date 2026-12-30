@@ -27,7 +27,7 @@ import { CodeBoxes, CodeNode } from "./code-box";
 import { CommandChips } from "./command-chips";
 import { asShell, asWords, bare, isShell } from "../../../../shared/shell";
 import { registerArrowKeys } from "./arrow-keys";
-import { $caretItem, ITEM, MarkdownKeys, UrlNode } from "./markdown-keys";
+import { ITEM, MarkdownKeys, UrlNode } from "./markdown-keys";
 import { OVERLAYS } from "./decision-parts";
 import type { Commands, Mentions } from "./menus";
 import { StepMenu } from "./step-menu";
@@ -392,8 +392,8 @@ function Keys({
     const presses = queueKey?.split(" ").map(pressOf) ?? [];
     const last = presses.length < 2 || leading.current;
     leading.current = presses.length > 1 && press === presses[0] && $atCaret();
-    // An open menu takes its own keys, Tab in a list nests its item, and on a chip's ✕ it moves on.
-    const taken = document.querySelector("[data-slot=composer-menu]") || (press === "Tab" && $caretItem()) || event.target instanceof HTMLButtonElement;
+    // An open menu takes its own keys, and on a chip's ✕ Tab moves on; in a list the queue key goes before Tab's nesting.
+    const taken = document.querySelector("[data-slot=composer-menu]") || event.target instanceof HTMLButtonElement;
     if (!leading.current && (!last || press !== presses.at(-1) || taken)) return false;
     event.preventDefault();
     if (!leading.current && !event.repeat) onQueue?.();

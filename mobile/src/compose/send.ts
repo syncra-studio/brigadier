@@ -240,8 +240,12 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       });
     }
     if (waitsFor()) return;
+    const filed = tiles.length > 0 || inlineFiles(parts).length > 0;
+    // shortcut: an older Mac takes no files in an answer from here (its `hello` doesn't say so), so one with them goes as any message; drop with them.
+    const card = openCards.has(id) && (!filed || answerFiles(mac.pk));
+    const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), key, canSteer: canSteer && turning, queueKey: row?.queue_key, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
     // A file or folder named by its Mac path goes signed, to this session only.
-    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? sayProblem(`A file or folder from your computer goes only to this chat from iPhone, with no To: or /new`) : submitWide(parts, tiles);
+    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? sayProblem(`A file or folder from your computer goes only to this chat from iPhone, with no To: or /new`) : submitWide(parts, tiles, mode === "steer");
     if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, key);
     // With a To:, nothing falls to this session's own send: what waits above the field is this session's.
     if (to) return void (sent.length > 0 && sayProblem("Clear the To: to send what waits to this chat"));
@@ -257,10 +261,6 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const message = withChips(plainText(parts), sent);
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return sayProblem("A message can't start with --");
-    const filed = tiles.length > 0 || inlineFiles(parts).length > 0;
-    // shortcut: an older Mac takes no files in an answer from here (its `hello` doesn't say so), so one with them goes as any message; drop with them.
-    const card = openCards.has(id) && (!filed || answerFiles(mac.pk));
-    const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), key, canSteer: canSteer && turning, queueKey: row?.queue_key, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
     if (mode === "answer") {
       // The card closed first: it comes back to the field, what waited above it too. Refused, only that waits again.
       let closed = false;
@@ -297,7 +297,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     // A steer can't take files from here, nor another worker's mention, which the Mac reads as the target's [allow.rs
     // `send --from`]: with them it goes through the queue.
     const worker = lists.get().rows.find((each) => each.id === target.id) as ComposerRow | undefined;
-    const steer = tiles.length === 0 && !parts.some((part) => typeof part !== "string" && part.kind === "mention" && part.type === "worker") && sendMode(worker?.running === true, key, worker?.steer === true && worker.worker?.kind !== "paused", worker?.queue_key) === "steer";
+    const steer = tiles.length === 0 && !parts.some((part) => typeof part !== "string" && part.kind === "mention" && part.type === "worker") && sendMode(worker?.running === true, key, worker?.steer === true && worker.worker?.kind !== "paused" && !picksCommand(parts), worker?.queue_key) === "steer";
     // A message pulled back to edit for this worker goes back to its slot; any other goes back to its place.
     const pulled = take();
     const back = pulled?.to === target.id ? pulled : null;
@@ -399,10 +399,11 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   };
   /**
    * A message naming a file or folder by its Mac path (power (e)): signed with no prompt,
-   * through the queue as a `!` command goes (at once between turns, else in its turn); the field kept till the Mac has it.
+   * steered in where the send does that, else through the queue as a `!` command goes (at once between turns, else in its
+   * turn); the field kept till the Mac has it.
    */
   // What waits above the field stays for the next message: its chips go only with a message's draft (`--draft`).
-  const submitWide = (parts: Draft["parts"], tiles: string[]) => {
+  const submitWide = (parts: Draft["parts"], tiles: string[], steer: boolean) => {
     const message = plainText(parts);
     if (message.startsWith("--")) return sayProblem("A message can't start with --");
     const draft = payload(parts, tiles);
@@ -412,14 +413,15 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const spent = (qid: string) => [...mac.shells].some(([each, kept]) => kept === qid && each !== key);
     if (editing.get() && spent(editing.get()!.qid)) editing.set(null);
     const pulled = editing.get();
-    const qid = mac.shells.get(key) ?? pulled?.qid ?? newId();
+    const qid = mac.shells.get(key) ?? (steer ? undefined : pulled?.qid) ?? newId();
     const was = words$.current;
     sign({
-      args: ["queue", id, ...queueAdd(message, qid, pulled, draft)],
+      args: steer ? sendOp(id, message, qid, { parts: draft, steer, edited: pulled?.qid }) : ["queue", id, ...queueAdd(message, qid, pulled, draft)],
       then: (reply) => {
-        if (lostReply(reply)) mac.shells.set(key, qid);
-        else if (reply.ok && mac.shells.get(key) === qid) mac.shells.delete(key);
-        if (!reply.ok) return sayProblem(refusal(reply));
+        const went = reply.ok || reply.result === "logged";
+        if (!went && unsure(reply)) mac.shells.set(key, qid);
+        else if (went && mac.shells.get(key) === qid) mac.shells.delete(key);
+        if (!went) return sayProblem(refusal(reply));
         if (pulled && editing.get()?.qid === pulled.qid) editing.set(null);
         if (wordsBack(reply, pulled, parts, tiles)) return;
         // Only the files it took: any given back meanwhile stay.

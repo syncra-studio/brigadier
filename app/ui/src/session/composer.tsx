@@ -280,7 +280,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     if (toSending) return;
     const [cid, message, draft] = [newId(), plainText(parts), payload(parts, tiles)];
     const workerRow = view.rows?.find((each) => each.id === worker) as ComposerRow | undefined;
-    const steer = sendMode(workerRow?.running === true, key, workerRow?.steer === true && workerRow?.worker?.kind !== "paused", workerRow?.queue_key) === "steer";
+    const steer = sendMode(workerRow?.running === true, key, workerRow?.steer === true && workerRow?.worker?.kind !== "paused" && !picksCommand(parts), workerRow?.queue_key) === "steer";
     const pulled = take();
     const back = pulled?.to === worker ? pulled : null;
     if (pulled && !back) act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);

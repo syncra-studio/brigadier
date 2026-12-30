@@ -64,7 +64,7 @@ const LISTS = [UNORDERED_LIST, ORDERED_LIST];
 export const ITEM = /^( *)([-*+]|(\d{1,9})\.) /;
 
 /** The list item the caret is in, if any. */
-export const $caretItem = () => {
+const $caretItem = () => {
   const selection = $getSelection();
   return $isRangeSelection(selection) ? $getNearestNodeOfType(selection.anchor.getNode(), ListItemNode) : null;
 };
