@@ -72,8 +72,8 @@ fn shared(spec: &Run) -> Option<PathBuf> {
 }
 
 /// The variables the user's settings set, over the terminal's as Claude has them, but
-/// `login_keys`; never on the command line, as they may hold a secret. An added account finds the
-/// main setup's plugins by Claude's variable for their folder.
+/// `login_keys` and the account's own folder; never on the command line, as they may hold a secret.
+/// An added account finds the main setup's plugins by Claude's variable for their folder.
 pub(super) fn env(spec: &Run, env: &mut Vec<(String, String)>) {
     if let Some(main) = shared(spec)
         && !env.iter().any(|(k, _)| k == "CLAUDE_CODE_PLUGIN_CACHE_DIR")
@@ -82,9 +82,11 @@ pub(super) fn env(spec: &Run, env: &mut Vec<(String, String)>) {
         env.push(("CLAUDE_CODE_PLUGIN_CACHE_DIR".into(), plugins));
     }
     let user = read(&setup_home(spec, ".claude").join("settings.json"));
-    let held = super::Claude.login_keys(spec);
+    let mut held = super::Claude.login_keys(spec);
+    held.extend(super::Claude.accounts().map(|a| a.var));
     for (k, v) in user["env"].as_object().into_iter().flatten() {
-        let ours = own(k) || k.starts_with("BRIGADIER_") || held.contains(&k.as_str());
+        let ours =
+            own(k) || k.starts_with("BRIGADIER_") || held.iter().any(|h| h.eq_ignore_ascii_case(k));
         if let Some(v) = v.as_str().filter(|_| !ours) {
             set_env(env, k, v);
         }
@@ -152,17 +154,18 @@ pub(super) fn add(spec: &Run, settings: &mut Value) {
     merge(settings, user);
 }
 
-/// Moves the launch's settings from its command line to a file on Windows, which holds a command
-/// line to 32,767 characters: the user's rules alone may be longer.
-pub(super) fn shorten(spec: &Run, argv: &mut [String]) {
-    let at = argv.iter().rposition(|a| a == "--settings");
-    let Some(at) = at.filter(|_| cfg!(windows)) else {
+/// Moves the launch's settings from its command line, which the session's log keeps, to a file only
+/// the user may read: theirs may hold a secret, and Windows holds a command line to 32,767
+/// characters. One that can't be written is missing, so Claude refuses to start.
+pub(super) fn to_file(spec: &Run, argv: &mut [String]) {
+    let Some(at) = argv.iter().rposition(|a| a == "--settings") else {
         return;
     };
     let file = spec.dir.join("claude-settings.json");
-    if std::fs::write(&file, &argv[at + 1]).is_ok() {
-        argv[at + 1] = file.display().to_string();
-    }
+    let _ = std::fs::remove_file(&file);
+    let tmp = file.with_extension("json.tmp");
+    let _ = brigadier_frames::atomic::write_atomic_private(&file, &tmp, argv[at + 1].as_bytes());
+    argv[at + 1] = file.display().to_string();
 }
 
 /// A file rule's `/path` is under the settings file's own folder, which `--settings` hasn't: made

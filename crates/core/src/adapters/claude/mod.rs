@@ -311,7 +311,7 @@ impl Adapter for Claude {
         let mut env = control::env(spec, &exe);
         control::own(spec, &mut env);
         mcp::launch(spec, &mut argv, &mut env);
-        settings::shorten(spec, &mut argv);
+        settings::to_file(spec, &mut argv);
         // The queue's judge has no tools (code.claude.com/docs/en/cli-reference) [D771].
         if spec.opts.contains_key("no_tools") || spec.opts.contains_key("sealed") {
             argv.extend(["--tools".into(), "".into()]);

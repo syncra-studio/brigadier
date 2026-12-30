@@ -9,6 +9,7 @@ use super::super::super::setup::{login, set_env};
 use crate::{Run, Spec};
 use brigadier_frames::system::home_path;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const PROVIDERS: &[&str] = &[
@@ -51,12 +52,15 @@ fn isolate(dir: &Path, env: &mut Vec<(String, String)>) {
     }
 }
 
-/// The user's `opencode.json` and `opencode.jsonc`, then the file their terminal names, a later one
-/// over an earlier as in OpenCode, each with its folder, which its `{file:./…}` is read against.
+/// The user's `opencode.json` and `opencode.jsonc`, then the file their terminal names and the
+/// config it holds itself, a later one over an earlier as in OpenCode, each with its folder, which
+/// its `{file:./…}` is read against: the terminal's own is the project's, as this launch's is.
 fn saved_configs() -> Vec<(Value, PathBuf)> {
     let user = super::super::config_home();
-    let named = login().vars.get("OPENCODE_CONFIG").map(PathBuf::from);
+    let vars = login().vars;
+    let named = vars.get("OPENCODE_CONFIG").map(PathBuf::from);
     let files = ["opencode.json", "opencode.jsonc"].map(|name| user.join(name));
+    let inline = vars.get("OPENCODE_CONFIG_CONTENT").cloned();
     (files.into_iter().chain(named))
         .map(|file| {
             let dir = file.parent().unwrap_or(&user).to_path_buf();
@@ -67,10 +71,29 @@ fn saved_configs() -> Vec<(Value, PathBuf)> {
             let text = ["./", "../"].iter().fold(text, |t, r| {
                 t.replace(&format!("{{file:{r}"), &format!("{{file:{base}/{r}"))
             });
-            let saved = serde_json::from_str(&super::super::commands::jsonc(&text));
-            (saved.unwrap_or_default(), dir)
+            (text, dir)
         })
+        .chain(inline.map(|text| (text, PathBuf::new())))
+        .map(|(text, dir)| (parsed(&text, &vars), dir))
         .collect()
+}
+
+/// A config's text with the terminal's variables in its `{env:…}`, as its rules are judged here:
+/// escaped only where a value as it is breaks the JSON (packages/core/src/config/variable.ts).
+fn parsed(text: &str, vars: &BTreeMap<String, String>) -> Value {
+    let fill = |escape: bool| {
+        let text = vars.iter().fold(text.to_string(), |t, (k, v)| {
+            let quoted = json!(v).to_string();
+            let v = if escape {
+                &quoted[1..quoted.len() - 1]
+            } else {
+                v
+            };
+            t.replace(&format!("{{env:{k}}}"), v)
+        });
+        serde_json::from_str(&super::super::commands::jsonc(&text))
+    };
+    fill(false).or_else(|_| fill(true)).unwrap_or_default()
 }
 
 /// Copies `keys` from `saved` into `config`, merging objects in order and skipping nulls.
@@ -125,8 +148,9 @@ pub(super) fn part<'a>(at: &'a mut Value, name: &str) -> &'a mut Value {
 
 /// The user's own permission rules, to go over `level`'s, the last match winning: their main
 /// agent's after the rest, as in OpenCode. One that allows or asks for everything is a level: the
-/// picked one replaces it and all before it. One that allows a whole tool keeps what the level
-/// asks for in it, and at a level that never asks, theirs don't either; a deny always holds.
+/// picked one replaces it and all before it. One that allows a whole tool is the level's in that
+/// tool, so all of it asks where the level asks for everything but its own free tools. At a level
+/// that never asks, theirs don't either; a deny always holds.
 pub(super) fn own_rules(level: &[Value]) -> Vec<Value> {
     let saved = saved_configs();
     let main = (saved.iter())
@@ -147,7 +171,11 @@ pub(super) fn own_rules(level: &[Value]) -> Vec<Value> {
         let allows = whole && r["effect"] == "allow";
         all.push(r);
         if allows {
-            all.extend(level.iter().filter(|l| l["action"] == tool).cloned());
+            let own = |l: &&Value| l["action"] == "*" || l["action"] == tool;
+            all.extend(level.iter().filter(own).cloned().map(|mut l| {
+                l["action"] = tool.clone();
+                l
+            }));
         }
     }
     all
