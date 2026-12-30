@@ -182,7 +182,7 @@ fn asks() -> bool {
 
 /// A path Codex's rule can match as the command's name: plain characters only, a drive's colon and
 /// backslashes among them on Windows.
-fn plain(path: &Path) -> bool {
+pub(super) fn plain(path: &Path) -> bool {
     let marks = if cfg!(windows) { r"/\:._-+" } else { "/._-+" };
     let ok = |c: char| c.is_ascii_alphanumeric() || marks.contains(c);
     path.to_str().is_some_and(|p| p.chars().all(ok))

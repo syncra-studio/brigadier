@@ -101,9 +101,14 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
     let executable = super::rules::exe().unwrap_or_else(|_| me.clone());
     let asks = if tools {
         // Exec-policy prefixes match literal argv, including its executable's resolved path.
+        // PowerShell takes a quoted path for text, and runs it only by `&`.
+        let call = match executable.display() {
+            path if !cfg!(windows) => json!(path.to_string()).to_string(),
+            path if super::rules::plain(&executable) => path.to_string(),
+            path => format!("& \"{path}\""),
+        };
         format!(
-            "\n\n{ASK}\nUse {} for every brigadier command.{}",
-            json!(executable),
+            "\n\n{ASK}\nUse {call} for every brigadier command.{}",
             crate::library::listed(spec, &[])
         )
     } else {
