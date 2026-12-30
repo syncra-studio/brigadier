@@ -303,7 +303,7 @@ const QuietRow = memo(function QuietRow({ brief, lit, now, onDetails }: { brief:
   return (
     <MenuArea
       items={<ScheduleItems brief={brief} />}
-      render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(each.id))} className={cx(ROW, "transition-colors duration-500 hover:bg-fill-faint hover:duration-0 has-aria-expanded:bg-fill-faint", lit && "bg-fill")} />}
+      render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(each.id))} className={cx(ROW, "hover:bg-fill-faint has-aria-expanded:bg-fill-faint", lit && "bg-fill")} />}
     >
       <button type="button" title={name} className={cx(NAME, !each.on && "text-muted-foreground")}>
         {name}

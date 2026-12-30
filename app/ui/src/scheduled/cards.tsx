@@ -40,7 +40,7 @@ function Block({ brief, ran, now, title, rest, foot }: Props & { title: string; 
   return (
     <MenuArea
       items={<ScheduleItems brief={brief} />}
-      render={<article onClick={() => ran.row && openRun(ran.row.id)} className="relative -mx-6 flex cursor-pointer flex-col gap-2 rounded-composer px-6 py-6 transition-colors hover:bg-fill-faint has-aria-expanded:bg-fill-faint" />}
+      render={<article onClick={() => ran.row && openRun(ran.row.id)} className="relative -mx-6 flex cursor-pointer flex-col gap-2 rounded-composer px-6 py-6 hover:bg-fill-faint has-aria-expanded:bg-fill-faint" />}
     >
       <div className="flex h-5 items-center gap-2">
         <By brief={brief} ran={ran} now={now} />

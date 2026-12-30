@@ -31,7 +31,7 @@ type Project = NonNullable<ReturnType<typeof useProjects>>[number];
 /** The project and the time, at every row's end, with the place its ⋯ keeps after them. */
 const META = "flex w-47 shrink-0 items-center gap-3 pe-8 @max-card-narrow/notes:w-auto";
 /** A one-line row's shape and hover. */
-const LINE = "-mx-3 rounded-surface transition-colors duration-500 hover:bg-fill-faint hover:duration-0";
+const LINE = "-mx-3 rounded-surface hover:bg-fill-faint";
 
 const Label = ({ children, className }: { children: ReactNode; className?: string }) => <h2 className={cx("flex h-8 items-center text-label text-muted-foreground", className)}>{children}</h2>;
 
@@ -68,7 +68,7 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
   }, [picked]);
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<article ref={at} className={cx("group/row relative has-data-popup-open:bg-fill-faint", big ? "-mx-6 rounded-composer transition-colors hover:bg-fill-faint" : LINE, picked && "bg-fill-faint")} />}>
+      <ContextMenuTrigger render={<article ref={at} className={cx("group/row relative has-data-popup-open:bg-fill-faint", big ? "-mx-6 rounded-composer hover:bg-fill-faint" : LINE, picked && "bg-fill-faint")} />}>
         <button
           type="button"
           onClick={() => open(row)}

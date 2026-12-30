@@ -85,7 +85,7 @@ export function ComingUp({ briefs, writing, lit, now, onNew, onOpen }: { briefs:
                         {inside}
                       </div>
                     ) : (
-                      <button type="button" onClick={() => (chat ? openRun(chat) : onOpen(id))} className={cx("flex w-full cursor-pointer items-center gap-3 rounded-surface px-3 py-2 text-start text-base transition-colors duration-500 hover:bg-fill-faint hover:duration-0 focus-visible:focus-ring", lit === id && "bg-fill")}>
+                      <button type="button" onClick={() => (chat ? openRun(chat) : onOpen(id))} className={cx("flex w-full cursor-pointer items-center gap-3 rounded-surface px-3 py-2 text-start text-base hover:bg-fill-faint focus-visible:focus-ring", lit === id && "bg-fill")}>
                         {inside}
                       </button>
                     )}
