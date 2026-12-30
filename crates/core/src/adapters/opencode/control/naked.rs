@@ -57,7 +57,9 @@ fn isolate(dir: &Path, env: &mut Vec<(String, String)>) {
 /// its `{file:./…}` is read against: the terminal's own is the project's, as this launch's is.
 fn saved_configs() -> Vec<(Value, PathBuf)> {
     let user = super::super::config_home();
-    let vars = login().vars;
+    let login = login();
+    let mut vars = login.vars;
+    vars.insert("PATH".into(), login.path);
     let named = vars.get("OPENCODE_CONFIG").map(PathBuf::from);
     let files = ["opencode.json", "opencode.jsonc"].map(|name| user.join(name));
     let inline = vars.get("OPENCODE_CONFIG_CONTENT").cloned();
@@ -78,20 +80,34 @@ fn saved_configs() -> Vec<(Value, PathBuf)> {
         .collect()
 }
 
-/// A config's text with the terminal's variables in its `{env:…}`, as its rules are judged here:
-/// escaped only where a value as it is breaks the JSON (packages/core/src/config/variable.ts).
+/// A config's text with the terminal's variables in its `{env:…}`, as its rules are judged here: in
+/// one pass, nothing for one that isn't set, and escaped only where a value as it is breaks the
+/// JSON, as OpenCode does (packages/core/src/config/variable.ts).
 fn parsed(text: &str, vars: &BTreeMap<String, String>) -> Value {
+    let var = |name: &str| {
+        let same = |k: &str| k == name || (cfg!(windows) && k.eq_ignore_ascii_case(name));
+        let found = vars.iter().find(|(k, _)| same(k));
+        found.map_or("", |(_, v)| v.as_str())
+    };
     let fill = |escape: bool| {
-        let text = vars.iter().fold(text.to_string(), |t, (k, v)| {
-            let quoted = json!(v).to_string();
-            let v = if escape {
+        let mut parts = text.split("{env:");
+        let mut full = parts.next().unwrap_or_default().to_string();
+        for part in parts {
+            let Some((name, rest)) = part.split_once('}').filter(|(name, _)| !name.is_empty())
+            else {
+                full += "{env:";
+                full += part;
+                continue;
+            };
+            let quoted = json!(var(name)).to_string();
+            full += if escape {
                 &quoted[1..quoted.len() - 1]
             } else {
-                v
+                var(name)
             };
-            t.replace(&format!("{{env:{k}}}"), v)
-        });
-        serde_json::from_str(&super::super::commands::jsonc(&text))
+            full += rest;
+        }
+        serde_json::from_str(&super::super::commands::jsonc(&full))
     };
     fill(false).or_else(|_| fill(true)).unwrap_or_default()
 }

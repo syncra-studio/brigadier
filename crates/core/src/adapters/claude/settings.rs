@@ -156,12 +156,14 @@ pub(super) fn add(spec: &Run, settings: &mut Value) {
 
 /// Moves the launch's settings from its command line, which the session's log keeps, to a file only
 /// the user may read: theirs may hold a secret, and Windows holds a command line to 32,767
-/// characters. One that can't be written is missing, so Claude refuses to start.
+/// characters. One that can't be written is missing, so Claude refuses to start. A run beside others
+/// in its folder has one of its own (`spec::Apart`).
 pub(super) fn to_file(spec: &Run, argv: &mut [String]) {
     let Some(at) = argv.iter().rposition(|a| a == "--settings") else {
         return;
     };
-    let file = spec.dir.join("claude-settings.json");
+    let dir = spec.opts.get("own_dir").map_or(&*spec.dir, Path::new);
+    let file = dir.join("claude-settings.json");
     let _ = std::fs::remove_file(&file);
     let tmp = file.with_extension("json.tmp");
     let _ = brigadier_frames::atomic::write_atomic_private(&file, &tmp, argv[at + 1].as_bytes());
