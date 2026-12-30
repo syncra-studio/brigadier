@@ -5,6 +5,7 @@
 
 mod held;
 pub mod secrets;
+pub mod skill;
 
 pub use held::{Hidden, hidden, plugin_name, plugins, save_plugins};
 
@@ -230,10 +231,7 @@ pub fn described(text: &str) -> String {
 }
 
 fn front(text: &str) -> &str {
-    let inside = text
-        .strip_prefix("---")
-        .and_then(|t| t.split("\n---").next());
-    inside.unwrap_or("")
+    skill::split(text).0
 }
 
 /// The skills `spec`'s session can read, each its `name` and `path`: the library's on for its
@@ -252,8 +250,14 @@ pub fn skills(spec: &Spec) -> Vec<Value> {
     let folder = (!crate::projects::held(&data, spec)).then_some(home.as_path());
     // A plugin's go with the user's switch for their plugins [D43].
     let plugins = crate::adapters::user_hooks();
+    let f = crate::fold(&spec.dir, true).ok().map(|f| f.fold);
     for a in crate::adapters::all() {
-        for mut k in a.fixed_commands(folder, None) {
+        // Then those of the account it has here.
+        let run = (f.as_ref()).map(|f| crate::as_run(spec, f, a.name(), None));
+        let run = run.filter(|r| r.account.is_some());
+        let mut own = a.fixed_commands(folder, None);
+        own.extend(run.iter().flat_map(|r| a.fixed_commands(folder, Some(r))));
+        for mut k in own {
             let plugin = plain_str(&k["name"]).contains(':');
             if k["kind"] == "skill" && !hidden.has(&k) && (plugins || !plugin) {
                 k["agent"] = a.name().into();

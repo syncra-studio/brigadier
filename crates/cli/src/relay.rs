@@ -37,13 +37,13 @@ The user's notes in your project, pinned first, then the newest: id, name and fi
             &[],
         ),
         "skill" => (
-            "brigadier skill [<name>] [--json]
+            "brigadier skill [<name> [<args>…]] [--json]
 brigadier skill run <name> [--on <agent>] [--timeout S] [<args>…]
 
 The user's skills and the agents' own commands: Brigadier's library for this project first, then each
 agent's, each marked with the agents it runs on, less those removed or off for it in Settings › Plugins.
-With a name, prints that skill's SKILL.md whole and its folder; read its other files there yourself.
-`run`, a lead's only, runs one on the agent that has it (--on picks one), in your folder, and waits for its result,
+With a name, prints that skill to follow, its arguments filled in, and its folder; read its other files there yourself.
+`run` runs one on the agent that has it (--on picks one), in your folder, and waits for its result,
 up to S seconds (600 by default and at most): give your shell call that long. It runs at your level,
 and its prompts and questions come to you: answer with `brigadier send <id>#<request> --allow`, `--deny
 \"<reason>\"` or `\"<answer>\"`, then `brigadier wait <id>`. Your stop stops it.",
@@ -167,7 +167,7 @@ pub fn run(
     _here: &dyn Fn() -> bool,
 ) -> Option<Value> {
     match cmd {
-        "skill" => Some(skill(data, me, arg)),
+        "skill" => Some(skill(data, me, arg, "")),
         "search" => Some(crate::index::found(
             data,
             me,
@@ -288,11 +288,11 @@ fn head(mut text: String, rest: &str) -> String {
 const FOOT: &str = "`brigadier skill <name>` prints one";
 const RUNS: &str = "; `brigadier skill run <name>` runs it on an agent in its [ ]";
 
-/// `skill`: the list, or one whole.
-fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
+/// `skill`: the list, or one whole with `args` filled in.
+pub(crate) fn skill(data: &Path, me: &str, name: Option<&str>, args: &str) -> Value {
     let (all, hidden) = skills(data, me);
-    // Only a lead runs one.
-    let lead = crate::workers::link(data, me).is_none();
+    // A skill run starts none of its own.
+    let runs = crate::workers::link(data, me).is_none_or(|l| l.asked["skill"].is_null());
     let read =
         |k: &Value| std::fs::read_to_string(k["path"].as_str().unwrap_or("")).unwrap_or_default();
     let Some(name) = name else {
@@ -323,7 +323,7 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
         // name, else every one by name: none goes unseen.
         // shortcut: thousands of names still pass the cap; page the list if a library gets there.
         let yours = all.iter().take_while(|k| k["yours"] == true).count();
-        let foot = format!("{FOOT}{}.", if lead { RUNS } else { "" });
+        let foot = format!("{FOOT}{}.", if runs { RUNS } else { "" });
         for described in [yours, 0] {
             if text.len() + foot.len() > crate::agent::CAP {
                 let (yours, rest) = list.split_at(described);
@@ -351,26 +351,36 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
             .next()
     };
     let Some(k) = all.iter().find(|k| k["name"] == name).or_else(by_own) else {
-        let error = match hidden.why(name) {
-            Some(why) => format!("The skill {name:?} is {why} in Settings › Plugins."),
-            None => format!("No skill {name:?}. `brigadier skill` lists them."),
-        };
+        let none = || format!("No skill {name:?}. `brigadier skill` lists them.");
+        let error = hidden.said(name).unwrap_or_else(none);
         return json!({"ok": false, "error": error});
     };
     let Some(path) = k["path"].as_str() else {
-        let then = match lead {
+        let then = match runs {
             true => format!("`brigadier skill run {name}` runs it."),
-            false => "only your lead can run it.".into(),
+            false => "it can't run here.".into(),
         };
         let text = format!("/{name} is an agent's own command, with no file to read: {then}");
         return json!({"ok": true, "name": name, "text": text});
     };
-    let folder = Path::new(path)
-        .parent()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
+    let run = core::load(data, me).ok().and_then(|spec| {
+        let f = core::fold(&spec.dir, true).ok()?.fold;
+        Some(core::as_run(
+            &spec,
+            &f,
+            core::rebirth::backend(&spec, &f),
+            None,
+        ))
+    });
+    let file = Path::new(path);
+    let Some(text) = core::library::skill::text(run.as_ref(), name, file, args) else {
+        return json!({"ok": false, "error": format!("Couldn't read {path}.")});
+    };
+    let asked = match core::library::only_asked(file, &read(k)) {
+        true => "Only the user starts this skill: follow it only if they asked for it.\n",
+        false => "",
+    };
     // The reply's cap cuts from the start; a skill is read from its start.
-    let text = head(read(k), &format!("the rest is in {path}"));
-    json!({"ok": true, "name": name, "path": path, "folder": folder,
-        "text": format!("{text}\n\n[Its folder: {folder}]")})
+    let text = head(format!("{asked}{text}"), &format!("the rest is in {path}"));
+    json!({"ok": true, "name": name, "path": path, "folder": file.parent(), "text": text})
 }

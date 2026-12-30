@@ -135,7 +135,7 @@ fn commands(list: &Value) -> Vec<Value> {
         .filter(|k| k["enabled"] != false)
         .map(|k| {
             json!({"name": k["name"], "description": k["description"], "kind": "skill",
-            "path": k["path"], "instant": false})
+            "path": k["path"], "instant": false, "bundled": super::super::control::bundled(&k["path"])})
         });
     let mut all: Vec<Value> = own().into_iter().chain(skills).collect();
     // One skill in two of its folders comes twice: the first shows.

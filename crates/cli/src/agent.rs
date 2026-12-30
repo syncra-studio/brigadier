@@ -158,6 +158,14 @@ pub fn run(
         Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
             return workers::skill::run(data, me, &args[2..], rows, here);
         }
+        // What follows its name is its arguments, dashes and all.
+        Some("skill") if args.len() > 2 && !args[1].starts_with('-') && !help => {
+            let given: Vec<&str> = (args[2..].iter().map(String::as_str))
+                .filter(|a| *a != "--json")
+                .collect();
+            let given = core::library::skill::joined(&given);
+            return crate::relay::skill(data, me, Some(&args[1]), &given);
+        }
         Some("mcp") => {
             if let Some(no) = device_tool(data, me, args) {
                 return no;

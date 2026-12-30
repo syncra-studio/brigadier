@@ -306,6 +306,9 @@ impl Adapter for Claude {
     fn runs_skill(&self, spec: &Run, name: &str) -> bool {
         commands::runs_skill(spec, name)
     }
+    fn skill_word(&self, run: &Run, skill: &Path, name: &str) -> Option<String> {
+        commands::skill_word(run, skill, name)
+    }
     fn relayed(&self) -> &'static [&'static str] {
         &["code-review"]
     }

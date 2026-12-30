@@ -314,6 +314,11 @@ pub trait Adapter: Sync {
     fn runs_skill(&self, _spec: &Run, _name: &str) -> bool {
         false
     }
+    /// What `${name}` stands for in the text of the skill at `skill`, where the word is this agent's
+    /// own; `run`: the session it's read in.
+    fn skill_word(&self, _run: &Run, _skill: &Path, _name: &str) -> Option<String> {
+        None
+    }
     fn timing(&self) -> Timing {
         Timing {
             silent_ms: 20_000,

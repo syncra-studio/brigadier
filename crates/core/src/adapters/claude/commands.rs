@@ -129,20 +129,29 @@ fn file_of(roots: &[PathBuf], kind: &str, name: &str) -> Option<PathBuf> {
 }
 
 /// Each listed skill's or command's file, the project's before the account's; it looks in every
-/// folder from the session's up to its repo's root.
+/// folder from the session's up to its repo's root. A list given whole calls skills commands: one
+/// with a skill's file is a skill.
 pub fn locate(run: &Run, list: &mut [Value]) {
     let roots = roots(Some(Path::new(&run.cwd)), Some(run));
+    let mut own = fixed(Some(Path::new(&run.cwd)), Some(run));
+    own.retain(|k| k["kind"] == "skill");
     for each in list {
         let (kind, name) = (s(each, &["kind"]), s(each, &["name"]));
         // A linked one's own file, as the link goes with its session.
-        let link = || std::fs::read_link(kit(run).join(".claude/skills").join(name)).ok();
         let linked = || {
-            link()
-                .filter(|_| kind == "skill")
-                .map(|d| d.join("SKILL.md"))
+            let link = std::fs::read_link(kit(run).join(".claude/skills").join(name)).ok();
+            link.map(|d| d.join("SKILL.md"))
         };
-        if let Some(path) = file_of(&roots, kind, name).or_else(linked) {
+        let skill = || {
+            let mine = own.iter().find(|k| k["name"] == name);
+            let mine = mine.and_then(|k| k["path"].as_str().map(PathBuf::from));
+            mine.or_else(linked)
+        };
+        if let Some(path) = file_of(&roots, kind, name) {
             each["path"] = json!(path);
+        } else if let ("skill" | "command", Some(path)) = (kind, skill()) {
+            each["path"] = json!(path);
+            each["kind"] = "skill".into();
         }
     }
 }
@@ -310,6 +319,37 @@ pub fn fixed(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         }
     }
     list
+}
+
+/// The words Claude Code fills in a skill (code.claude.com/docs/en/skills), so one written for it
+/// reads the same on any agent.
+pub(super) fn skill_word(run: &Run, skill: &Path, name: &str) -> Option<String> {
+    let homes = || [cli_home(run, ".claude", ""), home_path(".claude")].into_iter();
+    // Its plugin's id, folder and home.
+    let plugin = || {
+        homes().find_map(|home| {
+            let (key, root, _) = plugins(&home)
+                .into_iter()
+                .find(|(_, root, _)| skill.starts_with(root))?;
+            Some((key, root, home))
+        })
+    };
+    let said = match name {
+        "CLAUDE_SKILL_DIR" => skill.parent()?.into(),
+        "CLAUDE_PROJECT_DIR" => PathBuf::from(&run.cwd),
+        "CLAUDE_SESSION_ID" => run.id.clone().into(),
+        "CLAUDE_EFFORT" => run.effort.clone()?.into(),
+        "CLAUDE_PLUGIN_ROOT" => plugin()?.1,
+        // Its data folder, named by its id (code.claude.com/docs/en/plugins-reference).
+        "CLAUDE_PLUGIN_DATA" => {
+            let (key, _, home) = plugin()?;
+            let kept = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+            let id = key.replace(|c| !kept(c), "-");
+            home.join("plugins/data").join(id)
+        }
+        _ => return None,
+    };
+    Some(said.display().to_string())
 }
 
 /// The user's plugins on in `home`, each with its folder and its manifest there.

@@ -63,10 +63,8 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
     }
     let (all, hidden) = skills::all(data, me);
     let found = all.iter().find(|k| k["name"] == name.as_str());
-    if let (None, Some(why)) = (found, hidden.why(&name)) {
-        return refuse(&format!(
-            "The skill {name:?} is {why} in Settings › Plugins."
-        ));
+    if let (None, Some(off)) = (found, hidden.said(&name)) {
+        return refuse(&off);
     }
     let Some(found) = found else {
         return refuse(&format!(
@@ -96,7 +94,7 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
         Ok(m) => m,
         Err(e) => return e,
     };
-    let args = given.join(" ");
+    let args = brigadier_core::library::skill::joined(&given);
     let skill = json!({"name": name, "kind": kind, "path": path, "args": args});
     let flags = [
         ("--agent", target.clone()),
@@ -277,7 +275,11 @@ fn go(
     here: Here,
 ) -> (Value, Option<String>) {
     let flag = |k: &str| (flags.iter().find(|(f, _)| *f == k)).map(|(_, v)| v.clone());
-    let started = super::start(data, me, brief, &flag);
+    // A worker starts no workers, but runs a skill or connector as its lead does; a run starts none.
+    let started = match link(data, me) {
+        Some(l) if l.asked["skill"].is_null() => super::ours(data, me, brief, &flag),
+        _ => super::start(data, me, brief, &flag),
+    };
     let Some(wid) = started["id"].as_str().map(String::from) else {
         let e = started["error"].as_str().unwrap_or("It didn't start.");
         let marked = if signs(e) {
