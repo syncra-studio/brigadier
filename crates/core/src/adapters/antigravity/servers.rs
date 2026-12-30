@@ -1,74 +1,10 @@
-//! Antigravity's MCP servers: the ones its files name, and those it's given to reach itself.
+//! Antigravity's MCP servers: the ones its files name, reached through `brigadier mcp` [D209].
 
 use super::super::cli_home;
 use crate::Run;
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-
-/// The servers agy is given to reach itself, by name, as its `mcp_config.json` holds them: those
-/// `brigadier mcp` can't reach for it. They're the user's own with legacy SSE or a `${VAR}`, and
-/// those only each agent signs in to, the user's own copy where there is one, as its sign-in is
-/// saved by that name [wave4 D2045]. The rest go through `brigadier mcp` [D209].
-pub(super) fn direct(spec: &Run) -> serde_json::Map<String, Value> {
-    use crate::{adapters::guard::browser::competes, library};
-    let mut all = serde_json::Map::new();
-    if ["no_tools", "sealed"]
-        .iter()
-        .any(|o| spec.opts.contains_key(*o))
-    {
-        return all;
-    }
-    let (data, scope) = (crate::data_of(spec), library::scope(spec));
-    let on = library::on_for(&data, scope);
-    let on = || on.iter().filter(|i| i["kind"] == "server");
-    let own = mcp_servers(spec, Some(Path::new(&spec.cwd)));
-    // The folder's own file names programs, and a branch can change it: one of its servers is given
-    // only as the trusted project's own folder has it, or the user does, and once it's switched on.
-    let project = (scope.and_then(|p| crate::projects::get(&data, p).ok()))
-        .filter(|p| p.trusted == Some(true));
-    let known = mcp_servers(spec, project.as_ref().map(|p| Path::new(&p.folder)));
-    let file = Path::new(&spec.cwd).join(".agents/mcp_config.json");
-    let unknown = own.iter().filter(|o| {
-        let known = known.iter().any(|k| {
-            let mut k = k.clone();
-            k["source"] = o["source"].clone();
-            k == **o
-        });
-        Path::new(s(o, &["source"])) == file && !(known && on().any(|i| library::same(o, i)))
-    });
-    // By name, as agy reads that file too: another's of the name would let its own through.
-    let mut off = library::own_off(&data, scope, &own);
-    off.extend(unknown.map(|o| s(o, &["name"]).to_string()));
-    let signs: Vec<&Value> = on()
-        .filter(|i| i["sign_in"] == "cli" && i["url"].is_string())
-        .collect();
-    for o in &own {
-        let name = s(o, &["name"]);
-        let ours = o["type"] == "sse"
-            || o.to_string().contains("${")
-            || signs.iter().any(|i| library::same(o, i));
-        if !ours || off.iter().any(|n| n == name) || competes(o).is_some() {
-            continue;
-        }
-        let mut def = o.clone();
-        if let Some(def) = def.as_object_mut() {
-            def.remove("name");
-            def.remove("source");
-            if def.contains_key("serverUrl") {
-                def.remove("url");
-            }
-        }
-        all.entry(name).or_insert(def);
-    }
-    for i in signs {
-        if !own.iter().any(|o| library::same(o, i)) && competes(i).is_none() {
-            let name = library::named(s(i, &["name"]));
-            all.insert(name, json!({"serverUrl": i["url"]}));
-        }
-    }
-    all
-}
 
 /// The user's plugins on, each a folder in `~/.gemini/config/plugins`.
 pub(super) fn plugins(spec: &Run) -> Vec<(String, PathBuf, &'static str)> {

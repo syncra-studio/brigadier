@@ -1,9 +1,8 @@
 import { useRef, useState } from "react";
 
 import { errorText } from "../onboarding/api";
-import type { Item, PluginActions, Plugins, Scope } from "./plugins";
+import type { Device, Item, PluginActions, Plugins, Scope } from "./plugins";
 import { glide } from "./plugins-glide";
-import type { Device } from "./plugins-through";
 import { scopesOf, type Thing } from "./plugins-things";
 
 /** The user's library as the page shows it: each edit at once, then what Rust says; and the sign-ins going on. */

@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import { removeLine } from "../../../shared/plugins";
 import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
 import { ConfirmDialog } from "../components/confirm-dialog";
@@ -14,9 +13,8 @@ import { DotsHorizontal, Folder, Plus, Spinner, X } from "../icons";
 import { DeviceCode } from "../onboarding/agents";
 import { errorText } from "../onboarding/api";
 import { BrigadierMark } from "../onboarding/mark";
-import type { Item, PluginActions, Scope } from "./plugins";
-import { type App, type AppPick, OwnApp } from "./plugins-app";
-import type { Device } from "./plugins-through";
+import type { Device, Item, PluginActions, Scope } from "./plugins";
+import { type App, OwnApp } from "./plugins-app";
 import { PluginMark } from "./plugins-marks";
 import type { Repo } from "./plugins-things";
 
@@ -77,12 +75,11 @@ export function draftOf(part: Partial<AddForm>): Draft {
 }
 
 /**
- * Add: a skill's folder, or an MCP server by its command (or, with `remote`, its address); then Browse's own install
+ * Add: a skill's folder, or an MCP server by its command or its address; then Browse's own install
  * dialog, where it's on [D571 D726], which installs it on there [D727]. A local command is shown there, as it runs at
  * each session's start. `onAdd` answers the key to sign in to, or null.
  */
 export function AddDialog({
-  remote,
   projects,
   pickFolder,
   onAdd,
@@ -90,7 +87,6 @@ export function AddDialog({
   onClose,
   first,
 }: {
-  remote: boolean;
   projects: { id: string; name: string }[];
   pickFolder: () => Promise<string | null>;
   onAdd: (draft: Draft & { on: true; scope: Scope }) => Promise<string | null>;
@@ -150,17 +146,15 @@ export function AddDialog({
           </div>
         ) : (
           <>
-            {remote && (
-              <Segmented
-                label="Where it runs"
-                value={form.remote ? "remote" : "local"}
-                options={[
-                  { value: "local", label: "On this computer" },
-                  { value: "remote", label: "At an address" },
-                ]}
-                onChange={(where) => edit({ remote: where === "remote" })}
-              />
-            )}
+            <Segmented
+              label="Where it runs"
+              value={form.remote ? "remote" : "local"}
+              options={[
+                { value: "local", label: "On this computer" },
+                { value: "remote", label: "At an address" },
+              ]}
+              onChange={(where) => edit({ remote: where === "remote" })}
+            />
             <Field id={`${id}-name`} label="Name">
               <Input id={`${id}-name`} value={form.name} placeholder="linear" onChange={(event) => edit({ name: event.target.value })} className="h-8 font-mono text-xs" />
             </Field>
@@ -235,22 +229,6 @@ function ValueRows({ label, rows, onChange }: { label: "Headers" | "Environment"
   );
 }
 
-/** What Remove does: a skill's folders of the user's own stay, where the agent's own CLI may still find it, though the `/` menu and `brigadier skill` don't. */
-/** Removing one library item: one choice, the old app's (proposed). */
-export function RemoveDialog({ item, onRemove, onClose }: { item: Item; onRemove: () => void; onClose: () => void }) {
-  return (
-    <ConfirmDialog
-      open
-      onOpenChange={(next) => !next && onClose()}
-      title={`Remove ${item.name}?`}
-      description={removeLine(item)}
-      confirm="Remove"
-      destructive
-      onConfirm={onRemove}
-    />
-  );
-}
-
 /** Switching on a server a project's own file names: its command or address, shown first, as Add shows one [D418]. */
 export function StartDialog({ items, onStart, onClose }: { items: Item[]; onStart: () => void; onClose: () => void }) {
   return (
@@ -268,7 +246,7 @@ export function StartDialog({ items, onStart, onClose }: { items: Item[]; onStar
 /**
  * Install, a dialog [D571]: Brigadier's mark and its, where it's on (all projects or the ones picked: nothing
  * is on without a pick), Install; then, for a server Brigadier signs in to, the browser's sign-in with Cancel, and
- * Try again if it didn't finish. `install` null opens on the sign-in, an installed one's Sign in.
+ * Try again if it didn't finish.
  */
 export function InstallDialog({
   name,
@@ -277,8 +255,6 @@ export function InstallDialog({
   projects,
   install,
   app,
-  own,
-  signKey,
   actions,
   onClose,
 }: {
@@ -286,22 +262,19 @@ export function InstallDialog({
   mark: ReactNode;
   line: string;
   projects: { id: string; name: string }[];
-  /** Installs it where picked, with `app`'s Client ID, or null for its agent's own plugin; answers the key to sign in to, or null when it needs none. */
-  install: ((scope: Scope, clientId: string) => Promise<string | null>) | null;
+  /** Installs it where picked, with `app`'s Client ID; answers the key to sign in to, or null when it needs none. */
+  install: (scope: Scope, clientId: string) => Promise<string | null>;
   app?: App;
-  /** Opens on the user's own app, from a page's "Use my own ‹name› app" [D24]. */
-  own?: boolean;
-  signKey?: string;
   actions: Pick<PluginActions, "signIn" | "cancel">;
   onClose: () => void;
 }) {
-  const autoInstall = Boolean(install && projects.length === 0 && !app);
-  const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(install ? (autoInstall ? "installing" : "choose") : "waiting");
+  const autoInstall = projects.length === 0 && !app;
+  const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(autoInstall ? "installing" : "choose");
   const [some, setSome] = useState<string[] | null>(null);
-  const [pick, setPick] = useState<AppPick>({ agent: !own, clientId: "" });
+  const [clientId, setClientId] = useState("");
   const [device, setDevice] = useState<Device | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const key = useRef(signKey ?? null);
+  const key = useRef<string | null>(null);
   const generation = useRef(0);
   const signIn = () => {
     const current = ++generation.current;
@@ -317,10 +290,9 @@ export function InstallDialog({
       },
     );
   };
-  // Opened on the sign-in, or with All projects as the only valid choice: start at once.
+  // With All projects as the only valid choice: start at once.
   useEffect(() => {
-    if (!install) signIn();
-    else if (autoInstall) go();
+    if (autoInstall) go();
     return () => {
       generation.current++;
     };
@@ -337,7 +309,7 @@ export function InstallDialog({
     const current = ++generation.current;
     setStep("installing");
     setError(null);
-    install!(some ? { projects: some } : { all: true }, pick.agent ? "" : pick.clientId.trim()).then(
+    install(some ? { projects: some } : { all: true }, clientId.trim()).then(
       (next) => {
         if (generation.current !== current) return;
         key.current = next;
@@ -369,7 +341,7 @@ export function InstallDialog({
           <DialogTitle>{choosing ? `Install ${name}` : `Sign in to ${name}`}</DialogTitle>
           <DialogDescription>{choosing ? line : step === "waiting" ? `Finish signing in to ${name} in your browser.` : "The sign-in didn't finish."}</DialogDescription>
         </div>
-        {choosing && app && <OwnApp name={name} app={app} value={pick} onChange={setPick} />}
+        {choosing && app && <OwnApp name={name} app={app} clientId={clientId} onChange={setClientId} />}
         {choosing && (
           <RadioGroup aria-label="Where it's on" value={some ? "some" : "all"} onValueChange={(next) => setSome(next === "some" ? projects.map((project) => project.id) : null)}>
             <SettingsCard>
@@ -404,7 +376,7 @@ export function InstallDialog({
         <ErrorLine error={error} className="text-center" />
         <div className="flex justify-end gap-2">
           {choosing && (
-            <Button className="w-full" disabled={step === "installing" || some?.length === 0 || (app && !pick.agent && !pick.clientId.trim())} onClick={go}>
+            <Button className="w-full" disabled={step === "installing" || some?.length === 0 || (app && !clientId.trim())} onClick={go}>
               {step === "installing" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
               Install
             </Button>

@@ -36,21 +36,19 @@ pub(super) fn helper_lock(
     Ok(file)
 }
 
-/// The chat's kept helper for `server` on `agent`: started on `account`, else the account a new
-/// one would run on now (the caller's own), in the caller's conversation `conv`, its last call
-/// ended well, not paused, not retired.
+/// The chat's kept helper for `server` on `agent`: on the account a new one would run on now (the
+/// caller's own), in the caller's conversation `conv`, its last call ended well, not paused, not
+/// retired.
 pub(super) fn helper(
     data: &Path,
     me: &str,
     agent: &str,
-    account: Option<&str>,
     server: &str,
     conv: Option<&str>,
 ) -> Option<String> {
     let spec = brigadier_core::load(data, me).ok()?;
     let f = brigadier_core::fold(&spec.dir, true).ok()?.fold;
-    let account = (account.map(String::from))
-        .unwrap_or_else(|| crate::routing::account_for(data, &spec, &f, agent));
+    let account = crate::routing::account_for(data, &spec, &f, agent);
     let all = procs::all();
     (records(data, me).into_iter())
         .filter(|r| r.asked["skill"]["connector"] == server && r.state == "started")

@@ -161,7 +161,15 @@ fn aim(data: &Path, f: &Feature, target: &str) -> Result<(String, String), Strin
             let item = setup::server(data, target).ok_or_else(|| {
                 format!("There's no server named {target}. `brigadier mcp list` shows them; one from the catalog is `brigadier offer extension {target}`.")
             })?;
-            Ok((name(&item["key"]), crate::plugins::label(&item)))
+            let label = crate::plugins::label(&item);
+            if item["sign_in"] == "cli" {
+                let app = setup::entry(data, &label).filter(|e| e["app"].is_object());
+                return Err(match app {
+                    Some(e) => format!("{label} signs in through an app of the user's own: `brigadier offer extension {}` asks them to set it up.", name(&e["id"])),
+                    None => crate::signin::ONLY_AGENTS.into(),
+                });
+            }
+            Ok((name(&item["key"]), label))
         }
         "extension" => {
             let e = setup::entry(data, target)

@@ -133,7 +133,7 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
         "dir": spec.dir.display().to_string(),
         "level": spec.level.as_deref().unwrap_or("ask"),
         "sealed": spec.opts.contains_key("sealed"),
-        // None here: `brigadier mcp` reaches them, and its own folder names the rest (`servers::direct`).
+        // None: `brigadier mcp` reaches them.
         "mcpServers": [],
     });
     if let Some(id) = resume {

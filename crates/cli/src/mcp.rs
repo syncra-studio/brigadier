@@ -10,7 +10,6 @@ mod http;
 mod list;
 mod picture;
 mod reach;
-pub(crate) mod through;
 use list::{list, missing, tools};
 use reach::reach;
 
@@ -158,16 +157,11 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf, c
             if s["enabled"] != false
                 && let Some(x) = all.iter_mut().find(|x| found(x))
             {
-                // One that signs in keeps its library name: Brigadier's own sign-in, else
-                // whichever agent holds one (`through.rs`) [D27, D23]. One Brigadier can't reach
-                // as the agent would goes through that agent's helper, as an account's own connector
-                // does: legacy SSE, a `${VAR}` it expands. No agent loads it itself [D209].
-                if x["url"].is_string() && !x["sign_in"].is_null() && s["type"] != "sse" {
+                // One that signs in keeps its library name and Brigadier's own sign-in [D27, D23],
+                // unless the agent's entry brings its own key or token.
+                if x["url"].is_string() && !x["sign_in"].is_null() && !reach::has_key(&s) {
+                    x["type"] = s["type"].take();
                     continue;
-                }
-                let theirs = s["type"] == "sse" || s.to_string().contains("${");
-                if theirs && connectors::helpers().any(|h| h.name() == a.name()) {
-                    (s["connector"], s["via"]) = (true.into(), a.name().into());
                 }
                 *x = s;
                 continue;
@@ -179,13 +173,6 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf, c
             all.push(s);
         }
     }
-    // One that signs in, which Brigadier holds no sign-in for: through an agent that does [D27].
-    for x in all.iter_mut() {
-        let ours = crate::signin::signed_in(data, str(&x["key"]));
-        if x["agent"] == "library" && x["url"].is_string() && !x["sign_in"].is_null() && !ours {
-            (x["connector"], x["through"]) = (true.into(), true.into());
-        }
-    }
     let mut listed = connectors::listed(data, me, on);
     (listed.servers).retain(|c| !all.iter().any(|s| s["name"] == c["name"]));
     all.append(&mut listed.servers);
@@ -194,11 +181,11 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf, c
 
 /// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` for session `me`.
 pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
-    let (mut all, cwd, listed) = servers(data, me, None);
+    let (all, cwd, listed) = servers(data, me, None);
     let notes = listed.notes.join(" ");
     let find = |name: &str| named(&all, name);
     match words {
-        ["list"] => list(data, &cwd, &mut all, &notes),
+        ["list"] => list(data, &all, &notes),
         ["tools", name, only @ ..] if only.len() <= 1 => match find(name) {
             Some(s) => tools(data, me, s, &cwd, only.first().copied()),
             None => missing(name, &notes),

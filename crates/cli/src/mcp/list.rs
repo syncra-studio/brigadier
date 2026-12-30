@@ -1,20 +1,12 @@
 //! `mcp list`: the servers by name, with where each is; `mcp tools`: one's tools.
 
-use super::{PAGES, START, app, refuse, request, str, through};
+use super::{PAGES, START, app, refuse, request, str};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub(super) fn list(data: &Path, cwd: &Path, all: &mut [Value], notes: &str) -> Value {
-    // Who holds each one's sign-in, all checked at once [D25].
-    let cwd = cwd.display().to_string();
-    std::thread::scope(|t| {
-        for s in all.iter_mut().filter(|s| s["through"] == true) {
-            let cwd = &cwd;
-            t.spawn(move || s["state"] = through::state(data, cwd, s).into());
-        }
-    });
+pub(super) fn list(data: &Path, all: &[Value], notes: &str) -> Value {
     let list: Vec<Value> = (all.iter())
-        .map(|s| json!({"name": s["name"], "agent": s["agent"], "at": at(s), "state": s["state"]}))
+        .map(|s| json!({"name": s["name"], "agent": s["agent"], "at": at(s), "state": state(data, s)}))
         .collect();
     let text: String = match list.is_empty() {
         true => "No MCP servers.\n".into(),
@@ -125,5 +117,15 @@ fn at(s: &Value) -> String {
             }
         }
         None => str(&s["command"]).into(),
+    }
+}
+
+/// Why a server can't be used yet, as last known; None once it can, as far as Brigadier knows.
+fn state(data: &Path, s: &Value) -> Option<String> {
+    let ours = s["agent"] == "library" && s["url"].is_string();
+    match s["sign_in"].as_str().filter(|_| ours)? {
+        "cli" => Some(crate::signin::ONLY_AGENTS.into()),
+        _ if crate::signin::signed_in(data, str(&s["key"])) => None,
+        _ => Some(crate::signin::asks(&crate::plugins::label(s))),
     }
 }

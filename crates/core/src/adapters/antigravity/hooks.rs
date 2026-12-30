@@ -15,19 +15,6 @@ pub const FOLDER: [&str; 5] = [
     "workingDir",
 ];
 
-/// Whether the MCP tool a `PreToolUse` hook is asked about, by the tool's `name` and its `args`, is
-/// one of a server session `dir`'s own agy folder was given (`servers::direct`).
-pub fn given(dir: &Path, name: &str, args: &Value) -> bool {
-    let at = crate::os::unindexed(dir, "antigravity").join("config/mcp_config.json");
-    let config = super::worker::json_file(&at).unwrap_or_default();
-    (config["mcpServers"].as_object().into_iter().flatten()).any(|(server, _)| {
-        match name == "call_mcp_tool" {
-            true => args["ServerName"] == server.as_str(),
-            false => name.starts_with(&format!("mcp_{server}_")),
-        }
-    })
-}
-
 /// The `hooks.json` of a session whose account's `config` folder is `from`: Brigadier's hooks, then
 /// the user's own unless they're switched off.
 pub(super) fn file(from: &Path) -> Value {

@@ -177,6 +177,14 @@ pub fn signed_in(data: &Path, key: &str) -> bool {
     state(data, |s| s.grants.get(key).is_some_and(|g| !g.rejected))
 }
 
+/// Why Brigadier can't sign in to a "cli" server.
+pub const ONLY_AGENTS: &str = "This server signs in only each agent itself.";
+
+/// What an agent is told of a server that needs a sign-in.
+pub fn asks(title: &str) -> String {
+    format!("{title} needs sign-in: `brigadier offer mcp \"{title}\" --why \"…\"` asks the user.")
+}
+
 /// Whether the server at `url` takes Brigadier's sign-in: "brigadier", "cli" when it signs in
 /// only each agent [wave4 D2045], None when it needs none. Asked once, when it is added; `client`
 /// when it comes with a pre-registered client id [D578].
@@ -417,7 +425,7 @@ pub fn reach(
         ) {
             Ok(t) => headers.insert("Authorization".into(), format!("Bearer {t}").into()),
             Err(Need::SignIn) => {
-                return Err(format!("{title} needs sign-in."));
+                return Err(asks(&title));
             }
             Err(Need::Unreachable) => {
                 return Err(format!(

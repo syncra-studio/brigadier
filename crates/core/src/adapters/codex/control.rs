@@ -182,8 +182,8 @@ pub(super) const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// No MCP server for any thread [D2043, D62], its own or the library's, but one only it signs in to:
-/// each is reached only through `brigadier mcp` [D209].
+/// No MCP server for any thread [D2043, D62], its own or the library's: each is reached only
+/// through `brigadier mcp` [D209].
 fn library(spec: &Run, open: &mut Value) -> Value {
     let mut config = json!({});
     let (home, cwd) = (
@@ -191,31 +191,7 @@ fn library(spec: &Run, open: &mut Value) -> Value {
         Path::new(&spec.cwd),
     );
     skills_off(spec, open, &home, cwd);
-    // One only each agent signs in to stays Codex's own: brigadier reaches such a server only
-    // through Claude, never with Codex's sign-in [D209, wave4 D2045].
-    let data = crate::data_of(spec);
-    let theirs: Vec<Value> = (crate::library::on_for(&data, crate::library::scope(spec))
-        .into_iter())
-    .filter(|i| i["kind"] == "server" && i["sign_in"] == "cli")
-    .collect();
-    let all = servers(spec);
-    let own: Vec<Value> = (all.iter())
-        .filter(|s| !theirs.iter().any(|i| crate::library::same(s, i)))
-        .cloned()
-        .collect();
-    naked(&mut config, &own, &data);
-    // One with no copy of Codex's own that stays on (its plugins' are off): Codex signs in to it
-    // at its url, as before.
-    let kept = |s: &&Value| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:"));
-    for i in theirs
-        .iter()
-        .filter(|i| !all.iter().filter(kept).any(|s| crate::library::same(s, i)))
-    {
-        if let Some(url) = i["url"].as_str() {
-            let name = crate::library::named(i["name"].as_str().unwrap_or(""));
-            config[format!("mcp_servers.{name}.url")] = url.into();
-        }
-    }
+    naked(&mut config, &servers(spec), &crate::data_of(spec));
     config
 }
 

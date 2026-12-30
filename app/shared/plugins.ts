@@ -6,19 +6,6 @@ export type Scope = { all: true } | { projects: string[] };
 export type Kind = "server" | "skill";
 /** A remote server's standing; null for a skill or a local server. */
 export type Status = "signed_in" | "needs_sign_in" | "cant_reach" | "off";
-/** One profile of an agent that configures a server natively: its source file and host, never a secret. */
-export type Connection = {
-  agent: string;
-  profile: string;
-  source?: string | null;
-  host?: string | null;
-  provider: string;
-  account: string;
-  place: string;
-  name: string;
-  status: "off" | "unknown";
-};
-
 /** One item of the library, as Rust's `plugins` says it [D2043]. */
 export type Item = {
   key: string;
@@ -46,7 +33,6 @@ export type Item = {
   from?: string | null;
   /** Project ids where it was found; "" means at home, independent of where it is switched on. */
   found?: string[] | null;
-  connections?: Connection[] | null;
   /** A skill's folders of the user's own, which Remove leaves. */
   folders?: string[];
   set?: string | null;
@@ -79,13 +65,6 @@ export const PLUGINS_ROWS = {
   skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
   server: { label: "MCP servers", description: "MCP servers every agent can use, in every project or only some" },
 } as const;
-
-export const STATUS: Record<Status, { label: string; variant: "success" | "warning" | "destructive" | "secondary" }> = {
-  signed_in: { label: "Signed in", variant: "success" },
-  needs_sign_in: { label: "Needs sign-in", variant: "warning" },
-  cant_reach: { label: "Can't reach", variant: "destructive" },
-  off: { label: "Off", variant: "secondary" },
-};
 
 /** What removing one does, before it goes. */
 export function removeLine(item: Item): string {

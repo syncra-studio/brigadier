@@ -41,27 +41,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     match arg(1) {
         "show" => return view::show(data, arg(2)),
-        // Who reaches one Brigadier can't sign in to: its agents' checks take seconds [D38].
-        "through" => {
-            let items = library::items(data);
-            let item = items.iter().find(|i| i["key"] == arg(2));
-            let item = item.ok_or_else(|| refuse("That item is no longer in the library."))?;
-            // `--sign-in <agent>`: that agent's own sign-in to it, from the page [D72].
-            if let Some(agent) =
-                (args.iter().position(|a| a == "--sign-in")).and_then(|i| args.get(i + 1))
-            {
-                return crate::mcp::through::sign_in(data, item, agent);
-            }
-            // `--cancel <agent>`: stops that sign-in's CLI, from the page's Cancel.
-            if let Some(agent) =
-                (args.iter().position(|a| a == "--cancel")).and_then(|i| args.get(i + 1))
-            {
-                return crate::mcp::through::cancel(data, agent);
-            }
-            let mut page = crate::mcp::through::page(data, item);
-            page["ok"] = true.into();
-            return Ok(page);
-        }
         "reveal" => return view::reveal(data, arg(2)),
         // After `sync`, outside the lock: the page waits on this, not the changes behind it [D721].
         "ask" => {

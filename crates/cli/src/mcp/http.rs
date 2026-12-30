@@ -8,7 +8,6 @@ use std::time::Duration;
 
 /// A server's refusal of what it was sent with; a library one's sign-in is retried once on it.
 pub(super) const REFUSED: &str = "it needs a sign-in that only its own agent holds";
-const SIGN_IN: &str = " needs sign-in: ";
 
 /// One Streamable HTTP POST through the system's curl (its TLS; no client of our own): the answers
 /// in its JSON or event-stream body, its session id kept.
@@ -185,9 +184,7 @@ pub(super) fn send(
     let (h, title) = reach(data, key, used.as_deref())?;
     renew(headers, used, &h)?;
     post(url, headers.as_deref(), session, msg, wait, stateless).map_err(|e| match e == REFUSED {
-        true => {
-            format!("{title}{SIGN_IN}`brigadier offer mcp \"{title}\" --why \"…\"` asks the user.")
-        }
+        true => crate::signin::asks(&title),
         false => e,
     })
 }

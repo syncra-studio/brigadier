@@ -8,7 +8,6 @@ import type { Found } from "./plugins-browse";
 import type { Draft } from "./plugins-dialogs";
 import { glide } from "./plugins-glide";
 import type { ModActions } from "./plugins-integrations";
-import type { Device } from "./plugins-through";
 import type { Shown } from "./plugins-view";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import type { AgentPlugin, Item, Kind, Scope } from "../../../shared/plugins";
@@ -33,8 +32,8 @@ export type Entry = {
 };
 export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; plugins?: AgentPlugin[]; catalog?: { entries: Entry[] } };
 
-/** An agent's own sign-in step for a server; `here`: its CLI is installed, so the page can run it [D72]. */
-export type Step = { agent: string; label: string; step: string; here: boolean };
+/** A device sign-in's one-time code and the page it's entered on (GitHub's). */
+export type Device = { code: string; page: string };
 
 export type PluginActions = {
   add: (draft: Draft & { on: true; scope: Scope }) => Promise<Plugins & { added?: string }>;
@@ -47,14 +46,11 @@ export type PluginActions = {
   signOut: (key: string) => Promise<unknown>;
   pickFolder: () => Promise<string | null>;
   show: (key: string) => Promise<Shown[]>;
-  through: (key: string) => Promise<{ through?: string; line?: string; steps?: Step[]; failed?: string | null }>;
-  signInThrough: (key: string, agent: string) => Promise<{ open?: string }>;
-  cancelThrough: (key: string, agent: string) => Promise<unknown>;
   reveal: (key: string) => Promise<unknown>;
   browse: (kind: Kind, query: string) => Promise<Found[]>;
 };
 
-export { PLUGINS_ROWS, STATUS } from "../../../shared/plugins";
+export { PLUGINS_ROWS } from "../../../shared/plugins";
 
 export const matches = (query: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
@@ -142,9 +138,6 @@ export function usePlugins() {
     cancel: (key) => send("cancel", key).then((page) => glide(() => setValue(page))),
     signOut: (key) => send("signout", key).then((page) => glide(() => setValue(page))),
     show: async (key) => (await run(["plugins", "show", key])).files as Shown[],
-    through: (key) => run(["plugins", "through", key]),
-    signInThrough: (key, agent) => run(["plugins", "through", key, "--sign-in", agent]),
-    cancelThrough: (key, agent) => run(["plugins", "through", key, "--cancel", agent]),
     reveal: (key) => run(["plugins", "reveal", key]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
     browse: async (kind, query) => (await run(["plugins", "browse", kind, query])).found as Found[],

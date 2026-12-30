@@ -17,7 +17,10 @@ pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result
     let way = match server["url"].as_str() {
         Some(url) => {
             // A library one with its key or the daemon's current token, straight from the daemon.
-            let ours = server["agent"] == "library" && server["sign_in"] != "cli";
+            let ours = server["agent"] == "library";
+            if ours && server["sign_in"] == "cli" {
+                return Err(crate::signin::ONLY_AGENTS.into());
+            }
             let key = server["key"].as_str().filter(|_| ours);
             let (url, own, signed) = match key {
                 Some(key) => {
@@ -107,6 +110,17 @@ pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result
         }
     };
     Ok(way)
+}
+
+/// Whether an agent's own entry brings a key or token of its own.
+pub(super) fn has_key(server: &Value) -> bool {
+    let named = |h: &Value| {
+        h.as_object()
+            .is_some_and(|h| h.keys().any(|k| k.eq_ignore_ascii_case("authorization")))
+    };
+    server["bearer_token_env_var"].is_string()
+        || named(&server["headers"])
+        || named(&server["env_http_headers"])
 }
 
 /// Its headers, with those Codex's config fills from the environment it shares with this call:

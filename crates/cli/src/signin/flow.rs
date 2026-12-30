@@ -101,7 +101,7 @@ fn client(data: &Path, key: &str, found: &Found) -> Result<(Client, Option<TcpLi
             i["sign_in"] = "cli".into();
         }
         let _ = library::save(data, &items);
-        return Err("This server signs in only each agent itself.".into());
+        return Err(super::ONLY_AGENTS.into());
     };
     if c.redirect.is_empty() && !c.device {
         c.redirect = redirect;
