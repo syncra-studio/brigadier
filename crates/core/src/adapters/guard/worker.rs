@@ -249,15 +249,8 @@ impl Bounds {
 
     /// A program that changes a path it names in another's worktree.
     fn changes(&self, at: &Path, file: &str, words: &[String]) -> Option<String> {
-        // The word after a lone redirection (`> f`, `< f`) is its file, not one it names.
-        let mut after = false;
-        let named: Vec<&String> = (words.iter())
-            .filter(|w| {
-                let target = std::mem::replace(&mut after, redirection(w) == Some(true));
-                let switch = w.starts_with('-') || file == "copy" && w.starts_with('/'); // cmd's `/Y`
-                !target && !switch && redirection(w).is_none()
-            })
-            .collect();
+        let switch = |w: &str| w.starts_with('-') || file == "copy" && w.starts_with('/'); // cmd's `/Y`
+        let named: Vec<&String> = words.iter().filter(|w| !switch(w)).collect();
         let inplace = matches!(file, "sed" | "perl")
             && (words.iter())
                 .any(|w| w == "--in-place" || w.starts_with("-i") || w.starts_with("-pi"));

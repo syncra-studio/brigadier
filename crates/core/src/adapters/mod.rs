@@ -412,6 +412,11 @@ pub trait Adapter: Sync {
     fn drive(&self, _input: &Value) -> Option<Value> {
         None
     }
+    /// Its CLI's commands that only print, so an agent may run them in its shell: each its words, what
+    /// follows them passing too (`mcp get <name>`).
+    fn looks(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// How long workers' results that land together wait for each other before they go into its
     /// running turn (ms).
     fn gather_ms(&self) -> u64 {

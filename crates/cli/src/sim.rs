@@ -123,9 +123,10 @@ pub fn agent(
         return crate::agent::refuse("Not sent: Simulators isn't on.");
     }
     use crate::routing::asked;
+    use brigadier_core::adapters::guard::asked::user_asked;
     let words = asked::without_asked(args);
-    let quoted = (words.len() < args.len())
-        .then(|| asked::user_asked(&brigadier_core::session_dir(data, me), args));
+    let theirs = |q: String| user_asked(&brigadier_core::session_dir(data, me), &q);
+    let quoted = asked::quote(args).map(theirs);
     let how = (asked::is_lead(data, me), quoted);
     verbs::run(data, me, &words[1..], rows, here, how)
 }

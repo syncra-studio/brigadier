@@ -2,8 +2,8 @@
 //! is, and a raw command that a `brigadier` command covers runs with a one-line hint naming it.
 
 /// The refusal of a kill by name: `pkill`, `killall`, or a kill fed by `pgrep`.
-/// shortcut: a pgrep-fed kill is told by its text (`$(pgrep`, a backtick, `xargs kill`) beside a
-/// `kill` program; upgrade if one slips past.
+/// shortcut: a pgrep-fed kill is told by its text (`$(pgrep`, a backtick, `xargs`) beside a `kill`
+/// program; upgrade if one slips past.
 pub fn kills(command: &str) -> Option<String> {
     let named = |f: &str, words: std::vec::IntoIter<String>| {
         // Later it can be an option's value or, past `--`, the pattern itself.
@@ -11,10 +11,12 @@ pub fn kills(command: &str) -> Option<String> {
         (matches!(f, "pkill" | "killall") && !asks).then(|| f.to_string())
     };
     let kill = |f: &str, _| (f == "kill").then(String::new);
-    let fed = (["$(pgrep", "`pgrep"].iter().any(|w| command.contains(w))
-        && super::started(command, &kill, 0, false).is_some())
-        || (command.contains("pgrep") && command.contains("xargs kill"));
-    let by = super::started(command, &named, 0, false).or(fed.then(|| "pgrep".into()))?;
+    let runs = |found| super::started(command, found, 0, cfg!(windows));
+    let said = super::said(command);
+    let fed = (["$(pgrep", "`pgrep"].iter().any(|w| said.contains(w))
+        || said.contains("pgrep") && said.contains("xargs"))
+        && runs(&kill).is_some();
+    let by = runs(&named).or(fed.then(|| "pgrep".into()))?;
     Some(format!(
         "Refused: `{by}` kills by name, which also hits the user's own apps and other sessions' processes. Stop a worker with `brigadier stop <id>`; run a server or test app as `brigadier preview <name> -- '<cmd>'` and end it with `--stop`; else kill the pid you saved as you started it (`<cmd> & echo $!`)."
     ))

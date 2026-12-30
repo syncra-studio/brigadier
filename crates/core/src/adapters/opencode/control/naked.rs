@@ -193,16 +193,27 @@ fn entries(saved: &Value, dir: &Path) -> Vec<Value> {
     .collect()
 }
 
+const GUARD: &str = "oc-guard";
+
+/// Whether the launch wrote its guard.
+pub(super) fn guarded(spec: &Spec) -> bool {
+    spec.dir.join(GUARD).join("index.js").is_file()
+}
+
 /// Brigadier's guard as the last plugin of every launch, so it sees each rewrite before it [D28].
 pub(super) fn guard(spec: &Spec, config: &mut Value) {
-    let dir = spec.dir.join("oc-guard");
+    let dir = spec.dir.join(GUARD);
     let me = json!(brigadier_frames::beside("brigadier").display().to_string());
     let js = include_str!("guard.js").replace("__BRIGADIER__", &me.to_string());
-    let written =
-        std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("index.js"), js));
-    if written.is_ok() {
-        let mut plugins = config["plugins"].as_array().cloned().unwrap_or_default();
-        plugins.push(json!(dir.display().to_string()));
-        config["plugins"] = plugins.into();
+    let at = dir.join("index.js");
+    let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&at, js));
+    if let Err(e) = written {
+        // What a failed write left would load and guard nothing.
+        let _ = std::fs::remove_file(&at);
+        eprintln!("OpenCode runs no commands, its guard couldn't be written: {e}");
+        return;
     }
+    let mut plugins = config["plugins"].as_array().cloned().unwrap_or_default();
+    plugins.push(json!(dir.display().to_string()));
+    config["plugins"] = plugins.into();
 }

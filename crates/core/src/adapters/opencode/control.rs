@@ -208,18 +208,9 @@ pub fn rules(spec: &Spec) -> Value {
         .map(|k| rule("skill", k["name"].as_str().unwrap_or(""), "deny"))
         .collect();
     let folder = folder.chain(off);
-    // osascript to System Events or an app, and cliclick, drive the user's apps in front of them;
-    // `brigadier computer` stays behind (proposed) [D929]. OpenCode checks each part of a pipe:
-    // a bare osascript reads its script from a pipe or a heredoc, unseen.
-    let drive = [
-        "*osascript*System Events*",
-        "*osascript*tell app*",
-        "*osascript*Application(*",
-        "*osascript*Application (*",
-        "osascript",
-        "*cliclick*",
-    ];
-    let folder = folder.chain(drive.map(|c| rule("shell", c, "deny")));
+    // Without its guard on disk no command runs: the guard never silently lapses.
+    let bare = !naked::guarded(spec);
+    let folder = folder.chain(bare.then(|| rule("shell", "*", "deny")));
     if spec.level.as_deref() == Some("full") {
         return [rule("*", "*", "allow")]
             .into_iter()

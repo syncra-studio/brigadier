@@ -2,7 +2,7 @@
 //! else run (verbs.rs).
 
 use super::verbs;
-use brigadier_core::adapters::guard::device;
+use brigadier_core::adapters::guard::{asked, device};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -48,9 +48,13 @@ fn outside(data: &Path, me: &str, args: &[String]) -> Option<Value> {
     let name = path
         .file_name()
         .map_or(app.clone(), |n| n.to_string_lossy().into());
-    let refused = device::outside_app(&name)
-        && crate::mods::simulators_on(data)
-        && !crate::routing::asked::user_asked(&brigadier_core::session_dir(data, me), args);
+    if !(device::outside_app(&name) && crate::mods::simulators_on(data)) {
+        return None;
+    }
     let way = device::sim_verbs(&["show", "snapshot", "tap", "type"]);
-    refused.then(|| crate::agent::refuse(&device::outside(&name, &way, "add --asked")))
+    let quote = crate::routing::asked::quote(args);
+    let dir = brigadier_core::session_dir(data, me);
+    let why = device::outside(&name, &way);
+    asked::unless(&why, quote.as_slice(), asked::FLAG, Some(&dir))
+        .map(|why| crate::agent::refuse(&why))
 }

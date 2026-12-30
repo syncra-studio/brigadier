@@ -3,8 +3,8 @@
 use super::go::{self, At, Job};
 use super::log::{self, Card};
 use super::{add, fill, lacks, missing, setup, starts};
+use brigadier_core as core;
 use brigadier_core::offer::{self, Feature, find};
-use brigadier_core::{self as core, archive};
 use brigadier_frames::log::now_ms;
 use serde_json::{Map, Value, json};
 use std::io;
@@ -45,7 +45,7 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
         )?,
         "retry" => begin(&card, f, "failed", Map::new(), kept(f, &note))?,
         "decline" => {
-            let said = archive::user_said(&card.dir()).len();
+            let said = core::adapters::guard::asked::user_said(&card.dir()).len();
             let done = card.change(|n| {
                 let on = matches!(
                     n["offer"]["state"].as_str(),

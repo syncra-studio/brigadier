@@ -1,20 +1,14 @@
 //! The devices' guard: an agent's shell command that opens, boots, shuts down, creates, deletes or
 //! erases an iOS Simulator or Android emulator, or drives or reads its screen, itself is refused for
 //! `brigadier sim`'s verb, so the device's view shows who is working there, and its owner can follow
-//! and take over; unless the user asked for it in this session. Building, testing, installing,
+//! and take over. Building, testing, installing,
 //! launching, logs and the rest stay the agent's: they open no window, and the device shows them.
 
 mod copies;
-use std::path::Path;
 
 /// Its refusal, naming the command and the `brigadier sim` verbs that do it.
 fn refusal(what: &str, verbs: &[&str]) -> String {
-    shell(&format!("`{what}`"), &sim_verbs(verbs))
-}
-
-/// A shell command's refusal, its `--asked` a comment at its end.
-fn shell(what: &str, way: &str) -> String {
-    outside(what, way, "end the command with `# --asked`")
+    outside(&format!("`{what}`"), &sim_verbs(verbs))
 }
 
 /// `brigadier sim tap`, `type` or `swipe`.
@@ -28,52 +22,26 @@ pub fn sim_verbs(verbs: &[&str]) -> String {
     }
 }
 
-/// The refusal of `what`, a device run outside Brigadier, naming the `way` Brigadier does it;
-/// `add` says how the agent's `--asked` goes in.
-pub fn outside(what: &str, way: &str, add: &str) -> String {
+/// The refusal of `what`, a device run outside Brigadier, naming the `way` Brigadier does it.
+pub fn outside(what: &str, way: &str) -> String {
     format!(
-        "Refused: {what} runs a device outside Brigadier, where the user can't follow or take over. Use {way}; `brigadier help sim` says how. Only if the user asked you in this session to do it outside Brigadier, {add} and, {}.",
-        super::asked::QUOTE
+        "Refused: {what} runs a device outside Brigadier, where the user can't follow or take over. Use {way}; `brigadier help sim` says how."
     )
 }
 
-/// Reads wrappers and shell scripts the way the agent CLI guard does.
+/// Why `command` is refused, reading wrappers and shell scripts as every guard does.
 pub fn drives(command: &str) -> Option<String> {
     super::started(command, &program, 0, cfg!(windows))
 }
-
-/// `drives`, unless the command quotes after `--asked` what `asked::user_asked` takes from session
-/// `dir` [D21]: `open -a Simulator # --asked "open the real simulator"`.
-pub fn refused(command: &str, dir: Option<&Path>) -> Option<String> {
-    let why = drives(command)?;
-    // Up to its closing quote, as a wrapper may follow it (Claude's `eval '…' < /dev/null && …`),
-    // its `'` back from a single-quoted wrapper's `'\''`.
-    let quote = command.split_once("--asked").map(|(_, q)| {
-        let q = q.lines().next().unwrap_or("").replace(r"'\''", "'");
-        let q = q.trim_start();
-        match q.strip_prefix('"') {
-            Some(q) => q.split('"').next().unwrap_or("").to_string(),
-            None => q.to_string(),
-        }
-    });
-    match quote {
-        Some(q) if dir.is_some_and(|d| super::asked::user_asked(d, &q)) => None,
-        Some(_) => Some(format!("{}{why}", super::asked::NOT_QUOTED)),
-        None => Some(why),
-    }
-}
-
-/// The way past for an MCP tool the agent calls itself: the shell, where `--asked` goes.
-pub const SHELL: &str = "do it in the shell instead, ending the command with `# --asked`";
 
 /// An MCP tool that boots, opens, runs on, shuts down, creates, deletes or erases a simulator or
 /// emulator, by its name: such a verb and such a noun side by side, either way round, past words
 /// that only say which (`ios`, `android`): XcodeBuildMCP's `boot_sim`, `open_sim`, `erase_sims`
 /// and `build_run_sim` (which opens Apple's window), ios-simulator-mcp's `open_simulator`,
 /// `boot_ios_simulator`, `simulator_boot`, `bootSimulator`, `bootsimulator`, an Android server's
-/// `start_emulator`. Building, installing, launching an app (`launch_app_sim`) and logs pass; `add` is where `--asked` goes.
+/// `start_emulator`. Building, installing, launching an app (`launch_app_sim`) and logs pass.
 /// shortcut: told by the tool's name, `mcp__<server>__` cut; upgrade if one slips past.
-pub fn mcp(tool: &str, add: &str) -> Option<String> {
+pub fn mcp(tool: &str) -> Option<String> {
     let name = tool.rsplit("__").next().unwrap_or(tool);
     let verbs = [
         "boot", "open", "run", "start", "launch", "shutdown", "stop", "kill", "create", "clone",
@@ -130,7 +98,7 @@ pub fn mcp(tool: &str, add: &str) -> Option<String> {
         || (words.windows(2)).any(|p| verb(&p[0]) && noun(&p[1]))
         || (last > 0 && noun(&words[last - 1]) && verb(&words[last]));
     let way = sim_verbs(&["boot", "launch", "shutdown", "create", "erase"]);
-    lifecycle.then(|| outside(&format!("`{tool}`"), &way, add))
+    lifecycle.then(|| outside(&format!("`{tool}`"), &way))
 }
 
 /// Apple's Simulator or Device Hub, or the Android emulator's own window, by its app's or
@@ -149,22 +117,6 @@ pub fn outside_app(name: &str) -> bool {
     ) || name.starts_with("qemu-system-")
 }
 
-/// Shell redirections and their targets disappear before the program sees its arguments.
-fn arguments(mut words: impl Iterator<Item = String>) -> impl Iterator<Item = String> {
-    std::iter::from_fn(move || {
-        loop {
-            let word = words.next()?;
-            match super::redirection(&word) {
-                Some(true) => {
-                    words.next();
-                }
-                Some(false) => {}
-                None => return Some(word),
-            }
-        }
-    })
-}
-
 fn verb(words: &mut impl Iterator<Item = String>, values: &[&str]) -> Option<String> {
     loop {
         let word = words.next()?;
@@ -176,8 +128,7 @@ fn verb(words: &mut impl Iterator<Item = String>, values: &[&str]) -> Option<Str
     }
 }
 
-fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
-    let mut words = arguments(words);
+fn program(file: &str, mut words: std::vec::IntoIter<String>) -> Option<String> {
     let file = if file == "xcrun" {
         verb(&mut words, &["--sdk", "-sdk", "--toolchain", "-toolchain"])?
     } else {
@@ -211,7 +162,7 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
         }
         "expo" | "react-native" => run_ios(file, words.collect()),
         "simctl" => simctl(&mut words),
-        "xcodebuild" | "brigadier" => copies::run(file, &words.collect::<Vec<_>>()),
+        "xcodebuild" => copies::run(words.as_slice()),
         "idb" => idb(&mut words),
         "adb" => adb(&mut words),
         "scrcpy" => scrcpy(&mut words),
@@ -255,7 +206,7 @@ fn run_ios(file: &str, raw: Vec<String>) -> Option<String> {
     }
     let way = "xcodebuild -destination 'platform=iOS Simulator,id=<UDID>' to build, then `brigadier sim launch /abs/path/App.app`";
     let what = format!("`{file} {run}`, which opens Apple's Simulator window,");
-    (target.is_none_or(|t| t.is_empty() || udid(&t))).then(|| shell(&what, way))
+    (target.is_none_or(|t| t.is_empty() || udid(&t))).then(|| outside(&what, way))
 }
 
 /// A serial that isn't an emulator's (`R5CR12345`, `192.168.1.5:5555`) is a phone, not Brigadier's.
@@ -372,8 +323,7 @@ fn adb(words: &mut impl Iterator<Item = String>) -> Option<String> {
     }
 }
 
-fn android_shell(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
-    let mut words = arguments(words);
+fn android_shell(file: &str, mut words: std::vec::IntoIter<String>) -> Option<String> {
     let file = match file {
         "cmd" if words.next().as_deref() == Some("input") => "input",
         file => file,
