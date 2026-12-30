@@ -271,7 +271,11 @@ impl Thread {
         // Its header sits over its first row, whatever that is, or where that will be, so none
         // comes late or moves.
         let first = body.first().map_or(items.len(), |&at| at) as u64 + 1;
+        // Ended by a limit, it didn't fail: a turn with no Work to say so carries it itself.
+        let failed = end.is_some_and(|(status, _)| status == "failed");
+        let limited = failed && self.worked(&self.turns[o.at]);
         let fields = [
+            ("limited", limited.then(|| json!(true))),
             ("kept", Some(json!(kept_ns))),
             ("workStart", live.then(|| json!(shows.then_some(first)))),
             (
@@ -312,7 +316,7 @@ impl Thread {
                     + (o.denials.iter()).filter(|&&p| p >= o.from).count();
                 let fold_kind = match status {
                     "cancelled" => "stopped",
-                    "failed" if !self.worked(&self.turns[o.at]) => "failed",
+                    "failed" if !limited => "failed",
                     _ => "work",
                 };
                 let mut fold = json!({"id": format!("work:{}", o.id), "kind": fold_kind,

@@ -3,6 +3,7 @@
 
 use super::Thread;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 /// A list item's, quote's or heading's mark at a line's start (after up to 3 spaces), with the space after it.
 fn mark_len(line: &str) -> usize {
@@ -104,28 +105,76 @@ fn unmarked(text: &str) -> String {
 }
 
 /// What a row says, as find reads it: the words it shows, not every label.
-fn words(item: &Value) -> Vec<std::borrow::Cow<'_, str>> {
+fn words(item: &Value) -> Vec<Cow<'_, str>> {
     let text = |key: &str| item[key].as_str();
+    let plain = |fields: Vec<Option<&str>>| -> Vec<Cow<'_, str>> {
+        (fields.into_iter().flatten().map(|t| unmarked(t).into())).collect()
+    };
     let fields: Vec<Option<&str>> = match item["kind"].as_str() {
         Some(kind) if kind == "a2ui" || (kind == "message" && item["role"] == "assistant") => {
-            return text("text")
-                .map(|t| vec![unmarked(t).into()])
-                .unwrap_or_default();
+            return plain(vec![text("text")]);
         }
         Some("message") | Some("notice") => vec![text("text")],
         Some("drawing") if item["failed"].is_null() => vec![text("title"), text("text")],
-        Some("reasoning") => vec![text("heading"), text("text")],
-        // Another tool's row shows only its name.
-        Some("tool") if matches!(text("step"), None | Some("other")) => vec![text("name")],
-        Some("tool") => vec![text("name"), text("input")],
+        Some("reasoning") => return plain(vec![text("heading"), text("text")]),
+        Some("tool") => return tool(item),
+        // Its output is left out, as an agent's commands' is.
+        Some("shell") => vec![text("command"), text("error")],
         Some("question") => vec![text("question"), text("answer")],
         Some("childAgent") => vec![text("title"), text("answer")],
         Some("fileChange") => item["changes"]
             .as_array()
             .map_or(vec![], |c| c.iter().map(|c| c["path"].as_str()).collect()),
+        Some("peer" | "team_step") => return plain(vec![text("text")]),
+        Some("started") => vec![text("title"), text("error")],
+        Some("switch") => switched(item),
+        Some("line") if item["reason"] == "model" => vec![text("to")],
+        Some("browser_handoff") => vec![text("reason"), text("site"), text("note")],
+        Some("offer") => vec![
+            item["offer"]["title"].as_str(),
+            item["offer"]["why"].as_str(),
+        ],
+        Some("overnight") => {
+            let parts = ["left", "done", "decided"].map(|k| item[k].as_array());
+            let said = (parts.into_iter().flatten().flatten())
+                .flat_map(|p| ["title", "why", "proof", "other"].map(|k| p[k].as_str()));
+            return plain([text("summary")].into_iter().chain(said).collect());
+        }
         _ => vec![],
     };
     fields.into_iter().flatten().map(Into::into).collect()
+}
+
+/// A tool's row: a command by what its agent said it does, or in an opened group by its line; any
+/// other by its input, a skill or another tool by its name.
+fn tool(item: &Value) -> Vec<Cow<'_, str>> {
+    let text = |key: &str| item[key].as_str().filter(|t| !t.is_empty());
+    let (input, line) = (text("input"), text("command"));
+    let named = matches!(text("step"), None | Some("other" | "skill"));
+    let shown = input.filter(|i| {
+        !matches!(text("step"), None | Some("other")) && line.is_none_or(|l| !l.contains(i))
+    });
+    let name = text("name").filter(|_| line.is_none() && (named || input.is_none()));
+    let server = text("server").map(|s| s.replace(['_', '-'], " ").into());
+    ([text("description"), line, shown, name]
+        .into_iter()
+        .flatten())
+    .map(Into::into)
+    .chain(server)
+    .collect()
+}
+
+/// A limit's or a switch's row, as `switchWords` (app/shared/words.ts) says it, less a login's email,
+/// which shows half hidden.
+fn switched(item: &Value) -> Vec<Option<&str>> {
+    let text = |key: &str| item[key].as_str();
+    let done = item["state"] == "switched";
+    if done && (item["to"].is_null() || item["moved"].is_string()) {
+        return vec![text("moved").or(text("text"))];
+    }
+    let from = text("from").filter(|_| !done || item["automatic"] == true);
+    let login = text("login").filter(|l| !l.contains('@'));
+    vec![from, text("agent").or(text("to")), login, text("model")]
 }
 
 impl Thread {

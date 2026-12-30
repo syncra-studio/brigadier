@@ -251,7 +251,7 @@ export const countedWords = (kind: StepKind, count: number, server?: string | nu
 const ENDED: Record<FoldKind, string> = { work: "Worked for", continued: "Continued for", stopped: "Stopped after", failed: "Failed after" };
 
 /** What a settled turn's header says when Rust named no fold kind: by how it ended. */
-export const foldKind = (turn: Turn, work?: Work): FoldKind => work?.kind ?? (turn.status === "failed" ? "failed" : turn.status === "cancelled" ? "stopped" : "work");
+export const foldKind = (turn: Turn, work?: Work): FoldKind => work?.kind ?? (turn.status === "failed" && !turn.limited ? "failed" : turn.status === "cancelled" ? "stopped" : "work");
 
 /** "Working for 12s" while the turn runs (from `now`), then its fold's: "Worked for 3m 4s", "Stopped after 45s". */
 function workWords(turn: Turn, work: Work | undefined, now: number, fold?: WorkFold): string {
