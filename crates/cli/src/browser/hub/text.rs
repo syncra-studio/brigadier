@@ -94,8 +94,6 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
   close                        closes your tab, or your worker's tab waiting for user help.
                                If the user already used a tab waiting for help, it stays open as theirs.
 
-A chat's lead is refused click, type, select, press, hover, drag, upload, run and eval, but on a local page it opened, on
-a tab the user handed back, or when the user told it to do the job itself.
 Use one tab: go from page to page in it. Every command works on the tab you used last; --tab picks another, as
 `tabs` or an answer named it. The user's own tabs are yours to read only. A window a page opened has an id too: work in it with --tab. An action answers what
 changed on the page since your last read; after a new page, the whole page. Refs hold within one page load: read

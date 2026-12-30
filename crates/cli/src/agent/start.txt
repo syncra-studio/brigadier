@@ -25,7 +25,8 @@ their yes or no to a card with `--allow --user` or `--deny "<reason>" --user`.
 [off] --model is for a model the user asked for in this session: it runs that one, never replaced.
 [on] --agent overrides Settings › Routing: only when a worker's safety check refused, or when the user asked for
 [off] --agent is for another agent than yours: only when a worker's safety check refused, or when the user asked for
-that agent in this session (with --asked "<their words, as they wrote them>").
+[on] that agent in this session (with --asked "<words in a row from their message: two or more naming it, or any three>").
+[off] that agent in this session (with --asked "<two or more words in a row from their message, naming it>").
 [on] --images: with a model that makes images (`brigadier models` marks them), no job; the brief gives full paths
 [off] --images: with a model that makes images (`brigadier models` marks them); the brief gives full paths
 of images to edit. The image shows in the user's chat; copy it elsewhere only when asked.

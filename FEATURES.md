@@ -25,12 +25,12 @@ says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) show
 ## The brigade
 
 One session, a whole brigade. Big jobs split into **workers** on any of your coding agents, each in its
-own git worktree off the session's branch, so they never get in each other's way. The lead does small
-jobs itself and hands out the long or parallel parts, then brings the work back to your branch with
-plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://brigadier.sh/docs/sessions)
+own git worktree off the session's branch, so they never get in each other's way. The lead writes code
+itself, and hands out parts that can run side by side, jobs you gave another model and whatever you ask
+it to, then brings the work back to your branch with plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://brigadier.sh/docs/sessions)
 
-- Only the lead starts workers and reviews; workers and reviewers use their own subagents. Nothing
-  caps how many run at once.
+- Only the lead starts workers and reviews. Lead, workers and reviewers all use their own subagents, for
+  code too. Nothing caps how many run at once.
 - Open any worker, read it live, and message it. A worker's question goes to the lead, which answers it
   or asks you.
 - Workers and subagents live together in one **Agents** tab with a filterable left rail (`All`,
@@ -155,7 +155,7 @@ and falls through to the next, even on another agent, the moment one runs out. [
   every agent or one, or write a rule in your own words for every lead. They reach running work too. Up to 30,
   your own words up to 300 characters each.
 - Images go only to models that make images, in your order. Switch a running chat to another agent or
-  account and it applies cleanly on the next message from a hand-off, without opening a second work block.
+  account and it takes over from a hand-off once the current step is done, without opening a second work block.
 
 ## A browser your agents drive & Brigadier Vault
 
@@ -459,9 +459,9 @@ search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and 
   Brigadier recorded them, or onto another agent. Edit an earlier message to rewind, and keep your
   files or undo the agent's changes Brigadier recorded, with Redo to put them back. A rewind also stops
   the workers its dropped turns started and cleans up browser and computer-use state.
-- **Switch agents.** Move a chat to another agent or account mid-way; a calm **Next turn** line waits
-  until the next turn launches from a deterministic hand-off, and live working lines animate the Brigadier
-  mark in full spectrum. A new model or effort of the same agent takes over at its next step where the agent allows it (Claude Code,
+- **Switch agents.** Move a chat to another agent or account mid-way: the working agent finishes its step
+  and says what's left, then the new one carries on from a deterministic hand-off. Live working lines animate
+  the Brigadier mark in full spectrum. A new model or effort of the same agent takes over at its next step where the agent allows it (Claude Code,
   Codex and OpenCode), else with your next message.
 - **Dictate.** Press the mic and talk. The optional **Voice** extension runs an offline Parakeet speech
   model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)

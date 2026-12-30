@@ -119,8 +119,7 @@ fn unknown(cmd: &str) -> Value {
     ))
 }
 
-/// An extension's command while it isn't on: its help says so, any other call is refused as one there
-/// isn't, in `parse`'s words.
+/// An extension's command while it isn't on: that it's off, and the card that turns it on.
 pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
     let at = |i: usize| args.get(i).map_or("", String::as_str);
     let asks = args.len() == 1
@@ -129,8 +128,8 @@ pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
         || args.iter().any(|a| a == "--help" || a == "-h");
     let command = if at(0) == "help" { at(1) } else { at(0) };
     extensions::off(data, command).then(|| match asks {
-        true => json!({"ok": true, "text": format!("`brigadier {command}` isn't on here.")}),
-        false => unknown(command),
+        true => json!({"ok": true, "text": extensions::off_note(command)}),
+        false => refuse(&extensions::off_note(command)),
     })
 }
 
@@ -224,7 +223,7 @@ pub fn run(
         });
         let mine = workers::lead::help(data, me, call.id, call.cmd);
         let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none())
-            .then(|| list::text(data, false));
+            .then(|| list::text(data, me, false));
         let features = (call.id == Some("features")).then(|| crate::offer::features(data, me));
         let lead = core::standing::styled(core::agent::LEAD);
         let text: &str = match call.id {

@@ -2,7 +2,7 @@
 
 use super::go::Job;
 use super::log::Card;
-use super::{missing, off, setup, starts};
+use super::{missing, setup, starts};
 use brigadier_core::offer::{FEATURES, Feature};
 use serde_json::json;
 use std::path::Path;
@@ -34,7 +34,6 @@ pub(crate) fn features(data: &Path, me: &str) -> String {
     };
     let rows: Vec<String> = std::thread::scope(|s| {
         let all: Vec<_> = (FEATURES.iter())
-            .filter(|f| !off(data, f.id))
             .flat_map(|f| {
                 let targets = if f.id == "sim" {
                     &["ios", "android"][..]

@@ -73,7 +73,9 @@ answered. One connection per server is kept for you while you use it, so what a 
 good for your next call. A library server uses Brigadier's one sign-in; one whose sign-in ended says
 so: `brigadier offer mcp <server>` asks the user to sign in again. Connectors from the user's agent
 accounts are off until the user turns them on (`brigadier offer connectors`); one (`list` says so) is
-called through a short child of its agent: slower, and what it prints is that child's reply.",
+called through a short child of its agent: slower, and what it prints is that child's reply.
+A server may ask the user something during a call, which then waits up to 10 minutes for them: give your
+shell call that long and don't stop it.",
             &[],
             &[],
         ),
@@ -287,8 +289,7 @@ const RUNS: &str = "; `brigadier skill run <name>` runs it on an agent in its [ 
 /// `skill`: the list, or one whole with `args` filled in.
 pub(crate) fn skill(data: &Path, me: &str, name: Option<&str>, args: &str) -> Value {
     let (all, hidden) = skills(data, me);
-    // A skill run starts none of its own.
-    let runs = crate::workers::link(data, me).is_none_or(|l| l.asked["skill"].is_null());
+    let runs = crate::workers::link(data, me).is_none_or(|l| !l.skill_run());
     let read =
         |k: &Value| std::fs::read_to_string(k["path"].as_str().unwrap_or("")).unwrap_or_default();
     let Some(name) = name else {

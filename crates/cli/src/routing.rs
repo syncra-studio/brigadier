@@ -29,7 +29,7 @@ mod sync;
 mod words;
 
 pub(crate) use hold::{ask, due, held, real, refuses, stopped, stops, unbriefed};
-pub(crate) use jobs::{REVIEW, picked};
+pub(crate) use jobs::{REVIEW, on_users_pick, picked};
 pub(crate) use now::current_now;
 pub(crate) use off::{on, review_on, worded};
 pub(crate) use pick::{next, resolve};
@@ -232,26 +232,18 @@ pub fn told(data: &Path, spec: &Spec) -> Ready {
     let mut spec = Ready::from(spec);
     spec.rules = Some(launch);
     spec.told.browser = crate::settings::get(data, "agent_browser") == "brigadier";
-    spec.told.on = core::standing::extensions::on(data);
+    spec.told.on = core::standing::extensions::here(data, &spec);
     spec.told.drawings = core::answer::enabled(data);
     let link = crate::workers::link(data, &spec.id);
+    spec.told.skill_run = link.as_ref().is_some_and(|l| l.skill_run());
     if !spec.naked {
         let t = current(data);
         let all = (t["jobs"].as_array().filter(|_| t["on"] == true)).map_or(&[][..], Vec::as_slice);
         spec.lookups = lookups(data, all);
-        spec.told.jobs = jobs::pairs(all);
+        spec.told.jobs = jobs::for_lead(all);
         spec.told.rule_lines = rules::lines(data);
-        // The job for each, by the words its line has.
-        let drives: [(&str, &[&str]); 3] = [
-            ("browser", &["browser", "computer"]),
-            ("computer-use", &["computer"]),
-            ("simulators", &["simulator", "emulator"]),
-        ];
-        spec.told.drive = (drives.iter())
-            .filter_map(|(id, words)| Some((*id, job_for(data, words)?)))
-            .collect();
         sync::seed_told(data, &spec.id, all);
-    } else if let Some(l) = link.as_ref().filter(|l| l.asked["skill"].is_null()) {
+    } else if let Some(l) = link.as_ref().filter(|l| !l.skill_run()) {
         spec.told.job = jobs::instructions_of(data, &l.ran);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].

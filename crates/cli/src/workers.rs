@@ -129,6 +129,13 @@ pub(crate) struct Link {
     pub review: Value,
 }
 
+impl Link {
+    /// Whether it's a skill's or connector's run, which starts none of its own.
+    pub(crate) fn skill_run(&self) -> bool {
+        !self.asked["skill"].is_null()
+    }
+}
+
 fn records_dir(data: &Path, pid: &str) -> PathBuf {
     core::session_dir(data, pid).join("workers")
 }

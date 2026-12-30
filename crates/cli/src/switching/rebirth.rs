@@ -155,7 +155,7 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         .map(|name| format!("command:{name}"));
     // Picked from the menu, or typed out in full (D219).
     let typed = (served["text"].as_str())
-        .and_then(|t| t.trim_start().strip_prefix('/')?.split_whitespace().next())
+        .and_then(core::message::context::command)
         .map(|name| format!("command:{name}"));
     let chip = core::message::command(&served["parts"]).map(|c| c["id"].as_str().map(String::from));
     let rerun = review.is_some() && chip.unwrap_or(typed) == review;

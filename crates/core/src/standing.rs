@@ -19,28 +19,52 @@ const WORKER: &str = include_str!("standing/worker.txt");
 /// its own, of what it may run.
 pub const HELP: &str = include_str!("standing/help.txt");
 const WORKER_HELP: &str = include_str!("standing/help-worker.txt");
-/// The browser's line while agents don't use Brigadier's.
-const BROWSER_OFF: &str = "  brigadier offer browser --why \"<why>\"  once, if a page must be read, clicked or checked: Brigadier's browser is off, so pages open in the user's default one";
+/// What `brigadier offer` calls the browser, in the line of what's off.
+const BROWSER_OFF: &str = "browser (web pages; till then they open in the user's default one)";
+/// How a lead's jobs work when the user picked a model for one. It stays direct: put softer, a lead
+/// kept such a job for itself.
+pub const PICKED: &str = "A job that says \"on <agent> · <model>\" has the model the user picked for it. Unless you run on that model yourself, start a worker on that job for every task and every phase that fits it, without being told, even when it changes no code. Compare each task and each phase with those lines before you start it. When the cause or the answer must first be found, that is its own phase, on the job for finding out; what it finds then goes to the job that fits the fix. Only quick questions, small look-ups and tiny changes stay yours.";
 /// The lead's brief in its folder, given with its first `brigadier start --brief` [D72, D14].
 pub const BRIEF: &str = "brief.md";
 
 /// What the user's settings give a launch's standing text, set by the CLI at launch.
 #[derive(Clone, Default)]
 pub struct Told {
-    /// Startable jobs `(name, for)`, for a lead.
-    pub jobs: Vec<(String, String)>,
+    /// Startable jobs, for a lead.
+    pub jobs: Vec<Job>,
     /// Settings › Routing's rules in words, for a lead.
     pub rule_lines: Vec<String>,
     /// Agents browse in Brigadier's browser (Settings › Browser).
     pub browser: bool,
-    /// The extensions installed and on: an agent hears nothing of the others.
+    /// The extensions installed and on, and what only this chat has (`{chat}`'s ids).
     pub on: Vec<String>,
-    /// The job a lead hands driving to, by extension id, or `browser`.
-    pub drive: std::collections::BTreeMap<&'static str, String>,
     /// Drawings on (Settings › Behavior): off, an agent hears nothing of them.
     pub drawings: bool,
+    /// It's a skill's own run, which starts none.
+    pub skill_run: bool,
     /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
     pub job: Option<(String, String)>,
+}
+
+/// A job a lead may start: its name, what it's for, and the `agent · model` the user picked, none
+/// where Brigadier picks.
+#[derive(Clone, Default)]
+pub struct Job {
+    pub name: String,
+    pub what: String,
+    pub picked: Option<String>,
+}
+
+impl Job {
+    /// Its line in every list an agent reads.
+    pub fn line(&self) -> String {
+        let on = (self.picked.as_ref()).map_or(String::new(), |m| format!(" (on {m})"));
+        let what = match self.what.is_empty() {
+            true => String::new(),
+            false => format!(": {}", self.what),
+        };
+        format!("{}{on}{what}", self.name)
+    }
 }
 
 /// The standing text an adapter passes at launch: who the agent is, the commit style (as Settings ›
@@ -88,14 +112,17 @@ pub fn standing(spec: &Ready, rules: &str) -> String {
     // Startable routing jobs so leads discover custom and default jobs without running `models`.
     let jobs = if !spec.naked && !spec.told.jobs.is_empty() {
         let lines: Vec<String> = (spec.told.jobs.iter())
-            .map(|(name, desc)| (name, extensions::shipped(desc, &spec.told.on)))
-            .map(|(name, desc)| match desc.is_empty() {
-                true => format!("  {name}"),
-                false => format!("  {name}: {desc}"),
+            .map(|j| {
+                let what = extensions::shipped(&j.what, &spec.told.on);
+                format!("  {}", Job { what, ..j.clone() }.line())
             })
             .collect();
+        let picked = match spec.told.jobs.iter().any(|j| j.picked.is_some()) {
+            true => format!(" {PICKED}"),
+            false => String::new(),
+        };
         format!(
-            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`, effort by task difficulty; one the user pinned wins). Before you start a task, and again at each phase of it, compare it with every line here. If one fits and the work isn't tiny, start a worker on that job without being told, even when it changes no code. When the cause or the answer must first be found, that is its own phase, on the job for finding out; what it finds then goes to the job that fits the fix. Quick questions and small look-ups stay yours:\n{}",
+            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`, effort by task difficulty; one the user pinned wins).{picked} A job that names no model is your own work, or a worker's for a part that runs beside yours:\n{}",
             lines.join("\n")
         )
     } else {
@@ -110,11 +137,6 @@ pub fn standing(spec: &Ready, rules: &str) -> String {
     } else {
         String::new()
     };
-    let driving = if spec.naked {
-        String::new()
-    } else {
-        driving(&spec.told)
-    };
     let job_notes = match (&spec.told.job, spec.naked) {
         (Some((name, text)), true) if !text.trim().is_empty() => {
             let text = extensions::shipped(text.trim(), &spec.told.on);
@@ -123,7 +145,7 @@ pub fn standing(spec: &Ready, rules: &str) -> String {
         _ => String::new(),
     };
     format!(
-        "{who}\n\n{head}\n\n{repos}Use `brigadier <command>` in your shell for every step one of these covers. Run `brigadier help <command>` before you first use one:\n{list}\n{steps}{own_rules}{rules}{jobs}{ruled}{driving}{job_notes}\n\n{how}"
+        "{who}\n\n{head}\n\n{repos}Use `brigadier <command>` in your shell for every step one of these covers. Run `brigadier help <command>` before you first use one:\n{list}\n{steps}{own_rules}{rules}{jobs}{ruled}{job_notes}\n\n{how}"
     )
 }
 
@@ -141,58 +163,26 @@ pub fn own_rules() -> Option<String> {
     crate::writer::switch("global_rules").then(|| text.trim().into())
 }
 
-/// What a lead may have driven, as Settings has it now, and whose work that is.
-fn driving(t: &Told) -> String {
-    let browser = t.browser.then_some(("browser", "Brigadier's browser"));
-    let extensions = t.on.iter().flat_map(|id| {
-        let words = extensions::words("drive", std::slice::from_ref(id));
-        words.into_iter().map(move |w| (id.as_str(), w))
-    });
-    let (mut on, mut jobs) = (Vec::new(), Vec::<(&String, Vec<&str>)>::new());
-    for (id, what) in browser.into_iter().chain(extensions) {
-        on.push(what);
-        let Some(job) = t.drive.get(id) else { continue };
-        match jobs.iter_mut().find(|(j, _)| *j == job) {
-            Some((_, whats)) => whats.push(what),
-            None => jobs.push((job, vec![what])),
-        }
-    }
-    if on.is_empty() {
-        return String::new();
-    }
-    let job = match &jobs[..] {
-        [] => String::new(),
-        [(job, _)] => format!(", on the job {job:?}"),
-        several => {
-            let each = |(job, whats): &(&String, Vec<&str>)| {
-                format!("{job:?} for {}", whats.join(" and "))
-            };
-            let each: Vec<String> = several.iter().map(each).collect();
-            format!(", on the job {}", each.join(", "))
-        }
-    };
-    let looks = match t.browser {
-        true => " Quick page looks: your own tab.",
-        false => "",
-    };
-    format!(
-        "\n\nOn in Settings: {}. Driving them (a flow, forms, a UI test) is a worker's{job}, unless the user says otherwise.{looks}",
-        on.join(", ")
-    )
-}
-
 /// `brigadier help` for a lead or a worker, with only what the user's settings have on.
 pub fn help(told: &Told, worker: bool) -> String {
     let text = extensions::render(if worker { WORKER_HELP } else { HELP }, &told.on);
+    let browser = (!told.browser).then_some(BROWSER_OFF);
+    let off: Vec<&str> = (browser.into_iter())
+        .chain(extensions::off_words(&told.on, worker))
+        .collect();
+    let off = off.join(", ");
     (text.lines())
         .filter(|l| !worker || !lead_only(l))
         .filter(|l| told.drawings || !crate::answer::command(l))
-        .map(
-            |l| match l.starts_with("  brigadier browser ") && !told.browser {
-                true => format!("{BROWSER_OFF}\n"),
-                false => format!("{l}\n"),
-            },
-        )
+        .filter(|l| told.browser || !l.starts_with("  brigadier browser "))
+        .map(|l| match l.starts_with("  brigadier skill ") && told.skill_run {
+            true => l.split("; skill run").next().unwrap_or(l),
+            false => l,
+        })
+        .map(|l| match l.starts_with("  brigadier offer ") && !off.is_empty() {
+            true => format!("{l}\n  brigadier offer <one of these> --why \"<why>\"  off now, so offer it, once, when the task needs it: {off}\n"),
+            false => format!("{l}\n"),
+        })
         .collect()
 }
 
