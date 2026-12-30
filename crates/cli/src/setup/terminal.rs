@@ -77,6 +77,7 @@ pub(crate) fn start(
     }
     let home = account.zip(a.accounts());
     if let Some((acc, x)) = &home {
+        run.starts_on = Some((*acc).into());
         run.account = Some((x.var.into(), core::account_home(data, acc)));
     }
     let words = match (action, home) {
@@ -173,7 +174,7 @@ pub fn in_terminal(
     // The environment reaches the host over its socket only: the log records the argv, never it.
     let mut req = json!({"op": "spawn", "argv": argv, "env": env, "cwd": spec.cwd, "pty": true, "keep_stdin": true,
         "cols": cols.unwrap_or(100), "rows": rows.unwrap_or(30), "backend": spec.backend});
-    if browser_sign_in(&spec) {
+    if browser_sign_in(&spec).is_some() {
         req["browsers"] = json!(adapters::guard::browser::BROWSERS);
         #[cfg(windows)]
         if let Some(exe) = default_browser() {
@@ -185,14 +186,16 @@ pub fn in_terminal(
     Ok(reply)
 }
 
-/// Only the agent sign-ins that can open a browser themselves. Interactive prompts on
-/// Linux still need a controlling terminal.
-fn browser_sign_in(spec: &Spec) -> bool {
-    spec.opts.get("setup").is_some_and(|a| a == "sign-in")
-        && adapters::get(&spec.backend).is_some_and(|a| {
-            !a.browser_helper()
-                && (cfg!(windows) || cfg!(target_os = "linux") && !a.sign_in_prompts())
-        })
+/// Added accounts run the CLI directly, even when onboarding uses a browser helper.
+/// Interactive prompts on Linux still need a controlling terminal.
+fn browser_sign_in(spec: &Spec) -> Option<&'static dyn Adapter> {
+    adapters::get(&spec.backend).filter(|a| {
+        spec.opts
+            .get("setup")
+            .is_some_and(|action| action == "sign-in")
+            && (spec.starts_on.is_some() || !a.browser_helper())
+            && (cfg!(windows) || cfg!(target_os = "linux") && !a.sign_in_prompts())
+    })
 }
 
 /// The registered https handler can be a browser we don't know by name.
@@ -233,8 +236,12 @@ pub(crate) fn release_ended(data: &Path) {
         let id = format!("{SETUP}{}", entry.file_name().to_string_lossy());
         if !super::state::runs(data, &id).0 {
             let _ = owner::release(data, &id);
-        } else if core::load(data, &id).as_ref().is_ok_and(browser_sign_in) {
-            let _ = close(data, &id);
+        } else if let Ok(spec) = core::load(data, &id)
+            && let Some(a) = browser_sign_in(&spec)
+            && close(data, &id).is_ok()
+            && let Some(account) = spec.starts_on
+        {
+            let _ = accounts::settle(data, a, &account, true);
         }
     }
 }
