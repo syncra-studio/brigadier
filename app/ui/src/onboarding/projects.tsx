@@ -4,8 +4,8 @@ import type { Source } from "../projects/store";
 import { HERE, StepFooter, StepHeader } from "./parts";
 import { useProjectSources } from "./sources";
 
-/** Onboarding's Projects step: the sources [D676], and a button that adds what's picked and opens Home in the first one picked. */
-export function ProjectsStep({ source, offline, onBack, onContinue }: { source: Source; offline: boolean; onBack: () => void; onContinue: (project?: string) => Promise<unknown> }) {
+/** Onboarding's Projects step: the sources [D676], and a button that adds what's picked and hands on the first one picked. */
+export function ProjectsStep({ source, offline, onBack, onContinue }: { source: Source; offline: boolean; onBack: () => void; onContinue: (project?: string) => void }) {
   return (
     <ProjectSources
       source={source}

@@ -1,0 +1,132 @@
+import { useEffect, useState } from "react";
+
+import { Button } from "../components/button";
+import { cx } from "../components/cx";
+import { ErrorLine } from "../components/error-line";
+import { Switch } from "../components/switch";
+import { Spinner } from "../icons";
+import { ModMark } from "../settings/plugins-integrations";
+import type { ModItem, ModsPageData } from "../../../shared/mods";
+import { errorText, run } from "./api";
+import { PILL, StepFooter, StepHeader } from "./parts";
+
+const GLASS_BUTTON = cx(PILL, "gap-1.5 border border-border bg-fill-subtle px-3 text-foreground enabled:hover:bg-fill");
+
+/** Onboarding's last step, for people who had an agent already: turn on or install Brigadier's extensions, then open Home. */
+export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boolean; onBack: () => void; onContinue: () => Promise<unknown> }) {
+  const [mods, setMods] = useState<ModsPageData | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (offline) return;
+    setError(null);
+    void run(["mods"]).then((page) => setMods(page as ModsPageData), (cause: unknown) => setError(errorText(cause)));
+  }, [offline]);
+
+  const downloading = mods?.catalog.some((each) => each.status === "downloading");
+  useEffect(() => {
+    if (offline || !downloading) return;
+    const timer = window.setInterval(() => {
+      void run(["mods"]).then((page) => setMods(page as ModsPageData), () => {});
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [offline, downloading]);
+
+  const install = (mod: ModItem) => {
+    setBusy(mod.id);
+    setError(null);
+    void run(["mods", "install", mod.id])
+      .then((page) => {
+        setMods(page as ModsPageData);
+        window.dispatchEvent(new Event("brigadier:voice-changed"));
+      })
+      .catch((cause: unknown) => setError(errorText(cause)))
+      .finally(() => setBusy(null));
+  };
+
+  const toggle = (mod: ModItem, on: boolean) => {
+    setBusy(mod.id);
+    setError(null);
+    void run(["mods", "set", mod.id, JSON.stringify({ on })])
+      .then((page) => {
+        setMods(page as ModsPageData);
+        window.dispatchEvent(new Event("brigadier:voice-changed"));
+      })
+      .catch((cause: unknown) => setError(errorText(cause)))
+      .finally(() => setBusy(null));
+  };
+
+  const finish = () => {
+    setFinishing(true);
+    setError(null);
+    void onContinue().catch((cause: unknown) => {
+      setError(errorText(cause));
+      setFinishing(false);
+    });
+  };
+
+  const catalog = mods?.catalog ?? [];
+  const enabledCount = catalog.filter((each) => each.installed && each.on).length;
+  const hint = offline ? "Reconnecting…" : enabledCount > 0 ? `${enabledCount} extension${enabledCount === 1 ? "" : "s"} enabled` : "You can change these any time in Extensions";
+
+  return (
+    <div className="onboarding-step flex min-h-0 flex-1 flex-col">
+      <StepHeader
+        title="Supercharge your agents"
+        description="Turn on the Brigadier extensions you want now, or explore everything later in Extensions."
+      />
+      <div className="mt-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
+        <div className="mx-auto flex w-full max-w-onboarding flex-col gap-6">
+          <ul className="onboarding-agent-grid">
+            {catalog.map((mod) => {
+              const pct = mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0;
+              const active = busy === mod.id;
+              const on = mod.installed && mod.on;
+              return (
+                <li
+                  key={mod.id}
+                  className={cx(
+                    "flex min-h-36 min-w-0 flex-col justify-between gap-4 rounded-menu border p-5 transition-colors",
+                    on ? "border-input bg-fill" : "border-border bg-fill-subtle",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <ModMark mod={mod} large />
+                    {mod.status === "downloading" ? (
+                      <span className="inline-flex h-5.5 items-center rounded-full bg-fill px-2.25 text-2xs font-medium text-tool-box-text">
+                        Downloading {pct}%
+                      </span>
+                    ) : mod.installed ? (
+                      <Switch
+                        aria-label={mod.name}
+                        checked={mod.on}
+                        disabled={offline || active}
+                        onCheckedChange={(next) => toggle(mod, next)}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex min-w-0 items-end gap-3">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <p className="truncate text-nav-title font-medium text-foreground">{mod.name}</p>
+                      <p className="text-xs leading-snug text-foreground opacity-70">{mod.line}</p>
+                    </div>
+                    {!mod.installed && mod.status !== "downloading" && (
+                      <Button variant={null} size={null} className={GLASS_BUTTON} disabled={offline || active} onClick={() => install(mod)}>
+                        {active && <Spinner aria-hidden className="size-3.25 animate-spin motion-reduce:animate-none" />}
+                        {active ? "Installing…" : "Install"}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <ErrorLine error={error} />
+        </div>
+      </div>
+      <StepFooter onBack={onBack} count={hint} primary={{ label: "Get started", onClick: finish, busy: finishing }} />
+    </div>
+  );
+}
