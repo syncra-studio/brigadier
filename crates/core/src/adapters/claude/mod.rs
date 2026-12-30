@@ -281,7 +281,7 @@ impl Adapter for Claude {
     }
 
     fn encode(&self, spec: &Run, text: &str) -> String {
-        control::redial(spec) + &turn::user(text, &spec.images, spec.cid.as_deref())
+        turn::user(text, &spec.images, spec.cid.as_deref())
     }
 
     /// Anthropic's own limits for an image in a message: 5 MB, 8,000 pixels a side.

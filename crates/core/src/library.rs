@@ -427,14 +427,6 @@ pub fn scope(spec: &Spec) -> Option<&str> {
         .or(spec.opts.get("scope").map(String::as_str))
 }
 
-/// The servers this session's proxy couldn't connect its CLI to, last it tried (the host's
-/// `plugins/unreached.json`): a CLI that failed one never dials it again unless asked.
-pub fn unreached(spec: &Spec) -> Vec<String> {
-    (fs::read(spec.dir.join("plugins").join("unreached.json")).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
-}
-
 /// A skill run's skill (`opts["skill"]`, its SKILL.md) linked alone into `into` by its folder's
 /// name, for a naked child whose own folders may not hold it (a library one, a project's left out)
 /// [D60]; `into` once linked. Only its own link goes, never what it points at [D35].

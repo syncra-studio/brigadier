@@ -18,7 +18,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
-use std::time::{Duration, UNIX_EPOCH};
 
 /// One change of the library at a time.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -160,8 +159,6 @@ fn list(data: &Path) -> Value {
             own.extend(skills.filter(|k| k["kind"] == "skill"));
         }
     }
-    let connections = profiles::settings(data, &all, &items);
-    let unreached = view::unreached(data);
     let shown: Vec<Value> = (items.iter())
         .map(|i| {
             let detail = match i["kind"] == "skill" {
@@ -180,20 +177,9 @@ fn list(data: &Path) -> Value {
             own_folders.dedup();
             let key = str(&i["key"]);
             let ours = i["sign_in"] == "brigadier";
-            // One the last session it was on in couldn't connect to shows Can't reach, whoever
-            // signs it in; the thread stays quiet about a connect [D761]. Not a connect before
-            // Brigadier's sign-in: that one wanted the sign-in, and the next message dials again.
-            let name = library::named(str(&i["name"]));
-            let last = (unreached.iter().filter(|u| library::on(i, u.0.as_deref()))).max_by_key(|u| u.1);
-            let down = i["kind"] == "server" && last.is_some_and(|u| u.2.contains(&name));
-            let since = |at: u64| last.is_some_and(|u| u.1 >= UNIX_EPOCH + Duration::from_secs(at));
             let status = match ours {
                 true if i["on"] != true => json!("off"),
-                true => match crate::signin::status(data, key) {
-                    "signed_in" if down && since(crate::signin::signed_at(data, key)) => "cant_reach".into(),
-                    status => status.into(),
-                },
-                false if down && i["on"] == true => "cant_reach".into(),
+                true => crate::signin::status(data, key).into(),
                 false => Value::Null,
             };
             let signed_in = ours.then(|| crate::signin::signed_in(data, key));
@@ -201,7 +187,7 @@ fn list(data: &Path) -> Value {
             json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": str(&i["description"]),
                 "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
                 "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "connections": connections.get(key), "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "plugin": i.get("plugin"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+                "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "plugin": i.get("plugin"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
         })
         .collect();
     json!({"ok": true, "items": shown, "projects": projects, "plugins": brought::page(data), "catalog": catalog::page(&items)})

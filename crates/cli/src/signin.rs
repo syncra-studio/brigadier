@@ -19,7 +19,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
-use std::{fs, io, thread};
+use std::{io, thread};
 
 /// A browser sign-in left this long ends.
 const WAIT: Duration = Duration::from_secs(10 * 60);
@@ -43,9 +43,6 @@ struct Grant {
     /// The server refused it (`invalid_grant`): kept, but only a new sign-in helps.
     #[serde(default)]
     rejected: bool,
-    /// Unix seconds of the sign-in itself, which a refresh leaves; 0 in a grant saved before it.
-    #[serde(default)]
-    signed: u64,
 }
 
 /// What the daemon knows of one server's sign-in besides its grant.
@@ -132,20 +129,6 @@ fn item(data: &Path, key: &str) -> Option<Value> {
     library::items(data).into_iter().find(|i| i["key"] == key)
 }
 
-/// The key of the library remote server session `session` was given as `name`.
-fn served(data: &Path, session: &str, name: &str) -> Option<String> {
-    let spec = brigadier_core::load(data, session).ok()?;
-    let project = library::scope(&spec).map(String::from);
-    let mine = |i: &Value| {
-        i["kind"] == "server"
-            && i["url"].is_string()
-            && library::named(i["name"].as_str().unwrap_or("")) == name
-            && library::on(i, project.as_deref())
-    };
-    let found = library::items(data).into_iter().find(mine)?;
-    found["key"].as_str().map(String::from)
-}
-
 fn refuse(message: &str) -> Value {
     json!({"ok": false, "error": message})
 }
@@ -186,17 +169,6 @@ pub fn status(data: &Path, key: &str) -> &'static str {
             false => "signed_in",
         },
         _ => "needs_sign_in",
-    })
-}
-
-/// When it was last signed in (Unix seconds): a connect that failed before it, wanting the
-/// sign-in, says nothing of now.
-pub fn signed_at(data: &Path, key: &str) -> u64 {
-    state(data, |s| {
-        s.grants.get(key).map_or(0, |g| match g.signed {
-            0 => g.issued,
-            at => at,
-        })
     })
 }
 
@@ -416,8 +388,8 @@ pub fn pass(data: &Path) {
     }
 }
 
-/// What a library remote server is reached with right now, for the relay and a session's proxy:
-/// its URL, its headers (an API key, or the sign-in's fresh token) and its plain name.
+/// What a library remote server is reached with right now, its URL, its
+/// headers (an API key, or the sign-in's fresh token) and its plain name.
 pub fn reach(
     data: &Path,
     key: &str,
@@ -455,30 +427,4 @@ pub fn reach(
         };
     }
     Ok((url, headers, title))
-}
-
-/// The daemon's `upstream` op: answered only to the session's own host (`peer` is the caller's
-/// pid), never to its agent, so no agent command ever prints a token.
-pub fn upstream(data: &Path, peer: i32, req: &Value) -> Value {
-    let session = req["session"].as_str().unwrap_or("");
-    if brigadier_core::check_id(session).is_err() {
-        return refuse("No such session.");
-    }
-    let owner: Value = fs::read(brigadier_core::session_dir(data, session).join("owner.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    let start = brigadier_frames::procs::info(peer).map(|p| p.start_us);
-    if owner["pid"] != peer || start.is_none() || owner["start_us"] != start.unwrap_or(0) {
-        return refuse("Only this session's host may ask.");
-    }
-    let Some(key) = served(data, session, req["server"].as_str().unwrap_or("")) else {
-        return refuse("This session has no such server.");
-    };
-    match reach(data, &key, req["stale"].as_str()) {
-        Ok((url, headers, title)) => {
-            json!({"ok": true, "url": url, "headers": headers, "title": title})
-        }
-        Err(e) => refuse(&e),
-    }
 }

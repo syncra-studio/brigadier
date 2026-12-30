@@ -1,9 +1,8 @@
 //! Native MCP connection details for Settings › Plugins: which provider profile has each server.
 
-use super::{folders_of, str};
-use brigadier_core::{self as core, Run, Spec, adapters, library, projects::Project};
+use super::str;
+use brigadier_core::{self as core, Run, Spec, adapters, library};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::path::Path;
 
 fn label<'a>(id: &str, name: &'a str) -> &'a str {
@@ -53,59 +52,6 @@ pub(super) fn of(data: &Path, agent: &dyn adapters::Adapter) -> Vec<(String, Str
         all.push((id, name, run));
     }
     all
-}
-
-/// Each library server's native connections, by its key: the agent, profile, source file and
-/// host that configure it, never a secret. `plugins sync` brings every profile's into the library.
-pub(super) fn settings(
-    data: &Path,
-    projects: &[Project],
-    items: &[Value],
-) -> BTreeMap<String, Vec<Value>> {
-    let removed = library::removed(data);
-    let mut details = BTreeMap::<String, Vec<Value>>::new();
-    let folders: Vec<_> = projects
-        .iter()
-        .filter(|p| p.trusted == Some(true))
-        .flat_map(|p| folders_of(p).into_iter().map(move |folder| (&p.id, folder)))
-        .collect();
-
-    for agent in crate::setup::available() {
-        for (id, name, spec) in of(data, agent) {
-            let profile = label(&id, &name);
-            let home = agent.mcp_profile(&spec, None);
-            let local = folders.iter().flat_map(|(project, folder)| {
-                agent
-                    .mcp_profile(&spec, Some(folder))
-                    .into_iter()
-                    .filter(|s| !home.contains(s))
-                    .map(move |s| (project.as_str(), s))
-            });
-            for (place, server) in local.chain(home.iter().cloned().map(|s| ("", s))) {
-                let name = named(&server);
-                if name.is_empty() || removed.contains(&format!("server:{name}")) {
-                    continue;
-                }
-                let Some(item) = (items.iter()).find(|i| i["kind"] == "server" && same(&server, i))
-                else {
-                    continue;
-                };
-                let status = match server["enabled"] == false {
-                    true => "off",
-                    false => "unknown",
-                };
-                let connection = json!({"agent": agent.label(), "profile": profile,
-                    "source": source(&server), "host": server["url"].as_str().and_then(library::host),
-                    "provider": agent.name(), "account": id, "name": str(&server["name"]),
-                    "place": place, "status": status});
-                let connections = details.entry(str(&item["key"]).to_string()).or_default();
-                if !connections.contains(&connection) {
-                    connections.push(connection);
-                }
-            }
-        }
-    }
-    details
 }
 
 /// `/mcp`'s list for a chat on `agent` [#904]: each server its profile and folder hold, then the
