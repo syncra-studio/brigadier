@@ -11,6 +11,8 @@ use serde_json::Value;
 
 /// The most background jobs listed one by one; the rest are counted.
 const JOBS: usize = 5;
+/// The most subagents and background commands listed that ended with the old conversation.
+const STOPPED: usize = 10;
 /// The most files of the user's newest words listed; the rest are counted.
 const FILES: usize = 20;
 
@@ -290,12 +292,12 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
     (rows, reviews)
 }
 
-pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
+pub(super) fn section(spec: &Spec, f: &Fold, p: &Past, view: bool) -> String {
     let mut out = format!(
         "\n## State now (from Brigadier's record, {})\n",
         when(p.end)
     );
-    out += &running(spec, f, p);
+    out += &running(spec, f, p, view);
 
     // A written one is shown whole in its own section.
     let written = f.plan.written.as_ref().and_then(Value::as_array);
@@ -305,9 +307,10 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
     out
 }
 
-/// What it left running: its own background jobs, and the user's `!` commands.
-fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
-    let jobs = open::jobs(spec, f);
+/// What it left running: its own background jobs, and the user's `!` commands; and unless this is a
+/// live `view`, what of its own ended with the old conversation.
+fn running(spec: &Spec, f: &Fold, p: &Past, view: bool) -> String {
+    let (jobs, ended) = open::jobs(spec, f, view);
     let mut listed: Vec<String> = jobs
         .iter()
         .take(JOBS)
@@ -322,6 +325,37 @@ fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
         listed.join("; ")
     };
     let mut out = format!("- Your own background jobs still running: {listed}\n");
+    if !view {
+        let ids = (p.background.iter()).filter_map(|id| Some(f.job(id)?.0));
+        // One its CLI listed is told by that label; one that outlived it still runs.
+        let rest = ended.into_iter().filter(|(_, task)| {
+            task.as_ref()
+                .is_none_or(|t| !p.background.iter().any(|id| id == t))
+        });
+        let jobs = (ids.chain(rest.map(|(label, _)| label)))
+            .filter(|label| !jobs.iter().any(|j| j.0 == *label))
+            .map(|label| {
+                format!(
+                    "background command `{}`",
+                    short(label.lines().next().unwrap_or(""), 200)
+                )
+            });
+        let subs = (p.subs.values()).map(|(at, what)| {
+            let what = what.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("subagent \"{}\" ({}#{at})", short(&what, 120), spec.id)
+        });
+        let all: Vec<String> = subs.chain(jobs).collect();
+        if !all.is_empty() {
+            let more = match all.len().saturating_sub(STOPPED) {
+                0 => String::new(),
+                n => format!("; and {n} more"),
+            };
+            out += &format!(
+                "- Stopped with the old conversation before they ended: {}{more}. Check what each already did, and start again only what is still needed.\n",
+                all[..all.len().min(STOPPED)].join("; ")
+            );
+        }
+    }
     let all = open::commands(spec);
     let mut commands: Vec<String> = (all.iter().take(JOBS))
         .map(|(line, t)| format!("`{line}` (`brigadier terminal read {t}`)"))

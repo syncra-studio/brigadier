@@ -184,13 +184,21 @@ pub(super) fn commands(spec: &Spec) -> Vec<(String, String)> {
     .collect()
 }
 
-/// What its turns started in the background and left running [A-3]: (label, pid, start).
-pub(crate) fn jobs(spec: &Spec, f: &fold::Fold) -> Vec<(String, i32, u64)> {
+/// A background job left running: (label, pid, start).
+type Left = (String, i32, u64);
+
+/// What its turns started in the background and left running [A-3]; and what of it ends with the
+/// hand-off, nothing in a live `view`: (label, its CLI's id).
+pub(super) fn jobs(
+    spec: &Spec,
+    f: &fold::Fold,
+    view: bool,
+) -> (Vec<Left>, Vec<(String, Option<String>)>) {
     // A child still running is replaced, which ends its process groups (Runner::stop "handoff"):
     // only what left them, as a daemon does, outlives the hand-off.
     let all = procs::all();
     let alive = (f.child.as_ref())
-        .is_some_and(|c| !c.exited && procs::same_in(&all, c.pid, c.start_us).is_some());
+        .is_some_and(|c| !view && !c.exited && procs::same_in(&all, c.pid, c.start_us).is_some());
     let ends: Vec<i32> = (fold::live_groups(f, &all).iter())
         .filter(|_| alive)
         .map(|g| g.0)
@@ -198,13 +206,14 @@ pub(crate) fn jobs(spec: &Spec, f: &fold::Fold) -> Vec<(String, i32, u64)> {
     let ending = |p: &procs::Proc| ends.contains(&p.pgid);
     // (label, pid, start) of each job that outlives it, and in a job whose root ends, the topmost
     // of what it started in a group of its own.
-    let mut left: Vec<(String, i32, u64)> = vec![];
+    let (mut left, mut ended) = (Vec::<Left>::new(), vec![]);
     for j in fold::live(f, fold::Owner::Alive, &spec.dir, &all).left {
         let root = (all.iter()).find(|p| (p.pid, p.start_us) == (j.pid, j.start_us));
         if !root.is_some_and(ending) {
             left.push((j.label, j.pid, j.start_us));
             continue;
         }
+        ended.push((j.label, j.task));
         let tree = procs::descendants(&all, j.pid);
         let gone: Vec<i32> = (tree.iter()).filter(|p| ending(p)).map(|p| p.pid).collect();
         for p in tree
@@ -217,11 +226,11 @@ pub(crate) fn jobs(spec: &Spec, f: &fold::Fold) -> Vec<(String, i32, u64)> {
             left.push((argv, p.pid, p.start_us));
         }
     }
-    left
+    (left, ended)
 }
 
 /// One job's words: `label` (pid p), started at its clock against `end`.
-pub(super) fn job((label, pid, start): &(String, i32, u64), end: u64) -> String {
+pub(super) fn job((label, pid, start): &Left, end: u64) -> String {
     let label = head(label.lines().next().unwrap_or(""), 200);
     let at = procs::wall_us(*start) / 1000;
     format!("`{label}` (pid {pid}), started {}", clock(at, end))

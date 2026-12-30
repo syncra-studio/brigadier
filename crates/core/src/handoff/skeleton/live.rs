@@ -221,7 +221,9 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
     // Core live state (background jobs, open cards, current agent/model) stays
     // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.
     let to = (!ctx.to.is_empty()).then_some((ctx.to, ctx.model));
-    let core_raw = state::section(spec, f, p) + &board::section(spec, f, p, to);
+    // `brigadier read <id> --note` looks on: the conversation goes on, and what it runs with it.
+    let view = ctx.from == "note";
+    let core_raw = state::section(spec, f, p, view) + &board::section(spec, f, p, to, view);
     let core_cap = cap.saturating_sub(tail.len()) / 2;
     let core = if core_raw.len() > core_cap {
         head_lines(&core_raw, core_cap).to_string()

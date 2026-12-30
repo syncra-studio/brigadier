@@ -182,6 +182,47 @@ pub(super) fn tool_out(id: &str, at: &str, o: &str) -> String {
     )
 }
 
+/// How a subagent's answer opens in `e.out`.
+pub(super) const ANSWERED: &str = "answered: ";
+
+/// A finished subagent's answer for `e.out`, on one line: whole up to 1,000 characters, else its
+/// start and end.
+pub(super) fn answer(o: &str) -> String {
+    let o = o.split_whitespace().collect::<Vec<_>>().join(" ");
+    match o.chars().count() > 1_000 {
+        true => format!("{ANSWERED}{} …{}", head(&o, 700), super::tail(&o, 300)),
+        false => format!("{ANSWERED}{o}"),
+    }
+}
+
+/// Whether a step's command may have changed something: neither a look, a test nor a build.
+pub(super) fn changes(item: &serde_json::Value) -> bool {
+    let ran = [&item["command"], &item["input"]];
+    let ran = ran.iter().find_map(|v| v.as_str()).unwrap_or("");
+    let looks = |part: &String| {
+        let mut words = part.split_whitespace();
+        match words.next().unwrap_or("") {
+            "git" => words.find(|w| !w.starts_with('-')).is_some_and(|sub| {
+                matches!(
+                    sub,
+                    "status" | "log" | "diff" | "show" | "blame" | "rev-parse" | "rev-list"
+                )
+            }),
+            "cd" | "echo" | "sleep" | "sort" | "uniq" | "cut" | "tr" | "jq" | "diff" | "stat"
+            | "du" | "df" | "ps" | "lsof" | "date" | "test" | "[" | "" => true,
+            _ => false,
+        }
+    };
+    match item["step"].as_str() {
+        Some("edit") => true,
+        Some("run") => {
+            !crate::fold::runs::tests_or_builds(ran)
+                && !brigadier_frames::commands::programs(ran).iter().all(looks)
+        }
+        _ => false,
+    }
+}
+
 /// What a failed step's output says went wrong, on one line: its first line, or where that only
 /// gives an exit code or a frame around the output, the line that names the error, else the last.
 pub(super) fn failure(text: &str) -> String {
