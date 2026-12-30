@@ -43,7 +43,11 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let mut all: Vec<Value> = (core::library::on_for(data, project.as_deref()).into_iter())
         .filter(|i| i["kind"] == "skill")
         .map(|i| {
-            let path = Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md");
+            let read = reads.iter().find(|k| k["name"] == i["name"]);
+            let path = read.map_or_else(
+                || json!(Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md")),
+                |k| k["path"].clone(),
+            );
             let by: serde_json::Map<String, Value> = (agents.clone())
                 .map(|a| (a.name().into(), json!({"kind": "skill", "path": path})))
                 .collect();

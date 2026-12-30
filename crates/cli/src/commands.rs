@@ -117,6 +117,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // heading [D409, D6]; then its servers, each with its sign-in as last known, never a slow
     // check [D58].
     let me = (owner != HOME_DRAFT).then_some(owner);
+    let reads = (run.as_ref()).map_or_else(Vec::new, |run| core::library::skills(run));
     for i in core::library::on_for(data, project.as_deref()) {
         let Some(l) = commands.as_array_mut() else {
             break;
@@ -146,17 +147,19 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 own["description"] = i["description"].clone();
             }
         } else if i["kind"] == "skill" {
+            // As the chat reads it: its project's own copy, where it has one.
+            let read = reads.iter().find(|k| k["name"] == i["name"]);
             let path = Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md");
-            l.push(json!({"name": i["name"], "description": i["description"],
+            let (path, said) = read.map_or((json!(path), &i["description"]), |k| {
+                (k["path"].clone(), &k["description"])
+            });
+            l.push(json!({"name": i["name"], "description": said,
                 "kind": "skill", "path": path, "instant": false, "library": true}));
         }
     }
     // Then the rest its chat can read, another agent's folder's too: `/` puts any in the message.
-    let (mine, rest) = (
-        json!(backend),
-        run.as_ref().map(|run| core::library::skills(run)),
-    );
-    for mut k in rest.unwrap_or_default() {
+    let mine = json!(backend);
+    for mut k in reads {
         let Some(l) = commands.as_array_mut() else {
             break;
         };

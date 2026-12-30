@@ -13,7 +13,8 @@ pub(crate) use helper::{close_helpers, helper_of};
 
 use super::{Record, at_work, end, ended, link, record, records, refuse};
 use crate::relay::skills::{self, NEVER};
-use brigadier_core::adapters;
+use brigadier_core::archive::user_said;
+use brigadier_core::{adapters, library};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -71,6 +72,13 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
             "No skill or command {name:?}. `brigadier skill` lists them."
         ));
     };
+    let file = Path::new(found["path"].as_str().unwrap_or(""));
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    if library::only_asked(file, &text) && !typed(data, me, &name) {
+        return refuse(&format!(
+            "Only the user starts the skill {name:?}, by typing /{name}, and they haven't in this chat."
+        ));
+    }
     // Where it runs: --on, else the caller's own agent where it has it, else the first that does.
     let mine = brigadier_core::load(data, me).ok().and_then(|s| {
         let f = brigadier_core::fold(&s.dir, true).ok()?.fold;
@@ -94,7 +102,7 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
         Ok(m) => m,
         Err(e) => return e,
     };
-    let args = brigadier_core::library::skill::joined(&given);
+    let args = library::skill::joined(&given);
     let skill = json!({"name": name, "kind": kind, "path": path, "args": args});
     let flags = [
         ("--agent", target.clone()),
@@ -105,6 +113,16 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
     ];
     let brief = format!("/{name} {args}").trim_end().to_string();
     go(data, me, &flags, &brief, secs, rows, here).0
+}
+
+/// Whether the user typed or picked `/name` in session `me` or the chat it works under.
+fn typed(data: &Path, me: &str, name: &str) -> bool {
+    let (chat, _) = super::place(data, me);
+    let asked = format!("/{}", name.to_lowercase());
+    [me, &chat].iter().any(|id| {
+        (user_said(&brigadier_core::session_dir(data, id)).iter())
+            .any(|t| t.split(' ').any(|w| w == asked))
+    })
 }
 
 /// A connector's `tools` or `call`, asked of `agent`'s child on its cheap helper model with that

@@ -248,6 +248,7 @@ pub fn skills(spec: &Spec) -> Vec<Value> {
     // An untrusted project's folder is never read [D166].
     let home = crate::standing::rules::home(spec).0;
     let folder = (!crate::projects::held(&data, spec)).then_some(home.as_path());
+    let root = folder.and_then(|f| crate::adapters::up_to_repo(f).last());
     // A plugin's go with the user's switch for their plugins [D43].
     let plugins = crate::adapters::user_hooks();
     let f = crate::fold(&spec.dir, true).ok().map(|f| f.fold);
@@ -260,6 +261,21 @@ pub fn skills(spec: &Spec) -> Vec<Value> {
         for mut k in own {
             let plugin = plain_str(&k["name"]).contains(':');
             if k["kind"] == "skill" && !hidden.has(&k) && (plugins || !plugin) {
+                // One found only in projects is this folder's own copy: another project's, or the
+                // main checkout's, may differ. `found` goes, so the first agent's stays.
+                let name = key_name(plain_str(&k["name"]));
+                let ours = |i: &&mut Value| {
+                    let found = i["found"].as_array();
+                    i["name"] == *name && found.is_some_and(|f| !f.contains(&json!("")))
+                };
+                if !plugin
+                    && root.is_some_and(|r| Path::new(plain_str(&k["path"])).starts_with(r))
+                    && let Some(i) = all.iter_mut().find(ours)
+                {
+                    let text = fs::read_to_string(plain_str(&k["path"])).unwrap_or_default();
+                    i["description"] = described(&text).into();
+                    (i["path"], i["found"]) = (k["path"].clone(), Value::Null);
+                }
                 k["agent"] = a.name().into();
                 all.push(k);
             }

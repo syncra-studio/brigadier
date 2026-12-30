@@ -61,7 +61,7 @@ fn asks(front: &str, body: &str) -> String {
             _ => "",
         };
         said += &format!(
-            "\n- Where it has !`a command` or a ```! block, run that command{shell} yourself first, under this chat's permissions, and read its output in that place. If it's refused, stop and say so."
+            "\n- Where it has !`a command` or a ```! block, run that command{shell} yourself first, under this chat's permissions, and read its output in that place. If it's refused or fails, stop and say so."
         );
     }
     if field(front, "context") == "fork" {
@@ -180,19 +180,16 @@ fn words(args: &str) -> Vec<String> {
     all
 }
 
-/// A command line's words as the one string a skill's arguments are: a single one as it is, any of
-/// several that holds more than a plain word in quotes, so `words` gives them back.
+/// A command line's words as the one string a skill's arguments are, any that holds more than a
+/// plain word in quotes, so `words` gives them back.
 pub fn joined(given: &[&str]) -> String {
     let plain =
         |w: &str| !w.is_empty() && !w.contains(|c: char| c.is_whitespace() || "'\"\\".contains(c));
-    match given {
-        [one] => one.to_string(),
-        _ => (given.iter())
-            .map(|w| match plain(w) {
-                true => w.to_string(),
-                false => format!("'{}'", w.replace('\'', r"'\''")),
-            })
-            .collect::<Vec<_>>()
-            .join(" "),
-    }
+    (given.iter())
+        .map(|w| match plain(w) {
+            true => w.to_string(),
+            false => format!("'{}'", w.replace('\'', r"'\''")),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
