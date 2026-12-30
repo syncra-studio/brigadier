@@ -10,7 +10,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
-import { Clock, Globe, Plus, Spinner, StickyNote, X } from "../icons";
+import { Clock, Dock, Globe, Plus, Spinner, StickyNote, X } from "../icons";
 import { newNote } from "../notes/route";
 import { newSchedule } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
@@ -330,7 +330,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
-  const newTab = <NewTabMenu owner={owner} onPick={thaw} />;
+  const newTab = <NewTabMenu owner={owner} archived={archived} onPick={thaw} />;
   const ruled = active !== CHAT && tabs[0]?.id !== active && !isHeld(carried, items[0]);
   const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} /> : <BlankChatTab owner={owner} project={project} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
   // A pill on the row [D71].
@@ -390,8 +390,8 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   );
 });
 
-/** The tab strip's `+` menu: New tab, New note and New schedule in one step, even with the sidebar folded. */
-function NewTabMenu({ owner, onPick }: { owner: string; onPick: () => void }) {
+/** The tab strip's `+` menu: New tab, New terminal, New note and New schedule in one step, even with the sidebar folded. */
+function NewTabMenu({ owner, archived, onPick }: { owner: string; archived: boolean; onPick: () => void }) {
   const [open, setOpen] = useState(false);
   const picked = useRef(false);
   const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
@@ -424,6 +424,13 @@ function NewTabMenu({ owner, onPick }: { owner: string; onPick: () => void }) {
           New tab
           {keys("new-tab")}
         </DropdownMenuItem>
+        {!archived && (
+          <DropdownMenuItem onClick={() => (onPick(), openTab(owner, "terminal"))}>
+            <Dock />
+            New terminal
+            {keys("new-terminal")}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={() => (onPick(), newNote())}>
           <StickyNote />
           New note
