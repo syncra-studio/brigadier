@@ -443,8 +443,8 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       continue;
     }
     if (item.kind === "reasoning" && !thoughts) continue;
-    // What came after the reply follows it, so the reply's actions stay directly under it [D204].
-    if (item.after) end();
+    // What came after the reply follows it, so the reply's actions stay directly under it [D204]; the user's press on a mockup, the cards too.
+    if (item.kind === "board_line" && !item.name) under(); else if (item.after) end();
     if (item.kind === "group") {
       // Every run of steps between the agent's words, one step or many, is one group line, the same live,
       // ended, stopped, resumed or reloaded: one line saying what its steps did [D697, D755].

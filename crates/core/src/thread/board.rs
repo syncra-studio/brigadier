@@ -8,8 +8,8 @@ impl Thread {
     pub(super) fn board_row(&mut self, item: &Value) {
         let card = item["card"].as_str();
         if card == Some("said") {
-            // What a builder said as it failed; one simply ended says nothing.
-            if item["error"] == true {
+            // What a builder said as it failed, one simply ended saying nothing; or the user's press.
+            if item["error"] == true || item["press"] == true {
                 self.kept_row(json!({"kind": "board_line", "name": item["name"], "color": item["color"], "frame": item["frame"], "text": item["text"]}));
             }
             return;

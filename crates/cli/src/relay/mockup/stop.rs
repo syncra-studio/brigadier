@@ -46,6 +46,32 @@ pub(super) fn mark_frame(dir: &Path, b: &mut Board, frame: &str, stopped: &mut V
     halted(b, live, |f| f == frame, stopped);
 }
 
+/// What is being made on `b` now, in the words its Stop is said with.
+pub(super) fn doing(b: &Board) -> Vec<String> {
+    let mut all = Vec::new();
+    if b.going().is_some() {
+        all.push(match b.title.as_str() {
+            "" => "drawing the designs".into(),
+            title => format!("drawing {title}"),
+        });
+    }
+    if let Some(f) = b.frames.iter().rev().find(|f| f.kind == "built") {
+        if f.state == "drawing" {
+            all.push(format!("building {}", picked(b)));
+        } else if b.agents.iter().any(|a| a.frame == f.id && at_work(a)) {
+            // Already built: its Stop ends the change alone.
+            all.push(format!("changing {}", picked(b)));
+        }
+    }
+    all
+}
+
+/// The design being built, by name.
+fn picked(b: &Board) -> &str {
+    let f = b.picked.as_deref().and_then(|p| b.frame(p));
+    f.map_or("the design", Frame::called)
+}
+
 fn at_work(a: &Agent) -> bool {
     matches!(a.state.as_str(), "working" | "waiting")
 }
@@ -202,22 +228,26 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<(), Stri
     };
     let known = builders(&b);
     undo(data, session, &known)?;
-    let (_, late) = board::update_on(
+    let (_, (name, late)) = board::update_on(
         &dir,
         |b| b.has(&built),
         |b| {
             // Another build was picked while this one's builder stopped: that one goes on.
             if !b.has(&built) {
-                return Ok(vec![]);
+                return Ok((None, vec![]));
             }
+            let name = picked(b).to_string();
             let late = builders(b).into_iter().filter(|w| !known.contains(w));
             let late = late.collect::<Vec<_>>();
             b.remove_frame(&built);
             (b.picked, b.phase) = (None, "designing".into());
             super::designed(b);
-            Ok(late)
+            Ok((Some(name), late))
         },
     )?;
+    if let Some(name) = name {
+        super::press(data, session, &format!("Stopped building {name}"));
+    }
     // One that joined meanwhile.
     if let Err(e) = undo(data, session, &late) {
         eprintln!("brigadierd: board build stop: {e}");
