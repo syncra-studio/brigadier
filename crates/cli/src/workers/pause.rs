@@ -71,23 +71,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         if let Some(other) = ids.iter().find(|w| !mine.contains(*w)) {
             return fail(&format!("{other} isn't a worker of {id}"));
         }
-        std::thread::scope(|scope| {
-            let stops: Vec<_> = ids
-                .iter()
-                .map(|w| scope.spawn(move || end(data, id, w, "user")))
-                .collect();
-            let results: Vec<_> = stops
-                .into_iter()
-                .map(|stop| {
-                    stop.join()
-                        .unwrap_or_else(|_| Err(io::Error::other("Couldn't stop a worker")))
-                })
-                .collect();
-            results.into_iter().collect::<io::Result<()>>()
-        })?;
-        if !ids.is_empty() {
-            ended(data, id, &ids, "user");
-        }
+        crate::relay::mockup::pressed(data, id, &ids, || end_each(data, id, &ids))?;
         return Ok(json!({"ok": true, "ended": ids}));
     }
     let list: Vec<Value> = (below(data, id).into_iter())
@@ -98,6 +82,28 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         })
         .collect();
     Ok(json!({"ok": true, "workers": list}))
+}
+
+/// The user's End of workers `ids`, all at once, and its line.
+pub(crate) fn end_each(data: &Path, id: &str, ids: &[String]) -> io::Result<()> {
+    std::thread::scope(|scope| {
+        let stops: Vec<_> = ids
+            .iter()
+            .map(|w| scope.spawn(move || end(data, id, w, "user")))
+            .collect();
+        let results: Vec<_> = stops
+            .into_iter()
+            .map(|stop| {
+                stop.join()
+                    .unwrap_or_else(|_| Err(io::Error::other("Couldn't stop a worker")))
+            })
+            .collect();
+        results.into_iter().collect::<io::Result<()>>()
+    })?;
+    if !ids.is_empty() {
+        ended(data, id, ids, "user");
+    }
+    Ok(())
 }
 
 /// The user's Retry: a finished one's merge again, or one that failed or stopped carried on by

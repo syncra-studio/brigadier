@@ -51,6 +51,7 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     approvals: frame.approvals ?? session.approvals,
     questions: frame.questions ?? session.questions,
     rewind: frame.rewind ?? session.rewind,
+    places: frame.places ?? session.places,
   };
 }
 

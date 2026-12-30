@@ -108,6 +108,9 @@ export const showSummary = (owner: string) => {
   else if (card.layout !== null && !card.pinned) setPinned(true);
 };
 
+/** Closes the card where it floats over the thread, for what a press in it goes to there. */
+export const closeFloating = (owner: string) => void (cardOf(owner).floating && setCard(owner, { floating: false }));
+
 /** Whether `owner` has the card: every session but an archived one, whose worktree went with it by design: its page has
  *  Restore, its card would only say "gone" [D180]. None for New chat. */
 export function useHasSummary(owner: string): boolean {

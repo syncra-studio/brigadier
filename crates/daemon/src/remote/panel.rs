@@ -78,7 +78,8 @@ fn mockup(verb: &str, json: &str) -> Result<(), Fail> {
         "build" | "continue" => &["frame"],
         "failed" => &["frame", "url", "error"],
         "seen" => &["feature"],
-        // Every design's, never only the one in front on the Mac.
+        // A design's own, or every design's: never only the one in front on the Mac.
+        "stop" if v.get("frame").is_some() => &["frame"],
         "stop" => &["all"],
         _ => return Err(REFUSED),
     };
