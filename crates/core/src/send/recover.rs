@@ -360,6 +360,7 @@ fn unsent(last: &Value) -> fold::Turn {
         parts: last["parts"].clone(),
         origin: text("origin"),
         backend: text("backend"),
+        switch: last["switch"].clone(),
         ..Default::default()
     }
 }
@@ -384,6 +385,14 @@ fn resend(
     carry(&mut msg, &Back::default());
     let msg = followed(msg, more);
     let carried = turn.parts["back"].clone();
+    // A switch in the middle of work has no words of its own: its hand-off is built again, as a cut's.
+    let wordless = turn.switch["why"] == "picked" && msg.agent.is_empty();
+    let now = wordless.then(|| crate::fold(&spec.dir, true).map(|f| f.fold));
+    let f = match &now {
+        Some(Ok(f)) => f,
+        Some(Err(e)) => return json!({"ok": false, "error": e.to_string()}),
+        None => f,
+    };
     let mut reply = send(
         spec,
         f,
@@ -392,7 +401,7 @@ fn resend(
         &cid,
         &turn.origin,
         &msg,
-        f.picked.is_none().then_some(turn.backend.as_str()),
+        (f.picked.is_none() && !wordless).then_some(turn.backend.as_str()),
         Some(&old),
     );
     (reply["recovered"], reply["cid"]) = ("resent".into(), cid.as_str().into());

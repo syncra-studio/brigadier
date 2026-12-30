@@ -2,8 +2,9 @@
 //! last turn, or whose turn a stricter level stops, which carries on under it [D17]; the fresh
 //! conversation starts from the hand-off alone, in the same session. A turn that only passed its
 //! threshold is never cut: it finishes, and `core::send` renews with the next input [D7, D10, D76].
-//! Another agent or login picked starts nothing here either [session-design-research D99]. Past two
-//! empty fresh conversations in a row the loop guard holds it, till the user's Continue [D144].
+//! Another agent or login picked while a turn runs: that turn is asked to hand over, then the one
+//! picked carries on. Past two empty fresh conversations in a row the loop guard holds it, till the
+//! user's Continue [D144].
 
 use crate::{owner, workers};
 use brigadier_core::{self as core, message::Message};
@@ -29,7 +30,18 @@ pub fn go_on(data: &Path, id: &str) -> io::Result<Value> {
 
 pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let not_due = json!({"ok": false, "error": "not_due"});
-    let spec = core::load(data, id)?;
+    // The user finishes picking first.
+    let spec = loop {
+        let spec = core::load(data, id)?;
+        let f = core::fold(&spec.dir, true)?.fold;
+        match core::rebirth::due(&spec, &f) {
+            Some(why) if core::rebirth::settling(&f, why) => {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            Some("hand_over") => return hand_over(data, id, &f),
+            _ => break spec,
+        }
+    };
     owner::ensure(data, &spec)?;
     // Its input lost to a crash before any CLI read it: sent again, as a rebirth [D54].
     let f = core::fold(&spec.dir, true)?.fold;
@@ -52,6 +64,10 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
             owner::call(data, id, json!({"op": "stop", "by": "summary"}))?;
         }
         return Ok(json!({"ok": true, "result": "late"}));
+    }
+    // Picked since: the daemon's next pass waits for the user to finish.
+    if why == "hand_over" {
+        return Ok(not_due);
     }
     if let Some(t) = f.turn.as_ref() {
         // Logged before the stop, so its end is known as this one's, never the user's Stop.
@@ -131,6 +147,7 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let chip = core::message::command(&served["parts"]).map(|c| c["id"].as_str().map(String::from));
     let rerun = review.is_some() && chip.unwrap_or(typed) == review;
     let msg = match why == "switch" && f.picked.is_none() {
+        _ if why == "back" => Message::plain(core::switch::BACK),
         true if rerun => core::message::again(
             &spec,
             served["text"].as_str().unwrap_or(""),
@@ -146,6 +163,20 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     })?;
     if reply["ok"] == true && f.picked.is_some() {
         crate::routing::record_launch(data, id);
+    }
+    Ok(reply)
+}
+
+/// Asks the running turn, as Brigadier and not the user, to finish its step, say where it stands
+/// and end, for the agent or login picked. One that ended meanwhile leaves the pick to the next
+/// message.
+fn hand_over(data: &Path, id: &str, f: &core::fold::Fold) -> io::Result<Value> {
+    let turn = f.turn.as_ref().map_or("", |t| &t.id);
+    let cid = core::rebirth::ask_id(turn);
+    let (ask, none) = (core::switch::HAND_OVER, Value::Null);
+    let mut reply = crate::control::steer_as(data, id, ask, &none, Some(&cid), "system", false)?;
+    if reply["error"] == "not_running" {
+        reply["error"] = "not_due".into();
     }
     Ok(reply)
 }

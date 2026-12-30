@@ -265,7 +265,8 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             let newest = end.at == u64::MAX || f.end(turn).is_none_or(|e| e.at == end.at);
             // A turn cut for a rebirth, or one its full window refused, goes on in a fresh
             // conversation, whose own end reports instead [D88, D108], unless it ended done first.
-            // So does one the network cut, which Brigadier resumes by itself [D339].
+            // So does one the network cut, which Brigadier resumes by itself [D339], and one that
+            // handed over to the agent the user picked.
             // Not one whose renewal the user's Stop or Pause called off in or after its summary
             // turn, at a limit too: only they drop a renewal before it starts (D95).
             let off = (f.last.as_ref())
@@ -281,6 +282,7 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             if (newest && on)
                 || last.is_some_and(|l| l["why"] == "context" && core::rebirth::again_last(&f, l))
                 || last.is_some_and(|_| core::fold::reconnect(&f, false).is_some())
+                || last.is_some_and(|_| core::rebirth::handed(&f))
             {
                 break;
             }

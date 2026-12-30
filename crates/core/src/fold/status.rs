@@ -283,6 +283,7 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         _ if turn.is_some() && !fold.handoffs.is_empty() => fold.tab_notice()?,
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.
         _ if turn.is_some() || fold.finished == 0 || fold.last.is_none() => return None,
+        _ if crate::rebirth::handed(fold) => return None, // the next agent goes on by itself
         // A quiet turn's end is no news [D119]; a summary's tells the done turn it served, once [D92].
         "idle" | "idle_jobs" if fold.last.as_ref().is_some_and(|l| l["quiet"] == true) => {
             let served = crate::summary::served(fold).filter(|l| l["outcome"] == "done")?;
