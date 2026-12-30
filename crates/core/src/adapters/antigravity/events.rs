@@ -410,6 +410,8 @@ pub(super) fn approval(d: &Value) -> Event {
         "tool": tc["toolCallId"],
         "reason": tc["title"],
         "cli": d["cli"],
+        // The user's own rule asks each time.
+        "always": d["always"] == true,
     });
     if let Some(c) = cmd {
         let unwrapped = asked_line(c);

@@ -242,7 +242,8 @@ fn answered(
     let decision = control["decision"].as_str().map(String::from);
     let answers = control["answers"].as_array().cloned();
     let req = with(json!({"cid": new_cid()}), &mut control, given);
-    deliver(data, id, req, true, |f| {
+    let yes = std::cell::RefCell::new(None);
+    let reply = deliver(data, id, req, true, |f| {
         let asked = pending(f, request)?;
         let wrong = |what: &str| Err(refused("invalid", what.into()));
         match asked["items"].as_array() {
@@ -259,10 +260,10 @@ fn answered(
                 Some("allowSession") if asked["grant"].is_object() => {}
                 // The user's alone to give; the agent hears a plain yes, as Brigadier holds the list.
                 Some("allowProject") if control["by"].is_null() && asked["lasting"].is_object() => {
-                    let kept = core::load(data, id)
-                        .and_then(|spec| core::allowed::allow(data, &spec, asked));
-                    if let Err(e) = kept {
-                        return wrong(&e.to_string());
+                    let spec = core::load(data, id);
+                    match spec.and_then(|spec| core::allowed::yes(data, &spec, asked)) {
+                        Ok(new) => drop(yes.replace(Some(new))),
+                        Err(e) => return wrong(&e.to_string()),
                     }
                 }
                 // A plan has no bare deny: only one with words, its reply [D177, D400].
@@ -280,7 +281,15 @@ fn answered(
         }
         msg["beside"] = beside(given, asked);
         Ok(msg)
-    })
+    })?;
+    // Kept only once the answer went in: one refused allows nothing later.
+    if let Some(yes) = yes.take().filter(|_| core::went(&reply))
+        && let Err(e) = core::allowed::allow(data, yes)
+    {
+        let why = format!("Allowed this once, but not saved for the project: {e}");
+        return Ok(json!({"ok": false, "result": reply["result"], "error": why}));
+    }
+    Ok(reply)
 }
 
 /// Words that answer `request`, given by someone other than the user's card: a question's answer, or

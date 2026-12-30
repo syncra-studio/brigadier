@@ -240,9 +240,9 @@ fn unlifted(v: &mut Value) {
     }
 }
 
-/// What the user's own rules say of a command a worker's agy asks for by Brigadier's rule: "ask" for
-/// one anywhere in the line, else "allow" for the one command it is.
-pub(super) fn ruled(dir: &Path, cmd: &str) -> Option<&'static str> {
+/// What the user's own rules say of a command agy asks for: "ask" for one anywhere in the line, else
+/// "allow" for the one command it is. `fences`: a worker's, whose agy asks by Brigadier's rule too.
+pub(super) fn ruled(dir: &Path, cmd: &str, fences: bool) -> Option<&'static str> {
     let home = crate::os::unindexed(dir, "antigravity");
     let files = ["antigravity-acp/settings.json", "config/config.json"].map(|f| home.join(f));
     let [own, shared] = files.map(|f| json_file(&f).unwrap_or_default());
@@ -252,8 +252,8 @@ pub(super) fn ruled(dir: &Path, cmd: &str) -> Option<&'static str> {
             &shared["globalPermissionGrants"][key],
         );
         let own = own.as_array().map_or(&[][..], Vec::as_slice);
-        // The last ask is Brigadier's own (`settings`).
-        let own = &own[..own.len() - usize::from(key == "ask" && !own.is_empty())];
+        // A worker's last ask is Brigadier's own (`settings`).
+        let own = &own[..own.len() - usize::from(fences && key == "ask" && !own.is_empty())];
         (own.iter().chain(shared.as_array().into_iter().flatten()))
             .filter_map(|r| {
                 r.as_str()?

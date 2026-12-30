@@ -361,7 +361,7 @@ pub(crate) fn skill(data: &Path, me: &str, name: Option<&str>, args: &str) -> Va
     };
     let file = Path::new(path);
     let run = core::load(data, me).ok().and_then(|spec| {
-        core::allowed::skill(&spec, file, false);
+        core::allowed::skill(&spec, file);
         let f = core::fold(&spec.dir, true).ok()?.fold;
         Some(core::as_run(
             &spec,

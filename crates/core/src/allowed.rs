@@ -69,7 +69,7 @@ pub fn given(card: Event) -> bool {
         let dir = PathBuf::from(std::env::var_os(crate::agent::SESSION)?);
         let data = dir.parent()?.parent()?;
         let spec = load(data, dir.file_name()?.to_str()?).ok()?;
-        if skilled(&skills(&dir), &a, &spec.cwd) {
+        if skilled(&skills(&dir).now, &a, &spec.cwd) {
             return Some(true);
         }
         let p = project(data, &spec)?;
@@ -78,13 +78,18 @@ pub fn given(card: Event) -> bool {
     found().unwrap_or(false)
 }
 
-/// Adds the user's yes to this card to its session's project.
-pub fn allow(data: &Path, spec: &Spec, a: &Value) -> io::Result<()> {
+/// The project a yes to this card is for, by its id, and the yes: nothing is saved yet.
+pub fn yes(data: &Path, spec: &Spec, a: &Value) -> io::Result<(String, Allowed)> {
     let p = project(data, spec).ok_or_else(|| io::Error::other("This chat has no project."))?;
-    let mut new = entry(a, &spec.cwd, Path::new(&p.folder))
+    let new = entry(a, &spec.cwd, Path::new(&p.folder))
         .ok_or_else(|| io::Error::other("This is asked every time."))?;
+    Ok((p.id, new))
+}
+
+/// Saves a `yes`, once its card's answer went in.
+pub fn allow(data: &Path, (project, mut new): (String, Allowed)) -> io::Result<()> {
     projects::change(data, |list| {
-        let Some(p) = list.iter_mut().find(|x| x.id == p.id) else {
+        let Some(p) = list.iter_mut().find(|x| x.id == project) else {
             return Err(io::Error::other("The project was removed."));
         };
         let same = |g: &Allowed| {
@@ -100,47 +105,99 @@ pub fn allow(data: &Path, spec: &Spec, a: &Value) -> io::Result<()> {
     .map(|_| ())
 }
 
-/// The rules of the skills session `dir` follows now (`library::skill::tools`).
-fn skills(dir: &Path) -> Vec<String> {
-    let said = fs::read(dir.join(SKILLS)).unwrap_or_default();
-    serde_json::from_slice(&said).unwrap_or_default()
+/// The rules of the skills a session follows (`library::skill::tools`).
+#[derive(Serialize, Deserialize, Default)]
+struct Skills {
+    now: Vec<String>,
+    /// Those of each message into a running turn, by its id, till its agent takes it in.
+    next: Vec<(String, Vec<String>)>,
 }
 const SKILLS: &str = "skill-tools.json";
 
+/// Session `dir`'s, as the last message its agent took in has them.
+fn skills(dir: &Path) -> Skills {
+    let said = fs::read(dir.join(SKILLS)).unwrap_or_default();
+    let mut all: Skills = serde_json::from_slice(&said).unwrap_or_default();
+    if !all.next.is_empty()
+        && let Ok(f) = crate::fold(dir, true).map(|f| f.fold)
+    {
+        let took = |cid: &String| {
+            f.cids.contains_key(cid)
+                && !f.acking.contains_key(cid)
+                && !(f.replies.get(cid)).is_some_and(|r| r["error"].is_string())
+        };
+        if let Some(at) = all.next.iter().rposition(|(cid, _)| took(cid)) {
+            all.now = all.next.drain(..=at).next_back().unwrap_or_default().1;
+        }
+    }
+    all
+}
+
+fn follow(dir: &Path, all: &Skills) {
+    let file = dir.join(SKILLS);
+    let _ = match all.now.is_empty() && all.next.iter().all(|(_, rules)| rules.is_empty()) {
+        true => fs::remove_file(file),
+        false => crate::write_atomic(&file, json!(all).to_string().as_bytes()),
+    };
+}
+
 /// A message to `spec`'s agent, as it goes: what the skills before it allowed ends, and what its own
-/// allow starts. A result or a notice is no message.
-pub fn message(spec: &Spec, msg: &crate::message::Message, origin: &str) {
+/// allow starts; for one into a running turn, by its id `steer`, once the agent takes it in. A
+/// result or a notice is no message.
+pub fn message(spec: &Spec, msg: &crate::message::Message, origin: &str, steer: Option<&str>) {
     if origin != "user" && !origin.starts_with("peer:") {
         return;
     }
-    let _ = fs::remove_file(spec.dir.join(SKILLS));
     // Another agent's message, or a skill run it started, isn't the user's pick.
     let theirs = origin == "user" && !spec.opts.contains_key("skill");
-    for path in crate::message::chips::followed(spec, msg) {
-        skill(spec, &path, theirs);
+    let rules = (crate::message::chips::followed(spec, msg).iter())
+        .flat_map(|path| tools(spec, path, theirs))
+        .collect();
+    let mut all = Skills::default();
+    match steer {
+        Some(cid) => {
+            all = skills(&spec.dir);
+            all.next.retain(|(c, _)| c != cid);
+            all.next.push((cid.into(), rules));
+        }
+        None => all.now = rules,
+    }
+    follow(&spec.dir, &all);
+}
+
+/// Lets the tools of the skill in the file `path`, which the agent opened itself, run unasked until
+/// the chat's next message.
+pub fn skill(spec: &Spec, path: &Path) {
+    let rules = tools(spec, path, false);
+    if !rules.is_empty() {
+        let mut all = skills(&spec.dir);
+        all.now.extend(rules);
+        follow(&spec.dir, &all);
     }
 }
 
-/// Lets the tools of the skill in the file `path` run unasked until the chat's next message. One in
-/// the project's own folder only where the user picked it, as anyone may have written it.
-pub fn skill(spec: &Spec, path: &Path, picked: bool) {
+/// The rules of the skill in the file `path`. One in the project's own folder has them only where
+/// the user picked it, as anyone may have written it, and one only the user starts where they did.
+fn tools(spec: &Spec, path: &Path, picked: bool) -> Vec<String> {
+    // A skill's own run started only as the user may (`workers/skill.rs`).
+    let own = (spec.opts.get("skill")).is_some_and(|s| Path::new(s) == path);
+    let text = || fs::read_to_string(path).unwrap_or_default();
+    if !picked && !own && crate::library::only_asked(path, &text()) {
+        return vec![];
+    }
     let data = crate::data_of(spec);
     let home = crate::standing::rules::home(spec).0;
     let main = project(&data, spec).map(|p| PathBuf::from(p.folder));
     let mut inside = [home].into_iter().chain(main);
     let ours = inside.any(|d| real(path).starts_with(real(&crate::standing::rules::root(&d))));
     if (ours && !picked) || crate::projects::held(&data, spec) {
-        return;
+        return vec![];
     }
     let Ok(f) = crate::fold(&spec.dir, true) else {
-        return;
+        return vec![];
     };
     let run = crate::as_run(spec, &f.fold, crate::rebirth::next(spec, &f.fold), None);
-    let mut all = skills(&spec.dir);
-    all.extend(crate::library::skill::tools(&run, path));
-    if !all.is_empty() {
-        let _ = crate::write_atomic(&spec.dir.join(SKILLS), json!(all).to_string().as_bytes());
-    }
+    crate::library::skill::tools(&run, path)
 }
 
 /// Whether a skill's `rules` let this card's step run: a command by its pattern, one with more

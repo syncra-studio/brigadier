@@ -329,23 +329,35 @@ pub fn typed_line(command: &str) -> String {
 }
 
 /// The script a shell runs: (whether the shell is a POSIX one, what follows its `-c`, `-lc`,
-/// `-Command` or `/c`), past other flags before it. Its program may be a quoted Windows path.
+/// `-Command` or `/c`), past plain flags before it: a path or an unknown flag there is a file it
+/// runs instead. Its program may be a quoted Windows path.
 fn script(command: &str) -> Option<(bool, &str)> {
     let (program, mut rest) = match command.strip_prefix('"') {
         Some(quoted) => quoted.split_once('"')?,
         None => command.split_once(char::is_whitespace)?,
     };
     let name = basename(program).to_ascii_lowercase();
-    let posix = match name.strip_suffix(".exe").unwrap_or(&name) {
-        "sh" | "bash" | "zsh" => true,
-        "powershell" | "pwsh" | "cmd" => false,
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    let posix = matches!(name, "sh" | "bash" | "zsh");
+    let (runs, plain): (&[&str], &[&str]) = match name {
+        _ if posix => (&["-c", "-lc"], &["-l", "-i", "-e", "-u", "-x"]),
+        "powershell" | "pwsh" => (
+            &["-c", "-command"],
+            &["-nologo", "-noprofile", "-noninteractive"],
+        ),
+        "cmd" => (&["/c"], &["/d", "/s", "/q"]),
         _ => return None,
     };
     loop {
         let (flag, after) = rest.trim_start().split_once(char::is_whitespace)?;
-        match flag.to_ascii_lowercase().as_str() {
-            "-c" | "-lc" | "-command" | "/c" => return Some((posix, after)),
-            f if f.starts_with(['-', '/']) => rest = after,
+        // A POSIX shell's flags mean another thing in capitals.
+        let flag = match posix {
+            true => flag.to_string(),
+            false => flag.to_ascii_lowercase(),
+        };
+        match flag.as_str() {
+            f if runs.contains(&f) => return Some((posix, after)),
+            f if plain.contains(&f) => rest = after,
             _ => return None,
         }
     }
