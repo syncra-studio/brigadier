@@ -11,6 +11,7 @@ use std::io;
 mod board;
 pub mod check;
 pub mod estimate;
+pub mod helper;
 mod note;
 pub(crate) mod open;
 mod pointers;

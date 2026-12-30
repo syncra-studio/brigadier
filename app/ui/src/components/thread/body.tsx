@@ -23,9 +23,8 @@ import { ArrowRotateCw, Plug, ShieldExclamation } from "../../icons";
 import { AppApproval, LiveRow } from "./live-card";
 import { ChangeLine, InlineStatus, ThreadLine } from "./line";
 import { AssistantMessage, LiveLine, ThinkingLine, UserBubble } from "./message";
-import { useRowState } from "../../daemon";
+import { useRowActivity } from "../../daemon";
 import { headOf } from "../../../../shared/blocks";
-import { liveLine } from "../../../../shared/session/turn";
 import { ErrorState } from "./error-state";
 import { SeenRow } from "./image";
 import { RewindContext } from "./rewind";
@@ -77,10 +76,10 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
 
 function StepsLine({ item, turn, open, steps, live, members, onToggle }: Parameters<typeof GroupLine>[0]) {
   // Thinking only while Rust says the agent works, never under an open question [D170].
-  const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
+  const line = useRowActivity(useContext(SessionOfThread)?.id);
   const meta = useGroupRow({ item, turn, live, members, open, line });
   if (!meta) return null;
-  if (meta.wait && line === "starting") return <LiveLine line={line} turn={turn?.id} block={turn && headOf(turn)} />;
+  if (meta.wait && (line === "starting" || line === "refreshing")) return <LiveLine line={line} turn={turn?.id} block={turn && headOf(turn)} />;
   const shown = open ? openedSteps(steps, members, turn) : [];
   return (
     <div className="flex min-w-0 flex-col">

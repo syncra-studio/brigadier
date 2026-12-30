@@ -141,10 +141,10 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
 }
 
 /** Show activity until a step, a streaming reply or the session's own status takes over, and while an answered turn is held open. */
-export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; holding?: boolean; reconnect?: { turn: string } | null }) {
+export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; holding?: boolean; optimizing?: boolean; reconnect?: { turn: string } | null }) {
   const working = last?.status === "running" || (last?.held === true && row?.holding === true);
   if (after != null || !working || last.quiet || tailLive(tail, last, row?.reconnect?.turn)) return null;
-  return liveLine(row?.state);
+  return liveLine(row?.state, row?.optimizing);
 }
 
 /** `seen`: each work row's id and where in `out` it first is. */
