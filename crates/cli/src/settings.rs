@@ -225,9 +225,10 @@ fn check_path(a: &dyn adapters::Adapter, path: &Path) -> io::Result<()> {
         .next()
         .unwrap_or("")
         .to_lowercase();
-    // Its version line or its file name names it ("2.1.0 (Claude Code)", "codex-cli 0.9", opencode).
+    // Its version line or its file name, less Windows' `.exe`, names it ("2.1.0 (Claude Code)",
+    // "codex-cli 0.9", opencode).
     let bin = a.bin().0;
-    let named = first.contains(bin) || path.file_name().is_some_and(|n| n == bin);
+    let named = first.contains(bin) || path.file_stem().is_some_and(|n| n == bin);
     match out.status.success() && named && first.contains(|c: char| c.is_ascii_digit()) {
         true => Ok(()),
         false => refuse(format!("{shown} isn't {}.", a.label())),
