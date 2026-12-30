@@ -63,6 +63,30 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     })
 }
 
+/// Whether the user's own rules ask for any part of an ask, as OpenCode judges them: the last match
+/// wins, a file goes by its full path too, and in any case where its disk ignores it. One their
+/// organisation requires is marked. (packages/core/src/permission/policy.ts)
+pub(super) fn asks(own: &[Value], dir: &str, ask: &Value) -> bool {
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+    let action = text(ask, "action");
+    let file = ["external_directory", "read", "edit"].contains(&action.as_str());
+    let cased = |s: String| match file && cfg!(any(target_os = "macos", windows)) {
+        true => s.to_lowercase(),
+        false => s,
+    };
+    let last = |r: &str| {
+        let full = file.then(|| Path::new(dir).join(r).display().to_string());
+        let names: Vec<String> = [r.to_string()].into_iter().chain(full).map(cased).collect();
+        (own.iter().rev()).find(|x| {
+            let by = cased(text(x, "resource"));
+            matches(&text(x, "action"), &action) && names.iter().any(|n| matches(&by, n))
+        })
+    };
+    ask["metadata"]["required"] == true
+        || (ask["resources"].as_array().into_iter().flatten())
+            .any(|r| last(r.as_str().unwrap_or("")).is_some_and(|x| x["effect"] == "ask"))
+}
+
 /// Whether a command's or a pattern's program is `brigadier`.
 fn ours(text: &str) -> bool {
     if !cfg!(windows) {
@@ -132,8 +156,15 @@ pub(super) fn drawings(spec: &crate::Spec) -> Vec<Value> {
 
 /// Whether a shell ask only the Auto path rules made names nothing outside the project and the
 /// folders it may write: each path, resolved against the project, stays inside one [D130, D152,
-/// C82]. A risky command's own later rule still asks, and so does one `brigadier` runs for it.
-pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -> bool {
+/// C82]. A risky command's own later rule still asks, so does one `brigadier` runs for it, and so
+/// does a rule of the user's `own`, though written as one of these.
+pub(super) fn inside(
+    rules: &Value,
+    own: &[Value],
+    dir: &str,
+    writes: &[String],
+    ask: &Value,
+) -> bool {
     let rules = rules.as_array().map_or(&[][..], Vec::as_slice);
     let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
     let last = |r: &str| {
@@ -160,7 +191,7 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
         last(r).is_some_and(|x| {
             let by = text(x, "resource");
             let mut judged = super::control::PATHS.iter().chain(super::control::RUNS);
-            text(x, "effect") == "allow" || judged.any(|p| *p == by) && paths(r)
+            text(x, "effect") == "allow" || !own.contains(x) && judged.any(|p| *p == by) && paths(r)
         })
     };
     // Each part of the line `brigadier check` or `preview` runs; one of these started inside it asks.
@@ -182,6 +213,7 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
         crate::adapters::guard::scan(&line, &nested, Some(&part), 0, cfg!(windows))
     };
     ask["action"] == "shell"
+        && ask["metadata"]["required"] != true
         && !dir.is_empty()
         && !resources.is_empty()
         && resources.iter().all(|r| {
@@ -312,7 +344,5 @@ fn matches(pattern: &str, value: &str) -> bool {
         }
     }
     let (p, v) = (norm_chars(pattern), norm_chars(value));
-    go(&p, &v)
-        || p.strip_suffix(&[' ', '*'])
-            .is_some_and(|bare| bare == v.as_slice())
+    go(&p, &v) || p.strip_suffix(&[' ', '*']).is_some_and(|bare| go(bare, &v))
 }
