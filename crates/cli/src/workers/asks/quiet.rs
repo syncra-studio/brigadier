@@ -30,10 +30,14 @@ pub(super) fn limit(resumable: bool) -> Duration {
         .map_or(limit, |s| limit.min(Duration::from_secs(s)))
 }
 
-/// When each was last found held, by id: judged again only after `AGAIN`, so one held for good
-/// doesn't cost a look at all processes each pass.
-static HELD: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+/// When each was last found held, a worker too, by id: judged again only after `AGAIN`, so one held
+/// for good doesn't cost a look at all processes each pass.
+pub(super) static HELD: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 const AGAIN: Duration = Duration::from_secs(60);
+
+pub(super) fn judged(id: &str) -> bool {
+    lock(&HELD).get(id).is_some_and(|at| at.elapsed() < AGAIN)
+}
 
 /// States with no turn and nothing asked of the user, in which its agent may close.
 const CALM: [&str; 4] = ["idle", "new", "stopped", "failed"];
@@ -55,10 +59,9 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
         && row["queue"].is_null()
         && empty("background")
         && empty("arriving");
-    let judged = lock(&HELD).get(id).is_some_and(|at| at.elapsed() < AGAIN);
     let due = quiet >= limit(row["resumable"] == true).as_millis() as u64;
     let up = || row["child"] == true || owner::state(data, id) != core::fold::Owner::Dead;
-    if !calm || judged || !due || !up() {
+    if !calm || judged(id) || !due || !up() {
         return;
     }
     let Some(going) = enter(&GOING, id.to_string()) else {
@@ -116,7 +119,7 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
         // An offer, a drawing or a browser tab left to the user asks them with no turn open.
         || f.left_to_user()
         // Between its steps a night has no turn.
-        || core::overnight::load(&dir).night()
+        || night(&dir)?
         || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, c.pid) > 0)
         || crate::tabs::terminal::running(data, id)
         || quiet.is_ok_and(|q| q < limit(core::fold::resumable(&f, state)));
@@ -142,6 +145,14 @@ pub(super) fn release(data: &Path, id: &str, f: &core::fold::Fold) -> io::Result
         return Ok(false);
     }
     owner::release(data, id).map(|()| true)
+}
+
+/// Whether it's in its night. Fails on an Overnight that can't be read, which `load` takes for off.
+fn night(dir: &Path) -> io::Result<bool> {
+    match fs::read(dir.join("overnight.json")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        file => Ok(serde_json::from_slice::<core::overnight::Overnight>(&file?)?.night()),
+    }
 }
 
 /// Fails on a queue, worker's record or result that can't be read, which its readers skip: what

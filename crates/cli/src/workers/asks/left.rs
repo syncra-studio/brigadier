@@ -141,6 +141,7 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     let due = quiet >= quiet::limit(row["resumable"] == true).as_millis() as u64;
     if idle
         && due
+        && !quiet::judged(wid)
         && (row["child"] == true || !looked() && kept())
         && let Some(going) = enter(&GOING, wid.to_string())
     {
@@ -360,17 +361,19 @@ fn still(data: &Path, wid: &str) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Closes a finished worker's idle agent, then its host: nothing runs in it or will wake it. Its
-/// worktree goes once it's quiet for `IDLE`, when that loses nothing and no worker of its own needs
-/// its folder.
+/// Closes a finished worker's idle agent, then its host: nothing runs in it or will wake it. One
+/// with other MCP servers, whose state ends with it, stays for `IDLE`. Its worktree goes once it's
+/// quiet for `IDLE`, when that loses nothing and no worker of its own needs its folder.
 fn close(data: &Path, wid: &str) -> io::Result<()> {
     let Some(_held) = over(data, wid)? else {
         return Ok(());
     };
     let dir = core::session_dir(data, wid);
     let f = core::fold(&dir, true)?.fold;
-    let live = core::fold::live(&f, owner::state(data, wid), &dir, &procs::all());
-    let quiet = fs::metadata(dir.join("log"))?.modified()?.elapsed();
+    let all = procs::all();
+    let live = core::fold::live(&f, owner::state(data, wid), &dir, &all);
+    let last = fs::metadata(dir.join("log"))?.modified()?;
+    let quiet = last.elapsed();
     let young = |limit: Duration| quiet.as_ref().is_ok_and(|q| *q < limit);
     let status = core::fold::status(&f, &live);
     let resumable = core::fold::resumable(&f, status["state"].as_str().unwrap_or(""));
@@ -384,11 +387,17 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     {
         return Ok(());
     }
+    if young(IDLE) && (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, c.pid) > 0) {
+        quiet::lock(&quiet::HELD).insert(wid.into(), Instant::now());
+        return Ok(());
+    }
     if live.child.is_some() {
         owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
     }
     // A host that stays doesn't keep the worktree, which needs none to go.
     let released = quiet::release(data, wid, &f);
+    // This stop's own lines are no work of the worker's: `IDLE` goes on from its last.
+    let _ = (File::options().append(true).open(dir.join("log"))).and_then(|l| l.set_modified(last));
     // A tab opens under the lock held here; its terminal starts after, bringing the folder back.
     let unused =
         crate::workers::records(data, wid).is_empty() && terminal::terminals(data, wid).is_empty();
