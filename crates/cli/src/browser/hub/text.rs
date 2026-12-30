@@ -213,8 +213,17 @@ fn bare(answer: &mut Value) {
     }
 }
 
+/// Which page a read found, by its own address: cards are held to it, and no agent gets it.
+pub(super) fn page_on(page: &Value) -> Value {
+    json!({"url": page["address"], "generation": page["generation"]})
+}
+
 /// What the agent hears of the app's answer to `op`.
 pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, mut result: Value) -> Value {
+    let on = page_on(&result["page"]);
+    if let Some(page) = result.get_mut("page").and_then(Value::as_object_mut) {
+        page.remove("address");
+    }
     bare(&mut result);
     let s = |k: &str| result[k].as_str().unwrap_or("").to_string();
     let tab = s("tab");
@@ -240,7 +249,7 @@ pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, mut result: Va
                 );
             let mut text = page::text(me, &tab, w, &result, whole);
             // A card for the page it left goes [D518].
-            super::cards::moved(&tab, &result["page"]);
+            super::cards::moved(&tab, &on);
             if stopped {
                 forget(&tab);
             }

@@ -4,6 +4,7 @@
 
 use super::cards::{Card, last_read, page, page_site, put_up};
 use super::parse::Words;
+use super::text::page_on;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
 use crate::browser::vault::{self, access};
@@ -210,7 +211,7 @@ fn fill_credential(
     }
     let (site, on) = if wallet {
         match page_site(data, me, &tab, &item.kind, here) {
-            Ok(found) => found,
+            Ok((site, on)) => (site, page_on(&on)),
             Err(e) => return e,
         }
     } else {
@@ -263,7 +264,7 @@ fn fill_credential(
         lock(&HUB.grants).remove(&fill_key);
         if card {
             match page_site(data, me, &tab, &item.kind, here) {
-                Ok((_, now)) if page(&now) == page(&on) => {}
+                Ok((_, now)) if page(&page_on(&now)) == page(&on) => {}
                 Ok(_) => return refuse("The page changed before the fill was approved."),
                 Err(e) => return e,
             }

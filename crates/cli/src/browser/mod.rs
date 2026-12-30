@@ -44,8 +44,11 @@ pub(crate) fn hold_profile(data: &Path, id: &str) -> io::Result<fs::File> {
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    // The agents' side: the page's answer to a call, and the user's takeover and Continue (hub.rs).
-    if args.get(1).is_some_and(|a| a == "answer") || args.get(2).is_some_and(|a| a == "paused") {
+    // The agents' side: the page's answer to a call, the user's takeover and Continue, and a
+    // sign-in that may stop the agent (hub.rs).
+    if args.get(1).is_some_and(|a| a == "answer")
+        || (args.get(2)).is_some_and(|a| a == "paused" || a == "sign-in")
+    {
         return hub::run(data, args);
     }
     for flag in ["--profile", "--tab", "--hue"] {

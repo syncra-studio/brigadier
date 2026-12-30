@@ -229,6 +229,8 @@ fn drop_chat(data: &Path, id: &str, run: &Run, pinned: &BTreeSet<String>) -> io:
     }
     match workers::delete(data, id, &Chosen::All(false)) {
         Ok(done) => Ok(done["ok"] == true),
+        // Its family's delete is on record and tried again (family.rs): it stays marked till then.
+        Err(e) if workers::closing(data, id) => Err(e),
         // Nothing went, so its row comes back and a later pass tries again.
         Err(e) => core::session::unbegin_delete(&dir).and(Err(e)),
     }

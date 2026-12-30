@@ -137,7 +137,8 @@ pub(super) fn stop_runs(data: &Path, s: &Schedule, but: Option<&str>) -> io::Res
     }
 }
 
-/// Stops run `turn` of chat `id`, its workers with it, unless it's over or the user went on there.
+/// Stops run `turn` of chat `id`, its workers with it, unless it's over or the user went on there,
+/// in the chat or in a worker.
 pub(super) fn stop_run(data: &Path, id: &str, turn: &String) -> io::Result<()> {
     let dir = core::session_dir(data, id);
     if !dir.join("session.json").exists() {
@@ -162,5 +163,5 @@ pub(super) fn stop_run(data: &Path, id: &str, turn: &String) -> io::Result<()> {
     {
         return Err(io::Error::other(format!("{id} is still working")));
     }
-    workers::end_all(data, id, "user")
+    workers::end_run(data, id)
 }

@@ -6,6 +6,7 @@ use super::apps::app_of;
 use super::{Sess, Words, call, cap, refuse, save, still, window};
 use serde_json::{Value, json};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 pub(super) fn type_into(
     data: &Path,
@@ -45,7 +46,17 @@ pub(super) fn type_into(
     let field = Field::of(s, n);
     if !old.is_empty() {
         wait_for_user(data, s, here)?;
-        set(data, me, s, &token(s, n), "", here)?;
+        if let Err(e) = set(data, me, s, &token(s, n), "", here) {
+            let why = e["error"].as_str().unwrap_or("Typing failed.");
+            // Stopped or unanswered once sent: it may have emptied the field all the same.
+            return Err(match why.contains("the outcome is unknown") {
+                true => refuse(&format!(
+                    "{why}{}",
+                    restore(data, me, s, &field, &old, here)
+                )),
+                false => e,
+            });
+        }
     }
     let args = json!({"text": text, "element_token": token(s, n), "pid": s.pid, "window_id": s.window, "session": me});
     let line = format!("Typed {} characters into [{n}]", text.chars().count());
@@ -225,7 +236,11 @@ impl Field {
     }
 }
 
-/// Puts back the text this cleared, as a sentence for the agent.
+/// How long a call that was stopped may still take to put back what it cleared.
+const BACK: Duration = Duration::from_secs(10);
+
+/// Puts back the text this cleared, as a sentence for the agent: after a Stop too, once what the
+/// call left unanswered can no longer land.
 fn restore(
     data: &Path,
     me: &str,
@@ -234,7 +249,10 @@ fn restore(
     old: &str,
     here: &dyn Fn() -> bool,
 ) -> String {
-    match still::undo(|| put_back(data, me, s, field, old, here)) {
+    crate::computer::settle();
+    let by = Instant::now() + BACK;
+    let here = || here() || Instant::now() < by;
+    match still::undo(|| put_back(data, me, s, field, old, &here)) {
         Ok(()) => " Its old text is put back.".to_string(),
         Err(why) => cap(&format!(
             " Its old text isn't put back: {why}. Read it; it was \"{old}\"."
@@ -261,8 +279,11 @@ fn put_back(
     s.moved = true;
     let row = (field.row(&found)).ok_or("I can't tell which field it is now")?;
     // The driver leaves an empty value out.
-    if window::value(row).is_some_and(|v| !v.is_empty()) {
-        return Err("the field has other text now");
+    match window::value(row) {
+        // The clear never landed.
+        Some(v) if v == old => return Ok(()),
+        Some(v) if !v.is_empty() => return Err("the field has other text now"),
+        _ => {}
     }
     let token = row["element_token"].as_str().unwrap_or("");
     set(data, me, s, token, old, here).map_or(Err("writing it failed"), |_| Ok(()))

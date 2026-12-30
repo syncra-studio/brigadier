@@ -28,6 +28,8 @@ pub use busy::{busy, owes};
 pub use family::{below_ids, delete, outside, tree};
 pub(crate) use family::{git, settle_starts};
 pub(crate) use make::{begin, ours};
+use pause::end;
+pub(crate) use pause::{end_all, end_run};
 pub(crate) use result::{board_unsent, board_word, hands_on};
 pub use result::{
     carry_cut, cut_short, deliver, handing, take, take_ask, told_take, unreported, went_with,
@@ -349,8 +351,8 @@ fn halt(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
 }
 
 /// End: `halt`, and a paused one is no longer paused but stopped; what it held stays held. Its
-/// own workers on hand end with it, its thread saying so; `by` names who ended them.
-fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
+/// own workers on hand end with it, but the `kept`, its thread saying so; `by` names who ended them.
+fn end_but(data: &Path, top: &str, wid: &str, by: &str, kept: &[String]) -> io::Result<()> {
     let all = procs::all();
     // Marked ended before its stop, so nothing sent to it meanwhile goes in [D96]; a finished
     // one keeps how it finished. Its stopped turn's result, if it has one, says more. One that ended
@@ -380,9 +382,10 @@ fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
                 || link(data, &r.wid).is_some_and(|l| l.paused)
         })
         .map(|r| r.wid)
+        .filter(|w| !kept.contains(w))
         .collect();
     for w in &mine {
-        end(data, top, w, by)?;
+        end_but(data, top, w, by, kept)?;
     }
     if !mine.is_empty() {
         ended(data, wid, &mine, by);
@@ -428,21 +431,6 @@ pub(crate) fn quit_ended(wid: &str) -> String {
     format!(
         "was ended when Brigadier quit. `brigadier start --retry {wid} \"Brigadier quit while it worked\"` starts it again"
     )
-}
-
-/// The user is back mid-night, or the app quits (`by` "quit"): every worker still at it ends with its session's turn.
-pub(crate) fn end_all(data: &Path, id: &str, by: &str) -> io::Result<()> {
-    let now = working(data, id);
-    let mine: Vec<String> = (records(data, id).into_iter().map(|r| r.wid))
-        .filter(|w| now.contains(w) || below(data, w).iter().any(|r| now.contains(&r.wid)))
-        .collect();
-    for w in &mine {
-        end(data, id, w, by)?;
-    }
-    if !mine.is_empty() {
-        ended(data, id, &mine, by);
-    }
-    Ok(())
 }
 
 /// The start and end outcomes in a worker's log [D2038].

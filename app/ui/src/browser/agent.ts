@@ -441,7 +441,7 @@ function approvedHere(tab: string, approved: { generation: number; url: string; 
 const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(tab)?.url): Result | null =>
   op.asks && (approvedHere(tab, op.approved)?.url ?? null) !== url ? { result: "needsApproval", tab, url: url ?? "", generation: agentPage(tab).generation, sensitive, what: "" } : null;
 
-/** The tab's page, read for the agent, or only its part `target`; `look` is the point it hears what shows at, else the screen's middle. */
+/** The tab's page, read for the agent, or only its part `target`; `address`, its own, is for the daemon's cards alone; `look` is the point it hears what shows at, else the screen's middle. */
 async function page(tab: string, owner: string, driver: string, allowPassword: unknown, target?: string, look?: unknown): Promise<Result> {
   const { stopped, vaultSite } = await stoppedAt(tab, driver);
   if (stopped) return stopped;
@@ -450,7 +450,7 @@ async function page(tab: string, owner: string, driver: string, allowPassword: u
   // A page's script waits for its load to end, so one the user took over while it loads is answered unread.
   const loading = taken() ? shownPage(tab) : undefined;
   if (loading?.loading && !devToolsOpen(tabOf(tab)))
-    return { result: "page", tab, note: TAKEN, page: { ...(await agentShown(tab, loading.url, loading.title)), generation: agentPage(tab).generation, loading: true, text: "" }, user: false };
+    return { result: "page", tab, note: TAKEN, page: { ...(await agentShown(tab, loading.url, loading.title)), address: loading.url, generation: agentPage(tab).generation, loading: true, text: "" }, user: false };
   const answer = await agentRun(tab, { kind: "read", ...(target ? { target } : {}), ...(look ? { look } : {}), max: READ_MOST, allowPassword });
   if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
   const error = errorOf(answer);
@@ -460,7 +460,7 @@ async function page(tab: string, owner: string, driver: string, allowPassword: u
   if (/^https?:/i.test(read.url) && read.url.length <= 8192 && browserTabs(owner).some((each) => each.id === tab && each.target !== read.url)) setTabUrl(owner, tab, read.url);
   const shown = shownPage(tab);
   const note = taken() ? TAKEN : vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
-  return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text, at: read.at, scrolled: read.scrolled }, user: false };
+  return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), address: read.url, generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text, at: read.at, scrolled: read.scrolled }, user: false };
 }
 
 /**
@@ -488,6 +488,6 @@ async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result 
   const at = isWindow(id) && !windowOf(id) ? tab : id;
   const shown = shownPage(at);
   const { generation } = agentPage(at);
-  const read = { ...(await agentShown(at, shown?.url ?? "", shown?.title)), generation, loading: shown?.loading ?? false, text: stoppedWords(stop, tab) };
+  const read = { ...(await agentShown(at, shown?.url ?? "", shown?.title)), address: shown?.url ?? "", generation, loading: shown?.loading ?? false, text: stoppedWords(stop, tab) };
   return { stopped: { result: "page", tab: at, page: read, user: false, stopped: true } };
 }

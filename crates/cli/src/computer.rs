@@ -255,6 +255,8 @@ thread_local! {
     static BACKGROUND_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This thread's calls its caller left before their answer, and how long each may still take.
     static UNANSWERED: std::cell::RefCell<Vec<(u64, Instant)>> = const { std::cell::RefCell::new(vec![]) };
+    /// This thread puts back what its call cleared: a pause, which each Stop starts with, doesn't hold it.
+    static UNDOING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(crate) static BY: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
@@ -301,7 +303,8 @@ pub(crate) fn waited(
         return Err(Fail::NotSent(why));
     }
     // A paused chat's input holds here, the last check before it's sent, as Stop's does above.
-    if let Some(me) = args["session"].as_str().filter(|_| !cursor::looks(name)) {
+    let holds = !cursor::looks(name) && !UNDOING.get();
+    if let Some(me) = args["session"].as_str().filter(|_| holds) {
         verbs::holder::hold(data, me, &|| !cancel()).map_err(Fail::NotSent)?;
     }
     let answer = send(
