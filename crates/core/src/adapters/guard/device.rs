@@ -211,7 +211,7 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
         }
         "expo" | "react-native" => run_ios(file, words.collect()),
         "simctl" => simctl(&mut words),
-        "xcodebuild" => copies::copies(&words.collect::<Vec<_>>()),
+        "xcodebuild" | "brigadier" => copies::run(file, &words.collect::<Vec<_>>()),
         "idb" => idb(&mut words),
         "adb" => adb(&mut words),
         "scrcpy" => scrcpy(&mut words),

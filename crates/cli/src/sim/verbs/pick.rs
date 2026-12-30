@@ -60,12 +60,8 @@ pub(super) fn device(
     let is_free = |x: &&Device| free(data, me, chat, x);
     // `boot android` or `boot ios`; else an iPhone (an iPad where there's none), else an emulator.
     let kind = w.rest.first().copied().unwrap_or("");
-    let phones = all
-        .iter()
-        .any(|x| !x.android() && x.name.starts_with("iPhone"));
-    let apple = |x: &Device| {
-        !x.android() && (x.name.starts_with("iPhone") || (!phones && x.name.starts_with("iPad")))
-    };
+    let phones = all.iter().any(|x| family(x) == "iPhone");
+    let apple = |x: &Device| family(x) == "iPhone" || (!phones && family(x) == "iPad");
     let fits = |x: &&Device| match kind {
         "android" => x.android(),
         "ios" => apple(x),
@@ -186,9 +182,7 @@ pub(super) fn boot(
     if w.get("--device").is_some() {
         let over = busy(data, rows, me, chat, std::iter::once(&d));
         return match other_free(data, me, chat, &d, all) {
-            Some(x) if !over.is_empty() && (d.android() || kind(x) == kind(&d)) => {
-                (x.clone(), over)
-            }
+            Some(x) if !over.is_empty() && family(x) == family(&d) => (x.clone(), over),
             _ => (d, String::new()),
         };
     }
@@ -200,9 +194,10 @@ pub(super) fn boot(
     (d, over)
 }
 
-/// iPhone or iPad.
-fn kind(d: &Device) -> &str {
-    d.name.split(' ').next().unwrap_or("")
+/// iPhone or iPad, by its model: its name is the user's to change. Empty for Android.
+fn family(d: &Device) -> &'static str {
+    let is = |f: &&str| d.model.contains(*f);
+    ["iPhone", "iPad"].into_iter().find(is).unwrap_or("")
 }
 
 /// A device of `d`'s platform free to `me`, of its kind first, then one that's up: what to use
@@ -216,5 +211,5 @@ pub(super) fn other_free<'a>(
 ) -> Option<&'a Device> {
     (all.iter())
         .filter(|x| x.udid != d.udid && x.android() == d.android() && free(data, me, chat, x))
-        .min_by_key(|x| (kind(x) != kind(d), !x.booted))
+        .min_by_key(|x| (family(x) != family(d), !x.booted))
 }
