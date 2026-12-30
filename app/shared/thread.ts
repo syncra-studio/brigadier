@@ -70,6 +70,8 @@ export type Turn = Made & {
   unchecked?: boolean;
   id: string;
   status: "running" | "done" | "failed" | "cancelled";
+  /** A usage limit ended it, so its header doesn't say it failed. */
+  limited?: boolean;
   startedAt: number;
   endedAt: number | null;
   /** Which backend ran the turn. */

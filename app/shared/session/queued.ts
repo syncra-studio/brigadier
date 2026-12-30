@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import type { Chip } from "../chips";
 import { type Draft, inlineFiles, plainText } from "../draft";
 import type { Row } from "../rows";
@@ -6,7 +6,7 @@ import { asShell, asWords } from "../shell";
 import type { Session } from "../thread";
 import { QUEUE_WORDS } from "./composer";
 import type { ModelRow } from "./model";
-import { failure } from "./run";
+import { failure, type Runner } from "./run";
 import { addArgs } from "./sent";
 import { flagOf, type Going } from "./uncertain";
 
@@ -146,11 +146,53 @@ export type Op = { key: string; kind: "add" | "command" | "remove" | "resume" | 
  * (or Rust holds it again, or the block is over), so its row leaves the queue as the thread's arrives, never a frame of
  * neither [D30].
  */
-export function liveOps(ops: readonly Op[], row: ComposerRow | undefined, session: Session | null): Op[] {
+function liveOps(ops: readonly Op[], row: ComposerRow | undefined, session: Session | null): Op[] {
   const delivered = inThread(session);
   const settled = (qid: string) => session?.after != null || delivered.has(qid) || !(row?.running || row?.holding) || row?.queue?.items.some((each) => each.id === qid);
   return ops.filter((op) => op.at === undefined || (row?.touched ?? 0) < op.at || (op.kind === "steer" && !settled(op.qid)));
 }
+/** The composer's queue actions (`ops`), and those still shown (`live`); each one's `done` is told as it goes. `session`: the open thread's now. */
+export function useOps(row: ComposerRow | undefined, session: () => Session | null) {
+  const [ops, setOps] = useState<Op[]>([]);
+  const live = liveOps(ops, row, ops.length ? session() : null);
+  useEffect(() => {
+    if (live.length === ops.length) return;
+    ops.filter((op) => !live.includes(op)).forEach((op) => op.done?.());
+    setOps(live);
+  }, [live, ops]);
+  return { ops, live, setOps };
+}
+type Reply = Record<string, any>;
+/** One queue action of session `id`: shown at once, sent in line once its chips are `written`; refused, it goes, and `refused` says why.
+ * `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't. `older`: a reply as an older Mac's stands. */
+export const queueAct =
+  (id: string, run: Runner, written: (id: string) => Promise<unknown>, setOps: Dispatch<SetStateAction<Op[]>>, refused: (reply: Reply) => void) =>
+  (op: Omit<Op, "key">, args: string[], fail?: (reply: Reply) => void, then?: (reply: Reply) => void, behind?: Promise<Reply>, older = (reply: Reply): Reply | Promise<Reply> => reply): Promise<Reply> => {
+    const key = crypto.randomUUID();
+    setOps((now) => [...now, { ...op, key }]);
+    const send = () => Promise.resolve(behind).then((first) => (first && (!first.ok || first.gone) ? { ok: false, gone: true } : written(id).then(() => run(["queue", id, ...args])).then(older)));
+    // A steer (a worker's too) may wait out a switch or restart in Rust: steers keep their own line, holding no others up.
+    const done = inOrder<Reply>(args[0] === "steer" ? `${id} steer` : id, send);
+    void done.then((reply) => {
+      then?.(reply);
+      if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));
+      setOps((now) => now.filter((each) => each.key !== key));
+      // It went, or was deleted, first: the row has left already, and there's nothing to say.
+      if (goneReply(reply)) return op.done?.();
+      refused(reply);
+      fail?.(reply);
+    });
+    return done;
+  };
+/** Pulls `qid` back to edit. One at a time: a second pull would put the first back in the queue with its words still in the
+ * field. Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so the
+ * field never holds a message that also goes by itself, to be sent a second time. */
+export function pullBack(id: string, qid: string, act: (op: Omit<Op, "key">, args: string[], fail: undefined, then: (reply: Reply) => void) => unknown) {
+  if (editAsked(id)) return;
+  asked.set(id, { qid });
+  act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => editAnswered(id, reply));
+}
+
 /** The action for the row's Steer: held in its place till the thread shows it; one for a worker goes into that worker's
  * turn, not this thread, so it leaves at once. */
 export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: number): Omit<Op, "key"> {
@@ -184,7 +226,7 @@ const LINE_WAIT_MS = 45_000;
 /** One session's queue commands (`line`: its id, or its steers'), one at a time as they were made: the daemon runs each
  * request on a thread of its own, so two sent together could land either way round. Each one's wait starts as it's
  * sent, so those behind one unanswered still go one by one. */
-export function inOrder<T>(line: string, call: () => Promise<T>): Promise<T> {
+function inOrder<T>(line: string, call: () => Promise<T>): Promise<T> {
   const before = lines.get(line) ?? Promise.resolve();
   const next = before.then(call, call);
   lines.set(line, Promise.race([next.catch(() => {}), before.then(() => new Promise((resolve) => setTimeout(resolve, LINE_WAIT_MS)))]));
@@ -204,11 +246,10 @@ export const rowShown = (id: string) => shown.get(id)?.row;
 /** The pauses (Stops) each session's rows have shown so far: an older Mac's row counts none itself. */
 const pauses = new Map<string, number>();
 export const pausesSeen = (id: string) => pauses.get(id) ?? 0;
-export const askEdit = (id: string, qid: string) => void asked.set(id, { qid });
 /** Rust's answer to the Edit: refused, it's over; claimed, the field fills once the row has caught up with the claim,
  * and only from what Rust holds then: one put back, sent or saved again from another client meanwhile never comes back
  * as it was, to be sent a second time or over the newer words. */
-export function editAnswered(id: string, reply: Record<string, any>) {
+function editAnswered(id: string, reply: Record<string, any>) {
   const claim = asked.get(id);
   if (!claim) return;
   if (!reply.ok) return void asked.delete(id);

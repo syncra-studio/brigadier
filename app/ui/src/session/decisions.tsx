@@ -12,7 +12,7 @@ import { useFamilyRows, useOnline } from "../daemon-hooks";
 import type { Session } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
-import { answering, approvalPrioritySort, askingWorkers, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers, workerCards } from "../../../shared/cards-state";
+import { answering, approvalPrioritySort, askingWorkers, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers, useShown, workerCards } from "../../../shared/cards-state";
 import { NIGHT_WORDS } from "../../../shared/session/composer";
 import { ownCard } from "../../../shared/session/send";
 import type { Runner } from "./composer";
@@ -266,12 +266,7 @@ type QuestionsProps = { id: string; run: Runner; waiting: Decisions; /** Kept as
 function Questions({ id, run, waiting, open, night, ...takes }: QuestionsProps) {
   const { questions, error, dismiss } = waiting;
   const [aside, setAside] = useState(false);
-  // The card shown, by id, so another coming or going doesn't change it; where it was, for the one after it when it goes.
-  const [shown, setShown] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
-  const found = questions.findIndex((each) => each.id === shown.id);
-  const at = found >= 0 ? found : Math.min(shown.index, questions.length - 1);
-  const question = questions[at];
-  if (shown.id !== (question?.id ?? null)) setShown({ id: question?.id ?? null, index: Math.max(at, 0) });
+  const { card: question, at, show } = useShown(questions);
   // The one on screen, a worker's too; put aside, only the session's own, which its agent waits on. Not held, not stale.
   const answerable = (card: PendingQuestion) => !card.held && !dismiss(card.id);
   const taking = aside ? ownCard<PendingQuestion>(question, questions, answerable) : question && answerable(question) ? question : undefined;
@@ -292,7 +287,7 @@ function Questions({ id, run, waiting, open, night, ...takes }: QuestionsProps) 
         count={questions.length}
         canBack={at > 0}
         canForward={at < questions.length - 1}
-        onStep={(by) => setShown({ id: questions[at + by]?.id ?? null, index: at + by })}
+        onStep={(by) => show(at + by)}
         className="ms-auto pe-4 pb-3"
       />
     </div>

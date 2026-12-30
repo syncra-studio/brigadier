@@ -31,7 +31,7 @@ import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
 import { NamedQueue, useQueue } from "./queue";
-import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, rowShown, queueAdd, showing, type Kept, type Sub, pushOf, toArgs, wordsBack } from "./queued";
+import { type ComposerRow, editedParts, pullBack, rowShown, queueAdd, showing, type Kept, type Sub, pushOf, toArgs, wordsBack } from "./queued";
 export type { ComposerRow };
 import { answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useTurn } from "./turn";
@@ -77,6 +77,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [shell, setShell] = useState(() => !worker && isShell(initial?.parts ?? []));
   // What the field last reported, for drawing: reading the field mid-draw flushes its update into the draw (React error 520).
   const typed = useRef(initial?.parts ?? []);
+  // It holds a command of the agent's own, which waits for the turn's end: Send never says Steer for it [D54].
+  const [picks, setPicks] = useState(() => picksCommand(initial?.parts ?? []));
   const files = useComposerFiles({ owner: id, run, field, backend: row?.picked?.backend ?? row?.backend, project: null, images: takesImages(row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, modelScope(id, row)), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
   const [stopError, setStopError] = useState<string | null>(null);
   const editing = useMemo(() => pulledRef(id), [id]);
@@ -192,12 +194,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].
     const mine = lost(qid);
     if (mine) return discard(run, id, mine, true);
-    // One at a time: a second pull would put the first back in the queue with its words still in the field.
-    if (editAsked(id)) return;
-    askEdit(id, qid);
-    // Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so
-    // the field never holds a message that also goes by itself, to be sent a second time.
-    act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => editAnswered(id, reply));
+    pullBack(id, qid, act);
   };
   /** What Rust holds as edited for an Edit of this session's, in the field above what's typed since, never over it [D363]. */
   const show = (kept: Kept) => {
@@ -411,7 +408,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       model={model}
       line={compact && <></>}
       voice={<VoiceInput empty={isBlank} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit("enter") : undefined} />}
-      send={<SendButton cardEsc={cardEsc} shell={shell && !toWorker} empty={isBlank} running={(turning && !ownQuestion) || sending || (commands && !empty)} canStop={(busy || waits || boardBusy) && !offline && !worker} queueKey={queueKey} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit("enter")} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
+      send={<SendButton cardEsc={cardEsc} shell={shell && !toWorker} empty={isBlank} running={(turning && !ownQuestion) || sending || (commands && !empty)} canStop={(busy || waits || boardBusy) && !offline && !worker} queueKey={picks ? null : queueKey} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit("enter")} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
       after={
         <PausedSendDialog
           waiting={asking === null || items.length === 0 ? null : items.length}
@@ -449,6 +446,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           keepDraft(run, id, { parts, attachmentIds: files.tileIds });
           setShell(!worker && isShell(parts));
           setEmpty(blank(parts));
+          setPicks(picksCommand(extras.chipped(parts)));
         }}
         onSubmit={(other) => submit(other ? "now" : "enter")} queueKey={isBlank ? null : queueKey} onQueue={() => submit("queue")} shell={!toWorker && !worker}
         onLeave={() => putBack.current()}

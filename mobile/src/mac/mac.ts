@@ -210,8 +210,6 @@ let threadN: number | undefined;
 let olderRe = 0;
 export const historyPage = store<"idle" | "loading" | "error">("idle");
 let pendingThread: Thread | null = null;
-let itemAt = new Map<string, number>();
-let itemsAt: Session["items"] | null = null;
 let threadRaf: number | null = null;
 
 function flushThread() {
@@ -417,7 +415,7 @@ function page(req: object, done: (ok: boolean) => void, mine: () => number): num
     flushThread();
     const now = thread.get();
     const ok = reply.ok === true && now?.id === id && now.status === "ready";
-    if (ok) thread.set({ ...now, session: mergePage(now.session, reply, now.session.before ?? null, now.session.after ?? null).session });
+    if (ok) thread.set({ ...now, session: mergePage(now.session, reply).session });
     done(ok);
   });
   return re;
@@ -476,16 +474,10 @@ function applyThread(frame: Frame) {
   if (open.status !== "ready" || threadN === undefined) return;
   if (frame.n !== threadN + 1) return watch(open.id, open.session, threadMac);
   // Applied before its number is taken, as the list's; past an island's end, nothing till the view gets there.
-  // Each item's place, kept across pushes so a streamed token costs a lookup, not a rebuild; made again when the items are another list.
-  if (itemsAt !== open.session.items) itemAt = new Map(open.session.items.map((item, at) => [item.id, at]));
-  const session = applyThreadFrame(open.session, frame, open.session.before ?? null, open.session.after ?? null, itemAt);
+  const session = applyThreadFrame(open.session, frame);
   if (!session) return watch(open.id, null, threadMac);
-  itemsAt = session.items;
   threadN = frame.n;
-  // Its Mockups board, whole, when Rust's board file changed; null once it's gone.
-  const board = "board" in frame ? { board: frame.board as Session["board"] } : {};
-  const tabs = frame.tabs ? { tabs: frame.tabs as Session["tabs"] } : {};
-  const next: Saved = { ...session, ...board, ...tabs, n: frame.n };
+  const next: Saved = { ...session, n: frame.n };
   pendingThread = { ...open, session: next };
   if (threadRaf === null) threadRaf = requestAnimationFrame(flushThread);
 }

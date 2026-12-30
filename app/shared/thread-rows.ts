@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./draft";
 import type { Raise } from "./offer-state";
-import { headOf } from "./blocks";
+import { accountId, maskEmails, type SwitchAgent } from "./accounts";
+import { headOf, isLive } from "./blocks";
 import { type Group, isStep, type Line, running, type StepLine } from "./lines";
 import { stepTitle, type Surface } from "./live-work";
 import { retryWords } from "./rows";
@@ -12,7 +13,7 @@ import { failure, type Runner } from "./session/run";
 import { type liveLine, STATUS_LINES, workingWord } from "./session/turn";
 import { store } from "./store";
 import type { FileChange, Item, Progress, Session, StepKind, Turn } from "./thread";
-import { actionWords, countedWords, FILE_VERBS, groupWords, ORDER, toolObject, type ToolFix, VERBS } from "./words";
+import { actionWords, countedWords, FILE_VERBS, groupWords, ORDER, toolFix, toolObject, type ToolFix, VERBS } from "./words";
 
 /**
  * The time, to the second; it ticks only while `live`, on one timer shared by every live time. Each app pauses it while
@@ -265,6 +266,39 @@ export function userMessageText(item: { text: string; draft?: Draft | null }) {
 /** What a failed `brigadier` command's one button does [D60]: an extension's setup card, Settings › Providers (an agent's own page there), or Retry. */
 export const toolFixTarget = (fix: ToolFix): { page: "providers"; agent?: string } | Raise | "retry" =>
   fix.fix === "Retry" ? "retry" : fix.fix === "Accounts" ? { page: "providers" } : fix.extension ? { feature: fix.extension, ...(fix.extension === "sim" && { target: fix.device }) } : { page: "providers", ...(fix.agent ? { agent: fix.agent } : {}) };
+
+/**
+ * The sides of the switch past `change`'s limit: `name`, a login by its email, half hidden; `named`, it as Rust names a
+ * side once switched, with its agent, or the agent alone with one login; `others`, each login it can move to, never
+ * the one it's on [D129, D133].
+ */
+export function switchTargets(agent: SwitchAgent | undefined, change: { backend?: string | null; account?: string | null }) {
+  const list = agent?.accounts?.list ?? [];
+  const label = agent?.label ?? change.backend ?? "";
+  const name = (id: string) => {
+    const account = list.find((each) => each.id === id);
+    const known = account?.name || account?.check.email;
+    return known ? maskEmails(known) : id === "" ? "this computer's login" : "another account";
+  };
+  const on = accountId(agent, change.account ?? "");
+  return {
+    name,
+    named: (id: string) => (agent?.accounts ? `${name(id)} (${label})` : label),
+    others: list.filter((each) => each.id !== on && each.check.signed_in === true && each.check.kept_apart !== false),
+  };
+}
+
+type Tool = Extract<Item, { kind: "tool" }>;
+/** What a step's row offers once it failed. A step on screen leaves what only the user can put right to its turn's live card (`cardFix`), and the rest to the agent. */
+export function toolFixShown(item: Tool, turn: Turn | undefined): ToolFix | null {
+  const fix = item.progress === "running" ? null : toolFix(item.command ?? item.input, item.output);
+  return fix && item.uses && (isLive(turn) || toolFixTarget(fix) === "retry") ? null : fix;
+}
+/** What a turn's live card offers for its `newest` step: only what the user alone can put right. */
+export function cardFix(newest: Tool): ToolFix | null {
+  const fix = newest.progress === "failed" ? toolFix(newest.command ?? newest.input, newest.output) : null;
+  return fix && toolFixTarget(fix) !== "retry" ? fix : null;
+}
 
 /** A failed turn's Try again under way: back to its message, then it again in that attempt's place (D492). */
 export type Retrying = { turn: string; text: string; draft?: Draft | null; origin?: string; op: string; asking: boolean; unknown?: boolean; error?: string };

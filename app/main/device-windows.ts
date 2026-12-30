@@ -2,9 +2,10 @@ import path from "node:path";
 
 import { reloadAfterCrash } from "./crashes";
 import { reshapeScreens, type Shown } from "./screens";
+import { isQuitting } from "./tray";
 import { mainFor, mainWindows, oldestMain, onMains, showChat } from "./windows";
 
-import { app, BrowserWindow, ipcMain, nativeImage, screen, shell } from "electron";
+import { BrowserWindow, ipcMain, nativeImage, screen, shell } from "electron";
 
 /*
  * Device windows (simulator.md "Several device views at once", D57): one device each, its page at `?device=`, wired as
@@ -54,8 +55,6 @@ const placed = new WeakMap<BrowserWindow, { x: number; y: number }>();
 const putAt = (window: BrowserWindow, to: Electron.Rectangle) => (placed.set(window, to), window.setBounds(to));
 // A PiP's margin from its display's edges, placed at a corner.
 const MARGIN = 24;
-// Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
-let quitting = false;
 
 /** A test copy's windows open behind the user's (kit.behind), but not on the user's own ask, made with the app in front. */
 const behindNow = (kit: Kit) => kit.behind && BrowserWindow.getFocusedWindow() === null;
@@ -126,7 +125,8 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
     const device = own();
     if (device === undefined) return;
     deviceWindows.delete(device);
-    if (!quitting) toldOf(window)?.send("device-window", "closed", device, sessionOf.get(window));
+    // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
+    if (!isQuitting()) toldOf(window)?.send("device-window", "closed", device, sessionOf.get(window));
   });
   const tell = (): void => {
     if (dragging.has(window)) return;
@@ -280,7 +280,6 @@ function place(kit: Kit, list: DeviceBounds[]): void {
 }
 
 export function serveDeviceWindows(kit: Kit): void {
-  app.on("before-quit", () => (quitting = true));
   ipcMain.on("device-windows", (event, list: DeviceBounds[]) => {
     lists.set(event.sender.id, list);
     const now = layout();

@@ -194,6 +194,8 @@ export function serveTray(): void {
 
 /** Lets the windows close and the app quit, for the update's restart, which closes them before `before-quit` (update.ts). */
 export const allowQuit = () => void (quitting = true);
+/** Whether the app is quitting for good: a Quit the user can still cancel isn't. */
+export const isQuitting = () => quitting;
 const quit = () => (allowQuit(), app.quit());
 
 /** Windows leaving full screen to hide, each with its hide: a second close waits on the same one, a show cancels it. */

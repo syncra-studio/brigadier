@@ -17,8 +17,7 @@ import { type PendingApproval, WAITING_FOR_YOU } from "../../../../shared/cards"
 import { answering, sendAnswer } from "../../../../shared/cards-state";
 import { appName, appOf, deviceOf, LIVE_WORDS as WORDS, siteOf, stepTitle, type Surface, type ToolStep, type Used, usedNames } from "../../../../shared/live-work";
 import { liveLine } from "../../../../shared/session/turn";
-import { toolFixTarget, useHeld } from "../../../../shared/thread-rows";
-import { toolFix } from "../../../../shared/words";
+import { cardFix, useHeld } from "../../../../shared/thread-rows";
 import { Button } from "../button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { cx } from "../cx";
@@ -113,10 +112,7 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
     const names = usedNames(used.steps, shows.sim.name);
     return <WorkedRow icon={icon} title={stepTitle(step)} used={newest.progress === "cancelled" ? WORDS.stopped(names) : names} onOpen={onOpen} />;
   }
-  // What only the user can put right shows here; any other failure is the agent's to get past.
-  const command = newest.command ?? newest.input;
-  const fix = newest.progress === "failed" ? toolFix(command, newest.output) : null;
-  const stuck = fix && toolFixTarget(fix) !== "retry" ? fix : null;
+  const stuck = cardFix(newest);
   return (
     <LiveCard
       icon={icon}
@@ -128,7 +124,7 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
       onOpen={stuck ? undefined : onOpen}
       openLabel={WORDS.openTab}
     >
-      {stuck && <ToolFixLine fix={stuck} command={command} />}
+      {stuck && <ToolFixLine fix={stuck} command={newest.command ?? newest.input} />}
     </LiveCard>
   );
 }

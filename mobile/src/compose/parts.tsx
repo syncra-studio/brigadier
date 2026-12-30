@@ -12,7 +12,7 @@ import { quiet, quietOn } from "../link";
 import { say } from "../lists/actions";
 import { lostReply } from "../../../app/shared/session/uncertain";
 import NativeLink from "../../modules/link";
-import { computers } from "../mac/mac";
+import { computers, lists, type thread } from "../mac/mac";
 import { color, spacing, radius, text, shadow, opacity, mono, touch } from "../theme";
 import { usePulse } from "./motion";
 import { chipTone, NEW_SESSION } from "./Menus";
@@ -85,6 +85,19 @@ export function useKeptGone(id: string, row: ComposerRow | undefined, editing: (
     const was = editing();
     if (letsGo(was, row)) letGo(was.qid);
   }, [row?.touched, row?.queue?.editing?.id]);
+}
+
+/** `check` now and as the thread or the lists change, neither drawing the composer; answers one that runs it by hand. */
+export function useWatched(source: Pick<typeof thread, "subscribe">, check: () => void) {
+  const latest = useRef(check);
+  latest.current = check;
+  useEffect(() => {
+    const go = () => latest.current();
+    go();
+    const offs = [source.subscribe(go), lists.subscribe(go)];
+    return () => offs.forEach((off) => off());
+  }, [source]);
+  return () => latest.current();
 }
 
 /** Not a definite refusal: no answer, or one that says the worker's host may have it (`answered: false`, its I/O failing). */
