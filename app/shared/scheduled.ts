@@ -234,15 +234,18 @@ export function nameOf(task: string): string {
 export type End = "working" | "needs" | "failed" | "missed" | "stopped" | "done";
 const ENDS: Record<End, string> = { working: "Running", needs: "Needs you", failed: "Failed", missed: "Missed", stopped: "Stopped", done: "Finished" };
 /** What a run's chat says of it. */
-type RunRow = Pick<Row, "id" | "title" | "mark"> & Parameters<typeof statusWords>[0];
+type RunRow = Pick<Row, "id" | "title" | "mark" | "running"> & Parameters<typeof statusWords>[0];
 export type Ran<R extends RunRow = RunRow> = { run: ScheduleRun; at: number; end: End; said: string; /** Its chat, while it's there. */ row?: R };
+
+/** Its turn still runs, also once it's been quiet long enough to be marked stuck. */
+const works = (row: RunRow) => row.mark === "working" || (row.mark === "amber" && Boolean(row.running));
 
 const endOf = (run: ScheduleRun, row: RunRow | undefined): End => {
   if (run.error) return "failed";
   if (!run.ran) return "missed";
   if (run.how) return run.how === "done" ? "done" : run.how === "stopped" ? "stopped" : "failed";
   // Not over yet, or from before Rust kept how.
-  if (row) return row.mark === "needs" ? "needs" : row.mark === "working" ? "working" : "done";
+  if (row) return row.mark === "needs" ? "needs" : works(row) ? "working" : "done";
   return run.session ? "done" : "working";
 };
 const saidOf = (run: ScheduleRun, end: End, row: RunRow | undefined): string =>
@@ -376,7 +379,7 @@ export function newsOf<R extends RunRow & Pick<Row, "unseen" | "archived">>(ran:
   const there = ran.filter((each) => each.row && !each.row.archived);
   const needs = there.find((each) => each.row!.mark === "needs");
   if (needs) return { kind: "needs", ran: needs };
-  const working = there.find((each) => each.row!.mark === "working") ?? ran.find((each) => each.end === "working" && !each.row);
+  const working = there.find((each) => works(each.row!)) ?? ran.find((each) => each.end === "working" && !each.row);
   if (working) return { kind: "working", ran: working };
   // Only the newest: an older one it left unread is behind it. One that broke has its own mark, so it's news till it's seen.
   const last = there[0];

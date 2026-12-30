@@ -1,6 +1,6 @@
 import { showToast } from "../components/toast";
 import { view } from "../daemon";
-import { setHomeDraft } from "../home/start";
+import { justStarted, setHomeDraft } from "../home/start";
 import type { SessionRow } from "../sidebar/words";
 import { shownElsewhere } from "../windows/windows";
 import { closeSheets } from "./close-sheets";
@@ -47,7 +47,7 @@ export function openPage(page: Page): void {
 function isThere(hash: string): boolean {
   if (!hash.startsWith("#thread/")) return hash === "" || pageAt(hash) !== null;
   const id = decodeURIComponent(hash.slice("#thread/".length));
-  return !shownElsewhere(id) && (view.rows?.some((row) => row.id === id) ?? true);
+  return !shownElsewhere(id) && (justStarted(id) || (view.rows?.some((row) => row.id === id) ?? true));
 }
 
 /** Leaves the page in front for where the user was before it, or New chat when that's gone. */
