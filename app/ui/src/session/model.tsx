@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
-import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, type Retiring, retiringOf, setArgs } from "../../../shared/session/model";
+import { asGroups, choiceOf, loadModels, type ModelRow, modelScope, modelState, type Retiring, retiringOf, setArgs } from "../../../shared/session/model";
 import { loginName as nameLogin, modelSetSettled, pickedLabel as pickedName, trackSet } from "../../../shared/session/start";
 import { takesOver, MODEL_WORDS } from "../../../shared/session/composer";
-import { asksSwitch, pickedLine, pickRow, pickState, usePending } from "../../../shared/session/picks";
-import { accountChoices, accountId, maskEmails, nowOn } from "../../../shared/accounts";
+import { asksSwitch, choiceOn, loginShown, pickedLine, pickRow, pickState, usePending } from "../../../shared/session/picks";
+import { accountChoices, accountId, maskEmails } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
 import type { PickerUsage } from "../accounts/usage-menu";
@@ -177,7 +177,6 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     return () => window.removeEventListener("focus", load);
   }, [missing, scope, offline, starting]);
 
-  const picked = row?.picked;
   const shown = choiceOf(row);
   // No model Rust can name (one started on its CLI's default, which the CLI doesn't report): the pill stays, its agent's,
   // to choose one, never a guessed model [plan D74].
@@ -194,7 +193,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     told.dispatchEvent(new Event("change"));
   });
 
-  const login = pending?.account !== undefined && pending.choice.provider === row?.backend ? accountId(own, pending.account) : loginOf(row, own);
+  const login = loginShown(allAccounts, row?.backend ?? "", row, pending);
   const currentLogin = accountId(own, row?.account ?? "");
   const loginName = (account: string, provider?: string) => nameLogin(allAccounts, groups, row, account, provider);
   /** A model, or `account`, another login of the chat's agent or another provider; Rust keeps a login picked for its models [D226]. */
@@ -223,11 +222,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const disabled = offline || starting || ownGroups === null || locked;
   /** Another login picked: one whose servers and connectors differ asks first, naming them [D225]. */
   const pickLogin = (provider: string, account: string) => {
-    const baseChoice = real?.provider === provider
-      ? real
-      : provider === row?.backend && row?.model
-        ? { provider: row.backend, model: row.model, effort: row.effort ?? null, fast: row.fast === true }
-        : null;
+    const baseChoice = choiceOn(provider, real, row);
     if (!baseChoice) return;
     const mine = ++looked.current;
     if (provider === row?.backend && account === currentLogin) return change(baseChoice, account);
@@ -250,11 +245,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     }
     const other = allAccounts?.find((each) => each.name === provider && each.accounts);
     const otherLogins = other ? accountChoices(other) : [];
-    const active = pending?.choice.provider === provider && pending.account !== undefined
-      ? accountId(other, pending.account)
-      : picked?.backend === provider && picked.account != null
-        ? accountId(other, picked.account)
-        : otherAccounts[provider] ?? nowOn(other);
+    const active = loginShown(allAccounts, provider, row, pending, otherAccounts[provider]);
     if (otherLogins.length < 2 || locked) return { account: active };
     return {
       account: active,

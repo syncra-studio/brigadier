@@ -36,7 +36,9 @@ pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, rooms, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
 pub(crate) use retry::plan as retry;
-use rules::{FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, rules_of, unusable};
+use rules::{
+    FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, rules_of, unusable, why_off,
+};
 pub(crate) use rules::{launch, picks};
 pub(crate) use sync::{on_start_note, record_launch, updated as jobs_updated};
 pub use sync::{pass, stamp};
@@ -44,8 +46,9 @@ pub(crate) use words::said;
 
 const FILE: &str = "routing.json";
 const RESERVED: &str = "reservations.json";
-/// How long a hold with no known reset waits: the shortest plan window (proposed, as D51's).
-const SKIP_MS: u64 = 5 * 3600 * 1000;
+/// How long a hold with no known reset waits, and an account at its limit is skipped by an automatic
+/// pick when its CLI gave no reset time: the shortest plan window (proposed, D51).
+pub(crate) const SKIP_MS: u64 = 5 * 3600 * 1000;
 
 fn read(path: &Path) -> Value {
     fs::read(path)
@@ -212,7 +215,6 @@ pub(crate) fn name_of(data: &Path, me: &str, agent: &str, id: &str) -> Option<St
 /// The table [C5]: the user's jobs (the seeds until the first save), rules, and the switches for
 /// Routing and review.
 fn table(data: &Path, groups: &[Value]) -> Value {
-    jobs::scores::use_dir(data);
     let saved = renamed::settled(data, groups);
     let now = jobs::held::settle(&saved, groups);
     json!({"jobs": now.jobs, "news": now.news, "rules": rules_of(&saved),

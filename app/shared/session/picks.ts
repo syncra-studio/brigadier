@@ -1,6 +1,6 @@
 // A model's pick as a line under the thread at once, until Rust's row with its op takes its place [D76, D124]: both apps'.
 import { useState } from "react";
-import { accountId, type SwitchAgent } from "../accounts";
+import { accountId, nowOn, type SwitchAgent } from "../accounts";
 import { store } from "../store";
 import type { Item, Session } from "../thread";
 import type { Connections } from "../words";
@@ -27,6 +27,26 @@ export function usePending<P extends { id: string; op: string }>(id: string, tak
  */
 export const asksSwitch = (provider: string, own: string | undefined, picked: string | undefined, connections?: Connections): boolean =>
   (provider !== own && provider !== picked) || Boolean(connections?.gained.length || connections?.lost.length);
+
+/** A pick on its way to Rust. */
+type Held = { choice: ModelChoice; account?: string } | null | undefined;
+
+/**
+ * The login `provider`'s picker shows: the pick on its way's, the chat's own, the one picked, the one `browsed`, else
+ * the one new work starts on [D127, D226].
+ */
+export function loginShown(accounts: readonly SwitchAgent[] | null | undefined, provider: string, row: ModelRow | undefined, held: Held, browsed?: string): string | undefined {
+  const agent = accounts?.find((each) => each.name === provider && each.accounts);
+  if (held?.account !== undefined && held.choice.provider === provider) return accountId(agent, held.account);
+  if (provider === row?.backend) return loginOf(row, agent);
+  const login = (row?.picked?.backend === provider ? row.picked.account : null) ?? browsed ?? nowOn(agent);
+  return login === undefined ? undefined : accountId(agent, login);
+}
+
+/** What the chat runs on `provider`: its `real` choice, a pick's included, else its own model; none on an agent it isn't on. */
+export const choiceOn = (provider: string, real: ModelChoice | null | undefined, row: ModelRow | undefined): ModelChoice | null =>
+  real?.provider === provider ? real
+    : provider === row?.backend && row.model ? { provider, model: row.model, effort: row.effort ?? null, fast: row.fast === true } : null;
 
 /** One app's picks by session; `open`, its open thread, whose rows settle them: read when used, as its module may load after. */
 export function pickState(open: () => { subscribe: (listener: () => void) => () => void; get: () => Session | null | undefined }) {
@@ -78,12 +98,12 @@ export function pickRow(line: PickLine | undefined, id: string, session: Session
  * model pick back to its agent does; none for the same model on the same login, only its effort or Fast changed.
  * `held`: a pick still on its way.
  */
-export function pickedLine({ groups, row, accounts, choice, op, account, held }: { groups: ModelGroup[] | null; row: ModelRow | undefined; accounts: readonly SwitchAgent[] | null | undefined; choice: ModelChoice; op: string; account?: string; held?: { choice: ModelChoice; account?: string } | null }): PickLine | null {
+export function pickedLine({ groups, row, accounts, choice, op, account, held }: { groups: ModelGroup[] | null; row: ModelRow | undefined; accounts: readonly SwitchAgent[] | null | undefined; choice: ModelChoice; op: string; account?: string; held?: Held }): PickLine | null {
   const own = accounts?.find((each) => each.name === row?.backend && each.accounts);
   const target = accounts?.find((each) => each.name === choice.provider && each.accounts);
   const name = (login: string, provider?: string) => loginName(accounts, groups, row, login, provider);
   const named = groups?.find((group) => group.provider === choice.provider)?.models.find((each) => each.id === choice.model)?.name ?? choice.model;
-  const login = held?.account !== undefined && held.choice.provider === row?.backend ? accountId(own, held.account) : loginOf(row, own);
+  const login = loginShown(accounts, row?.backend ?? "", row, held) ?? "";
   const back = choice.provider === row?.backend && account !== undefined && accountId(own, account) === accountId(own, row?.account ?? "");
   const line = account !== undefined && !back
     ? { op, from: name(login), to: named, agent: name(account, choice.provider), backend: choice.provider, effort: choice.effort }

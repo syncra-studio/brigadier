@@ -187,11 +187,6 @@ export const hasRoom = (account: Account | undefined, now = Date.now(), model?: 
   return general.every((limit) => limit.used < 100);
 };
 
-/** The account new work on `agent` starts on, with `model` where known: Rust's routing's word, `nowOn`, never ranked here. */
-export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, _now?: number, _allowSwitch?: boolean): string | undefined {
-  return nowOn(agent, model);
-}
-
 /** Whether a provider has a usable account (or its single login) with room left, on `model` where known. */
 export function providerHasRoom(agent: SwitchAgent | undefined, now = Date.now(), model?: string | null): boolean {
   if (!agent) return true;

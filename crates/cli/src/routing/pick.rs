@@ -89,6 +89,9 @@ fn next_in(e: &Value, job: Option<&str>) -> String {
     }
 }
 
+/// Where the agent finds the models that make images.
+const DRAWING: &str = "`brigadier models` marks the ones that make images.";
+
 /// The pick for a worker of `parent` [D339, D387]: the agent's `--model` when it's allowed
 /// (refused with the reason otherwise, never replaced), else its `--job`'s order; the first entry
 /// with an account that has room, a later one with a note [D375]. A start naming neither is
@@ -101,9 +104,6 @@ fn next_in(e: &Value, job: Option<&str>) -> String {
 /// fresh and told so, labelled same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
 /// that can't be told is never taken for another one. With Routing off, all but a review's runs on
 /// `off::entry`, or as the user named it, refused or held with its reason, never replaced.
-/// Where the agent finds the models that make images.
-const DRAWING: &str = "`brigadier models` marks the ones that make images.";
-
 pub(crate) fn resolve(
     data: &Path,
     me: &str,

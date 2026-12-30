@@ -187,23 +187,9 @@ impl Board {
 }
 
 type FileStamp = (PathBuf, u64, u64);
-static ACTIVE_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 static CACHED: Mutex<Option<(FileStamp, Arc<Board>)>> = Mutex::new(None);
 static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
-
-/// Records the active data directory so `jobs::seeds` reads the right cache without changing its signature.
-pub(in crate::routing) fn use_dir(data: &Path) {
-    *ACTIVE_DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(data.to_path_buf());
-}
-
-pub(super) fn active_dir() -> PathBuf {
-    ACTIVE_DIR
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .unwrap_or_else(core::data_dir)
-}
 
 fn file_stamp(path: &Path) -> Option<(u64, u64)> {
     let m = fs::metadata(path).ok()?;
@@ -243,7 +229,6 @@ pub(super) fn load(data: &Path) -> Option<Arc<Board>> {
 /// Each source refreshes independently, keeping its last good copy on failure, and backs off for
 /// 30 min after any attempt.
 pub(in crate::routing) fn maybe_refresh(data: &Path) {
-    use_dir(data);
     let mut last = LAST_TRY.lock().unwrap_or_else(|e| e.into_inner());
     if IN_FLIGHT.load(Ordering::Relaxed) || last.is_some_and(|at| at.elapsed() < RETRY_FAIL) {
         return;

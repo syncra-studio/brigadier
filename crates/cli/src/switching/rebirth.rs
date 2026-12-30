@@ -161,7 +161,9 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let reply = crate::peers::held::recovery(data, id, || {
         core::with_back(&told, &f, child, &call, &cid, "system", &msg, None, None)
     })?;
-    if reply["ok"] == true && f.picked.is_some() {
+    // A fresh conversation starts with the jobs and rules of now; one gone back to, or stopped for a
+    // stricter level, goes on.
+    if reply["ok"] == true && (why == "cut" || why == "switch" && f.picked.is_some()) {
         crate::routing::record_launch(data, id);
     }
     Ok(reply)

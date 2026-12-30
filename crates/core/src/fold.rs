@@ -153,7 +153,7 @@ pub struct Fold {
     /// The backends whose model runs on its fast tier, as the app last set it.
     #[serde(default)]
     pub fast: BTreeSet<String>,
-    /// Another agent the user picked: the next message goes to it in a new conversation [D90].
+    /// Another agent the user picked: it takes over work under way, else the next message [D90].
     #[serde(default)]
     pub picked: Option<Picked>,
     /// The app's op id of the last `set` taken, which its pick reconciles by [D30].
