@@ -2,12 +2,13 @@
 
 use super::{Shared, call, reply, say};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::thread;
 
 /// A failed open ends the helper with the first message's refusal: no turn runs on a setup that
 /// didn't take [D222].
 pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
-    let o = &c["open"];
+    let mut o = c["open"].clone();
     {
         let mut st = state.lock().unwrap();
         st.cwd = o["cwd"].as_str().unwrap_or("").into();
@@ -18,8 +19,11 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
     } else {
         "thread/start"
     };
+    if let Err(e) = hooks(state, &mut o) {
+        eprintln!("Codex's own hooks stay as its settings have them: {e}");
+    }
     let memory = o["config"]["memories.generate_memories"] == true;
-    match call(state, method, o.clone()) {
+    match call(state, method, o) {
         Ok(r) => {
             let thread = r["thread"]["id"].clone();
             state.lock().unwrap().thread = thread.as_str().unwrap_or("").into();
@@ -44,6 +48,50 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
             Err(format!("Codex refused {method}: {e}"))
         }
     }
+}
+
+/// The user's own hooks in the thread `o` opens: each off by its key with "Your hooks and plugins"
+/// off. On, one the user trusts in the main setup is trusted by the path this home has it at:
+/// Codex keys it by that path (codex-rs `hook_key`), and skips one it finds no trust for.
+fn hooks(state: &Shared, o: &mut Value) -> Result<(), String> {
+    let mut set: Vec<(String, Value)> = vec![];
+    if crate::adapters::user_hooks() {
+        let config = call(state, "config/read", json!({"includeLayers": true}))?;
+        let user = (config["layers"].as_array().into_iter().flatten())
+            .find(|l| l["name"]["type"] == "user");
+        let home = (user.and_then(|l| Path::new(l["name"]["file"].as_str()?).parent()))
+            .ok_or("Codex didn't name its user config folder.")?;
+        let known = user.and_then(|l| l["config"]["hooks"]["state"].as_object());
+        for file in ["hooks.json", "config.toml"] {
+            let here = home.join(file);
+            let Ok(real) = here.canonicalize() else {
+                continue;
+            };
+            for (key, trust) in known.into_iter().flatten() {
+                let Some((at, rest)) = key.split_once(&format!("{file}:")) else {
+                    continue;
+                };
+                let same = Path::new(at).join(file).canonicalize();
+                let ours = format!("{}:{rest}", here.display());
+                if same.is_ok_and(|p| p == real) && known.is_some_and(|k| !k.contains_key(&ours)) {
+                    set.push((ours, trust.clone()));
+                }
+            }
+        }
+    } else {
+        let listed = call(state, "hooks/list", json!({"cwds": [o["cwd"]]}))?;
+        let all = (listed["data"].as_array().into_iter().flatten())
+            .flat_map(|d| d["hooks"].as_array().into_iter().flatten());
+        for hook in all.filter(|h| h["source"] == "user") {
+            if let Some(key) = hook["key"].as_str() {
+                set.push((key.into(), json!({"enabled": false})));
+            }
+        }
+    }
+    for (key, value) in set {
+        o["config"]["hooks"]["state"][key] = value;
+    }
+    Ok(())
 }
 
 /// Its skills for the session's folder, listed again whenever it says they changed [D2009].

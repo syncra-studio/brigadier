@@ -65,7 +65,7 @@ pub fn share(var: &str, home: &Path) -> std::io::Result<()> {
 }
 
 /// Links `to` to `from`; where the CLI made its own folder first, what that one lacks, `deep` down.
-fn link(from: &Path, to: &Path, deep: u32) -> std::io::Result<()> {
+pub(super) fn link(from: &Path, to: &Path, deep: u32) -> std::io::Result<()> {
     let Ok(there) = std::fs::metadata(from) else {
         return Ok(());
     };

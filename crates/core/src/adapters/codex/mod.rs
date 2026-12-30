@@ -15,6 +15,7 @@ mod ask;
 mod control;
 mod events;
 mod grants;
+mod home;
 pub(super) mod models;
 mod plugins;
 mod record;
@@ -300,13 +301,17 @@ impl Adapter for Codex {
         .filter_map(|f| f.as_str().map(String::from));
         let open = json!({"open": open, "grants": spec.grants, "id": spec.cid});
         let lines = [Some(open), text.map(|t| control::turn(spec, t))];
+        let mut env = base_env(spec, &exe, &self.login_keys(spec));
+        if let Err(e) = home::own(spec, &mut env) {
+            eprintln!("Codex reads its own AGENTS.md, as it got no home of its own: {e}");
+        }
         Launch {
             argv: [helper, "helper".into(), "codex".into(), exe.clone()]
                 .map(|a| a.display().to_string())
                 .into_iter()
                 .chain(flags)
                 .collect(),
-            env: base_env(spec, &exe, &self.login_keys(spec)),
+            env,
             keep_stdin: true,
             input: Some(lines.iter().flatten().map(|l| format!("{l}\n")).collect()),
         }

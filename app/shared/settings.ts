@@ -157,7 +157,7 @@ export const CONFIGURATION_WORDS = {
   // The labels are w10's and the owner's [D26, D43]; the descriptions say where a CLI can't turn it off [D47].
   global_rules: {
     label: "Your rules",
-    description: "This box, your own rules files from your home folder, and the files they link. Codex always reads its own global AGENTS.md.",
+    description: "This box, your own rules files from your home folder, and the files they link. Codex still reads its own global AGENTS.md on Windows, or when it keeps its login in your keychain.",
   },
   reply_style: { label: "Brigadier’s reply style", description: "Short, plain lines. Off, each agent writes its own way." },
   a2ui: { label: "Interactive replies", description: "Let agents draw forms, charts and small tools in their replies. Ones already in a chat stay usable." },
@@ -173,7 +173,7 @@ export const CONFIGURATION_WORDS = {
   },
   user_hooks: {
     label: "Your hooks and plugins",
-    description: "Your own hooks and plugins run in every agent, after Brigadier’s. On Codex, your own hooks always run; this switch turns off your Codex plugins only.",
+    description: "Your own hooks and plugins run in every agent, after Brigadier’s.",
     section: "What agents start with",
   },
   account_connectors: {
