@@ -309,11 +309,6 @@ pub trait Adapter: Sync {
     }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
     fn locate(&self, _run: &Run, _list: &mut [Value]) {}
-    /// Whether `/name` in `spec`'s session runs that skill of the user's by itself, with what its
-    /// file asks of this agent alone; any other skill is read (`brigadier skill`).
-    fn runs_skill(&self, _spec: &Run, _name: &str) -> bool {
-        false
-    }
     /// What `${name}` stands for in the text of the skill at `skill`, where the word is this agent's
     /// own; `run`: the session it's read in.
     fn skill_word(&self, _run: &Run, _skill: &Path, _name: &str) -> Option<String> {

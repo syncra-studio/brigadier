@@ -375,8 +375,8 @@ fn signs(e: &str) -> bool {
     .any(|w| e.contains(w))
 }
 
-/// A skill run's launch options: a connector call's connector, a skill's file (its adapter loads
-/// it where the child's own folders may not have it).
+/// A skill run's launch options: a connector call's connector, a skill's file (its first
+/// message holds the text).
 pub(super) fn opts(r: &Record) -> Vec<(String, String)> {
     let s = &r.asked["skill"];
     let opt = |k: &str, v: &Value| v.as_str().map(|v| (k.to_string(), v.to_string()));

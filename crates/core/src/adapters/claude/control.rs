@@ -209,7 +209,7 @@ pub fn standing(spec: &Run) -> Vec<String> {
             spec,
             &(super::trust::rules(spec)
                 + if crate::rebirth::todo() { load } else { "" }
-                + &super::mcp::listed(spec)),
+                + &crate::library::listed(spec, &super::mcp::plugin_skills(spec))),
         ),
         "--settings".into(),
         settings.to_string(),

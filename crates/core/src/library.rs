@@ -1,7 +1,7 @@
 //! The library [D2043, D2046]: `library/items.json`, each item with its switch and scope and no
 //! secret, and `library/skills/<name>/` in the Agent Skills format; secrets in the one Keychain
-//! item. An agent that runs skills itself gets those on for its project linked; any other's start
-//! text lists them (`listed`), and `brigadier skill` and `brigadier mcp` reach them.
+//! item. Every agent's start text lists those on for its project (`listed`), and `brigadier skill`
+//! and `brigadier mcp` reach them.
 
 mod held;
 pub mod secrets;
@@ -453,17 +453,6 @@ pub fn unreached(spec: &Spec) -> Vec<String> {
     (fs::read(spec.dir.join("plugins").join("unreached.json")).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
-}
-
-/// A skill run's skill (`opts["skill"]`, its SKILL.md) linked alone into `into` by its folder's
-/// name, for a naked child whose own folders may not hold it (a library one, a project's left out)
-/// [D60]; `into` once linked. Only its own link goes, never what it points at [D35].
-pub fn run_skill(spec: &Spec, into: &Path) -> Option<PathBuf> {
-    let skill = Path::new(spec.opts.get("skill")?).parent()?;
-    let _ = fs::remove_dir_all(into);
-    fs::create_dir_all(into).ok()?;
-    link_dir(skill, &into.join(skill.file_name()?)).ok()?;
-    Some(into.to_path_buf())
 }
 
 /// A link to a folder: a junction on Windows, which needs no Developer Mode.
