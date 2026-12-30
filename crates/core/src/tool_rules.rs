@@ -26,12 +26,20 @@ impl Caller {
         run.backend = backend.into();
         let level = crate::level(spec, agent, projects::held(data, spec));
         run.level = level.ok().flatten().map(String::from);
-        let folder = projects::config_folder(data, library::scope(spec));
-        let mut servers = agent.mcp_servers(&run, &folder);
-        let all = [known, &servers].concat();
+        let main = projects::config_folder(data, library::scope(spec));
+        let main = agent.mcp_servers(&run, &main);
+        // A worktree's own settings come first, as its branch may have changed them.
+        let here = match projects::trusted(data, spec) {
+            true => agent.mcp_servers(&run, Path::new(&spec.cwd)),
+            false => vec![],
+        };
+        let all = [known, &here, &main].concat();
         let server = named(&all, name).cloned();
         let server = server.unwrap_or_else(|| json!({"name": name}));
-        servers.retain(|own| library::same(own, &server));
+        let mut servers = entries(here, &server);
+        if servers.is_empty() {
+            servers = entries(main, &server);
+        }
         if servers.is_empty() {
             servers.push(json!({"name": server["name"]}));
         }
@@ -46,6 +54,17 @@ impl Caller {
     pub fn rule(&self, tool: &str, args: &Value) -> Option<Rule> {
         self.agent.tool_rule(&self.run, &self.servers, tool, args)
     }
+}
+
+/// Those of `own` that are `server`: by its name, else by its address or command, which two servers
+/// may share.
+fn entries(mut own: Vec<Value>, server: &Value) -> Vec<Value> {
+    let exact = own.iter().any(|s| s["name"] == server["name"]);
+    own.retain(|s| match exact {
+        true => s["name"] == server["name"],
+        false => library::same(s, server),
+    });
+    own
 }
 
 /// The server `name` names: by its own name, else by the one `mcp list` gives for the name its

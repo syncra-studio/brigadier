@@ -82,7 +82,10 @@ pub fn given(card: Event) -> bool {
 /// Whether the user's own rules name the server's tool this card's line calls: the call itself then
 /// follows them (`tool_rules`), refused, asked or run, so no card comes before it.
 fn ruled(data: &Path, spec: &Spec, a: &Value) -> bool {
-    let said = offer(a).unwrap_or_default();
+    // Only one plain call is a tool: with anything chained on it's a command, asked as any is.
+    let Some(said) = offer(a).filter(|o| o["scope"] == "tool") else {
+        return false;
+    };
     let words: Vec<&str> = (said["pattern"].as_str().unwrap_or("").split(' ')).collect();
     let ["brigadier", "mcp", "call", server, tool] = words[..] else {
         return false;
@@ -331,7 +334,7 @@ fn moved(line: &str) -> Option<(String, String)> {
 
 /// The line as typed, out of the shell an agent wraps it in; one in a shell that isn't the
 /// system's own stays whole, as that is another program.
-fn line(whole: &str) -> String {
+pub(crate) fn line(whole: &str) -> String {
     let whole = whole.trim();
     let shell = match whole.strip_prefix('"') {
         Some(quoted) => quoted.split('"').next(),

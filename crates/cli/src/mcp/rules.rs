@@ -90,10 +90,12 @@ pub(super) fn held(
     match crate::cards::ask(data, me, ask, &took, here) {
         Err(e) => Some(refuse(&e)),
         Ok(Heard::Over(())) => None,
-        Ok(Heard::Said(a)) if a.allow => {
-            took();
-            None
-        }
+        Ok(Heard::Said(a)) if a.allow => match took() {
+            Some(()) => None,
+            None => Some(refuse(&format!(
+                "The yes was for one call of {server}'s {tool}, and the same call made beside this one used it, so this one wasn't run."
+            ))),
+        },
         Ok(Heard::Said(a)) => Some(refuse(&no(&a, &format!("{server}'s {tool}")))),
         Ok(Heard::Waiting(text)) => Some(text),
         Ok(Heard::Gone) => Some(refuse("Stopped.")),
