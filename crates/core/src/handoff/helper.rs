@@ -42,8 +42,6 @@ const CURRENT: &str = "\n\n=== CURRENT INPUT ===";
 /// Result of enhancing a hand-off packet.
 pub struct Outcome {
     pub packet: String,
-    /// True when Regime 2 (1M+ archive retrieval) ran — shows a calm divider on completion.
-    pub regime2: bool,
     /// True when cancelled mid-flight by Stop or session removal — caller aborts launch cleanly.
     pub stopped: bool,
 }
@@ -212,14 +210,12 @@ pub fn enhance(
     if !a.can_ask_once() {
         return Outcome {
             packet,
-            regime2: false,
             stopped: false,
         };
     }
     let Some(set) = setting() else {
         return Outcome {
             packet,
-            regime2: false,
             stopped: false,
         };
     };
@@ -227,7 +223,6 @@ pub fn enhance(
     if watch.stop.load(Ordering::SeqCst) {
         return Outcome {
             packet,
-            regime2: false,
             stopped: true,
         };
     }
@@ -240,7 +235,6 @@ pub fn enhance(
         "helper": set,
         "mode": "unified-v2",
     });
-    let mut regime2 = false;
     let made = swapped(
         spec,
         f,
@@ -253,19 +247,16 @@ pub fn enhance(
         &set,
         &watch.stop,
         &mut row,
-        &mut regime2,
     );
     if watch.stop.load(Ordering::SeqCst) {
         return Outcome {
             packet,
-            regime2: false,
             stopped: true,
         };
     }
     let Some(made) = made.transpose() else {
         return Outcome {
             packet,
-            regime2: false,
             stopped: false,
         };
     };
@@ -273,7 +264,6 @@ pub fn enhance(
     row["fallback"] = made.is_err().into();
     let out = made.unwrap_or_else(|e| {
         row["error"] = upto(&e, 100).unwrap_or(&e).into();
-        regime2 = false;
         packet
     });
     if log_enabled() && spec.dir.join("session.json").is_file() {
@@ -290,7 +280,6 @@ pub fn enhance(
     }
     Outcome {
         packet: out,
-        regime2,
         stopped: false,
     }
 }
@@ -374,7 +363,6 @@ fn swapped(
     set: &str,
     stop: &AtomicBool,
     row: &mut Value,
-    regime2: &mut bool,
 ) -> Result<Option<String>, String> {
     let cut = packet.find(BANK).and_then(|b| {
         let h = b + packet[b..].find(HISTORY)?;
@@ -404,7 +392,6 @@ fn swapped(
             // Never fall back into full-session Regime 1 scans on a >300 KB session.
             return Ok(None);
         };
-        *regime2 = true;
         return run_regime2(
             spec,
             f,

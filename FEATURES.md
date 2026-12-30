@@ -116,9 +116,9 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 
 A chat never hits a context wall, and does it better than any of them. When context fills up (120k tokens
 or 60% of a smaller window, 85k at a clean lull with at least 60k growth after a renewal, or 60k after roughly an hour idle), Brigadier renews
-**silently** on your next message in a fresh conversation built from a **deterministic hand-off** rendered
-straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn and no noisy
-divider on routine renewals. **Your rules, corrections, card answers, recent conversation text with tool
+on your next message in a fresh conversation built from a **deterministic hand-off** rendered
+straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn. One thin line
+in the chat shows where, and pointing at it says that nothing is lost. **Your rules, corrections, card answers, recent conversation text with tool
 receipts, and a live workboard snapshot stay verbatim across every hand-off.** In one 180-message chat per model against the plain CLIs as they ship, Brigadier **cost 21% to 52% less** at list price (Claude Code 21%, Codex 52%, Antigravity 22%) and used 65% to 76% fewer tokens (Claude Code 65%, Codex 74%, Antigravity 76%). It worked 5% to 50% longer (Claude Code 6%, Codex 50%, Antigravity 5%). Both answered all 168 memory questions right, with none made up.
 [Never-ending sessions](https://brigadier.sh/docs/never-ending) · [Benchmarks](https://brigadier.sh/benchmarks)
 

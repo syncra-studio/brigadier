@@ -261,9 +261,6 @@ fn sent(
                 };
                 crate::handoff::skeleton::dump(spec, f, &sent);
                 let mut change = crate::rebirth::record(spec, f, why, &sent);
-                if why == "rebirth" && out.regime2 {
-                    change["silent"] = false.into();
-                }
                 change["quiet"] = (!cut && (after.is_empty() || ahead)).into(); // its reply kept out, as a summary's (proposed) [D76]
                 (Some(change), sent)
             }

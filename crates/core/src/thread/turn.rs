@@ -354,7 +354,7 @@ impl Thread {
             }
         }
         // A rebirth shows as one divider, its message under it; a cut another turn beat fails, a pick's ends done [D88, D112, D203].
-        // Routine silent skeleton renewals stay invisible unless they are closing an open cut/compaction divider.
+        // Logs from before every fresh start showed its line mark the routine ones silent.
         let silent = t.switch["silent"] == true && self.cutting.is_none();
         let rebirth = matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")) && !silent;
         if let Some(at) = self.cutting.take_if(|_| !rebirth && !t.quiet) {
