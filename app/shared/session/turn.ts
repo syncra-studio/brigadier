@@ -33,7 +33,8 @@ export function turnState(turn: Turn | undefined, row: { running?: boolean; hold
  * "Still starting" while its CLI has given nothing yet past its clock [D148, D170]. Unknown or any other state: Thinking,
  * as before, so a row a beat behind never holds it back.
  */
-export function liveLine(state: string | undefined): "thinking" | "starting" | null {
+export function liveLine(state: string | undefined, optimizing?: boolean): "thinking" | "starting" | "refreshing" | null {
+  if (optimizing) return "refreshing";
   if (state === "no_turn_started") return "starting";
   return state !== undefined && QUIET.has(state) ? null : "thinking";
 }
@@ -50,6 +51,8 @@ export const STARTING_CONVERSATION = "Starting the conversation";
 
 /** Its words in Thinking's place, as the session's hover card says them [D148]. */
 export const STILL_STARTING = "Still starting";
+/** Shown only when a hand-off actually waits > 500 ms (never flickers on instant pre-indexed renewals). */
+export const REFRESHING_MEMORY = "Refreshing memory…";
 
 /**
  * A playful word in Thinking's place while the agent works, as Claude Code's spinner verbs: one per turn so it holds

@@ -341,3 +341,21 @@ pub(super) fn maker(id: &str) -> Option<&'static str> {
     let first = found.next()?;
     found.all(|m| m == first).then_some(first)
 }
+
+/// The cheapest model its server lists on the session model's own provider, never a free one,
+/// which may keep what it's sent; None for a session on a free or local model [D1029].
+pub(super) fn cheap(current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+    let current = current?;
+    let provider = |id: &str| id.split_once('/').map(|(p, _)| p.to_string());
+    let own = provider(current)?;
+    models
+        .iter()
+        .find(|m| m.id == current)?
+        .cost
+        .filter(|c| *c > 0.0)?;
+    (models.iter())
+        .filter(|m| provider(&m.id).as_ref() == Some(&own))
+        .filter_map(|m| Some((m, m.cost.filter(|c| *c > 0.0)?)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(m, _)| m.id.clone())
+}

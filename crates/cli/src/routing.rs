@@ -222,7 +222,7 @@ pub(crate) fn current(data: &Path) -> Value {
 
 /// A lead's look-up model and startable jobs, or a worker's own job instructions, at launch.
 /// Every launch carries the rules' check [D376].
-pub(crate) fn told(data: &Path, spec: &Spec) -> Ready {
+pub fn told(data: &Path, spec: &Spec) -> Ready {
     let mut spec = Ready::from(spec);
     spec.rules = Some(launch);
     spec.told.browser = crate::settings::get(data, "agent_browser") == "brigadier";

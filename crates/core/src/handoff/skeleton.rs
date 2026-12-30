@@ -23,7 +23,7 @@ use crate::{Spec, fold::Fold};
 
 /// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
 type Caps = [usize; 4];
-const LEAN: Caps = [12_000, 53_400, 18_000, 12_000];
+const LEAN: Caps = [12_000, 62_000, 6_000, 6_000];
 /// What fitting never takes a section's cap below: the rules' and live state's core.
 const FLOORS: Caps = [2_000, 0, 0, 1_500];
 

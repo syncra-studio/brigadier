@@ -51,7 +51,7 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
   const shown = list.filter((each) => !done(each) && !queued?.some((item) => item.id === each.cid));
   // Its own Thinking only when the thread draws none: a running or held turn's line is the thread's, by Rust's state [D170].
   const last = session?.turns.at(-1);
-  const line = last?.status === "running" || (last?.held && row?.holding) ? null : liveLine(row?.state);
+  const line = last?.status === "running" || (last?.held && row?.holding) ? null : liveLine(row?.state, row?.optimizing);
   if (shown.length === 0) return null;
   // Dated as their rows will be (after the thread's last message, or the bubble before), so a row takes its place without a shift.
   let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");

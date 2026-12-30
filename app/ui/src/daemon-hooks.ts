@@ -1,6 +1,7 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
 
 import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
+import { liveLine } from "../../shared/session/turn";
 import { applySpacesFrame, type SpacesHeld } from "../../shared/spaces";
 import type { ModelPick, ModelPicks } from "../../shared/session/model";
 
@@ -339,6 +340,12 @@ export function useRowsOf(ids: readonly string[]): (Row | undefined)[] {
 }
 /** Rust's state for one session's row, so a line drawn by it redraws only when it changes. */
 export const useRowState = (id: string | undefined): string | undefined => useKey(rowsById, id ?? "", () => rowOf(id)?.state);
+/** Rust's live activity line for one session's row (state + optimizing), redrawn only when it changes. */
+export const useRowActivity = (id: string | undefined): ReturnType<typeof liveLine> =>
+  useKey(rowsById, id ?? "", () => {
+    const row = rowOf(id);
+    return liveLine(row?.state, row?.optimizing);
+  });
 /** A project's folder icon as Rust found it (its `logo`), by id, so a badge redraws only when it changes. */
 export const useProjectLogo = (id: string | undefined): string | null | undefined => useKey(projectsById, id ?? "", () => (id === undefined ? undefined : projects.get(id)?.logo));
 
