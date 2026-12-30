@@ -57,7 +57,7 @@ export function SessionThread({ id }: { id: string }) {
   const missing = threadStatus.endsWith("\0missing") && !starting;
   const sessionCtx = useMemo(() => ({ id, offline, reset: row?.reset }), [id, offline, row?.reset]);
   return (
-    <TabbedMain owner={id} archived={Boolean(row?.archived)}>
+    <TabbedMain owner={id}>
         <div className="flex min-h-0 flex-1">
           {missing ? (
             <EmptyState variant="centered" icon={Chat} title="This conversation isn’t available" detail="Brigadier has no conversation by this name. Pick another in the sidebar." className="m-auto" />

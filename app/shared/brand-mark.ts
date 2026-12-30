@@ -7,6 +7,8 @@ export const COLUMN_GAP = 14.4;
 export const FIRST_COLUMN_X = 27.2;
 /** Each column's thin stroke height; the core's bars stand in columns 2 to 12. */
 export const STRIPES = [38.4, 108.8, 145.6, 171.2, 185.6, 198.4, 204.8, 211.2, 204.8, 198.4, 185.6, 171.2, 145.6, 108.8, 38.4];
+/** The solid core's radius, round the middle (128, 128). */
+export const CORE_RADIUS = 59;
 export const CORE_BARS = [0, 0, 57.6, 97.6, 124.8, 144, 153.6, 156.8, 153.6, 144, 124.8, 97.6, 57.6, 0, 0];
 /** Columns drawn at any moment: one more than at rest, entering from the left while spinning. */
 export const COLUMNS = [-1, ...STRIPES.map((_, i) => i)];
@@ -46,9 +48,27 @@ export function spinStep(s: Spin, dt: number, spinning: boolean): boolean {
   return true;
 }
 
-/** Each column's place and its stroke and core bar heights, `s.at` into its spin; with `spectrum` they wave as it turns. */
-export function columnsAt(s: Spin, spectrum: boolean) {
+/** The circles the strokes' and the core's ends lie on, to a unit or two. */
+const STRIPE_EDGE = 103;
+const CORE_EDGE = 78.4;
+const across = (x: number, radius: number) => 2 * Math.sqrt(Math.max(0, radius ** 2 - (x - 128) ** 2));
+
+/** A column's height at `x`, cut from its circle: its drawn height at rest, and round, not pointed, on the way. */
+function roundHeight(heights: readonly number[], radius: number, column: number, x: number, t: number) {
+  const share = (at: number) => (heights[at] ? heights[at] / across(FIRST_COLUMN_X + at * COLUMN_GAP, radius) : undefined);
+  const from = share(column) ?? share(column + 1) ?? 0;
+  return across(x, radius) * (from * (1 - t) + (share(column + 1) ?? from) * t);
+}
+
+/** Each column's place and its stroke and core bar heights, `s.at` into its spin; with `spectrum` they wave as it turns. `round`: it stays a disc all the way, for small sizes. */
+export function columnsAt(s: Spin, spectrum: boolean, round = false) {
   const t = s.at / COLUMN_GAP;
+  if (round) {
+    return COLUMNS.map((column) => {
+      const x = FIRST_COLUMN_X + column * COLUMN_GAP + s.at;
+      return { column, x, stripe: roundHeight(STRIPES, STRIPE_EDGE, column, x, t), core: roundHeight(CORE_BARS, CORE_EDGE, column, x, t) };
+    });
+  }
   const wave = spectrum ? Math.min(1, s.speed / SPIN_SPEED) : 0;
   return COLUMNS.map((column, i) => ({
     column,

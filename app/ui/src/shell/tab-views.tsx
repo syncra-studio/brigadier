@@ -24,8 +24,7 @@ const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => (
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyNotesPage = lazy(() => import("../notes/page").then((m) => ({ default: m.NotesPage })));
 const LazyScheduledPage = lazy(() => import("../scheduled/page").then((m) => ({ default: m.ScheduledPage })));
-import { TerminalPanel } from "../terminal/panel";
-import { onStrip } from "../terminal/dock";
+const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
 import { CHAT, HOME, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
 // Where an older build kept each project's account.
@@ -69,7 +68,7 @@ function useInProject(owner: string): boolean {
 /** Claims the session's mounted chat body into a floating host (the Mockups minichat, or the one over a web page) and returns a release callback. */
 export const ChatHost = createContext<((surface: HTMLElement) => () => void) | null>(null);
 
-export function TabbedMain({ owner, archived, children }: { owner: string; archived: boolean; children: ReactNode }) {
+export function TabbedMain({ owner, children }: { owner: string; children: ReactNode }) {
   const { tabs, active } = useTabs(owner);
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
   const home = useHomeProject();
@@ -157,16 +156,14 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   );
   return (
     <main data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
-      {/* The main card, the terminal panel under it, a gap between as beside the side. */}
-      <div className={cx("relative flex min-h-0 min-w-0 flex-1 flex-col gap-2.5", expanded && "hidden")}>
-        <ChatHost.Provider value={claim}>
+      <ChatHost.Provider value={claim}>
         <div data-slot="page-surface" className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
           <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 space-tint">
             <SummarySlot owner={owner}>
               <div ref={toHome} className="contents" />
             </SummarySlot>
           </div>
-          {tabs.filter(onStrip).map((tab) => (
+          {tabs.map((tab) => (
             <div
               key={tab.id}
               role="tabpanel"
@@ -180,6 +177,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                   <EmptyState variant="centered" icon={TAB_KINDS[tab.kind].icon} title={TAB_KINDS[tab.kind].name} detail="Pick a project to read its repository" className="m-auto" />
                 ) : tab.kind === "file" ? (
                   <FileTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
+                ) : tab.kind === "terminal" ? (
+                  <LazyTerminalTab owner={owner} tab={tab.id} active={tab.id === active} />
                 ) : tab.kind === "review" ? (
                   <LazyReviewView owner={owner} target={tab.target} tab={tab.id} kept={tab.scope} active={tab.id === active} />
                 ) : tab.kind === "attachment" ? (
@@ -211,9 +210,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
             </div>
           ))}
         </div>
-        </ChatHost.Provider>
-        <TerminalPanel owner={owner} archived={archived} />
-      </div>
+      </ChatHost.Provider>
       <Side owner={owner} project={project} />
       {/* Last, so its place above is on the page before it mounts: what it measures then is real, not zero. */}
       {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}

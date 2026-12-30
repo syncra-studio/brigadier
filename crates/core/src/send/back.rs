@@ -89,9 +89,10 @@ pub(super) fn unconfirmed(
             .map(|p| p.display().to_string());
         back.images.push(images.collect());
         let text = input["text"].as_str().unwrap_or("");
-        // A drawing's answer and a reply's quote go in the words their agent reads, never the thread's alone.
+        // A drawing's answer, a reply's quote and a page pick go in the words their agent reads, never the thread's alone.
         let parts = &input["parts"]["parts"];
-        let quotes = (parts.as_array().into_iter().flatten()).any(|p| p["kind"] == "quote");
+        let quotes = (parts.as_array().into_iter().flatten())
+            .any(|p| p["kind"] == "quote" || p["kind"] == "pick");
         back.words
             .push(match quotes || crate::answer::is(&input["parts"]) {
                 true => crate::message::again(spec, text, &input["parts"]).agent,

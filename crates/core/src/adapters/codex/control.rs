@@ -170,7 +170,7 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
 }
 
 /// The tools a sealed one-shot turns off, by `codex features list` (0.172) [beat-competitors D56].
-const SEALED: &[&str] = &[
+pub(super) const SEALED: &[&str] = &[
     "shell_tool",
     "image_generation",
     "multi_agent",

@@ -44,7 +44,7 @@ export const heldUrl = (url: string) => (url.startsWith("blob:") || heldImage(ur
 /** The composer's attachments by id, for its chips and tiles. */
 export const AttachmentsContext = createContext<ReadonlyMap<string, Attachment>>(new Map());
 
-/** The number an image or pasted text has in the text ("Image #2"), by attachment id; the field counts them. */
+/** The number an image or pasted text has in the text ("Image #2"), by attachment id, and a page pick's, by its own; the field counts them. */
 export const ChipNumbers = createContext<ReadonlyMap<string, number>>(new Map());
 
 /** A file's icon by its extension. */

@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
-import { barBox, columnsAt, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
+import { barBox, columnsAt, CORE_RADIUS, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
 import type { RewindOffer } from "./rewind";
 import { useKept } from "../../thread/kept";
 import { LinkTurn } from "../../thread/link-card";
@@ -30,7 +30,7 @@ import { Replies } from "./replies";
 import { LiveTurn, SwapIcon } from "./swap";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
-import { STILL_STARTING, workingWord } from "../../../../shared/session/turn";
+import { type liveLine, REFRESHING_MEMORY, STILL_STARTING, workingWord } from "../../../../shared/session/turn";
 export { datedAfter, datedMessages, sentAt };
 
 
@@ -316,8 +316,9 @@ export function AnswerMarks({ id = "", text, drew, time, turn, fork, older = fal
   );
 }
 
-/** The running turn's live line by Rust's state: its working word, a calm "Still starting" in its place, or none [D148, D170]. */
-export function LiveLine({ line, ...rest }: { line: "thinking" | "starting" | null } & Parameters<typeof ThinkingLine>[0]) {
+/** The running turn's live line by Rust's state: its working word, a calm "Still starting" or "Refreshing memory…", or none [D148, D170]. */
+export function LiveLine({ line, ...rest }: { line: ReturnType<typeof liveLine> } & Parameters<typeof ThinkingLine>[0]) {
+  if (line === "refreshing") return <p className="w-fit max-w-full truncate text-sm leading-5.25 text-quiet-foreground shimmer">{REFRESHING_MEMORY}</p>;
   if (line === "starting") return <p className="w-fit max-w-full truncate text-sm leading-5.25 text-quiet-foreground">{STILL_STARTING}</p>;
   return line && <ThinkingLine {...rest} />;
 }
@@ -353,7 +354,7 @@ export function WorkingMark() {
         bar(x, 9.6, core);
       }
       ctx.beginPath();
-      ctx.arc(128, 128, 59, 0, Math.PI * 2);
+      ctx.arc(128, 128, CORE_RADIUS, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     };

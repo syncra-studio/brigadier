@@ -89,3 +89,36 @@ pub(super) fn counts(o: &OpenCode, spec: &Run, resume: &str) -> Option<(u64, u64
     }
     Some((texts, tools))
 }
+
+/// Its commands' output files, as the session recorded them, only ever in its shell folder;
+/// and the snapshot repo of the session's own worktree. One of a folder others use stays.
+pub(super) fn external(spec: &Run) -> Vec<PathBuf> {
+    let mut files = vec![];
+    let _ = crate::read(&spec.dir, |item| {
+        if item["kind"] == "external" {
+            files.push(PathBuf::from(s(item, &["path"])));
+        }
+    });
+    files.retain(|p| {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let shell = p
+            .parent()
+            .and_then(std::path::Path::parent)
+            .and_then(std::path::Path::file_name);
+        let plain = (p.components()).all(|c| {
+            matches!(
+                c,
+                std::path::Component::Prefix(_)
+                    | std::path::Component::RootDir
+                    | std::path::Component::Normal(_)
+            )
+        });
+        p.is_absolute()
+            && plain
+            && name.starts_with("sh_")
+            && name.ends_with(".out")
+            && shell == Some("shell".as_ref())
+    });
+    files.extend(snapshot_dirs(spec));
+    files
+}

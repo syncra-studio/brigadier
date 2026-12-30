@@ -1,43 +1,55 @@
 // The canvas under the Mockups tab's designs: how they stand on it, and what moves it.
 import { type PointerEvent as ReactPointerEvent, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
-import { atHome, attach, detach, dragBy, fitTo, hold, letGo, panBy, zoomBy } from "./engine";
+import { gridOf, HEAD, ROW } from "../../../shared/canvas";
+import { atHome, attach, detach, dragBy, fitTo, hold, letGo, panBy, roomIn, type Size, zoomBy } from "./engine";
 
 /** Pointer travel before a press becomes a drag, ignoring click jitter. */
 const DRAG_PX = 5;
-/** Room over the designs for their headers. */
-const HEAD = 56;
 
-/** Between two designs, and between two rows of them: the theme's. */
-const GAP = 120, ROW = 300;
-/** As many beside each other as shows them largest in a pane of `w` by `h`. */
-function columnsFor(count: number, size: { w: number; h: number }, w: number, h: number): number {
-  const zoom = (cols: number) => Math.min(w / (cols * (size.w + GAP)), h / (Math.ceil(count / cols) * (size.h + ROW)));
-  return Array.from({ length: count }, (_, at) => at + 1).reduce((best, cols) => (zoom(cols) > zoom(best) * 1.02 ? cols : best), 1);
-}
+/** How each canvas was last laid out, and the pane that was for: one left moved comes back as it was. */
+const grids = new Map<string, { at: string; cols: number; row: number }>();
 
-/** The canvas under the designs: the engine's stage and world, and what moves them. `what` is what's on it: `count` places of a size. */
-export function useCanvas(on: boolean, canvas: string, what: string, count: number, size: { w: number; h: number }, tool: "hand" | "comment" | null) {
+/** The canvas under the designs: the engine's stage and world, and what moves them. `what` is what's on it: `count` places, their first screens of a size, some still `coming`. */
+export function useCanvas(on: boolean, canvas: string, what: string, count: number, size: Size, coming: boolean, commenting: boolean) {
   const pane = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
-  const [space, setSpace] = useState(false);
+  const [held, setSpace] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [cols, setCols] = useState(1);
+  const [cols, setCols] = useState(0);
+  const [row, setRow] = useState(ROW);
+  /** The canvas last laid out here. */
+  const laid = useRef("");
+  /** One was still to come since it was opened or last fitted by the user: its row stays at the top as the last one lands. */
+  const top = useRef(false);
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   // Used since the last fit: a design that grows from a click in it stays where it is.
   const used = useRef(false);
-  const held = space || tool === "hand";
 
-  const fit = (dur?: number) => {
+  const fit = (dur?: number, across = cols) => {
     used.current = false;
     const { offsetWidth: w, offsetHeight: h } = world.current!;
     const rounds = pane.current!.parentElement!.querySelector<HTMLElement>("[data-rounds]");
-    fitTo({ x: 0, y: -HEAD, w, h: h + HEAD }, dur, rounds ? rounds.offsetLeft + rounds.offsetWidth : 0);
+    const one = !across || across >= count;
+    fitTo({ x: 0, y: -HEAD, w, h: one && top.current ? Infinity : h + HEAD }, dur, rounds ? rounds.offsetLeft + rounds.offsetWidth : 0, one ? Math.min(h, size.h) + HEAD : undefined);
   };
   const refit = useEffectEvent(() => atHome() && fit(0));
+  const grid = () => gridOf(count, size, Math.max(size.h, ...Array.from(world.current!.children, (el) => (el as HTMLElement).offsetHeight)), roomIn(pane.current!));
   const lay = useEffectEvent(() => {
-    const el = pane.current!;
-    if (el.clientWidth && el.clientHeight) setCols(columnsFor(count, size, el.clientWidth - 80, el.clientHeight - 240));
+    const { clientWidth: w, clientHeight: h } = pane.current!;
+    if (!w || !h) return;
+    if (laid.current !== canvas) used.current = top.current = false;
+    laid.current = canvas;
+    top.current ||= coming;
+    const at = `${w} ${h}`, was = grids.get(canvas);
+    // Once the user has moved, only another size of the pane lays it out again.
+    const stays = was?.at === at && (used.current || !atHome());
+    const next = stays ? was : { at, ...grid() };
+    grids.set(canvas, next);
+    if (next.cols === cols && next.row === row) return void (stays || refit());
+    setCols(next.cols);
+    setRow(next.row);
   });
 
   // Only the shown area's canvas has the camera.
@@ -46,12 +58,7 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
     if (!on || !el || !world.current) return;
     attach(canvas, el, world.current);
     lay();
-    refit();
-    const sizes = new ResizeObserver((entries) => {
-      if (used.current && entries.every((entry) => entry.target !== el)) return;
-      lay();
-      refit();
-    });
+    const sizes = new ResizeObserver(() => lay());
     sizes.observe(el);
     sizes.observe(world.current);
     const wheel = (event: WheelEvent) => {
@@ -76,9 +83,17 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
       detach(canvas);
     };
   }, [on, canvas]);
-  // Another set, or a build beside it, fits too while the user hasn't moved.
+  // Another set fits too while the user hasn't moved.
   useLayoutEffect(() => void (on && lay()), [on, what]);
-  useLayoutEffect(() => void (on && refit()), [on, what, cols]);
+  useLayoutEffect(() => void (on && refit()), [cols, row]);
+  // The user's own Fit lays out what came since they moved, too.
+  const fitAll = () => {
+    const next = grid(), { clientWidth: w, clientHeight: h } = pane.current!;
+    grids.set(canvas, { at: `${w} ${h}`, ...next });
+    top.current = coming;
+    flushSync(() => (setCols(next.cols), setRow(next.row)));
+    fit(undefined, next.cols);
+  };
 
   const end = (thrown: boolean) => {
     if (thrown && drag.current?.moved) letGo();
@@ -86,14 +101,14 @@ export function useCanvas(on: boolean, canvas: string, what: string, count: numb
     setDragging(false);
   };
   return {
-    pane, world, cols, fit: () => fit(), used, setSpace, held, dragging,
+    pane, world, cols: cols || count, row, fit: fitAll, used, setSpace, held, dragging,
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
       const at = event.target as Element;
       if (event.button > 1) return;
       hold();
       drag.current = null;
       // A press on a design to comment on it is its own.
-      if (event.button === 0 && !held && at.closest(tool === "comment" ? "button, .design-box" : "button, .design-beside")) return;
+      if (event.button === 0 && !held && at.closest(commenting ? "button, .design-box" : "button, .design-beside")) return;
       drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     },
     onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {

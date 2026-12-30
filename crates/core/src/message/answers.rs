@@ -170,6 +170,11 @@ fn words(dir: &Path, draft: &Value, from: usize) -> io::Result<String> {
                 n += 1;
                 out += &format!("[Image #{n}]");
             }
+            // Its crop counts among the images.
+            (Some("pick"), Some(_)) => {
+                n += 1;
+                out += part["label"].as_str().unwrap_or("");
+            }
             (Some("paste"), Some(path)) => out += &fs::read_to_string(path)?,
             (None, _) => out += part.as_str().unwrap_or(""),
             (Some("quote"), _) if part["url"].is_string() => {

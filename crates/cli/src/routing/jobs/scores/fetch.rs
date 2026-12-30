@@ -378,3 +378,24 @@ pub(super) fn migrate_v2_images(bytes: &[u8], now: u64) -> Option<SourceBoard> {
         models,
     })
 }
+
+/// Fetches public model input token prices from `models.dev/api.json` into a compact map
+/// (`{version, fetched_ms, models: {<norm_key>: input_usd_per_mtok}}`) for the helper picker.
+pub(super) fn fetch_prices(now: u64) -> Option<Value> {
+    let mut cmd = Command::new(brigadier_frames::curl());
+    cmd.args([
+        "-sSfL",
+        "--max-time",
+        "12",
+        "--max-filesize",
+        "8388608",
+        "--",
+        "https://models.dev/api.json",
+    ]);
+    let out = system::run(&mut cmd, 17).ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let models = core::handoff::helper::parse_models_dev_prices(&out.stdout)?;
+    Some(json!({"version": 1, "fetched_ms": now, "models": models}))
+}

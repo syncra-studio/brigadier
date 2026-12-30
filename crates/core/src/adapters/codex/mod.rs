@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod ask;
 mod control;
 mod events;
 mod grants;
@@ -139,6 +140,29 @@ impl Adapter for Codex {
         Some(line.into())
     }
 
+    fn can_ask_once(&self) -> bool {
+        true
+    }
+    fn ask_once(
+        &self,
+        spec: &Run,
+        cwd: &Path,
+        system: &Path,
+        text: &str,
+        secs: u64,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Option<super::AskResult> {
+        Some(ask::ask_once(
+            spec,
+            &self.exe()?,
+            cwd,
+            system,
+            text,
+            secs,
+            stop,
+        ))
+    }
+
     /// `codex login status` exits 0 when signed in and says how on stderr. Only the kind of
     /// sign-in is kept: its API-key line shows part of the key.
     fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
@@ -204,6 +228,10 @@ impl Adapter for Codex {
     /// in Codex's config, again for each subagent's thread.
     fn helpers(&self) -> &[&str] {
         &["codex-code-mode-host", "node_repl"]
+    }
+
+    fn spare_helpers(&self) -> &[&str] {
+        &["codex-code-mode-host"]
     }
 
     fn helper(&self, args: &[String]) -> Result<(), String> {

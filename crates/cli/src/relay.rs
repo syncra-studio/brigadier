@@ -56,7 +56,7 @@ and its prompts and questions come to you: answer with `brigadier send <id>#<req
 Every session's past, archived ones too; for a worker, only its own, its lead's and the lead's
 workers'. Gives the messages, tool calls and errors holding every word, newest first, each with its local time under a reference like s-abc#123 that `brigadier read s-abc#123` opens.
 With none and two words or more, the closest by any of them, best first, under a line saying so.
---in keeps one session, --from one sender (user, agent, worker, peer, tool, error, brigadier: its own
+--in keeps one session, --from one sender (user, answer, agent, worker, peer, tool, output, error, brigadier: its own
 lines, as a worker's start and end), --file the steps
 that touched a file (words may then be left out). A newer message may revise an older one: read on.
 A hit naming a worker that has a newer entry from or on it says so: newer: <worker> → <reference>.",
@@ -145,8 +145,7 @@ pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
     let Ok(here) = std::env::current_dir() else {
         return args;
     };
-    let page =
-        (args.get(1)).is_some_and(|a| matches!(a.as_str(), "look" | "show" | "building" | "built"));
+    let page = (args.get(1)).is_some_and(|a| matches!(a.as_str(), "look" | "show" | "built"));
     for i in 2..args.len() {
         let found = here.join(&args[i]);
         let ours = (page && i == 2 && found.exists()) || (args[i - 1] == "--dir" && found.is_dir());

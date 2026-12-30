@@ -44,7 +44,7 @@ export type Session = {
 /** One tab of a session on the computer: `target` what it shows (an address, a path, a worker), `driver` the agent's
  *  session working it, `scope` a Review tab's last scope, `at` when a closed one closed,
  *  `live` whether a terminal's shell runs (absent from an older computer, null when unknown). */
-export type SessionTab = { id: string; kind: string; target?: string | null; driver?: string | null; scope?: string | null; at?: number; live?: boolean | null };
+export type SessionTab = { id: string; kind: string; target?: string | null; driver?: string | null; scope?: string | null; at?: number; made?: number; live?: boolean | null };
 
 /** Rust owns the reached steps, their order, state and placement; the UI writes their words. */
 export type Setup = {

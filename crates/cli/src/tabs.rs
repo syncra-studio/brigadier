@@ -88,6 +88,9 @@ struct Tab {
     /// An agent works it as the user gave it: leaving or closing its page asks (agent.ts) [C41].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     given: bool,
+    /// When a terminal was opened, in ms: the newest is the one a "go to terminal" means.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    made: Option<u64>,
     /// A legacy `pr` tab's original target, kept across migration so the phone opens its native PR sheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pr: Option<String>,
@@ -114,30 +117,12 @@ struct Tabs {
     /// Each agent's tab group here, by its session's id (group.rs) [mockup-rebuild D12].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     groups: BTreeMap<String, group::Group>,
-    /// The terminal the last change brought to the front, for the app's panel to show: the tab it
-    /// was opened from stays in front, so the app has nothing to write back.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    terminal: Option<String>,
     /// The file tab the last change asked to show its line: the app scrolls there, again too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reveal: Option<String>,
     /// Valid legacy `pr` tabs whose host or checkout was unavailable on read; kept on disk for retry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     deferred_prs: Vec<pulls::DeferredPr>,
-}
-
-impl Tabs {
-    fn front_terminal(&mut self) {
-        let front = self.tabs.iter().find(|t| t.id == self.active);
-        self.terminal = front.filter(|t| t.kind == TERMINAL).map(|t| t.id.clone());
-        if let Some(t) = front.filter(|_| self.terminal.is_some()) {
-            let back = self
-                .tabs
-                .iter()
-                .find(|o| o.id == t.opener && o.kind != TERMINAL);
-            self.active = back.map_or(CHAT.into(), |o| o.id.clone());
-        }
-    }
 }
 
 fn file(data: &Path, id: &str) -> PathBuf {
@@ -167,7 +152,7 @@ fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
 }
 
 fn state(tabs: &Tabs) -> Value {
-    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "terminal": tabs.terminal, "reveal": tabs.reveal})
+    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "reveal": tabs.reveal})
 }
 
 /// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> [<title>] | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> |
@@ -226,6 +211,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 } else {
                     // One preview at a time: a closed one comes back kept if another is open.
                     tab.preview &= !now.tabs.iter().any(|t| t.preview);
+                    tab.made = (tab.kind == TERMINAL).then(brigadier_frames::log::now_ms);
                     now.active = tab.id.clone();
                     let index = index.min(now.tabs.len());
                     now.tabs.insert(index, tab);
@@ -251,12 +237,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 now.active = same;
             } else {
                 if !now.exists(tab) {
-                    // A terminal goes last: off the strip, its panel lists them as opened.
-                    let index = if kind == TERMINAL {
-                        now.tabs.len()
-                    } else {
-                        now.beside(crate::has(args, "--behind"))
-                    };
+                    let index = now.beside(crate::has(args, "--behind"));
+                    let made = (kind == TERMINAL).then(brigadier_frames::log::now_ms);
                     let opener = now.active.clone();
                     let id = tab.to_string();
                     now.tabs.insert(
@@ -266,6 +248,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                             kind,
                             opener,
                             target,
+                            made,
                             ..Tab::default()
                         },
                     );
@@ -437,9 +420,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "close-others" => {
             let tab = arg(args, 3)?;
             if now.exists(tab) {
-                // Terminals stay: the app shows them in a panel, not among the tabs.
                 for at in (0..now.tabs.len()).rev() {
-                    if now.tabs[at].id != tab && now.tabs[at].kind != TERMINAL {
+                    if now.tabs[at].id != tab {
                         now.remove(at);
                     }
                 }
@@ -463,13 +445,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         _ => return Err(io::Error::other(USAGE)),
     }
-    // A terminal shows in its panel, behind or not: what's in front stays as it was.
-    now.front_terminal();
     crate::has(args, "--behind").then(|| now.active.clone_from(&was.active));
     now.reveal = now.reveal.take().filter(|tab| *tab == now.active);
     now.regroup(id);
-    // Brought to the front again, it's said again: the user may have hidden the panel since, or scrolled off its line.
-    if now != was || migrated || now.terminal.is_some() || now.reveal.is_some() {
+    // Brought to the front again, it's said again: the user may have scrolled off its line.
+    if now != was || migrated || now.reveal.is_some() {
         now.rev = was.rev + 1;
         write(&path, &now)?;
         terminal::closed(data, &was, &now);

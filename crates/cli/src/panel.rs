@@ -46,8 +46,6 @@ impl Chat {
 struct App {
     rev: u64,
     width: Option<u32>,
-    /// The terminal panel's, one for the whole app too.
-    height: Option<u32>,
     homes: BTreeMap<String, Chat>,
 }
 
@@ -100,29 +98,26 @@ fn all(data: &Path) -> Value {
             owners.insert(id.into(), state(&chat));
         }
     }
-    json!({"ok": true, "wrev": app.rev, "width": app.width, "height": app.height, "owners": owners})
+    json!({"ok": true, "wrev": app.rev, "width": app.width, "owners": owners})
 }
 
-/// `panel` (every chat's) | `panel width|height <px>` | `panel <owner> [open on|off] [cards <a,b>|none]
+/// `panel` (every chat's) | `panel width <px>` | `panel <owner> [open on|off] [cards <a,b>|none]
 /// [device on|off] [view summary|plan|files|device]`, `owner` a session or a Home draft. A view opens
 /// it: the device to itself, a card added to those shown.
 pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let Some(owner) = args.get(1).map(String::as_str) else {
         return Ok(all(data));
     };
-    if owner == "width" || owner == "height" {
+    if owner == "width" {
         let px: u32 = (arg(args, 2)?.parse().ok())
             .filter(|w| (1..10_000).contains(w))
             .ok_or_else(|| io::Error::other(USAGE))?;
         let _lock = projects::lock(data, "panel.lock")?;
         let mut app: App = read(&data.join(FILE));
-        match owner {
-            "width" => app.width = Some(px),
-            _ => app.height = Some(px),
-        }
+        app.width = Some(px);
         app.rev += 1;
         write(&data.join(FILE), &app)?;
-        return Ok(json!({"ok": true, "wrev": app.rev, "width": app.width, "height": app.height}));
+        return Ok(json!({"ok": true, "wrev": app.rev, "width": app.width}));
     }
     let home = is_home(owner)?;
     // A session's holds its lifecycle lock, as its tabs do, so it never lands on one being deleted [D35].

@@ -121,7 +121,10 @@ pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<bool, 
                     wide = true;
                 }
             }
-            (Some("image" | "paste"), _) => plain(part["attachmentId"].as_str().ok_or(REFUSED)?)?,
+            (Some("pick"), _) if part["attachmentId"].is_null() => {}
+            (Some("image" | "paste" | "pick"), _) => {
+                plain(part["attachmentId"].as_str().ok_or(REFUSED)?)?
+            }
             (Some("command" | "element" | "design" | "quote"), _) => {}
             _ => return Err(REFUSED),
         }

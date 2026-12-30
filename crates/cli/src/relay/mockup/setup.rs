@@ -3,11 +3,33 @@
 
 use super::detect::{App, detect_app, detect_at};
 use crate::workers::git;
+use brigadier_core as core;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 pub(super) const FOLDER: &str = "mockup-fixtures";
+
+/// Refuses a `--dir` that `owner`'s set can't be drawn in, before anything of the set is made.
+pub(super) fn check(data: &Path, owner: &str, dir: Option<&str>) -> Result<(), String> {
+    let Some(dir) = dir else { return Ok(()) };
+    let spec = core::load(data, owner).map_err(|_| "Could not load your session.")?;
+    let cwd = Path::new(&spec.cwd);
+    inside(cwd, &cwd.join(dir)).map_err(|e| e.to_string())
+}
+
+/// Any agent may run this without asking, so it writes only inside its own folder, `cwd`.
+fn inside(cwd: &Path, p: &Path) -> io::Result<()> {
+    let cwd = cwd.canonicalize()?;
+    match p.canonicalize() {
+        Ok(at) if at.is_dir() && at.starts_with(&cwd) => Ok(()),
+        _ => Err(io::Error::other(format!(
+            "{} must be a folder that is there, inside {}.",
+            p.display(),
+            cwd.display()
+        ))),
+    }
+}
 
 /// The folder `name` to draw a set in, made in the web app in `dir`, else in the one found in
 /// `cwd`, else in `cwd` itself; and what its agent is to know of the app.
@@ -30,19 +52,13 @@ pub(super) fn folder(
 }
 
 fn make(cwd: &Path, root: &Path, app: Option<&App>, name: &str) -> io::Result<(PathBuf, String)> {
-    // Any agent may run this without asking, so it writes only inside its own folder.
-    let cwd = cwd.canonicalize()?;
-    let inside = |p: &Path| match p.canonicalize()?.starts_with(&cwd) {
-        true => Ok(()),
-        false => Err(io::Error::other("it must be inside your session's folder.")),
-    };
-    inside(root)?;
+    inside(cwd, root)?;
     let fixtures = root.join(FOLDER);
     fs::create_dir_all(&fixtures)?;
-    inside(&fixtures)?;
+    inside(cwd, &fixtures)?;
     let folder = fixtures.join(name);
     fs::create_dir_all(&folder)?;
-    inside(&folder)?;
+    inside(cwd, &folder)?;
     let kept_out = exclude(&fixtures)?;
     let mut text = match app {
         Some(a) => format!("The project's app: {} ({}).", a.root.display(), a.kit),

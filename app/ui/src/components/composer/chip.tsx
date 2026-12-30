@@ -20,9 +20,9 @@ import { createContext, type ReactNode, useContext } from "react";
 
 import { designCommentAt } from "../../../../shared/chips";
 import { cx } from "../cx";
-import { Comment, Quote } from "../../icons";
+import { Comment, Cursor, Quote } from "../../icons";
 import { MentionedWorker } from "../../workers/live";
-import { InlineAttachment, TileRemove } from "./attachments";
+import { AttachmentsContext, ChipNumbers, heldUrl, InlineAttachment, TileRemove } from "./attachments";
 import { type Chip, chipText } from "./draft";
 import { COMMAND_TONES, CommandKindIcon, fileTone, MentionKindIcon, NOTE_TONE, noteName } from "./kind-icons";
 import type { SlashCommand } from "./menus";
@@ -64,6 +64,7 @@ export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => 
         <span className="text-link"><Comment aria-hidden className="mr-0.5 inline-block size-icon-sm align-icon" />{designCommentAt(chip)}</span> {chip.text}
       </span>
     );
+  if (chip.kind === "pick") return <PickedChip chip={chip} onOpen={onOpen} onRemove={onRemove} />;
   // Part of a mockup, from before they were commented on in place: its words.
   if (chip.kind === "element") return <span data-slot="composer-chip" className="text-link">{chip.label}</span>;
   if (chip.kind === "quote")
@@ -100,6 +101,34 @@ export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => 
   ) : (
     <span data-slot="composer-chip" className={cx(line, tone)}>
       {content}
+    </span>
+  );
+}
+
+/** A part of a web page the user picked: its crop, its number and name, then their words on it, which read on. */
+function PickedChip({ chip, onOpen, onRemove }: { chip: Extract<Chip, { kind: "pick" }>; onOpen?: (kind: OpenKind, id: string) => void; onRemove?: () => void }) {
+  const crop = "attachmentId" in chip ? chip.attachmentId : undefined;
+  const url = useContext(AttachmentsContext).get(crop ?? "")?.url;
+  const n = useContext(ChipNumbers).get(chip.id);
+  const face = (
+    <span className="inline-flex min-w-0 items-center gap-1 pe-0.5">
+      {url ? <img src={heldUrl(url)} alt="" draggable={false} className="size-icon-md shrink-0 rounded-xs object-cover" /> : <Cursor aria-hidden className="size-icon-sm shrink-0" />}
+      <span className="truncate">{`Pick${n ? ` ${n}` : ""} · ${chip.name}`}</span>
+    </span>
+  );
+  return (
+    <span>
+      <span data-slot="inline-pick" title={chip.name} className="inline-flex max-w-full items-center gap-0.5 rounded-control border border-border bg-muted p-0.5 align-top text-label text-foreground">
+        {crop && onOpen ? (
+          <button type="button" onClick={() => onOpen("image", crop)} className="inline-flex min-w-0 cursor-pointer items-center rounded-sm focus-visible:focus-ring">
+            {face}
+          </button>
+        ) : (
+          face
+        )}
+        {onRemove && <TileRemove small label={`Remove pick of ${chip.name}`} onClick={onRemove} />}
+      </span>
+      {chip.note && ` ${chip.note}`}
     </span>
   );
 }

@@ -1,6 +1,6 @@
 import { type RefObject, type SVGProps, useEffect, useId, useRef, useState } from "react";
 
-import { barBox, columnsAt, COLUMN_GAP, CORE_ENTRIES, FIRST_COLUMN_X, LAST_COLUMN_X, REST, type Spin, SPECTRUM_STOPS, spectrumShift, spinStep, STRIPES } from "../../../shared/brand-mark";
+import { barBox, columnsAt, COLUMN_GAP, CORE_ENTRIES, CORE_RADIUS, FIRST_COLUMN_X, LAST_COLUMN_X, REST, type Spin, SPECTRUM_STOPS, spectrumShift, spinStep, STRIPES } from "../../../shared/brand-mark";
 import { PROJECT_SPECTRUM } from "../../../shared/projects";
 import { cx } from "../components/cx";
 import { easeInOut, easeOut, INTRO_BEAT, INTRO_DROP, INTRO_T, seg } from "./intro-canvas";
@@ -27,6 +27,7 @@ function useDirectSpin(
   gradRef: RefObject<SVGLinearGradientElement | null>,
   spinning: boolean,
   spectrum: boolean,
+  round: boolean,
   enabled: boolean,
 ): void {
   const spinningRef = useRef(spinning);
@@ -40,7 +41,7 @@ function useDirectSpin(
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 
     const apply = (s: Spin) => {
-      columnsAt(s, spectrum).forEach(({ x, stripe, core }, i) => {
+      columnsAt(s, spectrum, round).forEach(({ x, stripe, core }, i) => {
         setRect(stripeRefs.current[i] ?? null, x, 4.4, stripe);
         setRect(coreRefs.current[i] ?? null, x, 9.6, core);
       });
@@ -91,7 +92,7 @@ function useDirectSpin(
       io?.disconnect();
       stop();
     };
-  }, [spinning, spectrum, enabled, svgRef, stripeRefs, coreRefs, gradRef]);
+  }, [spinning, spectrum, round, enabled, svgRef, stripeRefs, coreRefs, gradRef]);
 }
 
 /** A vertical bar with round ends centred on (`cx`, 128); one shorter than it is wide narrows to a dot. */
@@ -126,16 +127,17 @@ function SmallCut({ size }: { size: number }) {
 /**
  * `pixels`: the size it's drawn at, when small, to draw the small cut for that grid instead of the master. `under2x`: the
  * same, only on screens under 2x (Windows and Linux at 100-150%), where a CSS pixel is not a whole number of device
- * pixels, so the cut is laid on the device's grid; at 2x and up the master draws.
+ * pixels, so the cut is laid on the device's grid; at 2x and up the master draws. `round`: it stays a disc as it turns.
  */
 export function BrigadierMark({
   spinOnHover = false,
   spinning = false,
   spectrum = false,
+  round = false,
   pixels,
   under2x,
   ...props
-}: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; spinning?: boolean; spectrum?: boolean; pixels?: number; under2x?: number }) {
+}: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; spinning?: boolean; spectrum?: boolean; round?: boolean; pixels?: number; under2x?: number }) {
   // shortcut: read at render, so a window dragged to a screen of another scale redraws it on its next render.
   const ratio = typeof window !== "undefined" && typeof window.devicePixelRatio === "number" ? window.devicePixelRatio : 2;
   const small = pixels ?? (ratio < 2 ? under2x : undefined);
@@ -147,7 +149,7 @@ export function BrigadierMark({
   const gradRef = useRef<SVGLinearGradientElement | null>(null);
   const stripeRefs = useRef<(SVGRectElement | null)[]>([]);
   const coreRefs = useRef<(SVGRectElement | null)[]>([]);
-  useDirectSpin(svgRef, stripeRefs, coreRefs, gradRef, spinning || (spinOnHover && hovered), spectrum, !grid);
+  useDirectSpin(svgRef, stripeRefs, coreRefs, gradRef, spinning || (spinOnHover && hovered), spectrum, round, !grid);
   const fill = spectrum ? `url(#${gradId})` : "currentColor";
   const mark = (
     <svg
@@ -174,7 +176,7 @@ export function BrigadierMark({
       ) : (
         <>
           {columnsAt(REST, false).map(({ column, x, stripe }, i) => bar(`s${column}`, x, 4.4, stripe, fill, (el) => { stripeRefs.current[i] = el; }))}
-          <circle cx={128} cy={128} r={59} fill={fill} />
+          <circle cx={128} cy={128} r={CORE_RADIUS} fill={fill} />
           {columnsAt(REST, false).map(({ column, x, core }, i) => bar(`c${column}`, x, 9.6, core, fill, (el) => { coreRefs.current[i] = el; }))}
         </>
       )}
@@ -186,7 +188,7 @@ export function BrigadierMark({
 
 
 /**
- * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars, waving on the drop
+ * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars round its solid core, waving on the drop
  * and lighting up left to right across the ten project colours one beat later (89 BPM), brightening
  * on each beat, then draining back to white as the mark glides up. `loop` is Home's: its colours sweep
  * in and stay, it waves a while and stands still, and waves again each time the user comes back. With
@@ -433,6 +435,7 @@ export function IntroMark({
               rx={4.8}
             />
           ))}
+          <circle cx={128} cy={128} r={CORE_RADIUS} fill="currentColor" />
         </mask>
       </defs>
       <g mask={`url(#${maskId})`}>
@@ -448,6 +451,8 @@ export function IntroMark({
               y={-16}
               width={right - left}
               height={288}
+              // On whole pixels, so no seam shows between two strips across the core.
+              shapeRendering="crispEdges"
               fill={`url(#${gradId})`}
               fillOpacity={home && (still || coloured) ? 1 : 0}
             />

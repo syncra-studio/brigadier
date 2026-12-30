@@ -6,8 +6,10 @@ use serde_json::Value;
 use std::io;
 use std::path::Path;
 
-/// Most of a tool's input or output, or a failure's, kept in an entry; the log keeps all of it.
+/// Most of a tool's input or a failure's kept in an entry; the log keeps all of it.
 const CAP: usize = 1000;
+/// Most of a tool's output indexed for search, so sizes/logs/captured text stay searchable.
+const OUT_CAP: usize = 16_000;
 /// Most of one pasted text an entry carries for search and read.
 const PASTE: usize = 16_000;
 
@@ -197,7 +199,7 @@ fn returned(item: &Value, at: &str) -> Option<Entry> {
         at: at.to_string(),
         from: "output",
         who: String::new(),
-        text: capped(out.trim_end()),
+        text: upto(out.trim_end(), OUT_CAP),
         files: paths(&item["changes"]),
         ts: item["ts"].as_u64().unwrap_or(0),
         sent: vec![],

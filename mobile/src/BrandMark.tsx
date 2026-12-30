@@ -3,7 +3,7 @@
 // turn as the agent works, then coast to rest [D187].
 import { useEffect, useReducer, useRef } from "react";
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { barBox, columnsAt, REST, type Spin, SPECTRUM_STOPS, spectrumShift, spinStep } from "../../app/shared/brand-mark";
+import { barBox, columnsAt, CORE_RADIUS, REST, type Spin, SPECTRUM_STOPS, spectrumShift, spinStep } from "../../app/shared/brand-mark";
 import { color, colorOf } from "./theme";
 
 export function BrigadierMark({ width, height, size = width ?? 24, color: ink = color.foreground, spinning = false, spectrum = false }: { width?: number; height?: number; size?: number; color?: string; spinning?: boolean; spectrum?: boolean }) {
@@ -38,7 +38,7 @@ export function BrigadierMark({ width, height, size = width ?? 24, color: ink = 
         </Defs>
       )}
       {columns.map(({ column, x, stripe }) => <Rect key={`s${column}`} fill={fill} {...barBox(x, 4.4, stripe)} />)}
-      <Circle cx={128} cy={128} r={59} fill={fill} />
+      <Circle cx={128} cy={128} r={CORE_RADIUS} fill={fill} />
       {columns.map(({ column, x, core }) => <Rect key={`c${column}`} fill={fill} {...barBox(x, 9.6, core)} />)}
     </Svg>
   );

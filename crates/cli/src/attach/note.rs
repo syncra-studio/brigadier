@@ -24,7 +24,7 @@ use brigadier_core::{self as core, check_id, message::MAX_BYTES, projects};
 use chat::{
     all_chats, bound, chat_of, chats_of, home_pick, resave, session_pick, set_chats, start_args,
 };
-pub(crate) use chat::{chats_in, drop_chat, drop_chats};
+pub(crate) use chat::{chats_in, drop_chats, sweep as sweep_notes};
 use flags::Flags;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -304,7 +304,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok(reply)
         }
         "write" => {
-            let ((home, path), head, body) = (at(arg(args, 3)?)?, arg(args, 4)?, arg(args, 5)?);
+            let (note, head, body) = (arg(args, 3)?, arg(args, 4)?, arg(args, 5)?);
+            let (home, path) = at(note)?;
             let mut text = join(head, body);
             if text.len() as u64 > MAX_BYTES {
                 return Ok(json!({"ok": false, "error": "This note is too long to keep."}));
@@ -332,6 +333,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             images::dropped(&path, &now, &text);
             if text.trim().is_empty() {
                 remove(&path)?;
+                chat::emptied(&home, note)?;
             } else {
                 fs::create_dir_all(&home)?;
                 core::write_atomic(&path, text.as_bytes())?;
@@ -353,13 +355,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         json!({"ok": false, "error": "This note is still moving. Try again on your Mac."}),
                     );
                 }
-                drop_chat(data, &home, note)?;
-                images::remove(&path)?;
-                remove(&path)?;
-                list::pin(&home, note, false)?;
-                list::invalidate(&path);
+                chat::delete(data, &home, note, &path)?;
+            } else {
+                crate::pins::drop_note(data, note)?;
             }
-            crate::pins::drop_note(data, note)?;
             Ok(json!({"ok": true}))
         }
         "image" => {

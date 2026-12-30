@@ -30,30 +30,12 @@ pub use model::{
     mark_superseded, sort_efforts,
 };
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
-pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
+pub use setup::{Can, Launch, Timing, base_env, cli_home, memory, probe, probe_as, setup, version};
 pub use shell::shell_step;
 
 use crate::Run;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
-
-pub struct Launch {
-    pub argv: Vec<String>,
-    pub env: Vec<(String, String)>,
-    /// Long-lived children read later messages from stdin.
-    pub keep_stdin: bool,
-    /// Bytes written right after spawn: the first message, for children that read stdin.
-    pub input: Option<String>,
-}
-
-pub struct Timing {
-    /// Silence shorter than this still reads as working.
-    pub silent_ms: u64,
-    /// Silence longer than this, with no tool running, reads as stalled.
-    pub stall_ms: u64,
-    /// A delivered message with no sign of a turn after this reads as not started.
-    pub no_start_ms: u64,
-}
 
 /// How a CLI keeps more than one account apart [D51]: one home folder per extra account, named by
 /// its own variable, so each login stays in its own home and nothing is copied or shared.
@@ -73,25 +55,6 @@ pub struct Accounts {
     /// Sign-in kinds (`Check::how`) the home keeps apart; any other is refused [D51].
     pub kinds: &'static [&'static str],
     pub trust: Option<crate::trust::Trust>,
-}
-
-/// What an adapter's CLI can do beyond a message [D109, D129, D170]: steer a running turn, stop
-/// one without ending the process, resume a conversation, and its permission levels out of
-/// `ask` | `auto` | `full`, most restrictive first. Empty levels: the CLI runs as it always has.
-pub struct Can {
-    pub steer: bool,
-    pub stop: bool,
-    pub resume: bool,
-    pub levels: &'static [&'static str],
-}
-
-impl Can {
-    pub const ALL: Can = Can {
-        steer: true,
-        stop: true,
-        resume: true,
-        levels: &["ask", "auto", "full"],
-    };
 }
 
 /// How a control message reaches the agent: the adapter owns the channel; the host owns the
@@ -114,22 +77,6 @@ pub enum Retune {
     Confirm(Delivery, Vec<String>),
     /// The child is started again on the same conversation.
     Restart,
-}
-
-/// What a turn runs with, as its input frame records it.
-pub fn setup(spec: &Run) -> Value {
-    let mut setup = json!({"model": spec.model, "effort": spec.effort, "level": spec.level});
-    // Only where on, so a setup without them reads as before; a worker's asks go to its parent
-    // [D131]. A plan reviewer's go to the user, as a session's: its author is held on that plan
-    // while it lives, so it can't answer them [D395, D355].
-    let reviewer = spec.opts.contains_key("plan_review");
-    let on = [("fast", spec.fast), ("worker", spec.naked && !reviewer)];
-    (on.iter().filter(|k| k.1)).for_each(|(k, _)| setup[*k] = true.into());
-    // Its subagents' allowlist, launch-only, so a change restarts an idle child [D376].
-    if let Some(models) = &spec.ruled.models {
-        setup["allowed"] = models.clone().into();
-    }
-    setup
 }
 
 /// An inbox agent's answer to a change of a row it took in first: that row is sent [D65 Q19].
@@ -258,6 +205,11 @@ pub trait Adapter: Sync {
     }
     /// Its CLI's own helper processes, by name: never work the agent left running [D105].
     fn helpers(&self) -> &[&str] {
+        &[]
+    }
+    /// Those of `helpers` that hold nothing between turns, so a quiet agent may close with them up;
+    /// what runs under one still counts.
+    fn spare_helpers(&self) -> &[&str] {
         &[]
     }
     /// True when this command line is one of its CLI's own helpers that a name alone can't tell apart.
@@ -478,11 +430,28 @@ pub trait Adapter: Sync {
     fn api_host(&self) -> Option<String> {
         None
     }
+    /// Whether `ask_once` is supported for one-shot helper prompts.
+    fn can_ask_once(&self) -> bool {
+        false
+    }
+    /// One-shot text-only prompt on `spec`'s model/login with tools off, `system` file, and `stop`.
+    fn ask_once(
+        &self,
+        _: &Run,
+        _: &Path,
+        _: &Path,
+        _: &str,
+        _: u64,
+        _: &std::sync::atomic::AtomicBool,
+    ) -> Option<AskResult> {
+        None
+    }
 }
 
+/// One-shot helper reply (or model error) plus token usage by model and kind.
+pub type AskResult = Result<(Result<String, String>, Value), String>;
 /// A default job's entry: (job id, model id or family, effort, rank where lower goes first).
 pub type Seed = (&'static str, &'static str, Option<&'static str>, u8);
-
 pub fn all() -> [&'static dyn Adapter; 5] {
     [
         &fake::Fake,
@@ -492,7 +461,6 @@ pub fn all() -> [&'static dyn Adapter; 5] {
         &antigravity::Antigravity,
     ]
 }
-
 pub fn get(name: &str) -> Option<&'static dyn Adapter> {
     all().into_iter().find(|a| a.name() == name)
 }

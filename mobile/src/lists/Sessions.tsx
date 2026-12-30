@@ -259,8 +259,8 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     },
   });
 
-  // Search unmounts the pager. Give each mount its starting offset, then leave swipes alone.
-  const searching = Boolean(needle);
+  // Search unmounts the pager, and a computer not read yet has no spaces to page: one list then, which says so. Give each mount its starting offset, then leave swipes alone.
+  const searching = Boolean(needle) || !slides.length;
   const initialOffset = useMemo(() => ({ x: activeIndex * width, y: 0 }), [searching, width]);
   useLayoutEffect(() => {
     if (searching || width <= 0) return;
@@ -408,7 +408,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   return (
     <View style={{ flex: 1, backgroundColor: color.ground }}>
       <SpaceGroundPager slides={spaceList.length ? spaceList : [{ ...FIRST_SPACE, mac: "" }]} progress={progress} />
-      {needle ? (
+      {searching ? (
         renderSlideList(currentKey, selectedSpace)
       ) : (
         <Reanimated.ScrollView

@@ -9,14 +9,12 @@ import { Input } from "../components/input";
 import { Popover, PopoverContent } from "../components/popover";
 import { MAC } from "../device/menus";
 import { pressOf } from "../shortcuts";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Sparkle, Spinner, X } from "../icons";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Spinner, X } from "../icons";
 import { daemonRun } from "../session/composer";
 import { answeringSource, SessionApprovals, useDecisions } from "../session/decisions";
-import { HOME_DRAFT } from "../session/draft";
 import { findInPage, findLabel, takeOpened, useBrowserFind } from "./find";
-import { selectTab, type Tab } from "../shell/tab-store";
+import { selectTab } from "../shell/tab-store";
 import { webAddress } from "./address";
-import { giveTabToChat } from "./give";
 import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } from "./pause";
 import { dismissBlocked, useBrowserPage } from "./pages";
 import { INSET, usePageVisible } from "./save-prompt";
@@ -271,21 +269,13 @@ export function TabApprovals({ owner, id }: { owner: string; id: string }) {
   );
 }
 
-/** One click between a tab's page and its session: Give to Brigadier on the user's own web page, Chat on an agent's. */
-export function ChatHandoffButton({ owner, tab, url }: { owner: string; tab: Tab; url: string }) {
-  if (owner === HOME_DRAFT) return null;
-  if (tab.driver)
-    return (
-      <Button size="sm" variant="ghost" className="shrink-0" onClick={() => selectTab(owner, "chat")}>
-        <Chat />
-        Chat
-      </Button>
-    );
-  if (!/^https?:/i.test(url)) return null;
+/** From an agent's tab to its session's chat. */
+export function ToChatButton({ owner }: { owner: string }) {
   return (
-    <TooltipIconButton tooltip="Give to Brigadier" size="icon-md" className="shrink-0 rounded-capsule" onClick={() => giveTabToChat(owner, tab.id)}>
-      <Sparkle />
-    </TooltipIconButton>
+    <Button size="sm" variant="ghost" className="shrink-0" onClick={() => selectTab(owner, "chat")}>
+      <Chat />
+      Chat
+    </Button>
   );
 }
 

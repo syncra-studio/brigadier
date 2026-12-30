@@ -3,11 +3,12 @@
 
 use super::super::{Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
 use crate::Run;
+use brigadier_frames::spawn::{Tree, grouped, windowless};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{ChildStdin, Stdio};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
@@ -19,9 +20,9 @@ const CLIENT: &str = "brigadier";
 /// One request's result, or the server's error message; the same for no answer in time.
 type Call<'a> = &'a mut dyn FnMut(&str, Value) -> Result<Value, String>;
 
-/// An app-server of its own, ended when dropped.
+/// An app-server of its own, ended when dropped, a wrapper's real one too.
 struct Server {
-    child: Child,
+    _child: Tree,
     stdin: ChildStdin,
     rx: Receiver<Value>,
     id: u64,
@@ -32,20 +33,20 @@ struct Server {
 impl Server {
     /// Started and initialized within `deadline`; None when it wouldn't.
     fn start(spec: &Run, exe: &Path, cwd: &Path, deadline: Instant) -> Option<Server> {
-        let mut child = brigadier_frames::spawn::windowless(exe)
+        let mut command = windowless(exe);
+        command
             .args(["app-server"])
             .env_clear()
             .envs(base_env(spec, exe, &[]))
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let (stdin, out) = (child.stdin.take(), child.stdout.take());
+            .stderr(Stdio::null());
+        let mut child = Tree(grouped(&mut command).ok()?);
+        let (stdin, out) = (child.0.stdin.take(), child.0.stdout.take());
         let (tx, rx) = channel::<Value>();
         let mut server = Server {
-            child,
+            _child: child,
             stdin: stdin?,
             rx,
             id: 0,
@@ -95,13 +96,6 @@ impl Server {
                 None => v.get("result").cloned().ok_or_else(|| late(self)),
             };
         }
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 

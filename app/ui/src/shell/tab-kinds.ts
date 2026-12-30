@@ -31,9 +31,9 @@ export const TAB_KINDS = {
 export type TabKind = keyof typeof TAB_KINDS;
 /**
  * `target`: a file tab's path, the worker or subagent the Agents tab shows (none: the one it picks) [D80], an attachment's `<id>/<name>` [D2104], a note's id [D244], a browser tab's page, a mockups tab's feature id (none: the front feature). A file tab also has the line last asked for, and whether it's
- * the preview the next file takes; a browser tab its profile, none for the default one.
+ * the preview the next file takes; a browser tab its profile, none for the default one; a terminal, when it was opened (`made`).
  */
-export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean };
+export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean; made?: number };
 /** The tab group a browser tab is in: its agent's own [D793]. */
 export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind === "browser" ? tab.driver : undefined);
 /** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */

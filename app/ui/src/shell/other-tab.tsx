@@ -18,12 +18,12 @@ import { useBoardOf } from "../mockup/board";
 import { BoardTabMark } from "../mockup/board-card";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import type { Place } from "../../../shared/pins";
-import { tabName } from "../../../shared/tabs";
+import { tabName, terminalName } from "../../../shared/tabs";
 import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
 import { useNoteEmoji, useNoteProject, useNoteTitle } from "./note-tab";
 import { endOf } from "./tab-drag";
 import { TabGroupItems } from "./tab-group";
-import { groupOf, HOME, justOpened, keepTab, reopenTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
+import { groupOf, HOME, justOpened, keepTab, reopenTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabs, useTabsProject } from "./tab-store";
 
 export { tabName };
 
@@ -155,7 +155,9 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   const mockupUnread = useBoardOf(owner, (board) => tab.kind === "mockups" && !selected && !!board?.unseen, mockupFeature);
   const feature = useBoardOf(owner, (board) => (tab.kind === "mockups" && board?.title) || "", mockupFeature);
   const mockupLabel = useBoardOf(owner, (board) => (tab.kind === "mockups" ? boardTabTitle(board, mockupUnread) : ""), mockupFeature);
-  const name = tab.kind === "note" ? note : tab.kind === "notes" || tab.kind === "scheduled" ? TAB_KINDS[tab.kind].name : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
+  // Several terminals are told apart by number.
+  const { tabs } = useTabs(owner);
+  const name = tab.kind === "note" ? note : tab.kind === "terminal" ? terminalName(tab.id, tabs) : tab.kind === "notes" || tab.kind === "scheduled" ? TAB_KINDS[tab.kind].name : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = knownNoteProject ?? (owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? ""));
   // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab and a page not on the web, none.

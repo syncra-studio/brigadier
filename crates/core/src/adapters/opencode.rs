@@ -2,6 +2,7 @@
 //! never the owner's own service [D86, D159]. It uses OpenCode's own store, so a key the user saved there
 //! works in every session, and delete removes the session through OpenCode itself [D35, D89].
 
+mod ask;
 mod commands;
 mod control;
 mod events;
@@ -22,7 +23,7 @@ use brigadier_frames::system::{home_path, run as bounded, s, sha1, uuid};
 use control::{answers, before_2, message, model_ref, rules, stopped};
 use events::tool_use;
 use serde_json::{Value, json};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub struct OpenCode;
@@ -169,6 +170,30 @@ impl Adapter for OpenCode {
             .collect()
     }
 
+    fn can_ask_once(&self) -> bool {
+        true
+    }
+    fn ask_once(
+        &self,
+        spec: &Run,
+        cwd: &Path,
+        system: &Path,
+        text: &str,
+        secs: u64,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Option<super::AskResult> {
+        Some(ask::ask_once(
+            spec,
+            &self.exe()?,
+            cwd,
+            system,
+            text,
+            secs,
+            &self.keys(),
+            stop,
+        ))
+    }
+
     /// Signed in means a saved account (`auth list`); usable means `models` lists something for
     /// this folder: a saved or variable key, a local server it found, or its free models.
     fn check(&self, _spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
@@ -235,6 +260,9 @@ impl Adapter for OpenCode {
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]
+    }
+    fn spare_helpers(&self) -> &[&str] {
+        self.helpers()
     }
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
@@ -382,52 +410,14 @@ impl Adapter for OpenCode {
         events
     }
 
-    /// Its commands' output files, as the session recorded them, only ever in its shell folder;
-    /// and the snapshot repo of the session's own worktree. One of a folder others use stays.
+    /// Its commands' output files, only ever in its shell folder, and its snapshot repo.
     fn external(&self, spec: &Run, _resume: &str) -> Vec<PathBuf> {
-        let mut files = vec![];
-        let _ = crate::read(&spec.dir, |item| {
-            if item["kind"] == "external" {
-                files.push(PathBuf::from(s(item, &["path"])));
-            }
-        });
-        files.retain(|p| {
-            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let shell = p.parent().and_then(Path::parent).and_then(Path::file_name);
-            let plain = (p.components()).all(|c| {
-                matches!(
-                    c,
-                    Component::Prefix(_) | Component::RootDir | Component::Normal(_)
-                )
-            });
-            p.is_absolute()
-                && plain
-                && name.starts_with("sh_")
-                && name.ends_with(".out")
-                && shell == Some("shell".as_ref())
-        });
-        files.extend(record::snapshot_dirs(spec));
-        files
+        record::external(spec)
     }
 
-    /// The cheapest its server lists on the session model's own provider, never a free one, which may
-    /// keep what it's sent; None for a session on a free or local model [D1029].
+    /// The cheapest its server lists on the session model's own provider, never a free one [D1029].
     fn cheap(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
-        let provider = |id: &str| id.split_once('/').map(|(p, _)| p.to_string());
-        let own = provider(current?)?;
-        let priced = |id: &str| {
-            models
-                .iter()
-                .find(|m| m.id == id)?
-                .cost
-                .filter(|c| *c > 0.0)
-        };
-        priced(current?)?;
-        (models.iter())
-            .filter(|m| provider(&m.id).as_ref() == Some(&own))
-            .filter_map(|m| Some((m, m.cost.filter(|c| *c > 0.0)?)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(m, _)| m.id.clone())
+        models::cheap(current, models)
     }
 
     /// Its log and its commands' output files, in the session's own data folder: nothing reads
@@ -440,8 +430,7 @@ impl Adapter for OpenCode {
     /// Deletes the session and its child sessions from OpenCode's store; one already gone counts
     /// as deleted. Never touches credentials or other sessions.
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
-        static DELETE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ask::DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match self.run(spec, &["session", "delete", resume]) {
             Err(e) if !e.contains("Session not found") => Err(format!("OpenCode: {}", e.trim())),
             _ => Ok(()),

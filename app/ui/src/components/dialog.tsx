@@ -1,5 +1,5 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
-import { type ComponentProps, type ReactNode, useCallback } from "react";
+import { type ComponentProps, type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 
 import { X } from "../icons";
 import { cx } from "./cx";
@@ -63,13 +63,49 @@ function holdFocus(card: HTMLDivElement | null) {
 }
 
 /**
+ * Reads who has the keyboard as a dialog opens, and answers its `finalFocus` as it goes: back to a field, page or terminal
+ * with its caret, or to a button already showing its ring, else to nothing, so Enter never fires a button that was only
+ * clicked. (A text field always matches `:focus-visible`.)
+ */
+function focusBefore(): (card: HTMLElement | null) => HTMLElement | boolean {
+  const had = document.activeElement;
+  if (!(had instanceof HTMLElement && had.matches(":focus-visible, webview, iframe, [data-own-keys]"))) return () => false;
+  const selection = getSelection();
+  // A field keeps its own caret; a contenteditable's goes to its start on focus.
+  const caret = had.isContentEditable && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+  // A menu's item goes with its menu: Base UI then finds what opened that.
+  const inMenu = had.matches("[data-base-ui-portal] [role^=menuitem]");
+  return (card) => {
+    const now = document.activeElement;
+    // Focus has already gone on, to a chat's composer or the next dialog.
+    if (now && now !== document.body && !card?.closest("[data-base-ui-portal]")?.contains(now)) return false;
+    if (!had.checkVisibility()) return inMenu;
+    // Base UI focuses it in a microtask queued after this one.
+    if (caret) queueMicrotask(() => queueMicrotask(() => {
+      if (document.activeElement !== had) return;
+      selection?.removeAllRanges();
+      selection?.addRange(caret);
+    }));
+    return had;
+  };
+}
+
+/** Mounted only while the dialog is, so its first render comes before anything in the card takes focus. */
+function Popup({ card, finalFocus, ...props }: ComponentProps<typeof BaseDialog.Popup> & { card: RefObject<HTMLElement | null>; finalFocus?: () => boolean }) {
+  const [giveBack] = useState(focusBefore);
+  return <BaseDialog.Popup {...props} finalFocus={() => finalFocus?.() !== false && giveBack(card.current)} />;
+}
+
+/**
  * A large glass sheet over the window, 80% of it (theme.css's sheet-ground), a rail and a page in it (Plugins, a project's settings): DialogContent's
  * `frame`. Its end keeps a strip of its own for the close X, so no page's controls ever sit under or against it.
  */
 export const SHEET_FRAME = "project-dialog sheet-ground gap-0 p-0 pe-11";
 
-type DialogContentProps = Omit<BaseDialog.Popup.Props, "className"> & {
+type DialogContentProps = Omit<BaseDialog.Popup.Props, "className" | "finalFocus"> & {
   className?: string;
+  /** Whether focus goes back to where it was as it closes; `false` when the caller has put it somewhere. */
+  finalFocus?: () => boolean;
   /** A close button in the top corner. */
   showCloseButton?: boolean;
   /** Where the dialog is placed and centred; the window by default. */
@@ -83,8 +119,10 @@ type DialogContentProps = Omit<BaseDialog.Popup.Props, "className"> & {
 /** A centred glass card over the page, dimmed and blurred. */
 export function DialogContent({ className, children, showCloseButton = true, container, frame, top, ...props }: DialogContentProps) {
   const pin = usePinnedTop(container);
+  const own = useRef<HTMLDivElement>(null);
   const ref = useCallback(
     (card: HTMLDivElement | null) => {
+      own.current = card;
       const unpin = top ? undefined : pin(card);
       const release = holdFocus(card);
       return () => {
@@ -102,8 +140,9 @@ export function DialogContent({ className, children, showCloseButton = true, con
         data-slot="dialog-overlay"
         className="fixed inset-0 isolate z-popup bg-dialog-backdrop backdrop-motion"
       />
-      <BaseDialog.Popup
+      <Popup
         ref={ref}
+        card={own}
         data-slot="dialog-content"
         // A caller's own frame beats a plain confirm's small one (theme.css).
         data-frame={frame ? "" : undefined}
@@ -129,7 +168,7 @@ export function DialogContent({ className, children, showCloseButton = true, con
             <X />
           </BaseDialog.Close>
         )}
-      </BaseDialog.Popup>
+      </Popup>
     </BaseDialog.Portal>
   );
 }
@@ -155,7 +194,7 @@ export function DialogDescription({ className, ...props }: Omit<BaseDialog.Descr
  * page's (`page`, a route's) keeps its keys, Back and Forward working in it (titlebar's `blocked`). `focus`: where the keyboard goes
  * as it opens and shuts.
  */
-export function Sheet({ open, onClose, title, page, focus, children }: { open: boolean; onClose: () => void; title: string; page?: boolean; focus?: Pick<BaseDialog.Popup.Props, "initialFocus" | "finalFocus">; children: ReactNode }) {
+export function Sheet({ open, onClose, title, page, focus, children }: { open: boolean; onClose: () => void; title: string; page?: boolean; focus?: Pick<DialogContentProps, "initialFocus" | "finalFocus">; children: ReactNode }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent frame={SHEET_FRAME} data-sheet data-page={page || undefined} {...focus}>

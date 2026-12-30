@@ -59,6 +59,8 @@ pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
         ("checking", None)
     } else if at_work.is_some_and(|n| seen().any(|f| alike(&f.name, n))) {
         ("improving", at_work)
+    } else if at_work.is_none() && !left {
+        ("improving", None)
     } else {
         let name = at_work.or(next);
         let from = |n: &String| its().any(|f| f.from.is_some() && alike(&f.name, n));

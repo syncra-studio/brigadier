@@ -1,15 +1,16 @@
 import { showToast } from "../components/toast";
 import { addChip } from "../panel/chips";
 import { attachInto } from "../session/files";
-import { putBack } from "../session/side";
+import { putChip } from "../session/side";
 import { CHAT, HOME, selectTab, tabAnywhere } from "../shell/tab-store";
 import { changeDev, devOf, elementText, type PickedElement } from "./dev";
 import { agentLetGo, agentShown } from "./hands";
 import { type BrowserBounds, guestOf } from "./layer";
 import { browserPage } from "./pages";
-import { isDriven, userUsed } from "./pause";
+import { driverOf, isDriven, userUsed } from "./pause";
 import { peek } from "./peek";
-import { type DesignChange, type PagePick, withChips } from "../../../shared/chips";
+import type { PagePick } from "../../../shared/chips";
+import { pickPart } from "../../../shared/draft";
 
 /**
  * A Browser tab's Pick and Screenshot (main's browser/browserPick.ts). Pick: the user points at the page and each
@@ -17,8 +18,10 @@ import { type DesignChange, type PagePick, withChips } from "../../../shared/chi
  * while Pick stays on for the next. Screenshot: what shows or the whole page, into the chat or copied.
  */
 
+/** An element of a page, as main knows it (browserPick.ts). */
+type PickedNode = { node: number; process: number };
 /** The element under the pointer: its node, its short name, its box on screen in the page's area, and the page's scroll. */
-export type Spot = { node: number; name: string; box: BrowserBounds; scroll: Scroll };
+export type Spot = PickedNode & { name: string; box: BrowserBounds; scroll: Scroll };
 export type Scroll = { x: number; y: number };
 
 const call = <T>(op: string, id: string, args: Record<string, unknown> = {}) => window.brigadierShell.devtools(op, { guest: guestOf(id), ...args }) as Promise<T>;
@@ -30,53 +33,53 @@ export function failed(cause: unknown, context: "pick" | "shot" = "pick"): void 
   showToast(message.includes("devtools_open") ? devMsg : message, { tone: "error" });
 }
 
-/** Pick on: the tab's agent lets go first, as the user's own use of the page. */
-async function pickOn(id: string): Promise<void> {
-  if (devOf(id).picking) return;
-  // Read before userUsed, which pauses the tab: a paused tab isn't driven.
-  const driven = isDriven(id);
-  userUsed(id);
-  changeDev(id, { picking: true });
-  try {
-    if (driven) await agentLetGo(id);
-    // Esc or Done while the agent let go.
-    if (!devOf(id).picking) return;
+/** Each tab's last hold of its page's debugger, taken or let go: the next waits for it. */
+const holding = new Map<string, Promise<void>>();
+
+/**
+ * Main's picker takes the page's debugger while tab `id` picks in front of the user; answers what lets go of it, so a
+ * tab behind another never keeps it. Pick itself ends only if the page can't be had: DevTools has it, or the agent the
+ * user handed the tab back to.
+ */
+export function holdPick(id: string): () => void {
+  let over = false;
+  const taken = (holding.get(id) ?? Promise.resolve()).then(async () => {
+    if (over) return;
+    if (isDriven(id)) return pickOff(id);
+    if (driverOf(id)) await agentLetGo(id);
+    if (over) return;
     await call("pickOn", id);
-    if (!devOf(id).picking) {
-      // pickOff ran while call("pickOn") was awaiting on main; clean up main's debugger.
-      void call("pickOff", id).catch(() => {});
-      return;
-    }
-    changeDev(id, { pickReady: true });
-  } catch (error) {
-    changeDev(id, { picking: false, pickReady: false });
-    throw error;
-  }
+    if (!over) changeDev(id, { pickReady: true });
+  }).catch((error) => {
+    if (over) return;
+    pickOff(id);
+    failed(error);
+  });
+  holding.set(id, taken);
+  return () => {
+    over = true;
+    if (devOf(id).pickReady) changeDev(id, { pickReady: false });
+    holding.set(id, taken.then(() => call<void>("pickOff", id)).catch(() => {}));
+  };
 }
 
 /** One Esc of Pick's in a tab: what is open in it goes first, then Pick. Peek takes every key itself, so it calls this. */
 export const pickEsc = new Map<string, (id: string) => void>();
 
 export function pickOff(id: string): void {
-  if (!devOf(id).picking) return;
-  changeDev(id, { picking: false, pickReady: false });
-  void call("pickOff", id).catch(() => {});
+  if (devOf(id).picking) changeDev(id, { picking: false, pickReady: false });
 }
 
-export const togglePick = (id: string) => (devOf(id).picking ? pickOff(id) : void pickOn(id).catch(failed));
+/** Turned on, the page is the user's: an agent's tab pauses. */
+export const togglePick = (id: string) => (devOf(id).picking ? pickOff(id) : (userUsed(id), changeDev(id, { picking: true })));
 
-export const spotAt = (id: string, x: number, y: number) => call<Omit<Spot, "box"> & { box: BrowserBounds } | null>("spot", id, { x, y });
-export const scrollOf = (id: string) => call<Scroll>("scroll", id);
+export const spotAt = (id: string, x: number, y: number) => call<Spot | null>("spot", id, { x, y });
+/** Where a picked element is on screen now, and the part of the screen it can show in; null once it is gone. */
+export type Place = { box: BrowserBounds; within: BrowserBounds } | null;
+/** Where the page has scrolled, and each of `nodes` now. */
+export const placesOf = (id: string, nodes: PickedNode[]) => call<{ scroll: Scroll; places: Place[] }>("places", id, { nodes });
 export const wheelOn = (id: string, at: { x: number; y: number; deltaX: number; deltaY: number }) => void call("wheel", id, at).catch(() => {});
-export const describe = (id: string, node: number) => call<PickedElement>("describe", id, { node });
-
-/** An element in Design mode as it is now: its computed styles, its words if it holds only words, its box on screen. */
-export type Designed = { computed: Record<string, string>; text: string | null; box: BrowserBounds };
-/**
- * Node `node` as it was, then the whole edit so far on it, live on the page: `styles` inline and `text` as its words;
- * and reads it back. `end`: "restore" puts it back for good, "keep" leaves the edit, added to the chat.
- */
-export const designOn = (id: string, node: number, styles: Record<string, string> = {}, text?: string, end?: "restore" | "keep") => call<Designed>("design", id, { node, styles, text, end });
+const describe = (id: string, node: number) => call<PickedElement>("describe", id, { node });
 
 /** The chat a tab's things go to: its session's, or the open draft's for a page in front on Home. Peek's go where it opened from. */
 export function chatOf(id: string): string | null {
@@ -163,8 +166,14 @@ export async function takePick(id: string, node: number | null, box: BrowserBoun
   return { picked, crop: await outlined(png, crop, box) };
 }
 
+/**
+ * What each waiting pick is on, by its chip's id, while its page stands: its node, and for a drawn box, the node under
+ * its middle with the box's place from that one's, in CSS pixels.
+ */
+export const pickedOn = new Map<string, PickedNode & { from?: { x: number; y: number } }>();
+
 /** The pick goes into the chat: its crop attached, and its chip with the words the agent reads. */
-export async function keepPick(id: string, taken: Taken, at: { box: BrowserBounds; scroll: Scroll; zoom: number; room: BrowserBounds }, note: string, designChanges?: DesignChange[]): Promise<void> {
+export async function keepPick(id: string, taken: Taken, at: { box: BrowserBounds; scroll: Scroll; zoom: number; room: BrowserBounds; spot: Spot | null }, note: string): Promise<void> {
   const session = chatOf(id);
   if (!session) {
     showToast("There is no chat open to add it to.", { tone: "error" });
@@ -180,14 +189,16 @@ export async function keepPick(id: string, taken: Taken, at: { box: BrowserBound
   const viewport = `${Math.round(at.room.width / at.zoom)}×${Math.round(at.room.height / at.zoom)}`;
   const text = picked ? elementText(picked) : `An area I drew on ${shown}: ${size} at ${Math.round(box.x)},${Math.round(box.y)} from the page's top left, in CSS pixels, in a ${viewport} viewport.`;
   const file = `Pick of ${label.replace(/[^\w.#-]+/g, " ").trim() || "page"}.png`;
-  const ids = attachInto(session, [new File([taken.crop], file, { type: "image/png" })]);
-  const pick: PagePick = { tab: id, url, attachment: ids?.[0] ?? "", file, label, text, note, box, ...(designChanges?.length ? { designChanges } : {}) };
-  // Home's draft carries no chips: the words a chip sends go above what's typed, the crop beside them, if it went.
+  const ids = attachInto(session, [new File([taken.crop], file, { type: "image/png" })], session === HOME);
+  const pick: PagePick = { tab: id, url, attachment: ids?.[0] ?? "", file, label, text, note, box };
+  const chip = crypto.randomUUID();
+  // Home has no tiles for what waits, and a pick with no crop needs none: it goes in the text at once.
   if (session === HOME || !ids?.[0]) {
-    const words = withChips("", [{ kind: "pick", id: "", pick }]);
-    putBack(session, `${ids?.[0] ? words : words.replace(/\n- its crop: .*/, "")}\n`, true);
+    putChip(session, pickPart(chip, pick));
     showToast(`Added pick of ${label} to chat`);
     return;
   }
-  addChip(session, { kind: "pick", id: crypto.randomUUID(), pick });
+  const { spot } = at;
+  if (spot) pickedOn.set(chip, { node: spot.node, process: spot.process, ...(!picked && { from: { x: (at.box.x - spot.box.x) / at.zoom, y: (at.box.y - spot.box.y) / at.zoom } }) });
+  addChip(session, { kind: "pick", id: chip, pick });
 }

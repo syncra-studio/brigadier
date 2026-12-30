@@ -86,9 +86,11 @@ const Opens = ({ image, images, label, className, children }: { image: Shown; im
   </ImagePreview>
 );
 
-/** Several pictures as equal tiles, two rows at most, the last saying how many more. `pictures`: null for one that can't be drawn (yet), whose tile is `other`'s. */
-function Grid({ pictures, label, other, onBroken, className }: { pictures: readonly (Shown | null)[]; label: (at: number) => string | null | undefined; other: (at: number) => ReactNode; onBroken?: (at: number) => void; className?: string }) {
+/** Several pictures as equal tiles, two rows at most, the last saying how many more. `pictures`: null for one that can't be drawn (yet), whose tile is `other`'s, as is one whose file is gone. */
+function Grid({ pictures: given, label, other, className }: { pictures: readonly (Shown | null)[]; label: (at: number) => string | null | undefined; other: (at: number) => ReactNode; className?: string }) {
   const [ref, columns] = useColumns();
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  const pictures = given.map((each) => (each && broken.has(each.url) ? null : each));
   const images = pictures.filter((each) => each !== null);
   const room = columns * 2;
   const more = pictures.length > room ? pictures.length - room + 1 : 0;
@@ -101,7 +103,7 @@ function Grid({ pictures, label, other, onBroken, className }: { pictures: reado
         if (!image) return <Fragment key={at}>{other(at)}</Fragment>;
         return (
           <Opens key={at} image={image} images={images} label={rest ? `Open ${more} more images` : `Open image: ${label(at) || image.name}`} className={cx(TILE, rest && "group bg-fill")}>
-            <img src={image.url} alt="" onError={onBroken && (() => onBroken(pictures.indexOf(image)))} className={cx("size-full animate-fade-in object-cover", rest && "opacity-picker-dim")} />
+            <img src={image.url} alt="" onError={() => setBroken((was) => new Set(was).add(image.url))} className={cx("size-full animate-fade-in object-cover", rest && "opacity-picker-dim")} />
             {rest && <span className="absolute inset-0 flex items-center justify-center text-sm font-medium text-chat-foreground">+{more} more</span>}
           </Opens>
         );
@@ -149,15 +151,13 @@ export function Pictures({ pictures, retry = false }: { pictures: readonly Pictu
 /** Pictures that follow each other in a reply, by their paths, as the same grid: each its square from the start, one that can't be drawn its words in it. */
 export function ReplyPictures({ pictures, owner, keep }: { pictures: readonly Named[]; owner: string; keep: string }) {
   const read = useReplyPictures(owner, keep, pictures.map(({ src }) => src));
-  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
   const revealOf = (at: string | undefined) => (at ? () => revealIn(owner, at) : undefined);
-  const shown = read.map((each) => (each?.size && !broken.has(each.url) ? { name: each.name, url: each.url, reveal: revealOf(each.at) } : null));
+  const shown = read.map((each) => (each?.size ? { name: each.name, url: each.url, reveal: revealOf(each.at) } : null));
   return (
     <div data-slot="reply-image" className="my-3 first:mt-0 last:mb-0">
       <Grid
         pictures={shown}
         label={(at) => pictures[at]!.alt}
-        onBroken={(at) => setBroken((was) => new Set(was).add(shown[at]!.url))}
         other={(at) => (
           <div className={cx(TILE, "flex items-center justify-center bg-fill p-2 text-center text-xs wrap-anywhere")}>
             {read[at] && <ImageWords {...pictures[at]!} onOpen={revealOf(read[at]!.at)} />}

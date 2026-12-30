@@ -193,10 +193,16 @@ function syncChannel(next: boolean): void {
 
 export function serveUpdates(dataDir: string): void {
   applyChannel(readBetaSetting(dataDir));
-  /** A failed check hides nothing already offered or downloaded; one already running is the same check (electron-updater keeps one). */
+  /**
+   * A failed check hides nothing already offered or downloaded; one already running is the same check (electron-updater keeps one).
+   * A release without its update files is still being put up, so it's no update yet.
+   */
   const check = () => {
     syncChannel(readBetaSetting(dataDir));
-    void autoUpdater.checkForUpdates().catch((error: Error) => ready || offer || setStatus({ state: "error", message: firstLine(error) }));
+    void autoUpdater.checkForUpdates().catch(
+      (error: Error & { code?: string }) =>
+        ready || offer || setStatus(error.code === "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" ? { state: "latest" } : { state: "error", message: firstLine(error) }),
+    );
   };
   ipcMain.handle("app-update", state);
   ipcMain.handle("update-status", updateStatus);

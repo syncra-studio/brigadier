@@ -1,6 +1,6 @@
 //! Unified startup & background hygiene sweep: drains `.trash/`, prunes dead Brigadier worktree
 //! registrations pointing under `<data>/sessions/`, cleans stale temp/socket/process-mark files,
-//! `sim-records/` and the simulators no live session uses, removed-project `home-draft-*`, and stale review jobs.
+//! chats of notes that are gone, `sim-records/` and the simulators no live session uses, removed-project `home-draft-*`, and stale review jobs.
 
 use brigadier_core::{self as core, os, projects};
 use std::fs;
@@ -15,6 +15,7 @@ pub fn startup(data: PathBuf) {
         sweep_temp_and_marks(&data);
         sweep_checkout_locks(&data);
         crate::attach::sweep_home(&data);
+        crate::attach::note::sweep_notes(&data);
         crate::workers::prune_reviews(&data);
         crate::sim::startup_sweep(&data);
         prune_project_worktrees(&data);

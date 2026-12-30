@@ -17,8 +17,6 @@
      with while no project is open, graphite (frame-ground). */
   --color-ground: #131314;
   --color-ground-graphite: #838389;
-  /* The pill the tabs sit in (uB9LC). */
-  --color-tab-strip: rgb(0 0 0 / 25%);
   /* Menus, popovers and tooltips: opaque [D655]; the edge, the overlay ring. */
   --color-popover: #2d2d2d;
   --color-popover-edge: rgb(255 255 255 / 12%);
@@ -40,6 +38,8 @@
   /* The chat's title in the titlebar and the front tab's title, white [D196 D44]. */
   --color-chat-title: #ffffff;
   --color-muted-foreground: color-mix(in srgb, var(--color-foreground) 65%, transparent);
+  /* The launch and intro mark, on both apps, and the intro's title. */
+  --color-intro-white: #fff;
   /* A primary button: white, with near-black ink. */
   --color-primary: #ffffff;
   --color-primary-fg: #0d0d0d;
@@ -1866,18 +1866,6 @@
   }
 }
 
-/* Something on a bar or in a list that is only sometimes there: it grows in while data-open. */
-@utility bar-item {
-  display: grid;
-  grid-template-columns: 0fr;
-  opacity: 0;
-  transition: grid-template-columns 200ms var(--ease-standard), opacity 200ms var(--ease-standard);
-  &[data-open] {
-    grid-template-columns: 1fr;
-    opacity: 1;
-  }
-}
-
 /* Space held for the scrollbar whether or not it's needed, so nothing moves when a view starts to scroll. */
 @utility scroll-gutter {
   scrollbar-gutter: stable;
@@ -2613,7 +2601,7 @@
   }
 }
 /* The sidebar's foot (sidebar/bottom.tsx): one stationary row floating over the list's bottom, which scrolls under it;
-   update pills float above while waiting. 8px in from the column's sides, as wide as the rows' hover. */
+   the update pill floats above it. 8px in from the column's sides, as wide as the rows' hover. */
 @utility sidebar-foot {
   position: absolute;
   inset-inline: calc(var(--spacing) * 2);
@@ -2713,7 +2701,7 @@
   color: var(--color-strip-foreground);
 }
 /* The sidebar list runs to the window's foot, under the foot row (sidebar-foot), with room at its end (--foot-room, the
-   foot's 54px, and while update pills float, theirs) so its last row and a space's create/settings page clear it. The
+   foot's 54px, and while the update pill floats, its) so its last row and a space's create/settings page clear it. The
    rows dissolve into the ground behind the foot along a smoothstep, gone above its icons and pills: a mask, so what shows
    through is the ground itself, any space's tint. While there's more to scroll the fade rises a row or so above the
    foot (edge-fade-sidebar's --edge-bottom); at the end, and in a short list, it stays in the empty room. */
@@ -2727,8 +2715,8 @@
 }
 /* On the column itself: a :has() with a child after it restyles every row whenever anything in the window comes or goes. */
 .sidebar-column:has(> [data-float]) {
-  /* Clears the 22px floating pills (20px above the foot) with a 4px cushion. */
-  --foot-lift: 1.5rem;
+  /* Clears the 28px update pill (2px into the foot) with a 4px cushion. */
+  --foot-lift: 1.875rem;
 }
 .sidebar-column > :first-child {
   --foot-float: var(--foot-lift, 0px);
@@ -2750,7 +2738,7 @@
 .sidebar-column [data-space-list] {
   --edge-size-bottom: 3rem;
   scroll-padding-bottom: calc(var(--foot-room) + var(--edge-size-bottom));
-  /* Gone half a rem above the foot's room: behind the icons, and above the pills while they float. */
+  /* Gone half a rem above the foot's room: behind the icons, and above the pill while it floats. */
   --fade-end: calc(var(--foot-room) - var(--spacing) * 2);
   --fade-size: min(var(--edge-bottom) + var(--spacing) * 2, 50% - var(--fade-end));
   mask-image: linear-gradient(
@@ -2765,90 +2753,282 @@
     transparent calc(100% - var(--fade-end))
   );
 }
-/* The update pills, centred over the list just above the foot row's dots: gliding up as they fade in, down as they leave. */
-@utility sidebar-updates-float {
+/* The update pill (sidebar/update-pill.tsx), over the foot row: one surface in every state. Drawn in, it's its marks;
+   opened out, a pill that says one thing; clicked, it stands up where it is, its marks going to the head of their rows
+   and its button to the whole foot. Its places and sizes come in data-*, in pixels. */
+@utility update-pill {
+  --spring: linear(0, 0.07, 0.24, 0.43, 0.61, 0.76, 0.87, 0.95, 1, 1.018, 1.022, 1.018, 1.01, 1.004, 1);
+  /* Its card's most, on a short window. */
+  --most: calc(100dvh - 10rem);
   position: absolute;
-  inset-inline: 0;
-  bottom: calc(100% - var(--spacing) * 0.5);
+  inset-inline: 16px;
+  bottom: calc(100% - 2px);
   z-index: 1;
-  display: flex;
-  justify-content: center;
-  gap: var(--spacing);
+  height: 28px;
   pointer-events: none;
-  transition:
-    translate var(--duration-fold) var(--ease-sidebar),
-    opacity var(--duration-fold) var(--ease-sidebar);
-  & > :not([inert]) {
+  container-type: inline-size;
+  & .update-frame {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: attr(data-width px, 100%);
+    height: attr(data-height px, 28px);
+    max-height: var(--most);
+    translate: -50% 0;
+    border-radius: 14px;
+    overflow: clip;
+    outline: none;
     pointer-events: auto;
-  }
-  &[data-leaving] {
-    opacity: 0;
-    translate: 0 calc(var(--spacing) * 4);
-    & > * {
-      pointer-events: none;
+    transition:
+      width 520ms var(--spring),
+      height 520ms var(--spring),
+      border-radius 520ms var(--spring),
+      scale 420ms var(--spring),
+      opacity 200ms;
+    &[data-mode="none"] {
+      scale: 0;
+      opacity: 0;
+    }
+    &[data-mode="open"] {
+      border-radius: 18px;
     }
   }
-  @starting-style {
+  /* Brigadier's download fills the pill itself. */
+  & .update-fill {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: calc(attr(data-percent type(<number>), 100) * 1%);
+    background: var(--color-fill-hover);
     opacity: 0;
-    translate: 0 calc(var(--spacing) * 4);
+    transition:
+      width 220ms linear,
+      opacity 200ms;
+    &[data-in] {
+      opacity: 1;
+    }
+  }
+  /* The rows and marks: clipped by the frame alone till the card stands, so nothing is cut as it grows. */
+  & .update-list {
+    position: absolute;
+    inset: 0;
+    /* The card's words: each a step down the type scale. */
+    --text-label: 0.75rem;
+    --text-xs: 0.6875rem;
+    --text-2xs: 0.625rem;
+    &[data-open] {
+      bottom: auto;
+      height: min(attr(data-height px, 0px), var(--most) - attr(data-foot px, 0px));
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+      pointer-events: auto;
+    }
+  }
+  & .update-row {
+    --late: attr(data-late ms, 0ms);
+    position: absolute;
+    left: 0;
+    top: attr(data-top px, 0px);
+    width: 100cqw;
+    height: attr(data-height px, 0px);
+    overflow: clip;
+    opacity: 0;
+    translate: 0 10px;
+    transition:
+      top 520ms var(--spring),
+      height 520ms var(--spring),
+      opacity 120ms,
+      translate 420ms var(--spring);
+    &[data-in] {
+      opacity: 1;
+      translate: 0 0;
+      transition:
+        top 520ms var(--spring),
+        height 520ms var(--spring),
+        opacity 260ms calc(120ms + var(--late)),
+        translate 420ms calc(60ms + var(--late)) var(--spring);
+    }
+  }
+  & .update-head {
+    height: attr(data-height px, 26px);
+  }
+  & .update-press {
+    border-radius: 13px;
+  }
+  & .update-detail {
+    position: absolute;
+    inset-inline: 0;
+    opacity: 0;
+    transition: opacity 160ms;
+    &[data-in] {
+      opacity: 1;
+      transition: opacity 260ms 120ms;
+    }
+  }
+  /* A circle round a mark: how much has come, or turning while that isn't known. */
+  & .update-ring {
+    --update-ring: attr(data-percent type(<number>), 28);
+    position: absolute;
+    top: 3px;
+    left: attr(data-left px, 0px);
+    width: attr(data-size px, 20px);
+    height: attr(data-size px, 20px);
+    border-radius: 50%;
+    background: var(--color-foreground);
+    pointer-events: none;
+    transition: --update-ring 220ms linear;
+    mask:
+      conic-gradient(black calc(var(--update-ring) * 1%), rgb(0 0 0 / 0.16) 0),
+      radial-gradient(closest-side, transparent calc(100% - 2.5px), black calc(100% - 2px));
+    mask-composite: intersect;
+    &:not([data-percent]) {
+      animation: spin 900ms linear infinite;
+    }
+  }
+  & .update-mark {
+    position: absolute;
+    left: attr(data-left px, 0px);
+    top: attr(data-top px, 0px);
+    width: attr(data-size px, 14px);
+    height: attr(data-size px, 14px);
+    pointer-events: none;
+    transition:
+      left 520ms var(--spring),
+      top 520ms var(--spring),
+      width 520ms var(--spring),
+      height 520ms var(--spring),
+      opacity 200ms;
+    transition-delay: attr(data-late ms, 0ms);
+    &[data-off] {
+      opacity: 0;
+    }
+    & > :not(i) {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      width: 100%;
+      height: 100%;
+      transition:
+        opacity 200ms,
+        scale 420ms var(--spring);
+      &[data-off] {
+        opacity: 0;
+        scale: 0.4;
+      }
+    }
+    /* It failed. */
+    & > i {
+      position: absolute;
+      top: -2px;
+      right: -2px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--color-destructive);
+      outline: 1.5px solid var(--color-popover);
+    }
+  }
+  /* The logo's two layers, plain and in its colours: they come at once and drain out as the turning comes to rest. */
+  & .update-logo {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    transition: opacity 600ms 300ms;
+    & > * {
+      width: 100%;
+      height: 100%;
+    }
+    &[data-off] {
+      opacity: 0;
+    }
+    &[data-lit] {
+      transition: opacity 160ms;
+    }
+  }
+  & .update-whole {
+    border-radius: inherit;
+  }
+  /* Laid out at the pill's full width, so nothing is cut short while it grows. */
+  & .update-words {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 100cqw;
+    display: flex;
+    align-items: center;
+    padding-inline: attr(data-left px, 0px) 10px;
+    opacity: 0;
+    transition: opacity 100ms;
+    &[data-in] {
+      opacity: 1;
+      transition: opacity 240ms 160ms;
+    }
+    &[data-button] {
+      padding-inline-end: 4px;
+    }
+    /* Drawn in, only how much has come. */
+    &[data-home] {
+      width: 100%;
+      justify-content: end;
+      padding-inline-end: 8px;
+    }
+    & > :first-child {
+      animation: update-line 260ms 80ms ease both;
+    }
+  }
+  /* The one button, in the pill and at the card's foot: it never leaves, it only grows. */
+  & .update-act {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: attr(data-width px, 14px);
+    height: attr(data-height px, 14px);
+    border-radius: 10px;
+    font-size: var(--text-2xs);
+    opacity: 0;
+    transition:
+      right 520ms var(--spring),
+      bottom 520ms var(--spring),
+      width 520ms var(--spring),
+      height 520ms var(--spring),
+      border-radius 520ms var(--spring),
+      font-size 520ms var(--spring),
+      opacity 200ms,
+      background-color 150ms;
+    &[data-in] {
+      opacity: 1;
+    }
+    &:disabled {
+      opacity: var(--opacity-disabled);
+      /* The pill under it opens, and says why. */
+      pointer-events: none;
+    }
+    &[data-open] {
+      right: 5px;
+      bottom: 5px;
+      width: calc(100% - 10px);
+      height: 26px;
+      border-radius: 13px;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
-    transition: none;
+    &,
+    & * {
+      transition: none !important;
+      animation: none !important;
+    }
   }
 }
-/* An update pill: round, a secondary button's fill, the small type; an icon, then a short value. */
-@utility sidebar-update-pill {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: calc(var(--spacing) * 0.75);
-  height: calc(var(--spacing) * 5.5);
-  min-width: calc(var(--spacing) * 5.5);
-  padding-inline: calc(var(--spacing) * 1.25) calc(var(--spacing) * 1.5);
-  border-radius: var(--radius-capsule);
-  background-color: var(--color-control);
-  color: var(--color-strip-foreground);
-  font-size: var(--text-2xs);
-  line-height: 1;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-sidebar-strip),
-    color var(--duration-sidebar-strip),
-    scale var(--duration-sidebar-press);
-  & svg {
-    width: var(--spacing-icon-xs);
-    height: var(--spacing-icon-xs);
-    flex-shrink: 0;
-  }
-  &[data-lit] {
-    color: var(--color-foreground);
-  }
-  &.text-destructive {
-    color: var(--color-destructive);
-  }
-  &:is(:hover, [aria-expanded="true"]) {
-    background-color: var(--color-fill-hover);
-  }
-  &:is(:hover, [aria-expanded="true"]):not(.text-destructive) {
-    color: var(--color-foreground);
-  }
-  &:active {
-    scale: var(--scale-press-button);
-  }
+@property --update-ring {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
 }
-@utility sidebar-update-value {
-  display: inline-flex;
-  align-items: center;
-}
-/* The agents with an update, their marks overlapped. */
-@utility sidebar-update-marks {
-  display: flex;
-  align-items: center;
-  & > * + * {
-    margin-inline-start: calc(var(--spacing) * -1);
+@keyframes update-line {
+  from {
+    opacity: 0;
+    filter: blur(4px);
   }
 }
 /* The footer + button: fades and shrinks out while the New project page is open. */
@@ -2946,15 +3126,6 @@
 }
 @utility right-panel-width {
   width: var(--right-panel-shown);
-}
-/* The terminal panel's height (terminal/panel.tsx): where it was dragged (data-height) or the side's least width, at
-   least a ! command's output box, and leaving the main card above it the thread's least room. */
-@utility bottom-panel-height {
-  height: clamp(
-    var(--spacing-shell-output),
-    attr(data-height px, var(--spacing-sidebar-min)),
-    max(var(--spacing-shell-output), 100% - var(--spacing-sidebar-thread-min))
-  );
 }
 /* The side beside the main card: cut past its gap, so the gap and the side's round corners are there from the slide's
    first frame, not only once it has opened. */
@@ -3144,18 +3315,14 @@
   /* Alone, it's its title's width, and grows from it and back with the first tab. */
   interpolate-size: allow-keywords;
   flex: 0 1 max-content;
-  /* Bare too, so its ends stay round while it shuts. */
-  border-radius: var(--radius-capsule);
   transition:
     flex var(--duration-session-tab) var(--ease-session-tab),
-    padding var(--duration-session-tab) var(--ease-session-tab),
-    background-color var(--duration-session-tab) var(--ease-session-tab);
+    padding var(--duration-session-tab) var(--ease-session-tab);
   &:not([data-bare]) {
     /* Its width is each tab's share (session-tab's front). */
     container: tab-list / inline-size;
     flex: 1 1 0;
     padding: 1.5px;
-    background-color: var(--color-tab-strip);
   }
   &:has(> .session-tab[data-active]) {
     --chat-least: var(--spacing-session-tab-front);
@@ -3228,9 +3395,9 @@
   text-overflow: ellipsis;
 }
 
-/* A tab, as Safari's: its capsule fill in front and while hovered (::after), a 1×16 rule on its end edge between two
-   in back (::before); its icon and title centred, 28 kept clear at its start for × and 11 at its end. Narrow, it's its
-   icon alone, and × takes the icon's place on hover. */
+/* A tab, as Safari's: a capsule, the page's own colour in front and a light fill while hovered (::after), a 1×16 rule
+   on its end edge between two in back (::before); its icon and title centred, 28 kept clear at its start for × and
+   11 at its end. Narrow, it's its icon alone, and × takes the icon's place on hover. */
 @utility session-tab {
   position: relative;
   height: 100%;
@@ -3318,7 +3485,7 @@
     opacity: 1;
   }
   &[data-active]::after {
-    background-color: var(--color-fill-active);
+    @apply space-tint;
   }
   &[data-fresh] {
     @starting-style {
@@ -3548,7 +3715,8 @@
   inset-block: 0;
   left: anchor(attr(data-start type(<custom-ident>)) left);
   right: calc(anchor(attr(data-end type(<custom-ident>)) right) - attr(data-back px, 0px));
-  z-index: -1;
+  /* Under the front tab's fill, which keeps the page's colour in a group too. */
+  z-index: -2;
   border-radius: var(--radius-capsule);
   background: var(--group-wash);
   transition: background-color var(--duration-session-tab) var(--ease-session-tab);
@@ -4037,8 +4205,7 @@
    background glow moves through the project colours. */
 :root {
   --radius-window: 0.75rem;
-  /* The intro's mark, title, graphite backdrop/orb palette, and desktop dim (main's intro.ts). */
-  --color-intro-white: #fff;
+  /* The intro's subtitle, graphite backdrop/orb palette, and desktop dim (main's intro.ts). */
   --color-intro-subtitle: rgb(255 255 255 / 45%);
   --color-intro-dim: #000;
   --color-intro-clear: #00000000;
@@ -4905,8 +5072,6 @@
   box-sizing: border-box;
   height: calc(var(--spacing) * 11.5);
   padding-inline: calc(var(--spacing) * 1.5);
-  cursor: grab;
-  touch-action: none;
   user-select: none;
   container-type: inline-size;
   .minichat[data-size="chat"] & {
@@ -4917,8 +5082,8 @@
     cursor: grabbing !important;
   }
 }
-.minichat-words {
-  cursor: inherit;
+.minichat:not([data-size="chat"]) .minichat-words {
+  cursor: pointer;
 }
 .minichat-grip {
   position: absolute;
@@ -4928,11 +5093,12 @@
   translate: -50% 0;
   display: flex;
   justify-content: center;
-  width: calc(var(--spacing) * 18);
+  width: calc(var(--spacing) * 24);
   height: calc(var(--spacing) * 3);
   padding-top: calc(var(--spacing) * 1);
   outline: none;
   cursor: grab;
+  touch-action: none;
 }
 .minichat-grip::before,
 .minichat-edge::before {
@@ -4945,7 +5111,7 @@
     width 160ms var(--ease-out),
     background-color 160ms;
 }
-.minichat-strip:hover .minichat-grip::before,
+.minichat-grip:hover::before,
 [data-held] .minichat-grip::before {
   width: calc(var(--spacing) * 11);
   background: var(--color-muted-foreground);
@@ -5096,6 +5262,12 @@
     }
   }
 }
+/* The designs' names take as much room each, so the arrow after them stays under the pointer. */
+@container (width >= 34rem) {
+  .minichat-strip > button[aria-haspopup="menu"] {
+    width: calc(var(--spacing) * 38);
+  }
+}
 /* On a narrow strip the tools stay, and the words give way. */
 @container (width < 34rem) {
   .minichat-wide {
@@ -5159,25 +5331,20 @@
   display: grid;
   grid-template-columns: repeat(attr(data-cols type(<integer>), 1), max-content);
   align-items: start;
-  /* Between two rows there's room for the lower one's headers. */
-  gap: 300px 120px;
+  /* Between two rows there's room for the lower one's headers: more the smaller they're fitted (mockup/canvas.ts). */
+  gap: attr(data-row px, 300px) 120px;
   width: max-content;
   transform-origin: 0 0;
   --zoom: 1;
   --z: attr(data-z type(<number>), 1);
   --inv: calc(1 / var(--z));
   transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
-  /* The build is last in the page, so its own page is never loaded again, and stands beside its design. */
-  reading-flow: grid-order;
-  & > .design-place {
-    order: attr(data-order type(<integer>), 0);
-  }
   /* The others run on, out of sight, each at its own size. */
   &[data-play] > :not([data-playing]) {
     position: absolute;
     visibility: hidden;
   }
-  /* A design played has the whole tab at real size, and scrolls in itself. */
+  /* A design played has the whole tab, and scrolls in itself. */
   &[data-play] {
     display: flex;
     inset: 0;
@@ -5203,6 +5370,17 @@
     overflow: hidden auto;
     border-radius: 0;
     box-shadow: none;
+  }
+  /* Drawn for one width: at real size, or shrunk whole into a narrower tab. */
+  &[data-playing="desktop"] {
+    --z: min(1, 100cqw / var(--fw));
+    --inv: calc(1 / var(--z));
+    flex: none;
+    align-self: start;
+    width: calc(100% * var(--inv));
+    height: calc(100% * var(--inv));
+    transform: scale(var(--z));
+    transform-origin: 0 0;
   }
   &[data-playing="phone"] > .design-box {
     width: min(var(--fw), 100%);
@@ -5303,9 +5481,6 @@
 }
 /* Play stays the longest: the smaller a design, the more it's needed. */
 @container (width < 210px) {
-  .frame-row > .frame-link {
-    display: none;
-  }
   .frame-row > .frame-play {
     margin-inline: -6px;
   }
@@ -5347,8 +5522,23 @@
 /* In the place of a design not there yet: at screen size too. */
 .design-box > .frame-status {
   flex-shrink: 0;
-  max-width: calc(100% * var(--z));
-  scale: var(--inv);
+  min-width: 0;
+}
+/* It stays inside its design: its words give way first, then its icon, and the time or the button at its end is kept.
+   In one under 96 screen px wide it shrinks with it. */
+.board-world .design-box > :is(.frame-status, p:not([role])) {
+  --pill: min(var(--inv), var(--fw) / 96px);
+  max-width: calc(100% / var(--pill));
+  scale: var(--pill);
+  & > span {
+    justify-content: flex-end;
+    overflow: clip;
+  }
+  & [role="status"] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 .board-world .design-box > p {
   bottom: calc(16px * var(--inv));

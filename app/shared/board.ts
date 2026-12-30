@@ -1,6 +1,6 @@
 // The Mockups board's view rules and words, for both apps: its frames',
 // agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
-import { boardStatus, type Board, type BoardAgent, type BoardDesign, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
+import { boardStatus, type Board, type BoardDesign, type BoardFrame, type BoardStatus } from "./mockup";
 
 /** Every feature of a session's pushed board, in the order they were started. */
 export const features = (board: Board | null | undefined): Board[] => (board ? [board, ...(board.more ?? [])].sort((a, b) => featureId(a) - featureId(b)) : []);
@@ -95,15 +95,3 @@ export function buildOf(board: Board | null, design: BoardDesign): { says: Build
   if (frame.state === "ready") return { says: drawn > frame.at ? "Build" : "Built", frame };
   return { says: frame.state === "failed" ? "Try again" : "Continue", frame };
 }
-
-/** An agent's state once it isn't working (null while it is). */
-export function agentState(agent: BoardAgent): string | null {
-  if (agent.state === "working") return null;
-  if (agent.state === "waiting") return agent.line;
-  if (agent.state === "failed") return "Failed";
-  if (agent.state === "stopped") return "Stopped";
-  return agent.role === "builder" ? "Built" : "Ready";
-}
-
-/** A comment's state. */
-export const pinState = (p: BoardPin) => (p.state === "done" ? "Done" : "Sent");

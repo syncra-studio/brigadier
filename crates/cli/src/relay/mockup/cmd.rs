@@ -128,7 +128,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         "draw" | "build" | "continue" => Err("Only the chat the mockups are in runs it.".into()),
         // `show`: a worker briefed before a look did all of it.
         "look" | "show" => page().and_then(|p| look(data, &owner, me, p, &a)),
-        "building" | "built" => super::build::shown(data, &owner, me, rest, verb == "built"),
+        "built" => super::build::shown(data, &owner, me, rest),
         "resolve" => resolve(data, &owner, me, rest, more),
         other => Err(listed(&format!("There's no `{other}`."), guide, "mockup")),
     };

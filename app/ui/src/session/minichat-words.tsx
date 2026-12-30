@@ -1,16 +1,17 @@
 // What a minichat's strip says: what waits for the user, what is done now, or the last reply; and in short, on its edge.
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 
-import type { Board } from "../../../shared/mockup";
-import { isDone, newsOf, type RoundDesign } from "../../../shared/rounds";
-import { liveLine, STILL_STARTING } from "../../../shared/session/turn";
+import { type Board, drawingStep } from "../../../shared/mockup";
+import { drawerOf, isDone, newsOf, type RoundDesign } from "../../../shared/rounds";
+import type { DrawingStep } from "../../../shared/rows";
+import { liveLine, REFRESHING_MEMORY, STILL_STARTING } from "../../../shared/session/turn";
 import { store } from "../../../shared/store";
 import { statusLineOf } from "../../../shared/thread-rows";
 import { cx } from "../components/cx";
 import { useRow } from "../daemon";
 import { SidebarSpinner } from "../icons";
 import { useFeaturesOf } from "../mockup/board";
-import { Since } from "../mockup/card";
+import { Since, useDrawer } from "../mockup/card";
 import { useRoundDesigns } from "../mockup/round-cards";
 import type { Source } from "../thread/thread";
 import { useDecisions } from "./decisions";
@@ -31,14 +32,14 @@ const plain = (text: string) =>
     .replace(/\s+/g, " ")
     .trim() || "Latest reply";
 
-/** What is being made of a board's designs. */
-function making(board: Board, designs: readonly RoundDesign[]) {
+/** What is being made of a board's designs: `step` is what their worker does now. */
+function making(board: Board, designs: readonly RoundDesign[], step?: DrawingStep | null) {
   if (newsOf(board)?.now === "building") {
     const built = designs.find(({ is }) => is === "building");
     return { words: `Building ${built?.frame.name ?? "it"}`, at: built?.at };
   }
-  const now = designs.find(({ is }) => is === "drawing" || is === "changing" || is === "improving");
-  const words = !now || !now.frame.name ? "Finding ideas" : `${now.is === "drawing" ? "Drawing" : "Changing"} ${now.frame.name}`;
+  const now = designs.find(({ step }) => step);
+  const words = drawingStep(step ?? now?.step ?? { kind: "drawing", name: board.title });
   return { words, at: now?.at, count: designs.length > 1 ? `${designs.filter(isDone).length} of ${designs.length}` : undefined };
 }
 
@@ -50,6 +51,7 @@ export function useMinichatWords({ session = "", source, size, active, news, emp
   const { approvals, questions } = useDecisions(session, source);
   const board = useFeaturesOf(session, (all) => all.find((each) => ["building", "drawing"].includes(newsOf(each)?.now ?? "")) ?? null);
   const designs = useRoundDesigns(board, (board && newsOf(board)?.round) ?? 0);
+  const { step } = useDrawer({ worker: drawerOf(board)?.id });
   const sending = useOnItsWay(session);
   // The newest rows only: after a find the thread can hold an older stretch.
   const newest = () => {
@@ -78,7 +80,8 @@ export function useMinichatWords({ session = "", source, size, active, news, emp
   }
   if (status && !status.live) return { sign: { kind: "needs", words: "Needs you" }, words: <><Dot className="bg-warning" /><span role="status" className="min-w-0 truncate">{status.words}</span></> };
   if (board || status || sending || row?.mark === "working") {
-    const now: { words: string; at?: number; count?: string } = status ? status : board ? making(board, designs) : { words: liveLine(row?.state) === "starting" ? STILL_STARTING : "Thinking" };
+    const kind = liveLine(row?.state, row?.optimizing);
+    const now: { words: string; at?: number; count?: string } = status ? status : board ? making(board, designs, step) : { words: kind === "refreshing" ? REFRESHING_MEMORY : kind === "starting" ? STILL_STARTING : "Thinking" };
     return {
       sign: { kind: "working", words: now.words },
       words: (

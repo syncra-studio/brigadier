@@ -69,6 +69,7 @@ mod logging;
 mod ops;
 mod ops_run;
 mod pace;
+mod preindex;
 mod prs;
 mod remote;
 mod replace;
@@ -373,6 +374,7 @@ fn main() -> io::Result<()> {
                             brigadier::sim::turn_ended(&data, id, running);
                         }
                         check::turn_ended(&data, row, was.as_ref(), looked);
+                        preindex::turn_ended(&data, row, was.is_some());
                     } else if !running && was.is_some_and(|w| w.1) {
                         // A host that died wrote no finish: its devices go all the same.
                         brigadier::sim::turn_ended(&data, id, false);
@@ -386,6 +388,7 @@ fn main() -> io::Result<()> {
                     store.evict(id);
                     git::drop_under_async(&dir);
                     switch::evict(id);
+                    preindex::evict(id);
                     prs::evict(id);
                     brigadier_core::kept::evict(&dir);
                     brigadier_core::fold::evict_history(&dir);

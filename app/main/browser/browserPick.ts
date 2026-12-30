@@ -1,9 +1,9 @@
 // A Browser tab's Pick and Screenshot. Pick holds the page's debugger while it is on: the app draws the outline, the
 // box, the note and the pins over the page (ui's browser/pick-layer.tsx), and asks here what is under the pointer, what
-// a click picked, a picture of a part, and where the page has scrolled. Screenshot takes what shows, or the whole page
-// through the debugger, for the chat or the clipboard. Points and boxes from the app are in the page's own pixels on
-// screen; the page's CSS pixels are those over its zoom. Every picture has its password fields painted out, as an
-// agent's has (browserAgentSecrets.ts).
+// a click picked, a picture of a part, and where the page and what was picked are now. Screenshot takes what shows, or
+// the whole page through the debugger, for the chat or the clipboard. Points and boxes from the app are in the page's
+// own pixels on screen; the page's CSS pixels are those over its zoom. Every picture has its password fields painted
+// out, as an agent's has (browserAgentSecrets.ts).
 import { clipboard, ClipboardItem, nativeImage, type WebContents } from "electron";
 
 import { devToolsOpen, oneCapture } from "./browserAgent";
@@ -22,8 +22,6 @@ type Send = (method: string, params?: object) => Promise<any>;
 const picking = new Map<number, () => void>();
 /** Each picking tab's style sheets as the debugger named them, for where a picked element's rules come from. */
 const sheets = new Map<number, Map<string, { sourceURL: string; startLine: number; startColumn: number }>>();
-/** Each picking tab's elements Design mode changed and hasn't added yet, each as it was: its style attribute and words. */
-const designed = new Map<number, Map<number, { css: string | null; text: string | null }>>();
 
 const send = (guest: WebContents): Send => (method, params) => guest.debugger.sendCommand(method, params);
 
@@ -43,7 +41,6 @@ export async function pickOn(guest: WebContents): Promise<void> {
     if (!picking.has(guest.id)) return;
     picking.delete(guest.id);
     sheets.delete(guest.id);
-    designed.delete(guest.id);
     protocol.removeListener("detach", onDetach);
     protocol.removeListener("message", onMessage);
     guest.removeListener("render-process-gone", finish);
@@ -52,7 +49,6 @@ export async function pickOn(guest: WebContents): Promise<void> {
   const onDetach = () => finish();
   picking.set(guest.id, finish);
   sheets.set(guest.id, known);
-  designed.set(guest.id, new Map());
   protocol.on("detach", onDetach);
   protocol.on("message", onMessage);
   guest.once("render-process-gone", finish);
@@ -67,14 +63,8 @@ export async function pickOn(guest: WebContents): Promise<void> {
   await send(guest)("CSS.enable").catch(() => {});
 }
 
-/** Ends picking, first putting back what Design mode changed and the user didn't add, while the debugger still can. */
-export async function pickOff(guest: WebContents): Promise<void> {
-  const nodes = [...(designed.get(guest.id)?.keys() ?? [])];
-  if (!guest.isDestroyed() && !guest.isCrashed()) {
-    await Promise.all(nodes.map((node) => design(guest, node, 1, {}, undefined, "restore").catch(() => {})));
-  }
-  picking.get(guest.id)?.();
-}
+/** Ends picking: its page's debugger is let go. */
+export const pickOff = (guest: WebContents): void => picking.get(guest.id)?.();
 
 function own(guest: WebContents): Send {
   if (!picking.has(guest.id) || !guest.debugger.isAttached()) throw new Error("Picking ended on this page.");
@@ -85,10 +75,6 @@ function own(guest: WebContents): Send {
 async function scrolled(call: Send): Promise<{ x: number; y: number }> {
   const metrics = await call("Page.getLayoutMetrics");
   return { x: metrics.cssVisualViewport.pageX, y: metrics.cssVisualViewport.pageY };
-}
-
-export async function scrollOf(guest: WebContents) {
-  return scrolled(own(guest));
 }
 
 /** Reads an attribute from CDP's flat `[name, value, name, value, ...]` array without matching odd-index values. */
@@ -108,6 +94,41 @@ async function boxOf(call: Send, backendNodeId: number, scale: number): Promise<
   return { x: Math.min(...xs) * scale, y: Math.min(...ys) * scale, width: (Math.max(...xs) - Math.min(...xs)) * scale, height: (Math.max(...ys) - Math.min(...ys)) * scale };
 }
 
+/** A node that was picked: its number is its own only in the process it was picked in. */
+export type PickedNode = { node: number; process: number };
+
+/** The place a node can show in, in CSS pixels from its own top left: what the parts of its page that scroll or cut leave it. */
+const WITHIN = `function () { const el = this.nodeType === 1 ? this : this.parentElement;
+  if (!el) return null;
+  const own = el.getBoundingClientRect();
+  let left = -1e6, top = -1e6, right = 1e6, bottom = 1e6, { position } = getComputedStyle(el);
+  for (let at = el.parentElement; at && at !== document.body && position !== "fixed"; at = at.parentElement) {
+    const style = getComputedStyle(at);
+    if (position === "absolute" && style.position === "static") continue;
+    const edge = at.getBoundingClientRect();
+    if (style.overflowX !== "visible") left = Math.max(left, edge.left), right = Math.min(right, edge.right);
+    if (style.overflowY !== "visible") top = Math.max(top, edge.top), bottom = Math.min(bottom, edge.bottom);
+    position = style.position;
+  }
+  return { x: left - own.left, y: top - own.top, width: right - left, height: bottom - top };
+}`;
+
+/** Where a node is on screen, and the place it can show in there. */
+async function placeOf(call: Send, backendNodeId: number, scale: number): Promise<{ box: Box; within: Box }> {
+  const { object: { objectId } } = await call("DOM.resolveNode", { backendNodeId });
+  const [box, { result: { value } }] = await Promise.all([boxOf(call, backendNodeId, scale), call("Runtime.callFunctionOn", { objectId, functionDeclaration: WITHIN, returnByValue: true })]);
+  void call("Runtime.releaseObject", { objectId }).catch(() => {});
+  return { box, within: value ? { x: box.x + value.x * scale, y: box.y + value.y * scale, width: value.width * scale, height: value.height * scale } : box };
+}
+
+/** How far the page has scrolled, and where each of `nodes` is on screen now and what it shows in, null for one that is gone: the app's pins follow them. */
+export async function placesOf(guest: WebContents, nodes: PickedNode[], deviceScale = 1) {
+  const call = own(guest);
+  const scale = guest.getZoomFactor() * (deviceScale || 1);
+  const [scroll, ...places] = await Promise.all([scrolled(call), ...nodes.map(({ node, process }) => (process === guest.mainFrame.processId ? placeOf(call, node, scale).catch(() => null) : null))]);
+  return { scroll, places };
+}
+
 /** The element under point `x`, `y`: its node, a short name and its box on screen, and the page's scroll. */
 export async function spotAt(guest: WebContents, x: number, y: number, deviceScale = 1) {
   const call = own(guest);
@@ -124,7 +145,7 @@ export async function spotAt(guest: WebContents, x: number, y: number, deviceSca
   const rawClass = cdpAttr(attrs, "class");
   const id = rawId ? `#${rawId}` : "";
   const classes = rawClass ? rawClass.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((each: string) => `.${each}`).join("") : "";
-  return { node: found.backendNodeId as number, name: `${String(node.localName || node.nodeName).toLowerCase()}${id || classes}`, box, scroll };
+  return { node: found.backendNodeId as number, process: guest.mainFrame.processId, name: `${String(node.localName || node.nodeName).toLowerCase()}${id || classes}`, box, scroll };
 }
 
 /** The picked node through the agent's own script, which leaves out what fields hold, and section 3's scrubbing after it. */
@@ -137,11 +158,8 @@ export async function describe(guest: WebContents, backendNodeId: number, call: 
   return sweptAndScrubbed(guest, () => result.value);
 }
 
-/** The element a node is, or holds it: what a pick's page-side reads and edits run on. */
-const ELEMENT = "const el = this.nodeType === 1 ? this : this.nodeType === 9 ? this.documentElement : this.parentElement; if (!el) return null;";
-
 /** A pick's place in its page: its role, a short path, the viewport, the page's theme, text around it, and its story. */
-const CONTEXT = `function () { ${ELEMENT}
+const CONTEXT = `function () { const el = this.nodeType === 1 ? this : this.nodeType === 9 ? this.documentElement : this.parentElement; if (!el) return null;
   const cut = (text, most) => { const t = String(text || "").replace(/\\s+/g, " ").trim(); return t.length > most ? t.slice(0, most - 1) + "…" : t; };
   const implicit = { a: el.hasAttribute("href") ? "link" : "", button: "button", nav: "navigation", main: "main", header: "banner", footer: "contentinfo", aside: "complementary", img: "img", ul: "list", ol: "list", li: "listitem", textarea: "textbox", select: "combobox", form: "form", table: "table", dialog: "dialog", h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading" };
   const kind = (el.getAttribute("type") || "text").toLowerCase();
@@ -199,47 +217,6 @@ export async function describePicked(guest: WebContents, node: number) {
     rulesOf(guest, call, node).catch(() => []),
   ]);
   return sweptAndScrubbed(guest, () => ({ ...described, ...context, rules }));
-}
-
-/** The style properties Design mode edits, as the page names them. */
-const DESIGNED = ["font-size", "font-weight", "color", "padding", "margin", "gap", "border-radius", "background-color", "width", "height"];
-
-/**
- * Design mode's live edit of node `node`: back to how it was, then all of the edit so far, `styles` set inline on it and
- * `text` as its words if it holds only words; then what it is now: its computed styles, its words, and its box. `end`:
- * "restore" puts it back for good, "keep" leaves the edit on the page, added to the chat.
- */
-export async function design(guest: WebContents, node: number, deviceScale = 1, styles: Record<string, string> = {}, text?: string, end?: "restore" | "keep") {
-  if (end === "keep") return void designed.get(guest.id)?.delete(node);
-  if (end === "restore" && !picking.has(guest.id)) return;
-  const call = own(guest);
-  const edits = designed.get(guest.id);
-  const was = edits?.get(node) ?? null;
-  const { object } = await call("DOM.resolveNode", { backendNodeId: node });
-  const functionDeclaration = `function (styles, text, names, was) { ${ELEMENT}
-    const leaf = el.children.length === 0 && !["input", "textarea", "select"].includes(el.localName) && !el.isContentEditable;
-    const before = { css: el.getAttribute("style"), text: leaf ? el.textContent : null };
-    if (was) {
-      was.css === null ? el.removeAttribute("style") : el.setAttribute("style", was.css);
-      if (leaf && was.text !== null) el.textContent = was.text;
-    }
-    // Style declarations support shorthands (padding, margin, gap, border-radius) and drop half-typed invalid values.
-    const base = (was ? was.css : before.css)?.trim();
-    const extra = Object.entries(styles).filter(([k, v]) => names.includes(k) && v && !/[;{}]/.test(v)).map(([k, v]) => k + ": " + v).join("; ");
-    if (extra) el.setAttribute("style", base ? base.replace(/;?\\s*$/, "; ") + extra : extra);
-    if (leaf && typeof text === "string") el.textContent = text;
-    const computed = getComputedStyle(el);
-    return { before, computed: Object.fromEntries(names.map((n) => [n, computed.getPropertyValue(n)])), text: leaf ? el.textContent : null };
-  }`;
-  const args = [{ value: styles }, { value: text ?? null }, { value: DESIGNED }, { value: was }];
-  const { result, exceptionDetails } = await call("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration, arguments: args, returnByValue: true });
-  if (exceptionDetails) throw new Error(exceptionDetails.text);
-  if (!result.value) throw new Error("Nothing pickable here.");
-  const { before, ...now } = result.value;
-  if (end === "restore") edits?.delete(node);
-  else if (!edits?.has(node) && (Object.keys(styles).length > 0 || typeof text === "string")) edits?.set(node, before);
-  const box = await boxOf(call, node, guest.getZoomFactor() * (deviceScale || 1));
-  return sweptAndScrubbed(guest, () => ({ ...now, box }));
 }
 
 /** A picture of part `box` of what shows, as PNG, password fields painted out. */

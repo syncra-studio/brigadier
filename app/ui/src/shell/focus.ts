@@ -6,7 +6,6 @@ import { panelNow } from "../panel/memory";
 import { settingsOpen } from "../settings/shell";
 import { activeSpace } from "../sidebar/active";
 import { viewsOf } from "../device/views";
-import { dockOf, termsOf } from "../terminal/dock";
 import { CHAT, HOME, subscribe, tabsOf } from "./tab-store";
 
 /**
@@ -60,7 +59,7 @@ function snapshot(owner: string): Record<string, unknown> {
   const seen = page ?? (left?.kind === "browser" ? browserPage(left.id) : undefined);
   const kinds: Record<string, number> = {};
   for (const t of tabs) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
-  const dock = dockOf(owner), panel = panelNow(owner);
+  const panel = panelNow(owner);
   const views = viewsOf(owner);
   // The device the user sees: the panel's in front, else one in a corner or its own window.
   const device = (panel.open && panel.device && views.active) || views.pips[0]?.device || views.windows[0]?.device;
@@ -75,7 +74,7 @@ function snapshot(owner: string): Record<string, unknown> {
     ...(left && last?.review && { review: { ...last.review, away: true } }),
     ...(seen && { browser: { tabId: (tab ?? left)!.id, title: seen.title, url: seen.url, loading: seen.loading, failed: !!seen.failed, error: seen.error ?? undefined, tabs: kinds.browser ?? 0, ...(left && { away: true }) } }),
     ...(mockup && { mockup }),
-    terminal: { open: dock.open, id: dock.open ? termsOf(owner).front : undefined },
+    ...(tab?.kind === "terminal" && { terminal: { open: true, id: tab.id } }),
     ...(device && { device }),
     panel: { open: panel.open, card: panel.open ? (panel.device ? "device" : panel.files ? "files" : undefined) : undefined },
   };

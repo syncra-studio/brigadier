@@ -1,11 +1,11 @@
 // A round's designs in the chat, after the desktop's mockup/round-cards.tsx: where it was asked for, each a card of its
-// own, as still pictures. They're live in the board's sheet only, which a card opens at itself.
+// own, as still pictures. They're live in the board's sheet only, which a card opens.
 import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Svg, { Circle, Defs, Pattern, Rect } from "react-native-svg";
 import { featureId, features } from "../../../../app/shared/board";
 import { type Board, type BoardFrame, isDrawn, lastRound } from "../../../../app/shared/mockup";
-import { drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, stillOf } from "../../../../app/shared/rounds";
+import { doing, drawerOf, hasLook, newsOf, type RoundDesign, roundDesigns, roundHead, stillOf } from "../../../../app/shared/rounds";
 import type { Item } from "../../../../app/shared/thread";
 import { asWorker } from "../../../../app/shared/workers";
 import { duration } from "../../../../app/shared/words";
@@ -18,7 +18,7 @@ import { ROW_TEXT } from "../../mac/Computer";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { color, colorOf, fontWeight, opacity, radius, shadow, space, text, touch } from "../../theme";
-import { act, show, useConnected, useSight } from "../design";
+import { act, useConnected, useSight } from "../design";
 import { type Picture, usePicture } from "../Image";
 import { pictureOf } from "../LiveDesign";
 import { useThreadSession } from "../session-context";
@@ -33,7 +33,7 @@ export const groupColor = (name: string | undefined) => {
   }
 };
 
-/** Which round of designs one is: its card and the board's sheet show the same design of it. */
+/** Which round of designs one is. */
 export const setKey = (session: string, feature: number, round: number) => `${session}:${feature}:${round}`;
 
 /** A feature of the open thread's board, live as Rust pushes it. */
@@ -50,11 +50,10 @@ export function useRoundDesigns(board: Board | null | undefined, round: number):
   return board ? roundDesigns(board, round, row?.worker?.drawing, held) : [];
 }
 
-/** Opens a round in the board's sheet, at one of its designs. The newest is followed: the round after it takes its place. */
-export function openRound(session: string, board: Board, round: number, frame?: string): void {
+/** Opens a round in the board's sheet. The newest is followed: the round after it takes its place. */
+export function openRound(session: string, board: Board, round: number): void {
   const feature = featureId(board);
   haptic.light();
-  if (frame) show(setKey(session, feature, round), frame);
   sheet.set({ id: session, kind: "board", feature, round: round === lastRound(board) ? undefined : round });
 }
 
@@ -76,16 +75,16 @@ export function Since({ at }: { at: number }) {
   return <Text style={s.time} maxFontSizeMultiplier={ROW_TEXT}>{duration(now - at)}</Text>;
 }
 
-const WORKS: Partial<Record<RoundDesign["is"], string>> = { drawing: "Drawing", changing: "Changing", building: "Building" };
-const WORDS: Partial<Record<RoundDesign["is"], string>> = { ...WORKS, queued: "Queued", stopped: "Stopped", failed: "Failed" };
+const WORDS: Partial<Record<RoundDesign["is"], string>> = { queued: "Queued", stopped: "Stopped", failed: "Failed" };
 
 /** Over a design: what's done to it now and for how long, that it waits its turn, or how that ended, with the way on from there. */
-export function Over({ design: { is, at, held, frame }, again }: { design: RoundDesign; again?: boolean }) {
+export function Over({ design, again }: { design: RoundDesign; again?: boolean }) {
+  const { is, at, held, frame } = design;
   const { id, mac } = useThreadSession();
   const connected = useConnected();
   const capped = useCapped();
   const [asked, setAsked] = useState(false);
-  const works = WORKS[is], words = WORDS[is];
+  const works = is !== "next" && is !== "improving" && doing(design), words = works || WORDS[is];
   if (!words) return null;
   const goOn = is === "failed" ? "Try again" : "Continue";
   return (
@@ -110,6 +109,12 @@ export function Over({ design: { is, at, held, frame }, again }: { design: Round
       ) : null}
     </View>
   );
+}
+
+/** What goes on before a round's designs have names. */
+export function Ideas({ design }: { design: RoundDesign }) {
+  const capped = useCapped();
+  return design.held ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{design.held}</Text> : <Shimmer style={[s.count, capped(text.label)]}>{doing(design) ?? ""}</Shimmer>;
 }
 
 /** The Mac's `.design-dots`, 14 apart. */
@@ -143,9 +148,9 @@ export function Still({ design: { frame, from }, small, faded = false }: { desig
 
 const Mark = ({ children }: { children: ReactNode }) => <View style={s.mark}>{children}</View>;
 
-type CardProps = { design: RoundDesign; round: number; older: boolean; phone: boolean; again: boolean; width: "33.33%" | "50%"; onOpen: () => void };
+type CardProps = { design: RoundDesign; /** Its round, as read out. */ label: string; older: boolean; phone: boolean; again: boolean; width: "33.33%" | "50%"; onOpen: () => void };
 /** One design: its picture, its state over it, its name under it. The whole card opens it. */
-function Card({ design, round, older, phone, again, width, onOpen }: CardProps) {
+function Card({ design, label, older, phone, again, width, onOpen }: CardProps) {
   const { frame, is, from } = design;
   const { name } = frame;
   const still = hasLook(frame) || (!!from && hasLook(from));
@@ -153,7 +158,7 @@ function Card({ design, round, older, phone, again, width, onOpen }: CardProps) 
   return (
     <View style={[s.cell, { width }]}>
       <View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${name || "this design"} in Mockups, round ${round}`} hitSlop={{ bottom: space(6.5) }} onPress={onOpen} style={({ pressed }) => [s.stage, pressed && s.pressed]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${name || "this design"} in Mockups, ${label}`} hitSlop={{ bottom: space(6.5) }} onPress={onOpen} style={({ pressed }) => [s.stage, pressed && s.pressed]}>
           <Dots />
           <View style={{ aspectRatio: phone ? 0.65 : 1.6, alignItems: "center" }}>
             {still ? <View pointerEvents="none" style={[s.look, phone && s.phone]}><Still small design={design} faded={faded} /></View> : null}
@@ -163,7 +168,7 @@ function Card({ design, round, older, phone, again, width, onOpen }: CardProps) 
       </View>
       <View pointerEvents="none" style={s.under}>
         {name ? <Text style={[s.title, faded ? s.back : !still && is !== "drawing" && s.faint]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text> : <View style={s.unnamed} />}
-        {is === "improving" ? <Mark><Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin><Text style={s.quiet} maxFontSizeMultiplier={ROW_TEXT}>Improving</Text></Mark> : null}
+        {is === "improving" ? <Mark><Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin><Text style={s.quiet} maxFontSizeMultiplier={ROW_TEXT}>{doing(design)}</Text></Mark> : null}
         {is === "built" ? <Mark><Check width={12} height={12} color={color.mutedForeground} /><Text style={s.quiet} maxFontSizeMultiplier={ROW_TEXT}>Built</Text></Mark> : null}
       </View>
     </View>
@@ -180,7 +185,6 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
 function Round({ board, round }: { board: Board; round: number }) {
   const { id, mac } = useThreadSession();
   const connected = useConnected();
-  const capped = useCapped();
   const across = useWindowDimensions().width < 600 ? "50%" : "33.33%";
   const designs = useRoundDesigns(board, round);
   const feature = featureId(board);
@@ -196,17 +200,21 @@ function Round({ board, round }: { board: Board; round: number }) {
   }, [looks, mac, id, feature]);
   if (!designs.length) return null;
   const named = designs.some(({ frame }) => frame.name);
+  const { title, rest, ended, label } = roundHead(board, round);
   const again = goesOn(board, round, designs);
   return (
-    <View accessibilityLabel={`Round ${round}${older ? "" : ", the newest"}`} style={s.round}>
+    <View accessibilityLabel={`${label}${older ? "" : ", the newest"}`} style={s.round}>
       <View style={s.head}>
-        <Text accessibilityRole="header" style={older ? s.old : s.title} maxFontSizeMultiplier={ROW_TEXT}>Round {round}</Text>
+        <View accessible accessibilityRole="header" style={s.heading}>
+          <Text style={older ? s.old : s.title} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{title}</Text>
+          {rest ? <Text style={[s.count, older && s.faint]} maxFontSizeMultiplier={ROW_TEXT}>· {rest}</Text> : null}
+        </View>
         {news?.round === round && news.now === "ready" ? <View accessible accessibilityRole="image" accessibilityLabel="New" style={s.new} /> : null}
-        {drawn && designs.length > 1 ? (named ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${designs.filter(({ frame }) => hasLook(frame)).length} of ${designs.length}`}</Text> : <Shimmer style={[s.count, capped(text.label)]}>Finding ideas</Shimmer>) : null}
+        {!drawn ? null : !named ? <Ideas design={designs[0]!} /> : designs.length > 1 ? <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${designs.filter(({ frame }) => hasLook(frame)).length} of ${designs.length}`}</Text> : null}
       </View>
-      <View style={s.grid}>
-        {designs.map((design) => <Card key={design.frame.id} design={design} round={round} older={older} phone={board.screen === "phone"} again={design.frame.id === again} width={across} onOpen={() => openRound(id, board, round, design.frame.id)} />)}
-      </View>
+      {ended ? null : <View style={s.grid}>
+        {designs.map((design) => <Card key={design.frame.id} design={design} label={label} older={older} phone={board.screen === "phone"} again={design.frame.id === again} width={across} onOpen={() => openRound(id, board, round)} />)}
+      </View>}
     </View>
   );
 }
@@ -229,7 +237,8 @@ const GAP = space(3);
 const s = StyleSheet.create({
   round: { marginTop: space(3), gap: space(2) },
   head: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(1) },
-  old: { ...text.label, color: color.faintForeground },
+  heading: { flexDirection: "row", gap: space(1), flexShrink: 1 },
+  old: { ...text.label, color: color.faintForeground, flexShrink: 1 },
   count: { ...text.label, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   new: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.link },
   // Each cell has half the gap at its sides, so its width is a plain part of the row.
