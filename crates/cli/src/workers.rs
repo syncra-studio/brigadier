@@ -43,6 +43,7 @@ pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews, review_no
 pub(crate) use row::cause;
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, pause::run, skill::still};
+pub(crate) use pause::end_each;
 
 use crate::{owner, queue};
 use brigadier_core as core;

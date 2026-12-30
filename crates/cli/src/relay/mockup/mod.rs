@@ -32,7 +32,7 @@ pub(crate) use designers::{ended, held};
 pub(crate) use lines::pass as lines;
 pub(crate) use plain::{AWAKE, woken};
 pub(crate) use step::step;
-pub(crate) use stop::ending;
+pub(crate) use stop::{ending, pressed};
 pub use words::HELP;
 
 fn note(data: &std::path::Path, owner: &str, said: serde_json::Value) {

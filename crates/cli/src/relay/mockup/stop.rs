@@ -129,11 +129,7 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String]) {
 }
 
 fn workers_stop(data: &Path, session: &str, ids: &[String]) -> std::io::Result<()> {
-    let args: Vec<String> = ["workers".into(), session.into(), "stop".into()]
-        .into_iter()
-        .chain(ids.iter().cloned())
-        .collect();
-    crate::workers::run(data, &args).map(|_| ())
+    crate::workers::end_each(data, session, ids)
 }
 
 /// Agents `ids`' turns have ended: their ends told.
@@ -174,6 +170,37 @@ pub(crate) fn ending<T>(data: &Path, lead: &str, wid: &str, halt: impl FnOnce() 
     let halted = halt();
     stopped(data, &ids);
     halted
+}
+
+/// The user's End (`halt`) of workers `ids` of `session`, from its rows: what it stopped on the
+/// board is said in the chat, as the board's own Stop says it.
+pub(crate) fn pressed<T, E>(
+    data: &Path,
+    session: &str,
+    ids: &[String],
+    halt: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let dir = core::session_dir(data, session);
+    let theirs = |b: &&Board| (b.agents.iter()).any(|a| at_work(a) && ids.contains(&a.id));
+    let was: Vec<(u32, Vec<String>)> = (board::read(&dir).iter().flat_map(Board::all))
+        .filter(theirs)
+        .map(|b| (b.id, doing(b)))
+        .collect();
+    let halted = halt()?;
+    if was.is_empty() {
+        return Ok(halted);
+    }
+    let now = board::read(&dir);
+    let mut ended = Vec::new();
+    for (id, was) in was {
+        let left = (now.iter().flat_map(Board::all)).find(|b| b.id == id);
+        let left = left.map(doing).unwrap_or_default();
+        ended.extend(was.into_iter().filter(|w| !left.contains(w)));
+    }
+    if !ended.is_empty() {
+        super::press(data, session, &format!("Stopped {}", ended.join(" and ")));
+    }
+    Ok(halted)
 }
 
 /// Ends builders `ids` and drops their work, waiting until it's done. Err, their work kept: one
