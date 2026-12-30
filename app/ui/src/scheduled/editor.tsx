@@ -1,93 +1,51 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import "../note/page.css";
 import { Button } from "../components/button";
-import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { Switch } from "../components/switch";
-import type { Gone } from "../components/two-up";
-import { useDaemonStatus } from "../daemon";
+import { showToast } from "../components/toast";
+import { useOnline } from "../daemon";
 import { HomeDraft } from "../home/home";
 import type { FormDraft } from "../home/view";
 import { Copy, DotsHorizontal, Play } from "../icons";
 import { Clock } from "../icons/source";
 import { Trash } from "../icons/thread";
-import { run as daemonRun } from "../onboarding/api";
-import { SessionApprovals, SessionQuestions, useDecisions, withAnswers } from "../session/decisions";
 import { Path, PathBar } from "../shell/path-bar";
-import { sideSource } from "../thread/side";
-import { nextLine, runKey, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, takes, toSend, type Unsent, withText } from "../../../shared/scheduled";
+import { nameOf, nextLine, projectOf, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, takes, textOf, toSend, type Unsent, withText } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
-import { DeleteAsk } from "./delete";
+import { askDelete } from "./delete";
 import { MoreOptions, ProjectPick } from "./options";
-import { blankSchedule, scheduleDraft, schedulePlace } from "./route";
-import { RunList } from "./runs";
+import { blankSchedule, litSchedule, scheduleDraft, schedulePlace } from "./route";
 import { draftOfStart, withPicks } from "./start";
-import { type Held, nameOf, projectOf, type Ran, textOf } from "./state";
-import { addSchedule, deleteSchedule, editSchedule, type Given, runSchedule, setScheduleOn, useScheduled } from "./store";
+import type { Brief } from "./state";
+import { addSchedule, editSchedule, type Given, runSchedule, setScheduleOn, useScheduled } from "./store";
 import { WhenSentence } from "./when";
 
-/** How the page was left as one of its runs opened. */
-export type Left = { top?: number; all?: boolean; more?: boolean; run?: string };
-type Props = { saved: Schedule; fresh: boolean; ran: Ran[]; held: Held[] | null; enter: boolean; left: RefObject<Left>; /** To the list, where it's out of sight. */ back: ReactNode; onRun: (run: Ran) => void; onGone: (gone: Gone) => void };
+type Props = { saved: Schedule; fresh: boolean; /** When it runs next, as Rust says. */ next: number | null; brief: Brief | undefined };
 type Change = Partial<Given & Pick<Schedule, "on">>;
 
 const EXAMPLES = SCHEDULE_STARTERS.filter((each) => each.when);
 const SAME_STEP = 2000;
 
-/** When a schedule not saved yet would first run, as Rust says; asked again once that passes. */
-function useFirstRun(when: string | null): number | null {
-  const [said, setSaid] = useState<{ when: string; next: number } | null>(null);
-  const { daemon } = useDaemonStatus();
-  useEffect(() => {
-    if (!when || !daemon) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let live = true;
-    const read = () =>
-      void daemonRun(["schedule", "next", when]).then((reply) => {
-        if (!live) return;
-        setSaid({ when, next: reply.next });
-        timer = setTimeout(read, Math.min(Math.max(reply.next - Date.now(), 1000), 2 ** 31 - 1));
-      }, () => {});
-    read();
-    return () => ((live = false), clearTimeout(timer));
-  }, [when, daemon]);
-  return said && said.when === when ? said.next : null;
-}
-
-/** One schedule, changed right on its page: each change is saved as it's made; a new one once it's scheduled. */
-export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGone }: Props) {
-  const offline = useDaemonStatus().daemon === null;
+/** One schedule, changed right in the page: each change is saved as it's made; a new one once it's scheduled. */
+export function Editor({ saved, fresh, next, brief }: Props) {
+  const online = useOnline();
   const { saving, failed } = useScheduled();
   // What Rust wouldn't take yet, and the name as it's typed, are kept here till they can go.
   const [local, setLocal] = useState<Unsent>({});
   const each = { ...saved, ...local };
   const [step, setStep] = useState<{ before: Schedule; field: string; at: number } | null>(null);
   const [said, setSaid] = useState("");
-  const [deleting, setDeleting] = useState(false);
-  const [fade] = useState(enter);
-  const [all, setAll] = useState(left.current.all ?? false);
-  const [more, setMore] = useState(left.current.more ?? false);
+  const [more, setMore] = useState(false);
   const task = useRef<HTMLTextAreaElement>(null);
-  const top = useRef<HTMLDivElement>(null);
-  const now = useRef<Left>({});
-  now.current = { ...now.current, all, more };
-  useLayoutEffect(() => {
-    const page = top.current!;
-    const was = left.current;
-    if (was.top !== undefined) page.scrollTop = was.top;
-    if (was.run) page.querySelector<HTMLElement>(`[data-run="${was.run}"]`)?.focus({ preventScroll: true });
-    else if (fresh) task.current?.focus();
-    left.current = {};
-    return () => void (left.current = { ...now.current, top: page.scrollTop });
-    // Once, as it opens and as it goes.
-  }, []);
   useEffect(() => {
-    if (deleting) top.current?.scrollTo({ top: 0 });
-  }, [deleting]);
+    if (fresh) task.current?.focus({ preventScroll: true });
+    // Once, as it opens.
+  }, []);
 
   const send = ({ on, ...given }: Change, typed: boolean) => {
     if (fresh) return scheduleDraft.set({ ...saved, ...given });
@@ -116,11 +74,11 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
   const name = each.name.trim() || nameOf(text) || "this schedule";
   const live = each.on && !each.archived;
   const timed = takes.when(each.when);
-  const first = useFirstRun(fresh && timed ? JSON.stringify(each.when) : null);
-  const next = fresh ? first : each.next;
-  const running = ran.some((run) => run.end === "working");
-  const asking = ran.find((run) => run.end === "needs");
   const line = nextLine(each, next);
+  const leave = (id: string | null) => {
+    litSchedule.set(id);
+    schedulePlace.set({});
+  };
   const writeOn = (event: KeyboardEvent) => event.key === "Enter" && !event.metaKey && !event.ctrlKey && (event.preventDefault(), task.current?.focus());
   const draft = useMemo(() => draftOfStart(each.start), [each.start]);
 
@@ -128,9 +86,14 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
     const args = empty ? null : form.args(text);
     const add = (on: boolean) => {
       if (!args) return;
-      addSchedule({ ...each, on, next, name: each.name.trim() || nameOf(text), start: args });
+      const called = each.name.trim() || nameOf(text);
+      addSchedule({ ...each, on, next, name: called, start: args });
+      if (!on) {
+        runSchedule(each.id);
+        showToast(`${called} runs once now, and stays paused.`);
+      }
+      leave(each.id);
       scheduleDraft.set(blankSchedule(projectOf(each)));
-      if (!on) runSchedule(each.id);
     };
     const ready = args !== null && timed;
     // `accountWarning` is `accountBlocked` once its agent's list is in: till then, with no error, it's only being read.
@@ -139,17 +102,17 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
     const copy = () => {
       const { id } = blankSchedule();
       addSchedule({ ...saved, id, name: `${name} copy`, on: false }, saved.id);
-      schedulePlace.set({ item: id, turn: "item" });
+      schedulePlace.set({ item: id });
     };
     return (
       <section
         aria-label={fresh ? W.new : name}
-        className={cx("note-tab @container/schedule", fade && "motion-safe:animate-fade-in")}
+        className="note-tab @container/schedule -mt-14 min-w-0"
         onKeyDown={(event) => fresh && event.key === "Enter" && (event.metaKey || event.ctrlKey) && (event.preventDefault(), ready && add(true))}
       >
         <PathBar
           slot="schedule-top-bar"
-          start={back}
+          className="-mx-2 mt-1"
           end={
             <>
               {fresh ? (
@@ -174,7 +137,7 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
                   )}
                   <div className="note-capsule">
                     <Switch aria-label={W.on} title={live ? W.pause : W.resume} checked={live} onCheckedChange={(on) => change({ on })} className="mx-1.5" />
-                    <TooltipIconButton tooltip={W.runNow} size="icon-md" className="rounded-full" disabled={offline || running || Boolean(asking) || empty} onClick={() => runSchedule(saved.id)}>
+                    <TooltipIconButton tooltip={W.runNow} size="icon-md" className="rounded-full" disabled={!online || brief?.busy || empty} onClick={() => runSchedule(saved.id)}>
                       <Play />
                     </TooltipIconButton>
                   </div>
@@ -189,7 +152,7 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
                           Duplicate
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem className="note-menu-item" variant="destructive" onClick={() => setDeleting(true)}>
+                        <DropdownMenuItem className="note-menu-item" variant="destructive" onClick={() => askDelete({ schedule: saved.id })}>
                           <Trash aria-hidden />
                           {W.delete}
                         </DropdownMenuItem>
@@ -202,62 +165,49 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
             </>
           }
         >
-          <Path parts={[{ label: W.title }, { label: each.name.trim() || nameOf(text) || W.new }]} />
+          <Path parts={[{ label: W.title, onClick: () => leave(fresh ? null : saved.id) }, { label: each.name.trim() || nameOf(text) || W.new }]} />
         </PathBar>
-        <div ref={top} className="note-scroll" data-dotted="">
-          <div className="note-column">
-            {/* As tall as a note's heading, whose icon button sets it. */}
-            <div className="mb-2 flex min-h-control-sm items-center">
-              <input
-                aria-label={W.name}
-                placeholder={nameOf(text) || W.new}
-                value={each.name}
-                className="note-title-input"
-                onChange={(event) => change({ name: event.target.value }, true)}
-                onBlur={() => local.name !== undefined && (local.name.trim() ? setLocal(({ name: _, ...rest }) => rest) : send({ name: nameOf(text) }, false))}
-                onKeyDown={writeOn}
-              />
-            </div>
-            {deleting && !fresh && <DeleteAsk schedule={saved} name={name} ran={ran} held={held} onCancel={() => setDeleting(false)} onDelete={(unmerged, words) => (deleteSchedule(saved.id, unmerged), onGone({ words }))} />}
-            {asking?.row && !deleting && <Asked key={asking.row.id} chat={asking.row.id} onOpen={() => onRun(asking)} />}
-            <textarea
-              ref={task}
-              aria-label="Task"
-              placeholder="What should an agent do each time?"
-              value={text}
-              className="field-sizing-content block min-h-12 w-full resize-none bg-transparent text-plan text-foreground outline-none placeholder:text-placeholder"
-              onChange={(event) => change({ start: withText(each.start, event.target.value) }, true)}
-            />
-            {fresh && empty && (
-              <ul aria-label="Examples" className="-mx-2 mt-1 mb-2 flex flex-col gap-px">
-                {EXAMPLES.map((example) => (
-                  <li key={example.name}>
-                    <button type="button" onClick={() => (change({ start: withText(each.start, example.prompt), when: example.when! }), task.current?.focus())} className="flex w-full cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-start text-label hover:bg-fill focus-visible:focus-ring">
-                      <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
-                      <span className="shrink-0 font-medium">{example.name}</span>
-                      <span className="min-w-0 truncate text-quiet-foreground">{example.line}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-5">
-              <WhenSentence when={each.when} onWhen={(when) => change({ when })} />
-            </div>
-            <p aria-live="polite" className="mt-2.5 text-sm text-quiet-foreground">
-              {line}
-            </p>
-            <MoreOptions open={more} onOpen={setMore} form={form} same={each.same} limit={each.limit} decide={each.decide} onChange={change} />
-            {!fresh && (
-              <>
-                <h2 className="mt-7 mb-1 text-xs font-medium text-muted-foreground">{W.runs}</h2>
-                {ran.length === 0 ? <p className="py-1.5 text-label text-quiet-foreground">{W.noRuns}</p> : <RunList ran={ran} held={held} all={all} onAll={() => setAll(true)} onOpen={(run) => ((now.current.run = runKey(run)), onRun(run))} />}
-              </>
-            )}
-          </div>
+        <div className="mt-1 mb-2 flex min-h-control-sm items-center">
+          <input
+            aria-label={W.name}
+            placeholder={nameOf(text) || W.new}
+            value={each.name}
+            className="note-title-input"
+            onChange={(event) => change({ name: event.target.value }, true)}
+            onBlur={() => local.name !== undefined && (local.name.trim() ? setLocal(({ name: _, ...rest }) => rest) : send({ name: nameOf(text) }, false))}
+            onKeyDown={writeOn}
+          />
         </div>
+        <textarea
+          ref={task}
+          aria-label="Task"
+          placeholder="What should an agent do each time?"
+          value={text}
+          className="field-sizing-content block min-h-12 w-full resize-none bg-transparent text-plan text-foreground outline-none placeholder:text-placeholder"
+          onChange={(event) => change({ start: withText(each.start, event.target.value) }, true)}
+        />
+        {fresh && empty && (
+          <ul aria-label="Examples" className="-mx-2 mt-1 mb-2 flex flex-col gap-px">
+            {EXAMPLES.map((example) => (
+              <li key={example.name}>
+                <button type="button" onClick={() => (change({ start: withText(each.start, example.prompt), when: example.when! }), task.current?.focus())} className="flex w-full cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-start text-label hover:bg-fill focus-visible:focus-ring">
+                  <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+                  <span className="shrink-0 font-medium">{example.name}</span>
+                  <span className="min-w-0 truncate text-quiet-foreground">{example.line}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-5">
+          <WhenSentence when={each.when} onWhen={(when) => change({ when })} />
+        </div>
+        <p aria-live="polite" className="mt-2.5 text-sm text-quiet-foreground">
+          {line}
+        </p>
+        <MoreOptions open={more} onOpen={setMore} form={form} same={each.same} limit={each.limit} decide={each.decide} onChange={change} />
         {fresh && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-5 pb-3">
+          <div className="pointer-events-none sticky bottom-3 z-20 mt-auto flex justify-center pt-10">
             <div className="pointer-events-auto flex max-w-full flex-col items-center gap-2 rounded-composer border border-border bg-card p-2 shadow-overlay">
               <ErrorLine className="max-w-120 px-2 pt-1" size="sm" wrap error={wrong} />
               {waits && (
@@ -266,10 +216,10 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
                 </p>
               )}
               <div className="flex items-center gap-2">
-                <Button variant="ghost" disabled={!args || offline} title="Saves it paused and runs it now" onClick={() => add(false)}>
+                <Button variant="ghost" disabled={!args || !online} title="Saves it paused and runs it now" onClick={() => add(false)}>
                   Try it once now
                 </Button>
-                <Button disabled={!ready || offline} onClick={() => add(true)}>
+                <Button disabled={!ready || !online} onClick={() => add(true)}>
                   Schedule<Kbd>⌘↵</Kbd>
                 </Button>
               </div>
@@ -280,27 +230,4 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
     );
   };
   return <HomeDraft own={{ draft, set: (picked) => change({ start: withPicks(each.start, picked) }), draw: page }} />;
-}
-
-/** What a run waits on, answered right here; the run itself where its card can't be drawn. */
-function Asked({ chat, onOpen }: { chat: string; onOpen: () => void }) {
-  const source = useMemo(() => withAnswers(sideSource(chat)), [chat]);
-  const shown = useSyncExternalStore(source.subscribe, source.get);
-  const waiting = useDecisions(chat, source);
-  const open = useRef(null);
-  if (!shown) return null;
-  return (
-    <div className="mt-2 mb-6 flex shrink-0 flex-col items-start gap-3">
-      {waiting.approvals.length + waiting.questions.length > 0 ? (
-        <div className="w-full">
-          <SessionApprovals id={chat} run={daemonRun} waiting={waiting} onEsc={() => false} />
-          <SessionQuestions id={chat} run={daemonRun} waiting={waiting} open={open} images={false} />
-        </div>
-      ) : (
-        <Button size="sm" variant="outline" onClick={onOpen}>
-          {W.waits}
-        </Button>
-      )}
-    </div>
-  );
 }

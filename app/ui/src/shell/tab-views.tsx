@@ -22,6 +22,7 @@ import { SummarySlot } from "./summary-card";
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
+const LazyRunTab = lazy(() => import("../scheduled/run").then((m) => ({ default: m.RunTab })));
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
 import { CHAT, HOME, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
@@ -187,6 +188,8 @@ export function TabbedMain({ owner, children }: { owner: string; children: React
                   <Actions owner={owner} />
                 ) : tab.kind === "note" ? (
                   <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} active={tab.id === active} />
+                ) : tab.kind === "run" ? (
+                  <LazyRunTab owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "browser" ? (
                   <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "workers" || tab.kind === "subagents" ? (

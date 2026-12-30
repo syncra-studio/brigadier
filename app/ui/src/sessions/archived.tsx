@@ -47,7 +47,7 @@ type Deleted = { id: string; title: string };
  * branches, save a pull request's or a shared one [D181]; Rust's check only adds the workers it stops, and Delete doesn't wait
  * for it. Each row leaves at once and comes back if it fails, with delete's own reason.
  */
-export function DeleteForm({ rows, onClose, onDeleted }: { rows: Deleted[]; onClose: () => void; /** Once they've left, for a page that stays open. */ onDeleted?: () => void }) {
+export function DeleteForm({ rows, about, onClose, onDeleted }: { rows: Deleted[]; /** Said first: what goes and what stays. */ about?: string; onClose: () => void; /** Once they've left, for a page that stays open. */ onDeleted?: () => void }) {
   const [running, setRunning] = useState(0);
   useEffect(() => {
     let live = true;
@@ -69,7 +69,7 @@ export function DeleteForm({ rows, onClose, onDeleted }: { rows: Deleted[]; onCl
   return (
     <ConfirmForm
       title={words.title}
-      description={words.description}
+      description={about ? `${about} ${words.description}` : words.description}
       confirm={words.confirm}
       destructive
       onConfirm={confirm}

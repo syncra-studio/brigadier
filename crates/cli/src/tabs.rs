@@ -34,8 +34,8 @@ const CHAT: &str = "chat";
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
 /// its address [D2002]; the session's Mockups board; the one Agents tab, `workers` on a worker or
-/// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one.
-const KINDS: [&str; 13] = [
+/// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one; a schedule's run, by its chat's id.
+const KINDS: [&str; 14] = [
     "new",
     "terminal",
     "review",
@@ -49,6 +49,7 @@ const KINDS: [&str; 13] = [
     "subagents",
     "device",
     "schedule",
+    "run",
 ];
 const TERMINAL: &str = "terminal";
 const NEW: &str = "new";
@@ -328,7 +329,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 FILE => FILE.into(),
                 _ => kind()?,
             };
-            // A New tab becomes what was picked on it, or typed in it; a note's, another note [D913]; a new schedule's, its own.
+            // A New tab becomes what was picked on it, or typed in it; a note's, another note [D913]; a new schedule's, its own; a run's, another of its runs.
             // Back returns a page to its New tab, on its profile still, and a file tab to the file before.
             let target = args.get(5).cloned();
             check_target(&kind, target.as_deref())?;
@@ -340,7 +341,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 && (now.tabs[at].kind == NEW
                     || (now.tabs[at].kind == "browser" && kind == NEW)
                     || (now.tabs[at].kind == kind
-                        && matches!(kind.as_str(), "note" | "schedule" | FILE)))
+                        && matches!(kind.as_str(), "note" | "schedule" | "run" | FILE)))
             {
                 now.tabs[at].kind = kind;
                 now.tabs[at].target = target;

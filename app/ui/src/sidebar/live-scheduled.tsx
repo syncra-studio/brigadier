@@ -1,19 +1,25 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
-import { DropdownMenuItem } from "../components/menu";
-import type { Row } from "../daemon";
-import { Chat, PauseCircle, PlayCircle } from "../icons";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
+import { NavRow } from "../components/nav";
+import { type Row, useDaemonProjects } from "../daemon";
+import { Chat, EyeOff, PauseCircle, PlayCircle, Plus } from "../icons";
 import { Clock } from "../icons/source";
-import { editInPage } from "../scheduled/route";
+import { MenuArea, MenuButton, ScheduleItems as BriefItems } from "../scheduled/menus";
+import { editInPage, newSchedule, openRun, openScheduled } from "../scheduled/route";
+import { type Brief, useBriefs } from "../scheduled/state";
 import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
+import { pageOwner, useTabs } from "../shell/tab-store";
 import { placeOf } from "./drop";
-import { openChat, QuietLine } from "./live-parts";
+import { AutoFolder, openChat, QuietLine, WaitsMark } from "./live-parts";
+import { ProjectBadge, SidebarMark } from "./row";
+import { hideLive, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
-import { atWords, runTime, runWords, SCHEDULE_WORDS, whenWords } from "../../../shared/scheduled";
+import { atWords, flagValue, runTitle, runTime, runWords, SCHEDULE_WORDS, whenWords } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import type { Folder } from "../../../shared/spaces";
 
-/* A schedule's runs kept in a folder of their own, from when one could be made, read off the schedules as Rust keeps them. */
+/* Scheduled, there by itself while a run has news; and a schedule's runs kept in a folder of their own, from when one could be made. */
 
 /** "Next run tomorrow at 09:00 · Weekdays", or "Paused · Weekdays". */
 const nextWords = (schedule: Schedule) => {
@@ -62,4 +68,84 @@ export function useKeptRuns(folder: Folder, rows: SessionRow[], row: (each: Sess
   const items = [...lines, ...rows.map((each) => ({ at: placeOf(each), node: row(each, folder.project === null, depth) }))].sort((a, b) => b.at - a.at).map((each) => each.node);
   const latest = rows.toSorted((a, b) => b.sent - a.sent)[0] as Row | undefined;
   return { count: rows.length, tip: schedule && nextWords(schedule), items, menu: schedule && <ScheduleItems schedule={schedule} latest={latest} />, mark: null, gone: "The schedule stays, and its runs go up a level." };
+}
+
+const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
+const RANK = { needs: 0, working: 1, new: 2 };
+
+/** The space's schedules with news: one works, waits for you, or ended and wasn't opened yet. Read, its row leaves; with none, so does the folder. */
+export function ScheduledFolder({ space }: { space: string }) {
+  const briefs = useBriefs();
+  const projects = useDaemonProjects();
+  const { list, ofProject } = useSpaces();
+  const own = list.find((one) => one.id === space);
+  const inside = ({ each, project }: Brief) => {
+    const at = projects?.find((one) => one.id === project);
+    if (at) return ofProject(at) === space;
+    const kept = flagValue(each.start, "--space");
+    return (list.some((one) => one.id === kept) ? kept : list[0]?.id) === space;
+  };
+  const shown = projects
+    ? (briefs ?? [])
+        .filter((brief) => !brief.each.archived && brief.news?.ran.row && inside(brief))
+        .sort((a, b) => RANK[a.news!.kind] - RANK[b.news!.kind] || b.news!.ran.at - a.news!.ran.at)
+    : [];
+  const needs = shown.filter((brief) => brief.news!.kind === "needs").length;
+  return (
+    <AutoFolder
+      kind="runs"
+      space={space}
+      title={SCHEDULE_WORDS.title}
+      shown={shown.length > 0 && !own?.hidden_live?.includes("runs")}
+      ready={Boolean(briefs && projects)}
+      count={needs ? `${needs} ${needs === 1 ? "needs" : "need"} you` : shown.length}
+      menu={
+        <>
+          <DropdownMenuItem onClick={() => openScheduled()}>
+            <Clock />
+            {SCHEDULE_WORDS.open}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={newSchedule}>
+            <Plus />
+            {SCHEDULE_WORDS.new}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void (own && hideLive(own, "runs", true))}>
+            <EyeOff />
+            Hide folder
+          </DropdownMenuItem>
+        </>
+      }
+    >
+      {shown.map((brief) => (
+        <NewsRow key={brief.each.id} brief={brief} />
+      ))}
+    </AutoFolder>
+  );
+}
+
+/** A schedule with news, as a chat's row: it opens the run's chat in a tab of Scheduled. */
+function NewsRow({ brief }: { brief: Brief }) {
+  const { each, news, project } = brief;
+  const { kind, ran } = news!;
+  const chat = ran.row!.id;
+  const at = useDaemonProjects()?.find((one) => one.id === project);
+  const hash = useSyncExternalStore(onHash, () => window.location.hash);
+  const { tabs, active } = useTabs(pageOwner("scheduled"));
+  const front = hash === "#scheduled" && tabs.some((tab) => tab.id === active && tab.kind === "run" && tab.target === chat);
+  const title = runTitle(each, ran);
+  return (
+    <MenuArea items={<BriefItems brief={brief} />} render={<li data-flip={`s:${each.id}`} className="relative" />}>
+      <NavRow title={title === brief.name ? title : `${brief.name}\n${title}`} aria-current={front ? "page" : undefined} onClick={() => openRun(chat)} className="pe-8">
+        <ProjectBadge id={at?.id} name={at?.name ?? null} icon={at?.icon} colour={at?.colour} />
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {kind === "needs" ? <WaitsMark /> : kind === "working" ? <SidebarMark mark="working" label="Working" /> : ran.end === "failed" ? <SidebarMark mark="amber" label="Failed" row={ran.row!} /> : <SidebarMark mark="unread" label="Unread" />}
+      </NavRow>
+      <span data-keep-peek className="absolute inset-y-0 end-1 flex items-center">
+        <MenuButton name={brief.name}>
+          <BriefItems brief={brief} />
+        </MenuButton>
+      </span>
+    </MenuArea>
+  );
 }

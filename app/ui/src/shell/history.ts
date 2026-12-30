@@ -53,14 +53,14 @@ type Place = {
 type Side = -1 | 1;
 
 /** The kinds whose tab goes from one thing to another in place, each its own step. */
-const SHOWN: readonly (TabKind | undefined)[] = ["new", "browser", "file", "note"];
+const SHOWN: readonly (TabKind | undefined)[] = ["new", "browser", "file", "note", "run"];
 const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null }) : "");
 const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : pageAt(place.hash) ? ownerAt(place.hash) : null);
 const shows = ({ kind, target }: Place) => (SHOWN.includes(kind) ? `${kind} ${target ?? ""}` : "");
-const runOf = ({ schedule }: Place) => (schedule?.run === undefined ? "" : `${schedule.item} ${schedule.run}`);
+const itemOf = ({ schedule }: Place) => schedule?.item ?? "";
 const over = ({ peek, settings, caps }: Place) => JSON.stringify([peek?.from.at, settings, caps]);
 // A tab not known yet is the same as any: the place is the page until its tabs are read.
-const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && runOf(a) === runOf(b) && over(a) === over(b) && a.peek?.url === b.peek?.url && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && shows(a) === shows(b)));
+const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && itemOf(a) === itemOf(b) && over(a) === over(b) && a.peek?.url === b.peek?.url && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && shows(a) === shows(b)));
 /** The browser page a place shows, by its tab's id or Peek's. */
 const pageOf = (place: Place): string | undefined => place.peek?.from.id ?? (place.kind === "browser" ? place.tab : undefined);
 const urlOf = (place: Place) => place.peek?.url ?? place.target;
@@ -211,7 +211,7 @@ function keyOf(place: Place): string | null {
   if (owner === null || tab === undefined) return null;
   const page = tab === CHAT ? pageAt(hash) : null;
   if (page === "notes") return "page:notes";
-  if (page) return place.schedule?.turn === "item" && place.schedule.item && place.schedule.item !== scheduleDraft.get().id ? `schedule:${place.schedule.item}` : "page:scheduled";
+  if (page) return place.schedule?.item && place.schedule.item !== scheduleDraft.get().id ? `schedule:${place.schedule.item}` : "page:scheduled";
   // By itself, not its tab, so one closed since is still listed; a note once its project is read.
   const target = kind === "note" ? readTabsOf(owner)?.tabs.find((each) => each.id === tab)?.target : undefined;
   if (kind === "note" && target) return noteProject(target) === undefined ? null : `note:${noteProject(target)}:${target}`;
@@ -393,7 +393,7 @@ function showTab(owner: string, id: string, place: Place, from: Place, forward: 
         closeBrowserPage(id);
       }
     }
-  } else if ((place.kind === "file" || place.kind === "note") && tab.target !== place.target) replaceTab(owner, id, place.kind, place.target);
+  } else if ((place.kind === "file" || place.kind === "note" || place.kind === "run") && tab.target !== place.target) replaceTab(owner, id, place.kind, place.target);
   return place;
 }
 

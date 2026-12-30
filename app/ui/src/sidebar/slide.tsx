@@ -12,7 +12,7 @@ import { openAddProject } from "../projects/store";
 import { lay as layOut, type Lay as SharedLay, type Pinned as SharedPinned, SECTIONS, visible } from "../../../shared/sidebar";
 import { type DropZone, FOLDER_DRAG, PROJECT_DRAG, useDragEnd } from "./drop";
 import { type FolderEntry, FolderItem, type LevelProps } from "./folders";
-import { SessionPullsFolder } from "./live";
+import { ScheduledFolder, SessionPullsFolder } from "./live";
 import { Groups, LaidGroup, NewChatRow } from "./groups";
 import { ROW_DRAG, Rows, SessionRowItem } from "./row";
 import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
@@ -111,6 +111,7 @@ export const Slide = memo(function Slide({
           <>
             <NewChatRow space={each.id} />
             <SpacesHint only={only} name={nameOf(each)} />
+            <ScheduledFolder space={each.id} />
             <SessionPullsFolder space={each.id} here={here} />
             <FolderLists name="folders:live" entries={folders.filter((entry) => entry.folder.live)} level={level} />
             <PinnedPart here={here} pinned={pinned} {...level} />

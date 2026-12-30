@@ -13,6 +13,7 @@ import { useAgents } from "../onboarding/api";
 import type { Project } from "../projects/projects";
 import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
+import { runTabTitle } from "../scheduled/tab";
 import { openProject, openSpace } from "../settings-panel/store";
 import { SETTINGS_PAGES } from "../settings/pages";
 import { isModOn, PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
@@ -99,6 +100,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   function titleOf(tab: Tab): string {
     if (tab.kind === "browser") return browserPage(tab.id)?.title || tabName(tab);
     if (tab.kind === "note") return notes.find((each) => each.id === tab.target)?.title || UNTITLED_NOTE;
+    if (tab.kind === "run") return runTabTitle(schedules, tab.target ?? "") || tabName(tab);
     return tabName(tab);
   }
 

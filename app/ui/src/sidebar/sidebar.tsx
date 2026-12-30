@@ -4,6 +4,7 @@ import { cx } from "../components/cx";
 import { SidebarPanel, useSidebar } from "../components/sidebar";
 import { type Project, useLeaving } from "../projects/projects";
 import { clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
+import { ScheduleDeleteAsk } from "../scheduled/delete";
 import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
 import { copyCurrent } from "../shell/copy-current";
@@ -454,6 +455,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
       </div>
       <HeldChip />
       <DeleteAsk />
+      <ScheduleDeleteAsk />
       <DeleteSpaceAsk
         counts={(id) => {
           const slide = slides.find((each) => each.id === id);
