@@ -71,7 +71,7 @@ const from = (index: number): At => {
 export const startTour = () => at.set(from(0));
 
 /** Marks the tour taken, so it never comes back on its own. */
-const seen = () => void setProfile(["--tour"], { tour_seen: true }).catch((error: unknown) => console.error(error));
+const seen = () => void setProfile(["--tour"], { tour_seen: true }, { tour_seen: true }).catch((error: unknown) => console.error(error));
 
 /** The app is theirs: the tour gone, its film cut short, the composer focused. */
 function close() {

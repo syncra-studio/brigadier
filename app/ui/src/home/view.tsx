@@ -106,6 +106,8 @@ export type HomeProps = {
 /** What a schedule's page picks from: the draft, the model and level it would start on, and its start's arguments, null while it can't. */
 export type FormDraft = HomeProps & { pickerModel: ModelChoice | null; modelDisabled: boolean; levelNow?: string; args: (text: string) => string[] | null };
 
+const NO_AGENT = { why: "Brigadier needs an AI agent to do the work.", connect: "Connect an agent", first: "Connect an agent first" } as const;
+
 /**
  * Home: a new session's draft [D161]. The old app's hero ("What should we build in {project}?", the name a
  * picker) under the intro's mark, over one slim field and the line under it: where it runs (project, Work in, branch
@@ -119,10 +121,12 @@ export function HomeView(props: HomeProps) {
   // Why a new chat from here was refused, once its words are back [C65].
   const [refused, setRefused] = useState<Given | null>(() => (props.draft ? givenRefused(props.draft) : null));
   const noModel = props.groups !== null && !props.model;
+  // No agent is connected, as every one's own check says: the one thing to do is connect one.
+  const noAgent = noModel && props.groups!.every((group) => group.unavailable);
   const noWorktree = project && props.workIn === "existing" && !props.worktree;
   const holder = project ? props.localHolder : undefined;
   const blockedBy = (agent: string | undefined) => offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : project && props.leaving ? `${project.name} is being removed` : agent ?? (noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
-  const blocked = blockedBy(props.accountBlocked ?? (props.model ? undefined : HOME_WORDS.pickModel));
+  const blocked = blockedBy(props.accountBlocked ?? (props.model ? undefined : noAgent ? NO_AGENT.first : HOME_WORDS.pickModel));
   const field = useRef<ComposerFieldHandle>(null);
   const modelDisabled = offline || props.groups === null;
   const [chooseAsked, setChooseAsked] = useState(0);
@@ -209,7 +213,7 @@ export function HomeView(props: HomeProps) {
       setEmpty(false);
     });
   }, [props.draft]);
-  const sendOff = blockedBy(props.sendHeld) ?? files.hold(typed.current);
+  const sendOff = blockedBy(noAgent ? NO_AGENT.first : props.sendHeld) ?? files.hold(typed.current);
   const setUp = props.groups?.find((group) => group.unavailable);
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
@@ -254,6 +258,21 @@ export function HomeView(props: HomeProps) {
                   <Button variant="link-blue" size={null} onClick={() => setChooseAsked((n) => n + 1)}>Choose agent</Button>
                 )}>
                   {props.modelError ?? props.accountWarning ?? ""}
+                </NoticeRow>
+              </ul>
+            </RailItem>
+          ) : noAgent ? (
+            <RailItem label="Notices">
+              <ul aria-live="polite">
+                <NoticeRow
+                  level="info"
+                  action={
+                    <a href="#settings/providers" className="rounded-control text-link hover:text-link-hover focus-visible:focus-ring">
+                      {NO_AGENT.connect}
+                    </a>
+                  }
+                >
+                  {NO_AGENT.why}
                 </NoticeRow>
               </ul>
             </RailItem>

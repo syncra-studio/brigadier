@@ -190,6 +190,10 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   const bare = onPicks && !folders.length && !targets.length && !fresh ? rows.current : undefined;
   const goingFolders = bare !== undefined && mac ? [bare] : folders;
   const goingRepos = bare !== undefined && !mac ? [bare] : targets;
+  // What's been picked, in that order, with the id of each one added: kept across presses, so one added before
+  // another failed still counts. "" is the new one.
+  const order = useRef(new Map<string, string | undefined>()).current;
+  for (const each of [...goingFolders, ...goingRepos, ...(fresh ? [""] : [])]) if (!order.has(each)) order.set(each, undefined);
   const total = goingFolders.length + goingRepos.length + (fresh ? 1 : 0);
   const single = total !== 1 ? null : fresh || (goingFolders[0] ? baseName(goingFolders[0]) : folderFromUrl(goingRepos[0]!));
   // Through gh when it can (a private repository, the account that sees it); else git itself clones its URL.
@@ -223,42 +227,42 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
       return (setError(errorText(cause)), setBusy(null));
     }
     let failed: string | null = null;
-    const ids: string[] = [];
-    const add = (id: string, work: Promise<unknown>) => work.then(() => ids.push(id), (cause) => (failed = errorText(cause)));
+    const add = (key: string, id: string, work: Promise<unknown>) => work.then(() => order.set(key, id), (cause) => (failed = errorText(cause)));
     for (const path of folders) {
       const id = newProjectId();
-      await add(id, source.add(id, path, plain.includes(path) ? "here" : undefined));
+      await add(path, id, source.add(id, path, plain.includes(path) ? "here" : undefined));
     }
     // Each its own id, kept, so one already cloned isn't again when pressed after another failed [D168].
     for (const each of targets) {
       const from = each.replace(/\.git$/, "");
       const id = cloned[each] ?? newProjectId();
       if (projects.some((project) => project.id === id)) {
-        ids.push(id);
+        order.set(each, id);
         continue;
       }
       setCloned((all) => ({ ...all, [each]: id }));
       setCurrent(each);
-      await add(id, source.clone(id, byName(from) ? from : cloneUrl(each), `${parent}${folderFromUrl(each)}`, byName(from), accountOf(each)));
+      await add(each, id, source.clone(id, byName(from) ? from : cloneUrl(each), `${parent}${folderFromUrl(each)}`, byName(from), accountOf(each)));
     }
     setCurrent(null);
     if (!fresh) {
       // Not on New: nothing to make.
     } else if (madeDone) {
       // Made already: only the finish is left.
-      ids.push(made);
+      order.set("", made);
     } else if ((failed = folderProblem(fresh)) === null) {
       const id = made ?? newProjectId();
       setMade(id);
-      await add(id, source.add(id, `${parent}${fresh}`, "new"));
+      await add("", id, source.add(id, `${parent}${fresh}`, "new"));
     }
     if (failed) setError(failed);
-    else await Promise.resolve(onDone?.(ids)).catch((cause: unknown) => setError(errorText(cause)));
+    else await Promise.resolve(onDone?.([...order.values()].filter((id) => id !== undefined))).catch((cause: unknown) => setError(errorText(cause)));
     setBusy(null);
   };
 
   const adding = busy === "adding";
-  const disabled = !online || (where === "new" && !fresh) || (inits.length > 0 && who !== null && !(who.name.trim() && who.email.trim()));
+  // Nothing picked needs no daemon: the step can be skipped while it's away.
+  const disabled = (!online && (total > 0 || Boolean(onPicks))) || (where === "new" && !fresh) || (inits.length > 0 && who !== null && !(who.name.trim() && who.email.trim()));
   const hint = adding && current ? `Cloning ${current}…` : where === "new" ? `In ${native(parent)}` : goingRepos.length ? `Clones go into ${native(parent)}` : undefined;
   const go = (next: Where, walked = false) => (setTakes(!walked), setWhere(next), rows.reset(), setError(null));
   const side = (each: Where) => ({ where: each, on: where === each, disabled: busy !== null, onClick: () => (where === each ? enter() : go(each)) });
