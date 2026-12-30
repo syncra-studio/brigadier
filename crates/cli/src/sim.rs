@@ -1,8 +1,7 @@
 //! `brigadier sim …`: agents drive iOS Simulators and Android emulators, as they drive the browser.
 //! iOS's lifecycle goes through `simctl`, its touch, keys and elements through Brigadier Simulator,
 //! a helper downloaded on first use (fetch.rs); Android's all through adb (android.rs).
-//! Plugins › Simulators sets them up (setup.rs). Each device is one session's at a time, and a chat's lead
-//! hands it to a worker, as computer use (holder.rs).
+//! Plugins › Simulators sets them up (setup.rs). Each device is one session's at a time (holder.rs).
 
 mod act;
 mod alert;
@@ -129,9 +128,13 @@ pub fn agent(
     // Not "computer": a custom computer-use job isn't the user's job for simulators; `drive` is.
     let job = asked::device_job(data, me, &["simulator", "emulator"], args);
     let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
-    let lead = asked::is_lead(data, me);
-    let args = asked::without_asked(args);
-    verbs::run(data, me, &args[1..], rows, here, (lead, line.as_deref()))
+    let words = asked::without_asked(args);
+    let said = |id: &str| asked::user_asked(&brigadier_core::session_dir(data, id), args);
+    // A worker may quote what the user wrote its lead.
+    let said = || said(me) || said(&crate::workers::place(data, me).0);
+    let quoted = (words.len() < args.len()).then(said);
+    let how = (asked::is_lead(data, me), line.as_deref(), quoted);
+    verbs::run(data, me, &words[1..], rows, here, how)
 }
 
 /// What a wrong `brigadier sim <verb> …` gets: `why`, and the verb's form.

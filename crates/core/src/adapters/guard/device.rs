@@ -4,6 +4,7 @@
 //! and take over; unless the user asked for it in this session. Building, testing, installing,
 //! launching, logs and the rest stay the agent's: they open no window, and the device shows them.
 
+mod copies;
 use std::path::Path;
 
 /// Its refusal, naming the command and the `brigadier sim` verbs that do it.
@@ -70,14 +71,13 @@ pub const SHELL: &str = "do it in the shell instead, ending the command with `# 
 /// that only say which (`ios`, `android`): XcodeBuildMCP's `boot_sim`, `open_sim`, `erase_sims`
 /// and `build_run_sim` (which opens Apple's window), ios-simulator-mcp's `open_simulator`,
 /// `boot_ios_simulator`, `simulator_boot`, `bootSimulator`, `bootsimulator`, an Android server's
-/// `start_emulator`. Building, installing, launching an app (`launch_app_sim`) and logs pass.
-/// `add` is the way past, where `--asked` goes.
+/// `start_emulator`. Building, installing, launching an app (`launch_app_sim`) and logs pass; `add` is where `--asked` goes.
 /// shortcut: told by the tool's name, `mcp__<server>__` cut; upgrade if one slips past.
 pub fn mcp(tool: &str, add: &str) -> Option<String> {
     let name = tool.rsplit("__").next().unwrap_or(tool);
     let verbs = [
-        "boot", "open", "run", "start", "launch", "shutdown", "stop", "kill", "create", "delete",
-        "erase",
+        "boot", "open", "run", "start", "launch", "shutdown", "stop", "kill", "create", "clone",
+        "delete", "erase",
     ];
     let nouns = [
         "sim",
@@ -211,6 +211,7 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
         }
         "expo" | "react-native" => run_ios(file, words.collect()),
         "simctl" => simctl(&mut words),
+        "xcodebuild" => copies::copies(&words.collect::<Vec<_>>()),
         "idb" => idb(&mut words),
         "adb" => adb(&mut words),
         "scrcpy" => scrcpy(&mut words),
@@ -297,6 +298,7 @@ fn simctl(words: &mut impl Iterator<Item = String>) -> Option<String> {
     let lifecycle = match command.as_str() {
         "boot" | "shutdown" | "create" | "delete" | "erase" => Some(command.as_str()),
         "bootstatus" if words.any(|w| w == "-b") => Some("boot"),
+        "clone" => Some("boot"),
         _ => None,
     };
     if let Some(verb) = lifecycle {
@@ -484,7 +486,7 @@ mod tests {
             "emulator -list-avds; emulator -avd Pixel_9 -no-window",
             "open -a Xcode; open index.html",
             "avdmanager list avd",
-            "xcodebuild test -scheme App -destination 'platform=iOS Simulator,id=X'",
+            "xcodebuild test -scheme App -destination 'platform=iOS Simulator,id=X' -parallel-testing-enabled NO",
             "./gradlew installDebug",
             "npx expo run:ios --device generic; npx react-native run-android; flutter run",
             "grep -rn 'simctl io' src",

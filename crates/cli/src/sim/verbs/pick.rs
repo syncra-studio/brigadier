@@ -45,12 +45,12 @@ pub(super) fn device(
         let known: Vec<&str> = all.iter().map(|x| x.name.as_str()).collect();
         return found.cloned().ok_or(match known.is_empty() {
             true => format!(
-                "No simulator {d}, and none on this machine: brigadier sim create {}.",
-                if simctl::NO_IOS {
+                "No simulator {d}, and none on this machine. {}",
+                make(if simctl::NO_IOS {
                     "android"
                 } else {
                     "ios|android"
-                }
+                })
             ),
             false => format!("No simulator {d}. There are: {}.", known.join(", ")),
         });
@@ -109,15 +109,7 @@ pub(super) fn device(
     if let (None, true) = (mine, boot) {
         let up = free.iter().copied().find(fits);
         let down = all.iter().filter(fits).find(|x| !x.booted && is_free(x));
-        let taken: Vec<String> = (all.iter().filter(fits))
-            .filter_map(|x| {
-                Some(format!(
-                    "\"{}\" by {}",
-                    x.name,
-                    holder_of(data, rows, me, chat, x)?
-                ))
-            })
-            .collect();
+        let taken = busy(data, rows, me, chat, all.iter().filter(fits));
         let what = match kind {
             "android" => "Android emulator",
             "ios" => "iPhone simulator",
@@ -131,11 +123,11 @@ pub(super) fn device(
         };
         return up.or(down).cloned().ok_or(match taken.is_empty() {
             true => format!(
-                "Not sent: there's no {what} on this machine yet. Ask the owner whether to make one, then brigadier sim create {create}."
+                "Not sent: there's no {what} on this machine yet. {}",
+                make(create)
             ),
             false => format!(
-                "Not sent: no {what} is free. In use: {}. Wait for that session, or ask the owner.",
-                taken.join(", ")
+                "Not sent: no {what} is free. In use: {taken}. Wait for that session, or ask the user."
             ),
         });
     }
@@ -156,26 +148,73 @@ fn free(data: &Path, me: &str, chat: &str, x: &Device) -> bool {
         && holder::active_lease(data, &x.udid).is_none_or(|c| c == chat)
 }
 
-/// Who keeps `x` from `me`, in words, if anyone.
-fn holder_of(data: &Path, rows: &[Value], me: &str, chat: &str, x: &Device) -> Option<String> {
-    let other = holder::blocking_holder(me, chat, &x.udid)
-        .or_else(|| holder::active_lease(data, &x.udid).filter(|c| c != chat))?;
-    Some(super::place::who(data, rows, me, chat, &other))
+/// How a first device is made: on the user's yes.
+fn make(platform: &str) -> String {
+    format!(
+        "Ask the user with a question card whether to make one. After their yes: brigadier sim create {platform} --asked \"<your question's words>\"."
+    )
 }
 
-/// A device of `d`'s platform free to `me`, up ones first: what to offer when `d` is taken, else
-/// to wait or ask, as an agent can't take it.
-pub(super) fn other_free(data: &Path, me: &str, chat: &str, d: &Device, all: &[Device]) -> String {
-    let kin =
-        |x: &&Device| x.udid != d.udid && x.android() == d.android() && free(data, me, chat, x);
-    let up = all.iter().filter(kin).find(|x| x.booted);
-    match up.or_else(|| all.iter().find(kin)) {
-        Some(x) => format!(
-            "{} is free: brigadier sim boot --device \"{}\".",
-            x.name, x.udid
-        ),
-        None => {
-            "No other is free: wait for that session, or ask the user about a free device.".into()
-        }
+/// Those of `devices` another agent keeps from `me`, each with who, in words.
+fn busy<'a>(
+    data: &Path,
+    rows: &[Value],
+    me: &str,
+    chat: &str,
+    devices: impl Iterator<Item = &'a Device>,
+) -> String {
+    let taken = devices.filter_map(|x| {
+        let other = holder::blocking_holder(me, chat, &x.udid)
+            .or_else(|| holder::active_lease(data, &x.udid).filter(|c| c != chat))?;
+        let who = super::place::who(data, rows, me, chat, &other);
+        Some(format!("\"{}\" by {who}", x.name))
+    });
+    taken.collect::<Vec<_>>().join(", ")
+}
+
+/// The device a `boot` of `d` brings up: another of its kind when an agent has it. With those
+/// passed over, in words, empty for none.
+pub(super) fn boot(
+    data: &Path,
+    me: &str,
+    chat: &str,
+    w: &Words,
+    d: Device,
+    all: &[Device],
+    rows: &[Value],
+) -> (Device, String) {
+    if w.get("--device").is_some() {
+        let over = busy(data, rows, me, chat, std::iter::once(&d));
+        return match other_free(data, me, chat, &d, all) {
+            Some(x) if !over.is_empty() && (d.android() || kind(x) == kind(&d)) => {
+                (x.clone(), over)
+            }
+            _ => (d, String::new()),
+        };
     }
+    if holder::chat_lease(data, &d.udid).as_deref() == Some(chat) {
+        return (d, String::new());
+    }
+    let kin = all.iter().filter(|x| x.android() == d.android());
+    let over = busy(data, rows, me, chat, kin);
+    (d, over)
+}
+
+/// iPhone or iPad.
+fn kind(d: &Device) -> &str {
+    d.name.split(' ').next().unwrap_or("")
+}
+
+/// A device of `d`'s platform free to `me`, of its kind first, then one that's up: what to use
+/// when `d` is taken.
+pub(super) fn other_free<'a>(
+    data: &Path,
+    me: &str,
+    chat: &str,
+    d: &Device,
+    all: &'a [Device],
+) -> Option<&'a Device> {
+    (all.iter())
+        .filter(|x| x.udid != d.udid && x.android() == d.android() && free(data, me, chat, x))
+        .min_by_key(|x| (kind(x) != kind(d), !x.booted))
 }

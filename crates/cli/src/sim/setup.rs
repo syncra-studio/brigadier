@@ -279,7 +279,7 @@ fn size_of(p: &Path) -> u64 {
         .sum()
 }
 
-/// Brigadier's own AVD, made by Install: its name and folder.
+/// Brigadier's own AVD, made by Install where the user had none: its name and folder.
 fn brigadier_avd(data: &Path) -> Option<(String, PathBuf)> {
     let name = fs::read_to_string(data.join("sim-records/avd-name")).ok()?;
     let name = name.trim().to_string();
@@ -469,5 +469,6 @@ pub(super) fn remove_avd(data: &Path, name: &str) -> Result<(), String> {
     }
     let _ = fs::remove_file(data.join(format!("sim-records/emulator-{name}.log")));
     records::avd_removed(data, name);
+    super::create::unmade(data, name);
     Ok(())
 }

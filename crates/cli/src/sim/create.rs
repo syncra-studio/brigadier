@@ -4,7 +4,7 @@
 use super::{holder, lock, records, setup, simctl, verbs, views};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// `{"op": "sim_create", "platform", "choices": true}`: what Add simulator… or Add emulator… can make,
@@ -66,25 +66,41 @@ pub fn delete(data: &Path, req: &Value) -> Value {
     };
     let busy = holder::one_at_a_time(id);
     let _one = lock(&busy);
-    let done = if d.android() {
-        setup::remove_avd(data, id)
+    match remove(data, &d) {
+        Ok(()) => json!({"ok": true}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+/// The devices agents made for a user who asked, each `<chat>\t<device>`: that chat's to delete.
+pub(super) fn made(data: &Path) -> PathBuf {
+    records::dir(data).join("made")
+}
+
+/// `id` was deleted: a later device of its name isn't an agent's.
+pub(super) fn unmade(data: &Path, id: &str) {
+    let keep = |l: &str| l.split_once('\t').is_none_or(|(_, d)| d != id);
+    records::locked(data, || records::strip(&made(data), &keep));
+}
+
+/// `delete`'s work, its device's lock held.
+pub(super) fn remove(data: &Path, d: &simctl::Device) -> Result<(), String> {
+    let id = d.udid.as_str();
+    if d.android() {
+        setup::remove_avd(data, id)?;
     } else {
         if d.booted {
             let _ = simctl::shutdown(id);
         }
-        simctl::run(&["delete", id], 60).map(drop)
-    };
-    match done {
-        Ok(()) => {
-            records::drop_device(data, id);
-            holder::clear_device(id);
-            views::remove_device(data, id);
-            let _ = crate::pins::drop_device(data, id);
-            verbs::forget();
-            json!({"ok": true})
-        }
-        Err(e) => json!({"ok": false, "error": e}),
+        simctl::run(&["delete", id], 60)?;
+        unmade(data, id);
     }
+    records::drop_device(data, id);
+    holder::clear_device(id);
+    views::remove_device(data, id);
+    let _ = crate::pins::drop_device(data, id);
+    verbs::forget();
+    Ok(())
 }
 
 /// The next free name for a model: its own, else "<name> (2)", "(3)"…, as Xcode names a second.
