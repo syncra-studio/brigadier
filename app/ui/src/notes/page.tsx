@@ -200,8 +200,8 @@ export function NotesPage({ active = true }: { active?: boolean }) {
       <div className="flex min-h-full flex-col px-16 pt-14 pb-16 motion-safe:animate-fade-in @max-settings/notes:px-10 @max-card-one-row/notes:px-8 @max-card-one-row/notes:pt-8">
         <div className="flex items-start gap-16 @max-settings/notes:gap-6">
           <div className="min-w-0 flex-1">
-            <p className="text-base text-muted-foreground">{new Date(now).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</p>
-            <div className="relative mt-2 notes-headline font-semibold tracking-tight">
+            <p className="text-base text-muted-foreground">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}</p>
+            <div className="relative mt-2 text-hero font-semibold tracking-tight @max-card-one-row/notes:text-2xl">
               {!words && (
                 <>
                   <span aria-hidden className="absolute inset-y-1 -start-2.5 w-0.75 rounded-capsule bg-group-yellow motion-safe:animate-pulse" />

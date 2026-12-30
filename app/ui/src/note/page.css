@@ -42,15 +42,6 @@
   @apply size-8 rounded-control text-nav-title leading-none hover:bg-fill focus-visible:focus-ring aria-selected:bg-fill;
 }
 
-/* The Notes page's headline, which finds a note or starts one. */
-.notes-headline {
-  font-size: calc(var(--spacing) * 10);
-  line-height: calc(var(--spacing) * 11.5);
-}
-.notes-headline {
-  @apply @max-card-one-row/notes:text-hero;
-}
-
 /* The bar over the note: File and Insert capsules. */
 .note-capsule {
   @apply flex h-8 items-center rounded-capsule bg-fill-faint p-0.5 shadow-hairline;

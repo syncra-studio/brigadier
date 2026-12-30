@@ -18,7 +18,7 @@ export function noteGroups<N extends { at: number }>(notes: readonly N[], now = 
     const [days, date] = [dayDiff(note.at, now), new Date(note.at)];
     const sameYear = date.getFullYear() === today.getFullYear();
     const older = days < -1 && !(sameYear && date.getMonth() === today.getMonth());
-    const month = () => date.toLocaleDateString(undefined, { month: "long", ...(!sameYear && { year: "numeric" }) });
+    const month = () => date.toLocaleDateString("en-GB", { month: "long", ...(!sameYear && { year: "numeric" }) });
     const label = days >= 0 ? "Today" : days === -1 ? "Yesterday" : older ? month() : `Earlier in ${month()}`;
     const last = groups.at(-1);
     if (last?.label === label) last.notes.push(note);
@@ -28,7 +28,7 @@ export function noteGroups<N extends { at: number }>(notes: readonly N[], now = 
 }
 
 /** When a note was last changed, at its row's end: "10:00" today and yesterday, else "18 Dec". */
-export const noteTime = (at: number, now = Date.now()) => (dayDiff(at, now) >= -1 ? timeWords(at) : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+export const noteTime = (at: number, now = Date.now()) => (dayDiff(at, now) >= -1 ? timeWords(at) : new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
 
 /** What a note with nothing written yet is called, by its tab and the New tab. */
 export const UNTITLED_NOTE = "Untitled note";
