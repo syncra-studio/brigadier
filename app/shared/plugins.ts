@@ -36,13 +36,13 @@ export type Item = {
   /** A skill's folders of the user's own, which Remove leaves. */
   folders?: string[];
   set?: string | null;
-  /** The agent's plugin a found server came with, whose switch covers it (`AgentPlugin.name`). */
+  /** The agent's plugin a found server came with, whose switch covers it (`AgentPlugin.key`). */
   plugin?: string | null;
 };
 
 /** A plugin the agents have on this computer, with what is inside; one switch covers all of it. */
 export type AgentPlugin = {
-  /** `plugin:<name>`. */
+  /** `plugin:<name>@<maker>`: two makers' plugins of one name are two. */
   key: string;
   name: string;
   description: string;

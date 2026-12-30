@@ -71,7 +71,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "remove" => remove(data, arg(2))?,
         _ => {
             return Err(io::Error::other(
-                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal|through <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
+                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
             ));
         }
     }
@@ -138,7 +138,9 @@ fn list(data: &Path) -> Value {
             own.extend(skills.filter(|k| k["kind"] == "skill"));
         }
     }
-    let shown: Vec<Value> = (items.iter())
+    // A plugin's server shows inside it alone: nowhere while the user's plugins are off.
+    let hooks = brigadier_core::adapters::user_hooks();
+    let shown: Vec<Value> = (items.iter().filter(|i| hooks || !i["plugin"].is_string()))
         .map(|i| {
             let detail = match i["kind"] == "skill" {
                 true => json!(library::skill_dir(data, i)),
@@ -166,7 +168,7 @@ fn list(data: &Path) -> Value {
             json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": str(&i["description"]),
                 "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
                 "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "plugin": i.get("plugin"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+                "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "plugin": i["plugin"].as_str().map(|key| format!("plugin:{key}")), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
         })
         .collect();
     json!({"ok": true, "items": shown, "projects": projects, "plugins": brought::page(data), "catalog": catalog::page(&items)})
@@ -364,10 +366,10 @@ fn scope_of(s: &Value) -> io::Result<Value> {
 }
 
 /// `{on?, scope?: {all: true} | {projects: [<id>]}}`; `skillset:<id>` is every skill that came with
-/// the catalog's `id` [D580]; `plugin:<name>` an agent's plugin, whole.
+/// the catalog's `id` [D580]; `plugin:<key>` an agent's plugin, whole.
 fn set(data: &Path, key: &str, v: Value) -> io::Result<()> {
-    if let Some(name) = key.strip_prefix("plugin:") {
-        return brought::set(data, name, &v);
+    if let Some(key) = key.strip_prefix("plugin:") {
+        return brought::set(data, key, &v);
     }
     let mut items = library::saved_items(data)?;
     let these: Vec<&mut Value> = items.iter_mut().filter(|i| is(i, key)).collect();

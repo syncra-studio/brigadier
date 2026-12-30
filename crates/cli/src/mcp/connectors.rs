@@ -122,11 +122,12 @@ pub(super) fn listed(data: &Path, me: &str, on: On) -> Listed {
     all
 }
 
-/// `mcp tools <server> [<tool>]` and `mcp call <server> <tool> ['<json>']` for a connector; None for any other server or command.
+/// `mcp tools <server> [<tool>]` and `mcp call <server> <tool> ['<json>']` for a connector of `all`; None for any other server or command.
 pub fn run(
     data: &Path,
     me: &str,
     args: &[String],
+    all: &[Value],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Option<Value> {
@@ -138,8 +139,7 @@ pub fn run(
         ["call", s, tool, rest @ ..] if rest.len() <= 1 => (*s, Some(*tool), Some(rest.first())),
         _ => return None,
     };
-    let (all, ..) = super::servers(data, me, None);
-    let server = super::named(&all, s).filter(|c| c["connector"] == true)?;
+    let server = super::named(all, s).filter(|c| c["connector"] == true)?;
     let args = match rest {
         None => json!({}),
         Some(given) => {

@@ -85,10 +85,7 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
             config.join("hooks.json"),
             super::hooks::file(&from.join("config")),
         ),
-        (
-            config.join("mcp_config.json"),
-            json!({ "mcpServers": {} }),
-        ),
+        (config.join("mcp_config.json"), json!({ "mcpServers": {} })),
         (app.join("settings.json"), settings(&from, fences)?),
     ] {
         made(&at, crate::write_atomic(&at, body.to_string().as_bytes()))?;
@@ -113,7 +110,7 @@ fn plugins(spec: &Run, from: &Path, at: &Path) {
         return;
     }
     let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
-    let held = |e: &std::fs::DirEntry| hidden.plugin(&e.file_name().to_string_lossy());
+    let held = |e: &std::fs::DirEntry| hidden.plugin(&e.file_name().to_string_lossy(), &e.path());
     if !inside(from).any(|e| held(&e)) {
         return link(from, at);
     }

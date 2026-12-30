@@ -10,11 +10,12 @@ mod http;
 mod list;
 mod picture;
 mod reach;
+mod servers;
 use http::{Got, SIDE};
 use list::{list, missing, tools};
+pub(crate) use servers::folder;
+use servers::{named, servers};
 
-use brigadier_core::{self as core, adapters, projects};
-use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
@@ -103,76 +104,36 @@ fn refuse(message: &str) -> Value {
     json!({"ok": false, "error": message})
 }
 
-/// The library's servers on for the caller's project, then those every agent's config holds for
-/// its folder (else the caller's own), by name once, the first agent's; switched-off ones left
-/// out, and an agent's own copy of a library one [D407]. Then the accounts' connectors, and what
-/// `listed` says of them.
-fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf, connectors::Listed) {
-    let spec = core::load(data, me).ok();
-    let id = spec
-        .as_ref()
-        .and_then(|s| core::library::scope(s).map(String::from));
-    let project = id.as_ref().and_then(|p| projects::get(data, p).ok());
-    let cwd = PathBuf::from(spec.as_ref().map(|s| s.cwd.clone()).unwrap_or_default());
-    // A project's own files (`.mcp.json`, `.codex/config.toml`) name programs: read only once it's
-    // trusted, as Settings › Plugins reads them; else each agent's home alone.
-    let folder = (project.filter(|p| p.trusted == Some(true)))
-        .map_or_else(|| system::home_path(""), |p| PathBuf::from(p.folder));
-    let mut all: Vec<Value> = (core::library::on_for(data, id.as_deref()).into_iter())
-        .filter(|i| i["kind"] == "server")
-        .map(|mut i| {
-            i["agent"] = "library".into();
-            i
-        })
-        .collect();
-    core::library::with_secrets(data, &mut all);
-    let library = |x: &Value, s: &Value| x["key"].is_string() && core::library::same(s, x);
-    let runs = connectors::runs(data, spec.as_ref(), on);
-    for a in adapters::all() {
-        let own = connectors::own(&runs, a, &folder);
-        // One the library found and holds off here stays out, as Settings › Plugins says.
-        let off = core::library::own_off(data, id.as_deref(), &own);
-        let held = |s: &Value| off.iter().any(|n| s["name"] == n.as_str());
-        for mut s in own.into_iter().filter(|s| !held(s)) {
-            s["agent"] = a.label().into();
-            // One found on this machine runs as the agent has it, with its env [D721]; so does one
-            // only each agent signs in to, added by hand too [wave4 D2045].
-            let found =
-                |x: &Value| (x["found"].is_array() || x["sign_in"] == "cli") && library(x, &s);
-            if s["enabled"] != false
-                && let Some(x) = all.iter_mut().find(|x| found(x))
-            {
-                // One that signs in keeps its library name and Brigadier's own sign-in [D27, D23],
-                // unless the agent's entry brings its own key or token.
-                if x["url"].is_string() && !x["sign_in"].is_null() && !reach::has_key(&s) {
-                    x["type"] = s["type"].take();
-                    continue;
-                }
-                *x = s;
-                continue;
-            }
-            if s["enabled"] == false || all.iter().any(|x| x["name"] == s["name"] || library(x, &s))
-            {
-                continue;
-            }
-            all.push(s);
-        }
+/// `brigadier mcp …` for session `me`: a connector through the agent that holds it, any other
+/// server from here.
+pub fn agent(
+    data: &Path,
+    me: &str,
+    args: &[String],
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Value {
+    if args.iter().any(|a| a == "--help") {
+        return crate::relay::worded(args, |_| Value::Null);
     }
-    let mut listed = connectors::listed(data, me, on);
-    (listed.servers).retain(|c| !all.iter().any(|s| s["name"] == c["name"]));
-    all.append(&mut listed.servers);
-    (all, cwd, listed)
+    let found = servers(data, me, None);
+    connectors::run(data, me, args, &found.0, rows, here)
+        .unwrap_or_else(|| crate::relay::worded(args, |w| run(data, me, w, &found)))
 }
 
-/// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` for session `me`.
-pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
-    let (all, cwd, listed) = servers(data, me, None);
+/// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` on the servers `found`.
+fn run(
+    data: &Path,
+    me: &str,
+    words: &[&str],
+    (all, cwd, listed): &(Vec<Value>, PathBuf, connectors::Listed),
+) -> Value {
     let notes = listed.notes.join(" ");
-    let find = |name: &str| named(&all, name);
+    let find = |name: &str| named(all, name);
     match words {
-        ["list"] => list(data, &all, &notes),
+        ["list"] => list(data, all, &notes),
         ["tools", name, only @ ..] if only.len() <= 1 => match find(name) {
-            Some(s) => tools(data, me, s, &cwd, only.first().copied()),
+            Some(s) => tools(data, me, s, cwd, only.first().copied()),
             None => missing(name, &notes),
         },
         ["call", name, tool, rest @ ..] if rest.len() <= 1 => {
@@ -186,7 +147,7 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
                 }
             };
             match find(name) {
-                Some(s) => call(data, me, s, &cwd, tool, args),
+                Some(s) => call(data, me, s, cwd, tool, args),
                 None => missing(name, &notes),
             }
         }
@@ -194,19 +155,6 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
             "Use `brigadier mcp list`, `mcp tools <server>` or `mcp call <server> <tool> '<json>'`.",
         ),
     }
-}
-
-/// The server `name` names: by its own name, else by the one `mcp list` gives for the name its
-/// plugin has in an agent's own config, `plugin:slack:slack` [D23], else by its library name, as
-/// the start text gives it (`my-db` for an agent's `my_db`).
-fn named<'a>(all: &'a [Value], name: &str) -> Option<&'a Value> {
-    let short = match name.strip_prefix("plugin:") {
-        Some(rest) => rest.rsplit(':').next().unwrap_or(rest),
-        None => name,
-    };
-    (all.iter().find(|s| s["name"] == name))
-        .or_else(|| all.iter().find(|s| s["name"] == short))
-        .or_else(|| (all.iter()).find(|s| core::library::key_name(str(&s["name"])) == name))
 }
 
 fn str(v: &Value) -> &str {

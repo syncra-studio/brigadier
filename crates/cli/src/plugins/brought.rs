@@ -3,52 +3,76 @@
 
 use super::{profiles, scope_of, str};
 use brigadier_core::{adapters, library};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Each plugin of each agent's every account: the agent's label, its name, folder and manifest.
-/// None while the user's own plugins are off (Settings › Behavior), as no launch loads one.
-fn all(data: &Path) -> Vec<(&'static str, String, PathBuf, &'static str)> {
+/// A plugin an agent has: the agent's label, the plugin's id there, its key, folder and manifest.
+pub(super) struct Plugin {
+    label: &'static str,
+    id: String,
+    key: String,
+    root: PathBuf,
+    manifest: &'static str,
+}
+
+/// Each plugin of each agent's every account.
+pub(super) fn all(data: &Path) -> Vec<Plugin> {
     let mut all = vec![];
-    if !adapters::user_hooks() {
-        return all;
-    }
     for a in crate::setup::available() {
         for (_, _, spec) in profiles::of(data, a) {
-            for (id, root, manifest) in a.plugins(&spec) {
-                let name = library::plugin_name(&id).to_string();
-                if !all
-                    .iter()
-                    .any(|(label, n, ..)| *label == a.label() && *n == name)
-                {
-                    all.push((a.label(), name, root, manifest));
-                }
-            }
+            all.extend(
+                a.plugins(&spec)
+                    .into_iter()
+                    .map(|(id, root, manifest)| Plugin {
+                        label: a.label(),
+                        key: library::plugin_key(&id, &root),
+                        id,
+                        root,
+                        manifest,
+                    }),
+            );
         }
     }
     all
 }
 
 /// A plugin's switch and scope: the user's word, else on everywhere.
-fn chosen(words: &Map<String, Value>, name: &str) -> Value {
+fn chosen(words: &BTreeMap<String, Value>, key: &str) -> Value {
     let everywhere = || json!({"on": true, "scope": {"all": true}});
-    words.get(name).cloned().unwrap_or_else(everywhere)
+    (library::plugin_word(words, key).cloned()).unwrap_or_else(everywhere)
 }
 
-/// What the page shows of them, one of a name for all the agents that have it.
+/// What the page shows of them, one maker's of a name once for all the agents that have it; none
+/// while the user's own plugins are off (Settings › Behavior), as no launch loads one.
 pub(super) fn page(data: &Path) -> Vec<Value> {
     let words = library::plugins(data).unwrap_or_default();
     let mut shown: Vec<Value> = vec![];
-    for (label, name, root, manifest) in all(data) {
+    if !adapters::user_hooks() {
+        return shown;
+    }
+    let mut had = HashSet::new();
+    for Plugin {
+        label,
+        id,
+        key,
+        root,
+        manifest,
+    } in all(data)
+    {
+        // An agent's first account with it says what's inside.
+        if !had.insert((label, key.clone())) {
+            continue;
+        }
         let m = read(&root.join(manifest));
-        let at = shown.iter().position(|p| p["name"] == *name);
+        let name = library::plugin_name(&id);
+        let key = format!("plugin:{key}");
+        let at = shown.iter().position(|p| p["key"] == *key);
         let at = at.unwrap_or_else(|| {
-            let is = chosen(&words, &name);
-            shown.push(
-                json!({"key": format!("plugin:{name}"), "name": name, "description": "",
-                "on": is["on"], "scope": is["scope"], "agents": [], "skills": [], "hooks": []}),
-            );
+            let is = chosen(&words, &key["plugin:".len()..]);
+            shown.push(json!({"key": key, "name": name, "description": "",
+                "on": is["on"], "scope": is["scope"], "agents": [], "skills": [], "hooks": []}));
             shown.len() - 1
         });
         let p = &mut shown[at];
@@ -86,9 +110,9 @@ fn push(list: &mut Value, one: Value) {
 }
 
 /// Its skills' texts, as View reads them; none of a plugin no agent has.
-pub(super) fn files(data: &Path, name: &str) -> Vec<Value> {
+pub(super) fn files(data: &Path, key: &str) -> Vec<Value> {
     let mut files: Vec<Value> = vec![];
-    for (_, _, root, _) in all(data).iter().filter(|(_, n, ..)| n == name) {
+    for Plugin { root, .. } in all(data).iter().filter(|p| p.key == key) {
         for (skill, text) in skills(root) {
             if !files.iter().any(|f| f["name"] == *skill) {
                 let path = root.join("skills").join(&skill).join("SKILL.md");
@@ -155,55 +179,42 @@ fn read(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap_or_default()).unwrap_or_default()
 }
 
-/// The plugin each of a found server's `sources` is from; None where the user has it by itself too.
-pub(super) fn of(sources: &Value, roots: &[PathBuf]) -> Option<String> {
-    let names: Option<Vec<String>> = (sources.as_object()?.values())
-        .map(|s| match str(s).strip_prefix("plugin ") {
-            Some(id) => Some(library::plugin_name(id).to_string()),
-            None => {
-                let root = roots.iter().find(|r| Path::new(str(s)).starts_with(r))?;
-                Some(root.file_name()?.to_string_lossy().into_owned())
-            }
+/// The key of the plugin a found server's `sources` are from, each an agent's file or plugin; None
+/// where the user has it by itself too.
+// shortcut: one two makers' plugins both bring goes by the first's switch, when it's ever met.
+pub(super) fn of(sources: &Value, plugins: &[Plugin]) -> Option<String> {
+    let keys: Option<Vec<&String>> = (sources.as_object()?.iter())
+        .map(|(label, s)| {
+            let here = |p: &&Plugin| match str(s).strip_prefix("plugin ") {
+                Some(id) => p.label == label && p.id == id,
+                None => Path::new(str(s)).starts_with(&p.root),
+            };
+            Some(&plugins.iter().find(here)?.key)
         })
         .collect();
-    names?.into_iter().next()
+    keys?.first().map(|key| key.to_string())
 }
 
-/// The folders of every plugin the agents have.
-pub(super) fn roots(data: &Path) -> Vec<PathBuf> {
-    all(data).into_iter().map(|(_, _, root, _)| root).collect()
-}
-
-/// The user's word on a plugin onto the servers inside it, which reach agents by their own.
-pub(super) fn follow(data: &Path, items: &mut [Value]) -> io::Result<()> {
-    if !adapters::user_hooks() {
-        return Ok(());
-    }
-    let words = library::plugins(data)?;
-    for i in items.iter_mut().filter(|i| i["found"].is_array()) {
-        if let Some(is) = i["plugin"].as_str().and_then(|p| words.get(p)) {
-            (i["on"], i["scope"]) = (is["on"].clone(), is["scope"].clone());
-        }
-    }
-    Ok(())
-}
-
-/// `set plugin:<name>`: one switch for all that's inside it.
-pub(super) fn set(data: &Path, name: &str, v: &Value) -> io::Result<()> {
-    if !all(data).iter().any(|(_, n, ..)| n == name) {
+/// `set plugin:<key>`: one switch for all that's inside it.
+pub(super) fn set(data: &Path, key: &str, v: &Value) -> io::Result<()> {
+    let all = all(data);
+    if !all.iter().any(|p| p.key == key) {
         return Err(super::refuse("That plugin is no longer on this computer."));
     }
     let mut words = library::plugins(data)?;
-    let mut items = library::saved_items(data)?;
-    let mut is = chosen(&words, name);
+    let mut is = chosen(&words, key);
     if let Some(on) = v["on"].as_bool() {
         is["on"] = on.into();
     }
     if !v["scope"].is_null() {
         is["scope"] = scope_of(&v["scope"])?;
     }
-    words.insert(name.into(), is);
-    library::save_plugins(data, &words)?;
-    follow(data, &mut items)?;
-    library::save(data, &items)
+    // Another maker's of its name says its own too, so a skill known by name alone goes by both.
+    let name = library::plugin_name(key);
+    for p in all.iter().filter(|p| library::plugin_name(&p.id) == name) {
+        let own = chosen(&words, &p.key);
+        words.entry(p.key.clone()).or_insert(own);
+    }
+    words.insert(key.into(), is);
+    library::save_plugins(data, &words)
 }

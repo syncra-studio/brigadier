@@ -103,8 +103,8 @@ into the folder since this chat started is on the map from its next start.",
     })
 }
 
-/// `mcp` and `terminal`, their own words past the command: its help, or its reply as asked, JSON or capped text.
-pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
+/// `mcp`, `notes` and `terminal`, their own words past the command: its help, or `run`'s reply as asked, JSON or capped text.
+pub fn worded(args: &[String], run: impl FnOnce(&[&str]) -> Value) -> Value {
     let json = args.iter().any(|a| a == "--json");
     if args.iter().any(|a| a == "--help") {
         return json!({"ok": true, "text": spec(&args[0]).map_or("", |s| s.0)});
@@ -113,11 +113,7 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
         .map(String::as_str)
         .filter(|a| *a != "--json")
         .collect();
-    let mut reply = match args[0].as_str() {
-        "terminal" => crate::tabs::terminal::agent::run(data, me, &words),
-        "notes" => notes(data, me, &words),
-        _ => crate::mcp::run(data, me, &words),
-    };
+    let mut reply = run(&words);
     if json {
         reply.as_object_mut().map(|o| o.remove("text"));
     } else if reply["ok"] == true {
@@ -196,7 +192,7 @@ pub fn run(
 }
 
 /// The caller's project's notes: list, read one whole, or (leads only) add one [D913 D921].
-fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
+pub fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
     use crate::attach::note;
     let wrong = |why: &str| {
         let guide = spec("notes").map_or("", |s| s.0);

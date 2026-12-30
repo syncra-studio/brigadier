@@ -108,23 +108,32 @@ pub fn plugin_servers(root: &Path, manifest: &str, key: &str, var: Option<&str>)
             None => n,
         }
     }));
-    let (plugin, at) = (
-        key.split('@').next().unwrap_or(key),
-        root.display().to_string(),
-    );
+    let (plugin, at) = (crate::library::plugin_name(key), root.display().to_string());
     let mut all: Vec<Value> = vec![];
     for file in files {
         let servers = file.get("mcpServers").unwrap_or(&file).as_object().cloned();
         for (name, d) in servers.into_iter().flatten() {
             let name = format!("plugin:{plugin}:{name}");
-            let text = var.map_or(d.to_string(), |v| d.to_string().replace(v, &at));
-            let mut d: Value = serde_json::from_str(&text).unwrap_or_default();
+            let mut d = d;
+            if let Some(var) = var {
+                fill(&mut d, var, &at);
+            }
             (d["name"], d["source"]) = (name.as_str().into(), format!("plugin {key}").into());
             all.retain(|s| s["name"] != *name);
             all.push(d);
         }
     }
     all
+}
+
+/// `var` as `with` in every text of `v`.
+fn fill(v: &mut Value, var: &str, with: &str) {
+    match v {
+        Value::String(s) => *s = s.replace(var, with),
+        Value::Array(all) => all.iter_mut().for_each(|v| fill(v, var, with)),
+        Value::Object(all) => all.values_mut().for_each(|v| fill(v, var, with)),
+        _ => {}
+    }
 }
 
 /// Fast substring check on raw bytes so `drop_lines` skips JSON parsing & rewriting whenever

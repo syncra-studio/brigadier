@@ -48,9 +48,9 @@ export const isAddress = (detail: string) => /^[a-z]+:\/\//.test(detail);
 /** The user's things: agents' plugins, services with their skills, sets of skills, then what came by itself. */
 export function thingsOf({ items, plugins = [], projects, catalog }: Plugins): Thing[] {
   const entries = catalog?.entries ?? [];
-  const held = new Set(plugins.map((each) => each.name));
+  const held = new Set(plugins.map((each) => each.key));
   const own = plugins.map((plugin): Thing => {
-    const inside = items.filter((each) => each.plugin === plugin.name);
+    const inside = items.filter((each) => each.plugin === plugin.key);
     const entry = entries.find((each) => inside.some((item) => item.catalog === each.id));
     return {
       id: plugin.key,

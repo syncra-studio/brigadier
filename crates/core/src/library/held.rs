@@ -1,19 +1,19 @@
 //! What the user holds off for a project: skills by library name, and agents' plugins whole.
 
 use super::{dir, items, key_name, on, plain_str, removed, saved};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
-/// The user's one switch and scope for each plugin their agents have, by its name in every agent
-/// and account: `{"<name>": {on, scope}}`. One not here is on everywhere.
-// shortcut: two makers' plugins of one name share a switch; key by marketplace if that's ever met.
-pub fn plugins(data: &Path) -> io::Result<Map<String, Value>> {
+/// The user's one switch and scope for each plugin their agents have, by its key in every agent
+/// and account: `{"<name>@<maker>": {on, scope}}`. One not here is on everywhere, or as one saved
+/// before makers were kept says, by its name alone.
+pub fn plugins(data: &Path) -> io::Result<BTreeMap<String, Value>> {
     saved(&dir(data).join("plugins.json"))
 }
 
-pub fn save_plugins(data: &Path, chosen: &Map<String, Value>) -> io::Result<()> {
+pub fn save_plugins(data: &Path, chosen: &BTreeMap<String, Value>) -> io::Result<()> {
     std::fs::create_dir_all(dir(data))?;
     let bytes = serde_json::to_vec_pretty(chosen)?;
     crate::write_atomic(&dir(data).join("plugins.json"), &bytes)
@@ -27,11 +27,54 @@ pub fn plugin_name(id: &str) -> &str {
     }
 }
 
-/// The user's skills left out for a project, by library name, and the plugins, each with why:
-/// removed, or not on there.
+/// The key of the plugin of this id in the folder `root`: its name and its maker's, so two makers'
+/// plugins of one name are two, and one maker's is one in every agent.
+pub fn plugin_key(id: &str, root: &Path) -> String {
+    format!("{}@{}", plugin_name(id), maker(root))
+}
+
+/// Who a plugin says made it, in whichever manifest it has; else the marketplace it's kept under,
+/// `<marketplace>/<plugin>/<version>`.
+fn maker(root: &Path) -> String {
+    // A package's name, no folder.
+    if !root.is_absolute() {
+        return String::new();
+    }
+    let mut manifests: Vec<_> = (std::fs::read_dir(root).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().ends_with("-plugin"))
+        .chain([root.to_path_buf()])
+        .map(|p| p.join("plugin.json"))
+        .collect();
+    manifests.sort();
+    let said = manifests.iter().find_map(|p| {
+        let m: Value = serde_json::from_slice(&std::fs::read(p).ok()?).ok()?;
+        let author = m["author"]["name"].as_str().or(m["author"].as_str());
+        author.filter(|a| !a.trim().is_empty()).map(String::from)
+    });
+    let kept = || {
+        Some(
+            root.ancestors()
+                .nth(2)?
+                .file_name()?
+                .to_string_lossy()
+                .into(),
+        )
+    };
+    let maker: String = said.or_else(kept).unwrap_or_default();
+    maker.trim().to_lowercase().replace('@', "")
+}
+
+/// The user's word on the plugin of this key, of `plugins`.
+pub fn plugin_word<'a, T>(words: &'a BTreeMap<String, T>, key: &str) -> Option<&'a T> {
+    words.get(key).or_else(|| words.get(plugin_name(key)))
+}
+
+/// The user's skills left out for a project, by library name, and their word on each plugin, by
+/// key, each with why: removed, or not on there.
 pub struct Hidden {
     skills: BTreeMap<String, &'static str>,
-    plugins: BTreeMap<String, &'static str>,
+    plugins: BTreeMap<String, Option<&'static str>>,
 }
 
 /// Why an item isn't on for `project`; None where it is.
@@ -57,21 +100,36 @@ pub fn hidden(data: &Path, project: Option<&str>) -> Hidden {
         };
     }
     let plugins = (plugins(data).unwrap_or_default().into_iter())
-        .filter_map(|(name, i)| Some((name, off(&i, project)?)))
+        .map(|(key, i)| (key, off(&i, project)))
         .collect();
     Hidden { skills, plugins }
 }
 
 impl Hidden {
-    /// Whether the plugin of this id is held off.
-    pub fn plugin(&self, id: &str) -> bool {
-        self.plugins.contains_key(plugin_name(id))
+    /// Whether the plugin of this id, in the folder `root`, is held off.
+    pub fn plugin(&self, id: &str, root: &Path) -> bool {
+        let name = plugin_name(id);
+        self.plugins.keys().any(|k| plugin_name(k) == name)
+            && matches!(
+                plugin_word(&self.plugins, &plugin_key(id, root)),
+                Some(Some(_))
+            )
     }
 
-    /// Why the user's skill of this name is left out; a plugin's `plugin:skill` goes with it.
+    /// Why the user's skill of this name is left out; a plugin's `plugin:skill` goes with it, where
+    /// every maker's plugin of that name is.
     pub fn why(&self, name: &str) -> Option<&'static str> {
         match name.split_once(':') {
-            Some((plugin, _)) => self.plugins.get(plugin).copied(),
+            Some((plugin, _)) => {
+                let of = |k: &String| k.contains('@') && plugin_name(k) == plugin;
+                let mut all = (self.plugins.iter())
+                    .filter(|(k, _)| of(k))
+                    .map(|(_, why)| *why);
+                match all.next() {
+                    Some(first) => first.filter(|_| all.all(|why| why.is_some())),
+                    None => self.plugins.get(plugin).copied().flatten(),
+                }
+            }
             None => self.skills.get(&key_name(name)).copied(),
         }
     }
@@ -89,9 +147,11 @@ impl Hidden {
         k["kind"] == "skill"
             && !path.contains("/skills/.system/")
             && !path.starts_with("/etc/codex/")
-            && match name.contains(':') {
-                true => self.why(name).is_some(),
-                false => self.why(name).or(self.why(&folder)).is_some(),
+            && match name.split_once(':') {
+                // In its plugin's `skills/<skill>/SKILL.md`.
+                Some((plugin, _)) => (Path::new(path).ancestors().nth(3))
+                    .is_some_and(|root| self.plugin(plugin, root)),
+                None => self.why(name).or(self.why(&folder)).is_some(),
             }
     }
 }

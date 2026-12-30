@@ -16,7 +16,7 @@ fn label<'a>(id: &str, name: &'a str) -> &'a str {
 fn source(server: &Value) -> Option<String> {
     let source = server["source"].as_str()?;
     Some(match source.strip_prefix("plugin ") {
-        Some(key) => format!("{} plugin", key.split('@').next().unwrap_or(key)),
+        Some(key) => format!("{} plugin", library::plugin_name(key)),
         None => source.to_string(),
     })
 }
@@ -70,7 +70,7 @@ pub fn servers(data: &Path, agent: &str, run: &Run, project: Option<&str>) -> Ve
     );
     let removed = library::removed(data);
     let mut all: Vec<Value> = vec![];
-    let own = agent.mcp_profile(run, Some(Path::new(&run.cwd)));
+    let own = agent.mcp_profile(run, Some(&crate::mcp::folder(data, project)));
     // Those Settings › Plugins holds off, everywhere or for this project, show off as the agent has them.
     let off = library::own_off(data, project, &own);
     let items = (library::on_for(data, project).into_iter()).filter(|i| i["kind"] == "server");

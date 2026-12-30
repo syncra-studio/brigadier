@@ -22,7 +22,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
     let removed = library::saved_removed(data)?;
     let mut want: Vec<Value> = vec![];
     let mut authors: Vec<String> = vec![];
-    let roots = brought::roots(data);
+    let plugins = brought::all(data);
     for o in own(data, &mine, &all)
         .into_iter()
         .filter(|o| o["in_library"] != true)
@@ -64,7 +64,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
         w["repo"] = (o["repo"] == true).then_some(true).into();
         // Its plugin's switch is the only one it has.
         w["plugin"] = (o["kind"] == "server")
-            .then(|| brought::of(&o["sources"], &roots))
+            .then(|| brought::of(&o["sources"], &plugins))
             .flatten()
             .into();
         want.push(w);
@@ -146,7 +146,6 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
             }
         }
     }
-    brought::follow(data, &mut items)?;
     // What the catalog says a server is for, which agents choose it by.
     for i in items.iter_mut().filter(|i| i["kind"] == "server") {
         if str(&i["description"]).is_empty()
@@ -350,7 +349,7 @@ fn from(own: &Value) -> String {
         let key = str(s).strip_prefix("plugin ")?;
         Some(format!(
             "From {agent}'s {} plugin",
-            key.split('@').next().unwrap_or(key)
+            library::plugin_name(key)
         ))
     });
     plugin.unwrap_or_else(|| {
