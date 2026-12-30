@@ -1,6 +1,7 @@
 //! Fork [D1063]: a new session from one of a session's answers, in a new worktree with the files
 //! as they were at that answer [D1068], or a chat's conversation only. One check per answer says
-//! what the menu offers and what the command does (proposed). The crash record is the source's
+//! what the menu offers and what the command does (proposed). It opens empty and starts from the
+//! hand-off a renewal uses, built from what it keeps of its source. The crash record is the source's
 //! `fork.json`, in rewind's phases, finished or rolled back by rewind's settle [D35, D54, D1089].
 
 use crate::adapters;
@@ -14,16 +15,16 @@ use std::path::Path;
 use std::{fs, io};
 
 mod repos;
+mod source;
+pub use source::{before, copied, inherited};
 
 /// The fork's own record: where it came from and what it holds.
 const RECORD: &str = "forked.json";
-/// The source's thread up to the answer, normalised items, one per line [D35].
-const COPY: &str = "inherited.jsonl";
 /// There while the fork is being made: it takes no work until its record is written.
 pub const FORKING: &str = "forking";
 
 /// Where an answer's conversation and files come from: `src`, the session whose turn it is, or,
-/// with `gone`, the clicked session's own inherited copy, its source being gone [D1079].
+/// with `gone`, what the clicked session keeps of it, its source being gone [D1079].
 pub struct Source {
     pub src: Ready,
     pub gone: bool,
@@ -46,21 +47,13 @@ pub fn record(dir: &Path) -> Option<Value> {
     serde_json::from_slice(&fs::read(dir.join(RECORD)).ok()?).ok()
 }
 
-/// A fork's inherited copy; empty for any other session.
-pub fn inherited(dir: &Path) -> Vec<Value> {
-    let text = fs::read_to_string(dir.join(COPY)).unwrap_or_default();
-    text.lines()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect()
-}
-
-/// Whether the fork's conversation begins from the hand-off, built from its inherited copy.
+/// Whether the fork's conversation begins from the hand-off: every fork's now.
 pub fn summary(dir: &Path) -> bool {
     record(dir).is_some_and(|r| r["summary"] == true)
 }
 
-/// A native fork that fell to the hand-off: its record says so from now on, so a rewind of its
-/// first turn starts from the hand-off again [D90].
+/// An older version's fork whose agent never made its copy: its record says from now on that it
+/// begins from the hand-off, so a rewind of its first turn starts there again [D90].
 pub fn fell_back(dir: &Path) -> io::Result<()> {
     let Some(mut r) = record(dir) else {
         return Ok(());
@@ -70,17 +63,9 @@ pub fn fell_back(dir: &Path) -> io::Result<()> {
 }
 
 /// Whether the fork's next turn on `backend` begins from the hand-off, without asking [D90]: it
-/// holds no conversation of its own, or its first launch was to fork one that no longer has the
-/// answer, its source deleted first [D1089].
+/// holds no conversation of its own.
 pub fn handoff(spec: &Spec, f: &Fold, backend: &str) -> bool {
-    if !f.resume.contains_key(backend) {
-        return summary(&spec.dir) || f.branching.contains(backend);
-    }
-    let at = (f.boundaries.iter()).find(|b| b.origin == "fork" && b.backend == backend);
-    let native = at.zip(adapters::get(backend).and_then(|a| a.forking()));
-    let run = || as_run(spec, f, backend, None);
-    f.branching.contains(backend)
-        && !native.is_some_and(|(at, a)| a.fork(&run(), at, None, Path::new(&spec.cwd)).is_ok())
+    !f.resume.contains_key(backend) && (summary(&spec.dir) || f.branching.contains(backend))
 }
 
 /// The session's latest answer, the one its row menu's Fork forks from [D3105].
@@ -144,7 +129,7 @@ pub fn offer(data: &Path, spec: &Spec, s: &Source, at: &str) -> Value {
     if session::lifecycle(&spec.dir).0.is_some() {
         return refused("archived", "Restore this chat to fork from it.");
     }
-    // The agent whose conversation the answer is in: picking it forks natively [D1081].
+    // The agent whose conversation the answer is in [D1081].
     let agent = if s.gone {
         inherits(&s.src.dir, at).then_some(None)
     } else {
@@ -218,28 +203,6 @@ fn order(dir: &Path, f: &Fold) -> Vec<String> {
     );
     order.extend(f.turns().map(|t| t.id.clone()));
     order
-}
-
-/// The thread up to the end of turn `at`'s answer: the inherited copy, then what still stands.
-fn copy_of(dir: &Path, order: &[String], at: &str) -> io::Result<Vec<Value>> {
-    // Each item with its place, its reference and its count under that reference in the source.
-    let mut all: Vec<((u8, u64), Value, String, usize)> = vec![];
-    crate::archive::each(dir, |item, at| {
-        let nth = all.last().filter(|l| l.2 == at).map_or(0, |l| l.3 + 1);
-        all.push((crate::archive::place(item, &at), item.clone(), at, nth));
-    })?;
-    let next = order.iter().skip_while(|c| *c != at).nth(1);
-    let input = |i: &Value| i["kind"] == "input" && next.is_some_and(|n| i["cid"] == n.as_str());
-    // A night's decision logged past the next message still goes with its turn, in place [§8].
-    if let Some(cut) = all.iter().position(|a| input(&a.1)) {
-        let to = all[cut].0;
-        let late = all.split_off(cut).into_iter().filter(|a| a.0 < to);
-        all.extend(late);
-    }
-    all.sort_by_key(|a| a.0);
-    let (mut items, refs): (Vec<_>, _) = all.into_iter().map(|(_, i, r, n)| (i, (r, n))).unzip();
-    crate::handoff::check::copied(&mut items, refs);
-    Ok(items)
 }
 
 /// Writes the fork's own record and its note, once each, then lets it take work.
@@ -330,23 +293,13 @@ pub fn fork(data: &Path, spec: &Spec, s: &Source, ask: &Ask, call_in: CallIn) ->
     let mut op = rf::Op {
         fork: ask.fork.into(),
         account,
-        at,
         backend,
         ..rf::Op::default()
     };
     rf::write(&s.src, &mut op, "prepared")?;
     match build(data, s, &f, ask, place, &mut op, call_in) {
         Ok(reply) => Ok(reply),
-        // Rolled back on proof: an unheard native fork is removed first, or it all stays recorded.
         Err(e) if op.phase != "made" => {
-            if op.phase == "conversation" && rf::unfork(&s.src, &op).is_err() {
-                return Ok(refused(
-                    "uncertain",
-                    &format!(
-                        "The fork didn't finish: {e}. It finishes before the next message here."
-                    ),
-                ));
-            }
             rf::remove(data, ask.fork).and_then(|()| rf::clear(&s.src))?;
             Ok(refused("failed", &format!("Couldn't fork: {e}")))
         }
@@ -369,7 +322,6 @@ fn build(
     let src = &s.src;
     rf::write(src, op, "files")?;
     let run = as_run(src, f, &op.backend, Some(&op.account));
-    // Another vendor's agent has no native fork: it begins from the hand-off [D1081, D90].
     let other = ask.to.filter(|(b, ..)| *b != op.backend);
     let worktree = place == "worktree";
     let cwd = if worktree {
@@ -408,7 +360,6 @@ fn build(
     )?;
     fs::write(new.dir.join(FORKING), b"")?;
     write_atomic(&new.dir.join("title"), ask.title.as_bytes())?;
-    crate::account::keep_homes(&src.dir, &new.dir)?;
     let order = order(&src.dir, f);
     let left_out = if worktree && crate::folder::chat(src) {
         let each = repos::of(src, s.gone, &order, ask.at);
@@ -437,59 +388,34 @@ fn build(
         fs::create_dir_all(&cwd)?;
         vec![]
     };
-    let copied = copy_of(&src.dir, &order, ask.at)?;
-    let lines: String = copied.iter().map(|item| format!("{item}\n")).collect();
-    write_atomic(&new.dir.join(COPY), lines.as_bytes())?;
-    // The copied messages' files, the images made, the drawings, the tools' pages and the pictures its
-    // rows show are the fork's own, so they show and open after the source's delete [D289].
+    let (to, past) = source::keep(&src.dir, &new.dir, ask.at)?;
+    // The messages' files are the fork's own, so its hand-off names ones that outlive the source.
     let ids =
-        (copied.iter()).flat_map(|item| item["parts"]["files"].as_array().into_iter().flatten());
+        (past.iter()).flat_map(|item| item["parts"]["files"].as_array().into_iter().flatten());
     let ids = (ids.filter_map(|file| file["id"].as_str()))
-        .chain(copied.iter().filter_map(|item| item["attachment"].as_str()))
+        .chain(past.iter().filter_map(|item| item["attachment"].as_str()))
         .map(String::from);
-    let notes = (copied.iter()).flat_map(|item| crate::message::notes::kept(&item["parts"]));
-    let sent = (ids.chain(notes))
-        .filter(|id| crate::check_id(id).is_ok())
-        .map(|id| [&src.dir, &new.dir].map(|d| crate::message::sent(d).join(&id)));
-    let drawn = (copied.iter())
-        .filter(|item| item["event"] == "draw" && item["phase"] == "start")
-        .filter_map(|item| item["id"].as_str().filter(|id| crate::draw::is_id(id)))
-        .map(|id| [&src.dir, &new.dir].map(|d| crate::draw::dir(d).join(id)));
-    let apps = (copied.iter())
-        .filter(|item| item["event"] == "app" && item["phase"] == "start")
-        .filter_map(|item| item["id"].as_str().filter(|id| crate::draw::app::is_id(id)))
-        .map(|id| [&src.dir, &new.dir].map(|d| crate::draw::app::dir(d).join(id)));
-    let rows = crate::thread::Thread::settled(&copied).items;
-    let viewed = (rows.iter().filter_map(|row| row["picture"].as_str()))
-        .map(|id| [&src.dir, &new.dir].map(|d| d.join("viewed").join(id)));
-    for [from, to] in sent.chain(drawn).chain(apps).chain(viewed) {
+    let notes = (past.iter()).flat_map(|item| crate::message::notes::kept(&item["parts"]));
+    for id in (ids.chain(notes)).filter(|id| crate::check_id(id).is_ok()) {
+        let [from, to] = [&src.dir, &new.dir].map(|d| crate::message::sent(d).join(&id));
         let Ok(found) = fs::read_dir(from) else {
             continue;
         };
         fs::create_dir_all(&to)?;
-        // Plain files only: an agent writes in a drawing's folder.
         let plain = |f: &fs::DirEntry| f.file_type().is_ok_and(|t| t.is_file());
         for file in found.flatten().filter(plain) {
             fs::copy(file.path(), to.join(file.file_name()))?;
         }
     }
-    let forked = match other {
-        Some(_) => None,
-        None => repos::conversation(src, f, op, &run, &cwd)?,
-    };
     let mut inherited: Vec<&str> = order
         .iter()
         .map(String::as_str)
         .take_while(|c| *c != ask.at)
         .collect();
     inherited.push(ask.at);
-    let at = op.at.as_ref();
-    op.record = json!({"fork": ask.fork, "source": src.id, "at": ask.at,
-        "where": worktree.then_some("worktree"), "summary": forked.is_none(), "leftOut": left_out,
-        "backend": op.backend, "account": op.account, "moved": forked.as_ref().map(|k| &k.conv),
-        "branch": forked.as_ref().zip(at).is_some_and(|(k, b)| k.conv == b.conv),
-        "turns": forked.as_ref().map(|k| k.turns), "end": at.and_then(|b| b.end.clone()),
-        "inherited": inherited, "cwd": src.cwd});
+    op.record = json!({"fork": ask.fork, "source": src.id, "at": ask.at, "to": to,
+        "where": worktree.then_some("worktree"), "summary": true, "leftOut": left_out,
+        "backend": op.backend, "account": op.account, "inherited": inherited, "cwd": src.cwd});
     rf::write(src, op, "made")?;
     made(data, &op.record, call_in)?;
     rf::clear(src)?;

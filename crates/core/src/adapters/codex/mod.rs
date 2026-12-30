@@ -1,15 +1,12 @@
 //! Codex CLI: chat runs its app-server through Brigadier's helper, a thread per session [D159].
 
 use super::{
-    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, base_env, cli_home, files::shell_home, probe_as, version,
+    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, Retune, Rewound,
+    base_env, cli_home, files::shell_home, probe_as, version,
 };
 use crate::Run;
-use crate::fold::Boundary;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 mod ask;
 mod control;
@@ -409,11 +406,6 @@ impl Adapter for Codex {
         })
     }
 
-    // Off until the live checks pass (D494, D506): Codex forks from the hand-off meanwhile.
-    fn forking(&self) -> Option<&dyn Fork> {
-        None
-    }
-
     /// Its original never changes: whether or not a fork was made, this cut didn't take.
     fn landed(&self, spec: &Run, resume: &str, cut: &Cut, at: u64) -> Landing {
         if let (Some(kept), Some(exe)) = (cut.kept, self.exe()) {
@@ -432,50 +424,5 @@ impl Adapter for Codex {
 
     fn diffs(&self, resume: &str, turn: u64) -> Option<Vec<Vec<(String, String)>>> {
         record::diffs(resume, turn)
-    }
-}
-
-impl Fork for Codex {
-    /// `thread/fork` with the fork's folder as the server's, on the source's account [D1089].
-    fn fork(
-        &self,
-        spec: &Run,
-        at: &Boundary,
-        _next: Option<&Boundary>,
-        cwd: &Path,
-    ) -> Result<Forked, Failed> {
-        let exe = (self.exe()).ok_or_else(|| Failed::Refused("Codex is not installed".into()))?;
-        let end = at.end.as_deref().unwrap_or("");
-        let conv = models::fork(spec, &exe, cwd, &at.conv, end)?;
-        // Past its creation second, so a rewind's sweep of forks (by second) can't take it [D1089].
-        let ms = brigadier_frames::log::now_ms() % 1000;
-        std::thread::sleep(Duration::from_millis(1000 - ms));
-        Ok(Forked {
-            turns: held(spec, &conv),
-            conv,
-        })
-    }
-
-    fn forks(&self, spec: &Run, conv: &str) -> Option<Vec<String>> {
-        models::forks(spec, &self.exe()?, Path::new(&spec.cwd), conv)
-    }
-
-    fn unfork(
-        &self,
-        spec: &Run,
-        conv: &str,
-        before: &[String],
-        owned: &BTreeSet<String>,
-    ) -> Result<(), String> {
-        let exe = self.exe().ok_or("Codex is not installed")?;
-        let cwd = Path::new(&spec.cwd);
-        let now = models::forks(spec, &exe, cwd, conv).ok_or("Codex couldn't list its threads")?;
-        for id in now
-            .iter()
-            .filter(|id| !before.contains(id) && !owned.contains(*id))
-        {
-            models::delete(spec, &exe, cwd, id)?;
-        }
-        Ok(())
     }
 }

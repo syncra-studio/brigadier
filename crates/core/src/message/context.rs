@@ -240,15 +240,13 @@ pub fn led(lead: &str, text: &str) -> String {
 
 /// Whether the next message starts a fresh conversation, which forgot what the last was told, as a
 /// compaction does: a pick, a rebirth or its redo, a lost record with no child holding it, a fork's
-/// hand-off, a first turn that failed before it had one. The fork is judged without
-/// `fork::handoff`, which may try a native fork.
+/// hand-off, a first turn that failed before it had one.
 fn fresh(spec: &Spec, f: &Fold) -> bool {
     let b = crate::rebirth::next(spec, f);
     let redo = (f.turns()).any(|t| matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")));
     f.turn.is_none()
         && (f.picked.is_some()
             || redo
-            || f.branching.contains(b)
             || !f.resume.contains_key(b)
             || crate::rebirth::renews(spec, f)
             || (f.child.is_none() && crate::rebirth::lost(spec, f, None)))

@@ -311,17 +311,6 @@ fn own_kept(spec: &Spec, f: &Fold, backend: &str) -> Option<(String, PathBuf)> {
     (home != adapters::own_home(x.home)).then(|| (x.var.to_string(), home))
 }
 
-/// A fork's native conversations begin in its source's homes, which it keeps (`own_kept`): each
-/// agent's and each removed account's.
-pub fn keep_homes(src: &Path, fork: &Path) -> std::io::Result<()> {
-    for e in std::fs::read_dir(src)?.flatten() {
-        if e.file_name().to_string_lossy().ends_with(".home") && e.path().is_file() {
-            std::fs::copy(e.path(), fork.join(e.file_name()))?;
-        }
-    }
-    Ok(())
-}
-
 /// What `backend` runs with now: the account and model its last switch set [D51]. `account`
 /// overrides the current one (a recorded conversation's, for delete); "" is the computer's login.
 pub fn as_run(spec: impl Into<Ready>, f: &Fold, backend: &str, account: Option<&str>) -> Run {
@@ -354,7 +343,6 @@ pub fn as_run(spec: impl Into<Ready>, f: &Fold, backend: &str, account: Option<&
     }
     run.grants = f.grants.clone();
     run.resume_at = f.pin.get(backend).cloned();
-    run.branch = f.branching.contains(backend);
     if let Some(e) = f.efforts.get(backend) {
         run.effort = Some(e.clone());
     } else if backend != spec.backend || f.models.contains_key(backend) {

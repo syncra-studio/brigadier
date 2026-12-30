@@ -3,9 +3,10 @@ import { ROW } from "./activity-row";
 import { InfoTip } from "./tip";
 import { FORKED_FROM, forkedAfter, forkedSource, tooBigToCopy } from "../../../../shared/words";
 
-/** Where a fork came from, as Rust records it [D48]. `source` is null once that session is gone. */
+/** Where a fork came from, as Rust records it [D48]. `source` is null while its row isn't in, and once it was `deleted`. */
 type ForkOrigin = {
   source: { id: string; title: string } | null;
+  deleted: boolean;
   where: "worktree" | null;
   /** Its conversation began from the hand-off (proposed). */
   summary: boolean;
@@ -15,10 +16,10 @@ type ForkOrigin = {
 
 /**
  * The quiet line where a fork starts, as the old app's ContinuedFrom: "Forked from ‹source› · works in a new worktree";
- * the source's name opens it, and a gone one reads "another session" [D48].
+ * the source's name opens it, and a deleted one reads "a chat that was deleted" [D48].
  */
-export function ForkedFrom({ origin, chat, onOpen }: { origin: ForkOrigin; chat: boolean; onOpen: (id: string) => void }) {
-  const { source, where, summary, leftOut } = origin;
+export function ForkedFrom({ origin, onOpen }: { origin: ForkOrigin; onOpen: (id: string) => void }) {
+  const { source, deleted, where, summary, leftOut } = origin;
   return (
     <div data-slot="forked-from" className={ROW}>
       <BranchAlt className="size-icon-sm shrink-0" />
@@ -29,7 +30,7 @@ export function ForkedFrom({ origin, chat, onOpen }: { origin: ForkOrigin; chat:
             {source.title}
           </button>
         ) : (
-          forkedSource(chat)
+          forkedSource(deleted)
         )}
         {forkedAfter(where, summary)}
       </span>

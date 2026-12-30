@@ -63,16 +63,17 @@ export function StartedLine({ item }: { item: Extract<Item, { kind: "started" }>
   );
 }
 
-/** The quiet line where a fork starts: "Forked from ‹source› · works in a new worktree"; a gone source reads "another session" [D48]. */
+/** The quiet line where a fork starts: "Forked from ‹source› · works in a new worktree"; a deleted source reads "a chat that was deleted" [D48]. */
 export function ForkedLine({ item }: { item: Extract<Item, { kind: "forked" }> }) {
-  const source = useRows().find((each) => each.id === item.source);
+  const { rows, ready } = useSyncExternalStore(lists.subscribe, lists.get);
+  const source = rows.find((each) => each.id === item.source);
   const open = useOpenSession();
   return (
     <View>
       <Line>
         <View style={s.glyph}><RowIcon icon={BranchAlt} /></View>
         <Text style={[s.row, s.shrink]} numberOfLines={1}>
-          {FORKED_FROM} {source ? <Text accessibilityRole="link" style={{ color: color.foreground }} onPress={() => open(source.id, source.title)}>{source.title}</Text> : forkedSource(item.where === null)}
+          {FORKED_FROM} {source ? <Text accessibilityRole="link" style={{ color: color.foreground }} onPress={() => open(source.id, source.title)}>{source.title}</Text> : forkedSource(ready)}
           {forkedAfter(item.where, item.summary)}
         </Text>
       </Line>

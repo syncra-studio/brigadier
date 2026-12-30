@@ -115,7 +115,7 @@ pub(super) fn fold_into(
     )?;
     let mut q_map = tx.prepare_cached("INSERT OR IGNORE INTO text_ids(id, rid) VALUES(?1, ?2)")?;
     let mut stored = Ok(());
-    // A fork's inherited copy goes in with its first pass.
+    // A fork's past goes in with its first pass, for its agent's own search.
     if e.done.pos == 0 {
         for r in core::archive::inherited(dir) {
             stored = stored.and_then(|_| insert(&mut q, &mut q_map, id, row(r)));

@@ -1,6 +1,7 @@
 //! Full-text search over sessions' archived text [D72].
 
 use super::db_err;
+use brigadier_core::{fork, session_dir};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::io;
@@ -36,7 +37,7 @@ pub fn search(data: &Path, q: &str, live: bool) -> io::Result<Vec<Value>> {
         ""
     };
     let sql = format!(
-        "SELECT text.id, snippet(text, 4, char(2), char(3), '…', 12) FROM text JOIN sessions ON sessions.id = text.id
+        "SELECT text.id, snippet(text, 4, char(2), char(3), '…', 12), text.at FROM text JOIN sessions ON sessions.id = text.id
          WHERE text MATCH ? AND text.src IN ('user', 'agent') AND text.id IN ({every}) {live}
          ORDER BY sessions.archived, text.rank LIMIT 400"
     );
@@ -54,6 +55,11 @@ pub fn search(data: &Path, q: &str, live: bool) -> io::Result<Vec<Value>> {
         && let Some(row) = rows.next().map_err(db_err)?
     {
         let id: String = row.get(0).map_err(db_err)?;
+        // A fork's past is its source's to find, but for an older version's fork, whose rows show it.
+        let at: String = row.get(2).map_err(db_err)?;
+        if at.starts_with('i') && !fork::copied(&session_dir(data, &id)) {
+            continue;
+        }
         if seen.insert(id.clone()) {
             hits.push(hit(id, &row.get::<_, String>(1).map_err(db_err)?));
         }

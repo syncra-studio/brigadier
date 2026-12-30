@@ -28,7 +28,7 @@ pub use model::{
     Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, map_effort,
     mark_superseded, sort_efforts,
 };
-pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
+pub use rewind::{Cut, Failed, Landing, Rewound};
 pub use setup::{Can, Launch, Timing, base_env, cli_home, memory, probe, probe_as, setup, version};
 pub use shell::shell_step;
 
@@ -365,10 +365,6 @@ pub trait Adapter: Sync {
     /// What the CLI's own record shows of a cut begun at `at` (ms) whose outcome wasn't heard.
     fn landed(&self, _spec: &Run, _resume: &str, _cut: &Cut, _at: u64) -> Landing {
         Landing::NotApplied
-    }
-    /// Its native fork; None: every fork begins from the hand-off [D90, D1063].
-    fn forking(&self) -> Option<&dyn Fork> {
-        None
     }
     /// Its CLI's reach to MCP servers it holds a sign-in for [D27]; None: none.
     fn reach(&self) -> Option<&'static dyn reach::Reach> {

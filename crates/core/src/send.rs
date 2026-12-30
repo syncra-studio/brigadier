@@ -94,8 +94,7 @@ fn sent(
     let lost =
         child.is_none() && !picking && f.turn.is_none() && crate::rebirth::lost(spec, f, backend);
     let command = (msg.commands.iter()).any(|c| c["kind"] == "command");
-    // A fork with no conversation of its own begins from the hand-off [D90]; asked once, as asking
-    // may try its agent's native fork.
+    // A fork with no conversation of its own begins from the hand-off [D90].
     let forks = (command && !renew && !picking && !lost).then(|| {
         crate::fork::handoff(spec, f, backend.unwrap_or(crate::rebirth::backend(spec, f)))
     });
@@ -278,7 +277,7 @@ fn sent(
     } else if handoff {
         // A fork with no conversation of its own begins from the hand-off, without asking [D90].
         let unforked = json!({"op": "note", "data": {"event": "unforked", "backend": b}});
-        if f.resume.contains_key(&b)
+        if f.branching.contains(&b)
             && let Err(e) = crate::fork::fell_back(&spec.dir).and_then(|()| call(unforked))
         {
             return json!({"ok": false, "error": e.to_string()});

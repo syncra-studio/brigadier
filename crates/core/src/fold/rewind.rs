@@ -158,10 +158,9 @@ impl Fold {
         Ok(())
     }
 
-    /// A fork's start [D1063]: the source's agent and account, and the conversation it holds of
-    /// its own, if any, ending at the answer it forked at: the boundary its first own message
-    /// rewinds to, so that never starts an empty conversation [D384]. None: it begins from the
-    /// hand-off.
+    /// A fork's start [D1063]: the source's agent and account. An older version's may hold a
+    /// conversation of its own too, ending at the answer it forked at: the boundary its first own
+    /// message rewinds to, so that never starts an empty conversation [D384].
     fn forked(&mut self, item: &Value) {
         let text = |k: &str| item[k].as_str().unwrap_or("").to_string();
         let (backend, account) = (text("backend"), text("account"));
@@ -171,18 +170,15 @@ impl Fold {
         let Some(conv) = item["moved"].as_str() else {
             return;
         };
-        // The source's own conversation, which the first launch forks at the answer: not the
-        // fork's to delete [D1089].
+        // The source's own conversation, which the first launch forked at the answer: never the
+        // fork's to resume or delete [D1089]. One not launched yet begins from the hand-off.
         if item["branch"] == true {
             self.branching.insert(backend.clone());
-            if let Some(end) = item["end"].as_str() {
-                self.pin.insert(backend.clone(), end.into());
-            }
         } else {
             self.convs
                 .insert((backend.clone(), account.clone(), conv.into()));
+            self.resume.insert(backend.clone(), conv.into());
         }
-        self.resume.insert(backend.clone(), conv.into());
         self.boundaries.push(Boundary {
             cid: text("at"),
             origin: "fork".into(),
@@ -197,23 +193,26 @@ impl Fold {
         });
     }
 
-    /// A fork whose first launch can no longer fork its source begins from the hand-off: its
-    /// native start goes, so its first own turn rewinds to a new conversation [D90, D1089].
+    /// An older version's fork never launched begins from the hand-off: its own start goes, so its
+    /// first own turn rewinds to a new conversation [D90, D1089].
     fn unforked(&mut self, item: &Value) {
         let backend = item["backend"].as_str().unwrap_or("");
         self.resume.remove(backend);
         self.pin.remove(backend);
+        self.branching.remove(backend);
         (self.boundaries).retain(|b| b.origin != "fork" || b.backend != backend);
     }
 
-    /// A fork's own conversation, made by its first launch: it holds the fork point [D1089].
+    /// An older version's fork's own conversation, made by its first launch: it holds the fork
+    /// point [D1089].
     pub(super) fn branched(&mut self, backend: &str, id: &str) {
         if self.branching.remove(backend) {
-            let from = self.resume.get(backend);
-            for b in
-                (self.boundaries.iter_mut()).filter(|b| b.origin == "fork" && Some(&b.conv) == from)
-            {
+            let start = |b: &&mut Boundary| b.origin == "fork" && b.backend == backend;
+            for b in self.boundaries.iter_mut().filter(start) {
                 b.conv = id.into();
+                if let Some(end) = &b.end {
+                    self.pin.insert(backend.into(), end.clone());
+                }
             }
         }
     }

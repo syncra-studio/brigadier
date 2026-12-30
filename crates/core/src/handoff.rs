@@ -9,7 +9,6 @@ use serde_json::Value;
 use std::io;
 
 mod board;
-pub mod check;
 pub mod estimate;
 pub mod helper;
 mod note;
@@ -52,6 +51,8 @@ struct Past {
     named: Vec<String>,
     /// The last to-do list's reference and time, from the log: a cached fold may predate both.
     plan: Option<(String, u64)>,
+    /// That list's steps when a fork's source wrote it: the fork's own fold holds none of it.
+    before: Option<Value>,
     /// The newest record's time.
     end: u64,
     /// Each answer's time, by its reference.
@@ -94,7 +95,7 @@ fn past(spec: &Spec) -> io::Result<Past> {
     // In a summary turn; a compaction's agent and model, from the newest input with a setup.
     let (mut summary, mut on) = (false, String::new());
     let mut cards = std::collections::HashMap::new();
-    // A fork's inherited copy first, under its `i<line>` references, then its own log.
+    // A fork's past first, under its `i<n>` references, then its own log.
     archive::each(dir, |item, at| {
         let fresh = &item["switch"];
         cards.extend(archive::card(item));
@@ -136,6 +137,7 @@ fn past(spec: &Spec) -> io::Result<Past> {
         let ts = item["ts"].as_u64().unwrap_or(0);
         if item["kind"] == "plan" {
             p.plan = Some((at.clone(), ts));
+            p.before = at.starts_with('i').then(|| item["steps"].clone());
         }
         p.end = p.end.max(ts);
         if summary {
@@ -151,7 +153,7 @@ fn past(spec: &Spec) -> io::Result<Past> {
             let id = item["id"].as_str().unwrap_or("");
             asked &= !id.starts_with(crate::rebirth::ASK);
         }
-        // A fork's inherited copy ran in the session it came from.
+        // A fork's past ran in the session it came from.
         let own = !at.starts_with('i');
         let cid = |k: &str| item[k].as_str().unwrap_or("").to_string();
         match item["kind"].as_str() {
@@ -350,6 +352,14 @@ pub fn build(
     ahead: bool,
 ) -> io::Result<String> {
     let p = past(spec)?;
+    // A fork's to-do list is its source's, as it stood at the answer, till it writes its own.
+    let theirs = (p.before.as_ref()).filter(|_| f.plan.written.is_none());
+    let forked = theirs.map(|steps| {
+        let mut f = f.clone();
+        f.plan.wrote(steps);
+        f
+    });
+    let f = forked.as_ref().unwrap_or(f);
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
