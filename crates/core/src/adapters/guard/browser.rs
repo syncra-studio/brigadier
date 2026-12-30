@@ -60,6 +60,10 @@ fn program(file: &str, mut words: std::vec::IntoIter<String>) -> Option<String> 
             }
             opens.then(|| format!("{file} <a browser or URL>"))
         }
+        // PowerShell's `open`, of an address or a browser's own program.
+        "start-process" => words
+            .any(|w| url(&w) || is_program(&super::line::program(&w, true)))
+            .then(|| "Start-Process <a browser or URL>".into()),
         // A runner's package, as `npx playwright open` names it.
         "npx" | "bunx" | "pnpx" | "pnpm" | "yarn" | "bun" => {
             let mut rest = words

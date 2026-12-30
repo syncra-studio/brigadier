@@ -109,7 +109,7 @@ pub fn runs_brigadier(line: &str) -> bool {
 }
 
 /// The program a word names, its folders off. On Windows `C:\…\PowerShell.exe` is `powershell`: any
-/// case, `.exe` optional; and PowerShell's `iex` is its `eval`.
+/// case, `.exe` optional; and PowerShell's short names are the commands they stand for.
 pub(super) fn program(word: &str, windows_paths: bool) -> String {
     let name = word.rsplit('/').next().unwrap_or(word);
     if !windows_paths {
@@ -118,6 +118,10 @@ pub(super) fn program(word: &str, windows_paths: bool) -> String {
     let name = name.rsplit('\\').next().unwrap_or(name).to_lowercase();
     match name.strip_suffix(".exe").unwrap_or(&name) {
         "iex" | "invoke-expression" => "eval".into(),
+        "set-location" | "sl" | "chdir" | "push-location" | "pushd" => "cd".into(),
+        "start" | "saps" => "start-process".into(),
+        "spps" => "stop-process".into(),
+        "gps" => "get-process".into(),
         name => name.into(),
     }
 }

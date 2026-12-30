@@ -30,7 +30,7 @@ pub use model::{
 };
 pub use rewind::{Cut, Failed, Landing, Rewound};
 pub use setup::{Can, Launch, Timing, base_env, cli_home, memory, probe, probe_as, setup, version};
-pub use shell::shell_step;
+pub use shell::{SHELL_TOOLS, shell_step};
 
 use crate::Run;
 use serde_json::Value;
