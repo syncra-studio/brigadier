@@ -13,6 +13,8 @@ pub(crate) mod read;
 mod sessions;
 mod spaces;
 pub(crate) mod wait;
+use crate::relay::worded;
+use crate::tabs::terminal;
 use crate::{models, peers, relay::mockup, workers};
 use brigadier_core::{self as core, standing::extensions};
 use call::{Call, parse};
@@ -171,12 +173,10 @@ pub fn run(
                 return no;
             }
             let args = &crate::routing::asked::without_asked(args);
-            if let Some(reply) = crate::mcp::connectors::run(data, me, args, rows, here) {
-                return reply;
-            }
-            return crate::relay::worded(data, me, args);
+            return crate::mcp::agent(data, me, args, rows, here);
         }
-        Some("terminal" | "notes") => return crate::relay::worded(data, me, args),
+        Some("terminal") => return worded(args, |w| terminal::agent::run(data, me, w)),
+        Some("notes") => return worded(args, |w| crate::relay::notes(data, me, w)),
         Some("suggest") => return crate::suggest::agent(data, me, &args[1..]),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),

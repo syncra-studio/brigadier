@@ -117,7 +117,7 @@ pub(super) fn serve(
         (Caller::App, _) => return false,
         (Caller::Refused(why), _) => json!({"ok": false, "error": why}),
         // Already checked by the allowlist; these never mean anything from a phone.
-        (Caller::Remote(_), "who" | "agent" | "upstream") => {
+        (Caller::Remote(_), "who" | "agent") => {
             json!({"ok": false, "error": "Not from the phone"})
         }
         (Caller::Remote(_), _) => return false,

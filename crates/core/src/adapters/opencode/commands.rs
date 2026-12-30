@@ -69,7 +69,9 @@ pub(super) fn mcp_servers(folder: &std::path::Path) -> Vec<Value> {
     let mut all = vec![];
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap_or_default();
-        let v: Value = serde_json::from_str(&jsonc(&text)).unwrap_or_default();
+        // Its `{env:NAME}`, as `brigadier mcp` fills one in.
+        let text = jsonc(&text).replace("{env:", "${");
+        let v: Value = serde_json::from_str(&text).unwrap_or_default();
         // Its current `mcp.servers` and `disabled`, else the older `mcp` and `enabled`.
         let servers = v["mcp"]["servers"].as_object().or(v["mcp"].as_object());
         for (name, d) in servers.into_iter().flatten() {

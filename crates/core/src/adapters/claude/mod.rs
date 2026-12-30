@@ -284,7 +284,7 @@ impl Adapter for Claude {
     }
 
     fn encode(&self, spec: &Run, text: &str) -> String {
-        control::redial(spec) + &turn::user(text, &spec.images, spec.cid.as_deref())
+        turn::user(text, &spec.images, spec.cid.as_deref())
     }
 
     /// Anthropic's own limits for an image in a message: 5 MB, 8,000 pixels a side.
@@ -315,11 +315,8 @@ impl Adapter for Claude {
     fn lent(&self, list: Vec<Value>) -> Vec<Value> {
         commands::lent(list)
     }
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        mcp::mcp_servers(folder)
-    }
-    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
-        mcp::profile(spec, folder)
+    fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
+        mcp::mcp_servers(spec, folder)
     }
     fn locate(&self, run: &Run, list: &mut [Value]) {
         commands::locate(run, list)

@@ -1,13 +1,13 @@
 //! The configured MCP servers and plugin manifests in a Codex profile.
 
 use super::config;
-use serde_json::Value;
+use crate::adapters::codex::plugins;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// Its MCP servers in the folder's `.codex/config.toml` and its home's, read only, each as the
 /// relay takes it [D100], and those of the plugins on in them, each with the file or plugin it
 /// comes from [D565].
-// shortcut: `env_vars` isn't passed (the relay fills `bearer_token_env_var`, `mcp/reach.rs`); upgrade with the library (4.12).
 pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value> {
     let mut all = vec![];
     for (doc, file) in docs(data, home, folder) {
@@ -15,18 +15,45 @@ pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value
         for (name, item) in servers.into_iter().flat_map(|t| t.iter()) {
             let mut d = json_of(item);
             d["name"] = name.into();
-            d["headers"] = d["http_headers"].take();
+            by_name(&mut d);
             d["source"] = file.display().to_string().into();
             all.push(d);
         }
     }
-    for (key, root) in on(data, home, folder) {
-        let manifest = ".codex-plugin/plugin.json";
+    for (key, root, manifest) in on(data, home, folder) {
         all.extend(crate::adapters::files::plugin_servers(
-            &root, manifest, &key, None,
+            &root,
+            manifest,
+            &key,
+            Some("${CLAUDE_PLUGIN_ROOT}"),
         ));
     }
     all
+}
+
+/// Its headers and environment, those it names a variable for as `${NAME}`, which `brigadier mcp`
+/// fills in: one that isn't set is left out, but a token it needs is missed [D209].
+fn by_name(d: &mut Value) {
+    let token = d["bearer_token_env_var"].as_str();
+    let token = token.map(|n| json!({"Authorization": format!("Bearer ${{{n}}}")}));
+    let named =
+        |(k, n): (&String, &Value)| Some((k.clone(), format!("${{{}:-}}", n.as_str()?).into()));
+    let mut headers = d["http_headers"].as_object().cloned().unwrap_or_default();
+    headers.extend(
+        token
+            .iter()
+            .filter_map(Value::as_object)
+            .flatten()
+            .map(|(k, v)| (k.clone(), v.clone())),
+    );
+    headers.extend((d["env_http_headers"].as_object().into_iter().flatten()).filter_map(named));
+    let mut env: serde_json::Map<String, Value> = (d["env_vars"].as_array().into_iter().flatten())
+        // Either a name, or a table with one.
+        .filter_map(|v| v.as_str().or(v["name"].as_str()))
+        .map(|n| (n.to_string(), format!("${{{n}:-}}").into()))
+        .collect();
+    env.extend(d["env"].as_object().cloned().unwrap_or_default());
+    (d["headers"], d["env"]) = (headers.into(), env.into());
 }
 
 /// The folder's config and its home's, each with its file, those that read.
@@ -38,8 +65,8 @@ fn docs(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(toml_edit::Docu
 }
 
 /// Its plugins on, `[plugins."<plugin>@<marketplace>"] enabled = …`, the folder's word first, each
-/// with its cached copy's folder.
-fn on(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf)> {
+/// with its cached copy's folder and manifest, less those its launches turn off [D943].
+fn on(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf, &'static str)> {
     let mut on = std::collections::BTreeMap::new();
     for (doc, _) in docs(data, home, folder) {
         let plugins = doc.get("plugins").and_then(|t| t.as_table_like());
@@ -52,30 +79,29 @@ fn on(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf)>
     let mut all = vec![];
     for (key, _) in on.into_iter().filter(|(_, on)| *on) {
         let (plugin, market) = key.split_once('@').unwrap_or((&key, ""));
+        if plugins::competes(plugin) {
+            continue;
+        }
         // shortcut: the last version folder by name; upgrade if Codex records the one in use.
         let dir = home.join("plugins/cache").join(market).join(plugin);
-        let mut versions: Vec<_> = (std::fs::read_dir(dir).into_iter().flatten())
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.join(".codex-plugin/plugin.json").is_file())
-            .collect();
-        versions.sort();
-        if let Some(root) = versions.pop() {
-            all.push((key, root));
+        let versions = (std::fs::read_dir(dir).into_iter().flatten()).flatten();
+        let manifest = |p: &Path| (plugins::MANIFESTS.into_iter()).find(|m| p.join(m).is_file());
+        let last = versions
+            .filter_map(|e| Some((e.path(), manifest(&e.path())?)))
+            .max();
+        if let Some((root, manifest)) = last {
+            all.push((key, root, manifest));
         }
     }
     all
 }
 
-/// Its plugins on at `spec`'s home, less those its launches turn off.
+/// Its plugins on at `spec`'s home.
 pub(in crate::adapters::codex) fn plugins(
     spec: &crate::Run,
 ) -> Vec<(String, PathBuf, &'static str)> {
     let home = crate::adapters::cli_home(spec, ".codex", "");
-    (on(&crate::data_of(spec), &home, None).into_iter())
-        .filter(|(key, _)| !super::super::plugins::competes(key))
-        .map(|(key, root)| (key, root, ".codex-plugin/plugin.json"))
-        .collect()
+    on(&crate::data_of(spec), &home, None)
 }
 
 /// Whether the skill in this file is one it ships or its admin's.
@@ -97,8 +123,7 @@ pub(in crate::adapters::codex) fn skills(
 }
 
 /// Where it finds skills: the repo's, its home's and the user's `.agents` folders (ext/skills
-/// host_roots.rs), then each plugin's on as `<plugin>:<skill>` [D60]; computer use's left out, as
-/// its launches turn those plugins off [D943].
+/// host_roots.rs), then each plugin's on as `<plugin>:<skill>` [D60].
 fn skill_roots(cwd: Option<&Path>, run: Option<&crate::Run>) -> Vec<(PathBuf, String)> {
     use crate::adapters::{cli_home, own_home};
     use brigadier_frames::system::home_path;
@@ -113,14 +138,12 @@ fn skill_roots(cwd: Option<&Path>, run: Option<&crate::Run>) -> Vec<(PathBuf, St
             home_path(".agents/skills"),
         ])
         .map(|r| (r, String::new()));
-    let plugins = (on(&data, &home, cwd).into_iter())
-        .filter(|(key, _)| !key.contains("computer-use"))
-        .map(|(key, root)| {
-            (
-                root.join("skills"),
-                format!("{}:", key.split('@').next().unwrap_or(&key)),
-            )
-        });
+    let plugins = (on(&data, &home, cwd).into_iter()).map(|(key, root, _)| {
+        (
+            root.join("skills"),
+            format!("{}:", crate::library::plugin_name(&key)),
+        )
+    });
     own.chain(plugins).collect()
 }
 

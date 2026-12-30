@@ -198,8 +198,10 @@ impl Fold {
         let Some(g) = self.given.as_ref().filter(|g| g["worker"] == true) else {
             return false;
         };
-        // An app of the user's Mac is the user's to allow [D31]; so is what an app card's page asks.
-        if matches!(item["request"]["action"].as_str(), Some("computer" | "app")) {
+        // An app of the user's Mac is the user's to allow [D31]; so is what an app card's page asks,
+        // and what a tool server does.
+        let action = item["request"]["action"].as_str();
+        if matches!(action, Some("computer" | "app" | "question")) {
             return false;
         }
         // A turn the user started in it is the user's conversation: its asks are theirs [D305].

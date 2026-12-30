@@ -87,7 +87,7 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
         copy_keys(config, &saved, PROVIDERS);
         if on {
             let entries = entries(&saved, &user).into_iter();
-            plugins.extend(entries.filter(|e| !hidden.plugin(&id(e))));
+            plugins.extend(entries.filter(|e| !hidden.plugin(&id(e), Path::new(package(e)))));
             // Their own commands written in the config, as their folder's below [D41].
             for (k, c) in saved["command"].as_object().into_iter().flatten() {
                 config["command"][k] = c.clone();
@@ -106,7 +106,7 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
         if !on || !from.is_dir() {
             continue;
         }
-        let held = |p: &PathBuf| name.starts_with("plugin") && hidden.plugin(&stem(p));
+        let held = |p: &PathBuf| name.starts_with("plugin") && hidden.plugin(&stem(p), p);
         let all: Vec<PathBuf> = (std::fs::read_dir(&from).into_iter().flatten().flatten())
             .map(|e| e.path())
             .collect();

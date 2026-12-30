@@ -11,36 +11,15 @@ use std::path::Path;
 /// The user's MCP servers in its global config, user scope, this folder's local scope, its
 /// `.mcp.json` and its plugins', read only, the local first (code.claude.com/docs/en/mcp) [D100];
 /// each with its `source`, the file or plugin it comes from [D565].
-// shortcut: `${VAR}` in values isn't expanded; upgrade when a relay call needs one.
-pub fn mcp_servers(folder: &Path) -> Vec<Value> {
-    read_servers(
-        Some(folder),
-        &home_path(".claude.json"),
-        &home_path(".claude"),
-    )
-}
-
-pub(super) fn profile(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+pub(super) fn mcp_servers(spec: &Run, folder: &Path) -> Vec<Value> {
     let home = cli_home(spec, ".claude", "");
     let config = match spec.account.is_some() {
         true => home.join(".claude.json"),
         false => home_path(".claude.json"),
     };
-    read_servers(folder, &config, &home)
-}
-
-fn read_servers(folder: Option<&Path>, config: &Path, home: &Path) -> Vec<Value> {
-    let v = read(config);
-    let (project, mcp) = folder.map_or_else(
-        || (Value::Null, String::new()),
-        |folder| {
-            let path = folder.join(".mcp.json");
-            (read(&path), path.display().to_string())
-        },
-    );
-    let local = folder.map_or(&Value::Null, |folder| {
-        &v["projects"][folder.display().to_string()]["mcpServers"]
-    });
+    let (v, mcp) = (read(&config), folder.join(".mcp.json"));
+    let (project, mcp) = (read(&mcp), mcp.display().to_string());
+    let local = &v["projects"][folder.display().to_string()]["mcpServers"];
     let config = config.display().to_string();
     let all = [
         (local, &config),
@@ -55,7 +34,7 @@ fn read_servers(folder: Option<&Path>, config: &Path, home: &Path) -> Vec<Value>
             d
         })
         .collect();
-    found.extend(read_plugins(folder, home));
+    found.extend(read_plugins(folder, &home));
     found
 }
 
@@ -91,16 +70,14 @@ pub fn api_key(spec: &Run) -> bool {
 /// The servers of each plugin on in this folder, the last of the user's, the project's and its
 /// local `enabledPlugins` winning, named as Claude names them, `plugin:<plugin>:<server>`
 /// (code.claude.com/docs/en/plugins-reference) [D565].
-fn read_plugins(folder: Option<&Path>, home: &Path) -> Vec<Value> {
-    let local = folder.into_iter().flat_map(|folder| {
-        [
-            folder.join(".claude/settings.json"),
-            folder.join(".claude/settings.local.json"),
-        ]
-    });
-    let settings = std::iter::once(home.join("settings.json")).chain(local);
+fn read_plugins(folder: &Path, home: &Path) -> Vec<Value> {
+    let settings = [
+        home.join("settings.json"),
+        folder.join(".claude/settings.json"),
+        folder.join(".claude/settings.local.json"),
+    ];
     let mut on = Map::new();
-    for f in settings.map(|f| read(&f)) {
+    for f in settings.iter().map(|f| read(f)) {
         on.extend(f["enabledPlugins"].as_object().cloned().unwrap_or_default());
     }
     let installed = read(&home.join("plugins/installed_plugins.json"));
@@ -108,8 +85,7 @@ fn read_plugins(folder: Option<&Path>, home: &Path) -> Vec<Value> {
     for (key, _) in on.iter().filter(|(_, v)| **v == true) {
         let installs = installed["plugins"][key].as_array().cloned();
         let installs = installs.unwrap_or_default();
-        let here =
-            (installs.iter()).find(|i| i["projectPath"].as_str() == folder.and_then(Path::to_str));
+        let here = (installs.iter()).find(|i| i["projectPath"].as_str() == folder.to_str());
         if let Some(root) = here
             .or(installs.first())
             .and_then(|i| i["installPath"].as_str())

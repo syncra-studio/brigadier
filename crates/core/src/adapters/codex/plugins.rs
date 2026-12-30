@@ -1,7 +1,8 @@
 //! The user's own Codex plugins in Brigadier's threads [D41, D44, D56]: each loads whole as Codex
 //! loads it (its skills, hooks and apps' commands), under the one switch for the user's hooks and
 //! plugins [D43]. Its MCP servers stay off, the library being their only source [D209]; those that
-//! compete with Brigadier stay off whole: computer use and the browser ones [D943, D56]. A plugin
+//! compete with Brigadier stay off whole: computer use, and the browser ones while agents browse in
+//! Brigadier's (Settings › Browser), else as the user has them in Codex [D943, D56]. A plugin
 //! named here that isn't installed is skipped by Codex (core-plugins loader.rs:856, 0.175).
 
 use crate::Run;
@@ -9,41 +10,45 @@ use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
-/// Codex's bundled plugins that compete with Brigadier: off whether or not they're installed
-/// (codex-rs plugin/src/bundled_hooks.rs, 0.175).
-const BUNDLED: &[&str] = &[
-    "browser",
-    "chrome",
-    "chrome-dev",
-    "chrome-internal",
-    "computer-use",
-    "unified-computer-use",
-];
+/// Codex's own computer use, off on every turn, sealed or not: Brigadier's drives (`codex features
+/// list`, 0.172). Its bundled plugins too, whether or not they're installed (codex-rs
+/// plugin/src/bundled_hooks.rs, 0.175).
+const COMPUTER: Own = (&["computer_use"], &["computer-use", "unified-computer-use"]);
 
-/// Codex's own computer use and browsers, off on every turn, sealed or not: Brigadier's drive
-/// them (`codex features list`, 0.172).
-const FEATURES: &[&str] = &[
-    "computer_use",
-    "browser_use",
-    "browser_use_external",
-    "in_app_browser",
+/// Its own browsers, off while agents browse in Brigadier's.
+const BROWSER: Own = (
+    &["browser_use", "browser_use_external", "in_app_browser"],
+    &["browser", "chrome", "chrome-dev", "chrome-internal"],
+);
+
+/// Some of Codex's own tools: their features, and their bundled plugins.
+type Own = (&'static [&'static str], &'static [&'static str]);
+
+/// The manifests it reads a plugin by (utils/plugins plugin_namespace.rs).
+pub(super) const MANIFESTS: [&str; 4] = [
+    ".codex-plugin/plugin.json",
+    "plugin.json",
+    ".claude-plugin/plugin.json",
+    ".cursor-plugin/plugin.json",
 ];
 
 /// A plugin name that competes with Brigadier, from any marketplace.
 pub(super) fn competes(name: &str) -> bool {
-    ["computer-use", "chrome", "browser"]
-        .iter()
-        .any(|c| name.contains(c))
+    let browser = ["chrome", "browser"].iter().any(|c| name.contains(c));
+    name.contains("computer-use") || browser && crate::adapters::guard::browser::ours()
 }
 
 pub(super) fn add(spec: &Run, config: &mut Value) {
     config["features.plugins"] = crate::adapters::user_hooks().into();
-    for f in FEATURES {
-        config[format!("features.{f}")] = false.into();
-    }
     let off = |config: &mut Value, id: &str| config[format!("plugins.{id}.enabled")] = false.into();
-    for name in BUNDLED {
-        off(config, &format!("{name}@openai-bundled"));
+    let browser = crate::adapters::guard::browser::ours().then_some(BROWSER);
+    for (features, plugins) in [COMPUTER].into_iter().chain(browser) {
+        for f in features {
+            config[format!("features.{f}")] = false.into();
+        }
+        for name in plugins {
+            off(config, &format!("{name}@openai-bundled"));
+        }
     }
     let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     let cache = super::super::cli_home(spec, ".codex", "plugins/cache");
@@ -53,7 +58,8 @@ pub(super) fn add(spec: &Run, config: &mut Value) {
             let market = market.file_name().unwrap_or_default().to_string_lossy();
             let id = format!("{name}@{market}");
             // One that competes, or the user holds off here.
-            if competes(&name) || hidden.plugin(&id) {
+            let root = dirs(&plugin).into_iter().max().unwrap_or_default();
+            if competes(&name) || hidden.plugin(&id, &root) {
                 off(config, &id);
                 continue;
             }
@@ -87,12 +93,7 @@ fn servers(root: &Path) -> Vec<String> {
         serde_json::from_slice(&fs::read(p).unwrap_or_default()).unwrap_or_default()
     };
     let mut files = vec![read(&root.join(".mcp.json")), read(&root.join("mcp.json"))];
-    for manifest in [
-        "plugin.json",
-        ".codex-plugin/plugin.json",
-        ".claude-plugin/plugin.json",
-        ".cursor-plugin/plugin.json",
-    ] {
+    for manifest in MANIFESTS {
         match &read(&root.join(manifest))["mcpServers"] {
             Value::String(p) => files.push(read(&root.join(p))),
             inline => files.push(serde_json::json!({ "mcpServers": inline })),

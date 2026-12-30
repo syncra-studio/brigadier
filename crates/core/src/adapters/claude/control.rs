@@ -45,14 +45,6 @@ fn request(body: Value) -> (String, String) {
     (format!("{line}\n"), id)
 }
 
-/// Asks Claude to connect again each server the session's proxy couldn't answer its connect for
-/// (the Agent SDK's `reconnectMcpServer`), before the message: it never dials a failed one itself.
-pub fn redial(spec: &Spec) -> String {
-    (crate::library::unreached(spec).iter())
-        .map(|name| request(json!({"subtype": "mcp_reconnect", "serverName": name})).0)
-        .collect()
-}
-
 /// A level, model or effort goes to the child as its own confirmed requests, idle or mid-turn [D222,
 /// D17]; its subagents' allowlist, an effort back to none or a new compaction window can't: it starts again [D376].
 pub fn retune(last: &Run, next: &Run) -> Retune {

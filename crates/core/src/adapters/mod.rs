@@ -298,17 +298,13 @@ pub trait Adapter: Sync {
     }
     /// The user's own MCP servers its config holds for `folder`, read only, for the relay: each
     /// `{name, command, args, env, cwd}` or `{name, url, headers}` [D100].
-    fn mcp_servers(&self, _folder: &Path) -> Vec<Value> {
+    fn mcp_servers(&self, _spec: &Run, _folder: &Path) -> Vec<Value> {
         vec![]
-    }
-    /// Its MCP servers in `spec`'s profile (an added account's home, else the computer's), and `folder`'s own.
-    fn mcp_profile(&self, _spec: &Run, folder: Option<&Path>) -> Vec<Value> {
-        self.mcp_servers(folder.unwrap_or(&brigadier_frames::system::home_path("")))
     }
     /// Every server of its own config its launch of `spec` may start, those only its CLI runs too:
     /// none of them is work left running [D105, D114].
     fn launched_servers(&self, spec: &Run) -> Vec<Value> {
-        self.mcp_profile(spec, Some(Path::new(&spec.cwd)))
+        self.mcp_servers(spec, Path::new(&spec.cwd))
     }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
     fn locate(&self, _run: &Run, _list: &mut [Value]) {}

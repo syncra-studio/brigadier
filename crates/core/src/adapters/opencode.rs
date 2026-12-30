@@ -380,7 +380,7 @@ impl Adapter for OpenCode {
         commands::fixed(cwd)
     }
 
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
+    fn mcp_servers(&self, _spec: &Run, folder: &Path) -> Vec<Value> {
         commands::mcp_servers(folder)
     }
 

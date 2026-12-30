@@ -227,15 +227,7 @@ export function SettingsNav({ current }: { current: string }) {
 /** The page beside the nav. */
 export function SettingsView({ page }: { page: string }) {
   const Page = settingsPage(page).component;
-  const raw = page.split("/")[0];
-  const detail =
-    raw === "computerUse"
-      ? "mod:computer-use"
-      : raw === "simulators"
-        ? "mod:simulators"
-        : raw === "connections"
-          ? "mod:connections"
-          : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
+  const detail = page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
   return (
     <main className="page-card flex-1">
       <Page key={page} detail={detail} />

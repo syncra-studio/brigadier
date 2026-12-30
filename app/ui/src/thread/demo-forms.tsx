@@ -121,7 +121,6 @@ const AddPlugin = ({ state }: Shown) => (
     {(open, setOpen) =>
       open && (
         <AddDialog
-          remote
           projects={projects}
           pickFolder={pickFolder}
           onAdd={async () => {

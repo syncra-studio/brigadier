@@ -5,17 +5,19 @@
 //! call; it closes after `IDLE` unused.
 
 pub(crate) mod app;
+mod asks;
 pub(crate) mod connectors;
 mod http;
 mod list;
 mod picture;
 mod reach;
-pub(crate) mod through;
+mod servers;
+use asks::Asks;
+use http::{Got, SIDE};
 use list::{list, missing, tools};
-use reach::reach;
+pub(crate) use servers::folder;
+use servers::{named, servers};
 
-use brigadier_core::{self as core, adapters, projects};
-use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
@@ -42,23 +44,13 @@ const VERSION: &str = "2025-06-18";
 pub(super) const STATELESS: &str = "2026-07-28";
 
 enum Way {
-    Pipe {
-        child: Child,
-        stdin: ChildStdin,
-        lines: Receiver<String>,
-    },
-    Http {
-        url: String,
-        /// A 0600 file of its headers, so no secret shows in the process list.
-        headers: Option<PathBuf>,
-        session: Option<String>,
-        /// A library server's data folder, key and the Authorization it was sent with [D417].
-        signed: Option<(PathBuf, String, Option<String>)>,
-    },
+    Pipe { child: Child, stdin: ChildStdin },
+    Http(http::Link),
 }
 
 struct Conn {
     way: Way,
+    heard: Receiver<Got>,
     next: u64,
     used: Instant,
     /// It speaks `STATELESS`: no handshake, its version and ours on each request.
@@ -72,15 +64,10 @@ struct Conn {
 
 impl Drop for Conn {
     fn drop(&mut self) {
-        match &mut self.way {
-            Way::Pipe { child, .. } => {
-                // Its whole group: an `npx` or shell launcher leaves the server itself behind.
-                brigadier_frames::spawn::kill_tree(child.id());
-                let _ = child.wait();
-            }
-            Way::Http { headers, .. } => {
-                headers.take().map(std::fs::remove_file);
-            }
+        if let Way::Pipe { child, .. } = &mut self.way {
+            // Its whole group: an `npx` or shell launcher leaves the server itself behind.
+            brigadier_frames::spawn::kill_tree(child.id());
+            let _ = child.wait();
         }
     }
 }
@@ -119,88 +106,37 @@ fn refuse(message: &str) -> Value {
     json!({"ok": false, "error": message})
 }
 
-/// The library's servers on for the caller's project, then those every agent's config holds for
-/// its folder (else the caller's own), by name once, the first agent's; switched-off ones left
-/// out, and an agent's own copy of a library one [D407]. Then the accounts' connectors, and what
-/// `listed` says of them.
-fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf, connectors::Listed) {
-    let spec = core::load(data, me).ok();
-    let id = spec
-        .as_ref()
-        .and_then(|s| core::library::scope(s).map(String::from));
-    let project = id.as_ref().and_then(|p| projects::get(data, p).ok());
-    let cwd = PathBuf::from(spec.as_ref().map(|s| s.cwd.clone()).unwrap_or_default());
-    // A project's own files (`.mcp.json`, `.codex/config.toml`) name programs: read only once it's
-    // trusted, as Settings › Plugins reads them; else each agent's home alone.
-    let folder = (project.filter(|p| p.trusted == Some(true)))
-        .map_or_else(|| system::home_path(""), |p| PathBuf::from(p.folder));
-    let mut all: Vec<Value> = (core::library::on_for(data, id.as_deref()).into_iter())
-        .filter(|i| i["kind"] == "server")
-        .map(|mut i| {
-            i["agent"] = "library".into();
-            i
-        })
-        .collect();
-    core::library::with_secrets(data, &mut all);
-    let library = |x: &Value, s: &Value| x["key"].is_string() && core::library::same(s, x);
-    let runs = connectors::runs(data, spec.as_ref(), on);
-    for a in adapters::all() {
-        let own = connectors::own(&runs, a, &folder);
-        // One the library found and holds off here stays out, as Settings › Plugins says.
-        let off = core::library::own_off(data, id.as_deref(), &own);
-        let held = |s: &Value| off.iter().any(|n| s["name"] == n.as_str());
-        for mut s in own.into_iter().filter(|s| !held(s)) {
-            s["agent"] = a.label().into();
-            // One found on this machine runs as the agent has it, with its env [D721]; so does one
-            // only each agent signs in to, added by hand too [wave4 D2045].
-            let found =
-                |x: &Value| (x["found"].is_array() || x["sign_in"] == "cli") && library(x, &s);
-            if s["enabled"] != false
-                && let Some(x) = all.iter_mut().find(|x| found(x))
-            {
-                // One that signs in keeps its library name: Brigadier's own sign-in, else
-                // whichever agent holds one (`through.rs`) [D27, D23]. One Brigadier can't reach
-                // as the agent would goes through that agent's helper, as an account's own connector
-                // does: legacy SSE, a `${VAR}` it expands. No agent loads it itself [D209].
-                if x["url"].is_string() && !x["sign_in"].is_null() && s["type"] != "sse" {
-                    continue;
-                }
-                let theirs = s["type"] == "sse" || s.to_string().contains("${");
-                if theirs && connectors::helpers().any(|h| h.name() == a.name()) {
-                    (s["connector"], s["via"]) = (true.into(), a.name().into());
-                }
-                *x = s;
-                continue;
-            }
-            if s["enabled"] == false || all.iter().any(|x| x["name"] == s["name"] || library(x, &s))
-            {
-                continue;
-            }
-            all.push(s);
-        }
+/// `brigadier mcp …` for session `me`: a connector through the agent that holds it, any other
+/// server from here.
+pub fn agent(
+    data: &Path,
+    me: &str,
+    args: &[String],
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Value {
+    if args.iter().any(|a| a == "--help") {
+        return crate::relay::worded(args, |_| Value::Null);
     }
-    // One that signs in, which Brigadier holds no sign-in for: through an agent that does [D27].
-    for x in all.iter_mut() {
-        let ours = crate::signin::signed_in(data, str(&x["key"]));
-        if x["agent"] == "library" && x["url"].is_string() && !x["sign_in"].is_null() && !ours {
-            (x["connector"], x["through"]) = (true.into(), true.into());
-        }
-    }
-    let mut listed = connectors::listed(data, me, on);
-    (listed.servers).retain(|c| !all.iter().any(|s| s["name"] == c["name"]));
-    all.append(&mut listed.servers);
-    (all, cwd, listed)
+    let found = servers(data, me, None);
+    connectors::run(data, me, args, &found.0, rows, here)
+        .unwrap_or_else(|| crate::relay::worded(args, |w| run(data, me, w, &found, here)))
 }
 
-/// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` for session `me`.
-pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
-    let (mut all, cwd, listed) = servers(data, me, None);
+/// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` on the servers `found`.
+fn run(
+    data: &Path,
+    me: &str,
+    words: &[&str],
+    (all, cwd, listed): &(Vec<Value>, PathBuf, connectors::Listed),
+    here: &dyn Fn() -> bool,
+) -> Value {
     let notes = listed.notes.join(" ");
-    let find = |name: &str| named(&all, name);
+    let find = |name: &str| named(all, name);
     match words {
-        ["list"] => list(data, &cwd, &mut all, &notes),
+        ["list"] => list(data, all, &notes),
         ["tools", name, only @ ..] if only.len() <= 1 => match find(name) {
-            Some(s) => tools(data, me, s, &cwd, only.first().copied()),
+            Some(s) => tools(data, me, s, cwd, only.first().copied()),
             None => missing(name, &notes),
         },
         ["call", name, tool, rest @ ..] if rest.len() <= 1 => {
@@ -214,7 +150,7 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
                 }
             };
             match find(name) {
-                Some(s) => call(data, me, s, &cwd, tool, args),
+                Some(s) => call(data, me, s, cwd, (tool, args), here),
                 None => missing(name, &notes),
             }
         }
@@ -224,24 +160,18 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
     }
 }
 
-/// The server `name` names: by its own name, else by the one `mcp list` gives for the name its
-/// plugin has in an agent's own config, `plugin:slack:slack` [D23], else by its library name, as
-/// the start text gives it (`my-db` for an agent's `my_db`).
-fn named<'a>(all: &'a [Value], name: &str) -> Option<&'a Value> {
-    let short = match name.strip_prefix("plugin:") {
-        Some(rest) => rest.rsplit(':').next().unwrap_or(rest),
-        None => name,
-    };
-    (all.iter().find(|s| s["name"] == name))
-        .or_else(|| all.iter().find(|s| s["name"] == short))
-        .or_else(|| (all.iter()).find(|s| core::library::key_name(str(&s["name"])) == name))
-}
-
 fn str(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
 
-fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Value) -> Value {
+fn call(
+    data: &Path,
+    me: &str,
+    server: &Value,
+    cwd: &Path,
+    (tool, args): (&str, Value),
+    here: &dyn Fn() -> bool,
+) -> Value {
     let entry = match about(data, me, server, cwd, tool) {
         Ok(entry) => entry,
         Err(e) => return refuse(&e),
@@ -251,7 +181,7 @@ fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Val
     }
     let card = app::start(data, me, server, &entry);
     let params = json!({"name": tool, "arguments": args});
-    let r = request(data, me, server, cwd, "tools/call", params, CALL);
+    let r = request(data, me, server, cwd, "tools/call", params, CALL, here);
     let shown = card.is_some_and(|card| card.end(data, server, cwd, &args, &r));
     let r = match r {
         Ok(r) => r,
@@ -289,7 +219,9 @@ fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Val
 }
 
 /// One request on `me`'s kept connection to `server`, opened first if there is none; a connection
-/// that failed is dropped, so the next call opens a fresh one.
+/// that failed is dropped, so the next call opens a fresh one. What the server asks the user
+/// meanwhile waits for them while `here()`.
+#[allow(clippy::too_many_arguments)]
 fn request(
     data: &Path,
     me: &str,
@@ -298,16 +230,18 @@ fn request(
     method: &str,
     params: Value,
     wait: Duration,
+    here: &dyn Fn() -> bool,
 ) -> Result<Value, String> {
     let name = str(&server["name"]);
     let slot = slot(me, name);
     let mut held = slot.lock().unwrap();
     if held.is_none() {
-        *held = Some(open(data, me, server, cwd)?);
+        *held = Some(open(data, server, cwd)?);
     }
     let conn = held.as_mut().unwrap();
     // Only a broken connection is dropped; the server's own error keeps it.
-    let r = match ask(conn, method, params, wait) {
+    let mut asks = Asks::new(data, me, name, here);
+    let r = match asks::settled(conn, method, params, wait, &mut asks) {
         Ok(answer) => {
             conn.used = Instant::now();
             if let (Ok(r), "tools/list") = (&answer, method) {
@@ -336,10 +270,10 @@ fn about(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str) -> Resul
     let slot = slot(me, str(&server["name"]));
     let mut held = slot.lock().unwrap();
     if held.is_none() {
-        *held = Some(open(data, me, server, cwd)?);
+        *held = Some(open(data, server, cwd)?);
     }
     let conn = held.as_mut().unwrap();
-    let http = matches!(conn.way, Way::Http { .. }) && conn.stateless;
+    let http = matches!(conn.way, Way::Http(_)) && conn.stateless;
     if !conn.tools.contains_key(tool) && (http || !conn.listed) {
         conn.listed = true;
         let mut cursor = Value::Null;
@@ -348,7 +282,7 @@ fn about(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str) -> Resul
                 Value::Null => json!({}),
                 c => json!({"cursor": c}),
             };
-            match ask(conn, "tools/list", page, LIST) {
+            match ask(conn, "tools/list", page, LIST, None) {
                 Ok(Ok(r)) => {
                     known(conn, &r);
                     cursor = r["nextCursor"].clone();
@@ -370,12 +304,14 @@ fn about(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str) -> Resul
 
 /// Starts or reaches a server and greets it: `server/discover` first, then, from a server that
 /// doesn't answer it with our revision, `initialize` (SEP-2575), on a fresh connection where the
-/// first broke or stayed silent [D62].
-fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, String> {
-    let fresh = |stateless| -> Result<Conn, String> {
-        let way = reach(data, me, server, cwd)?;
+/// first broke or stayed silent [D62]. One that takes no `initialize` over Streamable HTTP is an
+/// old one, reached over HTTP+SSE, as is one its config calls that.
+fn open(data: &Path, server: &Value, cwd: &Path) -> Result<Conn, String> {
+    let fresh = |stateless, old| -> Result<Conn, String> {
+        let (way, heard) = reach::reach(data, server, cwd, old)?;
         Ok(Conn {
             way,
+            heard,
             next: 1,
             used: Instant::now(),
             stateless,
@@ -384,8 +320,11 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
             offers: app::offers(data),
         })
     };
-    let mut conn = fresh(true)?;
-    match ask(&mut conn, "server/discover", json!({}), START) {
+    if server["type"] == "sse" {
+        return greet(fresh(false, true)?);
+    }
+    let mut conn = fresh(true, false)?;
+    match ask(&mut conn, "server/discover", json!({}), START, None) {
         Ok(Ok(r))
             if r["supportedVersions"]
                 .as_array()
@@ -394,26 +333,39 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
             return Ok(conn);
         }
         Ok(_) => conn.stateless = false,
-        Err(_) => conn = fresh(false)?,
+        Err(_) => conn = fresh(false, false)?,
     }
+    greet(conn).or_else(|e| match e.starts_with("HTTP 4") {
+        true => greet(fresh(false, true).map_err(|_| e)?),
+        false => Err(e + &reach::hint(server)),
+    })
+}
+
+/// The handshake of a server that takes `initialize`.
+fn greet(mut conn: Conn) -> Result<Conn, String> {
     let hello = json!({"protocolVersion": VERSION, "capabilities": conn.offers,
         "clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")}});
-    ask(&mut conn, "initialize", hello, START)??;
-    send(
-        &mut conn,
-        &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-        START,
-    )?;
+    let r = ask(&mut conn, "initialize", hello, START, None)??;
+    if let Way::Http(link) = &mut conn.way {
+        link.version = r["protocolVersion"].as_str().map(String::from);
+    }
+    let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    send(&mut conn, &ready, START)?;
+    if let Way::Http(link) = &mut conn.way {
+        link.listen()?;
+    }
     Ok(conn)
 }
 
 /// One request and its answer, Err inside for the server's own error, outside for a broken
-/// connection; a server's own requests meanwhile are answered: a ping, and "not served" for the rest.
+/// connection; a server's own requests meanwhile are answered: a ping, what it asks the user where
+/// `asks` can put that up, and "not served" for the rest.
 fn ask(
     conn: &mut Conn,
     method: &str,
     params: Value,
     wait: Duration,
+    mut asks: Option<&mut Asks>,
 ) -> Result<Result<Value, String>, String> {
     let id = conn.next;
     conn.next += 1;
@@ -426,11 +378,36 @@ fn ask(
         });
     }
     let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-    let end = Instant::now() + wait;
-    let mut answers = send(conn, &msg, wait)?;
+    let mut end = Instant::now() + wait;
+    send(conn, &msg, wait)?;
+    let (mut again, mut listened) = (false, false);
     loop {
-        for v in answers.drain(..) {
-            if v["id"] == id && v.get("method").is_none() {
+        while let Some((rid, said)) = asks.as_mut().and_then(|a| a.next()) {
+            let reply = json!({"jsonrpc": "2.0", "id": rid, "result": said});
+            send(conn, &reply, wait)?;
+        }
+        let since = Instant::now();
+        // The user's time to answer isn't the server's.
+        let waits = asks.as_ref().is_some_and(|a| a.waits());
+        let left = if waits {
+            asks::TICK
+        } else {
+            end.saturating_duration_since(since)
+        };
+        let got = conn.heard.recv_timeout(left);
+        if waits {
+            end += since.elapsed();
+        }
+        let got = match got {
+            Ok(got) => got,
+            Err(RecvTimeoutError::Timeout) if waits => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(format!("no answer in {}s", wait.as_secs()));
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err(ENDED.into()),
+        };
+        match (got, &mut conn.way) {
+            (Got::Said(v), _) if v["id"] == id && v.get("method").is_none() => {
                 return Ok(match v.get("error") {
                     Some(e) => Err(e["message"]
                         .as_str()
@@ -438,53 +415,60 @@ fn ask(
                     None => Ok(v["result"].clone()),
                 });
             }
-            if let (Some(m), Some(rid)) = (v["method"].as_str(), v.get("id")) {
-                let reply = match m {
-                    "ping" => json!({"jsonrpc": "2.0", "id": rid, "result": {}}),
-                    _ => {
-                        json!({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "Brigadier doesn't serve this."}})
+            (Got::Said(v), _) => {
+                if let Some(asks) = &mut asks {
+                    if v["method"] == "elicitation/create" && v.get("id").is_some() {
+                        asks.ask(&v["id"], &v["params"]);
+                        continue;
                     }
-                };
-                send(conn, &reply, wait)?;
+                    if v["method"] == "notifications/cancelled" {
+                        asks.drop(&v["params"]["requestId"]);
+                    }
+                }
+                if let (Some(m), Some(rid)) = (v["method"].as_str(), v.get("id")) {
+                    let reply = match m {
+                        "ping" => json!({"jsonrpc": "2.0", "id": rid, "result": {}}),
+                        _ => {
+                            json!({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "Brigadier doesn't serve this."}})
+                        }
+                    };
+                    send(conn, &reply, wait)?;
+                }
             }
-        }
-        let Way::Pipe { lines, .. } = &conn.way else {
-            return Err("it gave no answer".into());
-        };
-        let left = end.saturating_duration_since(Instant::now());
-        match lines.recv_timeout(left) {
-            Ok(line) => answers.extend(serde_json::from_str::<Value>(&line).ok()),
-            Err(RecvTimeoutError::Timeout) => {
-                return Err(format!("no answer in {}s", wait.as_secs()));
+            (Got::Over(of, why), Way::Http(link)) if of == id => {
+                if link.over(why, &mut again)? {
+                    send(conn, &msg, wait)?;
+                }
             }
-            Err(RecvTimeoutError::Disconnected) => return Err(ENDED.into()),
+            (Got::Over(Value::Null, why), _) => {
+                return Err(if why.is_empty() { ENDED.into() } else { why });
+            }
+            // A server that has no such stream refuses it; one that ended opens again.
+            (Got::Over(of, why), Way::Http(link))
+                if of == SIDE && !listened && why != http::REFUSED && !why.starts_with("HTTP") =>
+            {
+                listened = true;
+                link.listen()?;
+            }
+            _ => {}
         }
     }
 }
 
-/// Sends one message: on a pipe, its line; over HTTP, its POST, whose answers come back at once.
-fn send(conn: &mut Conn, msg: &Value, wait: Duration) -> Result<Vec<Value>, String> {
+/// Sends one message: on a pipe, its line; over HTTP, its POST.
+fn send(conn: &mut Conn, msg: &Value, wait: Duration) -> Result<(), String> {
     match &mut conn.way {
-        Way::Pipe { stdin, .. } => {
-            writeln!(stdin, "{msg}")
-                .and_then(|_| stdin.flush())
-                .map_err(|_| ENDED.to_string())?;
-            Ok(vec![])
-        }
-        Way::Http {
-            url,
-            headers,
-            session,
-            signed,
-        } => {
+        Way::Pipe { stdin, .. } => writeln!(stdin, "{msg}")
+            .and_then(|_| stdin.flush())
+            .map_err(|_| ENDED.to_string()),
+        Way::Http(link) => {
             // A stateless one's call: its tool's schema, for the headers it mirrors.
             let tool = msg["params"]["name"].as_str().unwrap_or("");
             let schema = conn
                 .tools
                 .get(tool)
                 .map_or(&Value::Null, |t| &t["inputSchema"]);
-            let stateless = conn.stateless.then_some(schema);
-            http::send(url, headers, session, signed, msg, wait, stateless)
+            link.send(msg, wait, conn.stateless.then_some(schema))
         }
     }
 }

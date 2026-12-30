@@ -1,142 +1,188 @@
 //! Starting or reaching one MCP server, before any greeting.
 
 use super::{Way, http, str};
-use brigadier_core::{self as core, adapters};
-use serde_json::Value;
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use brigadier_core::adapters;
+use http::{Got, Link};
+use serde_json::{Map, Value};
+use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
-/// Starts or reaches a server.
-pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Way, String> {
+/// Starts or reaches a server, and where what it says comes; `old`: over HTTP+SSE.
+pub(super) fn reach(
+    data: &Path,
+    server: &Value,
+    cwd: &Path,
+    old: bool,
+) -> Result<(Way, Receiver<Got>), String> {
     let name = str(&server["name"]);
     // Another browser while agents browse in Brigadier's (Settings › Browser).
-    brigadier_core::adapters::guard::browser::competes(server).map_or(Ok(()), Err)?;
-    let way = match server["url"].as_str() {
-        Some(url) => {
-            // A library one with its key or the daemon's current token, straight from the daemon.
-            let ours = server["agent"] == "library" && server["sign_in"] != "cli";
-            let key = server["key"].as_str().filter(|_| ours);
-            let (url, own, signed) = match key {
-                Some(key) => {
-                    let (url, h, _) = crate::signin::reach(data, key, None)?;
-                    let used = h
-                        .get("Authorization")
-                        .and_then(Value::as_str)
-                        .map(String::from);
-                    (url, Value::Object(h), Some((data.into(), key.into(), used)))
-                }
-                None => (url.into(), env_headers(server), None),
-            };
-            let headers = (own.as_object()).filter(|h| !h.is_empty()).map(|h| {
-                let path = core::session_dir(data, me)
-                    .join(format!("mcp-{}.headers", brigadier_frames::system::uuid()));
-                (path, http::lines(h))
-            });
-            let headers = match headers {
-                Some((path, text)) => {
-                    let mut f = std::fs::OpenOptions::new();
-                    #[cfg(unix)]
-                    std::os::unix::fs::OpenOptionsExt::mode(&mut f, 0o600);
-                    let mut file = f
-                        .write(true)
-                        .create_new(true)
-                        .open(&path)
-                        .map_err(|e| e.to_string())?;
-                    file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-                    Some(path)
-                }
-                None => None,
-            };
-            Way::Http {
-                url,
-                headers,
-                session: None,
-                signed,
+    adapters::guard::browser::competes(server).map_or(Ok(()), Err)?;
+    let (tell, heard) = channel();
+    let unset = |n: String| format!("{name} needs {n}, which isn't set in the user's terminal");
+    if let Some(url) = server["url"].as_str() {
+        // A library one with its key or the daemon's current token, straight from the daemon.
+        let ours = server["agent"] == "library";
+        if ours && server["sign_in"] == "cli" {
+            return Err(crate::signin::ONLY_AGENTS.into());
+        }
+        let signed = (server["key"].as_str().filter(|_| ours)).map(|k| (data.into(), k.into()));
+        let url = filled(&url.into()).map_err(unset)?;
+        let headers = filled(&server["headers"]).map_err(unset)?;
+        let headers = headers.as_object().cloned().unwrap_or_default();
+        let mut link = Link::new(str(&url).into(), headers, signed, tell);
+        if old {
+            link.old(&heard)?;
+        }
+        return Ok((Way::Http(link), heard));
+    }
+    let command = server["command"].as_str().filter(|c| !c.is_empty());
+    let command = command.ok_or_else(|| format!("{name} has no command or url"))?;
+    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let mut c = Command::new(plain(command));
+    let args = (server["args"].as_array().into_iter().flatten()).filter_map(Value::as_str);
+    let env = filled(&server["env"]).map_err(unset)?;
+    let env = env.as_object().cloned().unwrap_or_default();
+    let dir = filled(&server["cwd"]).map_err(unset)?;
+    let dir = (dir.as_str()).map_or(cwd.to_path_buf(), |d| cwd.join(d));
+    c.args(args.map(plain))
+        .current_dir(dir)
+        .env_clear()
+        .envs(brigadier_frames::system::system_env())
+        .envs(
+            (["HOME", "USER", "TMPDIR"].map(|k| (k, var(k))).into_iter())
+                .filter(|(_, v)| !v.is_empty()),
+        )
+        .envs([
+            ("LANG", "en_US.UTF-8".to_string()),
+            ("PATH", adapters::setup::login().path),
+        ])
+        // What its arguments name and `plain` leaves for it to fill in.
+        .envs((unshown(server).into_iter()).filter_map(|n| Some((n, set(n)?))))
+        .envs(env.iter().map(|(k, v)| (k, str(v))))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // Its own process group, so a Stop of the agent's turn doesn't take it down.
+    let mut child = brigadier_frames::spawn::grouped(&mut c)
+        .map_err(|e| format!("{name} didn't start: {e}"))?;
+    let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Ok(v) = serde_json::from_str(&line)
+                && tell.send(Got::Said(v)).is_err()
+            {
+                break;
             }
         }
-        None => {
-            let command = server["command"].as_str().filter(|c| !c.is_empty());
-            let command = command.ok_or_else(|| format!("{name} has no command or url"))?;
-            let login = adapters::setup::login();
-            let var = |k: &str| std::env::var(k).unwrap_or_default();
-            let mut c = Command::new(command);
-            let args = (server["args"].as_array().into_iter().flatten()).filter_map(Value::as_str);
-            let env = (server["env"].as_object().into_iter().flatten())
-                .map(|(k, v)| (k.clone(), str(v).to_string()));
-            c.args(args)
-                .current_dir(
-                    server["cwd"]
-                        .as_str()
-                        .map_or(cwd.to_path_buf(), PathBuf::from),
-                )
-                .env_clear()
-                .envs(brigadier_frames::system::system_env())
-                .envs(
-                    (["HOME", "USER", "TMPDIR"].map(|k| (k, var(k))).into_iter())
-                        .filter(|(_, v)| !v.is_empty()),
-                )
-                .envs([
-                    ("LANG", "en_US.UTF-8".to_string()),
-                    ("PATH", login.path.clone()),
-                ])
-                .envs(login.vars)
-                .envs(env)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null());
-            // Its own process group, so a Stop of the agent's turn doesn't take it down.
-            let mut child = brigadier_frames::spawn::grouped(&mut c)
-                .map_err(|e| format!("{name} didn't start: {e}"))?;
-            let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-            let (tx, lines) = channel();
-            thread::spawn(move || {
-                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                    if tx.send(line).is_err() {
-                        break;
-                    }
-                }
-            });
-            Way::Pipe {
-                child,
-                stdin,
-                lines,
-            }
+    });
+    Ok((Way::Pipe { child, stdin }, heard))
+}
+
+/// Whether an agent's own headers bring a key or token.
+pub(super) fn has_key(headers: &Value) -> bool {
+    (headers.as_object()).is_some_and(|h| h.keys().any(|k| k.eq_ignore_ascii_case("authorization")))
+}
+
+/// What the user's terminal, else Brigadier itself, has for `name`.
+fn set(name: &str) -> Option<String> {
+    (adapters::setup::login().vars.get(name).cloned())
+        .or_else(|| std::env::var(name).ok())
+        .filter(|v| !v.is_empty())
+}
+
+/// `text` with what `of` gives for each `${NAME}` and `${NAME:-default}` in it.
+fn each<'a, E>(
+    text: &'a str,
+    mut of: impl FnMut(&'a str, Option<&'a str>, &'a str) -> Result<String, E>,
+) -> Result<String, E> {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(at) = rest.find("${") {
+        out += &rest[..at];
+        rest = &rest[at..];
+        let whole = rest.find('}').map_or("", |end| &rest[..=end]);
+        let inside = whole.get(2..whole.len().max(3) - 1).unwrap_or("");
+        let (name, or) = (inside.split_once(":-")).map_or((inside, None), |(n, d)| (n, Some(d)));
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if name.is_empty() || !name.chars().all(plain) || name.starts_with(char::is_numeric) {
+            out += "${";
+            rest = &rest[2..];
+            continue;
         }
+        out += &of(name, or, whole)?;
+        rest = &rest[whole.len()..];
+    }
+    Ok(out + rest)
+}
+
+/// The variables `text` names.
+fn names(text: &str) -> Vec<&str> {
+    let mut all = vec![];
+    let _ = each(text, |name, _, _| {
+        all.push(name);
+        Ok::<_, ()>(String::new())
+    });
+    all
+}
+
+/// Whether others may read a variable's value: the user's name, or a path on this computer. Any
+/// other may hold a secret, whatever it's called (`DATABASE_URL`).
+fn public(name: &str, value: &str) -> bool {
+    name == "USER" || Path::new(value).is_absolute() && Path::new(value).exists()
+}
+
+/// Part of a command line with its variables filled in, those `public`: others can read a command
+/// line. Any other is left to the server, which gets it in its environment. So is one that isn't set.
+fn plain(text: &str) -> String {
+    let fill = |name: &str, or: Option<&str>, whole: &str| {
+        let value = match set(name) {
+            Some(v) => Some(v).filter(|v| public(name, v)),
+            None => or.map(String::from),
+        };
+        Ok::<_, ()>(value.unwrap_or_else(|| whole.into()))
     };
-    Ok(way)
+    each(text, fill).unwrap_or_default()
 }
 
-/// Its headers, with those Codex's config fills from the environment it shares with this call:
-/// `bearer_token_env_var`'s token and `env_http_headers` [D209].
-fn env_headers(server: &Value) -> Value {
-    let mut h = server["headers"].as_object().cloned().unwrap_or_default();
-    let var = |v: &Value| v.as_str().and_then(|n| std::env::var(n).ok());
-    if let Some(t) = var(&server["bearer_token_env_var"]) {
-        h.insert("Authorization".into(), format!("Bearer {t}").into());
+/// The variables a server's arguments name that `plain` keeps off its command line.
+fn unshown(server: &Value) -> Vec<&str> {
+    let args = (server["args"].as_array().into_iter().flatten()).filter_map(Value::as_str);
+    args.flat_map(names)
+        .filter(|n| set(n).is_some_and(|v| !public(n, &v)))
+        .collect()
+}
+
+/// What a server that doesn't answer may be missing, after why.
+pub(super) fn hint(server: &Value) -> String {
+    match unshown(server).as_slice() {
+        [] => String::new(),
+        all => format!(
+            ". Its arguments name {}, which it gets in its environment only: others can read a command line",
+            all.join(", ")
+        ),
     }
-    for (k, v) in server["env_http_headers"].as_object().into_iter().flatten() {
-        if let Some(v) = var(v) {
-            h.insert(k.clone(), v.into());
+}
+
+/// A server's values with their variables filled in as it's reached, those that come out empty left
+/// out: no list or log ever has them. Err: the variable that isn't set.
+pub(super) fn filled(v: &Value) -> Result<Value, String> {
+    Ok(match v {
+        Value::String(text) => each(text, |name, or, _| {
+            (set(name).or(or.map(String::from))).ok_or_else(|| name.to_string())
+        })?
+        .into(),
+        Value::Object(all) => {
+            let mut done = Map::new();
+            for (k, v) in all {
+                let value = filled(v)?;
+                if value != "" || v == "" {
+                    done.insert(k.clone(), value);
+                }
+            }
+            done.into()
         }
-    }
-    Value::Object(h)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn codex_env_headers_are_filled() {
-        // SAFETY: a name no other test reads.
-        unsafe { std::env::set_var("BRIGADIER_TEST_D209_TOKEN", "t0k") };
-        let s = serde_json::json!({"headers": {"X": "1"}, "bearer_token_env_var": "BRIGADIER_TEST_D209_TOKEN",
-            "env_http_headers": {"Y": "BRIGADIER_TEST_D209_TOKEN", "Z": "BRIGADIER_TEST_D209_UNSET"}});
-        let h = super::env_headers(&s);
-        assert_eq!(
-            h,
-            serde_json::json!({"X": "1", "Authorization": "Bearer t0k", "Y": "t0k"})
-        );
-    }
+        _ => v.clone(),
+    })
 }

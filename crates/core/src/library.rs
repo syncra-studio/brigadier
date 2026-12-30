@@ -7,7 +7,7 @@ mod held;
 pub mod secrets;
 pub mod skill;
 
-pub use held::{Hidden, hidden, plugin_name, plugins, save_plugins};
+pub use held::{Hidden, hidden, plugin_key, plugin_name, plugin_word, plugins, save_plugins};
 
 use crate::Spec;
 use serde::de::DeserializeOwned;
@@ -34,12 +34,29 @@ pub fn saved<T: Default + DeserializeOwned>(path: &Path) -> io::Result<T> {
 }
 
 /// Every item: `{key, kind: "server"|"skill", name, description, on, scope: {all}|{projects}}`, a
-/// server's `url` or `command` and `args`, and the names of its `secrets`; unknown fields kept.
+/// server's `url` or `command` and `args`, and the names of its `secrets`; unknown fields kept. A
+/// plugin's server is on as its plugin is, and off with the user's switch for all of them [D43].
 pub fn items(data: &Path) -> Vec<Value> {
-    saved_items(data).unwrap_or_default()
+    let mut all = saved_items(data).unwrap_or_default();
+    if all.iter().any(|i| i["plugin"].is_string()) {
+        let words = plugins(data).unwrap_or_default();
+        let plugins = crate::adapters::user_hooks();
+        for i in &mut all {
+            let Some(key) = i["plugin"].as_str() else {
+                continue;
+            };
+            if let Some(is) = plugin_word(&words, key) {
+                (i["on"], i["scope"]) = (is["on"].clone(), is["scope"].clone());
+            }
+            if !plugins {
+                i["on"] = false.into();
+            }
+        }
+    }
+    all
 }
 
-/// `items`, to be changed and saved again.
+/// The items as saved, to be changed and saved again.
 pub fn saved_items(data: &Path) -> io::Result<Vec<Value>> {
     let v: Value = saved(&dir(data).join("items.json"))?;
     Ok(v["items"].as_array().cloned().unwrap_or_default())
@@ -445,14 +462,6 @@ pub fn scope(spec: &Spec) -> Option<&str> {
     spec.project
         .as_deref()
         .or(spec.opts.get("scope").map(String::as_str))
-}
-
-/// The servers this session's proxy couldn't connect its CLI to, last it tried (the host's
-/// `plugins/unreached.json`): a CLI that failed one never dials it again unless asked.
-pub fn unreached(spec: &Spec) -> Vec<String> {
-    (fs::read(spec.dir.join("plugins").join("unreached.json")).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
 }
 
 /// A link to a folder: a junction on Windows, which needs no Developer Mode.

@@ -8,7 +8,6 @@ import type { Found } from "./plugins-browse";
 import type { Draft } from "./plugins-dialogs";
 import { glide } from "./plugins-glide";
 import type { ModActions } from "./plugins-integrations";
-import type { Device } from "./plugins-through";
 import type { Shown } from "./plugins-view";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import type { AgentPlugin, Item, Kind, Scope } from "../../../shared/plugins";
@@ -33,28 +32,27 @@ export type Entry = {
 };
 export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; plugins?: AgentPlugin[]; catalog?: { entries: Entry[] } };
 
-/** An agent's own sign-in step for a server; `here`: its CLI is installed, so the page can run it [D72]. */
-export type Step = { agent: string; label: string; step: string; here: boolean };
+/** A device sign-in's one-time code and the page it's entered on (GitHub's). */
+export type Device = { code: string; page: string };
 
 export type PluginActions = {
   add: (draft: Draft & { on: true; scope: Scope }) => Promise<Plugins & { added?: string }>;
   install: (id: string, scope: Scope, clientId?: string) => Promise<Plugins & { added?: string }>;
   set: (key: string, change: { on?: boolean; scope?: Scope }) => Promise<Plugins>;
   remove: (key: string) => Promise<Plugins>;
+  /** The library as Rust has it now; as last read, where it can't be. */
+  read: () => Promise<Plugins>;
   refresh: () => Promise<unknown>;
   signIn: (key: string, onDevice: (device: Device) => void) => Promise<unknown>;
   cancel: (key: string) => Promise<unknown>;
   signOut: (key: string) => Promise<unknown>;
   pickFolder: () => Promise<string | null>;
   show: (key: string) => Promise<Shown[]>;
-  through: (key: string) => Promise<{ through?: string; line?: string; steps?: Step[]; failed?: string | null }>;
-  signInThrough: (key: string, agent: string) => Promise<{ open?: string }>;
-  cancelThrough: (key: string, agent: string) => Promise<unknown>;
   reveal: (key: string) => Promise<unknown>;
   browse: (kind: Kind, query: string) => Promise<Found[]>;
 };
 
-export { PLUGINS_ROWS, STATUS } from "../../../shared/plugins";
+export { PLUGINS_ROWS } from "../../../shared/plugins";
 
 export const matches = (query: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
@@ -66,7 +64,8 @@ const send = (...args: string[]) => {
   chain = sent.catch(() => {});
   return sent;
 };
-const asked = () => run(["plugins", "ask"]).then((page) => (last = page as Plugins));
+/** Outside the chain, as it can take a while; the page is then read in turn, so no edit made meanwhile is lost. */
+const asked = () => run(["plugins", "ask"]).then(() => send());
 // This window at once, the other (Settings or the app) through its storage event.
 const notifyVoice = () => (window.dispatchEvent(new Event("brigadier:voice-changed")), localStorage.setItem("voiceChanged", String(Date.now())));
 const sendMods = (...args: string[]) =>
@@ -128,6 +127,7 @@ export function usePlugins() {
     install: (id, scope, clientId = "") => send("install", id, JSON.stringify(scope), clientId),
     set: (key, change) => send("set", key, JSON.stringify(change)),
     remove: (key) => send("remove", key).then((page) => (dropExtensionPin(key), page)),
+    read: () => send().catch(() => last!),
     refresh: () => {
       void run(["mods"]).then((page) => setMods((lastMods = page as ModsPageData)), () => {});
       return send("sync").then(asked).then((page) => glide(() => setValue(page)));
@@ -136,15 +136,14 @@ export function usePlugins() {
       const started = await run(["plugins", "signin", key]);
       if (typeof started.code === "string") onDevice({ code: started.code, page: String(started.url) });
       window.brigadier?.openLink(String(started.url));
-      last = (await run(["plugins", "wait", key])) as Plugins;
-      await glide(() => setValue(last));
+      await run(["plugins", "wait", key]);
+      const page = await send();
+      await glide(() => setValue(page));
     },
-    cancel: (key) => send("cancel", key).then((page) => glide(() => setValue(page))),
+    // At once, not after the edits before it.
+    cancel: (key) => run(["plugins", "cancel", key]).then(() => send()).then((page) => glide(() => setValue(page))),
     signOut: (key) => send("signout", key).then((page) => glide(() => setValue(page))),
     show: async (key) => (await run(["plugins", "show", key])).files as Shown[],
-    through: (key) => run(["plugins", "through", key]),
-    signInThrough: (key, agent) => run(["plugins", "through", key, "--sign-in", agent]),
-    cancelThrough: (key, agent) => run(["plugins", "through", key, "--cancel", agent]),
     reveal: (key) => run(["plugins", "reveal", key]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
     browse: async (kind, query) => (await run(["plugins", "browse", kind, query])).found as Found[],

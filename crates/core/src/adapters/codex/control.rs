@@ -178,8 +178,8 @@ pub(super) const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// No MCP server for any thread [D2043, D62], its own or the library's, but one only it signs in to:
-/// each is reached only through `brigadier mcp` [D209].
+/// No MCP server for any thread [D2043, D62], its own or the library's: each is reached only
+/// through `brigadier mcp` [D209].
 fn library(spec: &Run, open: &mut Value) -> Value {
     let mut config = json!({});
     let (home, cwd) = (
@@ -187,31 +187,7 @@ fn library(spec: &Run, open: &mut Value) -> Value {
         Path::new(&spec.cwd),
     );
     skills_off(spec, open, &home, cwd);
-    // One only each agent signs in to stays Codex's own: brigadier reaches such a server only
-    // through Claude, never with Codex's sign-in [D209, wave4 D2045].
-    let data = crate::data_of(spec);
-    let theirs: Vec<Value> = (crate::library::on_for(&data, crate::library::scope(spec))
-        .into_iter())
-    .filter(|i| i["kind"] == "server" && i["sign_in"] == "cli")
-    .collect();
-    let all = servers(spec);
-    let own: Vec<Value> = (all.iter())
-        .filter(|s| !theirs.iter().any(|i| crate::library::same(s, i)))
-        .cloned()
-        .collect();
-    naked(&mut config, &own, &data);
-    // One with no copy of Codex's own that stays on (its plugins' are off): Codex signs in to it
-    // at its url, as before.
-    let kept = |s: &&Value| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:"));
-    for i in theirs
-        .iter()
-        .filter(|i| !all.iter().filter(kept).any(|s| crate::library::same(s, i)))
-    {
-        if let Some(url) = i["url"].as_str() {
-            let name = crate::library::named(i["name"].as_str().unwrap_or(""));
-            config[format!("mcp_servers.{name}.url")] = url.into();
-        }
-    }
+    naked(&mut config, &servers(spec), &crate::data_of(spec));
     config
 }
 
@@ -266,10 +242,9 @@ pub fn servers(spec: &Run) -> Vec<Value> {
 
 /// Its servers but those that work only inside Codex, not shared with other agents: its bundled
 /// plugins' (codex_app, cua_repl) and the ChatGPT app's (node_repl) [D722].
-/// Without a folder, the home's only.
-pub fn shared(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+pub fn shared(spec: &Run, folder: &Path) -> Vec<Value> {
     let home = super::super::cli_home(spec, ".codex", "");
-    let mut all = mcp::read(&crate::data_of(spec), &home, folder);
+    let mut all = mcp::read(&crate::data_of(spec), &home, Some(folder));
     let app = |c: &str| c.contains("/ChatGPT.app/") || c.contains("/Codex.app/");
     all.retain(|s| {
         let source = s["source"].as_str().unwrap_or("");
@@ -450,14 +425,4 @@ fn answers(cli: &Value, msg: &Value) -> Value {
         }
     }
     json!({"answers": out})
-}
-
-/// A reload ahead of the message when the session's proxy couldn't connect Codex to a server: it
-/// never dials a failed one again itself, and a reload dials them all.
-pub fn redial(spec: &Spec) -> &'static str {
-    if crate::library::unreached(spec).is_empty() {
-        ""
-    } else {
-        "{\"redial\":true}\n"
-    }
 }

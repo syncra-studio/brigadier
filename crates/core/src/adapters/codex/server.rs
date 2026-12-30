@@ -210,10 +210,6 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
         return open(state, c);
     }
     let ended = end_first(&mut state.lock().unwrap(), c);
-    // Waited for, so the next turn has the tools; never under a turn: it restarts every server.
-    if c["redial"] == true && state.lock().unwrap().turn.is_empty() {
-        let _ = call(state, "config/mcpServer/reload", Value::Null);
-    }
     let cid = c["id"].as_str().unwrap_or("").to_string();
     let st = &mut *state.lock().unwrap();
     let of = |k: &str, own: &String| c[k].as_str().map_or(own.clone(), String::from);

@@ -4,8 +4,8 @@ use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
     Retune, Rewound, base_env, cli_home, files::shell_home, probe_as, version,
 };
+use crate::Run;
 use crate::fold::Boundary;
-use crate::{Run, Spec};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -258,10 +258,7 @@ impl Adapter for Codex {
         control::control(spec, msg)
     }
 
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        control::shared(&Run::own_login(&Spec::default()), Some(folder))
-    }
-    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         control::shared(spec, folder)
     }
     fn launched_servers(&self, spec: &Run) -> Vec<Value> {
@@ -302,7 +299,7 @@ impl Adapter for Codex {
     }
 
     fn encode(&self, spec: &Run, text: &str) -> String {
-        format!("{}{}\n", control::redial(spec), control::turn(spec, text))
+        format!("{}\n", control::turn(spec, text))
     }
 
     fn parse(&self, line: &str) -> Vec<Event> {

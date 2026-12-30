@@ -135,10 +135,15 @@ pub(super) fn add(spec: &Run, settings: &mut Value, me: &Path) {
         .into();
     // One the user holds off here stays off, whoever turned it on.
     let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
+    let installed = read(&home.join("plugins/installed_plugins.json"));
+    let root = |k: &str| {
+        let at = installed["plugins"][k][0]["installPath"].as_str();
+        std::path::PathBuf::from(at.unwrap_or_default())
+    };
     for k in (theirs.iter().chain([&user]))
         .filter_map(|t| t["enabledPlugins"].as_object())
         .flat_map(|all| all.keys())
-        .filter(|k| hidden.plugin(k))
+        .filter(|k| hidden.plugin(k, &root(k)))
     {
         settings["enabledPlugins"][k] = false.into();
     }

@@ -76,16 +76,6 @@ pub(super) fn serve(
     while let Ok(text) = wire::read_frame(&mut stream) {
         let req: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let re = req["id"].clone();
-        // A session's proxy asking for a server's token: its host's pid alone is answered.
-        if req["op"] == "upstream" && !matches!(caller, caller::Caller::Remote(_)) {
-            let data = PathBuf::from(data);
-            run_op(re, &out, move |re, out| {
-                let mut reply = brigadier::signin::upstream(&data, peer, &req);
-                reply["re"] = re;
-                let _ = out.send(reply.to_string());
-            });
-            continue;
-        }
         if caller::serve(&caller, &req, &out, data, state, &here) {
             continue;
         }

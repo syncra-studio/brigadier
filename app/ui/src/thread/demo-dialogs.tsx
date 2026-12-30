@@ -5,6 +5,7 @@ import { ProvidersPage } from "../accounts/providers";
 import { PermissionPicker } from "../components/composer/pickers";
 import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { Button } from "../components/button";
+import { ConfirmDialog } from "../components/confirm-dialog";
 import { Dialog, DialogContent } from "../components/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { showToast } from "../components/toast";
@@ -21,7 +22,7 @@ import { AgentAccessDialog, loadVault, type VaultItem, type VaultPasskey } from 
 import { VaultExplorerDialog } from "../settings/vault-explorer";
 import { type Remote } from "../settings/connections";
 import { type Device, DeviceRow } from "../settings/connections-device";
-import { RemoveDialog, StartDialog } from "../settings/plugins-dialogs";
+import { StartDialog } from "../settings/plugins-dialogs";
 import { RoutingSettings } from "../settings/routing";
 import { SimulatorsPage } from "../settings/simulators";
 import { VoiceInput } from "../session/voice";
@@ -32,7 +33,7 @@ import { DeleteSpaceAsk, deleting } from "../sidebar/space-menu";
 import type { Run } from "../../../shared/actions";
 import type { PermissionLevel } from "../../../shared/session/composer";
 import type { Schedule } from "../../../shared/schedules";
-import type { Item as Plugin } from "../../../shared/plugins";
+import { type Item as Plugin, removeLine } from "../../../shared/plugins";
 import { onRun, putLists, putRow, useRun } from "./demo-daemon";
 import { type Entry, type Group, NOW, Opens, Press, Rows, type Shown, useChat, useStart } from "./demo-parts";
 import type { Item } from "./item";
@@ -166,7 +167,7 @@ const plugin = (name: string, more: Partial<Plugin> = {}): Plugin =>
   ({ key: name, kind: "server", name, description: "Reads and writes issues.", detail: "https://mcp.example.com", on: true, scope: "all", status: null, sign_in: null, signed_in: null, agents: ["Agent A"], ...more }) as Plugin;
 const RemovePlugin = ({ state }: Shown) => {
   const item = state === "skill" ? plugin("Release notes", { kind: "skill", detail: "/srv/skills/release-notes", folders: ["~/skills/release-notes"] }) : plugin("Issue tracker");
-  return <Opens label="Remove">{(open, setOpen) => open && <RemoveDialog item={item} onRemove={() => setOpen(false)} onClose={() => setOpen(false)} />}</Opens>;
+  return <Opens label="Remove">{(open, setOpen) => <ConfirmDialog open={open} onOpenChange={setOpen} title={`Remove ${item.name}?`} description={removeLine(item)} confirm="Remove" destructive onConfirm={() => setOpen(false)} />}</Opens>;
 };
 const StartPlugin = () => (
   <Opens label="Switch it on">{(open, setOpen) => open && <StartDialog items={[plugin("Chart data", { detail: "node tools/chart-data.js", repo: true })]} onStart={() => setOpen(false)} onClose={() => setOpen(false)} />}</Opens>

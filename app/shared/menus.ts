@@ -247,11 +247,10 @@ export function typedChip<T extends { id: string; label: string; kind: CommandKi
 }
 
 /** A row of Rust's `commands` reply: `on`/`from`, another agent's (its name, its label) that runs there [D54, D60]. */
-export type ListedCommand = { name: string; description?: string; hint?: string | null; aliases?: string[] | null; kind: CommandKind; instant: boolean; on?: string; from?: string; library?: boolean; title?: string; state?: string; through?: string | null };
+export type ListedCommand = { name: string; description?: string; hint?: string | null; aliases?: string[] | null; kind: CommandKind; instant: boolean; on?: string; from?: string; library?: boolean; title?: string; state?: string };
 
-/** A library server's hint: its sign-in as last known, or the agent that reaches it [D58]. */
-const SERVER_HINTS: Record<string, string> = { signed_in: "Signed in", needs_sign_in: "Not signed in", cant_reach: "Can't reach" };
-const serverHint = (each: ListedCommand) => (each.state === "through" ? `Through ${each.through ?? "your agents"}` : SERVER_HINTS[each.state ?? ""]);
+/** A library server's hint: its sign-in as last known [D58]. */
+const SERVER_HINTS: Record<string, string> = { signed_in: "Signed in", needs_sign_in: "Not signed in", cant_reach: "Can't reach", only_agents: "Can't reach" };
 
 /** A command as the `/` menu lists it, from Rust's `commands` reply; another agent's is a `run:<agent>:<name>` chip. */
 export function listedCommand(each: ListedCommand) {
@@ -260,7 +259,7 @@ export function listedCommand(each: ListedCommand) {
   const id = each.on ? `run:${each.on}:${each.name}` : `${kind}:${each.name}`;
   // A library server's chip asks for it by its name: "Use Slack" [D58].
   const server = kind === "mcp" && !each.on;
-  const hint = (server ? serverHint(each) : each.hint) || undefined;
+  const hint = (server ? SERVER_HINTS[each.state ?? ""] : each.hint) || undefined;
   const chip = server ? `Use ${each.title || each.name}` : undefined;
   // A plugin's (`figma:figma-use`) by its own name, the plugin at the row's end; one named only by an id says none.
   const [, plugin, own] = (kind === "command" || kind === "skill") ? (/^([^:]+):(.+)$/.exec(each.name) ?? []) : [];

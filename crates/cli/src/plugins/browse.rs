@@ -228,7 +228,8 @@ fn server(s: &Value, lib: &[Value]) -> Value {
     let name = named(str(&s["name"]));
     let remotes = s["remotes"].as_array().cloned().unwrap_or_default();
     let packages = s["packages"].as_array().cloned().unwrap_or_default();
-    let remote = remotes.iter().find(|r| r["type"] == "streamable-http");
+    let remote = (remotes.iter().find(|r| r["type"] == "streamable-http"))
+        .or_else(|| remotes.iter().find(|r| r["type"] == "sse"));
     let package = packages.iter().find_map(|p| Some((p, command(p)?)));
     let (how, mark, form, why) = if let Some(r) = remote {
         let url = str(&r["url"]);
@@ -251,13 +252,14 @@ fn server(s: &Value, lib: &[Value]) -> Value {
             None,
         )
     } else {
-        let why = match (remotes.first(), packages.first()) {
-            (Some(_), _) => "It's reached over SSE, which Brigadier doesn't connect to yet.".into(),
-            (_, Some(p)) if p["transport"]["type"] != "stdio" && !p["transport"].is_null() => {
+        let why = match packages.first() {
+            Some(p) if p["transport"]["type"] != "stdio" && !p["transport"].is_null() => {
                 "Its package serves over HTTP, which Brigadier doesn't run yet.".into()
             }
-            (_, Some(_)) => "Brigadier can't run these yet.".into(),
-            _ => "It says neither an address nor a package.".to_string(),
+            None if remotes.is_empty() => {
+                "It says neither an address nor a package.".to_string()
+            }
+            _ => "Brigadier can't run these yet.".into(),
         };
         let how = match packages.first() {
             Some(p) => kind(&p["registryType"]),

@@ -206,13 +206,7 @@ fn agy_tool(given: &Value) -> Value {
     if let Some(why) = refused(&call, command, &cwd) {
         return deny(&why);
     }
-    // It's given only the servers `brigadier mcp` can't reach; one the workspace's files or a plugin
-    // add is left out.
-    if mcp
-        && !dir
-            .as_deref()
-            .is_some_and(|d| adapters::agy::given(d, name, args))
-    {
+    if mcp {
         return deny(
             "Refused: MCP tools run through `brigadier mcp` here: `brigadier mcp list` names the servers, `brigadier mcp call <server> <tool> '<json>'` runs one.",
         );

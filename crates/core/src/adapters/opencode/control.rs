@@ -70,46 +70,8 @@ pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String
     // Every launch is naked, a lead's too [D58]: none of the user's own servers or
     // skills, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
-    // Most servers are reached through `brigadier mcp`, as on Claude and Codex [D209].
-    library(spec, &mut config);
     naked::guard(spec, &mut config);
     config
-}
-
-/// The library's remote servers [D2043] that each agent signs in to itself, and the user's own copy of a found one, whose legacy SSE, `${VAR}` and sign-in only
-/// OpenCode reaches [D209, D721, wave4 D2045].
-fn library(spec: &Spec, config: &mut Value) {
-    // A run with no tools gets no server [D771].
-    if spec.opts.contains_key("no_tools") {
-        return;
-    }
-    // The user's own config alone: a project's names programs, and the naked launch reads none.
-    let own =
-        super::commands::mcp_servers(&brigadier_frames::system::home_path(".config/opencode"));
-    let mut mcp = serde_json::Map::new();
-    let on = crate::library::on_for(&crate::data_of(spec), crate::library::scope(spec));
-    for s in on.iter().filter(|i| i["kind"] == "server") {
-        let cli = s["sign_in"] == "cli";
-        // The user's own copy keeps its name, which its sign-in is saved by, and its headers.
-        let mine = (own.iter()).find(|o| {
-            (cli || s["found"].is_array()) && o["url"].is_string() && crate::library::same(o, s)
-        });
-        let Some(at) = mine.or(cli.then_some(s)) else {
-            continue;
-        };
-        if at["url"].is_string() && crate::adapters::guard::browser::competes(at).is_none() {
-            let name = at["name"].as_str().unwrap_or("");
-            let name = mine.map_or_else(|| crate::library::named(name), |_| name.into());
-            let headers = at["headers"].as_object().cloned().unwrap_or_default();
-            mcp.insert(
-                name,
-                json!({"type": "remote", "url": at["url"], "headers": headers}),
-            );
-        }
-    }
-    if !mcp.is_empty() {
-        config["mcp"] = json!({ "servers": mcp });
-    }
 }
 
 /// A model from its server's list, as the old app read it: its name, its variants as its efforts,

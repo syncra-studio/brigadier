@@ -133,7 +133,7 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
         "dir": spec.dir.display().to_string(),
         "level": spec.level.as_deref().unwrap_or("ask"),
         "sealed": spec.opts.contains_key("sealed"),
-        // None here: `brigadier mcp` reaches them, and its own folder names the rest (`servers::direct`).
+        // None: `brigadier mcp` reaches them.
         "mcpServers": [],
     });
     if let Some(id) = resume {
@@ -272,7 +272,7 @@ fn answer(spec: &Run, msg: &Value) -> Result<Value, String> {
     let allowed = decision != "deny";
     if cli["elicitation"] == true {
         let result = match allowed {
-            true => super::server::elicitation::content(cli, msg),
+            true => crate::elicitation::content(cli, msg),
             false => json!({"action": "decline"}),
         };
         return Ok(json!({"id": spec.cid, "answer": {"rid": cli["rid"], "result": result}}));

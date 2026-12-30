@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { CARD_SURFACE } from "../components/settings-card";
+import { CARD_SURFACE, RowText, SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
 import { showToast } from "../components/toast";
 import { Plus, Spinner } from "../icons";
@@ -20,7 +20,6 @@ import { AddOwn, ownDraft } from "./plugins-own";
 import { Mark, type Place, Row } from "./plugins-row";
 import { SearchBar } from "./plugins-search";
 import { entryThing, fits, foundThing, holds, justWords, KIND, needsYou, type Own, ownThing, readOwn, scopeWords, type Thing, thingsOf } from "./plugins-things";
-import { Through } from "./plugins-through";
 import { Tray } from "./plugins-tray";
 import { ViewDialog } from "./plugins-view";
 import { useYours } from "./plugins-yours";
@@ -35,9 +34,9 @@ type Asking =
   | { type: "own" }
   | { type: "remove"; thing: Thing }
   | { type: "start"; thing: Thing }
-  /** One that asks something first: a command to agree to, a key, or how to reach it. */
+  /** One that asks something first: a command to agree to, a key, or the user's own app. */
   | { type: "add"; first: AddFirst; thing: Thing }
-  | { type: "reach"; thing: Thing; own: boolean }
+  | { type: "reach"; thing: Thing }
   | { type: "read"; key: string; title: string; kind: Kind; at?: string };
 
 /** Plugins, one page: what the user has, and what they can add, under one search and one filter. */
@@ -108,7 +107,7 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
   const onEverywhere = (draft: Draft) => actions.add({ ...draft, on: true, scope: { all: true } });
   const addOwn = async (from: Own, draft: Draft) => void (await add(ownThing(from, labels), () => onEverywhere(draft)));
   const onAdd = (thing: Thing) => {
-    if (thing.entry?.app) return setAsking({ type: "reach", thing, own: false });
+    if (thing.entry?.app) return setAsking({ type: "reach", thing });
     if (thing.found?.form) {
       const first = firstOf({ ...thing.found, form: thing.found.form });
       const { form } = first;
@@ -127,7 +126,7 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
     const word = going && busy[going.key];
     const device = going && yours.devices[going.key];
     const signing = word === "Finish in your browser";
-    const through = thing.servers.find(({ item }) => item?.sign_in === "cli")?.item;
+    const theirs = thing.servers.some(({ item }) => item?.sign_in === "cli");
     return [
       <Row
         key={thing.id}
@@ -181,7 +180,18 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
           }}
         >
           {device && <DeviceCode page={device.page} code={device.code} />}
-          {through && <Through item={through} name={thing.name} actions={actions} onOwnApp={thing.entry?.app ? () => setAsking({ type: "reach", thing, own: true }) : undefined} />}
+          {theirs && (
+            <SettingsCard>
+              <div className="flex flex-col gap-2 px-4 py-3">
+                <RowText title={thing.name} line="This server signs in only each agent itself." />
+                {thing.entry?.app && (
+                  <button type="button" className="self-start text-label text-link" onClick={() => setAsking({ type: "reach", thing })}>
+                    Use my own {thing.name} app
+                  </button>
+                )}
+              </div>
+            </SettingsCard>
+          )}
         </Tray>
       ),
     ];
@@ -355,7 +365,6 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
       {asking?.type === "own" && <AddOwn pickFolder={actions.pickFolder} onAdd={(from, draft) => addOwn(from, draft).then(close)} onClose={close} />}
       {asking?.type === "add" && shown && (
         <AddDialog
-          remote
           first={asking.first}
           projects={shown.projects}
           pickFolder={actions.pickFolder}
@@ -368,10 +377,9 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
         <InstallDialog
           name={asking.thing.name}
           mark={<Mark thing={asking.thing} />}
-          line={`Choose how your agents reach ${asking.thing.name}.`}
+          line="Every agent gets it, in the projects you pick."
           projects={shown.projects}
           app={asking.thing.entry!.app}
-          own={asking.own}
           install={(scope, clientId) => add(asking.thing, () => actions.install(asking.thing.entry!.id, scope, clientId)).then((waits) => (waits?.sign_in === "brigadier" ? waits.key : null))}
           actions={actions}
           onClose={close}

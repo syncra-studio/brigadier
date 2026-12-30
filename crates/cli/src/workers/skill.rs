@@ -126,15 +126,13 @@ fn typed(data: &Path, me: &str, name: &str) -> bool {
 }
 
 /// A connector's `tools` or `call`, asked of `agent`'s child on its cheap helper model with that
-/// connector alone, on `account` (None: the one the caller's work there runs on): its answer, its
-/// last message. The chat keeps that child for its later calls, which skip its start and connect
+/// connector alone, on the account the caller's work there runs on: its answer, its last message. The chat keeps that child for its later calls, which skip its start and connect
 /// wait, one call at a time; it's drawn as the caller's tool row, never a worker [D215].
 #[allow(clippy::too_many_arguments)]
 pub fn connector(
     data: &Path,
     me: &str,
     agent: &str,
-    account: Option<String>,
     (server, call): (&str, bool),
     ask: &str,
     rows: Rows,
@@ -163,10 +161,10 @@ pub fn connector(
     // A call ends as its server's tool returns: its answer is that tool's own output [D62].
     let wait = || here() && !(call && ran(data, me, server, since).is_some());
     let here: Here = &wait;
-    let kept = helper(data, me, agent, account.as_deref(), server, conv.as_deref())
+    let kept = helper(data, me, agent, server, conv.as_deref())
         .and_then(|w| again(data, me, &w, server, ask, rows, here));
     let (reply, wid) = kept.unwrap_or_else(|| {
-        let mut flags = vec![
+        let flags = vec![
             ("--agent", agent.to_string()),
             ("--model", model.into()),
             ("--title", server.into()),
@@ -176,8 +174,6 @@ pub fn connector(
             ),
             ("pinned", String::new()),
         ];
-        // On the account that holds the sign-in, "" the computer's own, else the caller's [D27].
-        flags.extend(account.clone().map(|a| ("account", a)));
         go(data, me, &flags, ask, CALL, rows, here)
     });
     if let Some((w, row)) = ran(data, me, server, since).filter(|_| call) {
@@ -244,14 +240,6 @@ fn drain(data: &Path, me: &str, wid: &str) {
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
     });
-}
-
-/// Whether the chat has a kept helper for `server` on `agent`'s `account`, alive for its next call.
-pub fn kept(data: &Path, me: &str, agent: &str, account: &str, server: &str) -> bool {
-    let conv = brigadier_core::fold(&brigadier_core::session_dir(data, me), true)
-        .ok()
-        .and_then(|f| f.fold.resume.get(&f.fold.backend).cloned());
-    helper(data, me, agent, Some(account), server, conv.as_deref()).is_some()
 }
 
 /// Whether `agent` can run one now: installed, with a model the user lets work run on (else it

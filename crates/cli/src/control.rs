@@ -282,6 +282,11 @@ pub fn reply(
     text: &str,
     by: &str,
 ) -> io::Result<Option<Value>> {
+    if crate::cards::asks(request) {
+        let control = json!({"kind": "answer", "request": request, "reply": text, "by": by});
+        let reply = crate::cards::answered(data, id, request, &control)?;
+        return Ok((reply["result"] != "refused").then_some(reply));
+    }
     // One a limit left up is over in its agent: its lead's words go to it as a message.
     if matches!(by, "parent" | "relayed")
         && let Some(reply) = given::lead(data, id, request, text, by)?
