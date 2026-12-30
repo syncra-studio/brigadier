@@ -106,10 +106,10 @@ fn sample(conn: &mut Option<zbus::Connection>) -> Option<f64> {
     let wait = std::time::Duration::from_secs(2);
     if conn.is_none() {
         let built = zbus::connection::Builder::session().method_timeout(wait);
-        *conn = zruntime::block_on(built.build()).ok();
+        *conn = zbus::block_on(built.build()).ok();
     }
     let bus = conn.as_ref()?;
-    let read = zruntime::block_on(async {
+    let read = zbus::block_on(async {
         let mutter = "org.gnome.Mutter.IdleMonitor";
         let core = "/org/gnome/Mutter/IdleMonitor/Core";
         if let Ok(reply) = bus

@@ -30,7 +30,7 @@ async fn inhibit(conn: &zbus::Connection, data: &Path) -> zbus::Result<OwnedFd> 
 }
 
 pub fn status(data: &Path) -> io::Result<Value> {
-    let state = zruntime::block_on(async {
+    let state = zbus::block_on(async {
         let conn = zbus::Connection::system().await?;
         let reply = conn
             .call_method(Some(LOGIN), OBJECT, Some(MANAGER), "ListInhibitors", &())
@@ -83,11 +83,12 @@ impl Lid {
             self.retry = None;
         } else if self.held.is_none() && self.retry.is_none_or(|at| Instant::now() >= at) {
             self.retry = Some(Instant::now() + Duration::from_secs(10));
-            self.held = zruntime::block_on(async {
-                inhibit(&zbus::Connection::system().await?, data).await
-            })
-            .inspect_err(|e| eprintln!("brigadierd: can't keep going with the lid closed: {e}"))
-            .ok();
+            self.held =
+                zbus::block_on(async { inhibit(&zbus::Connection::system().await?, data).await })
+                    .inspect_err(|e| {
+                        eprintln!("brigadierd: can't keep going with the lid closed: {e}")
+                    })
+                    .ok();
         }
     }
 

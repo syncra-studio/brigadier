@@ -115,7 +115,7 @@ fn screen(held: &mut Screen, on: bool) {
         zbus::Result::Ok(conn)
     };
     *held = Some(
-        zruntime::block_on(inhibit)
+        zbus::block_on(inhibit)
             .inspect_err(|e| eprintln!("brigadierd: can't keep the screen on: {e}"))
             .ok(),
     );
