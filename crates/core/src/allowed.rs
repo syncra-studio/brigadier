@@ -60,7 +60,8 @@ pub fn offer(a: &Value) -> Option<Value> {
 }
 
 /// Whether this process's session may do what this card asks, by a skill it follows or its project,
-/// read anew each time, so a yes the user took back asks from the next command on.
+/// read anew each time, so a yes the user took back asks from the next command on. Or whether the user's
+/// own rules answer it later.
 pub fn given(card: Event) -> bool {
     let Event::Approval(a) = card else {
         return false;
@@ -69,13 +70,27 @@ pub fn given(card: Event) -> bool {
         let dir = PathBuf::from(std::env::var_os(crate::agent::SESSION)?);
         let data = dir.parent()?.parent()?;
         let spec = load(data, dir.file_name()?.to_str()?).ok()?;
-        if skilled(&skills(&dir).now, &a, &spec.cwd) {
+        if ruled(data, &spec, &a) || skilled(&skills(&dir).now, &a, &spec.cwd) {
             return Some(true);
         }
         let p = project(data, &spec)?;
         Some(covers(&p.allowed, &a, &spec.cwd, Path::new(&p.folder)))
     };
     found().unwrap_or(false)
+}
+
+/// Whether the user's own rules name the server's tool this card's line calls: the call itself then
+/// follows them (`tool_rules`), refused, asked or run, so no card comes before it.
+fn ruled(data: &Path, spec: &Spec, a: &Value) -> bool {
+    let said = offer(a).unwrap_or_default();
+    let words: Vec<&str> = (said["pattern"].as_str().unwrap_or("").split(' ')).collect();
+    let ["brigadier", "mcp", "call", server, tool] = words[..] else {
+        return false;
+    };
+    let mut known = crate::library::on_for(data, crate::library::scope(spec));
+    known.retain(|i| i["kind"] == "server");
+    crate::tool_rules::Caller::of(data, spec, server, &known)
+        .is_ok_and(|c| c.rule(tool, &Value::Null).is_some())
 }
 
 /// The project a yes to this card is for, by its id, and the yes: nothing is saved yet.

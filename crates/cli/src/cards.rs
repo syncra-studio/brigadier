@@ -22,7 +22,7 @@ pub(crate) const WAIT: Duration = Duration::from_secs(20);
 const TICK: Duration = Duration::from_millis(500);
 
 /// What a card's id starts with: the surface that asks.
-const EVENTS: [&str; 4] = ["browser", "computer", "simulator", "question"];
+const EVENTS: [&str; 5] = ["browser", "computer", "simulator", "tool", "question"];
 
 /// The answer on a card. `control` is the app's whole reply, with what else it carries.
 #[derive(Clone)]

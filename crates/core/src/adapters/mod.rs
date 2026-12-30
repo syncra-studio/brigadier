@@ -25,8 +25,8 @@ pub use files::{
     question, repeat, share, stopped, under, up_to_repo, user_hooks, who,
 };
 pub use model::{
-    Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, map_effort,
-    mark_superseded, sort_efforts,
+    Access, Check, Limit, ModelInfo, Rule, Say, Who, canonical_effort_rank, family, is_free_plan,
+    map_effort, mark_superseded, sort_efforts,
 };
 pub use rewind::{Cut, Failed, Landing, Rewound};
 pub use setup::{Can, Launch, Timing, base_env, cli_home, memory, probe, probe_as, setup, version};
@@ -306,6 +306,12 @@ pub trait Adapter: Sync {
     /// `{name, command, args, env, cwd}` or `{name, url, headers}` [D100].
     fn mcp_servers(&self, _spec: &Run, _folder: &Path) -> Vec<Value> {
         vec![]
+    }
+    /// The user's own rule in its settings for `tool` of the server `servers` are its entries for (a
+    /// name alone where it has none), called with `args`: one that asks only where it would ask at
+    /// the run's level.
+    fn tool_rule(&self, _: &Run, _servers: &[Value], _tool: &str, _args: &Value) -> Option<Rule> {
+        None
     }
     /// Every server of its own config its launch of `spec` may start, those only its CLI runs too:
     /// none of them is work left running [D105, D114].

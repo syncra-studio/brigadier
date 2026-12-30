@@ -1,7 +1,7 @@
 //! The configured MCP servers and plugin manifests in a Codex profile.
 
 use super::config;
-use crate::adapters::codex::plugins;
+use crate::adapters::{Rule, Say, codex::plugins};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -20,15 +20,78 @@ pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value
             all.push(d);
         }
     }
+    let docs = docs(data, home, folder);
     for (key, root, manifest) in on(data, home, folder) {
-        all.extend(crate::adapters::files::plugin_servers(
-            &root,
-            manifest,
-            &key,
-            Some("${CLAUDE_PLUGIN_ROOT}"),
-        ));
+        let var = Some("${CLAUDE_PLUGIN_ROOT}");
+        for mut s in crate::adapters::files::plugin_servers(&root, manifest, &key, var) {
+            // The user's rules for its tools are beside the plugin's `enabled`.
+            let name = s["name"].as_str().and_then(|n| n.rsplit(':').next());
+            let name = name.unwrap_or("").to_string();
+            for (doc, _) in &docs {
+                let item = (doc.get("plugins").and_then(|t| t.get(&key)))
+                    .and_then(|t| t.get("mcp_servers")?.get(&name));
+                let own = item.map(json_of).unwrap_or_default();
+                for k in TOOL_RULES.iter().filter(|k| !own[**k].is_null()) {
+                    if s[*k].is_null() {
+                        s[*k] = own[*k].clone();
+                    }
+                }
+            }
+            all.push(s);
+        }
     }
     all
+}
+
+/// The keys of a server's entry that rule its tools (config/src/mcp_types.rs).
+const TOOL_RULES: [&str; 4] = [
+    "enabled_tools",
+    "disabled_tools",
+    "default_tools_approval_mode",
+    "tools",
+];
+
+/// The user's rule for a server's tool, as Codex judges one, the folder's entry over its home's: a
+/// tool left out or turned off is denied, and its approval mode asks but under Full access.
+/// (core/src/mcp_tool_call.rs)
+pub(in crate::adapters::codex) fn tool_rule(
+    spec: &crate::Run,
+    servers: &[Value],
+    tool: &str,
+) -> Option<Rule> {
+    let rule = |say, s: &Value, key: &str| {
+        let name = s["name"].as_str().unwrap_or("");
+        let plugin = s["source"].as_str().and_then(|p| p.strip_prefix("plugin "));
+        let text = match plugin.zip(name.rsplit(':').next()) {
+            Some((plugin, name)) => format!("plugins.{plugin}.mcp_servers.{name}.{key}"),
+            None => format!("mcp_servers.{name}.{key}"),
+        };
+        Some(Rule { say, text })
+    };
+    let set = |k: &str| servers.iter().find(|s| !s[k].is_null());
+    let [on, off, mode, _] = TOOL_RULES;
+    for (key, left) in [(on, false), (off, true)] {
+        if let Some(s) = set(key)
+            && let Some(list) = s[key].as_array()
+            && list.iter().any(|t| t == tool) == left
+        {
+            return rule(Say::Deny, s, key);
+        }
+    }
+    let own = |s: &&Value| s["tools"][tool]["approval_mode"].is_string();
+    let (s, key, mode) = match servers.iter().find(own) {
+        Some(s) => {
+            let mode = &s["tools"][tool]["approval_mode"];
+            (s, format!("tools.{tool}.approval_mode"), mode)
+        }
+        None => set(mode).map(|s| (s, mode.to_string(), &s[mode]))?,
+    };
+    match mode.as_str()? {
+        "approve" => rule(Say::Allow, s, &key),
+        // shortcut: `writes` asks for a tool that says it only reads too; read its list to tell.
+        "prompt" | "writes" if spec.level.as_deref() != Some("full") => rule(Say::Ask, s, &key),
+        _ => None,
+    }
 }
 
 /// Its headers and environment, those it names a variable for as `${NAME}`, which `brigadier mcp`

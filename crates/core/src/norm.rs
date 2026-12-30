@@ -164,6 +164,7 @@ impl Norm {
                 if (v["event"] == "browser"
                     || v["event"] == "computer"
                     || v["event"] == "simulator"
+                    || v["event"] == "tool"
                     || v["event"] == "app"
                     || v["event"] == "question")
                     && v["item"].is_object()

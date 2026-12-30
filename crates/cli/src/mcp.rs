@@ -11,12 +11,13 @@ mod http;
 mod list;
 mod picture;
 mod reach;
+mod rules;
 mod servers;
 use asks::Asks;
+use brigadier_core::tool_rules::named;
 use http::{Got, SIDE};
 use list::{list, missing, tools};
-pub(crate) use servers::folder;
-use servers::{named, servers};
+use servers::servers;
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -119,6 +120,9 @@ pub fn agent(
         return crate::relay::worded(args, |_| Value::Null);
     }
     let found = servers(data, me, None);
+    if let Some(held) = rules::held(data, me, args, &found.0, here) {
+        return held;
+    }
     connectors::run(data, me, args, &found.0, rows, here)
         .unwrap_or_else(|| crate::relay::worded(args, |w| run(data, me, w, &found, here)))
 }

@@ -14,6 +14,21 @@ pub struct Check {
     pub usage: Option<Vec<Limit>>,
 }
 
+/// What a rule of the user's says of a step.
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub enum Say {
+    Allow,
+    Ask,
+    Deny,
+}
+
+/// One of the user's own rules, in the words their agent's settings have it.
+#[derive(Debug)]
+pub struct Rule {
+    pub say: Say,
+    pub text: String,
+}
+
 /// One usage limit: its name ("5-hour", "Weekly · Opus"), the whole percent used and when it
 /// resets (Unix ms), where said.
 #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Clone)]

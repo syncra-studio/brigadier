@@ -54,6 +54,7 @@ pub mod summary;
 pub mod switch;
 pub mod thread;
 pub mod title;
+pub mod tool_rules;
 pub mod trust;
 mod version;
 pub mod worktree_setup;

@@ -5,6 +5,7 @@ mod win;
 
 use super::http::Server;
 use super::server::Shared;
+use crate::adapters::{Rule, Say};
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 use win::{named_inside_win, win_words};
@@ -85,6 +86,30 @@ pub(super) fn asks(own: &[Value], dir: &str, ask: &Value) -> bool {
     ask["metadata"]["required"] == true
         || (ask["resources"].as_array().into_iter().flatten())
             .any(|r| last(r.as_str().unwrap_or("")).is_some_and(|x| x["effect"] == "ask"))
+}
+
+/// The user's rule for a server's tool, which OpenCode names `server_tool`, the last match winning;
+/// `own` has those that ask as the level takes them (`naked::own_rules`).
+/// (opencode.ai/docs/mcp-servers)
+pub(super) fn tool_rule(own: &Value, servers: &[Value], tool: &str) -> Option<Rule> {
+    let plain = |s: &str| s.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
+    let names: Vec<String> = (servers.iter())
+        .map(|s| {
+            let server = s["name"].as_str().unwrap_or("");
+            format!("{}_{}", plain(server), plain(tool))
+        })
+        .collect();
+    let text = |x: &Value, k: &str| x[k].as_str().unwrap_or("").to_string();
+    let rule = (own.as_array()?.iter().rev()).find(|x| {
+        matches(&text(x, "resource"), "*") && names.iter().any(|n| matches(&text(x, "action"), n))
+    })?;
+    let say = match rule["effect"].as_str()? {
+        "deny" => Say::Deny,
+        "ask" => Say::Ask,
+        _ => Say::Allow,
+    };
+    let text = text(rule, "action");
+    Some(Rule { say, text })
 }
 
 /// Whether a command's or a pattern's program is `brigadier`.

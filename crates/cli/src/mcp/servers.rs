@@ -1,19 +1,9 @@
 //! Which servers a chat reaches: the library's, its agents' own, and their accounts' connectors.
 
 use super::{connectors, reach, str};
-use brigadier_core::{self as core, adapters, projects};
-use brigadier_frames::system;
+use brigadier_core::{self as core, adapters};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-
-/// Where a chat of `project` reads each agent's servers. A project's own files (`.mcp.json`,
-/// `.codex/config.toml`) name programs: read only once it's trusted, as Settings › Plugins reads
-/// them; else each agent's home alone.
-pub(crate) fn folder(data: &Path, project: Option<&str>) -> PathBuf {
-    (project.and_then(|p| projects::get(data, p).ok()))
-        .filter(|p| p.trusted == Some(true))
-        .map_or_else(|| system::home_path(""), |p| PathBuf::from(p.folder))
-}
 
 /// The library's servers on for the caller's project, then those every agent's config holds for
 /// its folder (else the caller's own), by name once, the first agent's; switched-off ones left
@@ -29,7 +19,7 @@ pub(super) fn servers(
         .as_ref()
         .and_then(|s| core::library::scope(s).map(String::from));
     let cwd = PathBuf::from(spec.as_ref().map(|s| s.cwd.clone()).unwrap_or_default());
-    let folder = folder(data, id.as_deref());
+    let folder = core::projects::config_folder(data, id.as_deref());
     let mut all: Vec<Value> = (core::library::on_for(data, id.as_deref()).into_iter())
         .filter(|i| i["kind"] == "server")
         .map(|mut i| {
@@ -82,17 +72,4 @@ pub(super) fn servers(
     (listed.servers).retain(|c| !all.iter().any(|s| s["name"] == c["name"]));
     all.append(&mut listed.servers);
     (all, cwd, listed)
-}
-
-/// The server `name` names: by its own name, else by the one `mcp list` gives for the name its
-/// plugin has in an agent's own config, `plugin:slack:slack` [D23], else by its library name, as
-/// the start text gives it (`my-db` for an agent's `my_db`).
-pub(super) fn named<'a>(all: &'a [Value], name: &str) -> Option<&'a Value> {
-    let short = match name.strip_prefix("plugin:") {
-        Some(rest) => rest.rsplit(':').next().unwrap_or(rest),
-        None => name,
-    };
-    (all.iter().find(|s| s["name"] == name))
-        .or_else(|| all.iter().find(|s| s["name"] == short))
-        .or_else(|| (all.iter()).find(|s| core::library::key_name(str(&s["name"])) == name))
 }
