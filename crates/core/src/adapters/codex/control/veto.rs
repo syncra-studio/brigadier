@@ -54,6 +54,7 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     for (key, value) in group.as_object().into_iter().flatten() {
         hashed[key] = value.clone();
     }
+    hashed.sort_all_objects();
     let hash: String = (Sha256::digest(hashed.to_string()).iter())
         .map(|b| format!("{b:02x}"))
         .collect();
