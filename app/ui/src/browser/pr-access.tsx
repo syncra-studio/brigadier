@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ask, useOnline } from "../daemon";
 import { store } from "../onboarding/api";
 import { openBrowserSettings } from "../settings/browser-parts";
-import { HOME, useTabs, useTabsProject } from "../shell/tab-store";
+import { HOME, pageOf, useTabs, useTabsProject } from "../shell/tab-store";
 import { type PeekPlace, peek as peekStore } from "./peek";
 import { ProfileDisc } from "./profile-mark";
 import { known, pickSiteProfile, reopenTabOnProfile, useProfiles, useSessionProfile } from "./profiles";
@@ -98,7 +98,7 @@ export function PrAccessBanner({
 }) {
   const issue = usePrAccess(id);
   const homeProject = useTabsProject();
-  const who = owner === HOME ? (peek ? "@" : (homeProject ?? "@")) : owner;
+  const who = pageOf(owner) ? "@" : owner === HOME ? (peek ? "@" : (homeProject ?? "@")) : owner;
   const connected = useConnectedAccount(who, issue?.prUrl, preferredAccount);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const profiles = useProfiles();

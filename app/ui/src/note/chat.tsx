@@ -21,7 +21,7 @@ import { asGroups } from "../session/model";
 import { SentBubbles, useSending } from "../session/sent";
 import { putBack } from "../session/side";
 import { newId } from "../session/store";
-import { HOME } from "../shell/tab-store";
+import { HOME, isHome, pageOf } from "../shell/tab-store";
 import { Thread } from "../thread/thread";
 import { pageAsks } from "../../../shared/app-card";
 import { modelArgs, noteChatModel } from "../../../shared/notes";
@@ -95,10 +95,10 @@ export function NoteWithChat({
 
   // Home's chat runs on what a new chat there starts on [D287]; out of its session's project, a note is Home's there,
   // its chat on the session's agent (falling back to the project's start model when needed).
-  const of = at === null ? owner : HOME;
+  const of = at === null && !pageOf(owner) ? owner : HOME;
   const notesProject = useNotesProject(owner);
   const project = at ?? notesProject;
-  const ownerRow = useRow(owner === HOME ? undefined : owner);
+  const ownerRow = useRow(isHome(owner) ? undefined : owner);
   const ownerModel = choiceOf(ownerRow as ModelRow | undefined);
   const needsStartModel = of === HOME && !ownerModel;
   const home = useStartModel(needsStartModel ? (project ?? "") : undefined);

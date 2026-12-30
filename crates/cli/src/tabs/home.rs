@@ -12,6 +12,11 @@ pub(super) fn is_home(id: &str) -> bool {
     id == HOME_DRAFT || id.starts_with("@home:")
 }
 
+/// An app page's strip, `@home:_notes`: no project's, whose ids never start with an underscore.
+pub(crate) fn is_page(key: &str) -> bool {
+    key.starts_with('_')
+}
+
 fn key_of(spec: &core::Spec) -> String {
     (spec.project.as_ref()).map_or(HOME_DRAFT.into(), |p| format!("@home:{p}"))
 }

@@ -14,7 +14,7 @@ import { useProjects } from "../projects/projects";
 import { failure } from "../session/composer";
 import { newId } from "../session/store";
 import { NoteTab, setNoteTitle } from "../shell/note-tab";
-import { HOME } from "../shell/tab-store";
+import { HOME, pageOwner } from "../shell/tab-store";
 import { findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { headOf, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { type NoteRow, removeNote, useNotes } from "./nav";
@@ -22,7 +22,7 @@ import { newNoteProject, notesPlace, openNote, pickNote, setStartProject } from 
 import { Starters } from "./starters";
 
 /** Notes: every project's on the left, the open one on the right with its own small chat. */
-export function NotesPage({ owner, active = true }: { owner: string; active?: boolean }) {
+export function NotesPage({ active = true }: { active?: boolean }) {
   const projects = useProjects();
   const ids = useMemo(() => (projects ? [...projects.filter((each) => !each.pending).map((each) => each.id), ""] : []), [projects]);
   const [query, setQuery] = useState("");
@@ -147,7 +147,7 @@ export function NotesPage({ owner, active = true }: { owner: string; active?: bo
       {item ? (
         <NoteTab
           key={item}
-          owner={owner}
+          owner={pageOwner("notes")}
           note={item}
           active={active}
           page={{

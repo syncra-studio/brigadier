@@ -22,10 +22,8 @@ import { SummarySlot } from "./summary-card";
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
-const LazyNotesPage = lazy(() => import("../notes/page").then((m) => ({ default: m.NotesPage })));
-const LazyScheduledPage = lazy(() => import("../scheduled/page").then((m) => ({ default: m.ScheduledPage })));
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
-import { CHAT, HOME, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
+import { CHAT, HOME, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
 // Where an older build kept each project's account.
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
@@ -53,12 +51,12 @@ function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: bool
   return <FileViewer owner={owner} chat={owner} mention={path} path={path} {...useFileRead(owner, path, active)} line={tab.line ?? null} reveal={revealOf(tab.id)} active={active} />;
 }
 
-/** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet). */
+/** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet); a page never. */
 function useInProject(owner: string): boolean {
   const home = useHomeProject();
   const row = useSteadyRow(owner);
   const start = useStart(owner);
-  return owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
+  return pageOf(owner) ? false : owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
 }
 
 /**
@@ -173,7 +171,7 @@ export function TabbedMain({ owner, children }: { owner: string; children: React
             >
               <HostOf.Provider key={host} value={host}>
                 <Suspense fallback={null}>
-                {owner === HOME && !host && tab.kind === "actions" ? (
+                {(owner === HOME || pageOf(owner)) && !host && tab.kind === "actions" ? (
                   <EmptyState variant="centered" icon={TAB_KINDS[tab.kind].icon} title={TAB_KINDS[tab.kind].name} detail="Pick a project to read its repository" className="m-auto" />
                 ) : tab.kind === "file" ? (
                   <FileTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
@@ -189,16 +187,12 @@ export function TabbedMain({ owner, children }: { owner: string; children: React
                   <Actions owner={owner} />
                 ) : tab.kind === "note" ? (
                   <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} tabId={tab.id} active={tab.id === active} />
-                ) : tab.kind === "notes" ? (
-                  <LazyNotesPage owner={owner} active={tab.id === active} />
                 ) : tab.kind === "browser" ? (
                   <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                   <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
                 ) : tab.kind === "mockups" || tab.kind === "mockup" ? (
                   <LazyMockupsTab session={owner} feature={tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined} active={tab.id === active} />
-                ) : tab.kind === "scheduled" ? (
-                  <LazyScheduledPage active={tab.id === active} />
                 ) : (
                   // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                   <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>

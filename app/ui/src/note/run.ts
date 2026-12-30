@@ -4,7 +4,7 @@ import { useDaemonStatus } from "../daemon";
 import { useRowsWord } from "../daemon-hooks";
 import { useHomeProject } from "../home/start";
 import { daemonRun } from "../session/composer";
-import { HOME } from "../shell/tab-store";
+import { HOME, pageOf } from "../shell/tab-store";
 import { readPins } from "../sidebar/pin-store";
 
 // What changed a note, so each other view of it reads it again: its tab, the notes column, the New tab [D922].
@@ -52,7 +52,7 @@ export function useNoteRefresh(active: boolean, onRefresh: () => void): void {
   }, [daemon, active]);
 }
 
-/** The project a note view of `owner` names with `--project`: Home's only (null for projectless notes). */
+/** The project a note view of `owner` names with `--project`: Home's only (null for projectless notes, and on an app page). */
 export function useNotesProject(owner: string): string | null {
   const home = useHomeProject();
   return owner === HOME ? (home?.id ?? null) : null;
@@ -72,7 +72,7 @@ export function runNote(owner: string, project: string | null, args: string[], s
   const to = args[0] === "move" ? args[2]! : undefined;
   const tell = (change: Partial<NoteChange>) => [...listeners].forEach((listener) => listener({ note: args[1]!, project, owner, ...change }, self));
   if (to !== undefined) tell({ to });
-  return daemonRun(["note", owner, ...args, ...(project ? ["--project", project] : [])]).then((reply) => {
+  return daemonRun(["note", pageOf(owner) ? HOME : owner, ...args, ...(project ? ["--project", project] : [])]).then((reply) => {
     if (to !== undefined) {
       tell({});
       tell({ project: to || null });

@@ -19,7 +19,7 @@ import { openAddProject } from "../projects/store";
 import { isModOn, useExtensionNames } from "../settings/plugins";
 import { toggleSide, useSide } from "../shell/right-panel";
 import { toggleSummary } from "../shell/summary-pane";
-import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-store";
+import { CHAT, closeTab, HOME, openTab, ownerAt, PAGES, TAB_KINDS, tabsOf } from "../shell/tab-store";
 import { VIEW_ICONS, VIEW_NAMES } from "../shell/toolbar";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
@@ -46,7 +46,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const side = useSide(thread ?? HOME);
   const { list: spaces } = useSpaces();
   const chat = rows.find((row) => row.id === thread && !row.archived && !row.worker);
-  const owner = thread ?? (hash === "" ? HOME : null);
+  const owner = hash === "#states" ? null : ownerAt(hash);
   const front = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === thread && row.archived);
   const here = activeSpace();
@@ -64,7 +64,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   return [
     { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: () => openHome(spaceProject()) },
     press("new-note", "New note", <TAB_KINDS.note.icon />, "write"),
-    press("new-schedule", "New schedule", <TAB_KINDS.scheduled.icon />, "scheduled repeat every"),
+    press("new-schedule", "New schedule", <PAGES.scheduled.icon />, "scheduled repeat every"),
     ...(moveNote ? [{ id: "move-note", title: "Move note to project…", also: "change", icon: <Folder />, run: moveNote }] : []),
     ...(chat
       ? [

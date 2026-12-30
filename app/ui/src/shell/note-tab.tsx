@@ -19,7 +19,7 @@ import { headOf, NOTE_WORDS, splitHead } from "../../../shared/notes";
 import "../note/page.css";
 import { deletedNotes, keepFirst, openNotes, peekStartProject, setStartProject } from "../notes/route";
 import { Path } from "./path-bar";
-import { CHAT, closeTab, HOME, openTab, replaceTab, selectTab } from "./tab-store";
+import { CHAT, closeTab, HOME, isHome, openTab, replaceTab, selectTab } from "./tab-store";
 import { quoted } from "../../../shared/chips";
 import { putBack } from "../session/side";
 import type { Chip } from "../components/composer/draft";
@@ -50,8 +50,8 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
   const { daemon } = useDaemonStatus();
   const offline = daemon === null;
   const homeProject = useNotesProject(owner);
-  const ownerRow = useRow(owner === HOME ? undefined : owner);
-  const ownProject = owner === HOME ? (homeProject ?? "") : (ownerRow?.project ?? "");
+  const ownerRow = useRow(isHome(owner) ? undefined : owner);
+  const ownProject = isHome(owner) ? (homeProject ?? "") : (ownerRow?.project ?? "");
   const ownRef = useRef(ownProject);
   ownRef.current = ownProject;
   const pins = usePins();
@@ -153,7 +153,7 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
       if (moving.current === 0) {
         known.current = next.project;
         setNoteProject(note, next.project);
-        if (owner === HOME || ownerRow) aim(next.project);
+        if (isHome(owner) || ownerRow) aim(next.project);
       }
       setRead((was) => (moving.current > 0 && was && "revision" in was ? { ...next, project: was.project } : next));
       if (base.current === null) return take(next);

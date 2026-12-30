@@ -10,7 +10,7 @@ import { DialogFooter } from "../components/dialog";
 import { SettingsCard } from "../components/settings-card";
 import { useDaemon } from "../daemon";
 import { Check, X } from "../icons";
-import { HOME, selectTab } from "../shell/tab-store";
+import { hashOf, selectTab } from "../shell/tab-store";
 import { FlowHeader } from "./browser-import-cards";
 import { KINDS } from "./browser-import-kinds";
 import { closeSettings } from "./shell";
@@ -281,7 +281,7 @@ export function ProfileImportResults({
       } else {
         await reopenTabOnProfile(target.owner, target.id, profileId, target.url);
         selectTab(target.owner, target.id);
-        window.location.hash = target.owner === HOME ? "" : `#thread/${encodeURIComponent(target.owner)}`;
+        window.location.hash = hashOf(target.owner);
       }
     })();
   };

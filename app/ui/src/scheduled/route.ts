@@ -1,10 +1,10 @@
-/* Scheduled, one full-page tab (`scheduled`): what's open in it, the same in every chat. */
+/* The Scheduled page: what's open in it. */
 
 import { homeProject } from "../home/start";
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
-import { closeSheets } from "../shell/close-sheets";
-import { currentOwner, HOME, openTab } from "../shell/tab-store";
+import { openPage } from "../shell/page-place";
+import { CHAT, currentOwner, isHome, pageOwner, selectTab } from "../shell/tab-store";
 import type { Turn } from "../components/two-up";
 import { view } from "../daemon";
 import { blankOf, flagValue } from "../../../shared/scheduled";
@@ -31,11 +31,11 @@ export const schedulePlace = store<SchedulePlace>({ turn: "list" });
 export const blankSchedule = (project = ""): Schedule => blankOf(newId(), project ? ["--project", project] : []);
 export const scheduleDraft = store<Schedule>(blankSchedule());
 
-/** Opens Scheduled right where the user is, on schedule `id` where one is named. */
+/** Opens Scheduled, on schedule `id` where one is named. */
 export function openScheduled(id?: string): void {
-  closeSheets();
   if (id !== undefined) schedulePlace.set({ item: id, turn: "item" });
-  openTab(currentOwner(), "scheduled");
+  selectTab(pageOwner("scheduled"), CHAT);
+  openPage("scheduled");
 }
 export const editInPage = (id: string): void => openScheduled(id);
 
@@ -43,6 +43,6 @@ export const editInPage = (id: string): void => openScheduled(id);
 export function newSchedule(): void {
   const owner = currentOwner();
   const written = scheduleDraft.get();
-  if (!flagValue(written.start, "--text") && !written.name) scheduleDraft.set(blankSchedule((owner === HOME ? homeProject() : view.rows?.find((row) => row.id === owner)?.project) ?? ""));
+  if (!flagValue(written.start, "--text") && !written.name) scheduleDraft.set(blankSchedule((isHome(owner) ? homeProject() : view.rows?.find((row) => row.id === owner)?.project) ?? ""));
   openScheduled(scheduleDraft.get().id);
 }
