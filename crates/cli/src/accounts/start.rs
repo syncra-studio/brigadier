@@ -4,7 +4,7 @@ use super::{accounts_of, agent, check, load, on_account, usable};
 use crate::{switching, usage};
 use brigadier_core::account::external_home;
 use brigadier_core::adapters::Adapter;
-use brigadier_core::{Run, Spec};
+use brigadier_core::{Run, Spec, account_home};
 use brigadier_frames::system;
 use serde_json::{Value, json};
 use std::{io, path::Path};
@@ -105,9 +105,10 @@ pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
 }
 
 /// The base placement starts from, by the last word kept: `core::account::base`, with nothing able
-/// to take it "" [D2082, #1056]. As `picked`, no CLI run.
-pub(crate) fn base_in(v: &Value, u: &Value, agent: &str) -> String {
-    brigadier_core::account::base(v, u, agent, |_| true).unwrap_or_default()
+/// to take it, its folder there, "" [D2082, #1056]. As `picked`, no CLI run.
+pub(crate) fn base_in(data: &Path, v: &Value, u: &Value, agent: &str) -> String {
+    let there = |id: &str| account_home(data, id).is_dir();
+    brigadier_core::account::base(v, u, agent, there).unwrap_or_default()
 }
 
 /// Why a new `what` of `a` can't start when its computer's login was removed and no added account
@@ -120,7 +121,7 @@ pub(crate) fn no_account(a: &dyn Adapter, what: &str) -> String {
 }
 
 pub(crate) fn base(data: &Path, v: &Value, agent: &str) -> String {
-    base_in(v, &usage::load(data), agent)
+    base_in(data, v, &usage::load(data), agent)
 }
 
 /// A new chat's or writer's spec on the account it starts on, and its thread note: its Use pick, or

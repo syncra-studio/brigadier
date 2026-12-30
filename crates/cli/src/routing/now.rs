@@ -17,7 +17,7 @@ fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Valu
             true,
         );
     };
-    let base = accounts::start::base_in(&snap.accounts, &snap.usage, agent);
+    let base = accounts::start::base_in(&snap.data, &snap.accounts, &snap.usage, agent);
     let local = model_of(groups, agent, id).is_some_and(|m| m["local"] == true);
     match place_in(snap, a, id, local, &base) {
         Ok(account) => {
