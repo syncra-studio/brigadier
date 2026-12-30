@@ -2,7 +2,7 @@
 //! else run (verbs.rs).
 
 use super::verbs;
-use brigadier_core::adapters::guard::{asked, device};
+use brigadier_core::adapters::guard::device;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -52,9 +52,5 @@ fn outside(data: &Path, me: &str, args: &[String]) -> Option<Value> {
         return None;
     }
     let way = device::sim_verbs(&["show", "snapshot", "tap", "type"]);
-    let quote = crate::routing::asked::quote(args);
-    let dir = brigadier_core::session_dir(data, me);
-    let why = device::outside(&name, &way);
-    asked::unless(&why, quote.as_slice(), asked::FLAG, Some(&dir))
-        .map(|why| crate::agent::refuse(&why))
+    crate::routing::asked::unless(data, me, args, &device::outside(&name, &way))
 }

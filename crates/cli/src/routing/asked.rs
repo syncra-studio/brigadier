@@ -2,7 +2,7 @@
 //! [D50].
 
 use super::*;
-use brigadier_core::adapters::guard::asked::{confirmed_questions, user_said};
+use brigadier_core::adapters::guard::asked::{self as guard, confirmed_questions, user_said};
 use brigadier_core::archive::plain;
 
 /// The effective `(agent, model, routed_job, unasked_model)` from `check`.
@@ -345,6 +345,12 @@ pub(crate) fn is_lead(data: &Path, me: &str) -> bool {
 /// What `args`' `--asked` quotes, for the shared check (`guard::asked`).
 pub(crate) fn quote(args: &[String]) -> Option<String> {
     asked_at(args).map(|i| args.get(i + 1).cloned().unwrap_or_default())
+}
+
+/// Refuses for `why` in session `me`, unless `args`' `--asked` quotes the user.
+pub(crate) fn unless(data: &Path, me: &str, args: &[String], why: &str) -> Option<Value> {
+    let (quote, dir) = (quote(args), brigadier_core::session_dir(data, me));
+    guard::unless(why, quote.as_slice(), guard::FLAG, Some(&dir)).map(|w| crate::agent::refuse(&w))
 }
 
 /// Where `--asked` is, before any `--` (past it, the words are an app's own arguments).

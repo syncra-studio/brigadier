@@ -142,7 +142,8 @@ fn said(dir: &Path, picks: bool) -> Vec<String> {
                 .filter(|(at, _)| c["files"][*at].is_null())
                 .map(|(_, a)| a)
                 .chain(i["parts"].is_null().then_some(&c["reply"]));
-            let given = (whole.filter_map(Value::as_str)).chain(typed(&i["parts"]));
+            let given =
+                (whole.filter_map(Value::as_str).map(String::from)).chain(typed(&i["parts"]));
             let picked = labels.get(c["request"].as_str().unwrap_or(""));
             all.extend(
                 given
@@ -153,7 +154,7 @@ fn said(dir: &Path, picks: bool) -> Vec<String> {
                                 p.contains(&key(t)) || t.split(", ").all(|o| p.contains(&key(o)))
                             })
                     })
-                    .map(plain),
+                    .map(|t| plain(&t)),
             );
         } else if i["kind"] == "input" && i["origin"] == "user" && i["control"]["by"].is_null() {
             all.extend(message(i).iter().map(|t| {
@@ -168,7 +169,7 @@ fn said(dir: &Path, picks: bool) -> Vec<String> {
 
 /// The words the user typed in a message: none for one Brigadier or an agent wrote for them (a
 /// shell line's output, a hand-off, a drawing's answer, an agent's schedule, a late one's notice).
-fn message(item: &Value) -> Vec<&str> {
+fn message(item: &Value) -> Vec<String> {
     let parts = &item["parts"];
     let made = parts["shell"].is_string()
         || parts["handoff"] == true
@@ -177,18 +178,31 @@ fn message(item: &Value) -> Vec<&str> {
         || (item["cid"].as_str()).is_some_and(|c| c.starts_with("late"));
     match parts["parts"].is_array() {
         _ if made => vec![],
-        true => typed(parts).collect(),
-        false => item["text"].as_str().into_iter().collect(),
+        true => typed(parts),
+        false => vec![item["text"].as_str().unwrap_or("").into()],
     }
 }
 
-/// A draft's typed words, and those on its picks and design comments: no quote's, paste's or file's.
-fn typed(draft: &Value) -> impl Iterator<Item = &str> {
-    (draft["parts"].as_array().into_iter().flatten()).filter_map(|p| match p["kind"].as_str() {
-        Some("pick") => p["note"].as_str(),
-        Some("design") => p["text"].as_str(),
-        _ => p.as_str(),
-    })
+/// A draft's typed words, a command or skill they picked in their place, and those on its picks and
+/// design comments: no quote's, paste's, file's or chat title's.
+fn typed(draft: &Value) -> Vec<String> {
+    let mut all = vec![String::new()];
+    for p in draft["parts"].as_array().into_iter().flatten() {
+        let own = match p["kind"].as_str() {
+            None => p.as_str(),
+            Some("command") => p["label"].as_str(),
+            Some(kind) => {
+                let own = &p[if kind == "pick" { "note" } else { "text" }];
+                let own = own.as_str().filter(|_| matches!(kind, "pick" | "design"));
+                all.extend([own.unwrap_or("").into(), String::new()]);
+                continue;
+            }
+        };
+        if let Some(last) = all.last_mut() {
+            last.push_str(own.unwrap_or(""));
+        }
+    }
+    all
 }
 
 /// Whether a user's answer to a question card clearly approves the proposed action.
