@@ -35,7 +35,6 @@ pub mod views;
 mod warm;
 
 pub(crate) use act::{played, shown};
-pub use asks::{answered, live};
 pub use fetch::started;
 pub use setup::run;
 
@@ -103,7 +102,7 @@ impl From<BootError> for String {
     }
 }
 
-/// An agent's `brigadier sim …`. A chat's lead hands driving to a worker, as computer use [D931].
+/// An agent's `brigadier sim …`.
 pub fn agent(
     data: &Path,
     me: &str,
@@ -123,17 +122,12 @@ pub fn agent(
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse("Not sent: Simulators isn't on.");
     }
-    // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     use crate::routing::asked;
-    // Not "computer": a custom computer-use job isn't the user's job for simulators; `drive` is.
-    let job = asked::device_job(data, me, &["simulator", "emulator"], args);
-    let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
+    use brigadier_core::adapters::guard::asked::user_asked;
     let words = asked::without_asked(args);
-    let said = |id: &str| asked::user_asked(&brigadier_core::session_dir(data, id), args);
-    // A worker may quote what the user wrote its lead.
-    let said = || said(me) || said(&crate::workers::place(data, me).0);
-    let quoted = (words.len() < args.len()).then(said);
-    let how = (asked::is_lead(data, me), line.as_deref(), quoted);
+    let theirs = |q: String| user_asked(&brigadier_core::session_dir(data, me), &q);
+    let quoted = asked::quote(args).map(theirs);
+    let how = (asked::is_lead(data, me), quoted);
     verbs::run(data, me, &words[1..], rows, here, how)
 }
 

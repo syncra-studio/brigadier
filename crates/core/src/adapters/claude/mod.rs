@@ -401,6 +401,10 @@ impl Adapter for Claude {
         hooks::drive(input)
     }
 
+    fn looks(&self) -> &'static [&'static str] {
+        &["-v", "mcp list", "mcp get", "auth status", "plugin list"]
+    }
+
     fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
         commands::plugins(&super::cli_home(spec, ".claude", ""))
     }

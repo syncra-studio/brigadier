@@ -2,7 +2,7 @@
 //! that finds it taken waits in line, a session's own second call too, up to a deadline inside its
 //! shell's; and a session's numbers go stale once another acted in that app since its read.
 
-use super::{SESSIONS, Sess, asks, lock, refuse};
+use super::{SESSIONS, Sess, lock, refuse};
 pub(super) use ends::begun;
 pub(super) use stale::{after, fresh, stale};
 pub(super) use words::{doing, naming};
@@ -138,10 +138,9 @@ pub(in crate::computer) fn test_done() {
     FREED.notify_all();
 }
 
-/// A turn of `id`'s ended: its asks go; its calls let the computer go as they end [D907].
+/// A turn of `id`'s ended: its calls let the computer go as they end [D907].
 pub fn turn_ended(id: &str, finished: u64) {
     ends::ended(id, finished);
-    asks::ended(id);
     crate::computer::cursor::rest(id);
     let mut l = lock(&LINE);
     l.ahead.remove(id);

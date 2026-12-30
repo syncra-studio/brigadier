@@ -22,14 +22,13 @@ use crate::agent::refuse;
 use brigadier_core as core;
 use parse::{Words, words};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-pub(crate) use cards::{answered, ours};
 pub use devtools::kept_pdf;
 use flight::Flying;
 pub use flight::unless_acting;
@@ -65,8 +64,6 @@ pub(super) struct Hub {
     /// The session whose tabs each agent worked in this turn, so its turn's end lets go of them all,
     /// a tab the user gave it too, and when its last call began (ms).
     owners: Mutex<HashMap<String, (String, u64)>>,
-    /// Tabs a lead drives itself, by session: the user handed it back, or it opened a local address.
-    drivable: Mutex<HashSet<(String, String)>>,
     /// The last browser action each agent ran, for lightweight inline coaching hints.
     last_action: Mutex<HashMap<String, String>>,
 }
@@ -122,11 +119,6 @@ pub(super) fn run(data: &Path, args: &[String]) -> std::io::Result<Value> {
             core::check_id(session)?;
             // The tab's agent's (arg 5) calls that now go on: with none, the app tells it (pause.ts).
             let waiting = set_paused(arg(3), arg(4) == "true");
-            // Handed back (DevTools shutting says nothing): its lead drives it now.
-            let back = serde_json::from_str::<Value>(arg(6)).is_ok_and(|m| m["status"] != "closed");
-            if arg(4) != "true" && back {
-                lock(&HUB.drivable).insert((session.to_string(), arg(3).to_string()));
-            }
             let from = page_for(session).filter(|_| arg(4) == "true");
             handoff::by(arg(3), from.map(|(conn, _)| conn));
             handoff::noted(data, session, arg(3), arg(4) == "true", arg(6));
@@ -383,9 +375,6 @@ fn held(owner: &str, me: &str, label: &str, op: &Value, here: &dyn Fn() -> bool)
             .filter(|_| result["result"] != "closed")
         {
             lock(&HUB.tabs).insert(me.to_string(), t.to_string());
-            if op["op"] == "open" && core::agent::local_address(op["url"].as_str().unwrap_or("")) {
-                lock(&HUB.drivable).insert((me.to_string(), tab_of(t)));
-            }
         }
         // A tab the user closed is gone from the app (agent.ts): it isn't the agent's last one.
         if (result["message"].as_str()).is_some_and(|m| m.starts_with("There is no tab ")) {
@@ -403,16 +392,6 @@ fn tab_of(w: &Words, me: &str) -> Result<String, Value> {
             refuse("You have no tab yet: open one with `brigadier browser open <url>`.")
         }),
     }
-}
-
-/// Whether lead `me`'s call (`args`) is on a tab it drives itself (`drivable`).
-pub(crate) fn drivable(me: &str, args: &[String]) -> bool {
-    let named = (args.iter().position(|a| a == "--tab")).and_then(|i| args.get(i + 1).cloned());
-    let Some(tab) = named.or_else(|| lock(&HUB.tabs).get(me).cloned()) else {
-        return false;
-    };
-    let tab = tab.split('/').next().unwrap_or("").to_string();
-    lock(&HUB.drivable).contains(&(me.to_string(), tab))
 }
 
 /// Row `row`'s tabs after a daemon pass, and whether its turn ended since `was`, the last pass's end,
@@ -479,7 +458,6 @@ pub fn gone(me: &str) {
     rewound(me);
     lock(&HUB.grants).retain(|(by, _, _), _| by != me);
     lock(&HUB.tabs).remove(me);
-    lock(&HUB.drivable).retain(|(by, _)| by != me);
     let target = lock(&HUB.owners).remove(me).map(|(o, _)| o);
     let route = target.as_deref().unwrap_or(me);
     let Some((_, out)) = page_for(route) else {
@@ -496,5 +474,4 @@ fn forget(tab: &str) {
     lock(&HUB.reads).retain(|(_, t), _| t != tab);
     lock(&HUB.grants).retain(|(_, t, _), _| t != tab);
     lock(&HUB.tabs).retain(|_, t| t.split('/').next() != Some(tab));
-    lock(&HUB.drivable).retain(|(_, t)| t != tab);
 }

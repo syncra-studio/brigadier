@@ -186,7 +186,15 @@ pub fn run(
             return json!({"ok": true, "text": crate::browser::HELP});
         }
         Some("offer") if !help => return crate::offer::agent(data, me, args),
-        Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
+        Some("browser") => {
+            return crate::browser::agent(
+                data,
+                me,
+                &crate::routing::asked::without_asked(args),
+                here,
+            );
+        }
+        Some("sim") => return crate::sim::agent(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         Some("preview") if !help => return crate::preview::daemon(data, me, args),
@@ -486,7 +494,7 @@ fn device_tool(data: &Path, me: &str, args: &[String]) -> Option<Value> {
     let ["call", _, tool, ..] = words[..] else {
         return None;
     };
-    let why = brigadier_core::adapters::guard::device::mcp(tool, "add --asked")?;
-    let asked = crate::routing::asked::user_asked(&brigadier_core::session_dir(data, me), args);
-    (crate::mods::simulators_on(data) && !asked).then(|| refuse(&why))
+    let why = core::adapters::guard::device::mcp(tool);
+    let why = why.filter(|_| crate::mods::simulators_on(data))?;
+    crate::routing::asked::unless(data, me, args, &why)
 }

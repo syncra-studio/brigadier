@@ -13,7 +13,6 @@ mod signs;
 
 use crate::agent::form::taught;
 use crate::agent::refuse;
-use crate::routing::asked;
 use brigadier_core::offer::{self, Feature, Field, find};
 use brigadier_core::{self as core, archive};
 use go::{At, Job};
@@ -24,32 +23,6 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
-
-/// A lead's `brigadier browser` verbs that drive a page rather than look at it [D22].
-const DRIVES: [&str; 9] = [
-    "click", "type", "select", "press", "hover", "drag", "upload", "run", "eval",
-];
-
-/// An agent's `brigadier browser|sim …`.
-pub fn run(
-    data: &Path,
-    me: &str,
-    args: &[String],
-    rows: &dyn Fn() -> Vec<Value>,
-    here: &dyn Fn() -> bool,
-) -> Value {
-    if args[0] != "browser" {
-        return crate::sim::agent(data, me, args, rows, here);
-    }
-    // Driving a page goes to a worker; a look stays the lead's, no card [D22, archived-bench D95].
-    let page = ("Driving a page", &["browser", "computer"][..]);
-    // Its own on a tab the user handed back, or one it opened on a local address.
-    let drives = |v: &str| DRIVES.contains(&v) && !crate::browser::drivable(me, args);
-    match asked::lead(data, me, page, args, &drives) {
-        Ok(args) => crate::browser::agent(data, me, &args, here),
-        Err(no) => no,
-    }
-}
 
 /// Its fields with the values given, checked: only its own, and a choice only one it has.
 fn fill(
@@ -283,7 +256,7 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         .filter_map(|n| n["made"]["said"].as_u64())
         .max();
     if no_here.is_some() || offer::declined(data, f.id) {
-        let said = archive::user_said(&spec.dir);
+        let said = core::adapters::guard::asked::user_said(&spec.dir);
         let since = said.get(no_here.unwrap_or(0) as usize..).unwrap_or(&[]);
         if !archive::quoted(since, quote) {
             return Err("The user said Not now to this. Go on without it and don't offer it again. Only if they ask for it since: add --asked \"<their words>\".".into());

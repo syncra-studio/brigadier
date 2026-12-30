@@ -22,7 +22,7 @@ pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
     SKIPPED, account_connectors, change, counts, denied, drop_lines, own_file, own_home, pages,
-    question, repeat, stopped, under, up_to_repo, user_hooks,
+    question, repeat, stopped, under, up_to_repo, user_hooks, who,
 };
 pub use model::{
     Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, map_effort,
@@ -414,6 +414,11 @@ pub trait Adapter: Sync {
     /// a line of `brigadier` commands as one alone (archived-bench D68).
     fn drive(&self, _input: &Value) -> Option<Value> {
         None
+    }
+    /// Its CLI's commands that only print, so an agent may run them in its shell: each its words, what
+    /// follows them passing too (`mcp get <name>`).
+    fn looks(&self) -> &'static [&'static str] {
+        &[]
     }
     /// How long workers' results that land together wait for each other before they go into its
     /// running turn (ms).

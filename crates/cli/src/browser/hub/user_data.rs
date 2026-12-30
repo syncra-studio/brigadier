@@ -3,7 +3,7 @@
 //! before another profile than the session's. A lookup gives a few titles and addresses, with no
 //! sign-in's secrets in them. A temporary sub-profile isn't in the registry, so it's never listed.
 
-use super::cards::{self, Card, Heard};
+use super::cards::{Card, put_up};
 use super::parse::Words;
 use super::{HUB, asks, lock, secrets, who};
 use crate::agent::{ago, cap, refuse};
@@ -252,34 +252,17 @@ fn allowed(
     if !born.is_null() && lock(&HUB.grants).get(&key) == Some(&born) {
         return Ok(());
     }
-    let key = Some(key);
-    if let Some(heard) = cards::before(&key, &cards::page(&born)) {
-        return Err(heard);
-    }
-    let id = format!("browser-{}", &brigadier_frames::system::uuid()[..8]);
-    let request = json!({"reason": question, "body": body, "grant": null});
+    let request = json!({"body": body, "grant": null});
     let card = Card {
-        data: data.into(),
-        session: me.into(),
-        key,
+        key: Some(key),
         site: None,
         approved: born,
-        question: question.into(),
-        tab: String::new(),
-        waiter: None,
+        question,
+        tab: "",
+        then: "on a yes, make this same call once more; it holds for this session.",
+        moved: "The question went before the user answered, so nothing was done.",
     };
-    match cards::put_up(&id, card, request, here) {
-        Ok(Heard::Yes(_)) => Ok(()),
-        Ok(Heard::No(why, by)) => Err(json!({"ok": true, "text": cards::no(by, question, &why)})),
-        Ok(Heard::Gone) => Err(refuse(
-            "The question went before the user answered, so nothing was done.",
-        )),
-        Ok(Heard::Waiting) => Err(crate::cards::waiting(
-            question,
-            "on a yes, make this same call once more; it holds for this session.",
-        )),
-        Err(e) => Err(refuse(&format!("The user couldn't be asked: {e}"))),
-    }
+    put_up(data, me, card, request, here).map(drop)
 }
 
 /// The user's profiles, as (id, name): none being deleted, and no email in a name.
