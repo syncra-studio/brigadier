@@ -1,11 +1,10 @@
-/* Scheduled, one full-page tab (`scheduled`): what's open in it, the same in every chat. */
+/* The Scheduled page: what's open in it. */
 
 import { homeProject } from "../home/start";
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
-import { closeSheets } from "../shell/close-sheets";
-import { currentOwner, HOME, openTab } from "../shell/tab-store";
-import type { Turn } from "../components/two-up";
+import { openPage } from "../shell/page-place";
+import { CHAT, currentOwner, isHome, openTab, pageOwner, selectTab } from "../shell/tab-store";
 import { view } from "../daemon";
 import { blankOf, flagValue } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
@@ -23,26 +22,37 @@ export function scheduledPageOf(hash: string): string | null {
   }
 }
 
-/** `item`: the schedule open, the draft's id for a new one, none for the first there is; `run`: its run open in its place. */
-export type SchedulePlace = { item?: string; run?: string; turn: Turn };
-export const schedulePlace = store<SchedulePlace>({ turn: "list" });
+/** `item`: the schedule being changed, the draft's id for a new one; none for the brief. */
+export type SchedulePlace = { item?: string };
+export const schedulePlace = store<SchedulePlace>({});
+/** The schedule just added, or changed and left: its row is lit for a moment. */
+export const litSchedule = store<string | null>(null);
 
 /** A new schedule before it's saved, kept while the app runs. */
 export const blankSchedule = (project = ""): Schedule => blankOf(newId(), project ? ["--project", project] : []);
 export const scheduleDraft = store<Schedule>(blankSchedule());
 
-/** Opens Scheduled right where the user is, on schedule `id` where one is named. */
+/** Opens Scheduled on the brief, or on schedule `id` to change it. */
 export function openScheduled(id?: string): void {
-  closeSheets();
-  if (id !== undefined) schedulePlace.set({ item: id, turn: "item" });
-  openTab(currentOwner(), "scheduled");
+  schedulePlace.set({ item: id });
+  selectTab(pageOwner("scheduled"), CHAT);
+  openPage("scheduled");
 }
 export const editInPage = (id: string): void => openScheduled(id);
+
+/** A run's chat, in a tab of its own beside the page's; `older` brings one that isn't its chat's newest to view. */
+export function openRun(chat: string, older?: string): void {
+  if (older) olderRun.set({ chat, turn: older });
+  openTab(pageOwner("scheduled"), "run", chat);
+  openPage("scheduled");
+}
+/** The older run a chat its runs share was last opened at, by its turn. */
+export const olderRun = store<{ chat: string; turn: string } | null>(null);
 
 /** New schedule, from anywhere: the one being written, or a fresh one in the project the user is in. */
 export function newSchedule(): void {
   const owner = currentOwner();
   const written = scheduleDraft.get();
-  if (!flagValue(written.start, "--text") && !written.name) scheduleDraft.set(blankSchedule((owner === HOME ? homeProject() : view.rows?.find((row) => row.id === owner)?.project) ?? ""));
+  if (!flagValue(written.start, "--text") && !written.name) scheduleDraft.set(blankSchedule((isHome(owner) ? homeProject() : view.rows?.find((row) => row.id === owner)?.project) ?? ""));
   openScheduled(scheduleDraft.get().id);
 }

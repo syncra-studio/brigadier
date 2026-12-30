@@ -4,25 +4,21 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { Switch } from "../components/switch";
-import { useOnline } from "../daemon";
-import { Globe, Shuffle, Spinner } from "../icons";
-import { Sparkle } from "../icons/thread";
+import { Spinner } from "../icons";
 import { ModMark } from "../settings/plugins-integrations";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
-import { errorText, run, setProfile } from "./api";
+import { errorText, run } from "./api";
 import { PILL, StepFooter, StepHeader } from "./parts";
 
 const GLASS_BUTTON = cx(PILL, "gap-1.5 border border-border bg-fill-subtle px-3 text-foreground enabled:hover:bg-fill");
 
-const BUILT_IN = [
-  { icon: Shuffle, title: "Parallel workers & cross-model review" },
-  { icon: Sparkle, title: "Quick UI mockups" },
-  { icon: Globe, title: "Built-in browser, skills & MCPs" },
-] as const;
+// Voice saves its on switch before its model downloads. An interrupted download is missing after a restart.
+function canToggle(mod: ModItem) {
+  return mod.installed && mod.status !== "missing" && mod.status !== "failed" && mod.status !== "downloading";
+}
 
-/** Onboarding's final step: highlight Brigadier's standout features and let users toggle optional integrations. */
-export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack: () => void }) {
-  const daemon = useOnline();
+/** Onboarding's last step, for people who had an agent already: turn on or install Brigadier's extensions, then open Home. */
+export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boolean; onBack: () => void; onContinue: () => Promise<unknown> }) {
   const [mods, setMods] = useState<ModsPageData | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
@@ -30,8 +26,9 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
 
   useEffect(() => {
     if (offline) return;
-    void run(["mods"]).then((page) => setMods(page as ModsPageData), () => {});
-  }, [offline, daemon]);
+    setError(null);
+    void run(["mods"]).then((page) => setMods(page as ModsPageData), (cause: unknown) => setError(errorText(cause)));
+  }, [offline]);
 
   const downloading = mods?.catalog.some((each) => each.status === "downloading");
   useEffect(() => {
@@ -69,16 +66,15 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
   const finish = () => {
     setFinishing(true);
     setError(null);
-    window.location.hash = "";
-    void setProfile(["--done"], {}).catch((cause: unknown) => {
+    void onContinue().catch((cause: unknown) => {
       setError(errorText(cause));
       setFinishing(false);
     });
   };
 
   const catalog = mods?.catalog ?? [];
-  const enabledCount = catalog.filter((each) => each.installed && each.on).length;
-  const hint = enabledCount > 0 ? `${enabledCount} extension${enabledCount === 1 ? "" : "s"} enabled` : "You can change these any time in Extensions";
+  const enabledCount = catalog.filter((each) => canToggle(each) && each.on).length;
+  const hint = offline ? "Reconnecting…" : enabledCount > 0 ? `${enabledCount} extension${enabledCount === 1 ? "" : "s"} enabled` : "You can change these any time in Extensions";
 
   return (
     <div className="onboarding-step flex min-h-0 flex-1 flex-col">
@@ -92,7 +88,8 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
             {catalog.map((mod) => {
               const pct = mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0;
               const active = busy === mod.id;
-              const on = mod.installed && mod.on;
+              const ready = canToggle(mod);
+              const on = ready && mod.on;
               return (
                 <li
                   key={mod.id}
@@ -107,7 +104,7 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
                       <span className="inline-flex h-5.5 items-center rounded-full bg-fill px-2.25 text-2xs font-medium text-tool-box-text">
                         Downloading {pct}%
                       </span>
-                    ) : mod.installed ? (
+                    ) : ready ? (
                       <Switch
                         aria-label={mod.name}
                         checked={mod.on}
@@ -119,12 +116,16 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
                   <div className="flex min-w-0 items-end gap-3">
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <p className="truncate text-nav-title font-medium text-foreground">{mod.name}</p>
-                      <p className="text-xs leading-snug text-foreground opacity-70">{mod.line}</p>
+                      {mod.status === "failed" ? (
+                        <ErrorLine error={mod.error ?? "Install failed."} />
+                      ) : (
+                        <p className="text-xs leading-snug text-foreground opacity-70">{mod.line}</p>
+                      )}
                     </div>
-                    {!mod.installed && mod.status !== "downloading" && (
+                    {!ready && mod.status !== "downloading" && (
                       <Button variant={null} size={null} className={GLASS_BUTTON} disabled={offline || active} onClick={() => install(mod)}>
                         {active && <Spinner aria-hidden className="size-3.25 animate-spin motion-reduce:animate-none" />}
-                        {active ? "Installing…" : "Install"}
+                        {active ? "Installing…" : mod.status === "failed" ? "Retry" : "Install"}
                       </Button>
                     )}
                   </div>
@@ -132,24 +133,10 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
               );
             })}
           </ul>
-          <div className="flex flex-col items-center gap-2.5">
-            <span className="text-xs font-medium text-faint-foreground">Ready out of the box</span>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {BUILT_IN.map(({ icon: Icon, title }) => (
-                <span
-                  key={title}
-                  className="inline-flex h-7.5 items-center gap-1.75 rounded-full border border-border bg-fill-subtle px-3 text-xs font-medium text-tool-box-text"
-                >
-                  <Icon aria-hidden className="size-3.5 shrink-0 text-shell-foreground" />
-                  {title}
-                </span>
-              ))}
-            </div>
-          </div>
           <ErrorLine error={error} />
         </div>
       </div>
-      <StepFooter onBack={onBack} count={hint} primary={{ label: "Get started", onClick: finish, disabled: offline, busy: finishing }} />
+      <StepFooter onBack={onBack} count={hint} primary={{ label: "Get started", onClick: finish, busy: finishing }} />
     </div>
   );
 }

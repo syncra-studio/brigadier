@@ -6,7 +6,7 @@ import { Check } from "../icons";
 import { ProfileDialog } from "../settings/browser-profile-dialogs";
 import { openBrowserSettings } from "../settings/browser-parts";
 import { openSettings } from "../settings/shell";
-import { HOME, type Tab } from "../shell/tab-store";
+import { isHome, type Tab } from "../shell/tab-store";
 import { keysOf } from "../shortcuts";
 import { ProfileDisc } from "./profile-mark";
 import { known, switchProfile, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
@@ -28,7 +28,7 @@ export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
       hint={
         driver
           ? `It uses this profile's sign-ins. Picking another profile reopens this tab there, and ${driver}'s next tabs follow.`
-          : `The tab reopens in the profile you pick. ${owner === HOME ? "" : "New tabs in this chat follow it. "}Other tabs stay as they are.`
+          : `The tab reopens in the profile you pick. ${isHome(owner) ? "" : "New tabs in this chat follow it. "}Other tabs stay as they are.`
       }
       onPick={(profile) => void switchProfile(owner, profile)}
     />

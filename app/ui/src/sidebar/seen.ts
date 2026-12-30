@@ -10,6 +10,14 @@ const onFocus = (listener: () => void) => {
   return () => (removeEventListener("focus", listener), removeEventListener("blur", listener));
 };
 
+/** Reads chat `id` up to `finished`, and each later end, while it's `shown` in the window that has focus. */
+export function useReadTo(id: string | undefined, finished: number, shown: boolean): void {
+  const focused = useSyncExternalStore(onFocus, () => document.hasFocus());
+  useEffect(() => {
+    if (id && shown && focused) seen(id, finished);
+  }, [id, finished, shown, focused]);
+}
+
 /**
  * The open session is read up to the end its row shows: on opening it, and each time a later end comes in
  * while it stays open (as the old app did) [D173], but only while its Chat tab is in front: behind a web page it
@@ -24,8 +32,5 @@ export function useSeen(open: SessionRow | undefined): void {
   const read = useTabsRead(id ?? "");
   const tabs = useTabs(id ?? "");
   const chatInFront = tabs.active === CHAT || tabs.tabs.find((tab) => tab.id === tabs.active)?.kind === "mockups";
-  const focused = useSyncExternalStore(onFocus, () => document.hasFocus());
-  useEffect(() => {
-    if (id && read && chatInFront && focused) seen(id, finished);
-  }, [id, finished, read, chatInFront, focused]);
+  useReadTo(id, finished, read && chatInFront);
 }

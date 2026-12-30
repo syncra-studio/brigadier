@@ -23,6 +23,8 @@ export type Row = {
   reset?: Reset | null; // its carry-on at the limit's reset, or why it won't go by itself [C34, C54]
   sent: number;
   finished: number;
+  /** A turn ended since the user last saw it, however it ended. */
+  unseen?: boolean;
   /** The daemon's own switch of its limit is due or under way: it stays working meanwhile [C6, D51] (proposed). */
   switching?: boolean;
   project: string | null;

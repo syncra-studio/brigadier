@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useDaemon } from "../daemon";
+import { newSession } from "../home/start";
 import { daemonSource } from "../projects/store";
+import { activeSpace } from "../sidebar/active";
+import { keepLeft } from "../sidebar/here";
 import { AgentsStep } from "./agents";
-import { errorText, type Profile, run, setProfile, useAgents } from "./api";
+import { errorText, type Profile, run, setProfile } from "./api";
 import { BrowserStep } from "./browser";
 import { CapabilitiesStep } from "./capabilities";
 import { IntroCanvas } from "./intro-canvas";
@@ -16,26 +19,20 @@ import { Welcome } from "./welcome";
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * The first launch [D45, D48, D616]: welcome, name, agents, GitHub or GitLab, projects, each kept in the profile as it is
- * given, so a launch that stops part way picks up where it left off. Finishing the projects marks
- * it done. One shared WebGL background stays mounted across every step, easing from the welcome
+ * The first launch [D45, D48, D616]: welcome, name, agents, then for people who had an agent already
+ * the browser, GitHub or GitLab, projects and extensions. Each is kept in the profile as it is given, so
+ * a launch that stops part way picks up where it left off. Finishing the last one marks it done. One shared WebGL background stays mounted across every step, easing from the welcome
  * screen's livelier glow into a calmer one after Continue without restarting.
  */
 export function Onboarding({ profile }: { profile: Profile }) {
   const { daemon } = useDaemon();
-  const { list, checking } = useAgents();
-  // Latched once from what was already installed on this computer before onboarding installs anything.
-  const [developer, setDeveloper] = useState<boolean | null>(null);
-  const enabledAgents = (list ?? []).filter((agent) => agent.enabled);
-  const allChecked = list !== undefined && !checking.has("*") && enabledAgents.every((agent) => agent.path !== undefined);
-  useEffect(() => {
-    if (developer !== null) return;
-    if (enabledAgents.some((agent) => Boolean(agent.path))) setDeveloper(true);
-    else if (allChecked) setDeveloper(false);
-  }, [developer, allChecked, enabledAgents]);
+  // Rust decides it once, before anything is installed here, and keeps it.
+  const { developer } = profile;
   const steps = developer ? STEPS : NEW_STEPS;
   const [step, setStep] = useState<Step>(() => (profile.intro_version < profile.intro_current ? "intro" : profile.name ? "agents" : "name"));
   const [reached, setReached] = useState(() => Math.max(steps.indexOf(step), 0));
+  // The project Home opens in: the first one picked.
+  const [project, setProject] = useState<string>();
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
   const [introClock, setIntroClock] = useState<(() => number) | null>(null);
@@ -58,11 +55,18 @@ export function Onboarding({ profile }: { profile: Profile }) {
     setStep(next);
     setReached((current) => Math.max(current, steps.indexOf(next)));
   };
+  /** Marks it done and opens Home, in `project` when one was picked; New chat there stays in it. */
   const finish = () => {
+    window.location.hash = "";
+    // With none too, as an earlier finish that couldn't be saved may have left its own.
+    keepLeft(activeSpace(), { project });
+    newSession(project ?? null);
+    return setProfile(["--done"], {}, { onboarded: true });
+  };
+  const finishNew = () => {
     setFinishing(true);
     setFinishError(null);
-    window.location.hash = "";
-    void setProfile(["--done"], {}).catch((cause: unknown) => {
+    finish().catch((cause: unknown) => {
       setFinishError(errorText(cause));
       setFinishing(false);
     });
@@ -118,16 +122,25 @@ export function Onboarding({ profile }: { profile: Profile }) {
             finishing={finishing}
             finishError={finishError}
             onBack={() => go("name")}
-            onContinue={() => (developer ? go("browser") : finish())}
+            onContinue={() => (developer ? go("browser") : finishNew())}
           />
         ) : step === "browser" ? (
           <BrowserStep onBack={() => go("agents")} onContinue={() => go("git")} />
         ) : step === "git" ? (
           <GitStep onBack={() => go("browser")} onContinue={() => go("projects")} />
         ) : step === "projects" ? (
-          <ProjectsStep source={daemonSource} offline={!daemon} onBack={() => go("git")} onContinue={() => go("capabilities")} />
+          <ProjectsStep
+            source={daemonSource}
+            offline={!daemon}
+            onBack={() => go("git")}
+            onContinue={(picked) => {
+              // Back here with nothing new picked, the one added before still counts.
+              if (picked) setProject(picked);
+              go("capabilities");
+            }}
+          />
         ) : (
-          <CapabilitiesStep offline={!daemon} onBack={() => go("projects")} />
+          <CapabilitiesStep offline={!daemon} onBack={() => go("projects")} onContinue={finish} />
         )}
       </div>
     </main>

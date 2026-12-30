@@ -7,7 +7,7 @@ import { getSettings } from "../settings/api";
 import { loadVault, type VaultPasskey } from "../settings/vault-modals";
 import { newSession } from "../home/start";
 import { closeSheets } from "../shell/close-sheets";
-import { HOME, selectTab, tabAnywhere } from "../shell/tab-store";
+import { hashOf, HOME, isHome, pageOf, selectTab, tabAnywhere } from "../shell/tab-store";
 import { agentShields, onHoldsChanged } from "./overlay";
 
 export type PasskeyWay = "vault" | "apple" | "qr" | "usb";
@@ -88,7 +88,10 @@ function reveal(id: string): void {
   // Peek's page has no tab, and its card is over it.
   if (!at) return;
   closeSheets();
-  if (at.owner === HOME || at.owner.startsWith(`${HOME}:`)) {
+  if (pageOf(at.owner)) {
+    selectTab(at.owner, id);
+    window.location.hash = hashOf(at.owner);
+  } else if (isHome(at.owner)) {
     // Home's tabs are its project's, so that project comes first.
     newSession(at.owner.slice(HOME.length + 1) || null);
     selectTab(HOME, id);

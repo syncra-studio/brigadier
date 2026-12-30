@@ -18,7 +18,8 @@ const APP: &str = if cfg!(target_os = "macos") {
     "Brigadier Simulator"
 };
 const ID: &str = "sh.brigadier.simulator";
-const OFFLINE: &str = "Couldn't download Brigadier Simulator. Try again in a minute; if it fails again, check (or ask the owner to check) that this computer is online.";
+const OFFLINE: &str =
+    "Couldn't download Brigadier Simulator. Check that this computer is online, then try again.";
 const MISMATCH: &str = "The download of Brigadier Simulator didn't match the one this Brigadier expects, so it wasn't used. Try again.";
 /// How long after a failed download an agent's call may start another.
 const AGAIN: Duration = Duration::from_secs(60);
@@ -169,6 +170,7 @@ pub(super) fn need(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, Stri
                         Err(why) => State::Failed(why, Instant::now()),
                     };
                 });
+                continue;
             }
         }
         drop(state);
@@ -212,7 +214,7 @@ fn download(data: &Path, m: &Pinned<Seal>) -> Result<(), String> {
 
 /// The download as Settings shows it: `{kind: absent|going|failed|ready}`, and the pin's size; none
 /// in a build without one.
-pub(super) fn state(data: &Path) -> Option<(serde_json::Value, u64)> {
+pub(crate) fn state(data: &Path) -> Option<(serde_json::Value, u64)> {
     use serde_json::json;
     let m = manifest()?;
     let here = data.join("simulator").join(&m.sha256).join(APP).is_dir();
@@ -233,8 +235,6 @@ pub(super) fn start(data: &Path) {
             *s = State::Idle;
         }
     }
-    let data = data.to_path_buf();
-    thread::spawn(move || {
-        let _ = need(&data, &|| true);
-    });
+    // Publish Running before the install reply. The download itself runs on its own thread.
+    let _ = need(data, &|| false);
 }

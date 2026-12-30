@@ -2,7 +2,7 @@ import { onboarding } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { settingsOpen } from "../settings/shell";
 import { closeSheets } from "../shell/close-sheets";
-import { currentOwner, HOME, openTab } from "../shell/tab-store";
+import { currentOwner, HOME, isHome, openTab } from "../shell/tab-store";
 
 /**
  * Where a web link opens: in a Browser tab of the chat it's in, in Peek when it's in none, or in the user's default
@@ -69,7 +69,8 @@ export function takeLinks(): void {
     if (command !== "open-links") return;
     // Onboarding has no tab to show: the browser before Brigadier opens it.
     if (onboarding()) return urls.forEach((url) => window.brigadier?.openLink(url));
-    const owner = currentOwner();
+    // A page has no browser of its own to show it beside: Home's.
+    const owner = isHome(currentOwner()) ? HOME : currentOwner();
     const show = () => urls.forEach((url) => openTab(owner, "browser", url));
     if (owner === HOME) onHome(show);
     else show();

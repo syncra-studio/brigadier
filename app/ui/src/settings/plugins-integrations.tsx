@@ -14,7 +14,7 @@ import { Copy, DotsHorizontal, Download, Folder, Pin, PinFilled, Spinner, Trash 
 import { TooltipIconButton } from "../components/icon-button";
 import { togglePin, usePins } from "../sidebar/pin-store";
 import { findPin, PIN_WORDS, type Place } from "../../../shared/pins";
-import { errorText } from "../onboarding/api";
+import { errorText, run } from "../onboarding/api";
 import { type ModItem, type ModsPageData, modSizeText } from "../../../shared/mods";
 import { ComputerUsePage } from "./computer-use";
 import { ConnectionsPage } from "./connections";
@@ -106,6 +106,8 @@ export function IntegrationDetailsPage({
     ["Version", mod.version],
   ];
   const disk = modSizeText(mod.disk_bytes || (mod.id === "voice" ? mod.size : 0));
+  // Simulators shows its own helper progress, error and retry below.
+  const failed = mod.id !== "simulators" && mod.status === "failed";
   if (disk) info.push([mod.installed ? "Disk usage" : "Download size", disk]);
   if (mod.verb) info.push(["Command", <span className="font-mono text-xs">brigadier {mod.verb}</span>]);
   if (mod.path) {
@@ -175,17 +177,17 @@ export function IntegrationDetailsPage({
         }
       >
         {mod.about && <p className="text-label">{mod.about}</p>}
-        {mod.id !== "computer-use" && mod.status === "downloading" && mod.size && (
+        {mod.id !== "computer-use" && mod.id !== "simulators" && mod.status === "downloading" && mod.size && (
           <SettingsCard>
             <div className="px-4 py-3">
               <ProgressLine title={`Downloading ${mod.name}`} done={mod.done ?? 0} total={mod.size} meta={`${pct}% · ${modSizeText(mod.done)} of ${modSizeText(mod.size)}`} />
             </div>
           </SettingsCard>
         )}
-        {(mod.status === "failed" || error) && (
+        {(failed || error) && (
           <div className="flex items-center gap-3">
             <ErrorLine error={error ?? mod.error ?? "Install failed."} className="min-w-0 flex-1" />
-            {mod.status === "failed" && (
+            {failed && (
               <Button variant="soft" size="sm" disabled={busy} onClick={() => runOp(() => actions.install(mod.id))}>
                 {busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
                 {busy ? "Retrying…" : "Retry"}
@@ -194,7 +196,7 @@ export function IntegrationDetailsPage({
           </div>
         )}
         {mod.installed && mod.id === "computer-use" && <ComputerUsePage embedded on={mod.on} />}
-        {mod.id === "simulators" && <SimulatorsPage embedded before={!mod.installed} />}
+        {mod.id === "simulators" && <SimulatorsPage embedded before={!mod.installed} onDownload={() => runOp(() => run(["mods"]) as Promise<ModsPageData>)} />}
         {mod.installed && mod.id === "connections" && <ConnectionsPage embedded enabled={mod.on} />}
         <Information rows={info} title={window.brigadier?.platform === "darwin" ? "On this Mac" : "On this computer"} card />
       </SettingsPage>

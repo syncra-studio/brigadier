@@ -79,7 +79,12 @@ impl Adapter for Antigravity {
     fn onboarding(&self) -> super::links::Onboarding {
         super::links::Onboarding {
             plain_label: Some("Google Gemini"),
+            about: Some("a small free program from Google"),
             requirement: Some("Free with a Google account"),
+            works_free: true,
+            no_free_plan: None,
+            code_minutes: None,
+            code_only: true,
             connected_note: None,
             docs: Some("https://antigravity.google/docs/cli/reference"),
             changelog: Some("https://antigravity.google/docs/changelog"),

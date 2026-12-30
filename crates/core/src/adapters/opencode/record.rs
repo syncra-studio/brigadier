@@ -5,11 +5,39 @@ use crate::{Run, Spec};
 use brigadier_frames::system::{home_path, s};
 use rusqlite::{Connection, Error, OpenFlags};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+/// Its commands' output files, as the session recorded them, only ever in its shell folder;
+/// and the snapshot repo of the session's own worktree. One of a folder others use stays.
+pub(super) fn external(spec: &Spec) -> Vec<PathBuf> {
+    let mut files = vec![];
+    let _ = crate::read(&spec.dir, |item| {
+        if item["kind"] == "external" {
+            files.push(PathBuf::from(s(item, &["path"])));
+        }
+    });
+    files.retain(|p| {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let shell = p.parent().and_then(Path::parent).and_then(Path::file_name);
+        let plain = (p.components()).all(|c| {
+            matches!(
+                c,
+                Component::Prefix(_) | Component::RootDir | Component::Normal(_)
+            )
+        });
+        p.is_absolute()
+            && plain
+            && name.starts_with("sh_")
+            && name.ends_with(".out")
+            && shell == Some("shell".as_ref())
+    });
+    files.extend(snapshot_dirs(spec));
+    files
+}
+
 /// OpenCode snapshot dirs for this session's worktree and any folder-chat claimed worktrees.
-pub(super) fn snapshot_dirs(spec: &Spec) -> Vec<PathBuf> {
+fn snapshot_dirs(spec: &Spec) -> Vec<PathBuf> {
     let made = (spec.dir.join("worktree.json").exists()).then(|| {
         let dir = brigadier_frames::canonical(&spec.dir).unwrap_or(spec.dir.clone());
         let legacy = dir.join("worktree");

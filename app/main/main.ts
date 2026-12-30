@@ -13,6 +13,7 @@ import { hasUnsafeSwitch, refuseUnsafeSwitches } from "./browser/appPage";
 import { browserData } from "./browser/browserData";
 import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
 import { pageItem, pageItems } from "./browser/guestKeys";
+import { installFieldMenu } from "./browser/guestMenu";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
@@ -214,6 +215,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
   window.webContents.on("will-navigate", (event) => {
     if (event.url !== window.webContents.getURL()) event.preventDefault();
   });
+  installFieldMenu(window.webContents);
   keepPlace(window, dataDir);
 
   wire(window);

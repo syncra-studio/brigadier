@@ -223,6 +223,7 @@ pub(crate) fn quit(data: &Path) -> Value {
         let _ = owner::release(data, id);
     }
     crate::tabs::terminal::stop_every(data);
+    crate::setup::release_ended(data);
     devices_quit(data, devices);
     stop_daemon(data, daemon);
     crate::sim::end_clipboard_syncs(data);

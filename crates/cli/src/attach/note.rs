@@ -229,6 +229,11 @@ fn split(text: &str) -> (&str, &str) {
     }
 }
 
+/// A note's name as shown and its emoji, "" for none.
+pub(crate) fn name_of(text: &str) -> (String, &str) {
+    (short(text), split_head(split(text).0).0)
+}
+
 /// The file for a head and body; an untitled body that starts with a heading keeps a bare `#`
 /// above it, so it isn't read back as the title.
 fn join(head: &str, body: &str) -> String {
@@ -441,15 +446,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         // The newest first, as the old New tab's Recents.
         "list" => Ok(list::run(data, &dir, flags.get("--q"), !here)),
+        // A favorite, the same as the sidebar's.
         "pin" => {
             let note = arg(args, 3)?;
-            let on = arg(args, 4)? == "on";
-            let (home, _) = at(note)?;
-            if !on && !home.exists() {
-                return Ok(json!({"ok": true}));
+            match arg(args, 4)? == "on" {
+                true => {
+                    let (home, path) = at(note)?;
+                    crate::pins::add_note(data, &home, note, &fs::read_to_string(path)?)?;
+                }
+                false => crate::pins::drop_note(data, note)?,
             }
-            let _lock = lock_dir(&home)?;
-            list::pin(&home, note, on)
+            Ok(json!({"ok": true}))
         }
         "move" if !here => {
             let (note, project) = (arg(args, 3)?, arg(args, 4)?);

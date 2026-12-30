@@ -1,14 +1,11 @@
-//! A notes folder's list, as the notes column shows it [D913]: pinned first, then the newest, each
+//! A notes folder's list [D913]: the favorites first, then the newest, each
 //! with its first line under its name; with words typed, the notes holding every one of them
 //! anywhere in their text, with the line around the first [D921].
 
 use super::{check_id, images, moved, named, plain, short, split, title};
-use crate::remove;
-use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -94,30 +91,6 @@ fn load_cached(path: &Path) -> Option<CachedNote> {
     Some(entry)
 }
 
-/// The folder's pinned notes, one id a line in `.pins`.
-pub(super) fn pins(dir: &Path) -> Vec<String> {
-    (fs::read_to_string(dir.join(".pins"))
-        .unwrap_or_default()
-        .lines())
-    .filter(|id| check_id(id).is_ok())
-    .map(String::from)
-    .collect()
-}
-
-/// Pins or unpins a note.
-pub(super) fn pin(dir: &Path, note: &str, on: bool) -> io::Result<Value> {
-    let mut all = pins(dir);
-    all.retain(|id| id != note);
-    if on {
-        all.push(note.into());
-    }
-    match all.is_empty() {
-        true => remove(&dir.join(".pins"))?,
-        false => core::write_atomic(&dir.join(".pins"), all.join("\n").as_bytes())?,
-    }
-    Ok(json!({"ok": true}))
-}
-
 /// The line under a note's name: its first line of text after the one that names it.
 fn preview(text: &str, name: &str) -> String {
     let (head, body) = split(text);
@@ -172,7 +145,8 @@ pub(super) fn run(data: &Path, dir: &Path, q: Option<&str>, waiting: bool) -> Va
         .split_whitespace()
         .map(String::from)
         .collect();
-    let pinned = pins(dir);
+    crate::pins::take_old(data, dir);
+    let pinned = crate::pins::notes(data);
     let paths: Vec<PathBuf> = (fs::read_dir(dir).into_iter().flatten().flatten())
         .map(|e| e.path())
         .collect();

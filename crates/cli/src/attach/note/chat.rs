@@ -92,7 +92,6 @@ pub(super) fn delete(data: &Path, home: &Path, note: &str, path: &Path) -> io::R
     drop_chat(data, home, note)?;
     images::remove(path)?;
     remove(path)?;
-    list::pin(home, note, false)?;
     list::invalidate(path);
     crate::pins::drop_note(data, note)
 }

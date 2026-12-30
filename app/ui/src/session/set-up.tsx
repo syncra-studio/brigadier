@@ -89,11 +89,11 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
             settingUp={handingOff}
             retrying={Boolean(who && checking.has(who))}
             failed={who ? failed[who] : undefined}
-            onAction={(action) => {
+            onAction={(action, byCode) => {
               if (!agent) return;
               if (action === "sign-in" && !signsIn) return void checkOne(agent.name);
               if (action === "install") setChained(agent.name);
-              void begin(agent, action);
+              void begin(agent, action, byCode);
             }}
             onCancel={() => {
               setChained(null);

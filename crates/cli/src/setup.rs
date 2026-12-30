@@ -24,8 +24,8 @@ mod terminal;
 mod test_prompt;
 use kept::{keep_check, last_check};
 pub use state::{run_state, still_running};
-pub(crate) use terminal::start;
 pub use terminal::{close, in_terminal, setup_spec};
+pub(crate) use terminal::{no_other_sign_in, release_ended, start};
 use terminal::{send_code, setup_state};
 
 fn agent(name: &str) -> io::Result<&'static dyn Adapter> {
@@ -95,10 +95,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         ));
                     }
                     let size = (size("--cols"), size("--rows"));
+                    // `sign-in --browser`: asked on this computer, so its browser can finish it.
+                    let browser = action == "sign-in" && args.iter().any(|a| a == "--browser");
+                    let action = if browser { "browser" } else { action };
                     start(data, a, &id, action, account.as_deref(), size)
                 }
                 _ => Err(io::Error::other(
-                    "usage: brigadier setup <agent> install|sign-in|update|close|code <code> [--account <id>]",
+                    "usage: brigadier setup <agent> install|sign-in|update|close|code <code> [--account <id>] [--browser]",
                 )),
             }
         }
@@ -253,8 +256,8 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
         .update(None)
         .map(|w| format!("{} {}", a.bin().0, w.join(" ")));
     let intro = a.onboarding();
-    json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "plain_label": intro.plain_label, "requirement": intro.requirement, "connected_note": intro.connected_note, "install": a.install().is_some(),
-        "sign_in": a.sign_in().map(|(label, _)| label), "sign_in_prompts": a.sign_in_prompts(), "setup": setup_state(data, a),
+    json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "plain_label": intro.plain_label, "about": intro.about, "requirement": intro.requirement, "works_free": intro.works_free, "code_minutes": intro.code_minutes, "connected_note": intro.connected_note, "install": a.install().is_some(),
+        "sign_in": a.sign_in().map(|(label, _)| label), "sign_in_prompts": a.sign_in_prompts(), "code_only": intro.code_only, "setup": setup_state(data, a),
         "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": intro.docs, "changelog": intro.changelog, "enabled": crate::settings::enabled(data, a.name()),
         "update": update.or(a.install().map(String::from)),
         "models_off": crate::settings::models_off(data, a.name())})
@@ -356,6 +359,9 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                     out["account_usable"] = usable.into();
                 }
                 out["how"] = c.how.into();
+                // Only a plan its CLI names: one it doesn't is unknown, never taken for free.
+                let free = (c.who.plan.as_deref()).is_some_and(|p| p.eq_ignore_ascii_case("free"));
+                out["refused"] = a.onboarding().no_free_plan.filter(|_| free).into();
                 out["plan"] = c.who.plan.into();
                 out["logins"] = c.logins.into();
                 out["models"] = (c.models.iter())
@@ -367,6 +373,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                         .map(|v| v["models"].clone())
                         .filter(Value::is_array);
                     out["models"] = last.unwrap_or_else(|| json!([]));
+                    out["models_kept"] = true.into();
                 }
             }
             Err(e) => out["error"] = e.trim().into(),

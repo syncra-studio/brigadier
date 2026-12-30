@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import type { Agent } from "../../../shared/accounts";
 import { store as sharedStore } from "../../../shared/store";
-import { ask } from "../daemon";
+import { ask, connected } from "../daemon";
 import { plain } from "../../../shared/session/run";
 
 /** A CLI command through the daemon [D40]; the reply's `error` (or `message`) on failure. */
@@ -363,7 +363,7 @@ export async function changeAgentPath(agent: Agent): Promise<void> {
 }
 
 /** What onboarding keeps [D45]: undefined until loaded. */
-export type Profile = { name: string; intro_version: number; intro_current: number; onboarded: boolean; /** The tour offered or taken [D3109]. */ tour_seen?: boolean; /** Settings › Git's "Write with"; null before any model is known [D1224]. */ git_writer?: { backend: string; model: string } | null };
+export type Profile = { name: string; intro_version: number; intro_current: number; onboarded: boolean; /** An agent's CLI was here before onboarding installed any: the longer setup. Decided once, by Rust. */ developer?: boolean; /** The tour offered or taken [D3109]. */ tour_seen?: boolean; /** Settings › Git's "Write with"; null before any model is known [D1224]. */ git_writer?: { backend: string; model: string } | null };
 const profile = store<{ value?: Profile; error?: string }>({});
 export const useProfile = profile.use;
 /** The first launch is still being set up: there is no Home yet to hold a tab. */
@@ -383,17 +383,33 @@ export function loadProfile(): void {
 
 /**
  * Changes the profile: shown at once, then the reply replaces it; on failure it goes back and
- * the error is thrown for the screen to show [D30].
+ * the error is thrown for the screen to show [D30]. With `away`, a lost daemon is no failure: that shows,
+ * and the change goes again once it's back.
  */
 let profileSaves = 0;
+// One after another, so the last reply holds every change before it.
+let saving: Promise<unknown> = Promise.resolve();
 addEventListener("storage", (event) => event.key === "profileSaved" && loadProfile());
-export async function setProfile(args: string[], shown: Partial<Profile>): Promise<Profile> {
+export async function setProfile(args: string[], shown: Partial<Profile>, away?: Partial<Profile>): Promise<Profile> {
   const before = profile.get().value;
   // Only the latest change's reply is shown, as replies can come back out of order.
   const mine = ++profileSaves;
   if (before) profile.set({ value: { ...before, ...shown } });
+  const save = async (): Promise<Profile> => {
+    try {
+      return (await run(["profile", ...args])) as Profile;
+    } catch (cause) {
+      const now = profile.get().value;
+      if (!away || !now || errorText(cause) !== "disconnected") throw cause;
+      profile.set({ value: { ...now, ...away } });
+      await connected();
+      return save();
+    }
+  };
   try {
-    const reply = (await run(["profile", ...args])) as Profile;
+    const sent = saving.then(save);
+    saving = sent.catch(() => {});
+    const reply = await sent;
     if (mine === profileSaves) profile.set({ value: reply });
     // The other window (Settings or the app) reads it again, as its storage event says.
     localStorage.setItem("profileSaved", String(Date.now()));

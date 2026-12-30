@@ -1,7 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { DEFAULT_PINS, PIN_WORDS, type AppPagePinId, type Pin, type Place, findNotePin, findPagePin, findPin, findWebPin, newPinId, pagePinId, pinBook, samePlace } from "../../../shared/pins";
-import { UNTITLED_NOTE } from "../../../shared/notes";
+import { DEFAULT_PINS, PIN_WORDS, type AppPagePinId, type Pin, type Place, findPagePin, findPin, findWebPin, newPinId, pagePinId, pinBook, samePlace } from "../../../shared/pins";
 import { shownAddress } from "../browser/address";
 import { showToast } from "../components/toast";
 import { ask, useDaemonStatus } from "../daemon";
@@ -27,7 +26,7 @@ book.subscribe(() => localStorage.setItem(LAST, JSON.stringify(book.get())));
 export const readPins = book.read;
 
 export const usePins = (): Pin[] => useSyncExternalStore(book.subscribe, book.get);
-export { findNotePin, findPagePin, findWebPin };
+export { findPagePin, findWebPin };
 
 /** Reads the pins once Rust is there and again on focus: the sidebar's, and Settings' for its pin entries. */
 export function usePinsFromRust(): void {
@@ -64,15 +63,9 @@ export function togglePin(place: Place): void {
   else pinPlace(place);
 }
 
-
 export function pinWeb(url: string, label?: string, icon?: string | null): void {
   if (!/^https?:\/\//i.test(url)) return;
   addPin({ id: newPinId(), kind: "web", url, label: label?.trim() || shownAddress(url, false), ...(icon ? { icon } : {}) });
-}
-
-export function pinNote(project: string, note: string, label: string, emoji?: string | null): void {
-  if (!note) return;
-  addPin({ id: newPinId(), kind: "note", project, note, label: label.trim() || UNTITLED_NOTE, ...(emoji ? { emoji } : {}) });
 }
 
 export const { unpin, order: orderPins } = book;
@@ -83,14 +76,15 @@ export function toggleWebPin(url: string, label?: string, icon?: string | null):
   else pinWeb(url, label, icon);
 }
 
-export function toggleNotePin(project: string, note: string, label: string, emoji?: string | null): void {
-  const existing = findNotePin(book.get(), project, note);
-  if (existing) unpin(existing.id);
-  else pinNote(project, note, label, emoji);
-}
-
-export function dropNotePin(note: string): void {
-  for (const pin of book.get()) if (pin.kind === "note" && pin.note === note) unpin(pin.id);
+/** Takes `note` out of the favorites; what it returns puts it back in its place. */
+export function dropNotePin(note: string): () => void {
+  const was = book.get();
+  const gone = was.filter((pin) => pin.kind === "note" && pin.note === note);
+  for (const pin of gone) unpin(pin.id);
+  return () => {
+    gone.forEach(addPin);
+    if (gone.length > 0) orderPins(was.map((pin) => pin.id));
+  };
 }
 
 export function dropDevicePin(device: string): void {

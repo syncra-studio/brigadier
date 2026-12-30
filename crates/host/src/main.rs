@@ -68,9 +68,6 @@ fn main() -> io::Result<()> {
     unsafe {
         libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1)
     };
-    // Everything the session starts sits in this job, so nothing outlives the host [D157].
-    #[cfg(windows)]
-    let _job = brigadier_frames::win::own_job(brigadier_frames::win::HOST, true)?;
     let me = procs::info(process::id() as i32).map_or(0, |p| p.start_us);
     fs::write(
         dir.join("owner.json"),

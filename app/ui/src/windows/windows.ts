@@ -47,6 +47,9 @@ export const useElsewhere = (): Set<string> =>
     () => elsewhere,
   );
 
+/** Whether another window shows `chat`. */
+export const shownElsewhere = (chat: string): boolean => elsewhere.has(chat);
+
 /** Brings forward the window that shows `chat`. */
 export const focusChat = (chat: string) => window.brigadier?.focusChat(chat);
 

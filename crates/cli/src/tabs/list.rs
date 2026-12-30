@@ -5,15 +5,7 @@ use super::{CHAT, Closed, Tab};
 
 const CLOSED_KEPT: usize = 20;
 /// Kinds a session has one of: opening one again brings it to the front, on its new target [D478, D1114].
-const ONE: [&str; 7] = [
-    "review",
-    "background",
-    "notes",
-    "actions",
-    "workers",
-    "subagents",
-    "scheduled",
-];
+const ONE: [&str; 5] = ["review", "background", "actions", "workers", "subagents"];
 
 /// Workers and subagents share one Agents tab: its kind says which its target is.
 pub(super) fn same_kind(a: &str, b: &str) -> bool {

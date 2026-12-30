@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { useOnline, useRow } from "../../daemon";
-import { HOME } from "../../shell/tab-store";
+import { isHome } from "../../shell/tab-store";
 import { isWorking as working, restoreCheckout, retryGit, type Target, useGit } from "../git";
 import { name, named, readBranches, useBranchOp } from "./branch-ops";
 import type { BranchOps, SourceData, SourceOps } from "./data";
@@ -25,7 +25,7 @@ export function useSource(owner: string): { data: SourceData; ops: SourceOps } {
   const git = useGit();
   const daemon = useOnline();
   const offline = !daemon;
-  const row = useRow(owner === HOME ? undefined : owner);
+  const row = useRow(isHome(owner) ? undefined : owner);
   const op = useBranchOp(git.target);
   // The new name shows until the watch reads it.
   const branch = git.source?.branch ?? null;
@@ -45,7 +45,7 @@ export function useSource(owner: string): { data: SourceData; ops: SourceOps } {
       offline: offline && git.source !== null,
       naming: op.naming,
       // The session's own agent; a project folder's sessions are guarded in Rust [D1082, D1208].
-      agentWorking: owner !== HOME && working(row),
+      agentWorking: !isHome(owner) && working(row),
       readAtMs: git.readAtMs,
       truth: git.truth,
       restoring: git.restoring,
