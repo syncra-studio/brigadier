@@ -16,7 +16,7 @@ import { Diagram } from "./diagram";
 import { LinkCard } from "./link-card";
 import { Formula, FormulaComing } from "./math";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./reply-cards";
-import { linkPath, pathOf } from "../../../shared/markdown";
+import { FILE_ADDRESS, linkPath, pathOf } from "../../../shared/markdown";
 import { ReplyPictures } from "../components/thread/pictures";
 import { picturesMeet, pictureRows, rowPictures } from "../../../shared/picture-rows";
 import { RefWord } from "./refs";
@@ -196,12 +196,13 @@ function Anchor({ href, chip, ...link }: { href?: string; chip?: (n: number) => 
         }}
       />
     );
-  const pr = href && pastedRef(href);
+  const pr = href && !FILE_ADDRESS.test(href) && pastedRef(href);
   if (pr) return <PrHoverCard refName={pr}><a href={href} target="_blank" rel="noreferrer" {...link} /></PrHoverCard>;
   if (href && /^https?:/i.test(href)) return <LinkCard href={href}><a href={href} target="_blank" rel="noreferrer" {...link} /></LinkCard>;
-  if (!href || /^(mailto:|#|\/\/)/i.test(href)) return <a href={href} target="_blank" rel="noreferrer" {...link} />;
-  // A link to a file the session doesn't know is its words, not a link's blue: nothing here navigates to one.
-  return <RefWord word={linkPath(href)} label={link.children} plain={<>{link.children}</>} />;
+  if (!href) return link.children;
+  if (/^(mailto:|#|\/\/)/i.test(href)) return <a href={href} target="_blank" rel="noreferrer" {...link} />;
+  const path = linkPath(href);
+  return path ? <RefWord word={path} label={link.children} plain={link.children} /> : link.children;
 }
 
 /**
@@ -225,7 +226,7 @@ function Img({ src, keep, ...image }: { src?: string; alt?: string; title?: stri
   }, [files, local]);
   if (local && url?.src !== local) return null;
   if (local && url?.url) return <img src={url.url} {...image} />;
-  const reply = !files && owner && src && (RELATIVE.test(src) || /^file:/i.test(src));
+  const reply = !files && owner && src && (RELATIVE.test(src) || FILE_ADDRESS.test(src));
   if (reply && VIDEO_FILE.test(pathOf(src))) return <ReplyVideo key={src} src={src} alt={image.alt} owner={owner} keep={keep} />;
   if (reply) return <ReplyImage key={src} src={src} owner={owner} keep={keep} {...image} />;
   return <ImageWords src={src} alt={image.alt} onOpen={local && files ? () => files.open(local) : undefined} />;
@@ -237,8 +238,8 @@ function PictureRow({ row, keep }: { row: Node | undefined; keep: string }) {
   return owner && <ReplyPictures pictures={rowPictures(row)} owner={owner} keep={keep} />;
 }
 
-// A `file:` address is kept for an image and for a link, which draws as the file's ref (Anchor), never as a place to go.
-const imageFiles = (url: string, key: string) => ((key === "src" || key === "href") && /^file:/i.test(url) ? url : defaultUrlTransform(url));
+// Local targets go only to the file viewer or a file ref (Anchor), never to a browser.
+const imageFiles = (url: string, key: string) => ((key === "src" || key === "href") && FILE_ADDRESS.test(url) ? url : defaultUrlTransform(url));
 const keepChips = (url: string, key: string) => (url.startsWith("chip:") ? url : imageFiles(url, key));
 
 /** Text that arrived from offset `from` to `to` at `at` (ms since the epoch). */
@@ -326,8 +327,10 @@ const Block = memo(function Block({ text, keep, chip, open, tail, titled, chunks
 });
 
 /** An inline code as its ref; inside a link it's the link's words, whose click is the link's alone. */
-function CodeRef({ word, plain }: { word: string; plain: ReactNode }) {
-  return useContext(InLink) ? plain : <RefWord word={word} plain={plain} />;
+function CodeRef({ text, plain }: { text: string; plain: ReactNode }) {
+  const word = codeWord(text);
+  const file = FILE_ADDRESS.test(text.trim()) || (/[\\/]/.test(word) && /^[^:<>|?*]+\.\w+(?::\d+){0,2}$/.test(word));
+  return useContext(InLink) ? plain : <RefWord word={word} label={file ? text : undefined} plain={plain} />;
 }
 
 /** Inline code, its words copied by a click. A `code`, not a `button`: it wraps with its line, and part of it can be selected. */
@@ -387,7 +390,7 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
   code: ({ node, children, ...rest }) => {
     const said = textOf(node as Node | undefined);
     const math = mathOf(said);
-    return math ? <Formula {...math} /> : <CodeRef word={codeWord(said)} plain={<InlineCode {...rest} text={said}>{children}</InlineCode>} />;
+    return math ? <Formula {...math} /> : <CodeRef text={said} plain={<InlineCode {...rest} text={said}>{children}</InlineCode>} />;
   },
   table: ({ node, children }) => {
     const { start, end } = (node as Node | undefined)?.position ?? {};

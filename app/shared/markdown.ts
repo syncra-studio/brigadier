@@ -116,6 +116,28 @@ export function fenceWalk(): (line: string) => string | null {
   };
 }
 
+// Markdown percent-encodes backslashes before the renderer sees a link. A drive is never a URL scheme.
+export const FILE_ADDRESS = /^(?:file:|sandbox:\/(?!\/)|\/?[a-z]:(?:[\\/]|%5c))/i;
+// A bare file name WORD can't read whole: `my photo.png`, `语言.png`, `a(b).png`.
+const NAMED = /\.[A-Za-z\d]{1,8}$/;
+function fileTarget(target: string): boolean {
+  if (FILE_ADDRESS.test(target)) return true;
+  if (/^(?:[a-z][a-z\d+.-]*:|[\\/]{2}|#)/i.test(target)) return false;
+  return /[\\/]/.test(target) || (NAMED.test(target) && !target.includes("@"));
+}
+// Skip inline code. CommonMark doesn't link a standalone <path> or accept spaces in a bare destination.
+const DESTINATION = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|\]\(\s*(?:<([^<>]+)>|((?:[^()<>"`]|\([^()]*\))+)(?:\)|$))|(?<!\[|\]:\s*)<([^<>"`]+)>/g;
+function fileLink(whole: string, ticks?: string, angled?: string, bare?: string, alone?: string): string {
+  const target = angled ?? bare ?? alone;
+  if (ticks || !target || !fileTarget(target)) return whole;
+  if (alone && /^(?:\/[\w-]+$|www\.)|\/$|\s[\w-]+=/i.test(alone)) return whole;
+  // Before punctuation (`dir\.env`), a backslash would be read as an escape.
+  const path = target.includes("/") && !FILE_ADDRESS.test(target) ? target : target.replaceAll("\\", "/");
+  if (alone) return `[\`${alone}\`](<${path}>)`;
+  if (bare?.includes(" ") && !/ (?:'.*'|\(.*\))$/.test(bare)) return `](<${path}>)`;
+  return whole.replace(target, () => path);
+}
+
 /**
  * A reply's shape, repaired where agents slip, so the prompt needn't spell it out [D525, D529, D530]: a shell
  * block's `$ ` prompts go, only the first warning stays a callout, and a `#` heading reads as a section's `##`.
@@ -135,9 +157,7 @@ export function tidy(text: string): string {
         warned = true;
         return line;
       }
-      return line
-        .replace(/^# /, "## ")
-        .replace(/\]\(((?:file:\/\/)?\/[^()<>"]* [^()<>"]*)(?:\)|$)/g, "](<$1>)");
+      return line.replace(/^# /, "## ").replace(DESTINATION, fileLink);
     })
     .join("\n");
 }
@@ -212,15 +232,18 @@ export const pictureSize = ({ width, height }: { width: number; height: number }
   return { width: Math.round(width * by), height: Math.round(height * by) };
 };
 
-/** A link's or image's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` URL's `#part` and `?query` left off. */
+/** A link's or image's target as a path: `file:///C:/a%20b.png` is `C:/a b.png`, with URL queries and fragments left off. */
 export function pathOf(url: string): string {
-  const path = (/^file:/i.test(url) ? url.replace(/[?#].*$/s, "") : url).replace(/^file:(\/\/(localhost)?)?(?=\/)/i, "");
+  let path = /^(file|sandbox):/i.test(url) ? url.replace(/[?#].*$/s, "").replace(/^(?:file:(?:\/\/(?:localhost)?)?|sandbox:)(?=\/)/i, "") : url;
   try {
-    return decodeURIComponent(path);
+    path = decodeURIComponent(path);
   } catch {
-    return path;
+    // A literal percent in the name.
   }
+  // A share (including an encoded one) is never a local image or file.
+  return /^[\\/]{2}/.test(path) ? "" : path.replace(/^\/(?=[a-z]:[\\/])/i, "");
 }
+export const linkPath = pathOf;
 
 /** A reply's message card [D477]: a fenced `brigadier-message` block's JSON, which Brigadier draws as its own card. */
 export type Message = { to: string; state?: string; text: string; quote?: { from: string; text: string } };
@@ -349,19 +372,9 @@ export const remarkRefs = () => (tree: MdNode) => {
 type MdNode = { type: string; value?: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: MdNode[]; data?: object };
 const SKIP = new Set(["link", "linkReference", "inlineCode", "code", "html"]);
 
-/** A link's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` one whole (`//localhost` dropped); `%23` is the name's `#` in both. */
-export const linkPath = (href: string) => {
-  if (/^file:/i.test(href)) return pathOf(href);
-  try {
-    return decodeURIComponent(href);
-  } catch {
-    return href;
-  }
-};
-
 /** A ref's line, and column, at its end: `src/a.ts:12`. */
 export const LINE = /((?::\d+){1,2})$/;
-const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") || word.slice(1).includes("/"));
+const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") || /[\\/]/.test(word.slice(1)));
 /**
  * Markdown links' targets, which may be paths WORD can't take whole (spaces, `a(b(c)).png`): `<…>` whole, else to a
  * space or the bracket that closes the link, the target's own pairs kept, as Markdown reads it. A `//host/…` one is a
@@ -382,8 +395,8 @@ function linkTargets(text: string): string[] {
     );
   // `file://host/a.png` is another machine's, as `//host/a.png` is.
   const add = (target: string) => {
-    const path = target && !target.startsWith("//") ? linkPath(read(target)) : "";
-    if (path && !path.startsWith("//")) found.push(path);
+    const path = linkPath(read(target));
+    if (path) found.push(path);
   };
   for (let at = text.indexOf("]("); at >= 0; at = text.indexOf("](", at + 2)) {
     let from = at + 2;
@@ -405,11 +418,12 @@ function linkTargets(text: string): string[] {
 }
 
 /** An inline code's text as its ref's word: a path with spaces is asked, and looked up, whole and trimmed. */
-export const codeWord = (text: string) => text.trim();
+export const codeWord = (text: string) => {
+  const word = text.trim();
+  return FILE_ADDRESS.test(word) ? pathOf(word) : word;
+};
 // A span in a run of backticks, closed by a run as long: ``a ` b.png`` too.
 const CODE = /(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)/g;
-// A bare file name WORD can't read whole: `my photo.png`, `语言.png`, `a(b).png`.
-const NAMED = /\.[A-Za-z\d]{1,8}$/;
 
 /**
  * What a whole answer asks Rust's `paths` about: its path-like words, links' targets (any but a `#part`: `[Read](README)`)
@@ -419,7 +433,7 @@ const NAMED = /\.[A-Za-z\d]{1,8}$/;
  * that go unasked.
  */
 export function refPaths(text: string): string[] {
-  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[2]!)).filter((code) => code.includes("/") || NAMED.test(code));
+  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[2]!)).filter((code) => /[\\/]/.test(code) || NAMED.test(code));
   const words = [...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish);
   const targets = linkTargets(text).map((target) => target.replace(LINE, "")).filter((target) => !target.startsWith("#"));
   return [...new Set([...targets, ...words])].slice(0, 200);

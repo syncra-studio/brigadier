@@ -262,6 +262,15 @@ pub fn paths(data: &Path, req: &Value) -> Value {
     )
 }
 
+// Compare disk paths to Git's names with the same separators. Keep the original word as the reply key.
+fn slashes(path: String) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path
+    }
+}
+
 /// `paths` over `listed`, the checkout's listing (none: a plain folder's). A phone's (`phone`) says
 /// too whether `review-file` reads that same file, or for an image the reply's viewer (`opens`);
 /// `only` answers from `listed` alone, reading no path of ours (no caller asks it since every phone
@@ -282,7 +291,9 @@ pub fn paths_in(
     // leaves out, a file Git ignores (`dist/chart.png`): agents save pictures there.
     let plain = checkout.filter(|_| !only);
     let all = listed.unwrap_or_default();
-    let root = checkout.map_or_else(String::new, |c| format!("{}/", c.root.display()));
+    let root = checkout.map_or_else(String::new, |c| {
+        slashes(c.root.join("").display().to_string())
+    });
     let home = std::env::home_dir()
         .unwrap_or_default()
         .display()
@@ -291,43 +302,52 @@ pub fn paths_in(
     let shown = |p: &Path| is_image(p) || (!phone && crate::attach::svg(p));
     let mut found = serde_json::Map::new();
     for asked in (req["paths"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
-        let whole = asked
+        let whole = slashes(asked.to_string());
+        // Never probe a network share or a Windows device path from an answer.
+        if cfg!(windows) && whole.starts_with("//") {
+            continue;
+        }
+        let whole = whole
             .strip_prefix("~/")
-            .map_or_else(|| asked.to_string(), |rest| format!("{home}/{rest}"));
+            .map(|rest| slashes(format!("{home}/{rest}")))
+            .unwrap_or(whole);
         // `../a.png` and `sub/./a.png` are from the checkout's root, as the agent's own folder: outside it, a path
         // like any other.
         let up =
             (whole.trim_start_matches("./").split('/')).any(|part| part == ".." || part == ".");
         // `a.txt/` and `a.txt/.` name no file.
-        let folder_only = ["/", "/.", "/.."].iter().any(|end| asked.ends_with(end));
-        let whole = match up && !whole.starts_with('/') && !root.is_empty() {
+        let folder_only = ["/", "/.", "/.."].iter().any(|end| whole.ends_with(end));
+        let whole = match up && !Path::new(&whole).has_root() && !root.is_empty() {
             true => format!("{root}{whole}"),
             false => whole,
         };
-        if only && whole.starts_with('/') {
+        let path = Path::new(&whole);
+        let rooted = path.has_root();
+        if only && rooted {
             continue;
         }
         // Under the root as it is, its folder's links followed (`/tmp/a` is in `/private/tmp/`); its
         // own name kept, so a tracked link isn't taken for its target.
-        let path = Path::new(&whole);
         let real = (path.parent().zip(path.file_name()))
-            .filter(|_| whole.starts_with('/'))
+            .filter(|_| rooted)
             .and_then(|(up, name)| Some(brigadier_frames::canonical(up).ok()?.join(name)))
             // `sub/..` has no name of its own: the folder it reads as.
             .or_else(|| {
-                brigadier_frames::canonical(path)
-                    .ok()
-                    .filter(|_| up && whole.starts_with('/'))
+                if up && rooted {
+                    brigadier_frames::canonical(path).ok()
+                } else {
+                    None
+                }
             })
-            .map_or_else(|| whole.clone(), |p| p.display().to_string());
+            .map_or_else(|| whole.clone(), |p| slashes(p.display().to_string()));
         // Its `..` as the disk reads them, a link on the way followed first.
-        let whole = if up { real.clone() } else { whole };
-        if whole.starts_with('/') && (root.is_empty() || !real.starts_with(&root)) {
-            if let Some(meta) = std::fs::metadata(&whole)
+        if rooted && (root.is_empty() || !real.starts_with(&root)) {
+            let whole = if up || cfg!(windows) { &real } else { &whole };
+            if let Some(meta) = std::fs::metadata(whole)
                 .ok()
                 .filter(|m| m.is_dir() || !folder_only)
             {
-                let image = !meta.is_dir() && shown(Path::new(&whole));
+                let image = !meta.is_dir() && shown(Path::new(whole));
                 found.insert(asked.into(), json!({"path": whole, "at": whole, "folder": meta.is_dir(), "image": image, "outside": true}));
             }
             continue;
@@ -344,7 +364,7 @@ pub fn paths_in(
         // A bare name only: `./a.txt` and `/root/a.txt` name the root's, never another folder's; nor does a name
         // the root holds unlisted (an ignored `output.png`) mean another folder's.
         let alone = (named.next())
-            .filter(|_| named.next().is_none() && !asked.contains('/'))
+            .filter(|_| named.next().is_none() && !whole.contains('/'))
             .filter(|_| only || !Path::new(&format!("{root}{want}")).exists());
         let there = || {
             let at = git::inside(plain?, want).ok()?;
