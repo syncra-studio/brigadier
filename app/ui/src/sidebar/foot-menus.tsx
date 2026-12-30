@@ -7,37 +7,15 @@ import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useRows } from "../daemon";
-import { ChevronRight } from "../icons";
 import { errorText, readAgents, useAgents } from "../onboarding/api";
 import { useSettings } from "../settings/api";
-import { openSettings } from "../settings/shell";
 import { type Account, accountId, accountName, atLimit, type AtLimit, cantRun, DEFAULT, fullUntil, isBurned, type Limit, limitsOf, nowOn, SWITCH_ASKS, visibleAccounts } from "../../../shared/accounts";
 import { keptAwakeTip, type Settings } from "../../../shared/settings";
 import { ink, lower, MinimalSubmenus, tightestOf } from "./status-menu";
 
 /*
- * The sidebar foot's combined Keep awake and Usage trigger (a ringed bulb) and its minimal submenu menu. The parts
- * shared with the updates' menus (updates.tsx) are exported here too.
+ * The sidebar foot's combined Keep awake and Usage trigger (a ringed bulb) and its minimal submenu menu.
  */
-
-/** The menu's card: the model picker's usage menu's own (popover glass, 6px in). */
-export const MENU = "flex max-h-available w-72 flex-col overflow-y-auto p-1.5";
-
-export const Line = () => <span aria-hidden className="my-1 h-px shrink-0 bg-border" />;
-
-/** The menu's last row: on to this part in Settings, as the model picker's All accounts row. */
-export function SettingsLink({ label, route, close }: { label: string; route: Parameters<typeof openSettings>[0]; close: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => (close(), openSettings(route))}
-      className="mt-0.5 flex h-nav-row shrink-0 cursor-pointer items-center justify-between gap-2 rounded-menu-item px-2 text-xs text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
-    >
-      <span className="truncate">{label}</span>
-      <ChevronRight aria-hidden className="size-icon-sm shrink-0" />
-    </button>
-  );
-}
 
 export type UsageAccount = {
   key: string;
