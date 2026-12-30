@@ -52,6 +52,7 @@ impl Thread {
         page["title"] = title.into();
         page["setup"] = self.setup.clone();
         page["rewind"] = self.fold.points().into();
+        page["places"] = self.board_places();
         page["subagents"] = self.items.batch(&self.agents).into();
         for (k, v) in self.requests().as_object().into_iter().flatten() {
             page[k] = v.clone();

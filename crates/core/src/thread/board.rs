@@ -24,4 +24,13 @@ impl Thread {
         self.kept_row(json!({"kind": "board", "card": "round", "feature": feature, "round": round.unwrap_or(1),
             "title": item["title"].as_str().unwrap_or(""), "screen": item["screen"].as_str().unwrap_or("desktop")}));
     }
+
+    /// Where each round's cards are, oldest first, for going to one whose row isn't on the view's page.
+    pub(super) fn board_places(&self) -> Value {
+        let place = |&at: &usize| {
+            let row = &self.items[at];
+            json!({"feature": row["feature"], "round": row["round"], "n": row["n"]})
+        };
+        self.boards.iter().map(place).collect()
+    }
 }
