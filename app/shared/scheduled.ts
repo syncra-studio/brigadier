@@ -73,6 +73,7 @@ export const SCHEDULE_WORDS = {
   stopRun: "Stop this run",
   copyAnswer: "Copy the answer",
   openChat: "Open chat",
+  openTabs: (count: number) => `Open its ${count === 1 ? "tab" : `${count} tabs`}`,
   alwaysCopy: "A schedule works in a new copy each run.",
   failed: (error: string) => `Couldn't change the schedule: ${error}`,
   loadFailed: "Couldn't load the schedules.",

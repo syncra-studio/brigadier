@@ -15,7 +15,7 @@ import { withAnswers } from "../session/decisions";
 import { ThreadDrop } from "../session/files";
 import { SentBubbles, useSending } from "../session/sent";
 import { ArchivedPage } from "../sessions/archived";
-import { closeTab, replaceTab, type Tab } from "../shell/tab-store";
+import { closeTab, replaceTab, type Tab, toOwnTabs, useTabs, useTabsFromRust } from "../shell/tab-store";
 import { useReadTo } from "../sidebar/seen";
 import { showRow } from "../thread/place";
 import { sideSource } from "../thread/side";
@@ -46,6 +46,9 @@ export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active
   const brief = briefs?.find((each) => each.ran.some((ran) => ran.run.session === id));
   const run = shownIn(brief, id, older);
   const row = useRow(id);
+  // What the run opened is in the chat's own tabs, which show with the chat itself.
+  useTabsFromRust(id);
+  const opened = useTabs(id).tabs.length;
   // Narrow, the schedule takes the chat's place.
   const [beside, setBeside] = useState(false);
   useReadTo(row && id, row?.finished ?? 0, active);
@@ -78,6 +81,11 @@ export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active
                 {!beside && <ChevronRightAlt />}
               </Button>
             </div>
+          )}
+          {row && opened > 0 && (
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => toOwnTabs(id)}>
+              {W.openTabs(opened)}
+            </Button>
           )}
           {next && (
             <Button variant="ghost" size="sm" title={next.name} className="min-w-0 text-muted-foreground" onClick={() => openRun(next.news!.ran.row!.id)}>

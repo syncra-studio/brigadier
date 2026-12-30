@@ -2,7 +2,7 @@ import { useContext } from "react";
 
 import { SessionOfThread } from "../../accounts/limit";
 import { Globe } from "../../icons";
-import { selectTab, useTabs } from "../../shell/tab-store";
+import { selectTab, toOwnTabs, useTabs } from "../../shell/tab-store";
 import type { Item } from "../../thread/item";
 import { LIVE_WORDS } from "../../../../shared/live-work";
 import { handoffStatusWords } from "../../../../shared/thread-rows";
@@ -31,7 +31,7 @@ export function HandoffRow({ item }: { item: Handoff }) {
           </span>
         </span>
         {waits && session && tabs.some((tab) => tab.id === item.tab) && (
-          <button type="button" onClick={() => selectTab(session, item.tab)} className="shrink-0 cursor-pointer rounded-control text-strip-foreground hover:text-foreground focus-visible:focus-ring">
+          <button type="button" onClick={() => (selectTab(session, item.tab), toOwnTabs(session))} className="shrink-0 cursor-pointer rounded-control text-strip-foreground hover:text-foreground focus-visible:focus-ring">
             {LIVE_WORDS.handoffTab}
           </button>
         )}

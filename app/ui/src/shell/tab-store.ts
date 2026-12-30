@@ -233,6 +233,12 @@ function beside(now: { tabs: readonly Tab[]; active: string }, behind = false): 
   return at;
 }
 
+/** A schedule's run shows chat `owner` without the chat's own tabs: what the user opens from it there comes up in the chat itself. */
+export function toOwnTabs(owner: string): void {
+  const { tabs, active } = tabsOf(currentOwner());
+  if (tabs.some((tab) => tab.id === active && tab.kind === "run" && tab.target === owner)) window.location.hash = `#thread/${encodeURIComponent(owner)}`;
+}
+
 /** Returns the new tab's id, or `id` where Forward opens that one again. `behind` keeps the front tab. */
 export function openTab(owner: string, kind: TabKind, target?: string, id = `t-${newId()}`, behind = false): string {
   if (!tabsOf(owner).tabs.some((tab) => isSame(tab, kind, target))) opens(id);
@@ -246,6 +252,7 @@ export function openTab(owner: string, kind: TabKind, target?: string, id = `t-$
       return { ...now, tabs: now.tabs.toSpliced(beside(now, behind), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }), ...(kind === "terminal" ? { made } : {}) }), active: behind ? now.active : id };
     },
   });
+  if (!behind) toOwnTabs(owner);
   return id;
 }
 
@@ -285,6 +292,7 @@ export function openFile(owner: string, path: string, { line, preview, id = `t-$
       return { ...now, tabs: now.tabs.toSpliced(beside(now), 0, file), active: id };
     },
   });
+  toOwnTabs(owner);
   if (line !== undefined) {
     const at = tabsOf(owner).active;
     reveals.set(at, revealOf(at) + 1);
