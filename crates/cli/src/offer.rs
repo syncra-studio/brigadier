@@ -138,7 +138,10 @@ fn aim(data: &Path, f: &Feature, target: &str) -> Result<(String, String), Strin
             if item["sign_in"] == "cli" {
                 let app = setup::entry(data, &label).filter(|e| e["app"].is_object());
                 return Err(match app {
-                    Some(e) => format!("{label} signs in through an app of the user's own: `brigadier offer extension {}` asks them to set it up.", name(&e["id"])),
+                    Some(e) => format!(
+                        "{label} signs in through an app of the user's own: `brigadier offer extension {}` asks them to set it up.",
+                        name(&e["id"])
+                    ),
                     None => crate::signin::ONLY_AGENTS.into(),
                 });
             }

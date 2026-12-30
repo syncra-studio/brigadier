@@ -256,9 +256,7 @@ fn server(s: &Value, lib: &[Value]) -> Value {
             Some(p) if p["transport"]["type"] != "stdio" && !p["transport"].is_null() => {
                 "Its package serves over HTTP, which Brigadier doesn't run yet.".into()
             }
-            None if remotes.is_empty() => {
-                "It says neither an address nor a package.".to_string()
-            }
+            None if remotes.is_empty() => "It says neither an address nor a package.".to_string(),
             _ => "Brigadier can't run these yet.".into(),
         };
         let how = match packages.first() {
