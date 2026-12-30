@@ -23,7 +23,7 @@ pub fn level(
     } {
         None => Ok(levels.first().copied()),
         Some(want) => {
-            let rank = |l: &str| ["ask", "auto", "full"].iter().position(|o| *o == l);
+            let rank = crate::agent::rank;
             levels
                 .iter()
                 .find(|l| **l == want)

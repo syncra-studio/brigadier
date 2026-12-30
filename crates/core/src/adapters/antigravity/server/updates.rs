@@ -33,15 +33,6 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
         "current_mode_update" => return mode(st, s(u, &["currentModeId"])),
         _ => {}
     }
-    // Stale usage and replay while compacting are the old conversation's; a failure notice isn't.
-    if st.compacting {
-        if kind == "agent_message_chunk"
-            && let Some(Notice::Failure(n)) = notices::read(s(u, &["content", "text"]))
-        {
-            st.notice = Some(n);
-        }
-        return;
-    }
     // A background call, subagent or schedule agy picks up after the turn settled (a wakeup).
     if !st.in_turn
         && !st.stopped
@@ -194,7 +185,6 @@ fn handle_tool(st: &mut State, u: &Value) {
     }
     if !st.seen_tools.contains(&id) {
         flush_buffers(st);
-        super::steer::tool(st);
         st.seen_tools.insert(id.clone());
         st.running.insert(id.clone());
         if matches!(name, "invoke_subagent" | "swarm") {

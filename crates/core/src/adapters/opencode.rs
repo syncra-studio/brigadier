@@ -257,6 +257,9 @@ impl Adapter for OpenCode {
     fn inbox(&self) -> bool {
         true
     }
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        Some("Ctrl+X Enter")
+    }
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]
@@ -373,10 +376,6 @@ impl Adapter for OpenCode {
 
     fn fixed_commands(&self, cwd: Option<&Path>, _run: Option<&Run>) -> Vec<Value> {
         commands::fixed(cwd)
-    }
-
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        commands::command(spec, name)
     }
 
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {

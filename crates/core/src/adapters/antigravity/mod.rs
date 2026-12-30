@@ -146,6 +146,9 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn queue_key(&self, spec: &Run) -> Option<&'static str> {
+        worker::sends_at_once(spec).then_some("Alt+M")
+    }
     fn steer_waits_for_ack(&self) -> bool {
         true
     }
@@ -172,10 +175,6 @@ impl Adapter for Antigravity {
 
     fn control(&self, spec: &Run, msg: &Value) -> Result<Delivery, String> {
         control::control(spec, msg)
-    }
-
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        control::command(spec, name)
     }
 
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {

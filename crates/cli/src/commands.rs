@@ -18,7 +18,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args.get(2).map(String::as_str) == Some("picked") {
         return keep_pick(data, arg(args, 3)?);
     }
-    let (mut picked, mut login_picked) = (false, false);
+    let mut login_picked = false;
     let (backend, project, listed, run, keep) = if owner == HOME_DRAFT {
         let backend = flag(args, "--backend").unwrap_or_default().to_string();
         (
@@ -46,7 +46,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             .filter(|_| login.is_none());
         // A picked agent isn't running yet: this list isn't the one kept for the project.
         login_picked = login.is_some();
-        picked = backend != core::rebirth::backend(&spec, &f.fold) || login_picked;
+        let picked = backend != core::rebirth::backend(&spec, &f.fold) || login_picked;
         if let (Some(list), Some(a)) = (
             listed.as_mut().and_then(Value::as_array_mut),
             adapters::get(&backend),
@@ -97,10 +97,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // Each name once, its first, a list kept before this held too: the menu keys rows by name.
     if let Some(l) = commands.as_array_mut() {
         core::library::unique(l);
-    }
-    // Nor is it running yet: its instant ones (compact) have no conversation to act on [D210].
-    if let Some(l) = commands.as_array_mut().filter(|_| picked) {
-        l.retain(|c| c["instant"] != true);
     }
     // One added to an agent since is in the library first, without Settings opened.
     crate::plugins::sync_now(data);
@@ -237,8 +233,9 @@ fn keep_pick(data: &Path, pick: &str) -> io::Result<Value> {
 }
 
 /// Brigadier's own controls in every chat, with Claude's aliases for them: the CLI's rows of these
-/// names never show, so their text never goes [D54]. Compact stays the CLI's: its own call.
-const OWN: [&str; 11] = [
+/// names never show, so their text never goes [D54]. Nor does `compact`: Brigadier
+/// renews the conversation itself.
+const OWN: [&str; 12] = [
     "model",
     "effort",
     "fast",
@@ -250,6 +247,7 @@ const OWN: [&str; 11] = [
     "mcp",
     "resume",
     "permissions",
+    "compact",
 ];
 
 /// Each other installed agent's report-style skills (`relayed`) its own list shares, as rows that
@@ -301,7 +299,11 @@ pub(crate) fn others_own(
     text: &str,
     queued: bool,
 ) -> Option<(&'static str, String)> {
-    let name = text.strip_prefix('/')?.split_whitespace().next()?;
+    let name = core::message::context::command(text)?;
+    if name == "compact" {
+        let why = "Nothing to compact: Brigadier keeps long chats going by itself.";
+        return Some(("elsewhere", why.into()));
+    }
     if OWN.contains(&name) {
         return None;
     }

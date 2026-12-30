@@ -202,6 +202,11 @@ pub trait Adapter: Sync {
     fn inbox(&self) -> bool {
         false
     }
+    /// Its CLI's own key that queues a message while a turn runs, as an accelerator, two presses as
+    /// "Ctrl+X Enter": there, Enter sends into the running work. None where its Enter waits.
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        None
+    }
     /// Its CLI's own helper processes, by name: never work the agent left running [D105].
     fn helpers(&self) -> &[&str] {
         &[]
@@ -226,6 +231,10 @@ pub trait Adapter: Sync {
     }
     /// True when its reply to a steer says the agent read it: till then the steer waits, unjoined.
     fn steer_waits_for_ack(&self) -> bool {
+        false
+    }
+    /// Whether a line it wrote says it holds the message handed to it as `uuid` (`hook step`).
+    fn holds(&self, _line: &str, _uuid: &str) -> bool {
         false
     }
     /// How long its reply to an input may take (proposed).
@@ -268,11 +277,6 @@ pub trait Adapter: Sync {
     /// question), `{kind: "steer", text}` or `{kind: "interrupt"}`.
     fn control(&self, _spec: &Run, _msg: &Value) -> Result<Delivery, String> {
         Err("This agent takes no control messages yet.".into())
-    }
-    /// One of its own commands that runs at once, by the name its list gave it (`instant`), through
-    /// the running agent's own channel [D2009, D2011].
-    fn command(&self, _spec: &Run, _name: &str) -> Result<Delivery, String> {
-        Err("This agent has no command by that name".into())
     }
     /// The `/` menu before it has listed its own: the old app's builtin commands, and for an agent
     /// whose list names no files, what its folders hold [D2098]. `run`: a session's spec as it runs

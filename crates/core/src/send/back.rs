@@ -20,10 +20,7 @@ pub(super) struct Back {
 impl Back {
     /// Once the recovery went, those it carries are settled as gone with it.
     pub(super) fn settle(&self, call: Call, cid: &str, reply: &mut Value) {
-        let went = matches!(
-            reply["result"].as_str(),
-            Some("delivered" | "logged" | "sent")
-        );
+        let went = super::went(reply);
         for id in self.ids.iter().filter(|_| went) {
             let note = json!({"event": "confirmed", "cid": id, "how": "resent", "as": cid, "error": "unconfirmed"});
             if let Err(e) = call(json!({"op": "note", "data": note})) {

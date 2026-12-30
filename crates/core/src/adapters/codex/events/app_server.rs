@@ -114,21 +114,8 @@ fn asked(p: &Value, mut e: Event) -> Event {
     e
 }
 
-/// Its compact, which runs at once: all of its list it has before it lists its skills [D2098].
-pub fn compact() -> Value {
-    json!({"name": "compact", "description": "Summarize conversation to prevent hitting the context limit",
-        "kind": "command", "path": null, "instant": true})
-}
-
-/// Its compact, then the commands Brigadier maps to its calls [D54, D60].
-pub fn own() -> Vec<Value> {
-    std::iter::once(compact())
-        .chain(super::super::control::mapped::rows())
-        .collect()
-}
-
-/// Its own, then each enabled skill `skills/list` gave, by its file
-/// [D2009, D2011]. Its own description of compact, from its TUI's (codex-rs/tui/src/slash_command.rs).
+/// The commands Brigadier maps to its calls [D54, D60], then each enabled skill `skills/list` gave, by its file
+/// [D2009].
 fn commands(list: &Value) -> Vec<Value> {
     let entries = list["data"].as_array().into_iter().flatten();
     let skills = (entries.flat_map(|e| e["skills"].as_array().into_iter().flatten()))
@@ -137,7 +124,9 @@ fn commands(list: &Value) -> Vec<Value> {
             json!({"name": k["name"], "description": k["description"], "kind": "skill",
             "path": k["path"], "instant": false, "bundled": super::super::control::bundled(&k["path"])})
         });
-    let mut all: Vec<Value> = own().into_iter().chain(skills).collect();
+    let mut all: Vec<Value> = (super::super::control::mapped::rows().into_iter())
+        .chain(skills)
+        .collect();
     // One skill in two of its folders comes twice: the first shows.
     crate::library::unique(&mut all);
     all

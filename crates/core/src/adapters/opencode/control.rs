@@ -290,7 +290,7 @@ pub fn answers(r: &Value, msg: &Value) -> Value {
 /// A message as the helper's line: one whose chip names its own command goes as that command, the
 /// rest of the message its text; any other as a prompt [D164].
 pub fn message(spec: &Run, text: &str) -> Value {
-    let picked = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
+    let picked = (spec.commands.iter()).find(|c| c["kind"] == "command");
     let Some(name) = picked.and_then(|c| c["name"].as_str()) else {
         return json!({"prompt": prompt(spec, text), "id": spec.cid});
     };

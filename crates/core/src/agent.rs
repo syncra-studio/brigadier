@@ -57,7 +57,7 @@ pub mod budget;
 mod limits;
 mod runs;
 use limits::bounded;
-pub use limits::{lower, within};
+pub use limits::{lower, rank, within};
 pub use runs::Runs;
 pub(crate) use runs::verb;
 

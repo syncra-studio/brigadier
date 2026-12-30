@@ -238,6 +238,9 @@ impl Adapter for Codex {
         server::run(args)
     }
 
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        Some("Tab")
+    }
     fn can(&self) -> Can {
         Can::ALL
     }
@@ -255,10 +258,6 @@ impl Adapter for Codex {
         control::control(spec, msg)
     }
 
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        control::command(spec, name)
-    }
-
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
         control::shared(&Run::own_login(&Spec::default()), Some(folder))
     }
@@ -269,10 +268,10 @@ impl Adapter for Codex {
         control::servers(spec)
     }
 
-    /// Its compact, the commands mapped to calls, and its skills, its plugins' too (`control::skills`).
+    /// The commands mapped to calls, and its skills, its plugins' too (`control::skills`).
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         let skills = control::skills(cwd, run);
-        events::own().into_iter().chain(skills).collect()
+        control::mapped::rows().into_iter().chain(skills).collect()
     }
     fn relayed(&self) -> &'static [&'static str] {
         &["imagegen"]

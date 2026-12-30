@@ -301,6 +301,12 @@ fn read_settings(from: &Path) -> Result<Value, String> {
     }
 }
 
+/// The user's own `queuedMessages`: whether Enter goes into the running work; agy's default waits.
+pub(super) fn sends_at_once(spec: &Run) -> bool {
+    let path = cli_home(spec, ".gemini", "antigravity-cli/settings.json");
+    json_file(&path).is_ok_and(|s| s["queuedMessages"] == "send-immediately")
+}
+
 /// One of agy's JSON files, read as agy does, without its UTF-8 BOM; null when it's empty.
 pub(super) fn json_file(path: &Path) -> Result<Value, String> {
     let raw = std::fs::read(path)

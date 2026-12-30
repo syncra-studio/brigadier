@@ -6,7 +6,7 @@ use brigadier_frames::system::s;
 use serde_json::{Value, json};
 
 mod app_server;
-pub use app_server::{limited, own};
+pub use app_server::limited;
 
 /// Its items that aren't tools; any other, one it adds too, is a step [D74].
 const SAID: [&str; 9] = [

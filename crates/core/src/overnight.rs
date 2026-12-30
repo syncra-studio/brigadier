@@ -3,6 +3,7 @@
 //! the night covers, what was decided in it, how its hand-over stands, the level to give back, and
 //! what its thread still has to be told.
 
+use crate::message::context::marks::{self, Mark};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -237,10 +238,11 @@ pub fn line(dir: &Path, origin: &str) -> Option<String> {
     leads.then(|| load(dir).lead()).flatten()
 }
 
-/// Whether the agent of `spec` doesn't know `line` yet: another Overnight says even the same anew.
-pub fn due(spec: &crate::Spec, f: &crate::fold::Fold, line: &str) -> bool {
+/// The mark for `line` when the agent of `spec` doesn't know it yet: another Overnight says even the
+/// same anew.
+pub fn due(spec: &crate::Spec, f: &crate::fold::Fold, line: &str) -> Option<Mark> {
     let text = format!("{} {line}", load(&spec.dir).on);
-    crate::message::context::marks::due(spec, f, "overnight-told.json", &text)
+    marks::due(spec, f, "overnight-told.json", &text)
 }
 
 /// Its agent got its line, in a message that went through.
