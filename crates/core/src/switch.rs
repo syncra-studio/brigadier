@@ -334,8 +334,8 @@ pub fn picked(
     Ok((switch, sent))
 }
 
-/// A fork's first message with no conversation of its own: the hand-off from its inherited copy,
-/// then the user's own words, which alone the log keeps [D90, D1063].
+/// A fork's first message with no conversation of its own: the hand-off from what it keeps of its
+/// source, then the user's own words, which alone the log keeps [D90, D1063].
 pub fn forked(
     spec: &Spec,
     f: &Fold,

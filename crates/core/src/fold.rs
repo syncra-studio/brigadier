@@ -213,7 +213,7 @@ pub struct Fold {
     /// The record's entry each backend must resume at after a rewind, moving with its turns.
     #[serde(default)]
     pub pin: BTreeMap<String, String>,
-    /// Backends whose next launch makes a fork's conversation, forking the one it resumes [D1089].
+    /// Backends an older version's fork never launched: it begins from the hand-off [D1089].
     #[serde(default)]
     pub branching: BTreeSet<String>,
     /// Rewinds done, by the app's op id: one is never done twice [D54].

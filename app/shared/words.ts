@@ -443,9 +443,9 @@ export const startError = (item: { error?: string | null; left?: string[] | null
 /** "Couldn’t start the session · Add a retry · Refused". */
 export const startFailed = (title: string, error: string) => `Couldn’t start the chat · ${title ? `${title} · ` : ""}${error}`;
 
-/** Where a fork came from [D48]: "Forked from", the source by its title or, gone, "another session". */
+/** Where a fork came from [D48]: "Forked from", the source by its title or, once it was deleted, words that say so. */
 export const FORKED_FROM = "Forked from";
-export const forkedSource = (chat: boolean) => "another chat";
+export const forkedSource = (deleted: boolean) => (deleted ? "a chat that was deleted" : "another chat");
 export const forkedAfter = (where: "worktree" | null, summary: boolean) => `${where === "worktree" ? " · works in a new worktree" : ""}${summary ? " · started from a summary" : ""}`;
 /** Big files and nested repositories its snapshot doesn't hold [D1068] (proposed). */
 export const tooBigToCopy = (leftOut: readonly string[]) => `Too big to copy: ${leftOut.join(", ")}`;

@@ -376,7 +376,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   return row.mark && MARK_WORDS[row.mark];
 }
 
-/** Rust's row has taken in a new session's first message, or a fork's copied ones: until then it has no mark of its own, and the start's shows. */
+/** Rust's row has taken in a new session's first message, or the line a fork opens with: until then it has no mark of its own, and the start's shows. */
 export const begun = (row: Pick<Row, "running" | "finished" | "mark" | "state" | "items">, fork = false): boolean =>
   fork ? row.items > 0 : Boolean(row.running) || row.finished > 0 || Boolean(row.mark) || row.state === "stopped";
 

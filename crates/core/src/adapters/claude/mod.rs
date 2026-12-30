@@ -15,7 +15,7 @@ mod turn;
 mod updates;
 
 use super::{
-    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
+    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Launch, ModelInfo, Retune,
     Rewound, Who, files::shell_home, probe_as, version,
 };
 use crate::Run;
@@ -262,10 +262,6 @@ impl Adapter for Claude {
                     .iter()
                     .map(|at| format!("--resume-session-at={at}")),
             );
-            // A fork's first launch: the CLI writes the copy under a new id, in the fork's folder.
-            if spec.branch {
-                argv.push("--fork-session".into());
-            }
         }
         let input = text.map(|t| turn::user(t, &spec.images, spec.cid.as_deref()));
         let mut env = control::env(spec, &exe);
@@ -337,9 +333,6 @@ impl Adapter for Claude {
 
     fn rewind(&self, spec: &Run, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         cleanup::rewind(spec, resume, cut)
-    }
-    fn forking(&self) -> Option<&dyn Fork> {
-        Some(self)
     }
     fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         cleanup::external(spec, resume)

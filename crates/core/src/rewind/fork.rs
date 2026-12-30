@@ -3,8 +3,7 @@
 //! rolled back by rewind's settle, by the phase it reached [D35, D54].
 
 use super::snap::{Shot, Store};
-use crate::fold::Boundary;
-use crate::{CallIn, Spec, adapters, as_run, data_of, session_dir, worktrees, write_atomic};
+use crate::{CallIn, Spec, data_of, session_dir, worktrees, write_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -50,16 +49,13 @@ pub fn write_into(store: &Store, shot: &Shot, into: &Path) -> io::Result<Vec<Str
 }
 
 /// A fork under way, rewritten before each step: `prepared`; `files`, before the fork's folder and
-/// worktree are made; `conversation`, before the native fork, with `before` the forks `at.conv`
-/// already had; `made`, with `record`, all the fork's own record says [D1089].
+/// worktree are made; `made`, with `record`, all the fork's own record says [D1089].
 #[derive(Serialize, Deserialize, Default)]
 pub struct Op {
     pub phase: String,
     pub fork: String,
     pub backend: String,
     pub account: String,
-    pub at: Option<Boundary>,
-    pub before: Vec<String>,
     pub record: Value,
 }
 
@@ -98,25 +94,6 @@ pub fn remove(data: &Path, id: &str) -> io::Result<()> {
     crate::os::remove_tree(&dir)
 }
 
-/// Every conversation a session records: never removed as an unheard fork [D204].
-fn owned(data: &Path) -> BTreeSet<String> {
-    (crate::ids(data).iter())
-        .filter_map(|id| crate::fold(&session_dir(data, id), true).ok())
-        .flat_map(|f| f.fold.convs.into_iter().map(|(_, _, conv)| conv))
-        .collect()
-}
-
-/// Removes a native fork that was never heard about, found by this operation's record only.
-pub fn unfork(source: &Spec, op: &Op) -> io::Result<()> {
-    let (Some(at), Some(a)) = (&op.at, adapters::get(&op.backend).and_then(|a| a.forking())) else {
-        return Ok(());
-    };
-    let f = crate::fold(&source.dir, true)?.fold;
-    let run = as_run(source, &f, &op.backend, Some(&op.account));
-    a.unfork(&run, &at.conv, &op.before, &owned(&data_of(source)))
-        .map_err(io::Error::other)
-}
-
 /// Finishes or rolls back a fork cut short. The caller holds the source's worktree lock.
 pub(super) fn settle(spec: &Spec, call_in: CallIn) -> io::Result<()> {
     let Ok(bytes) = fs::read(spec.dir.join(OP)) else {
@@ -126,13 +103,10 @@ pub(super) fn settle(spec: &Spec, call_in: CallIn) -> io::Result<()> {
     let data = data_of(spec);
     match op.phase.as_str() {
         "prepared" => {}
-        "files" => remove(&data, &op.fork)?,
-        "conversation" => {
-            unfork(spec, &op)?;
-            remove(&data, &op.fork)?;
-        }
-        // Discarded before its record was written: only an unheard native fork is left [D35].
-        _ if !session_dir(&data, &op.fork).exists() => unfork(spec, &op)?,
+        // An older version's `conversation`, begun before its record, goes the same way.
+        "files" | "conversation" => remove(&data, &op.fork)?,
+        // Discarded before its record was written.
+        _ if !session_dir(&data, &op.fork).exists() => {}
         _ => crate::fork::made(&data, &op.record, call_in)?,
     }
     clear(spec)

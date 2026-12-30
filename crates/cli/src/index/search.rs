@@ -1,6 +1,7 @@
 //! Full-text search over sessions' archived text [D72].
 
 use super::db_err;
+use brigadier_core::{fork, session_dir, sessions};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::io;
@@ -25,11 +26,16 @@ pub fn search(data: &Path, q: &str, live: bool) -> io::Result<Vec<Value>> {
         .map_err(db_err)?;
     let _ = db.busy_timeout(std::time::Duration::from_secs(5));
     let _ = db.execute_batch("PRAGMA temp_store=MEMORY;");
+    // A fork's past is its source's to find, but for an older version's fork, whose rows show it.
+    let mut copied = sessions(data);
+    copied.retain(|id| fork::copied(&session_dir(data, id)));
+    let shown = "text.src IN ('user', 'agent')
+         AND (text.at NOT LIKE 'i%' OR text.id IN (SELECT value FROM json_each(?2)))";
     // Each word may sit in a different message of the same session; the snippet comes from the message
     // holding the most of them. LIMIT 400 lets SQLite use a bounded top-K heap instead of sorting
     // the entire corpus on short prefix queries.
-    let one = "SELECT id FROM text WHERE text MATCH ? AND src IN ('user', 'agent')";
-    let every = vec![one; terms.len()].join(" INTERSECT ");
+    let one = format!("SELECT id FROM text WHERE text MATCH ? AND {shown}");
+    let every = vec![one.as_str(); terms.len()].join(" INTERSECT ");
     let live = if live {
         "AND sessions.archived = 0"
     } else {
@@ -37,12 +43,13 @@ pub fn search(data: &Path, q: &str, live: bool) -> io::Result<Vec<Value>> {
     };
     let sql = format!(
         "SELECT text.id, snippet(text, 4, char(2), char(3), '…', 12) FROM text JOIN sessions ON sessions.id = text.id
-         WHERE text MATCH ? AND text.src IN ('user', 'agent') AND text.id IN ({every}) {live}
+         WHERE text MATCH ? AND {shown} AND text.id IN ({every}) {live}
          ORDER BY sessions.archived, text.rank LIMIT 400"
     );
     let any = format!("body : ({})", terms.join(" OR "));
     let terms: Vec<String> = terms.iter().map(|t| format!("body : {t}")).collect();
-    let params = std::iter::once(&any).chain(&terms);
+    let copied = json!(copied).to_string();
+    let params = [&any, &copied].into_iter().chain(&terms);
     let mut stmt = db.prepare(&sql).map_err(db_err)?;
     let mut rows = stmt
         .query(rusqlite::params_from_iter(params))

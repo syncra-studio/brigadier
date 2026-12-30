@@ -43,14 +43,11 @@ fn apply(list: &mut Vec<Line>, item: &Value) {
     }
 }
 
-/// The list as it stands: the inherited copy's ops first, then what still stands of the log.
+/// The list as it stands: a fork's past's ops first, then what still stands of the log.
 pub fn list(dir: &Path) -> Vec<Line> {
     let mut list = vec![];
-    let inherited = std::fs::read_to_string(dir.join("inherited.jsonl")).unwrap_or_default();
-    for l in inherited.lines() {
-        if let Ok(item) = serde_json::from_str::<Value>(l) {
-            apply(&mut list, &item);
-        }
+    for (_, item) in crate::fork::before(dir).unwrap_or_default() {
+        apply(&mut list, &item);
     }
     let _ = crate::rewind::read_said(dir, |item| apply(&mut list, item));
     list

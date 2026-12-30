@@ -32,7 +32,7 @@ import { latestOf, type ModelRow, samePick } from "../../../shared/session/model
 import { pickedOn, startChoice, startRoom } from "../../../shared/session/start";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
-import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
+import { begunIn, discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
 import { useRepo } from "./branch";
 import { type FormDraft, type HomeProps, HomeView } from "./view";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
@@ -345,7 +345,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
 export function StartingBubble({ id }: { id: string }) {
   const entry = useStarting().get(id);
   const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
-  const inThread = Boolean(entry && session?.items.length && session.turns.some((turn) => turn.id === entry.cid));
+  const inThread = Boolean(entry && begunIn(session, entry));
   // In the thread, Rust's row is the message: only a logged-but-not-delivered start says more.
   if (!entry || (inThread && entry.outcome !== "logged")) return null;
   // One that may have reached its agent, or is in its log, is only tried again [C75]; one whose session stays after a refusal can go.
@@ -360,7 +360,7 @@ export function StartingBubble({ id }: { id: string }) {
       </Button>
     </>
   );
-  // A fork has no message: wave 1's setup line until its thread opens with the inherited rows [D30, D160].
+  // A fork has no message: wave 1's setup line until its thread opens with the line saying where it came from [D30, D160].
   if (entry.fork) {
     if (entry.error) return <ErrorLine size="sm" error={`Couldn't fork · ${entry.error}`} actions={again} />;
     if (entry.fork.where !== "worktree") return <WorkingLine state="live">{STARTING_CONVERSATION}</WorkingLine>;

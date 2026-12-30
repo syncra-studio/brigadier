@@ -239,10 +239,10 @@ pub fn at(item: &Value) -> String {
 }
 
 /// Where an item under reference `at` stands in its session's history, oldest first, the one
-/// order its readers keep [§8]: `(0, line)` in a fork's inherited copy, then `(1, frame)` in its
+/// order its readers keep [§8]: `(0, n)` for `i<n>` in a fork's past, then `(1, frame)` in its
 /// own log. A night's decision logged late, as one held for the next pass is, stands after the
-/// frame it was made after; its `seq` names its own log's frames only, so one in an inherited
-/// copy stands where the copy put it.
+/// frame it was made after; its `seq` names its own log's frames only, so one in a fork's past
+/// stands where `n` puts it.
 pub fn place(item: &Value, at: &str) -> (u8, u64) {
     let (log, n) = match at.strip_prefix('i') {
         Some(n) => (0, n.parse().unwrap_or(0)),
@@ -253,14 +253,11 @@ pub fn place(item: &Value, at: &str) -> (u8, u64) {
     (log, made.map_or(n, |s| s.saturating_sub(1).min(n)))
 }
 
-/// Every item under its reference, oldest first: a fork's inherited copy, then what still stands of
-/// its own log.
+/// Every item under its reference, oldest first: a fork's past, then what still stands of its own
+/// log.
 pub fn each(dir: &Path, mut f: impl FnMut(&Value, String)) -> io::Result<()> {
-    let text = std::fs::read_to_string(dir.join("inherited.jsonl")).unwrap_or_default();
-    for (n, l) in text.lines().enumerate() {
-        if let Ok(item) = serde_json::from_str(l) {
-            f(&item, format!("i{n}"));
-        }
+    for (n, item) in crate::fork::before(dir)? {
+        f(&item, format!("i{n}"));
     }
     crate::rewind::read_active(dir, |item| f(item, at(item)))
 }
@@ -416,14 +413,10 @@ pub fn summary(item: &Value, on: &mut bool) -> bool {
     was
 }
 
-/// A fork's inherited copy as entries and Brigadier's own lines, by line; none for any other session.
+/// A fork's past as entries and Brigadier's own lines; none for any other session.
 pub fn inherited(dir: &Path) -> Vec<Entry> {
-    let text = std::fs::read_to_string(dir.join("inherited.jsonl")).unwrap_or_default();
     let (mut all, mut on, mut cards) = (vec![], false, Cards::default());
-    for (n, l) in text.lines().enumerate() {
-        let Ok(item) = serde_json::from_str::<Value>(l) else {
-            continue;
-        };
+    for (n, item) in crate::fork::before(dir).unwrap_or_default() {
         cards.saw(&item);
         if !summary(&item, &mut on) {
             let e = found(&item, format!("i{n}")).map(|e| pasted(dir, e));

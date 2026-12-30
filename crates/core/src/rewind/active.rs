@@ -12,6 +12,7 @@ use std::path::Path;
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Active {
     cuts: Vec<(String, u64)>,
+    /// The last frame a rewind dropped; 0 is none, never the log's first frame.
     until: u64,
     /// The inputs a rewind dropped: a note written later for a turn they began goes with it.
     #[serde(default)]
@@ -65,7 +66,10 @@ impl Active {
             let to = found.map(|(_, at)| *at).max();
             self.spans.extend(to.map(|to| (seq, to)));
             self.until = to.unwrap_or(0).max(self.until);
-            if let Some(cid) = item["cid"].as_str().filter(|_| seq <= self.until) {
+            if let Some(cid) = item["cid"]
+                .as_str()
+                .filter(|_| self.until > 0 && seq <= self.until)
+            {
                 self.dropped.push(cid.into());
             }
         }
@@ -97,7 +101,8 @@ impl Active {
             return false;
         }
         // Work history and questions go with the rewound span. Process and configuration notes still stand [D87, D105].
-        seq > self.until
+        self.until == 0
+            || seq > self.until
             || !history
                 && matches!(
                     kind,
