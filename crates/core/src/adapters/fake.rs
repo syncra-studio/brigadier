@@ -54,6 +54,7 @@ impl Adapter for Fake {
             links: &[],
             shared: &[],
             vendor: "the fake agent's vendor",
+            family: "fake",
             sign_in: &["login"],
             sign_out: &["logout"],
             kinds: &["fake"],

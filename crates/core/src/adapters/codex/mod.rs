@@ -220,6 +220,7 @@ impl Adapter for Codex {
                 "plugins",
             ],
             vendor: "OpenAI",
+            family: "gpt",
             sign_in: &["login"],
             sign_out: &["logout"],
             kinds: &["ChatGPT account", "API key"],
@@ -361,16 +362,14 @@ impl Adapter for Codex {
         let home = shell_home("CODEX_HOME", ".codex");
         Vec::from_iter(control::global_rules(&|f| home.join(f)))
     }
+    fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
+        control::SETTING_NOTES
+    }
 
     fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         let names = spawned(self, spec, resume);
-        let mut paths = rollouts(
-            &cli_home(spec, ".codex", ""),
-            &names
-                .iter()
-                .map(|id| format!("-{id}.jsonl"))
-                .collect::<Vec<_>>(),
-        );
+        let ends: Vec<_> = names.iter().map(|id| format!("-{id}.jsonl")).collect();
+        let mut paths = rollouts(&cli_home(spec, ".codex", ""), &ends);
         paths.extend(thread_files(spec, &names));
         paths
     }

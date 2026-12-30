@@ -91,9 +91,8 @@ fn probe(data: &Path, id: &str, spec: &Spec) -> io::Result<()> {
     let windows: Vec<_> = (crate::usage::of(data, b, &account).into_iter())
         .filter(|w| (w.models.as_ref()).is_none_or(|m| m.contains(&model)))
         .collect();
-    // The CLI's own word on this limit that it is the server's: Claude's for a bare 429.
-    // shortcut: its words, until its stream marks a server throttle apart.
-    let server = (f.limit.as_deref()).is_some_and(|l| l.contains("not your usage limit"));
+    // The CLI's own word on this limit that it is the server's.
+    let server = (f.limit.as_deref()).is_some_and(|l| a.throttled(l));
     let room =
         server && !windows.is_empty() && (windows.iter()).all(|w| w.used.is_some_and(|u| u < 100));
     // Or with no word from the CLI, a reading since the limit with room on a window renewed since:

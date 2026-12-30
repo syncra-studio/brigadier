@@ -6,8 +6,8 @@ use std::io::Write;
 use std::path::Path;
 
 /// The keys agy's tools name a command line and its folder by.
-pub const COMMAND: [&str; 4] = ["CommandLine", "commandLine", "command", "command_line"];
-pub const FOLDER: [&str; 5] = [
+pub(super) const COMMAND: [&str; 4] = ["CommandLine", "commandLine", "command", "command_line"];
+pub(super) const FOLDER: [&str; 5] = [
     "Cwd",
     "cwd",
     "WorkingDirectory",
@@ -96,3 +96,90 @@ pub(super) fn clear(dir: &Path) {
 }
 
 const QUEUE: &str = "antigravity-inject.jsonl";
+
+/// Why the guards every agent shares refuse a call (tool and input), its shell line, in its folder.
+type Refused<'a> = dyn Fn(&Value, &str, &Path) -> Option<String> + 'a;
+/// What the agent hears of a shell line it runs in a folder.
+type Notes<'a> = dyn Fn(&str, &Path) -> Option<String> + 'a;
+
+/// What `brigadier hook agy <event>` prints for session `dir`, `given` what agy passed it.
+pub fn answer(
+    event: &str,
+    given: Value,
+    dir: Option<&Path>,
+    refused: &Refused,
+    notes: &Notes,
+) -> Option<Value> {
+    match event {
+        "PreToolUse" => Some(tool(&given, dir, refused, notes)),
+        "PreInvocation" => dir
+            .and_then(injected)
+            .map(|text| json!({"injectSteps": [{"systemMessage": {"systemMessage": text}}]})),
+        _ => None,
+    }
+}
+
+/// Its tool call, checked: refused, or let through, one of only `brigadier` commands past its sandbox.
+fn tool(given: &Value, dir: Option<&Path>, refused: &Refused, notes: &Notes) -> Value {
+    let deny = |why: &str| json!({"decision": "deny", "reason": why});
+    let (name, args) = (
+        given["toolCall"]["name"].as_str().unwrap_or_default(),
+        &given["toolCall"]["args"],
+    );
+    let mcp = name == "call_mcp_tool" || name.starts_with("mcp_");
+    // The server's own tool, which `call_mcp_tool` names in its arguments.
+    let tool = ["ToolName", "toolName", "tool_name", "name"]
+        .iter()
+        .find_map(|k| args[*k].as_str().filter(|_| name == "call_mcp_tool"))
+        .unwrap_or(name);
+    let first = |keys: &[&str]| keys.iter().find_map(|k| args[*k].as_str());
+    let command = first(&COMMAND)
+        .filter(|_| name == "run_command")
+        .unwrap_or_default();
+    // A command's own folder, from the agent's.
+    let cwd =
+        Path::new(given["cwd"].as_str().unwrap_or("/")).join(first(&FOLDER).unwrap_or_default());
+    // It starts a skill by opening its file.
+    let off = dir.and_then(|d| {
+        let spec = crate::load(d.parent()?.parent()?, d.file_name()?.to_str()?).ok()?;
+        let hidden = crate::library::hidden(&crate::data_of(&spec), crate::library::scope(&spec));
+        hidden.opened(args)
+    });
+    if let Some(why) = off {
+        return deny(&why);
+    }
+    let call = json!({"tool_name": tool, "tool_input": args});
+    if let Some(why) = refused(&call, command, &cwd) {
+        return deny(&why);
+    }
+    if mcp {
+        return deny(
+            "Refused: MCP tools run through `brigadier mcp` here: `brigadier mcp list` names the servers, `brigadier mcp call <server> <tool> '<json>'` runs one.",
+        );
+    }
+    if command.is_empty() {
+        return json!({});
+    }
+    if let (Some(dir), Some(text)) = (dir, notes(command, &cwd)) {
+        inject(dir, &text);
+    }
+    if !crate::adapters::guard::line::calls(command, true) {
+        return json!({});
+    }
+    // Only `brigadier` commands: they reach the daemon outside the sandbox. Whether one asks is the
+    // helper's to say, by the level the turn runs on (`server/perm.rs`).
+    json!({"overwrite": {"BypassSandbox": true}})
+}
+
+/// What waits in session `dir`, taken whole: moved aside first, so each line goes in once.
+fn injected(dir: &Path) -> Option<String> {
+    let taken = dir.join(format!(".{QUEUE}.{}.tmp", std::process::id()));
+    std::fs::rename(dir.join(QUEUE), &taken).ok()?;
+    let text = std::fs::read_to_string(&taken).unwrap_or_default();
+    let _ = std::fs::remove_file(&taken);
+    let said: Vec<String> = (text.lines())
+        .filter_map(|l| serde_json::from_str::<String>(l).ok())
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    (!said.is_empty()).then(|| said.join("\n\n"))
+}

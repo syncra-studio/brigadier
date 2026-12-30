@@ -157,3 +157,31 @@ fn executable(_: &Path) -> std::io::Result<()> {
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
+
+/// Whether Claude runs this for a hook, not a Bash call.
+/// shortcut: told by `CLAUDE_PROJECT_DIR`, which Claude Code 2.1.336 sets for hooks and not Bash
+/// calls (their env is Brigadier's own list); recheck if a Bash call runs under /bin/sh.
+#[cfg(unix)]
+pub fn is_hook() -> bool {
+    std::env::var_os("CLAUDE_PROJECT_DIR").is_some()
+}
+
+/// The shells Claude would run a command under, the first there is: a hook's `/bin/sh`; a Bash
+/// call's `CLAUDE_CODE_SHELL`, else `$SHELL`, as bash or zsh, else the first zsh, then bash
+/// (code.claude.com/docs/en/env-vars).
+#[cfg(unix)]
+pub fn shells(hook: bool) -> Vec<String> {
+    if hook {
+        return vec!["/bin/sh".into()];
+    }
+    let named = |v: &str| {
+        let s = std::env::var(v).ok()?;
+        let name = Path::new(&s).file_name()?.to_str()?;
+        (name == "bash" || name == "zsh").then_some(s)
+    };
+    (named("CLAUDE_CODE_SHELL")
+        .or_else(|| named("SHELL"))
+        .into_iter())
+    .chain(["zsh".into(), "bash".into()])
+    .collect()
+}

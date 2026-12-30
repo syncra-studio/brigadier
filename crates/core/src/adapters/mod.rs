@@ -51,6 +51,8 @@ pub struct Accounts {
     pub shared: &'static [&'static str],
     /// The company whose terms the warning names.
     pub vendor: &'static str,
+    /// The word its models' names start with, which alone names none of them.
+    pub family: &'static str,
     /// Its own sign-in and sign-out, as arguments to its binary, run with `var` set.
     pub sign_in: &'static [&'static str],
     pub sign_out: &'static [&'static str],
@@ -310,6 +312,10 @@ pub trait Adapter: Sync {
     fn launched_servers(&self, spec: &Run) -> Vec<Value> {
         self.mcp_servers(spec, Path::new(&spec.cwd))
     }
+    /// The library name of the server a prompt it lists as `name` comes from; None: not its way of naming one.
+    fn prompt_server<'a>(&self, _name: &'a str) -> Option<&'a str> {
+        None
+    }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
     fn locate(&self, _run: &Run, _list: &mut [Value]) {}
     /// What `${name}` stands for in the text of the skill at `skill`, where the word is this agent's
@@ -429,6 +435,14 @@ pub trait Adapter: Sync {
     /// Whether its CLI keeps notes of its own between chats that the `memory` setting turns on and off.
     fn keeps_memory(&self) -> bool {
         true
+    }
+    /// Where a setting for every agent does less here: (setting, the words Settings adds to its line).
+    fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+    /// Whether its CLI's words for a `limit` say its server is busy, not that the account ran out.
+    fn throttled(&self, _limit: &str) -> bool {
+        false
     }
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {

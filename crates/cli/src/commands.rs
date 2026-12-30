@@ -3,7 +3,8 @@
 //! agent hasn't started in yet show it without starting a CLI [D2009, D2022]; never listed, its fixed ones
 //! [D2098]. `commands <id> reveal <name>`
 //! shows a listed one's file in Finder; `commands <id> picked <pick>` keeps a pick of the composer's `/` or `@`
-//! menu, which the menus' likely picks come from.
+//! menu, which the menus' likely picks come from;
+//! `commands <id> server <name>` names the server a listed prompt comes from.
 
 use super::{HOME_DRAFT, arg, flag};
 use brigadier_core::message::kept;
@@ -17,6 +18,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let owner = arg(args, 1)?;
     if args.get(2).map(String::as_str) == Some("picked") {
         return keep_pick(data, arg(args, 3)?);
+    }
+    // Whichever agent listed it: a chip outlives its list, and its chat's agent.
+    if args.get(2).map(String::as_str) == Some("server") {
+        let name = arg(args, 3)?;
+        let server = adapters::all().iter().find_map(|a| a.prompt_server(name));
+        return Ok(json!({"ok": true, "server": server}));
     }
     let mut login_picked = false;
     let (backend, project, listed, run, keep) = if owner == HOME_DRAFT {

@@ -46,6 +46,12 @@ fn row(name: &str, kind: &str, known: &[Value]) -> Value {
         "aliases": c["aliases"], "kind": kind, "path": null, "instant": false})
 }
 
+/// The server of a prompt it lists as `mcp__<server>__<prompt>`, by its name in the library.
+pub fn prompt_server(name: &str) -> Option<&str> {
+    let (server, _) = name.strip_prefix("mcp__")?.split_once("__")?;
+    Some(crate::library::plain(server))
+}
+
 /// Its commands as its last `initialize` answer described them.
 fn described() -> Vec<Value> {
     (std::fs::read(kept()).ok())

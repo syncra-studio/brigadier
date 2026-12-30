@@ -109,7 +109,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go, ...
         {at.page === "home" ? <Home computers={computers} go={go} {...connection} /> : null}
         {at.page === "general" ? <General /> : null}
         {at.page === "notifications" ? <Notifications /> : null}
-        {at.page === "behavior" ? <Behavior /> : null}
+        {at.page === "behavior" ? <Behavior go={go} /> : null}
         {at.page === "providers" ? <Providers go={go} /> : null}
         {at.page === "agent" ? <Agent name={at.name} /> : null}
         {at.page === "git" ? <Git /> : null}
@@ -145,7 +145,7 @@ function Home({ computers, go, paired, onConnect }: Connection & { computers: Re
   };
   useEffect(read, [pk]);
   // Another computer's settings: it comes in front, and nothing of the last one's stays shown [D61].
-  const pick = (next: string) => (focus(next), forget(), setOff(keptOf(next) ? null : undefined), setPk(next));
+  const pick = (next: string) => (focus(next), forget(), reload(forMac(next).run, undefined, true), setOff(keptOf(next) ? null : undefined), setPk(next));
   const several = Object.keys(computers).length > 1;
   const now = useSyncExternalStore(settings.subscribe, settings.get);
   const { projects } = useSyncExternalStore(lists.subscribe, lists.get);

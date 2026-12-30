@@ -204,7 +204,7 @@ export function Project({ id }: { id: string }) {
             <Choice label={W.browserProfile.label} value={activeProfile} options={profileChoices} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profileChoices.find((p) => p.value === v)?.label ?? v)} />
           </Row>
         ) : null}
-        <TextSetting label={W.branchPrefix.label} line={W.branchPrefix.line} placeholder={W.branchPrefix.none} value={project.branch_prefix ?? ""} error={failed.branch_prefix} onSave={(v) => set("branch_prefix", W.branchPrefix.label, "--branch-prefix", v.trim(), v.trim() || W.branchPrefix.none)} />
+        <TextSetting of={`project/${id}`} label={W.branchPrefix.label} line={W.branchPrefix.line} placeholder={W.branchPrefix.none} value={project.branch_prefix ?? ""} error={failed.branch_prefix} onSave={(v) => set("branch_prefix", W.branchPrefix.label, "--branch-prefix", v.trim(), v.trim() || W.branchPrefix.none)} />
         {github?.github || account ? (
           <Row label={W.github.label} line={line} error={failed.github_account}>
             <Choice

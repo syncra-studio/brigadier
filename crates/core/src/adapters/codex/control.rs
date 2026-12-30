@@ -76,6 +76,12 @@ fn rules(spec: &Run) -> (String, Vec<String>, Option<usize>) {
     (text, fallbacks, cap)
 }
 
+/// Where a setting for every agent does less on Codex.
+pub(super) const SETTING_NOTES: &[(&str, &str)] = &[(
+    "global_rules",
+    "Codex still reads its own global AGENTS.md on Windows, or when it keeps its login in your keychain.",
+)];
+
 /// The one global rule file Codex reads: its home's override, else its AGENTS.md.
 pub(super) fn global_rules(home: &dyn Fn(&str) -> PathBuf) -> Option<PathBuf> {
     [home("AGENTS.override.md"), home("AGENTS.md")]

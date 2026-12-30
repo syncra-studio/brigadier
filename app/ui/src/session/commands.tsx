@@ -151,11 +151,11 @@ export function openChip(owner: string, kind: OpenKind, id: string, command?: Sl
   if (kind === "image") return viewImage([{ name: "Image", url: urlOf(owner, id) }], 0);
   // Editable in its own tab, as the old app's composer paste [D2098].
   if (kind === "paste") return openAttachment(owner, id, name && isPasteLabel(name) ? name : PASTE_LABEL);
-  // Its page under Plugins by the library's key (one not in it lands on Plugins); a prompt, its server's: Claude's `mcp__<server>__<prompt>`,
-  // a library server there `b-<name>` (a prompt's chip from before prompts had their own kind is an "mcp" one).
+  // Its page under Plugins by the library's key (one not in it lands on Plugins); a prompt, its server's,
+  // which its agent's adapter reads from the name (one sent before prompts had their own kind is an "mcp" one).
   const listed = id.slice(id.indexOf(":") + 1);
   if (kind === "skill") return pluginPage(`skill:${plainName(listed)}`);
-  if (kind === "mcp" || kind === "prompt") return server(`server:${plainName(listed.startsWith("mcp__") ? (listed.split("__")[1] ?? "").replace(/^b-/, "") : listed)}`);
+  if (kind === "mcp" || kind === "prompt") return void daemonRun(["commands", owner, "server", listed]).then((reply) => server(`server:${plainName(reply.server ?? listed)}`));
   if (kind === "tool") {
     const [page, row] = toolPage(id) ?? [];
     if (!page || !(page === "computerUse" || page === "simulators" || SETTINGS_PAGES.some((each) => each.id === page))) return;
