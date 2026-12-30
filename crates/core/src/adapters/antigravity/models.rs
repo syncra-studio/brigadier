@@ -123,18 +123,21 @@ fn probe_acp(
     } else {
         fallback.as_path()
     };
-    let mut child = brigadier_frames::spawn::windowless(exe)
+    let mut command = brigadier_frames::spawn::windowless(exe);
+    command
         .args(&args)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
         .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    // Grouped, or ending its tree would leave agy itself, and waiting on it could take for good.
+    let mut child = brigadier_frames::spawn::grouped(&mut command)
+        .map(brigadier_frames::spawn::Tree)
         .map_err(|e| format!("Antigravity didn't start: {e}"))?;
-    let mut stdin = child.stdin.take().ok_or("no stdin")?;
-    let stdout = BufReader::new(child.stdout.take().ok_or("no stdout")?);
+    let mut stdin = child.0.stdin.take().ok_or("no stdin")?;
+    let stdout = BufReader::new(child.0.stdout.take().ok_or("no stdout")?);
     let (tx, rx) = channel::<Value>();
     thread::spawn(move || {
         for v in stdout
@@ -205,9 +208,7 @@ fn probe_acp(
             }
         }
     };
-    drop(stdin);
-    brigadier_frames::spawn::kill_tree(child.id());
-    let _ = child.wait();
+    drop((stdin, child));
     res
 }
 

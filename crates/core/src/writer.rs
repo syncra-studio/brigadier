@@ -17,11 +17,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Proposed: the user's own messages the writer reads, newest first, and each one's length.
-const ASKS: usize = 10;
-const ASK_CHARS: usize = 500;
 /// A write gives up after this; a test prompt sooner [D617].
 pub const WRITE_SECS: u64 = 60;
+/// How often a write under way looks whether it's told to stop.
+const POLL: Duration = Duration::from_millis(250);
 /// Words a failure says when the computer is offline: only then does a local model write [D1029].
 const OFFLINE: [&str; 9] = [
     "offline",
@@ -84,27 +83,6 @@ fn fail(why: impl Into<String>) -> Failure {
         sign_in: false,
         why,
     }
-}
-
-/// The user's own messages in the session at `dir`, newest first, each cut short.
-pub fn asks(dir: &Path) -> Vec<String> {
-    let mut all = vec![];
-    let _ = crate::read(dir, |item| {
-        if item["kind"] == "input"
-            && let Some(text) = item["text"].as_str().filter(|t| !t.trim().is_empty())
-        {
-            all.push(text.split_whitespace().collect::<Vec<_>>().join(" "));
-        }
-    });
-    all.dedup();
-    all.into_iter()
-        .rev()
-        .take(ASKS)
-        .map(|t| match t.chars().count() > ASK_CHARS {
-            true => t.chars().take(ASK_CHARS).collect::<String>() + "…",
-            false => t,
-        })
-        .collect()
 }
 
 /// One of Settings › Git's values as saved (the CLI's `settings` owns the keys and defaults); None unset.
@@ -286,15 +264,29 @@ pub fn remove(a: &dyn Adapter, run: &Run, id: &str, named: &[String]) -> Result<
     note(&run.dir, &json!({"id": id, "gone": true}))
 }
 
+/// `write_until`, with nothing to stop it early.
+pub fn write(
+    a: &dyn Adapter,
+    run: &Run,
+    account: &str,
+    prompt: &str,
+    active: &fs::File,
+    secs: u64,
+) -> Result<String, Failure> {
+    write_until(a, run, account, prompt, active, secs, &|| false)
+}
+
 /// One reply from `a` on a new conversation of `run` (its model, effort and account already the
 /// writer's), as a clean message. `account`: the account id the run is on, "" for the computer's own.
-pub fn write(
+/// Its agent is gone, with all it started, when this returns: after `secs`, or once `stop` says so.
+pub fn write_until(
     a: &dyn Adapter,
     run: &Run,
     account: &str,
     prompt: &str,
     _active: &fs::File,
     secs: u64,
+    stop: &dyn Fn() -> bool,
 ) -> Result<String, Failure> {
     // A linked profile that's gone is refused here too, so the CLI never makes an empty home.
     crate::account::require_available(run).map_err(fail)?;
@@ -313,26 +305,25 @@ pub fn write(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let deadline = Instant::now() + Duration::from_secs(secs);
     let mut child = brigadier_frames::spawn::grouped(&mut command)
+        .map(brigadier_frames::spawn::Tree)
         .map_err(|e| fail(format!("{} didn't start: {e}", a.label())))?;
-    let mut stdin = child.stdin.take();
-    if let (Some(input), Some(pipe)) = (&launch.input, stdin.as_mut()) {
-        let _ = pipe.write_all(input.as_bytes());
-    }
+    // Fed apart: one that never reads would hold the write past any deadline. Its stdin stays open
+    // till `fed` goes, as a helper leaves once it closes.
+    let (stdin, input) = (child.0.stdin.take(), launch.input);
+    let (fed, over) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        if let (Some(mut pipe), Some(input)) = (stdin.as_ref(), input) {
+            let _ = pipe.write_all(input.as_bytes());
+        }
+        let _ = over.recv();
+    });
     let (tx, rx) = mpsc::channel::<Option<String>>();
-    for pipe in [
-        child
-            .stdout
-            .take()
-            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
-        child
-            .stderr
-            .take()
-            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
-    ]
-    .into_iter()
-    .flatten()
-    {
+    type Pipe = Option<Box<dyn std::io::Read + Send>>;
+    let out: Pipe = child.0.stdout.take().map(|p| Box::new(p) as _);
+    let err: Pipe = child.0.stderr.take().map(|p| Box::new(p) as _);
+    for pipe in [out, err].into_iter().flatten() {
         let tx = tx.clone();
         thread::spawn(move || {
             for line in BufReader::new(pipe).lines().map_while(Result::ok) {
@@ -344,13 +335,21 @@ pub fn write(
         });
     }
     drop(tx);
-    let deadline = Instant::now() + Duration::from_secs(secs);
     let (mut id, mut named, mut said, mut text) = (None::<String>, vec![], vec![], String::new());
     let (mut ended, mut sign_in) = (0, false);
     let outcome: Result<(), String> = loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        let line = match rx.recv_timeout(left) {
+        if stop() {
+            break Err("stopped".into());
+        }
+        // Looked at before each line: output that never pauses would outlast the clock.
+        let next = match left.is_zero() {
+            true => Err(mpsc::RecvTimeoutError::Timeout),
+            false => rx.recv_timeout(left.min(POLL)),
+        };
+        let line = match next {
             Ok(Some(line)) => line,
+            Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => continue,
             Ok(None) if ended == 0 => {
                 ended += 1;
                 continue;
@@ -433,9 +432,7 @@ pub fn write(
             break done;
         }
     };
-    drop(stdin);
-    brigadier_frames::spawn::kill_tree(child.id());
-    let _ = child.wait();
+    drop((fed, child));
     // Test prompts clean up in `test_prompt.rs`; normal writers remove now.
     if let Some(id) = id.filter(|_| !run.opts.contains_key("test_prompt")) {
         let _ = remove(a, run, &id, &named);
