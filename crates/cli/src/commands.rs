@@ -151,6 +151,27 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 "kind": "skill", "path": path, "instant": false, "library": true}));
         }
     }
+    // Then the rest its chat can read, another agent's folder's too: `/` puts any in the message.
+    let (mine, rest) = (
+        json!(backend),
+        run.as_ref().map(|run| core::library::skills(run)),
+    );
+    for mut k in rest.unwrap_or_default() {
+        let Some(l) = commands.as_array_mut() else {
+            break;
+        };
+        // Another agent's bundled ones run on it alone.
+        let theirs = k["bundled"] == true && k["agent"] != mine;
+        if theirs || l.iter().any(|l| l["name"] == k["name"]) {
+            continue;
+        }
+        if k["description"].as_str().is_none_or(str::is_empty) {
+            let text = fs::read_to_string(k["path"].as_str().unwrap_or(""));
+            k["description"] = core::library::described(&text.unwrap_or_default()).into();
+        }
+        l.push(json!({"name": k["name"], "description": k["description"],
+            "kind": "skill", "path": k["path"], "instant": false}));
+    }
     // Then the other agents' short list that runs there [D54, D60].
     let cwd = run.as_ref().map(|run| PathBuf::from(&run.cwd));
     if let Some(l) = commands.as_array_mut() {
