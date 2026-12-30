@@ -46,7 +46,7 @@ fn call<B>(
 where
     B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
 {
-    zruntime::block_on(conn.call_method(Some(AVAHI), path, Some(iface), method, body))
+    zbus::block_on(conn.call_method(Some(AVAHI), path, Some(iface), method, body))
 }
 
 /// Announces under the computer's name, or "name (2)" and on while another holds it, once Avahi
@@ -54,7 +54,7 @@ where
 // shortcut: a collision after it is established (a namesake joining later) isn't followed; that
 // needs Avahi's StateChanged signal watched for the gateway's life.
 fn announce(port: u16, txt: &[u8]) -> zbus::Result<(Connection, OwnedObjectPath, String)> {
-    let conn = zruntime::block_on(
+    let conn = zbus::block_on(
         zbus::connection::Builder::system()
             .method_timeout(WAIT)
             .build(),
