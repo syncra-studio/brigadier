@@ -324,13 +324,10 @@ pub(super) fn listed(jobs: &[Value]) -> String {
         .join("\n")
 }
 
-/// The model a job runs on by the user's own choice, first in their order; None on Brigadier's pick.
+/// The model a settled job runs on by the user's own choice, the first in their order that can run;
+/// None on Brigadier's pick.
 pub(super) fn users_pick(j: &Value) -> Option<String> {
-    if j["mode"] != "yours" {
-        return None;
-    }
-    let own = j["own"].as_array().or(j["entries"].as_array());
-    let e = own?.first()?;
+    let e = Some(&j["picked"]).filter(|e| e.is_object())?;
     Some(format!("{} · {}", str_of(e, "agent"), str_of(e, "model")))
 }
 

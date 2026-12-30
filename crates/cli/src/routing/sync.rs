@@ -443,14 +443,7 @@ fn steer_one(data: &Path, sid: &str) -> bool {
         return true;
     };
     let in_flight = reconcile(data, sid, &mut state);
-    // Read saved jobs without the agents' models so daemon ticks never probe provider CLIs.
-    let saved = super::read(&data.join(FILE));
-    // A job without its mode yet has it from `current`, or who picked its model would flip.
-    let moded = |a: &Vec<Value>| !a.is_empty() && a.iter().all(|j| j["mode"].is_string());
-    let all = match saved["jobs"].as_array().is_some_and(moded) {
-        true => jobs::all(&saved, &[]),
-        false => list(&super::current(data), "jobs"),
-    };
+    let all = list(&super::current(data), "jobs");
     let now = known(data, &all);
     if in_flight && knows(&state["sent"], &now) {
         return true;

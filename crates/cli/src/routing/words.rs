@@ -91,9 +91,9 @@ pub(crate) fn said(data: &Path, t: &Value) -> String {
     let jobs = jobs::said(data, t["jobs"].as_array().map_or(&[], Vec::as_slice));
     let mut text = "Your jobs (`brigadier start --job \"<job>\" [--effort low|medium|high|max]`); each runs its first model with room:\n".to_string();
     for j in jobs::startable(&jobs) {
-        let who = match jobs::users_pick(j) {
-            Some(_) => "the user's pick: ",
-            None => "Brigadier's pick: ",
+        let who = match j["mode"] == "yours" {
+            true => "the user's pick: ",
+            false => "Brigadier's pick: ",
         };
         text += &format!(
             "  {}: {}\n    {who}{}\n{}",

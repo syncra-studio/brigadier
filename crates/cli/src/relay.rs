@@ -289,8 +289,7 @@ const RUNS: &str = "; `brigadier skill run <name>` runs it on an agent in its [ 
 /// `skill`: the list, or one whole with `args` filled in.
 pub(crate) fn skill(data: &Path, me: &str, name: Option<&str>, args: &str) -> Value {
     let (all, hidden) = skills(data, me);
-    // A skill run starts none of its own.
-    let runs = crate::workers::link(data, me).is_none_or(|l| l.asked["skill"].is_null());
+    let runs = crate::workers::link(data, me).is_none_or(|l| !l.skill_run());
     let read =
         |k: &Value| std::fs::read_to_string(k["path"].as_str().unwrap_or("")).unwrap_or_default();
     let Some(name) = name else {

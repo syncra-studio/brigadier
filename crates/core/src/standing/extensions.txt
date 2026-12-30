@@ -20,7 +20,8 @@ computer-use|skill|in Brigadier the user's desktop apps are `brigadier computer`
 simulators|running|; a phone app, if already running
 computer-use|running|; a desktop app, if already open
 computer-use|off|computer (the user's desktop apps)
-simulators|off|sim ios|android (phone apps)
+simulators|off|sim ios (iPhone apps)
+simulators|off|sim android (Android apps)
 mockups|off|mockups (looks to choose from)
 overnight|chat|  brigadier overnight  Overnight, on in this chat
 repos|chat|  brigadier repo <name>  your own copy of a repo, before your first edit there

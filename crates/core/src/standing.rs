@@ -40,6 +40,8 @@ pub struct Told {
     pub on: Vec<String>,
     /// Drawings on (Settings › Behavior): off, an agent hears nothing of them.
     pub drawings: bool,
+    /// It's a skill's own run, which starts none.
+    pub skill_run: bool,
     /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
     pub job: Option<(String, String)>,
 }
@@ -173,6 +175,10 @@ pub fn help(told: &Told, worker: bool) -> String {
         .filter(|l| !worker || !lead_only(l))
         .filter(|l| told.drawings || !crate::answer::command(l))
         .filter(|l| told.browser || !l.starts_with("  brigadier browser "))
+        .map(|l| match l.starts_with("  brigadier skill ") && told.skill_run {
+            true => l.split("; skill run").next().unwrap_or(l),
+            false => l,
+        })
         .map(|l| match l.starts_with("  brigadier offer ") && !off.is_empty() {
             true => format!("{l}\n  brigadier offer <one of these> --why \"<why>\"  off now, so offer it, once, when the task needs it: {off}\n"),
             false => format!("{l}\n"),

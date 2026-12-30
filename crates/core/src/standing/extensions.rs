@@ -75,8 +75,9 @@ pub fn off_words(on: &[String], worker: bool) -> impl Iterator<Item = &'static s
         .filter(move |[id, ..]| !worker || !for_workers(vec![(*id).into()]).is_empty())
         .map(|[.., words]| words)
         .filter(|w| {
-            let id = w.split(' ').next().and_then(crate::offer::find);
-            id.is_some_and(|f| (f.cannot)("").is_none())
+            let mut w = w.split(' ');
+            let f = w.next().and_then(crate::offer::find);
+            f.is_some_and(|f| (f.cannot)(w.next().unwrap_or("")).is_none())
         })
 }
 
@@ -138,13 +139,16 @@ fn kept(dir: &Path) -> (PathBuf, Map<String, Value>) {
 }
 
 /// Just before a launch: a conversation resumed on `backend` keeps the extensions its first launch
-/// named, so its text and prompt cache hold whatever was turned on or off since.
+/// named, so its text and prompt cache hold whatever was turned on or off since. What only this chat
+/// has is always as it is now.
 pub fn pin(run: &mut Run, backend: &str, resumed: bool) {
     let (path, mut kept) = kept(&run.dir);
     let before = kept.clone();
     let was = kept.get(backend).filter(|_| resumed);
-    if let Some(was) = was.and_then(|v| serde_json::from_value(v.clone()).ok()) {
-        run.told.on = was;
+    if let Some(was) = was.and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok()) {
+        let chat = |id: &String| !words("chat", std::slice::from_ref(id)).is_empty();
+        run.told.on.retain(chat);
+        run.told.on.extend(was.into_iter().filter(|id| !chat(id)));
     }
     kept.insert(backend.into(), run.told.on.clone().into());
     kept.insert("last".into(), run.told.on.clone().into());

@@ -10,6 +10,7 @@ pub(crate) fn text(data: &Path, me: &str, worker: bool) -> String {
         browser: crate::settings::get(data, "agent_browser") == "brigadier",
         on: core::load(data, me).map_or_else(|_| on(), |s| standing::extensions::here(data, &s)),
         drawings: core::answer::enabled(data),
+        skill_run: crate::workers::link(data, me).is_some_and(|l| l.skill_run()),
         ..Default::default()
     };
     standing::help(&told, worker)

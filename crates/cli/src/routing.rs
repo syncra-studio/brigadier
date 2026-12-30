@@ -235,6 +235,7 @@ pub fn told(data: &Path, spec: &Spec) -> Ready {
     spec.told.on = core::standing::extensions::here(data, &spec);
     spec.told.drawings = core::answer::enabled(data);
     let link = crate::workers::link(data, &spec.id);
+    spec.told.skill_run = link.as_ref().is_some_and(|l| l.skill_run());
     if !spec.naked {
         let t = current(data);
         let all = (t["jobs"].as_array().filter(|_| t["on"] == true)).map_or(&[][..], Vec::as_slice);
@@ -242,7 +243,7 @@ pub fn told(data: &Path, spec: &Spec) -> Ready {
         spec.told.jobs = jobs::for_lead(all);
         spec.told.rule_lines = rules::lines(data);
         sync::seed_told(data, &spec.id, all);
-    } else if let Some(l) = link.as_ref().filter(|l| l.asked["skill"].is_null()) {
+    } else if let Some(l) = link.as_ref().filter(|l| !l.skill_run()) {
         spec.told.job = jobs::instructions_of(data, &l.ran);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].

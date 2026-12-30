@@ -283,7 +283,7 @@ fn go(
     let flag = |k: &str| (flags.iter().find(|(f, _)| *f == k)).map(|(_, v)| v.clone());
     // A worker starts no workers, but runs a skill or connector as its lead does; a run starts none.
     let started = match link(data, me) {
-        Some(l) if l.asked["skill"].is_null() => super::ours(data, me, brief, &flag),
+        Some(l) if !l.skill_run() => super::ours(data, me, brief, &flag),
         _ => super::start(data, me, brief, &flag),
     };
     let Some(wid) = started["id"].as_str().map(String::from) else {
