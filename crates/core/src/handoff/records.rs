@@ -71,6 +71,31 @@ pub(super) fn carry_input(
     }
 }
 
+/// The messages the user deleted or took back while they waited in their agent's own inbox, by
+/// command id: no request any more. Its cancel comes between the change they asked for and that
+/// change's own reply; one a Stop cancelled or its agent refused has no such change, and stays.
+pub(super) fn withdrawn(
+    dir: &std::path::Path,
+) -> std::io::Result<std::collections::HashSet<String>> {
+    let mut asked = std::collections::HashMap::<String, String>::new();
+    let mut gone = std::collections::HashSet::new();
+    crate::archive::each(dir, |item, _| {
+        let s = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+        if item["kind"] == "input" && item["control"]["kind"] == "inbox" {
+            asked.insert(s(&item["cid"]), s(&item["control"]["of"]));
+        } else if item["kind"] == "reply" {
+            let id = s(&item["id"]);
+            if asked.remove(&id).is_none()
+                && item["error"].is_string()
+                && asked.values().any(|of| *of == id)
+            {
+                gone.insert(id);
+            }
+        }
+    })?;
+    Ok(gone)
+}
+
 /// How a frame that isn't its CLI's end ends the running turn, as the fold closes it: a stop, the
 /// agent's process gone (done only where a process a turn exits cleanly), a limit, a sign-in or a
 /// refused resume, or a lost host, said or a new host's start. `agent`: its pid and backend.

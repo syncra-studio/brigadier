@@ -129,6 +129,12 @@ pub fn next<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
     }
 }
 
+/// Another login of `backend` picked for that turn, "" the computer's [D226]; none while a turn runs.
+pub fn next_login<'a>(f: &'a Fold, backend: &str) -> Option<&'a str> {
+    let picked = f.picked.as_ref().filter(|_| f.turn.is_none());
+    picked.filter(|p| p.backend == backend)?.account.as_deref()
+}
+
 /// The backend the session runs on now.
 pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
     match f.backend.as_str() {

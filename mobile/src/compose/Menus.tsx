@@ -2,7 +2,7 @@
 // a glass list as wide as the card just over it, in the rail's place: a few likely picks, then a row for each section,
 // which a press opens. A pick is an icon, the name with the letters typed in bold, and its line in grey after it. The + is its own sheet (Plus.tsx).
 import { Spinning } from "../Loader";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { cached, keep } from "../cache";
 import { macNow, request } from "../link";
@@ -90,7 +90,9 @@ export function useCommands(id: string, fresh: unknown, opened: number, home?: {
   // Home's list is kept by what it was asked for: another agent's or project's never reads as this one's.
   const key = home ? `${id} ${home.backend} ${home.project}` : id;
   // Till its composer reads it, the list as this computer last gave it, on the device [D98].
-  const listed = useSyncExternalStore(listedOf.subscribe, () => (home && !home.backend ? (home.backend === null ? NONE : null) : (listedOf.get().get(key) ?? cached<Record<string, Command[]>>(pk, "commands")?.[key] ?? null)));
+  const all = useSyncExternalStore(listedOf.subscribe, () => (home && !home.backend ? (home.backend === null ? NONE : null) : (listedOf.get().get(key) ?? cached<Record<string, Command[]>>(pk, "commands")?.[key] ?? null)));
+  // An older computer still lists /compact, which is never offered.
+  const listed = useMemo(() => all && all.filter((each) => each.label !== "/compact"), [all]);
   // None till the computer answers, so the + sheet waits rather than says there are none.
   const [chats, setChats] = useState<Mention[] | null>(null);
   useEffect(() => {
