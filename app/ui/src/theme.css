@@ -17,8 +17,6 @@
      with while no project is open, graphite (frame-ground). */
   --color-ground: #131314;
   --color-ground-graphite: #838389;
-  /* The pill the tabs sit in (uB9LC). */
-  --color-tab-strip: rgb(0 0 0 / 25%);
   /* Menus, popovers and tooltips: opaque [D655]; the edge, the overlay ring. */
   --color-popover: #2d2d2d;
   --color-popover-edge: rgb(255 255 255 / 12%);
@@ -3240,18 +3238,14 @@
   /* Alone, it's its title's width, and grows from it and back with the first tab. */
   interpolate-size: allow-keywords;
   flex: 0 1 max-content;
-  /* Bare too, so its ends stay round while it shuts. */
-  border-radius: var(--radius-capsule);
   transition:
     flex var(--duration-session-tab) var(--ease-session-tab),
-    padding var(--duration-session-tab) var(--ease-session-tab),
-    background-color var(--duration-session-tab) var(--ease-session-tab);
+    padding var(--duration-session-tab) var(--ease-session-tab);
   &:not([data-bare]) {
     /* Its width is each tab's share (session-tab's front). */
     container: tab-list / inline-size;
     flex: 1 1 0;
     padding: 1.5px;
-    background-color: var(--color-tab-strip);
   }
   &:has(> .session-tab[data-active]) {
     --chat-least: var(--spacing-session-tab-front);
@@ -3324,9 +3318,9 @@
   text-overflow: ellipsis;
 }
 
-/* A tab, as Safari's: its capsule fill in front and while hovered (::after), a 1×16 rule on its end edge between two
-   in back (::before); its icon and title centred, 28 kept clear at its start for × and 11 at its end. Narrow, it's its
-   icon alone, and × takes the icon's place on hover. */
+/* A tab, as Safari's: a capsule, the page's own colour in front and a light fill while hovered (::after), a 1×16 rule
+   on its end edge between two in back (::before); its icon and title centred, 28 kept clear at its start for × and
+   11 at its end. Narrow, it's its icon alone, and × takes the icon's place on hover. */
 @utility session-tab {
   position: relative;
   height: 100%;
@@ -3414,7 +3408,7 @@
     opacity: 1;
   }
   &[data-active]::after {
-    background-color: var(--color-fill-active);
+    @apply space-tint;
   }
   &[data-fresh] {
     @starting-style {
@@ -3644,7 +3638,8 @@
   inset-block: 0;
   left: anchor(attr(data-start type(<custom-ident>)) left);
   right: calc(anchor(attr(data-end type(<custom-ident>)) right) - attr(data-back px, 0px));
-  z-index: -1;
+  /* Under the front tab's fill, which keeps the page's colour in a group too. */
+  z-index: -2;
   border-radius: var(--radius-capsule);
   background: var(--group-wash);
   transition: background-color var(--duration-session-tab) var(--ease-session-tab);
