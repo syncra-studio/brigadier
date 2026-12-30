@@ -252,6 +252,11 @@ impl Adapter for Antigravity {
         vec![home.join("AGENTS.md"), home.join("GEMINI.md")]
     }
 
+    /// Its notes can't be switched off, so the `memory` setting has no say.
+    fn keeps_memory(&self) -> bool {
+        false
+    }
+
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
         worker::forget(spec, resume);
         let Some(exe) = self.exe() else {

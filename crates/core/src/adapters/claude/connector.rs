@@ -4,9 +4,8 @@
 //! ToolSearch. `--tools` cuts only Claude's own tools: 2.1.336 still loads every server's.
 
 use super::super::reach::{Connectors, Reach};
-use super::super::{Adapter, cli_home};
+use super::super::{Adapter, cli_home, own_file};
 use crate::{Run, Spec};
-use brigadier_frames::system::home_path;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -60,7 +59,7 @@ impl Reach for super::Claude {
 fn connectors(spec: Option<&Run>) -> Vec<String> {
     let config = match spec.filter(|s| s.account.is_some()) {
         Some(s) => cli_home(s, ".claude", ".claude.json"),
-        None => home_path(".claude.json"),
+        None => own_file(".claude", ".claude.json", ".claude.json"),
     };
     let v: Value =
         serde_json::from_slice(&std::fs::read(config).unwrap_or_default()).unwrap_or_default();

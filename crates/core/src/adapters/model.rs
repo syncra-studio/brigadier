@@ -125,17 +125,6 @@ impl ModelInfo {
             ..Self::default()
         }
     }
-
-    /// The model of the family `name` ("opus") in `models`: the one its id, an alias, names, else the
-    /// newest by name ("Opus 5.5").
-    pub fn of_family<'a>(models: &'a [Self], name: &str) -> Option<&'a Self> {
-        let of = |m: &&Self| {
-            let (family, version) = versioned(&m.name)?;
-            (family.trim().eq_ignore_ascii_case(name)).then_some(version)
-        };
-        (models.iter().find(|m| m.id.split('[').next() == Some(name)))
-            .or_else(|| models.iter().filter(|m| of(m).is_some()).max_by_key(of))
-    }
 }
 
 /// Shared effort scale from lowest to highest, for sorting provider variants and mapping semantic

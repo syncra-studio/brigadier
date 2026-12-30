@@ -168,7 +168,7 @@ export const CONFIGURATION_WORDS = {
   },
   memory: {
     label: "Agents’ own memory",
-    description: "Each agent keeps its own notes between chats. Workers never do. OpenCode has none.",
+    description: "Each agent keeps its own notes between chats. Workers never do. OpenCode has none, and Antigravity’s can’t be switched here.",
     section: "What agents start with",
   },
   user_hooks: {

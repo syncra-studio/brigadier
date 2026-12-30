@@ -434,7 +434,7 @@ fn models(data: &Path, me: &str) -> Value {
         .filter(|g| g["unavailable"].is_null())
         .map(|g| {
             let models: Vec<Value> = (g["models"].as_array().into_iter().flatten())
-                .map(|m| json!({"id": m["id"], "efforts": m["efforts"], "default_effort": m["default_effort"], "draws": m["draws"]}))
+                .map(|m| json!({"id": m["id"], "efforts": m["efforts"], "default_effort": m["default_effort"], "images": m["images"], "draws": m["draws"]}))
                 .collect();
             json!({"agent": g["provider"], "label": g["label"], "models": models, "levels": g["levels"], "from": g["from"]})
         })

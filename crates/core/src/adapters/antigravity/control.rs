@@ -1,9 +1,9 @@
 //! Antigravity CLI launch config, stdin commands for its ACP helper, and skills.
 
 use super::super::setup::set_env;
-use super::super::{Adapter, Delivery, base_env, cli_home, denied, files, stopped};
+use super::super::{Adapter, Delivery, base_env, cli_home, denied, files, own_home, stopped};
 use crate::Run;
-use brigadier_frames::system::{home_path, s};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -44,8 +44,13 @@ pub fn usage_env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
         if let Some(parent) = dst.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Some(src) = token {
-            let _ = std::fs::copy(&src, &dst);
+        if let Some(new) = token.and_then(|src| std::fs::read(src).ok()) {
+            // Whole or not at all: another `agy` may be reading it.
+            if std::fs::read(&dst).ok().as_ref() != Some(&new) {
+                let id = brigadier_frames::system::uuid();
+                let tmp = dst.with_file_name(format!(".{id}.tmp"));
+                let _ = brigadier_frames::atomic::write_atomic_private(&dst, &tmp, &new);
+            }
         } else {
             let _ = std::fs::remove_file(&dst);
         }
@@ -353,7 +358,7 @@ pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
             folders.push((anc.join(".agent/skills"), String::new()));
         }
     }
-    let home = run.map_or_else(|| home_path(".gemini"), |sp| cli_home(sp, ".gemini", ""));
+    let home = run.map_or_else(|| own_home(".gemini"), |sp| cli_home(sp, ".gemini", ""));
     folders.push((home.join("config/skills"), String::new()));
     folders.push((home.join("antigravity-cli/skills"), String::new()));
     list.extend(files::skills_in(folders));

@@ -388,9 +388,18 @@ impl Adapter for Claude {
     fn scratch(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         cleanup::scratch_of(spec, resume)
     }
-    /// Its small model, by its family's name [D1029].
+    /// Its small model, by its family's name [D1029]: the one its id, an alias, names, else the
+    /// newest by name ("Haiku 5.5").
     fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
-        ModelInfo::of_family(models, "haiku").map(|m| m.id.clone())
+        let of = |m: &&ModelInfo| {
+            let (family, version) = super::model::versioned(&m.name)?;
+            (family.trim().eq_ignore_ascii_case("haiku")).then_some(version)
+        };
+        (models
+            .iter()
+            .find(|m| m.id.split('[').next() == Some("haiku")))
+        .or_else(|| models.iter().filter(|m| of(m).is_some()).max_by_key(of))
+        .map(|m| m.id.clone())
     }
     fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         self.cheap(current, models)

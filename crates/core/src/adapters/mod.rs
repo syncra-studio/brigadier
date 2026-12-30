@@ -430,7 +430,7 @@ pub trait Adapter: Sync {
     fn user_rules(&self) -> Vec<PathBuf>;
     /// Its plugins on at `spec`'s home: id (`<plugin>@<marketplace>`), folder, manifest in it.
     fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)>;
-    /// Whether its CLI keeps notes of its own between chats, which the `memory` setting turns on.
+    /// Whether its CLI keeps notes of its own between chats that the `memory` setting turns on and off.
     fn keeps_memory(&self) -> bool {
         true
     }

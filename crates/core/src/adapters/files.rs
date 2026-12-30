@@ -20,10 +20,10 @@ pub fn own_home(default: &str) -> PathBuf {
         .unwrap_or_else(|| home_path(default))
 }
 
-/// A CLI's home as this shell has it: its variable `var` (an added account's), else `default`
-/// under HOME.
+/// A CLI's home as this shell has it: its variable `var` (an added account's), else the computer's
+/// own login's.
 pub(super) fn shell_home(var: &str, default: &str) -> PathBuf {
-    std::env::var_os(var).map_or_else(|| home_path(default), PathBuf::from)
+    std::env::var_os(var).map_or_else(|| own_home(default), PathBuf::from)
 }
 
 /// The computer's own login's `file`: in the home its variable points at, else `default` under HOME.

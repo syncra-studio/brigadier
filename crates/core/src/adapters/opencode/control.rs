@@ -12,8 +12,8 @@ pub(super) use naked::plugins;
 
 /// The one global rule file it is given: the user's AGENTS.md, else `~/.claude/CLAUDE.md`.
 pub fn global_rules() -> Option<PathBuf> {
-    [".config/opencode/AGENTS.md", ".claude/CLAUDE.md"]
-        .map(brigadier_frames::system::home_path)
+    let claude = brigadier_frames::system::home_path(".claude/CLAUDE.md");
+    [super::config_home().join("AGENTS.md"), claude]
         .into_iter()
         .find(|p| p.is_file())
 }

@@ -51,7 +51,7 @@ pub const PEER_HEAD: &str = "[From session ";
 /// The line every session loads, its byte cap checked by `scripts/limits` [D2025].
 pub const LINE: &str = include_str!("agent-line.txt");
 
-pub use crate::standing::{COMMITS, HELP, LEAD, lead_only, standing};
+pub use crate::standing::{COMMITS, HELP, LEAD, standing};
 
 pub mod budget;
 mod limits;
