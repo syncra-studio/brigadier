@@ -4,7 +4,7 @@
 //! `cypress run`) and plain requests (`curl`, `wget`) stay the agent's.
 
 /// Browsers by their program's or app's name, lowercased.
-const BROWSERS: [&str; 20] = [
+pub const BROWSERS: [&str; 20] = [
     "safari",
     "google chrome",
     "google-chrome",

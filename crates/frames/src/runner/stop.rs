@@ -72,13 +72,6 @@ impl Runner {
         }
         let _ = self.append(log::STOPPED, note.to_string().as_bytes(), true);
         let groups = self.groups();
-        let live = |groups: &Groups| {
-            let all = procs::all();
-            groups
-                .iter()
-                .map(|&(g, s)| procs::group(&all, g, s).len())
-                .sum::<usize>()
-        };
         // What its tools ran that left its jobs goes back first, while their shells still run;
         // a look that may have left one out is tried once more, both by 4 s, so the kill's 4 s
         // still fit in its caller's 10 (owner.rs) [D179].
@@ -90,6 +83,26 @@ impl Runner {
         let placed = true;
         #[cfg(windows)]
         self.polite();
+        let left = match self.browsers.get() {
+            Some(browsers) => self.stop_sign_in(browsers, grace_ms),
+            None => self.stop_groups(groups, grace_ms),
+        };
+        let mut done = json!({"ok": left == 0 && placed, "left": left, "ms": started.elapsed().as_millis() as u64});
+        // Never a clean Stop while what a tool left may still run outside its jobs.
+        if !placed {
+            done["unplaced"] = true.into();
+        }
+        done
+    }
+
+    fn stop_groups(&self, groups: Groups, grace_ms: u64) -> usize {
+        let live = |groups: &Groups| {
+            let all = procs::all();
+            groups
+                .iter()
+                .map(|&(g, s)| procs::group(&all, g, s).len())
+                .sum::<usize>()
+        };
         for &(g, s) in &groups {
             procs::term_group(g, s);
         }
@@ -115,12 +128,40 @@ impl Runner {
             .unwrap()
             .retain(|&(g, s)| !procs::group(&all, g, s).is_empty());
         (self.watch)(&self.groups.lock().unwrap());
-        let mut done = json!({"ok": left == 0 && placed, "left": left, "ms": started.elapsed().as_millis() as u64});
-        // Never a clean Stop while what a tool left may still run outside its jobs.
-        if !placed {
-            done["unplaced"] = true.into();
+        left
+    }
+
+    /// A cold browser can inherit the sign-in's group. Stop the CLI and helpers individually,
+    /// then forget the group so neither the watchdog nor the next Stop takes the browser too.
+    pub(super) fn stop_sign_in(&self, browsers: &[String], grace_ms: u64) -> usize {
+        let mut groups = self.groups.lock().unwrap();
+        let live = || {
+            let all = procs::all();
+            groups
+                .iter()
+                .flat_map(|&(g, s)| sign_in_tasks(procs::group(&all, g, s), g, browsers))
+                .collect::<Vec<_>>()
+        };
+        let mut tasks = live();
+        let grace = Instant::now() + Duration::from_millis(grace_ms);
+        let deadline = grace + Duration::from_secs(2);
+        for p in &tasks {
+            procs::term_checked(p.pid, p.start_us);
         }
-        done
+        while !tasks.is_empty() && Instant::now() < deadline {
+            if Instant::now() >= grace {
+                for p in &tasks {
+                    procs::kill_checked(p.pid, p.start_us);
+                }
+            }
+            thread::sleep(Duration::from_millis(25));
+            tasks = live();
+        }
+        if tasks.is_empty() {
+            groups.clear();
+            (self.watch)(&groups);
+        }
+        tasks.len()
     }
 
     /// Puts back what this session's tools left outside its jobs, by `by`, its detached work going
@@ -131,4 +172,32 @@ impl Runner {
         self.forks.sighted(detached);
         complete
     }
+}
+
+/// Preserve the whole browser tree, including its rendering and utility processes.
+fn sign_in_tasks(
+    mut members: Vec<procs::Proc>,
+    leader: i32,
+    browsers: &[String],
+) -> Vec<procs::Proc> {
+    let mut keep = std::collections::HashSet::new();
+    for p in &members {
+        if p.pid == leader || keep.contains(&p.pid) {
+            continue;
+        }
+        let Some(exe) = procs::exe(p.pid) else {
+            continue;
+        };
+        let path = exe.to_string_lossy();
+        let name = procs::program_name(&path).trim_end_matches("-bin");
+        if browsers
+            .iter()
+            .any(|b| name.eq_ignore_ascii_case(b) || path.eq_ignore_ascii_case(b))
+        {
+            keep.insert(p.pid);
+            keep.extend(procs::descendants(&members, p.pid).iter().map(|c| c.pid));
+        }
+    }
+    members.retain(|p| !p.zombie && !keep.contains(&p.pid));
+    members
 }
