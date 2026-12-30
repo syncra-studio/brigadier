@@ -345,11 +345,15 @@ pub(crate) fn line(whole: &str) -> String {
         "/usr/bin/",
         "/usr/local/bin/",
         "/opt/homebrew/bin/",
-        "C:\\Windows\\",
-        "C:\\Program Files\\",
     ];
+    // Windows writes its folder in any case, and an agent may double each backslash.
+    let windows = ["c:\\windows\\", "c:\\program files\\"];
     let known = shell.is_some_and(|s| {
-        !s.contains("..") && (!s.contains(['/', '\\']) || system.iter().any(|d| s.starts_with(d)))
+        let plain = s.replace("\\\\", "\\").to_ascii_lowercase();
+        !s.contains("..")
+            && (!s.contains(['/', '\\'])
+                || system.iter().any(|d| s.starts_with(d))
+                || windows.iter().any(|d| plain.starts_with(d)))
     });
     match known {
         true => typed_line(whole).trim().into(),
