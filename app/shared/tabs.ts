@@ -42,8 +42,8 @@ export function tabName(tab: { kind: string; target?: string | null }): string {
   return tab.kind === "pr" ? prTabName(target) : baseName(target);
 }
 
-/** A terminal tab's name among its chat's `tabs`: numbered in their order when there are several. */
-export function terminalName(id: string, tabs: readonly { id: string; kind: string }[]): string {
-  const ids = tabs.filter((tab) => tab.kind === "terminal").map((tab) => tab.id);
+/** A terminal tab's name among its chat's `tabs`: numbered as they were opened when there are several, so moving one renames none. */
+export function terminalName(id: string, tabs: readonly { id: string; kind: string; made?: number }[]): string {
+  const ids = tabs.filter((tab) => tab.kind === "terminal").sort((a, b) => (a.made ?? 0) - (b.made ?? 0)).map((tab) => tab.id);
   return ids.length > 1 && ids.includes(id) ? `${TERMINAL_WORDS.name} ${ids.indexOf(id) + 1}` : TERMINAL_WORDS.name;
 }
