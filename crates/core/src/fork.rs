@@ -388,7 +388,7 @@ fn build(
         fs::create_dir_all(&cwd)?;
         vec![]
     };
-    let (to, past) = source::keep(&src.dir, &new.dir, ask.at)?;
+    let past = source::keep(&src.dir, &new.dir, ask.at)?;
     // The messages' files are the fork's own, so its hand-off names ones that outlive the source.
     let ids =
         (past.iter()).flat_map(|item| item["parts"]["files"].as_array().into_iter().flatten());
@@ -413,7 +413,7 @@ fn build(
         .take_while(|c| *c != ask.at)
         .collect();
     inherited.push(ask.at);
-    op.record = json!({"fork": ask.fork, "source": src.id, "at": ask.at, "to": to,
+    op.record = json!({"fork": ask.fork, "source": src.id, "at": ask.at,
         "where": worktree.then_some("worktree"), "summary": true, "leftOut": left_out,
         "backend": op.backend, "account": op.account, "inherited": inherited, "cwd": src.cwd});
     rf::write(src, op, "made")?;
