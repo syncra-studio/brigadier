@@ -257,8 +257,7 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
         .map(|(key, note)| (key.to_string(), (*note).into()))
         .collect();
     if !a.keeps_memory() {
-        (notes.entry("memory"))
-            .or_insert_with(|| format!("{} has none.", a.label()).into());
+        (notes.entry("memory")).or_insert_with(|| format!("{} has none.", a.label()).into());
     }
     json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "plain_label": intro.plain_label, "requirement": intro.requirement, "connected_note": intro.connected_note, "install": a.install().is_some(),
         "sign_in": a.sign_in().map(|(label, _)| label), "sign_in_prompts": a.sign_in_prompts(), "setup": setup_state(data, a),
