@@ -464,11 +464,16 @@ pub(super) fn codec_changed(data: &Path) {
         lock(&LAST).get_or_insert_default().remove(&stream);
         req["watch"] = stream.as_str().into();
         req["op"] = "unwatch".into();
-        let result =
-            helper::call(data, &|| true, req.clone(), Duration::from_secs(20)).and_then(|_| {
-                req["op"] = "watch".into();
-                helper::call(data, &|| true, req, Duration::from_secs(20))
-            });
+        let result = helper::call(
+            data,
+            &|| true,
+            req.clone(),
+            std::time::Duration::from_secs(20),
+        )
+        .and_then(|_| {
+            req["op"] = "watch".into();
+            helper::call(data, &|| true, req, std::time::Duration::from_secs(20))
+        });
         if let Err(error) = result {
             event(json!({"ev": "ended", "watch": stream, "error": error}));
         } else if !lock(&WATCHES)
