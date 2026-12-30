@@ -259,7 +259,14 @@ impl Adapter for Antigravity {
     }
 
     fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
-        &[("memory", "Antigravity’s can’t be switched here.")]
+        // agy 1.6.4 has no switch for the rule files it reads itself.
+        &[
+            ("memory", "Antigravity’s can’t be switched here."),
+            (
+                "project_rules",
+                "Antigravity reads AGENTS.md and GEMINI.md either way.",
+            ),
+        ]
     }
 
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
