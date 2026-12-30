@@ -242,14 +242,14 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize, mut lend: usize) -> Strin
     // Rulings and card answers keep at least half of Section 1 so kept lines never crowd them out.
     let room = pinned_full.min(cap / 2);
     let base = cap.saturating_sub(room);
-    let kept: Vec<String> = crate::keeps::list(&spec.dir)
+    let kept: Vec<(u64, String)> = crate::keeps::list(&spec.dir)
         .into_iter()
         .map(|l| {
             let t = match l.ts {
                 0 => String::new(),
                 ts => format!(" {}", records::when(ts)),
             };
-            format!("- [kept{t}] {}\n", l.text.trim())
+            (l.ts, format!("- [kept{t}] {}\n", l.text.trim()))
         })
         .collect();
     // A message this long stays whole while the fact bank can lend the room.
@@ -464,18 +464,26 @@ fn put_pinned(out: &mut String, pinned: &[Pin], left: usize, id: &str, p: &Past)
     }
 }
 
-/// The newest of `lines` that fit `left` characters into `out`, oldest first, after a clear marker
-/// for those before them; what's left.
-fn put(out: &mut String, lines: &[String], left: usize) -> usize {
-    let (mut from, mut used) = (lines.len(), 0);
-    while from > 0 && used + lines[from - 1].len() <= left {
-        from -= 1;
-        used += lines[from].len();
+/// The newest written of `lines`, `(ts, line)`, that fit `left` characters into `out`, in their own
+/// order, after a clear marker for the older ones; what's left.
+fn put(out: &mut String, lines: &[(u64, String)], left: usize) -> usize {
+    // By when each was last written: one replaced in place is as new as its new words.
+    let mut held: Vec<usize> = (0..lines.len()).collect();
+    held.sort_by_key(|&i| std::cmp::Reverse((lines[i].0, i)));
+    let mut used = 0;
+    let fits = held.iter().take_while(|&&i| {
+        used += lines[i].1.len();
+        used <= left
+    });
+    held.truncate(fits.count());
+    held.sort_unstable();
+    let older = lines.len() - held.len();
+    if older > 0 {
+        *out += &format!("({older} older kept lines omitted: `brigadier keep` lists them)\n");
     }
-    if from > 0 {
-        *out += &format!("({from} older kept lines omitted: `brigadier keep` lists them)\n");
-        used = left;
+    held.iter().for_each(|&i| *out += &lines[i].1);
+    match older {
+        0 => left - used,
+        _ => 0,
     }
-    *out += &lines[from..].concat();
-    left - used
 }

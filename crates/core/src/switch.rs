@@ -205,8 +205,9 @@ pub fn switch(
     if let Some(m) = to.model {
         run.model = Some(m.into());
     }
-    if let Some(e) = to.effort {
-        run.effort = Some(e.into());
+    // An automatic move to another agent's model never takes the effort last used there.
+    if to.effort.is_some() || auto && to.backend != from {
+        run.effort = to.effort.map(String::from);
     }
     if let Some(p) = pick {
         (run.effort, run.fast) = (p.effort.clone(), p.fast);

@@ -80,6 +80,8 @@ fn past(spec: &Spec) -> io::Result<Past> {
     let mut given = std::collections::HashMap::<String, (String, String, String, bool)>::new();
     // The messages the next turn takes, unfinished inputs carried from a cut/failed turn, and whether one runs.
     let (mut waiting, mut carried, mut running) = (vec![], vec![], false);
+    // Asked to hand over, until the input that carries it on: a turn ended so is no answer.
+    let mut asked = false;
     // The agent's process, by pid and backend.
     let mut agent = (None, String::new());
     // Inside a stop (Brigadier's own: a rebirth, a picked model or level, the guard; or the
@@ -140,6 +142,10 @@ fn past(spec: &Spec) -> io::Result<Past> {
             return;
         }
         records::carry_input(item, &mut waiting, &mut carried);
+        if item["kind"] == "input" && c.is_null() {
+            let ask = (item["cid"].as_str()).is_some_and(|c| c.starts_with(crate::rebirth::ASK));
+            asked = ask || asked && item["steer"] == true;
+        }
         // A fork's inherited copy ran in the session it came from.
         let own = !at.starts_with('i');
         let cid = |k: &str| item[k].as_str().unwrap_or("").to_string();
@@ -171,7 +177,7 @@ fn past(spec: &Spec) -> io::Result<Past> {
                 let how = match cutting.as_str() {
                     "user" | "pause" | "lead" => "stopped",
                     "" if item["ok"] == false => "failed",
-                    "" => "done",
+                    "" if !asked => "done",
                     _ => "cut",
                 };
                 records::end(&mut p.turns, &mut running, how, &mut carried);

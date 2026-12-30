@@ -213,7 +213,7 @@ pub fn handed(f: &Fold) -> bool {
         let ids = [&l["id"], &l["of"]];
         let carried = |id: &&Value| id.as_str().is_some_and(|id| f.carried.contains_key(id));
         l["outcome"] == "done"
-            && l["halted"] != true
+            && l["left"] != true
             && runs(f, l)
             && ids.iter().any(|id| asked(f, id))
             && !ids.iter().any(carried)

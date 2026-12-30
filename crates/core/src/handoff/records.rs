@@ -61,6 +61,7 @@ pub(super) fn carry_input(
         carried.clear();
     } else if !carried.is_empty()
         && (item["retry_of"].is_string()
+            || item["cid"].as_str().is_some_and(|c| c.starts_with("rb-"))
             || matches!(
                 item["switch"]["why"].as_str(),
                 Some("limited" | "cut" | "switched")

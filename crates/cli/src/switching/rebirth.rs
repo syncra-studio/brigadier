@@ -126,8 +126,13 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let first = std::cell::Cell::new(true);
     let call = |mut req: Value| {
         let writes = matches!(req["op"].as_str(), Some("input" | "spawn"));
-        if req["if_len"].is_null() && writes && first.replace(false) {
-            req["if_len"] = len.into();
+        if writes && first.replace(false) {
+            if req["if_len"].is_null() {
+                req["if_len"] = len.into();
+            } else if core::rebirth::due(&spec, &core::fold(&spec.dir, true)?.fold).is_none() {
+                // The send read the log again for its own guard: a Stop since `len` still wins.
+                return Ok(json!({"ok": false, "result": "refused", "error": "not_due"}));
+            }
         }
         owner::call(data, id, req)
     };
