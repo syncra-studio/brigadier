@@ -46,7 +46,7 @@ pub(super) const STATELESS: &str = "2026-07-28";
 
 enum Way {
     Pipe { child: Child, stdin: ChildStdin },
-    Http(http::Link),
+    Http(Box<http::Link>),
 }
 
 struct Conn {

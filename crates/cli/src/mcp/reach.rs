@@ -36,7 +36,7 @@ pub(super) fn reach(
         if old {
             link.old(&heard)?;
         }
-        return Ok((Way::Http(link), heard));
+        return Ok((Way::Http(Box::new(link)), heard));
     }
     let command = server["command"].as_str().filter(|c| !c.is_empty());
     let command = command.ok_or_else(|| format!("{name} has no command or url"))?;

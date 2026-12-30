@@ -31,8 +31,8 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
         .and_then(|s| core::library::scope(s).map(String::from));
     let cwd = (spec.as_ref()).map_or_else(PathBuf::new, |s| core::standing::rules::home(s).0);
     // An untrusted project's folder is never read [D166].
-    let folder = Some(cwd.as_path())
-        .filter(|_| !spec.as_ref().is_some_and(|s| core::projects::held(data, s)));
+    let held = spec.as_ref().is_some_and(|s| core::projects::held(data, s));
+    let folder = (!held).then_some(cwd.as_path());
     let plugins = adapters::user_hooks();
     // What a chat's text can name, from its own folder and accounts, before what each agent listed.
     let reads = (spec.as_ref()).map_or_else(Vec::new, core::library::skills);

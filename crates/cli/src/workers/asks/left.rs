@@ -263,10 +263,11 @@ fn unbuilt_if(data: &Path, wid: &str, keep_slot: bool) -> io::Result<bool> {
     let built = core::session::built(data, &spec)?;
     if !built.is_empty() {
         // Setup runs as an agent starts: the next message must start it.
-        if live.child.is_some() && spec.dir.join("setup.exit").exists() {
-            if f.pending.wakes() || !f.agents.is_empty() || !quiet::stop(data, wid)? {
-                return Ok(false);
-            }
+        if live.child.is_some()
+            && spec.dir.join("setup.exit").exists()
+            && (f.pending.wakes() || !f.agents.is_empty() || !quiet::stop(data, wid)?)
+        {
+            return Ok(false);
         }
         core::session::unbuild(&spec, &built)?;
     }
