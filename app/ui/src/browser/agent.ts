@@ -478,7 +478,7 @@ async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result 
       if (!isWindow(id)) signInCleared(tab);
     } else {
       const at = { ...found, window: isWindow(id) }, { saved, goesOn } = await atStop(driver, at);
-      if (saved) return { stopped: null, vaultSite: found.site };
+      if (saved) return { stopped: null, vaultSite: found.origin };
       // The page's own word of it (signInSeen) may have stopped the agent meanwhile.
       if (!goesOn) stop = stopAgent(tab, at) ? found : askedOf(tab);
     }

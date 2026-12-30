@@ -121,6 +121,9 @@ pub(crate) struct Link {
     /// The user paused it: its queue holds, and it reports nothing until Resume [D3041].
     #[serde(default)]
     pub paused: bool,
+    /// When the schedule whose run it worked for was deleted (ms), the user's own turn in it kept.
+    #[serde(default)]
+    pub unscheduled: u64,
     /// A reviewer's mark, or a reviewed worker's review (`review.rs`) [D3026].
     #[serde(default)]
     pub review: Value,

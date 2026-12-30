@@ -1,7 +1,7 @@
 //! When each session's turn last ended: a call begun before it goes no further [D907].
 
 use super::super::lock;
-use super::{LINE, MINE};
+use super::{LINE, Line, MINE};
 use brigadier_frames::log::now_ms;
 use serde_json::Value;
 use std::cell::Cell;
@@ -42,6 +42,11 @@ pub(in crate::computer) fn taken() -> bool {
         .now
         .as_ref()
         .is_some_and(|n| n.0 != MINE.get().0)
+}
+
+/// Whether the user's pause holds this call of `me`'s: never one putting back what it cleared.
+pub(super) fn pauses(l: &Line, me: &str) -> bool {
+    l.paused.contains(me) && !crate::computer::UNDOING.get()
 }
 
 /// Session `id`'s turn ended at `finished` (ms; 0: now), heard maybe late.

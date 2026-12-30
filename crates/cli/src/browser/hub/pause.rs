@@ -80,17 +80,17 @@ pub(super) fn answers_itself(level: &str, asked: &Value, before: Option<&Value>)
         .then(|| json!({"generation": asked["generation"], "url": asked["url"], "for": all}))
 }
 
-/// What agent `me` does at `stop`, a page only the user goes through `{kind, site, window}`: `saved`,
+/// What agent `me` does at `stop`, a page only the user goes through `{kind, origin, window}`: `saved`,
 /// the vault holds a login for it to fill; `goesOn`, it signs in itself, by its level now and
 /// Settings › Brigadier Vault. Google's refusal stops every level.
 pub(super) fn sign_in(data: &Path, me: &str, stop: &Value) -> Value {
     let level = core::load(data, me).ok().and_then(|s| s.level);
-    let site = stop["site"].as_str().unwrap_or("");
+    let origin = stop["origin"].as_str().unwrap_or("");
     let saved = stop["kind"] == "signIn"
         && stop["window"] != true
-        && !site.is_empty()
+        && !origin.is_empty()
         && vault::access(data) != "off"
-        && vault::for_origin(data, &format!("https://{site}")).is_ok_and(|i| !i.is_empty());
+        && vault::for_origin(data, origin).is_ok_and(|i| !i.is_empty());
     let goes_on = stop["kind"] != "rejected"
         && level.as_deref().is_some_and(signs_in)
         && crate::settings::read(data)["vault_agent_access"] != "off";

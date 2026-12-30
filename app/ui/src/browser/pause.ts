@@ -14,7 +14,7 @@ import { agentShields } from "./overlay";
  * A page only the user goes through: a sign-in, a captcha or Google's refusal (main's browser/browserSignInRules.ts),
  * or what the agent asked the user to do in its tab (`brigadier browser ask`, its words in `what`).
  */
-export type SignInStop = { kind: "signIn" | "captcha" | "rejected" | "ask"; site: string; key: string; window?: boolean; what?: string };
+export type SignInStop = { kind: "signIn" | "captcha" | "rejected" | "ask"; site: string; origin?: string; key: string; window?: boolean; what?: string };
 type Asked = SignInStop & { driver: string; used?: boolean };
 type Pause = { paused: Record<string, string>; devtools: Record<string, true>; asked: Record<string, Asked> };
 let state: Pause = { paused: {}, devtools: {}, asked: {} };

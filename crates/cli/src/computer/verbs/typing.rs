@@ -3,7 +3,7 @@
 
 use super::act::{act, token, wait_for_user};
 use super::apps::app_of;
-use super::{Sess, Words, call, cap, refuse, save, still, window};
+use super::{Sess, Words, call, cap, holder, refuse, save, still, window};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -252,7 +252,12 @@ fn restore(
     crate::computer::settle();
     let by = Instant::now() + BACK;
     let here = || here() || Instant::now() < by;
-    match still::undo(|| put_back(data, me, s, field, old, &here)) {
+    // A pause or a card let the computer go: taken again first, so no other chat types meanwhile.
+    let back = still::undo(|| {
+        holder::pick_up(data, me, &Vec::new, &here).map_err(|_| "another chat has the computer")?;
+        put_back(data, me, s, field, old, &here)
+    });
+    match back {
         Ok(()) => " Its old text is put back.".to_string(),
         Err(why) => cap(&format!(
             " Its old text isn't put back: {why}. Read it; it was \"{old}\"."

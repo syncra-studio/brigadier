@@ -303,8 +303,7 @@ pub(crate) fn waited(
         return Err(Fail::NotSent(why));
     }
     // A paused chat's input holds here, the last check before it's sent, as Stop's does above.
-    let holds = !cursor::looks(name) && !UNDOING.get();
-    if let Some(me) = args["session"].as_str().filter(|_| holds) {
+    if let Some(me) = args["session"].as_str().filter(|_| !cursor::looks(name)) {
         verbs::holder::hold(data, me, &|| !cancel()).map_err(Fail::NotSent)?;
     }
     let answer = send(

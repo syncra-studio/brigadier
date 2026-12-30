@@ -403,6 +403,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
             asked: r.asked.clone(),
             last: Value::Null,
             paused: false,
+            unscheduled: 0,
             review: r.review.clone(),
         };
         write_json(&dir.join("worker.json"), &l)?;

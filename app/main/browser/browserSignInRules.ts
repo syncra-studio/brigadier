@@ -2,8 +2,9 @@
 // so a test can read them. Agents never go through these (the app's browser/sign-in.ts stops them first).
 
 export type SignInKind = "signIn" | "captcha" | "rejected";
-/** `key` says when two stops are the same one: after the user's Continue the tab isn't stopped for it again. */
-export type SignInStop = { kind: SignInKind; site: string; key: string; window?: boolean };
+/** `key` says when two stops are the same one: after the user's Continue the tab isn't stopped for it again.
+ * `origin` is a sign-in page's own, which a saved login must match. */
+export type SignInStop = { kind: SignInKind; site: string; origin?: string; key: string; window?: boolean };
 
 /** Hosts that ask for an address on one page and a password on the next, so the first has no field to find. */
 const SIGN_IN_HOSTS = new Set(["accounts.google.com", "login.microsoftonline.com", "login.live.com", "appleid.apple.com", "idmsa.apple.com"]);
@@ -20,7 +21,7 @@ const parsed = (url: string): URL | null => {
 
 export const signInStop = (url: URL | string): SignInStop | null => {
   const address = typeof url === "string" ? parsed(url) : url;
-  return address && { kind: "signIn", site: address.host, key: `signIn ${address.origin}` };
+  return address && { kind: "signIn", site: address.host, origin: address.origin, key: `signIn ${address.origin}` };
 };
 
 const captchaStop = (address: URL): SignInStop => ({ kind: "captcha", site: address.host, key: `captcha ${address.origin}${address.pathname}` });

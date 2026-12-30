@@ -269,12 +269,19 @@ pub(crate) fn end_all(data: &Path, id: &str, by: &str) -> io::Result<()> {
 }
 
 /// A deleted schedule's run in `id` ends: its workers with it, but one in a turn of the user's own,
-/// and all below that one.
+/// and all below that one. What the kept one still owes the run wakes no lead (`report`).
 pub(crate) fn end_run(data: &Path, id: &str) -> io::Result<()> {
     let users = |w: &String| {
         core::fold(&core::session_dir(data, w), true).is_ok_and(|f| result::told::asking(&f.fold))
     };
-    let kept: Vec<String> = (working(data, id).into_iter().filter(users))
+    let theirs: Vec<String> = working(data, id).into_iter().filter(users).collect();
+    for w in &theirs {
+        relink(data, w, |l| {
+            l.unscheduled = brigadier_frames::log::now_ms();
+            true
+        })?;
+    }
+    let kept: Vec<String> = (theirs.into_iter())
         .flat_map(|w| [below_ids(data, &w), vec![w]].concat())
         .collect();
     end_rest(data, id, "user", &kept)
