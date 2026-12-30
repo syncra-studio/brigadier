@@ -113,7 +113,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   });
   // Its own Thinking under a new message when the thread draws none: a running or held turn's line is the thread's [D170].
   const newest = shown.at(-1);
-  const own = newest && newest.stuck === undefined && !(last?.status === "running" || (last?.held && row?.holding)) ? liveLine(row?.state) : null;
+  const own = newest && newest.stuck === undefined && !(last?.status === "running" || (last?.held && row?.holding)) ? liveLine(row?.state, row?.optimizing) : null;
   // The turn's own line then takes this one's place under the same keys, so it doesn't fade in twice.
   const under = own && (
     <View key={activity ? "live" : "progress"} style={{ paddingTop: space(3), gap: space(3) }}>

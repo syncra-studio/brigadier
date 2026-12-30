@@ -8,7 +8,11 @@
  "claude-opus-5-5": {"input": 4.00, "cache_read": 0.20, "cache_write": 5.00, "cache_write_1h": 8.00, "output": 20.00, "_source": "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing"},
  "claude-fable-5-2": {"input": 8.00, "cache_read": 0.20, "cache_write": 10.00, "cache_write_1h": 16.00, "output": 40.00, "_source": "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing"},
  "gpt-6.2-sol": {"input": 2.00, "cache_read": 0.10, "cache_write": 2.50, "output": 10.00, "long_context_over_tokens": 272000, "long_input": 4.00, "long_cache_read": 0.20, "long_cache_write": 5.00, "long_output": 15.00, "_source": "https://developers.openai.com/api/docs/models/gpt-6.2-sol"},
+ "gpt-6.1-terra": {"input": 1.00, "cache_read": 0.05, "cache_write": 1.25, "output": 5.00, "long_context_over_tokens": 272000, "long_input": 2.00, "long_cache_read": 0.10, "long_cache_write": 2.50, "long_output": 7.50, "_checked": "2026-12-30", "_source": "https://models.dev/api.json"},
  "gpt-6-luna": {"input": 0.10, "cache_read": 0.01, "cache_write": 0.125, "output": 0.50, "long_context_over_tokens": 272000, "long_input": 0.20, "long_cache_read": 0.02, "long_cache_write": 0.25, "long_output": 0.75, "_source": "https://developers.openai.com/api/docs/models/gpt-6-luna"},
  "gemini-4-neon": {"input": 3.00, "cache_read": 0.15, "cache_write": null, "output": 15.00, "_source": "https://aistudio.google.com/docs/pricing#gemini-4-neon"},
+ "gemini-4-hydrogen": {"input": 0.30, "cache_read": 0.03, "cache_write": null, "output": 1.80, "_checked": "2026-12-30", "_source": "https://models.dev/api.json"},
+ "gemini-helium": {"input": 1.50, "cache_read": 0.075, "cache_write": null, "output": 7.50, "_checked": "2026-12-30", "_source": "https://models.dev/api.json"},
+ "gemini-4-helium": {"input": 1.50, "cache_read": 0.075, "cache_write": null, "output": 7.50, "_checked": "2026-12-30", "_source": "https://models.dev/api.json"},
  "aliases": {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6", "fable": "claude-fable-5-2"}
 }

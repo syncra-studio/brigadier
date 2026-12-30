@@ -1,6 +1,7 @@
 //! Claude Code: one long-lived `claude -p` per session reading stream-json from stdin, with its
 //! control channel beside the messages [D159]. Frame names per its public CLI docs and observed output.
 
+mod ask;
 mod cleanup;
 mod commands;
 pub mod connector;
@@ -105,6 +106,13 @@ impl Adapter for Claude {
                     .into(),
             ),
         }
+    }
+
+    fn can_ask_once(&self) -> bool {
+        true
+    }
+    fn ask_once(&self, spec: &Run, cwd: &Path, system: &Path, text: &str, secs: u64, stop: &std::sync::atomic::AtomicBool) -> Option<super::AskResult> {
+        Some(ask::ask_once(spec, &self.exe()?, cwd, system, text, secs, stop))
     }
 
     /// `claude auth status` exits 0 when signed in and says how in its JSON. No key variable is

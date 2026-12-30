@@ -2,6 +2,7 @@
 //! never the owner's own service [D86, D159]. It uses OpenCode's own store, so a key the user saved there
 //! works in every session, and delete removes the session through OpenCode itself [D35, D89].
 
+mod ask;
 mod commands;
 mod control;
 mod events;
@@ -167,6 +168,13 @@ impl Adapter for OpenCode {
         (usual.into_iter().chain(kept.lines()))
             .map(String::from)
             .collect()
+    }
+
+    fn can_ask_once(&self) -> bool {
+        true
+    }
+    fn ask_once(&self, spec: &Run, cwd: &Path, system: &Path, text: &str, secs: u64, stop: &std::sync::atomic::AtomicBool) -> Option<super::AskResult> {
+        Some(ask::ask_once(spec, &self.exe()?, cwd, system, text, secs, &self.keys(), stop))
     }
 
     /// Signed in means a saved account (`auth list`); usable means `models` lists something for

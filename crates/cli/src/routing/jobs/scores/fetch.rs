@@ -378,3 +378,67 @@ pub(super) fn migrate_v2_images(bytes: &[u8], now: u64) -> Option<SourceBoard> {
         models,
     })
 }
+
+/// Fetches public model input token prices from `models.dev/api.json` into a compact map
+/// (`{version, fetched_ms, models: {<norm_key>: input_usd_per_mtok}}`) for the helper picker.
+pub(super) fn fetch_prices(now: u64) -> Option<Value> {
+    let mut cmd = Command::new(brigadier_frames::curl());
+    cmd.args([
+        "-sSfL",
+        "--max-time",
+        "12",
+        "--max-filesize",
+        "8388608",
+        "--",
+        "https://models.dev/api.json",
+    ]);
+    let out = system::run(&mut cmd, 17).ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).ok()?;
+    let mut buckets: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut put = |raw: &str, inp: f64| {
+        let k = price_key(raw);
+        if !k.is_empty() {
+            buckets.entry(k).or_default().push(inp);
+        }
+    };
+    for prov in v.as_object()?.values() {
+        for (id, m) in prov["models"].as_object().into_iter().flatten() {
+            let Some(inp) = m["cost"]["input"].as_f64().filter(|&x| x.is_finite() && x > 0.0) else {
+                continue;
+            };
+            if let Some(name) = m["name"].as_str() {
+                put(name, inp);
+            }
+            put(id, inp);
+        }
+    }
+    let mut models = serde_json::Map::new();
+    for (k, mut xs) in buckets {
+        xs.sort_by(f64::total_cmp);
+        models.insert(k, json!(xs[xs.len() / 2]));
+    }
+    (!models.is_empty()).then(|| json!({"version": 1, "fetched_ms": now, "models": models}))
+}
+
+fn price_key(s: &str) -> String {
+    let tail = s.rsplit('/').next().unwrap_or(s);
+    let mut out = String::with_capacity(tail.len());
+    let mut space = false;
+    for ch in tail.chars() {
+        if ch.is_alphanumeric() {
+            if space && !out.is_empty() {
+                out.push(' ');
+            }
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            space = false;
+        } else {
+            space = true;
+        }
+    }
+    out
+}

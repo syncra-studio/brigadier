@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { type Board, drawingStep } from "../../../shared/mockup";
 import { drawerOf, isDone, newsOf, type RoundDesign } from "../../../shared/rounds";
 import type { DrawingStep } from "../../../shared/rows";
-import { liveLine, STILL_STARTING } from "../../../shared/session/turn";
+import { liveLine, REFRESHING_MEMORY, STILL_STARTING } from "../../../shared/session/turn";
 import { store } from "../../../shared/store";
 import { statusLineOf } from "../../../shared/thread-rows";
 import { cx } from "../components/cx";
@@ -80,7 +80,8 @@ export function useMinichatWords({ session = "", source, size, active, news, emp
   }
   if (status && !status.live) return { sign: { kind: "needs", words: "Needs you" }, words: <><Dot className="bg-warning" /><span role="status" className="min-w-0 truncate">{status.words}</span></> };
   if (board || status || sending || row?.mark === "working") {
-    const now: { words: string; at?: number; count?: string } = status ? status : board ? making(board, designs, step) : { words: liveLine(row?.state) === "starting" ? STILL_STARTING : "Thinking" };
+    const kind = liveLine(row?.state, row?.optimizing);
+    const now: { words: string; at?: number; count?: string } = status ? status : board ? making(board, designs, step) : { words: kind === "refreshing" ? REFRESHING_MEMORY : kind === "starting" ? STILL_STARTING : "Thinking" };
     return {
       sign: { kind: "working", words: now.words },
       words: (

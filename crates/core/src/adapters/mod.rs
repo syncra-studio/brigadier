@@ -477,21 +477,21 @@ pub trait Adapter: Sync {
     fn api_host(&self) -> Option<String> {
         None
     }
+    /// Whether `ask_once` is supported for one-shot helper prompts.
+    fn can_ask_once(&self) -> bool {
+        false
+    }
+    /// One-shot text-only prompt on `spec`'s model/login with tools off, `system` file, and `stop`.
+    fn ask_once(&self, _: &Run, _: &Path, _: &Path, _: &str, _: u64, _: &std::sync::atomic::AtomicBool) -> Option<AskResult> { None }
 }
 
+/// One-shot helper reply (or model error) plus token usage by model and kind.
+pub type AskResult = Result<(Result<String, String>, Value), String>;
 /// A default job's entry: (job id, model id or family, effort, rank where lower goes first).
 pub type Seed = (&'static str, &'static str, Option<&'static str>, u8);
-
 pub fn all() -> [&'static dyn Adapter; 5] {
-    [
-        &fake::Fake,
-        &claude::Claude,
-        &codex::Codex,
-        &opencode::OpenCode,
-        &antigravity::Antigravity,
-    ]
+    [&fake::Fake, &claude::Claude, &codex::Codex, &opencode::OpenCode, &antigravity::Antigravity]
 }
-
 pub fn get(name: &str) -> Option<&'static dyn Adapter> {
     all().into_iter().find(|a| a.name() == name)
 }
