@@ -284,11 +284,6 @@ export function AgentsStep({
     list === undefined && error
       ? "The agents couldn't be checked."
       : "Pick one you already use, or start free. You can add more later.";
-  // Another that works without paying, for one this account can't use.
-  const freeInstead = (agent: Agent) => {
-    const other = sorted.find((each) => each !== agent && each.works_free && !failure(each.name) && answerOf(each)?.passed !== false);
-    return other && displayName(other);
-  };
   const connectedNote = passed.find((agent) => agent.connected_note)?.connected_note;
 
   return (
@@ -322,7 +317,6 @@ export function AgentsStep({
                   failed={failure(agent.name)}
                   testing={testing(agent)}
                   answer={answerOf(agent)}
-                  instead={freeInstead(agent)}
                   onAction={(action, byCode) => act(agent, action, byCode)}
                   onCancel={() => cancel(agent.name)}
                   onRetry={() => retry(agent)}

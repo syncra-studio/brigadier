@@ -82,7 +82,7 @@ impl Adapter for Claude {
             // code.claude.com/docs/en/setup: the free plan doesn't include it.
             requirement: Some("Needs a paid Claude plan"),
             works_free: false,
-            no_free_plan: Some("Claude Free doesn't include Claude Code."),
+            no_free_plan: Some("Claude Free isn't enough."),
             code_minutes: None,
             connected_note: None,
             docs: Some("https://code.claude.com/docs/en/quickstart"),

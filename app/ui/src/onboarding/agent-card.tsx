@@ -14,32 +14,31 @@ export type Answer = { passed: boolean; kind?: string; why?: string; reason?: st
 /** A card's button: solid, so it reads on any agent's surface. */
 const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background px-3 text-foreground enabled:hover:bg-muted");
 
-/** What stands in an agent's way: in plain words, its CLI's own under them, and the one next step: its `run` again, a new `sign-in`, or a `check`. `code`: a one-time code may do without the browser. */
+/** What stands in an agent's way: in one short line (its card names it, and the button sits beside it), its CLI's own under them, and the one next step: its `run` again, a new `sign-in`, or a `check`. `code`: a one-time code may do without the browser. */
 type Problem = { text: string; code?: boolean; raw?: string | null; next: "run" | "sign-in" | "check" };
 
-function problemOf(agent: Agent, label: string, state: State, failed: string | undefined, answer: Answer | undefined, instead: string | undefined): Problem | null {
+function problemOf(agent: Agent, label: string, state: State, failed: string | undefined, answer: Answer | undefined): Problem | null {
   const { setup } = agent;
   // A sign-in that ended badly yet left the agent signed in is no problem: its test prompt says whether it works.
   const ended = state === "ready" && setup?.action === "sign-in" ? null : runFailure(setup, label);
-  const free = instead ? ` ${instead} is free.` : "";
   if (failed !== undefined ? state === "install" : ended && setup?.action === "install")
-    return { text: `${label} couldn't be installed. Check your internet.`, raw: failed ?? setup?.reason, next: "run" };
+    return { text: "Couldn't be installed.", raw: failed ?? setup?.reason, next: "run" };
   if (failed !== undefined ? state === "signIn" : ended && setup?.action === "sign-in")
-    return { text: `Signing in to ${label} didn't finish. Try again`, code: true, raw: failed ?? setup?.reason ?? setup?.error, next: "run" };
-  if (failed !== undefined || state === "error") return { text: `${label} couldn't be checked. Try again.`, raw: failed ?? agent.error, next: "check" };
+    return { text: "Sign-in failed.", code: true, raw: failed ?? setup?.reason ?? setup?.error, next: "run" };
+  if (failed !== undefined || state === "error") return { text: "Couldn't be checked.", raw: failed ?? agent.error, next: "check" };
   if (ended) return { text: ended, next: "check" };
-  if (agent.refused) return { text: agent.refused + free, next: "sign-in" };
-  if (state === "noModel") return { text: `This account has no AI model for ${label}.${free}`, next: "sign-in" };
+  if (agent.refused) return { text: agent.refused, next: "sign-in" };
+  if (state === "noModel") return { text: "This account has no AI models.", next: "sign-in" };
   if (state !== "ready" || !answer || answer.passed) return null;
-  const { kind, why = `${label} couldn't answer. Try again.`, reason } = answer;
-  return { text: kind === "access" ? why + free : why, raw: reason, next: kind === "access" || kind === "sign-in" ? "sign-in" : "check" };
+  const { kind, why = "Couldn't answer.", reason } = answer;
+  return { text: why, raw: reason, next: kind === "access" || kind === "sign-in" ? "sign-in" : "check" };
 }
 
 /**
  * An agent's card, our shape [D616]: its mark at the top, then its name (with its docs) over how it
  * stands, and the one thing it needs next. Installed, it takes its own surface, by the name its adapter gives.
  */
-export function AgentCard({ agent, online, plain = false, starting, closing, settingUp = false, retrying, failed, testing = false, answer, instead, glass = false, onAction, onCancel, onRetry }: {
+export function AgentCard({ agent, online, plain = false, starting, closing, settingUp = false, retrying, failed, testing = false, answer, glass = false, onAction, onCancel, onRetry }: {
   agent: Agent | undefined;
   online: boolean;
   /** First-run newcomer mode: use each provider's plain name where it has one. */
@@ -54,8 +53,6 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
   testing?: boolean;
   /** Its test prompt's answer, where one was asked. */
   answer?: Answer;
-  /** Another agent that works without paying, offered where this account can't use this one. */
-  instead?: string;
   /** Onboarding's: it says what Connect does and what the agent needs. Over the glow, unbranded (loading, installing) it's see-through, like the other steps' cards. */
   glass?: boolean;
   onAction: (action: "install" | "sign-in", byCode?: boolean) => void;
@@ -68,7 +65,7 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
   const [pasting, setPasting] = useState<string | null>(null);
   const label = (plain ? agent?.plain_label : null) ?? agent?.label ?? "";
   const waiting = starting || settingUp || state === "running";
-  const problem = agent && !waiting && !testing ? problemOf(agent, label, state, failed, answer, instead) : null;
+  const problem = agent && !waiting && !testing ? problemOf(agent, label, state, failed, answer) : null;
   const installing = (starting && state === "install") || setup?.action === "install" || (settingUp && state !== "signIn");
   const updating = setup?.action === "update";
   const connected = state === "ready" && !waiting && !testing && !problem;
@@ -148,12 +145,13 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
             )}
           </p>
           {problem ? (
-            <div role="alert" className="flex min-w-0 flex-col gap-1 text-xs">
+            <div role="alert" className="flex min-w-0 flex-col text-xs">
               <p className={cx("flex min-w-0 gap-1.5", !brand && "text-destructive")}>
                 <Warning className="mt-0.5 size-icon-sm shrink-0" />
                 <span className="min-w-0 break-words">
+                  <span className="sr-only">{label}: </span>
                   {problem.text}
-                  {problem.code && <>{agent?.code_minutes ? <> or {useCode}</> : null}.</>}
+                  {problem.code && agent?.code_minutes ? <> Retry or {useCode}</> : null}
                 </span>
               </p>
               {problem.raw && (

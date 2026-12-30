@@ -78,7 +78,7 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
         let began = Instant::now();
         let outcome = writer::write(a, run, &account, "Reply with OK.", &active, SECS);
         let late = began.elapsed() >= Duration::from_secs(SECS);
-        outcome.err().and_then(|f| problem(a.label(), f, late))
+        outcome.err().and_then(|f| problem(f, late))
     };
     let mut wrong = ask(&run);
     // The account can't be used, but a local model needs none: it works all the same if one answers.
@@ -110,17 +110,13 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
 }
 
 /// Why a test prompt failed, as its reply; none where the agent works all the same: a limit ends by itself.
-fn problem(label: &str, failure: writer::Failure, late: bool) -> Option<Value> {
-    let failed = |kind: &str, why: String, reason: Option<String>| {
+fn problem(failure: writer::Failure, late: bool) -> Option<Value> {
+    let failed = |kind: &str, why: &str, reason: Option<String>| {
         Some(json!({"ok": true, "passed": false, "kind": kind, "why": why, "reason": reason}))
     };
     // Silent to the end: any error it named would have ended the wait.
     if late {
-        return failed(
-            "timeout",
-            format!("{label} didn't answer in time. Check your internet, then try again."),
-            None,
-        );
+        return failed("timeout", "Took too long to answer.", None);
     }
     // Its last line, the CLI's own words, without the terminal's escapes.
     let reason = system::reason(failure.why.as_bytes()).unwrap_or(failure.why);
@@ -132,22 +128,13 @@ fn problem(label: &str, failure: writer::Failure, late: bool) -> Option<Value> {
     let (kind, why) = if matches!(said, Some(Event::OutOfCredits))
         || NO_ACCESS.iter().any(|words| low.contains(words))
     {
-        (
-            "access",
-            format!("Your plan or credits don't cover {label}."),
-        )
+        ("access", "Needs a plan or credits.")
     } else if failure.sign_in || matches!(said, Some(Event::SignIn(_))) {
-        (
-            "sign-in",
-            format!("{label} isn't signed in. Sign in again."),
-        )
+        ("sign-in", "Signed out.")
     } else if failure.offline {
-        (
-            "offline",
-            format!("{label} couldn't get online. Check your internet, then try again."),
-        )
+        ("offline", "Couldn't get online.")
     } else {
-        ("failed", format!("{label} couldn't answer. Try again."))
+        ("failed", "Couldn't answer.")
     };
     failed(kind, why, Some(reason))
 }
