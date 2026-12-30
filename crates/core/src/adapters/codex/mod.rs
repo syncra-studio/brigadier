@@ -110,6 +110,11 @@ impl Adapter for Codex {
         Some(("Sign in", &["login", "--device-auth"]))
     }
 
+    // On Windows `codex login` starts a browser inside the terminal's job and ignores launch errors.
+    fn browser_helper(&self) -> bool {
+        cfg!(windows)
+    }
+
     /// "2. Enter this one-time code (expires in 15 minutes)", then the code on the next line in
     /// colour (codex-cli 0.167.1).
     fn device_code(&self, out: &str) -> Option<String> {
@@ -217,6 +222,11 @@ impl Adapter for Codex {
     }
 
     fn helper(&self, args: &[String]) -> Result<(), String> {
+        if let [mode, exe] = args
+            && mode == "sign-in"
+        {
+            return models::sign_in(Path::new(exe));
+        }
         server::run(args)
     }
 

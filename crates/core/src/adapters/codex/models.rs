@@ -99,6 +99,34 @@ impl Server {
     }
 }
 
+/// The app-server leaves opening the page to its client, so only Brigadier opens it.
+pub(super) fn sign_in(exe: &Path) -> Result<(), String> {
+    let run = Run::own_login(&crate::Spec::default());
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut server = Server::start(&run, exe, &cwd, deadline).ok_or("Codex didn't start.")?;
+    let login = server.call("account/login/start", json!({"type": "chatgpt"}), deadline)?;
+    let page = login["authUrl"]
+        .as_str()
+        .filter(|s| s.starts_with("https://auth.openai.com/") && !s.contains(char::is_whitespace))
+        .ok_or("Codex didn't send a sign-in page.")?;
+    let id = login["loginId"].as_str().ok_or("Codex didn't start sign-in.")?;
+    println!("{page}");
+    for event in server.rx.iter() {
+        let result = &event["params"];
+        if event["method"] == "account/login/completed" && result["loginId"] == id {
+            return if result["success"] == true {
+                Ok(())
+            } else if result["error"] == "Login timed out" {
+                Err("Page expired. Retry opens a new one.".into())
+            } else {
+                Err(result["error"].as_str().unwrap_or("Sign-in failed.").into())
+            };
+        }
+    }
+    Err("Codex stopped before sign-in finished.".into())
+}
+
 /// Runs `work` against an app-server of its own; None when it wouldn't start. Bounded to `secs` in all.
 fn short_lived<T>(
     spec: &Run,

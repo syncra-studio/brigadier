@@ -86,6 +86,7 @@ pub(crate) fn start(
         ("update", _) => a.update(a.exe().as_deref()),
         _ => None,
     };
+    let open_page = browser && a.browser_helper();
     let (argv, env) = if let Some(words) = words {
         let exe = a
             .exe()
@@ -94,7 +95,17 @@ pub(crate) fn start(
             .chain(words.iter().map(|w| w.to_string()))
             .collect();
         let env = if action == "sign-in" {
-            argv.extend(a.sign_in_args(&run));
+            if open_page {
+                argv = vec![
+                    brigadier_frames::beside("brigadier").display().to_string(),
+                    "helper".into(),
+                    a.name().into(),
+                    "sign-in".into(),
+                    exe.display().to_string(),
+                ];
+            } else {
+                argv.extend(a.sign_in_args(&run));
+            }
             a.sign_in_env(&run, &exe)
         } else {
             adapters::base_env(&run, &exe, &a.keys())
@@ -108,7 +119,11 @@ pub(crate) fn start(
         let env = adapters::base_env(&run, Path::new(&argv[0]), &[]);
         (argv, env)
     };
-    in_terminal(data, &run, argv, env, cols, rows)
+    let mut reply = in_terminal(data, &run, argv, env, cols, rows)?;
+    if open_page {
+        reply["open_page"] = true.into();
+    }
+    Ok(reply)
 }
 
 /// Refuses while a sign-in of this agent other than `id` is open, on whichever account.
