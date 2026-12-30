@@ -71,8 +71,8 @@ export function UpdatePill({ updates }: { updates: Updates }) {
   return live || kept ? <Pill items={live ? items : last.current} live={live} updates={updates} /> : null;
 }
 
-/** Brigadier's is the app's logo: one colour at rest, its spectrum running through it while it moves. */
-function Mark({ item, step, lit }: { item: UpdateItem; step: Step; lit: boolean }) {
+/** Brigadier's is the app's logo: one colour at rest, its spectrum running through it while it moves. `size`: drawn at, for the small cut where the full one blurs. */
+function Mark({ item, step, lit, size }: { item: UpdateItem; step: Step; lit: boolean; size: number }) {
   const done = step === "updated";
   return (
     <>
@@ -80,7 +80,7 @@ function Mark({ item, step, lit }: { item: UpdateItem; step: Step; lit: boolean 
         {item.target === "app" ? (
           <>
             <span className="update-logo text-foreground" data-off={off(lit)} data-lit={off(lit)}>
-              <BrigadierMark round spinning={lit} />
+              <BrigadierMark round under2x={size} spinning={lit} />
             </span>
             <span className="update-logo" data-off={off(!lit)} data-lit={off(lit)}>
               <BrigadierMark round spectrum spinning={lit} />
@@ -332,7 +332,7 @@ function Pill({ items, live, updates }: { items: UpdateItem[]; live: boolean; up
                 data-late={open ? i * 25 : 0}
                 data-off={off(!open && (at < 0 || mode === "none"))}
               >
-                <Mark item={item} step={step} lit={isApp && (moving || step === "loading" || step === "restarting")} />
+                <Mark item={item} step={step} size={size} lit={isApp && (moving || step === "loading" || step === "restarting")} />
                 {step === "failed" && !open && <i />}
               </span>
             );
