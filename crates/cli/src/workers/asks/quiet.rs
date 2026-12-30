@@ -1,12 +1,14 @@
 //! A session of the user's own, not a worker, that has gone quiet: its agent's process is closed as
-//! a finished worker's is (left.rs), its host kept, and its next message starts it again on the same
-//! conversation. Never while anything would be lost or is waited on: a turn, a Stop's Resume, a
+//! a finished worker's is (left.rs), then its host, and its next message or Resume starts both again
+//! on the same conversation. Never while anything would be lost or is waited on: a turn, a
 //! question, approval or sign-in, a queued or arriving message, what it runs in the background or in
-//! a terminal, the computer or the browser in its hands, a worker at work, or an MCP server of its
-//! agent's but Brigadier's own, whose state the stop of the agent's group would end.
+//! a terminal, the computer or the browser in its hands, a worker at work, a night of Overnight, or
+//! an MCP server of its agent's but Brigadier's own, whose state the stop of the agent's group would
+//! end.
 
-use super::left::{CLOSING, IDLE};
-use crate::workers::{busy, records, result};
+use super::left::{CLOSING, GOING};
+use crate::control::enter;
+use crate::workers::{busy, over, records, result};
 use crate::{owner, queue};
 use brigadier_core::{self as core, TERM};
 use brigadier_frames::{log, procs, take_lock};
@@ -18,32 +20,38 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// The worker's limit, which `BRIGADIER_QUIET_SECS` shortens for a run.
-fn limit() -> Duration {
+/// How long an agent stays up with nothing in its log, a worker's too: each holds memory, its MCP
+/// servers' too. One the user stopped, `resumable`, stays only for a correction sent right after
+/// [D693]. `BRIGADIER_QUIET_SECS` shortens both for a run.
+pub(super) fn limit(resumable: bool) -> Duration {
+    let limit = Duration::from_secs(if resumable { 60 } else { 10 * 60 });
     let secs = std::env::var("BRIGADIER_QUIET_SECS").ok();
     secs.and_then(|s| s.parse().ok())
-        .map_or(IDLE, Duration::from_secs)
+        .map_or(limit, |s| limit.min(Duration::from_secs(s)))
 }
 
-/// When each was last found held, by id: judged again only after `AGAIN`, so one held for good
-/// neither takes every turn of `CLOSING` from the rest nor costs a look at all processes each pass.
-static HELD: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+/// When each was last found held, a worker too, by id: judged again only after `AGAIN`, so one held
+/// for good doesn't cost a look at all processes each pass.
+pub(super) static HELD: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 const AGAIN: Duration = Duration::from_secs(60);
+
+pub(super) fn judged(id: &str) -> bool {
+    lock(&HELD).get(id).is_some_and(|at| at.elapsed() < AGAIN)
+}
 
 /// States with no turn and nothing asked of the user, in which its agent may close.
 const CALM: [&str; 4] = ["idle", "new", "stopped", "failed"];
 
-/// Closes a quiet top-level session's agent, judged by its row, then again under a send's locks.
+/// Closes a quiet top-level session's agent and host, or a host left without an agent, judged by
+/// its row, then again under a send's locks.
 pub(super) fn pass(data: &Path, id: &str, row: &Value) {
     let quiet = log::now_ms().saturating_sub(row["updated"].as_u64().unwrap_or(u64::MAX));
     let empty = |k: &str| row[k].as_array().is_none_or(|l| l.is_empty());
     let calm = row["worker"].is_null()
-        && row["child"] == true
         && !id.starts_with(TERM)
         && row["archived"].is_null()
         && CALM.contains(&row["state"].as_str().unwrap_or(""))
         && row["running"] != true
-        && row["resumable"] != true
         && row["holding"] != true
         && row["computer"] != true
         && row["mark"] != "working"
@@ -51,29 +59,36 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
         && row["queue"].is_null()
         && empty("background")
         && empty("arriving");
-    let judged = lock(&HELD).get(id).is_some_and(|at| at.elapsed() < AGAIN);
-    if !calm || judged || quiet < limit().as_millis() as u64 {
+    let due = quiet >= limit(row["resumable"] == true).as_millis() as u64;
+    let up = || row["child"] == true || owner::state(data, id) != core::fold::Owner::Dead;
+    if !calm || judged(id) || !due || !up() {
         return;
     }
+    let Some(going) = enter(&GOING, id.to_string()) else {
+        return;
+    };
     let (data, id) = (data.to_path_buf(), id.to_string());
     std::thread::spawn(move || {
-        let Ok(_one) = CLOSING.try_lock() else {
-            return;
-        };
-        match close(&data, &id) {
-            Ok(true) => drop(lock(&HELD).remove(&id)),
-            Ok(false) => drop(lock(&HELD).insert(id, Instant::now())),
-            Err(e) => eprintln!("brigadierd: closing session {id}'s agent: {e}"),
+        let _going = going;
+        let _one = lock(&CLOSING);
+        let done = close(&data, &id);
+        if let Err(e) = &done {
+            eprintln!("brigadierd: closing session {id}'s agent: {e}");
+        }
+        if done.is_ok_and(|closed| closed) {
+            lock(&HELD).remove(&id);
+        } else {
+            lock(&HELD).insert(id, Instant::now());
         }
     });
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Stops its agent by `idle`, as a finished worker's, under the locks a send takes, in its order:
-/// no turn starts meanwhile. False: something holds it.
+/// Stops its agent by `idle`, as a finished worker's, then its host, under the locks a send takes,
+/// in its order: no turn starts meanwhile. False: something holds it, or its host.
 fn close(data: &Path, id: &str) -> io::Result<bool> {
     let dir = core::session_dir(data, id);
     let Some(_queue) = take_lock(&dir.join("queue.lock"))? else {
@@ -83,16 +98,15 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
     let Some(_fence) = take_lock(&dir.join("worktree.lock"))? else {
         return Ok(false);
     };
+    readable(&dir)?;
     let f = core::fold(&dir, true)?.fold;
     let all = procs::all();
     let live = core::fold::live(&f, owner::state(data, id), &dir, &all);
-    let Some(child) = live.child else {
-        return Ok(true);
-    };
-    let state = core::fold::status(&f, &live)["state"].clone();
+    let status = core::fold::status(&f, &live);
+    let state = status["state"].as_str().unwrap_or("");
     let quiet = fs::metadata(dir.join("log"))?.modified()?.elapsed();
     let coming = |r: &result::Res| matches!(r.state.as_str(), "written" | "sent" | "sending");
-    let held = !CALM.contains(&state.as_str().unwrap_or(""))
+    let held = !CALM.contains(&state)
         || !f.turn.is_none()
         || !f.kept.is_empty()
         || f.pending.wakes()
@@ -102,12 +116,60 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
         || !queue::row(&dir).is_null()
         || records(data, id).iter().any(|r| busy(data, &r.wid))
         || result::all(data, id).iter().any(|(_, r)| coming(r))
-        || core::fold::beside(&all, child.pid) > 0
+        // An offer, a drawing or a browser tab left to the user asks them with no turn open.
+        || f.left_to_user()
+        // Between its steps a night has no turn.
+        || night(&dir)?
+        || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, c.pid) > 0)
         || crate::tabs::terminal::running(data, id)
-        || quiet.is_ok_and(|q| q < limit());
+        || quiet.is_ok_and(|q| q < limit(core::fold::resumable(&f, state)));
     if held || crate::computer::holds(id) {
         return Ok(false);
     }
-    let stop = || owner::call(data, id, json!({"op": "stop", "by": "idle"}));
-    crate::browser::unless_acting(id, stop).map_or(Ok(false), |r| r.map(|_| true))
+    if live.child.is_some() {
+        let stop = || owner::call(data, id, json!({"op": "stop", "by": "idle"}));
+        match crate::browser::unless_acting(id, stop) {
+            Some(stopped) => drop(stopped?),
+            None => return Ok(false),
+        }
+    }
+    release(data, id, &f)
+}
+
+/// Lets go the host of an agent that's closed, under the locks a send holds: the next message or
+/// Resume starts one. False: kept, for what the user allowed for the session, which a new host
+/// forgets, or for a worker with a question or result still to be written to its log.
+pub(super) fn release(data: &Path, id: &str, f: &core::fold::Fold) -> io::Result<bool> {
+    let owed = |r: &crate::workers::Record| r.waits || !over(data, id, &r.wid);
+    if !f.grants.is_empty() || !f.granting.is_empty() || records(data, id).iter().any(owed) {
+        return Ok(false);
+    }
+    owner::release(data, id).map(|()| true)
+}
+
+/// Whether it's in its night. Fails on an Overnight that can't be read, which `load` takes for off.
+fn night(dir: &Path) -> io::Result<bool> {
+    match fs::read(dir.join("overnight.json")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        file => Ok(serde_json::from_slice::<core::overnight::Overnight>(&file?)?.night()),
+    }
+}
+
+/// Fails on a queue, worker's record or result that can't be read, which its readers skip: what
+/// can't be judged holds the agent.
+fn readable(dir: &Path) -> io::Result<()> {
+    queue::held_still(dir)?;
+    for kind in ["workers", "results"] {
+        let files = match fs::read_dir(dir.join(kind)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            files => files?,
+        };
+        for file in files {
+            let path = file?.path();
+            if path.extension().is_some_and(|x| x == "json") {
+                serde_json::from_slice::<serde::de::IgnoredAny>(&fs::read(path)?)?;
+            }
+        }
+    }
+    Ok(())
 }
