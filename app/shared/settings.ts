@@ -1,6 +1,7 @@
 // The app's settings as Rust keeps them (`settings`), and Settings › General's and Behavior's words both apps say:
 // the desktop's (settings/) and the phone's (mobile/src/settings) [D71, D2004, D103].
 
+import { type Agent, stateOf } from "./accounts";
 import { hhmm } from "./words";
 
 /**
@@ -49,7 +50,7 @@ export type Settings = {
   awake: "off" | "work" | "always";
   /** Keeping awake holds with the lid closed too [D333]. */
   awake_lid: boolean;
-  /** What every agent starts with, each on unless turned off [D26]: the user's own rules files, the project's, the
+  /** What every agent starts with, each on unless turned off, but memory and the connectors [D26]: the user's own rules files, the project's, the
    * commit and pull request style, its own memory (workers never) [D33], the user's hooks and plugins [D43]. */
   global_rules: boolean;
   /** The rules typed in Settings › Behavior, which every agent reads; `global_rules` turns them off with the files. */
@@ -111,8 +112,8 @@ export const GENERAL_WORDS = {
   permission: { label: "Default permission level", description: "Choose how much new chats may do without asking. Untrusted projects still start on Ask.", section: "Thread" },
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
   livePrFolders: { label: "Pull request folders", description: "Show a live Pull requests folder in each space for open pull requests from your chats and repositories", section: "Sidebar" },
-  notifyFinished: { label: "Notify when a chat finishes", description: "A notification when a chat is done", section: "Notifications" },
-  needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
+  notifyFinished: { label: "Notify when a chat finishes", description: "A notification when a chat is done", section: "Alerts" },
+  needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Alerts" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },
   lidClosed: { label: "Keep going with the lid closed", description: "Applied whenever the computer is kept awake", section: "Power" },
   feedback: { label: "Send feedback", description: "Report a problem or suggest something to improve", section: "Help" },
@@ -154,10 +155,10 @@ export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; lab
 
 /** Behavior's rows both apps show, in its order. The workers' description is proposed [D3029]. */
 export const CONFIGURATION_WORDS = {
-  // The labels are w10's and the owner's [D26, D43]; the descriptions say where a CLI can't turn it off [D47].
+  // The labels are w10's and the owner's [D26, D43]; an agent adds its own words where it can't do as the rest (`withNotes`) [D47].
   global_rules: {
     label: "Your rules",
-    description: "This box, your own rules files from your home folder, and the files they link. Codex still reads its own global AGENTS.md on Windows, or when it keeps its login in your keychain.",
+    description: "This box, your own rules files from your home folder, and the files they link.",
   },
   reply_style: { label: "Brigadier’s reply style", description: "Short, plain lines. Off, each agent writes its own way." },
   a2ui: { label: "Interactive replies", description: "Let agents draw forms, charts and small tools in their replies. Ones already in a chat stay usable." },
@@ -168,7 +169,7 @@ export const CONFIGURATION_WORDS = {
   },
   memory: {
     label: "Agents’ own memory",
-    description: "Each agent keeps its own notes between chats. Workers never do. OpenCode has none, and Antigravity’s can’t be switched here.",
+    description: "Each agent keeps its own notes between chats. Workers never do.",
     section: "What agents start with",
   },
   user_hooks: {
@@ -204,18 +205,18 @@ export function lidHint(settings: Settings, state: { state?: LidState; settingUp
 
 /** Git's rows, for the page and for Settings search. */
 export const GIT_ROWS = {
-  writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty", section: "Git" },
+  writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty", section: "Messages" },
   commitRules: {
     label: "Apply commit and pull request styles to agents",
     description: "Give agents the commit and pull request styles set here. Off, agents follow your rules files and the repository’s history.",
     section: "Messages",
     formerly: ["Commit and pull request rules"],
   },
-  commitStyle: { label: "Commit messages", description: "How commit messages are written: the ones Brigadier writes for you and the agents’ own commits", section: "Git" },
-  commitInstructions: { label: "Commit instructions", description: "Your own guidance for commit messages, with Custom instructions", section: "Git" },
-  omitAiCoauthors: { label: "Leave out AI co-author lines", description: "Brigadier’s messages and the agents’ commits leave out Co-authored-by and generated-with lines that name an AI", section: "Git" },
-  prStyle: { label: "Pull requests", description: "How an agent writes a pull request’s title and description when you ask it to open one", section: "Git" },
-  prInstructions: { label: "Pull request instructions", description: "Your own guidance for pull requests, with Custom instructions", section: "Git" },
+  commitStyle: { label: "Commit messages", description: "How commit messages are written: the ones Brigadier writes for you and the agents’ own commits", section: "Messages" },
+  commitInstructions: { label: "Commit instructions", description: "Your own guidance for commit messages, with Custom instructions", section: "Messages" },
+  omitAiCoauthors: { label: "Leave out AI co-author lines", description: "Brigadier’s messages and the agents’ commits leave out Co-authored-by and generated-with lines that name an AI", section: "Messages" },
+  prStyle: { label: "Pull requests", description: "How an agent writes a pull request’s title and description when you ask it to open one", section: "Messages" },
+  prInstructions: { label: "Pull request instructions", description: "Your own guidance for pull requests, with Custom instructions", section: "Messages" },
   branchPrefix: { label: "Branch prefix", description: "Starts the names of new branches Brigadier makes; a project’s own prefix wins", section: "Branches" },
 } as const;
 
@@ -236,6 +237,22 @@ export const BROWSER_ROWS = {
   searchEngine: { label: "Search engine", description: "What the address bar searches with. A shortcut and a space first, such as @bing, searches with that one instead" },
   profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new chats start on" },
   sitePermissions: { label: "Site permissions", description: "Sites you let use your camera, microphone or location, and sites you didn't" },
+} as const;
+
+/** A setting's row with what each agent in use adds of it. */
+export function withNotes<R extends { description: string }>(key: string, row: R, agents: readonly Agent[]): Omit<R, "description"> & { description: string } {
+  const notes = agents.flatMap((each) => (each.enabled && stateOf(each) !== "install" && each.notes?.[key]) || []);
+  return { ...row, description: [row.description, ...notes].join(" ") };
+}
+
+/** Behavior's last list: what else shapes agents, each a link to its row on its own page. */
+export const AGENT_LINKS = {
+  title: "Also for agents",
+  rows: [
+    { page: "git", label: "Git", row: GIT_ROWS.commitRules },
+    { page: "git", label: "Git", row: GIT_ROWS.omitAiCoauthors },
+    { page: "browser", label: "Browser", row: BROWSER_ROWS.agentBrowser },
+  ],
 } as const;
 
 export const AGENT_TAB_CLEANUP = [

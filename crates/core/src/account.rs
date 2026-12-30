@@ -172,6 +172,12 @@ fn store(data: &Path) -> Value {
         .unwrap_or_default()
 }
 
+/// Whether `agent` has an added account `id`.
+pub fn listed(data: &Path, agent: &str, id: &str) -> bool {
+    (store(data)["accounts"].as_array())
+        .is_some_and(|all| all.iter().any(|a| a["agent"] == agent && a["id"] == id))
+}
+
 /// The registered linked profiles belonging to this CLI.
 pub(crate) fn linked_homes(data: &Path, agent: &str) -> Vec<PathBuf> {
     store(data)["accounts"]

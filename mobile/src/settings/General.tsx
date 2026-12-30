@@ -7,6 +7,7 @@ import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/comp
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
 import {
+  AGENT_LINKS,
   AGENT_TAB_CLEANUP,
   AGENTS_START_LINE,
   BROWSER_ROWS,
@@ -30,7 +31,9 @@ import {
   VAULT_ROWS,
   vaultLine,
   WINDOWS_COMPUTER_USE_ROWS,
+  withNotes,
 } from "../../../app/shared/settings";
+import { foundIn } from "../../../app/shared/settings-search";
 import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
 import { Cursor, Key } from "../../../app/ui/src/icons";
@@ -42,7 +45,9 @@ import { macNow } from "../link";
 import { computers } from "../mac/mac";
 import { forMac } from "../compose/state";
 import { isMac } from "../pair/pair";
-import { Choice, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
+import { Choice, LinkRow, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
+import { useProviders } from "./Providers";
+import type { Go } from "./Settings";
 import { change, keepSettings, onOff, readOrder, RECHECK_MS, settings } from "./state";
 
 const labelOf = (options: readonly { value: string; label: string }[], value: string) => options.find((each) => each.value === value)?.label ?? value;
@@ -119,7 +124,7 @@ export function General() {
             onSave={(raw) => {
               const name = raw.trim();
               if (!name || name === profile.name) return;
-              ask("name", change("Your name", name, ["profile", "--name", name]), (r) => setProfile(r as { name: string }));
+              return ask("name", change("Your name", name, ["profile", "--name", name]), (r) => setProfile(r as { name: string }));
             }}
           />
         ) : null}
@@ -187,14 +192,15 @@ export function Notifications() {
 }
 
 /** Behavior (formerly Permissions), matching desktop's settings/configuration.tsx. */
-export function Behavior() {
+export function Behavior({ go }: { go: Go }) {
   const { now, retry } = useSettings();
+  const agents = useProviders().agents ?? [];
   const { set, failed, sheet } = useSet();
   if (!now) return <Page title="Behavior">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   const W = CONFIGURATION_WORDS;
   const row = (key: keyof typeof W) => (
-    <Row key={key} label={W[key].label} line={W[key].description} error={failed[key]}>
-      <Toggle label={W[key].label} on={now[key] !== false} onChange={(on) => set(key, W[key].label, String(on), onOff(on))} />
+    <Row key={key} label={W[key].label} line={withNotes(key, W[key], agents).description} error={failed[key]}>
+      <Toggle label={W[key].label} on={now[key] ?? (key !== "memory" && key !== "account_connectors")} onChange={(on) => set(key, W[key].label, String(on), onOff(on))} />
     </Row>
   );
   return (
@@ -206,6 +212,11 @@ export function Behavior() {
       </Section>
       <Section title={W.memory.section} aside={AGENTS_START_LINE}>
         {(["project_rules", "memory", "user_hooks", "account_connectors"] as const).map(row)}
+      </Section>
+      <Section title={AGENT_LINKS.title}>
+        {AGENT_LINKS.rows.map(({ page, label, row }) => (
+          <LinkRow key={row.label} label={row.label} line={foundIn(label, row)} onPress={() => go({ page, row: row.label })} />
+        ))}
       </Section>
       {sheet}
     </Page>

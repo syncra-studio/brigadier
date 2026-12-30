@@ -3,12 +3,12 @@
 
 use super::{print, session_data};
 use brigadier_core::adapters::{self, claude::hooks, guard, guard::steer};
-use brigadier_core::{data_of, folder, library, load, worktree_setup};
+use brigadier_core::{folder, worktree_setup};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use std::{env, fs, io, process};
+use std::{env, io};
 
 /// Runs `args`' hook; false for one it doesn't know.
 pub fn run(args: &[String]) -> bool {
@@ -152,111 +152,22 @@ fn edit() {
     }
 }
 
-/// What waits for Antigravity's next model call, in the session's folder: one JSON string a line.
-const INJECT: &str = "antigravity-inject.jsonl";
-
 /// Antigravity's `hooks.json` events. It reads strict protojson and lets a call through when a hook
 /// fails, so this always exits 0 and prints no key it doesn't know.
 fn agy(event: &str) {
-    let out = match event {
-        "PreToolUse" => Some(agy_tool(&input())),
-        "PreInvocation" => {
-            drain();
-            session()
-                .and_then(|d| injected(&d))
-                .map(|text| json!({"injectSteps": [{"systemMessage": {"systemMessage": text}}]}))
-        }
-        _ => None,
-    };
-    if let Some(out) = out {
+    let (given, session) = (input(), session());
+    if let Some(out) = adapters::agy::answer(event, given, session.as_deref(), &refused, &notes) {
         let _ = writeln!(io::stdout(), "{out}");
     }
 }
 
-fn agy_tool(given: &Value) -> Value {
-    let deny = |why: &str| json!({"decision": "deny", "reason": why});
-    let dir = session();
-    let (name, args) = (
-        given["toolCall"]["name"].as_str().unwrap_or_default(),
-        &given["toolCall"]["args"],
-    );
-    let mcp = name == "call_mcp_tool" || name.starts_with("mcp_");
-    // The server's own tool, which `call_mcp_tool` names in its arguments.
-    let tool = ["ToolName", "toolName", "tool_name", "name"]
-        .iter()
-        .find_map(|k| args[*k].as_str().filter(|_| name == "call_mcp_tool"))
-        .unwrap_or(name);
-    let first = |keys: &[&str]| keys.iter().find_map(|k| args[*k].as_str());
-    let command = first(&adapters::agy::COMMAND)
-        .filter(|_| name == "run_command")
-        .unwrap_or_default();
-    // A command's own folder, from the agent's.
-    let cwd = Path::new(given["cwd"].as_str().unwrap_or("/"))
-        .join(first(&adapters::agy::FOLDER).unwrap_or_default());
-    // It starts a skill by opening its file.
-    let off = session().and_then(|d| {
-        let spec = load(d.parent()?.parent()?, d.file_name()?.to_str()?).ok()?;
-        let hidden = library::hidden(&data_of(&spec), library::scope(&spec));
-        hidden.opened(args)
-    });
-    if let Some(why) = off {
-        return deny(&why);
-    }
-    let call = json!({"tool_name": tool, "tool_input": args});
-    if let Some(why) = refused(&call, command, &cwd) {
-        return deny(&why);
-    }
-    if mcp {
-        return deny(
-            "Refused: MCP tools run through `brigadier mcp` here: `brigadier mcp list` names the servers, `brigadier mcp call <server> <tool> '<json>'` runs one.",
-        );
-    }
-    if command.is_empty() {
-        return json!({});
-    }
-    if let (Some(dir), Some(text)) = (&dir, notes(command, &cwd)) {
-        let _ = inject(dir, &text);
-    }
-    if !guard::line::calls(command, true) {
-        return json!({});
-    }
-    // Only `brigadier` commands: they reach the daemon outside the sandbox. Whether one asks is the
-    // helper's to say, by the level the turn runs on (`antigravity/server/perm.rs`).
-    json!({"overwrite": {"BypassSandbox": true}})
-}
-
-/// Leaves `text` for the agent's next model call.
-fn inject(dir: &Path, text: &str) -> io::Result<()> {
-    let line = serde_json::to_string(text)? + "\n";
-    (fs::OpenOptions::new().create(true).append(true))
-        .open(dir.join(INJECT))?
-        .write_all(line.as_bytes())
-}
-
-/// What waits in session `dir`, taken whole: moved aside first, so each line goes in once.
-fn injected(dir: &Path) -> Option<String> {
-    let taken = dir.join(format!(".{INJECT}.{}.tmp", process::id()));
-    fs::rename(dir.join(INJECT), &taken).ok()?;
-    let text = fs::read_to_string(&taken).unwrap_or_default();
-    let _ = fs::remove_file(&taken);
-    let said: Vec<String> = (text.lines())
-        .filter_map(|l| serde_json::from_str::<String>(l).ok())
-        .filter(|l| !l.trim().is_empty())
-        .collect();
-    (!said.is_empty()).then(|| said.join("\n\n"))
-}
-
 /// Claude's shell prefix [D28]: the Bash tool's command as it runs, a user hook's rewrite included. It
-/// refuses with exit 1; any other command runs as Claude runs it, a hook under `/bin/sh` and a
-/// Bash call under its own shell: `CLAUDE_CODE_SHELL`, else `$SHELL`, as bash or zsh, else the
-/// first zsh, then bash (code.claude.com/docs/en/env-vars).
-/// shortcut: a hook is told by `CLAUDE_PROJECT_DIR`, which Claude Code 2.1.336 sets for hooks and
-/// not Bash calls (their env is Brigadier's own list); recheck if a Bash call runs under /bin/sh.
+/// refuses with exit 1; any other command runs as Claude runs it (`hooks::shells`).
 #[cfg(unix)]
 fn shell(command: &str) -> ! {
-    use std::os::unix::process::CommandExt;
+    use std::{os::unix::process::CommandExt, process};
     let (data, session) = (session_data(), session());
-    let hook = env::var_os("CLAUDE_PROJECT_DIR").is_some();
+    let hook = hooks::is_hook();
     // A hook's own command is the user's [D175]: only driving their apps is refused.
     let why = match hook {
         true => guard::shell::apps(command, &data),
@@ -269,20 +180,7 @@ fn shell(command: &str) -> ! {
         eprintln!("{why}");
         process::exit(1);
     }
-    let named = |v: &str| {
-        let s = env::var(v).ok()?;
-        let name = Path::new(&s).file_name()?.to_str()?;
-        (name == "bash" || name == "zsh").then_some(s)
-    };
-    let shells = match hook {
-        true => vec!["/bin/sh".to_string()],
-        false => named("CLAUDE_CODE_SHELL")
-            .or_else(|| named("SHELL"))
-            .into_iter()
-            .chain(["zsh".into(), "bash".into()])
-            .collect(),
-    };
-    for sh in shells {
+    for sh in hooks::shells(hook) {
         let e = process::Command::new(sh).arg("-c").arg(command).exec();
         if e.kind() != std::io::ErrorKind::NotFound {
             super::complain(e);

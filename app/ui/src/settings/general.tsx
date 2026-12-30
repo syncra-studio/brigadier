@@ -14,7 +14,7 @@ import { openFeedback } from "../feedback/state";
 import { type UpdateStatus, errorText, replayIntro, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { GENERAL_WORDS, KEEP_AWAKE, sleptLine } from "../../../shared/settings";
-import { type Settings, lidHint, lidShown, loadSettings, seenSlept, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
+import { type Settings, lidHint, lidShown, loadSettings, seenSlept, setChatLayout, setLid, setSetting, useLid, useSettings, useTyped } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { SettingsPage, SettingsSection } from "./parts";
 import { closeSettings } from "./shell";
@@ -181,32 +181,27 @@ function SidebarSection({ settings }: { settings: Settings }) {
 function NameRow() {
   const id = useId();
   const name = useProfile().value?.name ?? "";
-  // What is typed, while it differs from the profile.
-  const [typed, setTyped] = useState<string | null>(null);
-  const save = useSave();
-  const commit = () => {
-    if (typed === null) return;
+  const { text, type, save, undo, error } = useTyped("name", name, async (typed) => {
     const value = typed.trim();
-    setTyped(null);
-    if (value && value !== name) save.run(() => setProfile(["--name", value], { name: value }));
-  };
+    if (value) await setProfile(["--name", value], { name: value });
+  });
   return (
-    <SettingsRow label={<label htmlFor={id}>{GENERAL_ROWS.name.label}</label>} description={GENERAL_ROWS.name.description} error={save.error}>
+    <SettingsRow label={<label htmlFor={id}>{GENERAL_ROWS.name.label}</label>} description={GENERAL_ROWS.name.description} error={error}>
       <Input
         id={id}
         autoComplete="given-name"
         maxLength={80}
         placeholder="Your name"
-        value={typed ?? name}
+        value={text}
         className="w-48"
-        onChange={(event) => setTyped(event.target.value)}
-        onBlur={commit}
+        onChange={(event) => type(event.target.value)}
+        onBlur={save}
         onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
+          if (event.key === "Enter") save();
           if (event.key === "Escape") {
             // Esc here undoes the typing rather than leaving Settings.
             event.stopPropagation();
-            setTyped(null);
+            undo();
           }
         }}
       />

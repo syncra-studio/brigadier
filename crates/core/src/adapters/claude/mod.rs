@@ -212,6 +212,7 @@ impl Adapter for Claude {
             links: &["projects"],
             shared: &["CLAUDE.md"],
             vendor: "Anthropic",
+            family: "claude",
             sign_in: &["auth", "login", "--claudeai"],
             sign_out: &["auth", "logout"],
             kinds: &["Claude account"],
@@ -447,6 +448,10 @@ impl Adapter for Claude {
 
     fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
         commands::plugins(&super::setup::setup_home(spec, ".claude"))
+    }
+    // shortcut: its words, until its stream marks a server throttle apart.
+    fn throttled(&self, limit: &str) -> bool {
+        limit.contains("not your usage limit")
     }
     fn user_rules(&self) -> Vec<PathBuf> {
         vec![

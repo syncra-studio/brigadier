@@ -50,7 +50,7 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
       if (!live) return;
       const list: Listed[] = reply.ok ? (reply.commands ?? []) : [];
       if (reply.ok) setPicks(reply.picks ?? []);
-      const next = { key, list: list.map((each) => ({ ...listedCommand(each), source: each.path ?? undefined })), off: reply.tools_off };
+      const next = { key, list: list.map((each) => ({ ...listedCommand(each), source: each.server ?? each.path ?? undefined })), off: reply.tools_off };
       // The same list stays the same array: the open menu keeps its place.
       setKept((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
     });
@@ -151,11 +151,11 @@ export function openChip(owner: string, kind: OpenKind, id: string, command?: Sl
   if (kind === "image") return viewImage([{ name: "Image", url: urlOf(owner, id) }], 0);
   // Editable in its own tab, as the old app's composer paste [D2098].
   if (kind === "paste") return openAttachment(owner, id, name && isPasteLabel(name) ? name : PASTE_LABEL);
-  // Its page under Plugins by the library's key (one not in it lands on Plugins); a prompt, its server's: Claude's `mcp__<server>__<prompt>`,
-  // a library server there `b-<name>` (a prompt's chip from before prompts had their own kind is an "mcp" one).
+  // Its page under Plugins by the library's key (one not in it lands on Plugins); a prompt, its server's.
   const listed = id.slice(id.indexOf(":") + 1);
   if (kind === "skill") return pluginPage(`skill:${plainName(listed)}`);
-  if (kind === "mcp" || kind === "prompt") return server(`server:${plainName(listed.startsWith("mcp__") ? (listed.split("__")[1] ?? "").replace(/^b-/, "") : listed)}`);
+  if (kind === "mcp") return server(`server:${plainName(listed)}`);
+  if (kind === "prompt") return server(`server:${plainName((command ?? listedOf.get(owner)?.find((each) => each.id === id))?.source ?? listed)}`);
   if (kind === "tool") {
     const [page, row] = toolPage(id) ?? [];
     if (!page || !(page === "computerUse" || page === "simulators" || SETTINGS_PAGES.some((each) => each.id === page))) return;

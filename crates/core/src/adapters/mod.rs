@@ -51,6 +51,8 @@ pub struct Accounts {
     pub shared: &'static [&'static str],
     /// The company whose terms the warning names.
     pub vendor: &'static str,
+    /// The word its models' names start with, which alone names none of them.
+    pub family: &'static str,
     /// Its own sign-in and sign-out, as arguments to its binary, run with `var` set.
     pub sign_in: &'static [&'static str],
     pub sign_out: &'static [&'static str],
@@ -429,6 +431,14 @@ pub trait Adapter: Sync {
     /// Whether its CLI keeps notes of its own between chats that the `memory` setting turns on and off.
     fn keeps_memory(&self) -> bool {
         true
+    }
+    /// Where a setting for every agent does less here: (setting, the words Settings adds to its line).
+    fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+    /// Whether its CLI's words for a `limit` say its server is busy, not that the account ran out.
+    fn throttled(&self, _limit: &str) -> bool {
+        false
     }
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {

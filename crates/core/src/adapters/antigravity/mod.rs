@@ -139,6 +139,7 @@ impl Adapter for Antigravity {
             links: &["config"],
             shared: &["AGENTS.md", "GEMINI.md"],
             vendor: "Google",
+            family: "gemini",
             sign_in: &["acp", "--login"],
             sign_out: &[],
             kinds: &["Google account", "API key"],
@@ -255,6 +256,10 @@ impl Adapter for Antigravity {
     /// Its notes can't be switched off, so the `memory` setting has no say.
     fn keeps_memory(&self) -> bool {
         false
+    }
+
+    fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
+        &[("memory", "Antigravity’s can’t be switched here.")]
     }
 
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {

@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 
 import { stateOf } from "../../../shared/accounts";
-import { CONFIGURATION_WORDS } from "../../../shared/settings";
+import { CONFIGURATION_WORDS, withNotes } from "../../../shared/settings";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { CARD_SURFACE } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
-import { type Agent, errorText, run, store, useAgents } from "../onboarding/api";
-import { type Settings, setSetting } from "./api";
+import { useOnline } from "../daemon";
+import { type Agent, errorText, run, useAgents } from "../onboarding/api";
+import { type Settings, setSetting, useTyped } from "./api";
 import { SwitchRow, useSave } from "./general";
 import { AgentTile } from "./plugins-marks";
 
-const AUTOSAVE_MS = 800;
-const SAVED_MS = 2000;
 const every = new Intl.ListFormat("en");
 
 /** An agent's own rules file from the user's home folder, and every agent that reads it, as Rust found them. */
@@ -24,11 +23,14 @@ type RulesFile = { agents: string[]; path: string; text: string };
 export function RulesBox({ settings }: { settings: Settings }) {
   const agents = useAgents().list ?? [];
   const on = settings.global_rules;
-  const { text, type, saved, error } = useRulesText(settings.rules_text);
+  const { text, type, saved, error } = useTyped("rules_text", settings.rules_text, (text) => setSetting("rules_text", text), true);
   const rules = useSave();
   const [files, setFiles] = useState<RulesFile[]>([]);
   const [filesError, setFilesError] = useState<string | null>(null);
-  useEffect(() => void run(["settings", "files"]).then((reply) => setFiles((reply as { files: RulesFile[] }).files), (cause) => setFilesError(errorText(cause))), []);
+  const online = useOnline();
+  useEffect(() => {
+    if (online) run(["settings", "files"]).then((reply) => (setFiles((reply as { files: RulesFile[] }).files), setFilesError(null)), (cause) => setFilesError(errorText(cause)));
+  }, [online]);
   const field = useRef<HTMLTextAreaElement>(null);
   const addLine = () => {
     type(`${text}\n`);
@@ -72,7 +74,7 @@ export function RulesBox({ settings }: { settings: Settings }) {
         <ErrorLine error={error} />
       </div>
       <div className="settings-rows flex flex-col *:not-first:last:flex-1">
-        <SwitchRow row={CONFIGURATION_WORDS.global_rules} checked={on} save={rules} onChange={(next) => setSetting("global_rules", next)} />
+        <SwitchRow row={withNotes("global_rules", CONFIGURATION_WORDS.global_rules, agents)} checked={on} save={rules} onChange={(next) => setSetting("global_rules", next)} />
         {(files.length > 0 || filesError) && (
           <SettingsRow label="Each agent’s own file" description="Only its agents read it" error={filesError} className="@max-card-narrow:flex-col @max-card-narrow:items-start">
             {files.length > 0 && (
@@ -87,39 +89,6 @@ export function RulesBox({ settings }: { settings: Settings }) {
       </div>
     </section>
   );
-}
-
-/** The words not saved yet and why, kept past the page: a save that fails as it goes shows when it's back. */
-const box = store<{ draft: string | null; error: string | null; saved: boolean }>({ draft: null, error: null, saved: false });
-const put = (change: Partial<ReturnType<typeof box.get>>) => box.set({ ...box.get(), ...change });
-
-function saveBox() {
-  const { draft } = box.get();
-  if (draft === null) return;
-  put({ error: null });
-  setSetting("rules_text", draft).then(
-    () => put({ saved: true, error: null, ...(box.get().draft === draft && { draft: null }) }),
-    (cause) => put({ error: errorText(cause) }),
-  );
-}
-
-/** The box's words, saved by themselves once typing pauses and when the page goes; `saved` for a moment after. */
-function useRulesText(kept: string) {
-  const { draft, error, saved } = box.use();
-  useEffect(() => {
-    if (draft === null) return;
-    put({ saved: false });
-    const timer = setTimeout(saveBox, AUTOSAVE_MS);
-    return () => clearTimeout(timer);
-  }, [draft]);
-  useEffect(() => {
-    if (!saved) return;
-    const timer = setTimeout(() => put({ saved: false }), SAVED_MS);
-    return () => clearTimeout(timer);
-  }, [saved]);
-  // Leaving the page saves what was typed.
-  useEffect(() => saveBox, []);
-  return { text: draft ?? kept, type: (draft: string) => put({ draft }), saved, error };
 }
 
 /** An agent's own file: opens to what it says, which can join the rules every agent reads. */

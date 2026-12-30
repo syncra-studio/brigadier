@@ -36,13 +36,16 @@ const HIDDEN: [&str; 24] = [
 ];
 
 /// A row of its list, with its description (`menuDescription` first), argument hint and aliases as
-/// its `initialize` answer gave them, kept by `keep`: its init line names them only [D54].
+/// its `initialize` answer gave them, kept by `keep`: its init line names them only [D54]. `server`:
+/// a prompt's, by its name in the library.
 fn row(name: &str, kind: &str, known: &[Value]) -> Value {
     let c = (known.iter().find(|c| c["name"] == name)).cloned();
     let c = c.unwrap_or_default();
     let said = |k: &str| c[k].as_str().filter(|s| !s.is_empty()).map(String::from);
     let description = said("menuDescription").or(said("description"));
-    json!({"name": name, "description": description.unwrap_or_default(), "hint": said("argumentHint"),
+    let server = name.strip_prefix("mcp__").filter(|_| kind == "prompt");
+    let server = server.map(|n| crate::library::plain(n.split("__").next().unwrap_or(n)));
+    json!({"name": name, "server": server, "description": description.unwrap_or_default(), "hint": said("argumentHint"),
         "aliases": c["aliases"], "kind": kind, "path": null, "instant": false})
 }
 

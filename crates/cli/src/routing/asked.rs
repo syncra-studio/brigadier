@@ -68,16 +68,8 @@ pub(super) fn check(
     Ok((agent, model, routed, unasked_model))
 }
 
-/// Generic vendor, tier, or qualifier tokens that alone never identify a specific model.
+/// Generic tier or qualifier tokens that alone never identify a specific model.
 const GENERIC_TOKENS: &[&str] = &[
-    "gpt",
-    "claude",
-    "gemini",
-    "codex",
-    "opencode",
-    "openai",
-    "anthropic",
-    "google",
     "pro",
     "flash",
     "mini",
@@ -115,22 +107,24 @@ const GENERIC_TOKENS: &[&str] = &[
     "orchestrator",
 ];
 
-/// Leading vendor/provider prefixes that users often omit ("6.3 astra", "opus 5.5").
-const VENDOR_PREFIXES: &[&str] = &[
-    "gpt",
-    "claude",
-    "gemini",
-    "opencode",
-    "openai",
-    "anthropic",
-    "google",
-];
+/// Every agent's own words, its name, its maker and its models' family: "claude" alone names no
+/// model, and users often leave it out ("6.3 astra", "opus 5.5").
+fn brands() -> Vec<String> {
+    (brigadier_core::adapters::all().iter())
+        .flat_map(|a| {
+            let made = a.accounts().map(|m| [m.vendor, m.family]);
+            [a.name()].into_iter().chain(made.into_iter().flatten())
+        })
+        .map(str::to_lowercase)
+        .collect()
+}
 
 /// Whether the user named `model` in this session's own messages, or confirmed a question card
 /// naming it.
 fn named(parent: &Spec, groups: &[Value], agent: Option<&str>, model: &str) -> bool {
     // Exact ids/names, token sets (matching hyphen/space/reordered forms like "gpt-astra-6.3"),
     // and distinctive single-word shorthands ("opus", "astra") that aren't another model's name.
+    let brands = brands();
     let mut exact = vec![model.to_lowercase()];
     let mut sets: Vec<Vec<String>> = vec![];
     let mut short: Vec<String> = vec![];
@@ -154,10 +148,7 @@ fn named(parent: &Spec, groups: &[Value], agent: Option<&str>, model: &str) -> b
         let toks = tokens(body);
         if toks.len() >= 2 {
             sets.push(toks.clone());
-            if toks
-                .first()
-                .is_some_and(|f| VENDOR_PREFIXES.contains(&f.as_str()))
-            {
+            if toks.first().is_some_and(|f| brands.contains(f)) {
                 let tail = toks[1..].to_vec();
                 if tail.len() >= 2 && tail.iter().any(|t| t.chars().any(char::is_alphabetic)) {
                     sets.push(tail);
@@ -180,6 +171,7 @@ fn named(parent: &Spec, groups: &[Value], agent: Option<&str>, model: &str) -> b
                 let is_word = tok.len() >= 3 && tok.chars().all(char::is_alphabetic);
                 if is_word
                     && !GENERIC_TOKENS.contains(&tok.as_str())
+                    && !brands.contains(&tok)
                     && !other_exact.contains(&tok)
                     && !short.contains(&tok)
                 {

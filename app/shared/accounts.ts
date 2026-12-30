@@ -20,6 +20,8 @@ export type Agent = {
   changelog?: string | null;
   /** Off: left out of new sessions, onboarding and switching; its sessions keep working [D2079]. */
   enabled: boolean; /** It keeps notes of its own between chats. */ memory?: boolean;
+  /** Where a setting for every agent does less on this one: its words, by the setting's key. An older computer sends none. */
+  notes?: Record<string, string> | null;
   /** The command its Update runs, as typed; none: it can't be updated from here [D2082]. */
   update: string | null;
   /** Its models hidden from new sessions' pickers [D2082]. */

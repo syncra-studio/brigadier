@@ -109,7 +109,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go, ...
         {at.page === "home" ? <Home computers={computers} go={go} {...connection} /> : null}
         {at.page === "general" ? <General /> : null}
         {at.page === "notifications" ? <Notifications /> : null}
-        {at.page === "behavior" ? <Behavior /> : null}
+        {at.page === "behavior" ? <Behavior go={go} /> : null}
         {at.page === "providers" ? <Providers go={go} /> : null}
         {at.page === "agent" ? <Agent name={at.name} /> : null}
         {at.page === "git" ? <Git /> : null}
