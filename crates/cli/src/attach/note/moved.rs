@@ -7,7 +7,7 @@
 use super::{all_chats, bound, chats_of, folder, images, list, lock_dir, resave};
 use crate::{owner, sessions};
 use brigadier_core::{self as core, check_id, fold::Owner, projects};
-use brigadier_frames::procs;
+use brigadier_frames::{procs, take_lock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
@@ -83,6 +83,17 @@ pub(crate) fn settle(data: &Path) -> io::Result<()> {
         if !still(data, &m, &all)? {
             continue;
         }
+        // A note written or deleted right now moves on a later run. Never waited for: a delete
+        // holding its folder's lock can end up here.
+        fs::create_dir_all(&m.to)?;
+        let free = |dir: &Path| take_lock(&dir.join(".lock"));
+        let _from = match m.from.exists().then(|| free(&m.from)).transpose()? {
+            Some(None) => continue,
+            lock => lock,
+        };
+        let Some(_to) = free(&m.to)? else {
+            continue;
+        };
         carry(data, &m)?;
         plan.moves[i].done = true;
         core::write_atomic(&path, &serde_json::to_vec_pretty(&plan)?)?;
