@@ -64,6 +64,11 @@ fn marked(req: &Value) -> Option<String> {
     Some(format!("{op} {}", req["id"]))
 }
 
+/// Bridge `n`'s connection number: above the socket's own, which count up from 0.
+pub(super) fn conn_id(n: u64) -> u64 {
+    1 << 63 | n
+}
+
 /// The bridge for stream `id`, signed in as `device`.
 pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
     let host = HOST.get().ok_or_else(|| io::Error::other("no host"))?;
@@ -72,8 +77,7 @@ pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
     ours.write_all(&wire::DAEMON_PROTOCOL.to_be_bytes())?;
     let n = MADE.fetch_add(1, Ordering::SeqCst) + 1;
     let device = Device { id: device.into() };
-    // Above the socket's own connection numbers, which count up from 0.
-    let conn = 1 << 63 | n;
+    let conn = conn_id(n);
     thread::spawn(move || (host.serve)(theirs, conn, device));
     let from = ours.try_clone()?;
     thread::spawn(move || pump(from, id, n));

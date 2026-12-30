@@ -29,7 +29,7 @@ pub(super) fn verb(
     match w.verb {
         "shutdown" => {
             emulator::shutdown(s)?;
-            super::holder::put_down(me, &d.udid);
+            super::holder::clear_device(&d.udid);
             screen::forget(me, Some(&d.udid));
             Ok(format!("Done: {} is shut down.", d.name))
         }
