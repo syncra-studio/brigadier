@@ -127,10 +127,6 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
         }
     }
     config["plugins"] = plugins.into();
-    // A skill run's skill: the project's and the user's own folders are off here [D60].
-    if let Some(at) = crate::library::run_skill(spec, &spec.dir.join("oc-skill")) {
-        config["skills"] = json!([at.display().to_string()]);
-    }
 }
 
 /// The user's plugins: their config's entries, then the files of its plugin folders.

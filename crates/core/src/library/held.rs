@@ -76,9 +76,25 @@ impl Hidden {
         }
     }
 
+    /// What says so to whoever asks for it.
+    pub fn said(&self, name: &str) -> Option<String> {
+        let why = self.why(name)?;
+        Some(format!(
+            "The skill {name:?} is {why} in Settings › Plugins."
+        ))
+    }
+
+    /// The same for a skill an agent opens as a file: `args`, its tool call's, name its SKILL.md.
+    pub fn opened(&self, args: &Value) -> Option<String> {
+        let paths = args.as_object()?.values().filter_map(Value::as_str);
+        paths
+            .filter(|p| p.ends_with("SKILL.md"))
+            .find_map(|p| self.said(Path::new(p).parent()?.file_name()?.to_str()?))
+    }
+
     /// Whether a listed command is one of these: a skill of the user's, in a folder, by its name
     /// or the folder's, which the library names it by; one an agent lists with no file (as a
-    /// command) by its name alone. Not Codex's, in `skills/.system` or its admin's `/etc/codex`.
+    /// command) by its name alone. Never one its agent ships (`bundled`).
     pub fn has(&self, k: &Value) -> bool {
         let name = plain_str(&k["name"]);
         let Some(path) = k["path"].as_str() else {
@@ -87,8 +103,7 @@ impl Hidden {
         let folder = (Path::new(path).parent().and_then(Path::file_name))
             .map_or(String::new(), |n| n.to_string_lossy().into_owned());
         k["kind"] == "skill"
-            && !path.contains("/skills/.system/")
-            && !path.starts_with("/etc/codex/")
+            && k["bundled"] != true
             && match name.contains(':') {
                 true => self.why(name).is_some(),
                 false => self.why(name).or(self.why(&folder)).is_some(),

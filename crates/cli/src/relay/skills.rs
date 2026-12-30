@@ -29,7 +29,13 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let project = spec
         .as_ref()
         .and_then(|s| core::library::scope(s).map(String::from));
-    let cwd = spec.map_or_else(PathBuf::new, |s| core::standing::rules::home(&s).0);
+    let cwd = (spec.as_ref()).map_or_else(PathBuf::new, |s| core::standing::rules::home(s).0);
+    // An untrusted project's folder is never read [D166].
+    let folder = Some(cwd.as_path())
+        .filter(|_| !spec.as_ref().is_some_and(|s| core::projects::held(data, s)));
+    let plugins = adapters::user_hooks();
+    // What a chat's text can name, from its own folder and accounts, before what each agent listed.
+    let reads = (spec.as_ref()).map_or_else(Vec::new, core::library::skills);
     let hidden = core::library::hidden(data, project.as_deref());
     // shortcut: the test agent is no agent to run a skill on; drop this if it ever needs one.
     let agents = adapters::all().into_iter().filter(|a| a.name() != "fake");
@@ -37,7 +43,11 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let mut all: Vec<Value> = (core::library::on_for(data, project.as_deref()).into_iter())
         .filter(|i| i["kind"] == "skill")
         .map(|i| {
-            let path = Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md");
+            let read = reads.iter().find(|k| k["name"] == i["name"]);
+            let path = read.map_or_else(
+                || json!(Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md")),
+                |k| k["path"].clone(),
+            );
             let by: serde_json::Map<String, Value> = (agents.clone())
                 .map(|a| (a.name().into(), json!({"kind": "skill", "path": path})))
                 .collect();
@@ -53,19 +63,22 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
                 let reply = crate::commands::run(data, &args.map(String::from));
                 reply.map(|mut r| r["commands"].take()).unwrap_or_default()
             }
-            None => json!(a.fixed_commands(Some(&cwd), None)),
+            None => json!(a.fixed_commands(folder, None)),
         };
-        let mut listed = listed.as_array().cloned().unwrap_or_default();
+        let own = reads.iter().filter(|k| k["agent"] == a.name()).cloned();
+        let listed = listed.as_array().cloned().unwrap_or_default();
+        let mut listed: Vec<Value> = own.chain(listed).collect();
+        core::library::unique(&mut listed);
         if mine.as_deref().is_some_and(|m| m != a.name()) {
             listed = a.lent(listed);
         }
         for mut k in listed {
             let name = k["name"].as_str().unwrap_or("");
             // Another agent's row of the list runs there: it's that agent's own.
-            if k["instant"] == true
-                || k["from"].is_string()
+            if k["from"].is_string()
                 || !matches!(k["kind"].as_str(), Some("skill" | "command"))
                 || hidden.has(&k)
+                || (!plugins && k["kind"] == "skill" && name.contains(':'))
                 || NEVER.contains(&name)
                 || all[..library].iter().any(|x| x["name"] == name)
             {

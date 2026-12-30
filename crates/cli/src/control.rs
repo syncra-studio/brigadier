@@ -88,10 +88,7 @@ pub(crate) fn written(
             run
         };
         let own = run(&msg, req["cid"].as_str());
-        let sent = match msg["kind"] == "command" {
-            true => a.command(&own, msg["name"].as_str().unwrap_or("")),
-            false => a.control(&own, &msg),
-        };
+        let sent = a.control(&own, &msg);
         // An answer's images lead it in the same write: they go only if it claims its request.
         let images = msg["beside"].is_object().then(|| &msg["beside"]);
         let images = images.map(|m| a.control(&run(m, Some(&new_cid())), m));
@@ -286,8 +283,8 @@ pub fn reply(
     by: &str,
 ) -> io::Result<Option<Value>> {
     // One a limit left up is over in its agent: its lead's words go to it as a message.
-    if by == "parent"
-        && let Some(reply) = given::lead(data, id, request, text)?
+    if matches!(by, "parent" | "relayed")
+        && let Some(reply) = given::lead(data, id, request, text, by)?
     {
         return Ok(Some(reply));
     }

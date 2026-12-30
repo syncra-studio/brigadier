@@ -21,7 +21,7 @@ import { openAttachment } from "../../shell/tab-store";
 import { ToWorker } from "../../workers/to-chip";
 import { RailItem } from "./rail";
 
-import { preview, pushOf, type QueuedMessage, useHeldOrder } from "../../../../shared/session/queued";
+import { movable, preview, pushOf, type QueuedMessage, useHeldOrder } from "../../../../shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../../shared/session/composer";
 
 /**
@@ -73,7 +73,6 @@ export function QueueCard({
 }) {
   const { shown, move } = useHeldOrder(items, onMove);
   if (items.length === 0) return null;
-  const movable = (each: QueuedMessage) => !each.fixed && !each.answer && !["local", "uncertain", "unadded", "delivered"].includes(each.state);
   const movableCount = shown.filter(movable).length;
   return (
     <RailItem label={QUEUE_WORDS.label}>

@@ -177,7 +177,7 @@ pub fn will_deliver(data: &Path, pid: &str, state: &str, f: &fold::Fold) -> bool
         && !closing(data, pid)
         // The user's queued messages that can go now go first, as `settle` yields to them.
         && (!queue::takes(&core::session_dir(data, pid), None)
-            || crate::workers::holds(data, pid, f, crate::child(data, pid).is_some()))
+            || f.holding(crate::child(data, pid).is_some()))
         && !gathers(data, pid, due.into_iter())
 }
 

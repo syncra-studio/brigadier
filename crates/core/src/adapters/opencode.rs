@@ -259,6 +259,9 @@ impl Adapter for OpenCode {
     fn inbox(&self) -> bool {
         true
     }
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        Some("Ctrl+X Enter")
+    }
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]
@@ -377,10 +380,6 @@ impl Adapter for OpenCode {
         commands::fixed(cwd)
     }
 
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        commands::command(spec, name)
-    }
-
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
         commands::mcp_servers(folder)
     }
@@ -419,7 +418,10 @@ impl Adapter for OpenCode {
 
     /// The cheapest its server lists on the session model's own provider, never a free one [D1029].
     fn cheap(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
-        models::cheap(current, models)
+        models::cheap(current, models, None)
+    }
+    fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+        models::cheap(current, models, Some(models::maker(current?)?))
     }
 
     /// Its log and its commands' output files, in the session's own data folder: nothing reads

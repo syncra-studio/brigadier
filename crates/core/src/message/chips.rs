@@ -132,37 +132,82 @@ pub(super) fn elsewhere(part: &Value) -> Option<String> {
     ))
 }
 
-/// What tells the agent to read the skill `name`, which the user picked or typed: none where it
-/// runs that one itself, as it does its bundled ones and a skill run its own.
-fn read(spec: &Spec, name: &str, to: Option<&str>) -> Option<String> {
-    let all = match spec.opts.contains_key("skill") {
-        true => vec![],
-        false => crate::library::skills(spec),
+/// The user's skill `name` as the agent reads it, `args` filled in, or why it's off; none where it's
+/// no skill of theirs, as an agent's bundled one is. `path`: the chip's, for a skill run's own.
+fn skill(
+    spec: &Spec,
+    name: &str,
+    path: Option<&str>,
+    args: &str,
+    to: Option<&str>,
+) -> Option<String> {
+    let path = match spec.opts.get("skill") {
+        Some(own) => path.filter(|p| p == own)?.to_string(),
+        None => {
+            let all = crate::library::skills(spec);
+            let Some(k) = all.iter().find(|k| k["name"] == name) else {
+                let data = crate::data_of(spec);
+                let off = crate::library::hidden(&data, crate::library::scope(spec)).said(name)?;
+                return Some(format!("[{off} Tell the user, and don't use it.]"));
+            };
+            let theirs = k["bundled"] != true;
+            theirs.then(|| k["path"].as_str().map(String::from))??
+        }
     };
-    (all.iter()).find(|k| k["name"] == name && k["bundled"] != true)?;
     let f = crate::fold(&spec.dir, true).ok()?.fold;
-    let agent = crate::adapters::get(to.unwrap_or(crate::rebirth::next(spec, &f)));
-    (!agent.is_some_and(|a| a.runs_skill(&crate::Run::own_login(spec), name))).then(|| {
-        format!("[the user asks for the skill {name}: read it with `brigadier skill {name}` and follow it, the words after its name as its arguments]")
-    })
+    let run = crate::as_run(spec, &f, to.unwrap_or(crate::rebirth::next(spec, &f)), None);
+    let text = crate::library::skill::text(Some(&run), name, Path::new(&path), args)?;
+    Some(format!(
+        "[the user asks for the skill {name}: follow it now]\n{text}"
+    ))
 }
 
-/// What goes with a command chip this agent doesn't run itself.
-pub(super) fn told(spec: &Spec, part: &Value, to: Option<&str>) -> Option<String> {
-    let skill = || read(spec, part["id"].as_str()?.strip_prefix("skill:")?, to);
-    elsewhere(part).or_else(skill)
+/// The skill a chip names.
+fn skill_of(part: &Value) -> Option<&str> {
+    let id = part["id"].as_str().filter(|_| part["kind"] == "command");
+    id?.strip_prefix("skill:")
+}
+
+/// The user's words in `parts` as a skill's arguments: a paste whole, any other chip by its label.
+fn words<'a>(spec: &Spec, parts: impl Iterator<Item = &'a Value>) -> String {
+    let word = |p: &Value| {
+        let paste = p["attachmentId"].as_str().filter(|_| p["kind"] == "paste");
+        let paste = paste.and_then(|id| super::file_in(&super::sent(&spec.dir), id));
+        let paste = paste.and_then(|at| std::fs::read_to_string(at).ok());
+        paste.or_else(|| p.as_str().or(p["label"].as_str()).map(String::from))
+    };
+    parts.filter_map(word).collect()
+}
+
+/// What goes with a command chip of `parts` this agent doesn't run itself: a skill takes the words
+/// after it, up to the next one.
+pub(super) fn told(spec: &Spec, part: &Value, parts: &Value, to: Option<&str>) -> Option<String> {
+    let of = |name| {
+        let after = (parts["parts"].as_array().into_iter().flatten())
+            .skip_while(|p| !std::ptr::eq(*p, part))
+            .skip(1)
+            .take_while(|p| skill_of(p).is_none());
+        skill(spec, name, part["path"].as_str(), &words(spec, after), to)
+    };
+    elsewhere(part).or_else(|| of(skill_of(part)?))
 }
 
 /// The same for a skill typed out at the start of what the agent reads, unless that's a command of
 /// the agent's own.
 pub(super) fn typed_skill(spec: &Spec, mut m: super::Message, to: Option<&str>) -> super::Message {
-    if !m.commands.is_empty() {
+    let typed = m.agent.trim_start().strip_prefix('/').map(String::from);
+    let Some(typed) = typed.filter(|_| m.commands.is_empty()) else {
         return m;
-    }
-    let words = m.agent.trim_start().strip_prefix('/').map(String::from);
-    let name = (words.as_deref()).and_then(|w| w.split_whitespace().next());
-    if let Some(note) = name.and_then(|name| read(spec, name, to)) {
-        m.agent = format!("{}\n{note}", words.unwrap_or_default());
+    };
+    let name = typed.split_whitespace().next().unwrap_or("");
+    let said = match m.parts["parts"].as_array() {
+        Some(parts) => words(spec, parts.iter()),
+        None => m.text.clone(),
+    };
+    let args = said.trim_start().strip_prefix('/');
+    let args = args.and_then(|w| w.strip_prefix(name)).unwrap_or("");
+    if let Some(note) = skill(spec, name, None, args, to) {
+        m.agent = format!("{typed}\n{note}");
     }
     m
 }
@@ -185,7 +230,7 @@ fn login_picked(f: &crate::Fold, backend: &str) -> bool {
 /// `to`: the agent a send names, over the one picked for the next turn.
 pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Result<Vec<Value>> {
     let chips: Vec<&Value> = (parts["parts"].as_array().into_iter().flatten())
-        .filter(|p| native(p) && told(spec, p, to).is_none())
+        .filter(|p| native(p) && told(spec, p, parts, to).is_none())
         .enumerate()
         .filter(|(at, p)| *at == 0 || p["type"] == "skill")
         .map(|(_, p)| p)
@@ -215,9 +260,7 @@ pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Resu
 /// A command typed out in full, not picked from the menu: `/name …`, which the agent the message
 /// goes to (`to`, else the one its next turn goes to) lists as its own; other `/` text is words [D219].
 pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec<Value>> {
-    let Some(name) = (text.trim_start().strip_prefix('/'))
-        .and_then(|t| t.split_whitespace().next().filter(|n| t.starts_with(n)))
-    else {
+    let Some(name) = super::context::command(text) else {
         return Ok(vec![]);
     };
     let f = crate::fold(&spec.dir, true)?.fold;
@@ -244,7 +287,7 @@ pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec
     Ok((listed.into_iter())
         .filter(|c| {
             let alias = (c["aliases"].as_array().into_iter().flatten()).any(|a| a == name);
-            (c["name"] == name || alias) && c["kind"] == "command" && c["instant"] != true
+            (c["name"] == name || alias) && c["kind"] == "command"
         })
         .take(1)
         .collect())

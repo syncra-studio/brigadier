@@ -149,8 +149,7 @@ pub(crate) fn ours(
         };
         let shown = retry.as_ref().is_some_and(|r| r.ask.is_some());
         let wid_ = if shown { "" } else { wid.as_str() };
-        let board = flags("authors").and_then(|a| serde_json::from_str::<Vec<Value>>(&a).ok());
-        let authors = (review.as_ref().map(|r| r.authors.as_slice())).or(board.as_deref());
+        let authors = review.as_ref().map(|r| r.authors.as_slice());
         let mut p = routing::resolve(data, me, &parent, &f, &picked, wid_, authors)?;
         if let Some(rt) = &retry {
             rt.apply(&mut p);
@@ -281,11 +280,13 @@ pub(crate) fn begin(data: &Path, pid: &str, wid: &str) {
     let (data, pid, wid) = (data.to_path_buf(), pid.to_string(), wid.to_string());
     thread::spawn(move || {
         let _going = going;
-        if let Some(mut r) = record(&data, &pid, &wid).filter(|r| r.state == "starting") {
+        if let Some(r) = record(&data, &pid, &wid).filter(|r| r.state == "starting") {
             let made = make(&data, &pid, &r);
             let family = family_lock(&data, &r.root);
-            // A stop while it was being made keeps its word: no result, never started.
-            if record(&data, &pid, &wid).is_none_or(|now| now.state != "stopped") {
+            // As it stands now, so a change made meanwhile stays; a stop keeps its word: no result,
+            // never started.
+            let mut r = record(&data, &pid, &wid).unwrap_or(r);
+            if r.state != "stopped" {
                 match made {
                     Ok(()) if !r.hold.is_null() => r.state = "held".into(),
                     Ok(()) => r.state = "started".into(),

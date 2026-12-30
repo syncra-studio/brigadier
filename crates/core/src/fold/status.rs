@@ -238,6 +238,7 @@ pub fn quiet(fold: &Fold, state: &str) -> bool {
 /// says nothing.
 pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
     let turn = fold.turn.as_ref();
+    let kept = fold.kept.iter().find(|(_, r)| r["to"].is_null());
     let (kind, id, text) = match state {
         "waiting_answer" if turn.is_none() => {
             let id = fold.hold.as_ref()?["id"].as_str()?;
@@ -264,14 +265,14 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
             format!("sign_in:{}", fold.finished),
             fold.sign_in.clone(),
         ),
-        // A crash ends a turn before any record says so (`status` closes it in a copy); the
-        // record written later names the same turn, so it doesn't tell twice.
+        // A crash ends a turn before any record says so (`status` closes it in a copy); the record
+        // written later names the same turn, so it doesn't tell twice.
         // A summary turn's isn't the user's news: the new host ends it, its renewal goes ahead.
         "interrupted" if summarizing(fold) => return None,
         "interrupted" if turn.is_some() => ("failed", format!("end:{}", turn?.id), None),
-        // A card its ended turn left up: told once, as it was asked.
-        "idle" | "idle_jobs" if turn.is_none() && !fold.kept.is_empty() => {
-            let (id, ask) = fold.kept.iter().next()?;
+        // A card its ended turn left up for the user, not its lead or a review: told once.
+        "idle" | "idle_jobs" if turn.is_none() && kept.is_some() => {
+            let (id, ask) = kept?;
             match ask["items"].is_array() {
                 true => ("question", format!("ask:{id}"), first_question(ask)),
                 false => ("approval", format!("ask:{id}"), ask_text(ask)),

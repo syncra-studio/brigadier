@@ -73,7 +73,6 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
     }
     grants(&from.join("config"), &config)?;
     drop(unlink(&app.join("skills")));
-    crate::library::run_skill(spec, &app.join("skills"));
     let at = ["antigravity-acp", "antigravity-cli"].map(|a| from.join(a).join("plugin_data"));
     let to = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]);
     link(to, &app.join("plugin_data"));
@@ -300,6 +299,12 @@ fn read_settings(from: &Path) -> Result<Value, String> {
             path.display()
         )),
     }
+}
+
+/// The user's own `queuedMessages`: whether Enter goes into the running work; agy's default waits.
+pub(super) fn sends_at_once(spec: &Run) -> bool {
+    let path = cli_home(spec, ".gemini", "antigravity-cli/settings.json");
+    json_file(&path).is_ok_and(|s| s["queuedMessages"] == "send-immediately")
 }
 
 /// One of agy's JSON files, read as agy does, without its UTF-8 BOM; null when it's empty.

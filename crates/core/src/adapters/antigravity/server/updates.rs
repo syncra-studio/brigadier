@@ -33,15 +33,6 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
         "current_mode_update" => return mode(st, s(u, &["currentModeId"])),
         _ => {}
     }
-    // Stale usage and replay while compacting are the old conversation's; a failure notice isn't.
-    if st.compacting {
-        if kind == "agent_message_chunk"
-            && let Some(Notice::Failure(n)) = notices::read(s(u, &["content", "text"]))
-        {
-            st.notice = Some(n);
-        }
-        return;
-    }
     // A background call, subagent or schedule agy picks up after the turn settled (a wakeup).
     if !st.in_turn
         && !st.stopped
@@ -194,9 +185,11 @@ fn handle_tool(st: &mut State, u: &Value) {
     }
     if !st.seen_tools.contains(&id) {
         flush_buffers(st);
-        super::steer::tool(st);
         st.seen_tools.insert(id.clone());
         st.running.insert(id.clone());
+        if matches!(name, "invoke_subagent" | "swarm") {
+            st.subagents.insert(id.clone(), Value::Null);
+        }
         emit(
             "brigadier.tool_start",
             json!({
@@ -224,10 +217,11 @@ fn handle_tool(st: &mut State, u: &Value) {
         }
         // Words streamed while it ran come before its end, not after it.
         flush_buffers(st);
-        emit(
-            "brigadier.tool_end",
-            json!({"id": id, "status": status, "rawOutput": raw, "content": u["content"]}),
-        );
+        let end = json!({"id": id, "status": status, "rawOutput": raw, "content": u["content"]});
+        match st.subagents.get_mut(&id).filter(|_| status == "completed") {
+            Some(held) => *held = end,
+            None => emit("brigadier.tool_end", end),
+        }
         if was_bg {
             let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
             emit("brigadier.pending", json!(ids));

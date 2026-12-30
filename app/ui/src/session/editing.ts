@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { isEmpty } from "../components/composer/draft";
 import { asShell, asWords } from "../../../shared/shell";
-import { changedFrom, type ComposerRow, editAsked, type Pulled, pulledOf } from "./queued";
+import { changedFrom, type ComposerRow, editAsked, letsGo, type Pulled, pulledOf } from "./queued";
 import type { ComposerFieldHandle } from "../components/composer/field";
 
 export { asIs, changedFrom, type Pulled, pulledOf } from "./queued";
@@ -32,13 +32,12 @@ export function useLetGo(row: ComposerRow | undefined, editing: RefObject<Pulled
     files.sent();
     emptied(pulled);
   };
-  // Gone from Rust's hold by a row caught up with when it was taken: a late or stale row never lets go one still held.
   // Only once the draft is in the field (`ready`), which would bring the words back.
   const latest = useRef(row);
   latest.current = row;
   const settle = () => {
-    const [was, now] = [editing.current, latest.current];
-    if (ready.current && was && now && (now.touched ?? 0) >= (was.at ?? 0) && now.queue?.editing?.id !== was.qid) letGo(was.qid);
+    const was = editing.current;
+    if (ready.current && letsGo(was, latest.current)) letGo(was.qid);
   };
   useEffect(settle, [row?.touched, row?.queue?.editing?.id]);
   return { letGo, settle };

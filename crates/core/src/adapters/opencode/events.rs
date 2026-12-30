@@ -456,8 +456,10 @@ pub fn tool_use(part: &Value) -> Vec<Event> {
         let child = meta["sessionID"].as_str().map(String::from);
         if child.is_some() {
             // `<subagent sessionID=… state=…>\nanswer\n</subagent>`: the answer alone.
-            let inner = output.split_once('\n').map_or("", |(_, rest)| rest);
+            let inner = (output.starts_with("<subagent"))
+                .then(|| output.split_once('\n').map_or("", |(_, rest)| rest));
             output = inner
+                .unwrap_or(&output)
                 .trim_end()
                 .trim_end_matches("</subagent>")
                 .trim_end()

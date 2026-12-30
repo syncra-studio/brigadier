@@ -18,7 +18,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args.get(2).map(String::as_str) == Some("picked") {
         return keep_pick(data, arg(args, 3)?);
     }
-    let (mut picked, mut login_picked) = (false, false);
+    let mut login_picked = false;
     let (backend, project, listed, run, keep) = if owner == HOME_DRAFT {
         let backend = flag(args, "--backend").unwrap_or_default().to_string();
         (
@@ -46,7 +46,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             .filter(|_| login.is_none());
         // A picked agent isn't running yet: this list isn't the one kept for the project.
         login_picked = login.is_some();
-        picked = backend != core::rebirth::backend(&spec, &f.fold) || login_picked;
+        let picked = backend != core::rebirth::backend(&spec, &f.fold) || login_picked;
         if let (Some(list), Some(a)) = (
             listed.as_mut().and_then(Value::as_array_mut),
             adapters::get(&backend),
@@ -98,10 +98,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if let Some(l) = commands.as_array_mut() {
         core::library::unique(l);
     }
-    // Nor is it running yet: its instant ones (compact) have no conversation to act on [D210].
-    if let Some(l) = commands.as_array_mut().filter(|_| picked) {
-        l.retain(|c| c["instant"] != true);
-    }
     // One added to an agent since is in the library first, without Settings opened.
     crate::plugins::sync_now(data);
     // The user's skills removed or not on for the project, whichever agent lists them; Brigadier's
@@ -117,6 +113,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // heading [D409, D6]; then its servers, each with its sign-in as last known, never a slow
     // check [D58].
     let me = (owner != HOME_DRAFT).then_some(owner);
+    let reads = (run.as_ref()).map_or_else(Vec::new, |run| core::library::skills(run));
     for i in core::library::on_for(data, project.as_deref()) {
         let Some(l) = commands.as_array_mut() else {
             break;
@@ -146,10 +143,33 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 own["description"] = i["description"].clone();
             }
         } else if i["kind"] == "skill" {
+            // As the chat reads it: its project's own copy, where it has one.
+            let read = reads.iter().find(|k| k["name"] == i["name"]);
             let path = Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md");
-            l.push(json!({"name": i["name"], "description": i["description"],
+            let (path, said) = read.map_or((json!(path), &i["description"]), |k| {
+                (k["path"].clone(), &k["description"])
+            });
+            l.push(json!({"name": i["name"], "description": said,
                 "kind": "skill", "path": path, "instant": false, "library": true}));
         }
+    }
+    // Then the rest its chat can read, another agent's folder's too: `/` puts any in the message.
+    let mine = json!(backend);
+    for mut k in reads {
+        let Some(l) = commands.as_array_mut() else {
+            break;
+        };
+        // Another agent's bundled ones run on it alone.
+        let theirs = k["bundled"] == true && k["agent"] != mine;
+        if theirs || l.iter().any(|l| l["name"] == k["name"]) {
+            continue;
+        }
+        if k["description"].as_str().is_none_or(str::is_empty) {
+            let text = fs::read_to_string(k["path"].as_str().unwrap_or(""));
+            k["description"] = core::library::described(&text.unwrap_or_default()).into();
+        }
+        l.push(json!({"name": k["name"], "description": k["description"],
+            "kind": "skill", "path": k["path"], "instant": false}));
     }
     // Then the other agents' short list that runs there [D54, D60].
     let cwd = run.as_ref().map(|run| PathBuf::from(&run.cwd));
@@ -213,8 +233,9 @@ fn keep_pick(data: &Path, pick: &str) -> io::Result<Value> {
 }
 
 /// Brigadier's own controls in every chat, with Claude's aliases for them: the CLI's rows of these
-/// names never show, so their text never goes [D54]. Compact stays the CLI's: its own call.
-const OWN: [&str; 11] = [
+/// names never show, so their text never goes [D54]. Nor does `compact`: Brigadier
+/// renews the conversation itself.
+const OWN: [&str; 12] = [
     "model",
     "effort",
     "fast",
@@ -226,6 +247,7 @@ const OWN: [&str; 11] = [
     "mcp",
     "resume",
     "permissions",
+    "compact",
 ];
 
 /// Each other installed agent's report-style skills (`relayed`) its own list shares, as rows that
@@ -277,7 +299,11 @@ pub(crate) fn others_own(
     text: &str,
     queued: bool,
 ) -> Option<(&'static str, String)> {
-    let name = text.strip_prefix('/')?.split_whitespace().next()?;
+    let name = core::message::context::command(text)?;
+    if name == "compact" {
+        let why = "Nothing to compact: Brigadier keeps long chats going by itself.";
+        return Some(("elsewhere", why.into()));
+    }
     if OWN.contains(&name) {
         return None;
     }

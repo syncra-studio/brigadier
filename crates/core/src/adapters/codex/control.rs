@@ -260,7 +260,7 @@ pub(super) mod mapped;
 mod mcp;
 use mcp::naked;
 pub(super) mod veto;
-pub(super) use mcp::{plugins, skills};
+pub(super) use mcp::{bundled, plugins, skills};
 
 /// Its servers in `spec`'s home and folder, including ones that run only inside Codex.
 pub fn servers(spec: &Run) -> Vec<Value> {
@@ -355,17 +355,6 @@ pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
         _ => return Err("Codex takes no such control message.".into()),
     };
     Ok(Delivery::Stdin(format!("{line}\n")))
-}
-
-/// A command that runs at once: its compact, as `thread/compact/start` on the live thread [D2011].
-pub fn command(spec: &Run, name: &str) -> Result<Delivery, String> {
-    match name {
-        "compact" => Ok(Delivery::Stdin(format!(
-            "{}\n",
-            json!({"id": spec.cid, "compact": true})
-        ))),
-        _ => Err("This agent has no command by that name".into()),
-    }
 }
 
 /// The folders a workspace-write sandbox may write besides its own: a folder chat's copies commit

@@ -13,7 +13,8 @@ pub(crate) use helper::{close_helpers, helper_of};
 
 use super::{Record, at_work, end, ended, link, record, records, refuse};
 use crate::relay::skills::{self, NEVER};
-use brigadier_core::adapters;
+use brigadier_core::archive::user_said;
+use brigadier_core::{adapters, library};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -63,16 +64,21 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
     }
     let (all, hidden) = skills::all(data, me);
     let found = all.iter().find(|k| k["name"] == name.as_str());
-    if let (None, Some(why)) = (found, hidden.why(&name)) {
-        return refuse(&format!(
-            "The skill {name:?} is {why} in Settings › Plugins."
-        ));
+    if let (None, Some(off)) = (found, hidden.said(&name)) {
+        return refuse(&off);
     }
     let Some(found) = found else {
         return refuse(&format!(
             "No skill or command {name:?}. `brigadier skill` lists them."
         ));
     };
+    let file = Path::new(found["path"].as_str().unwrap_or(""));
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    if library::only_asked(file, &text) && !typed(data, me, &name) {
+        return refuse(&format!(
+            "Only the user starts the skill {name:?}, by typing /{name}, and they haven't in this chat."
+        ));
+    }
     // Where it runs: --on, else the caller's own agent where it has it, else the first that does.
     let mine = brigadier_core::load(data, me).ok().and_then(|s| {
         let f = brigadier_core::fold(&s.dir, true).ok()?.fold;
@@ -96,7 +102,7 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
         Ok(m) => m,
         Err(e) => return e,
     };
-    let args = given.join(" ");
+    let args = library::skill::joined(&given);
     let skill = json!({"name": name, "kind": kind, "path": path, "args": args});
     let flags = [
         ("--agent", target.clone()),
@@ -107,6 +113,16 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
     ];
     let brief = format!("/{name} {args}").trim_end().to_string();
     go(data, me, &flags, &brief, secs, rows, here).0
+}
+
+/// Whether the user typed or picked `/name` in session `me` or the chat it works under.
+fn typed(data: &Path, me: &str, name: &str) -> bool {
+    let (chat, _) = super::place(data, me);
+    let asked = format!("/{}", name.to_lowercase());
+    [me, &chat].iter().any(|id| {
+        (user_said(&brigadier_core::session_dir(data, id)).iter())
+            .any(|t| t.split(' ').any(|w| w == asked))
+    })
 }
 
 /// A connector's `tools` or `call`, asked of `agent`'s child on its cheap helper model with that
@@ -277,7 +293,11 @@ fn go(
     here: Here,
 ) -> (Value, Option<String>) {
     let flag = |k: &str| (flags.iter().find(|(f, _)| *f == k)).map(|(_, v)| v.clone());
-    let started = super::start(data, me, brief, &flag);
+    // A worker starts no workers, but runs a skill or connector as its lead does; a run starts none.
+    let started = match link(data, me) {
+        Some(l) if l.asked["skill"].is_null() => super::ours(data, me, brief, &flag),
+        _ => super::start(data, me, brief, &flag),
+    };
     let Some(wid) = started["id"].as_str().map(String::from) else {
         let e = started["error"].as_str().unwrap_or("It didn't start.");
         let marked = if signs(e) {
@@ -355,8 +375,8 @@ fn signs(e: &str) -> bool {
     .any(|w| e.contains(w))
 }
 
-/// A skill run's launch options: a connector call's connector, a skill's file (its adapter loads
-/// it where the child's own folders may not have it).
+/// A skill run's launch options: a connector call's connector, a skill's file (its first
+/// message holds the text).
 pub(super) fn opts(r: &Record) -> Vec<(String, String)> {
     let s = &r.asked["skill"];
     let opt = |k: &str, v: &Value| v.as_str().map(|v| (k.to_string(), v.to_string()));

@@ -1,10 +1,11 @@
 //! The library [D2043, D2046]: `library/items.json`, each item with its switch and scope and no
 //! secret, and `library/skills/<name>/` in the Agent Skills format; secrets in the one Keychain
-//! item. An agent that runs skills itself gets those on for its project linked; any other's start
-//! text lists them (`listed`), and `brigadier skill` and `brigadier mcp` reach them.
+//! item. Every agent's start text lists those on for its project (`listed`), and `brigadier skill`
+//! and `brigadier mcp` reach them.
 
 mod held;
 pub mod secrets;
+pub mod skill;
 
 pub use held::{Hidden, hidden, plugin_name, plugins, save_plugins};
 
@@ -230,10 +231,7 @@ pub fn described(text: &str) -> String {
 }
 
 fn front(text: &str) -> &str {
-    let inside = text
-        .strip_prefix("---")
-        .and_then(|t| t.split("\n---").next());
-    inside.unwrap_or("")
+    skill::split(text).0
 }
 
 /// The skills `spec`'s session can read, each its `name` and `path`: the library's on for its
@@ -250,12 +248,34 @@ pub fn skills(spec: &Spec) -> Vec<Value> {
     // An untrusted project's folder is never read [D166].
     let home = crate::standing::rules::home(spec).0;
     let folder = (!crate::projects::held(&data, spec)).then_some(home.as_path());
+    let root = folder.and_then(|f| crate::adapters::up_to_repo(f).last());
     // A plugin's go with the user's switch for their plugins [D43].
     let plugins = crate::adapters::user_hooks();
+    let f = crate::fold(&spec.dir, true).ok().map(|f| f.fold);
     for a in crate::adapters::all() {
-        for mut k in a.fixed_commands(folder, None) {
+        // Then those of the account it has here.
+        let run = (f.as_ref()).map(|f| crate::as_run(spec, f, a.name(), None));
+        let run = run.filter(|r| r.account.is_some());
+        let mut own = a.fixed_commands(folder, None);
+        own.extend(run.iter().flat_map(|r| a.fixed_commands(folder, Some(r))));
+        for mut k in own {
             let plugin = plain_str(&k["name"]).contains(':');
             if k["kind"] == "skill" && !hidden.has(&k) && (plugins || !plugin) {
+                // One found only in projects is this folder's own copy: another project's, or the
+                // main checkout's, may differ. `found` goes, so the first agent's stays.
+                let name = key_name(plain_str(&k["name"]));
+                let ours = |i: &&mut Value| {
+                    let found = i["found"].as_array();
+                    i["name"] == *name && found.is_some_and(|f| !f.contains(&json!("")))
+                };
+                if !plugin
+                    && root.is_some_and(|r| Path::new(plain_str(&k["path"])).starts_with(r))
+                    && let Some(i) = all.iter_mut().find(ours)
+                {
+                    let text = fs::read_to_string(plain_str(&k["path"])).unwrap_or_default();
+                    i["description"] = described(&text).into();
+                    (i["path"], i["found"]) = (k["path"].clone(), Value::Null);
+                }
                 k["agent"] = a.name().into();
                 all.push(k);
             }
@@ -433,17 +453,6 @@ pub fn unreached(spec: &Spec) -> Vec<String> {
     (fs::read(spec.dir.join("plugins").join("unreached.json")).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
-}
-
-/// A skill run's skill (`opts["skill"]`, its SKILL.md) linked alone into `into` by its folder's
-/// name, for a naked child whose own folders may not hold it (a library one, a project's left out)
-/// [D60]; `into` once linked. Only its own link goes, never what it points at [D35].
-pub fn run_skill(spec: &Spec, into: &Path) -> Option<PathBuf> {
-    let skill = Path::new(spec.opts.get("skill")?).parent()?;
-    let _ = fs::remove_dir_all(into);
-    fs::create_dir_all(into).ok()?;
-    link_dir(skill, &into.join(skill.file_name()?)).ok()?;
-    Some(into.to_path_buf())
 }
 
 /// A link to a folder: a junction on Windows, which needs no Developer Mode.

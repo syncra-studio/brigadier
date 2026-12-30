@@ -2,7 +2,7 @@
 //! uncommitted files, the receipt and the `read` pointer [D3029].
 
 use super::deliver;
-use super::measured::{measured_in, summed_stat};
+use super::measured::{measured, summed_stat};
 use super::review::{self, last_by};
 use super::{Res, open, path_of, standing, take, told};
 use crate::owner;
@@ -321,7 +321,7 @@ pub(in crate::workers) fn write_as(
     // Past a summary turn it wrote since, the turn that summary served [D92].
     let summary = (f.last.as_ref()).is_some_and(|l| l["origin"] == "summary");
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());
-    let (said, checks) = measured_in(
+    let (said, checks) = measured(
         &dir,
         &cwd,
         &f,

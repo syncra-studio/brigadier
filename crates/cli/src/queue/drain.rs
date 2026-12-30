@@ -40,11 +40,12 @@ fn past_limit(worker: bool, state: &str, resets: Option<u64>) -> bool {
 /// for one every few minutes, as a chat's is (the daemon's `reset.rs`); the note a reading leaves
 /// lets it go by `past_limit`, never a guess [D74, D182]. `finished`: its row's, so a later limit
 /// is asked at once. One ask at a time each, as a check can take a while.
-fn ask(data: &Path, id: &str, finished: &Value) {
+fn ask(data: &Path, id: &str, finished: &Value, rows: &BTreeMap<String, Value>) {
     static ASKED: Mutex<BTreeMap<String, (Value, u64)>> = Mutex::new(BTreeMap::new());
     static GOING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let now = brigadier_frames::log::now_ms();
     let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    asked.retain(|id, _| rows.contains_key(id));
     let again = |when: u64| when.saturating_add(core::reset::waits().1);
     if (asked.get(id)).is_some_and(|(at, when)| at == finished && now < again(*when)) {
         return;
@@ -114,7 +115,7 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
             && !q.paused
             && !switching(id)
         {
-            ask(data, id, &row["finished"]);
+            ask(data, id, &row["finished"], rows);
         }
         if first.is_none_or(|(_, i)| i.error.is_some())
             || q.paused
@@ -124,15 +125,9 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
                     && !switching(id))
             // A rebirth due goes first: what's queued lands in its fresh conversation [D88]. One
             // after a turn's end waits for it instead: it starts that conversation itself [D10].
-            || !row["rebirth"].is_null() && row["rebirth"] != "renew"
+            || !row["rebirth"].is_null()
             // A compaction under way: it goes in after its boundary [D31].
             || row["compacting"] == true
-            // A queued command (/compact) waits while an outliving card still waits on the user.
-            // One that only waits on a drawing's answer holds nothing: the fold says which.
-            || first.is_some_and(|(_, i)| i.command.is_some())
-                && row["mark"] == "needs"
-                && core::fold(&core::session_dir(data, id), true)
-                    .is_ok_and(|f| fold::open_card(&f.fold))
         {
             continue;
         }
@@ -207,20 +202,6 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
         let cid = item.cid();
         if f.cids.contains_key(&cid) {
             peer::carry(data, id, &f, &item)?;
-            q.items.remove(at);
-            return Ok(false);
-        }
-        // A command picked mid-turn, now that it ended [D60].
-        if let Some(name) = item.command {
-            if brigadier_core::fold::open_card(&f) {
-                return Ok(false);
-            }
-            let reply = crate::command::now(data, id, &name)?;
-            // shortcut: one refused at the turn's end (its agent gone meanwhile) just leaves, as
-            // `command` checked it was listed; show its refusal if that ever happens.
-            if reply["ok"] != true {
-                eprintln!("brigadierd: queue {id}: /{name}: {}", reply["error"]);
-            }
             q.items.remove(at);
             return Ok(false);
         }

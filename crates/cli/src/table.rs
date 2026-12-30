@@ -10,11 +10,11 @@ use std::io;
 use std::path::Path;
 
 use crate::{
-    accounts, arg, attach, attach_file, browser, chips, command, commands, computer, control,
-    draft, draw, feedback, fork, git, has, host, index, labels, mark, mcp, message, models, mods,
-    offer, out, overnight, owner_of, panel, peers, pins, plugins, queued, quit, recover, relay,
-    rename, rewind, routing, schedules, seen, sessions, settings, setup, side, sim, spaces, start,
-    start_chat, status, stop, storage, tabs, transcript, unknown, up, usage, voice, workers,
+    accounts, arg, attach, attach_file, browser, chips, commands, computer, control, draft, draw,
+    feedback, fork, git, has, host, index, labels, mark, mcp, message, models, mods, offer, out,
+    overnight, owner_of, panel, peers, pins, plugins, queued, quit, recover, relay, rename, rewind,
+    routing, schedules, seen, sessions, settings, setup, side, sim, spaces, start, start_chat,
+    status, stop, storage, tabs, transcript, unknown, up, usage, voice, workers,
 };
 
 /// Which words of a command are session ids, checked before any path is built from one [D706].
@@ -91,7 +91,6 @@ static TABLE: &[Row] = &[
     new("draft",      Homes,  Yes,    Urgent, false, false,     draft),
     new("attach",     Home,   Yes,    Other,  false, false,     attach_file),
     new("note",       Home,   Yes,    Urgent, false, false,     |d, a| attach::run(d, a, None)),
-    new("command",    First,  Yes,    Urgent, false, false,     command::run),
     new("commands",   Home,   Yes,    Other,  false, false,     commands::run),
     new("status",     All,    Never,  Other,  false, false,     status),
     new("quit",       Zero,   Never,  Other,  false, false,     quit),

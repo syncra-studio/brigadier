@@ -228,6 +228,8 @@ const CLIP_MS = 120_000;
 /** A big file on a slow line takes minutes to leave the phone; a dead link still ends the wait at once. */
 const UPLOAD_MS = 10 * 60_000;
 
+const lostToKey = (pk: string) => `brigadier.lostTo.${pk}`;
+
 function macState(pk: string) {
   /** The sessions whose draft couldn't be saved or read here: their composer does it again once this Mac is connected. */
   const unsaved = new Set<string>();
@@ -261,7 +263,7 @@ function macState(pk: string) {
   /** Each /new whose reply was lost, by session and message: confirmed again, it's the same signed command, so one session is made. */
   const sides = new Map<string, string[]>();
   /** Each session's messages to its workers whose reply was lost, by command id, till each is settled or let go. */
-  const toWorkers = store<ReadonlyMap<string, readonly ToLost[]>>(new Map());
+  const toWorkers = store<ReadonlyMap<string, readonly ToLost[]>>(new Map(JSON.parse(localStorage.getItem(lostToKey(pk)) ?? "[]")));
   const lostTo = {
     store: toWorkers,
     of: (id: string) => toWorkers.get().get(id) ?? NO_LOST,
@@ -269,6 +271,10 @@ function macState(pk: string) {
     put: (id: string, cid: string, entry: ToLost | null) => {
       const rest = lostTo.of(id).filter((each) => each.cid !== cid);
       toWorkers.set(new Map(toWorkers.get()).set(id, entry ? [...rest, entry] : rest));
+      // Kept past a relaunch, with nothing under way then.
+      const kept = [...toWorkers.get()].flatMap(([at, lost]) => (lost.length ? [[at, lost.map((each) => ({ ...each, busy: undefined }))]] : []));
+      if (kept.length) localStorage.setItem(lostToKey(pk), JSON.stringify(kept));
+      else localStorage.removeItem(lostToKey(pk));
     },
   };
   return { pk, run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run, pk), models: modelState(), edits, shells, sides, lostTo };
@@ -285,6 +291,7 @@ export function forMac(pk = macNow()) {
 export function forgetMac(pk: string) {
   const prefix = `brigadier.uncertain.${pk}.`;
   for (const at of Object.keys(localStorage)) if (at.startsWith(prefix)) localStorage.removeItem(at);
+  localStorage.removeItem(lostToKey(pk));
   macs.delete(pk);
 }
 

@@ -1,18 +1,12 @@
 //! OpenCode's own commands and skills for the session's folder, as its V2 API lists them, printed
-//! as one line for the adapter; its compact, which runs at once, first [D164, D2009, D2011].
+//! as one line for the adapter [D164, D2009].
 
-use super::super::Delivery;
 use super::http::Server;
 use super::server::say;
 use brigadier_frames::system::{encode, home_path};
 use serde_json::{Value, json};
 
-/// Its compact, which runs at once: all of its list it has before it lists the rest [D2098].
-pub(super) fn compact() -> Value {
-    json!({"name": "compact", "description": "Compact the conversation", "kind": "command", "path": null, "instant": true})
-}
-
-/// Its compact, then the skills its folders hold, the project's first (opencode.ai/docs/skills).
+/// The skills its folders hold, the project's first (opencode.ai/docs/skills).
 pub(super) fn fixed(cwd: Option<&std::path::Path>) -> Vec<Value> {
     let home = home_path("");
     let local = [".opencode", ".claude", ".agents"].into_iter();
@@ -24,8 +18,7 @@ pub(super) fn fixed(cwd: Option<&std::path::Path>) -> Vec<Value> {
         ".agents/skills",
     ]
     .map(|d| home.join(d));
-    let skills = super::super::files::skills_in(roots.chain(global).map(|r| (r, String::new())));
-    std::iter::once(compact()).chain(skills).collect()
+    super::super::files::skills_in(roots.chain(global).map(|r| (r, String::new())))
 }
 
 /// Lists both again; one its server can't list stays out, and the listing goes on without it.
@@ -49,7 +42,7 @@ pub(super) fn list(server: &Server, dir: &str) {
         json!({"name": k["id"], "description": k["description"], "kind": "skill", "path": path, "instant": false})
     });
     // A skill named as one of its commands shows once, as the command [D54].
-    let mut all: Vec<Value> = (std::iter::once(compact()).chain(commands).chain(skills)).collect();
+    let mut all: Vec<Value> = commands.chain(skills).collect();
     crate::library::unique(&mut all);
     say(json!({"type": "brigadier.commands", "data": all}));
 }
@@ -64,17 +57,6 @@ fn file(dir: &str, name: &str) -> Option<std::path::PathBuf> {
     let mut files =
         roots.flat_map(|r| ["command", "commands"].map(|f| r.join(f).join(format!("{name}.md"))));
     files.find(|f| !name.is_empty() && f.is_file())
-}
-
-/// Its compact, as `POST /api/session/{id}/compact` [D2011].
-pub(super) fn command(spec: &crate::Run, name: &str) -> Result<Delivery, String> {
-    match name {
-        "compact" => Ok(Delivery::Stdin(format!(
-            "{}\n",
-            json!({"compact": true, "id": spec.cid})
-        ))),
-        _ => Err("This agent has no command by that name".into()),
-    }
 }
 
 /// Its MCP servers in the folder's `opencode.json(c)` and the user's, read only, each as the relay

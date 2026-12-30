@@ -230,7 +230,7 @@ fn tool(d: &Value) -> Tool {
                 .unwrap_or(title)
                 .into(),
         ),
-        // A subagent it starts, by its role or prompt; it runs apart, its call ending at once.
+        // A subagent it starts, by its role or prompt; its end comes with the turn's (`settle.rs`).
         ("invoke_subagent" | "swarm", _) => (
             "agent",
             first_str(raw, &["Role", "Prompt", "role", "name"])
@@ -373,13 +373,12 @@ fn commands(d: &Value) -> Vec<Value> {
         if name.is_empty() {
             continue;
         }
-        let instant = name == "compact";
         out.push(json!({
             "name": name,
             "description": s(cmd, &["description"]),
             "kind": "command",
             "path": null,
-            "instant": instant,
+            "instant": false,
         }));
     }
     // Its own and the user's skill of one name both come: the first shows.

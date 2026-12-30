@@ -73,7 +73,7 @@ pub use brigadier_frames::atomic::write_atomic;
 pub use kept::{fold, keep};
 pub use send::warm::{CLAIMED, SWEPT, WARM, warm};
 pub use send::{
-    Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
+    Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, went, with_back,
 };
 pub use spec::{Check, Ready, Ruled, Run, Spec};
 pub use version::{cli_version, cli_version_in};

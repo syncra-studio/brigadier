@@ -44,6 +44,18 @@ pub(super) fn reads_later(item: &Value) -> bool {
 }
 
 impl Fold {
+    /// The id an input goes under now: each time it was sent again names the next [D66].
+    pub fn resent<'a>(&'a self, mut id: &'a str) -> &'a str {
+        for _ in 0..16 {
+            let next = self.replies.get(id).filter(|r| r["how"] == "resent");
+            let Some(next) = next.and_then(|r| r["as"].as_str()) else {
+                break;
+            };
+            id = next;
+        }
+        id
+    }
+
     /// What the running child takes, as its agent confirmed it: its level, or its `real` model.
     pub(super) fn took(&mut self, k: &str, v: &Value) {
         if let Some(g) = self.given.as_mut().filter(|g| g.is_object()) {
@@ -116,7 +128,7 @@ impl Fold {
     }
 
     pub(super) fn input(&mut self, item: &Value, ts: u64) {
-        self.cycle_input(item, ts);
+        self.cycle_input(item);
         // The user's message, or their own answer to a card, or theirs a lead passed on: another's
         // answer names its `by`.
         let control = &item["control"];
