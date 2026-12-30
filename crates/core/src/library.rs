@@ -270,11 +270,16 @@ pub fn skills(spec: &Spec) -> Vec<Value> {
     let plugins = crate::adapters::user_hooks();
     let f = crate::fold(&spec.dir, true).ok().map(|f| f.fold);
     for a in crate::adapters::all() {
-        // Then those of the account it has here.
-        let run = (f.as_ref()).map(|f| crate::as_run(spec, f, a.name(), None));
+        // Those of the account its next message goes to first, as the `/` menu has them.
+        let run = (f.as_ref()).map(|f| {
+            let login = crate::rebirth::next_login(f, a.name());
+            crate::as_run(spec, f, a.name(), login)
+        });
         let run = run.filter(|r| r.account.is_some());
-        let mut own = a.fixed_commands(folder, None);
-        own.extend(run.iter().flat_map(|r| a.fixed_commands(folder, Some(r))));
+        let mut own: Vec<Value> = (run.iter())
+            .flat_map(|r| a.fixed_commands(folder, Some(r)))
+            .collect();
+        own.extend(a.fixed_commands(folder, None));
         for mut k in own {
             let plugin = plain_str(&k["name"]).contains(':');
             if k["kind"] == "skill" && !hidden.has(&k) && (plugins || !plugin) {

@@ -69,8 +69,10 @@ fn has_commit_hash(text: &str) -> bool {
 /// tool calls, tool outputs, errors, and notes so large logs don't allocate megabytes of junk.
 pub(super) fn talk(spec: &Spec) -> std::io::Result<(Vec<Msg>, Vec<Piece>)> {
     let (mut msgs, mut pieces, mut in_summary) = (vec![], vec![], false);
+    let withdrawn = crate::handoff::records::withdrawn(&spec.dir)?;
     crate::archive::each(&spec.dir, |item, at| {
-        if crate::archive::summary(item, &mut in_summary) {
+        let cid = item["cid"].as_str().unwrap_or("");
+        if crate::archive::summary(item, &mut in_summary) || withdrawn.contains(cid) {
             return;
         }
         let kind = item["kind"].as_str().unwrap_or("");

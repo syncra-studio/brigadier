@@ -41,9 +41,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // The agent its next turn goes to: one picked, else the one it runs on now [D90, D210].
         let backend = core::rebirth::next(&spec, &f.fold).to_string();
         // Another login picked: its own home's commands, not the running login's list [D226].
-        let login = (f.fold.picked.as_ref())
-            .filter(|p| p.backend == backend)
-            .and_then(|p| p.account.as_deref());
+        let login = core::rebirth::next_login(&f.fold, &backend);
         let run = core::as_run(&spec, &f.fold, &backend, login);
         let mut listed = f
             .fold

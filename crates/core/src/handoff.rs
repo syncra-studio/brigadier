@@ -95,8 +95,13 @@ fn past(spec: &Spec) -> io::Result<Past> {
     // In a summary turn; a compaction's agent and model, from the newest input with a setup.
     let (mut summary, mut on) = (false, String::new());
     let mut cards = std::collections::HashMap::new();
+    let withdrawn = records::withdrawn(dir)?;
     // A fork's past first, under its `i<n>` references, then its own log.
     archive::each(dir, |item, at| {
+        let cid = item["cid"].as_str().unwrap_or("");
+        if item["kind"] == "input" && withdrawn.contains(cid) {
+            return;
+        }
         let fresh = &item["switch"];
         cards.extend(archive::card(item));
         if item["kind"] == "input" {

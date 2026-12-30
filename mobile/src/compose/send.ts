@@ -469,8 +469,12 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       }
     }
     for (const [key, args] of news) {
-      if (!rows.some((each) => each.id === args[2])) continue;
+      // This thread's own line says how it went: the sidebar's row is there before the message is.
+      const line = session?.items.find((each) => each.kind === "started" && each.session === args[2]);
+      if (line?.kind !== "started" || line.state === "starting") continue;
       mac.sides.delete(key);
+      // Failed, its words stay in the field to send again, as its reply leaves them.
+      if (line.state === "failed") continue;
       if (editing.get() && editing.get()?.qid === flagOf(args, "--qid")) editing.set(null);
       const rest = parts.filter((part) => !isNew(part));
       if (rest.length < parts.length && `${id}\n${plainText(rest).trim()}\n${payload(rest, []) ?? ""}` === key) setField([]);
