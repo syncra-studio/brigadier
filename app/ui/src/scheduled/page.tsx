@@ -69,7 +69,7 @@ export function ScheduledPage({ active = true }: { active?: boolean }) {
   useLayoutEffect(() => void (page.current!.scrollTop = writing ? 0 : top.current), [writing?.id]);
   const live = briefs?.filter(({ each }) => !each.archived) ?? [];
   return (
-    <div ref={page} onScroll={() => !writing && (top.current = page.current!.scrollTop)} className="@container/brief min-h-0 flex-1 overflow-y-auto">
+    <div ref={page} onScroll={() => !writing && (top.current = page.current!.scrollTop)} className="@container/brief min-h-0 flex-1 scroll-gutter overflow-y-auto">
       <div key={writing?.id} className={cx("flex min-h-full gap-16 px-16 pt-14 motion-safe:animate-fade-in @max-settings/brief:flex-col @max-settings/brief:gap-10 @max-card-one-row/brief:px-6", fresh ? "pb-3" : "pb-16")}>
         {writing ? <Editor key={writing.id} saved={writing} fresh={fresh} next={fresh ? first : writing.next} brief={briefs?.find((each) => each.each.id === writing.id)} /> : <List briefs={briefs} now={now} lit={lit} onDetails={setDetails} />}
         {(live.length > 0 || writing) && (

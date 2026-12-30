@@ -196,7 +196,7 @@ export function NotesPage({ active = true }: { active?: boolean }) {
     ),
   );
   return (
-    <div className="@container/notes min-h-0 min-w-0 flex-1 overflow-y-auto">
+    <div className="@container/notes min-h-0 min-w-0 flex-1 scroll-gutter overflow-y-auto">
       <div className="flex min-h-full flex-col px-16 pt-14 pb-16 motion-safe:animate-fade-in @max-settings/notes:px-10 @max-card-one-row/notes:px-8 @max-card-one-row/notes:pt-8">
         <div className="flex items-start gap-16 @max-settings/notes:gap-6">
           <div className="min-w-0 flex-1">
