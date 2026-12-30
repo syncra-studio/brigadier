@@ -383,7 +383,7 @@ impl Thread {
                         self.items[at]["progress"] = progress.into();
                         self.changed_items.insert(at);
                     }
-                    // Where it summarised: it folds with the steps around it, as a rebirth's does [D92, D170].
+                    // Where it summarised: it folds with the steps around it [D92, D170].
                     None => {
                         let at = self.add(
                             json!({"kind": "compaction", "summary": null, "progress": progress}),

@@ -17,15 +17,20 @@ fn steer(r: &Value) -> bool {
     kind(r) == "message" && r["role"] == "user" && r["steer"] == true && r["origin"] != "system"
 }
 
-/// A row above the turn's work that opens it: its message and the lines about the model it
-/// runs on.
+/// Brigadier's own fresh start, shown wherever it falls; a CLI's own compaction folds as a step.
+fn fresh(r: &Value) -> bool {
+    kind(r) == "compaction" && r["fresh"] == true
+}
+
+/// A row above the turn's work that opens it: its message, its fresh start and the lines about
+/// the model it runs on.
 fn opening(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user" && r["steer"] != true,
         "line" => matches!(r["reason"].as_str(), Some("model" | "retried")),
         "switch" | "forked" => true,
         "notice" => r["reason"] == "untrusted",
-        _ => false,
+        _ => fresh(r),
     }
 }
 
@@ -53,7 +58,7 @@ pub(super) fn always_kept(r: &Value) -> bool {
         "board" | "board_line" | "a2ui" | "app" | "drawing" | "image" | "live"
         | "browser_handoff" | "shell" | "offer" | "overnight" | "started" | "forked" | "peer"
         | "team_still" | "line" | "notice" | "switch" => true,
-        _ => false,
+        _ => fresh(r),
     }
 }
 
@@ -434,8 +439,8 @@ impl Thread {
 
     /// A quiet turn hides whole, its rows hidden by quietness alone, never those hidden for
     /// themselves; any row the user should see shows it all. A summary or compaction turn stays
-    /// quiet, its divider and the user's stop shown. A press on a mockup shows in any, and shows no
-    /// more of it. Whether the turn is quiet.
+    /// quiet, its divider and the user's stop shown. A press on a mockup or a fresh start shows in
+    /// any, and shows no more of it. Whether the turn is quiet.
     fn quieten(&mut self, o: &mut Open) -> bool {
         if o.quiet || o.internal {
             // Its own rows: those hidden for themselves stay as they are.
@@ -450,6 +455,7 @@ impl Thread {
             for &at in span.iter().filter(|_| o.quiet || o.internal) {
                 let r = &self.items[at];
                 let show = r["press"] == true
+                    || fresh(r)
                     || o.internal
                         && (kind(r) == "compaction"
                             || kind(r) == "line" && r["reason"] == "stopped");

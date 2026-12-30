@@ -380,11 +380,11 @@ impl Thread {
             });
             if let Some(at) = again {
                 self.items[at]["progress"] = "running".into();
+                self.items[at]["fresh"] = true.into();
                 self.changed_items.insert(at);
             } else {
-                // Where the cut fell: it folds with the steps around it, as any step does [D170].
                 self.break_group();
-                self.add(json!({"kind": "compaction", "summary": null, "progress": "running"}));
+                self.add(json!({"kind": "compaction", "summary": null, "progress": "running", "fresh": true}));
             }
             self.reborn = Some(again.unwrap_or(self.items.len() - 1));
             if t.origin == "system" {
