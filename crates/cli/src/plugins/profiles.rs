@@ -70,7 +70,7 @@ pub fn servers(data: &Path, agent: &str, run: &Run, project: Option<&str>) -> Ve
     );
     let removed = library::removed(data);
     let mut all: Vec<Value> = vec![];
-    let mut own = agent.mcp_servers(run, &crate::mcp::folder(data, project));
+    let mut own = agent.mcp_servers(run, &brigadier_core::projects::config_folder(data, project));
     // Those Settings › Plugins holds off, everywhere or for this project, show off as the agent has them;
     // of two of one name, the one on is it.
     let off = super::off(data, project, agent, &own);

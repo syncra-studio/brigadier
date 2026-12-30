@@ -443,6 +443,10 @@ fn request(state: &Shared, mut v: Value) {
             p["insideSession"] = inside.into();
             p["canGrant"] = can_grant(p).into();
             p["whole"] = p["command"].clone();
+            let line = p["command"].as_str().map(crate::allowed::line);
+            if let Some(call) = line.and_then(|l| super::rules::tool_call(&l)) {
+                p["whole"] = call.into();
+            }
             if let Some(words) = p["command"].as_str().map(unwrap_shell) {
                 p["command"] = words.into();
             }

@@ -1,6 +1,7 @@
 //! `mcp list`: the servers by name, with where each is; `mcp tools`: one's tools.
 
 use super::{PAGES, START, app, refuse, request, str};
+use brigadier_core::{self as core, adapters::Say, tool_rules::Caller};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -74,6 +75,11 @@ pub(super) fn tools(
         );
         return json!({"ok": true, "tools": [t], "text": text});
     }
+    // Nor is one the user's own rules forbid.
+    let caller = core::load(data, me)
+        .and_then(|spec| Caller::of(data, &spec, name, std::slice::from_ref(server)));
+    let rule = |t: &Value| caller.as_ref().ok()?.rule(str(&t["name"]), &Value::Null);
+    all.retain(|t| rule(t).is_none_or(|r| r.say != Say::Deny));
     let line = |t: &Value| -> String {
         (str(&t["description"])
             .lines()

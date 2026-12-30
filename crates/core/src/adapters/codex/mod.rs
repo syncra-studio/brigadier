@@ -2,7 +2,7 @@
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, Retune, Rewound,
-    base_env, cli_home, files::shell_home, probe_as, version,
+    Rule, base_env, cli_home, files::shell_home, probe_as, version,
 };
 use crate::Run;
 use serde_json::{Value, json};
@@ -273,6 +273,9 @@ impl Adapter for Codex {
 
     fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         control::shared(spec, folder)
+    }
+    fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, _: &Value) -> Option<Rule> {
+        control::tool_rule(spec, servers, tool)
     }
     fn launched_servers(&self, spec: &Run) -> Vec<Value> {
         control::servers(spec)

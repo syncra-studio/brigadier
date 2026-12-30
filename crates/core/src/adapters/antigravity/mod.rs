@@ -11,7 +11,7 @@ mod servers;
 mod worker;
 
 use super::{
-    Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Timing,
+    Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Rule, Timing,
     files::shell_home,
 };
 use crate::Run;
@@ -184,6 +184,10 @@ impl Adapter for Antigravity {
 
     fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         servers::mcp_servers(spec, folder)
+    }
+
+    fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, _: &Value) -> Option<Rule> {
+        server::tool_rule(spec, servers, tool)
     }
 
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {

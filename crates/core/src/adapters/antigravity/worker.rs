@@ -292,6 +292,17 @@ fn read_settings(from: &Path) -> Result<Value, String> {
     }
 }
 
+/// The account's `settings.json` and `config.json`, with the rules `session_home`'s copies keep.
+pub(super) fn rules(spec: &Run) -> [Value; 2] {
+    let from = cli_home(spec, ".gemini", "");
+    let mut both = [
+        read_settings(&from).unwrap_or_default(),
+        json_file(&from.join("config/config.json")).unwrap_or_default(),
+    ];
+    both.iter_mut().for_each(unlifted);
+    both
+}
+
 /// The user's own `queuedMessages`: whether Enter goes into the running work; agy's default waits.
 pub(super) fn sends_at_once(spec: &Run) -> bool {
     let path = cli_home(spec, ".gemini", "antigravity-cli/settings.json");

@@ -6,6 +6,7 @@ mod elicitation;
 mod notices;
 mod open;
 mod perm;
+pub(super) use perm::tool_rule;
 mod question;
 mod settle;
 mod steer;

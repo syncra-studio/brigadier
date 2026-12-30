@@ -4,7 +4,7 @@
 
 use super::{State, emit, write_rpc};
 use crate::adapters::antigravity::{hooks, worker as folder};
-use crate::adapters::guard;
+use crate::adapters::{Rule, Say, guard};
 use brigadier_frames::commands::asked_line;
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
@@ -228,11 +228,8 @@ fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
         // A worker's last asks are Brigadier's own: one a fence, then its commands' (`settings`).
         let added = usize::from(key == "ask" && !fences.is_empty()) * (fences.len() + 1);
         let shared = shared["globalPermissionGrants"][key].as_array();
-        (own[..own.len().saturating_sub(added)].iter())
-            .chain(shared.into_iter().flatten())
-            .filter_map(|r| r.as_str()?.trim().strip_prefix(kind)?.strip_prefix('('))
-            .filter_map(|r| Some(r.strip_suffix(')')?.trim()))
-            .collect()
+        let own = own[..own.len().saturating_sub(added)].iter();
+        said(own.chain(shared.into_iter().flatten()), kind)
     };
     let any = |rules: &[&str], words: &[String]| {
         rules.iter().any(|r| {
@@ -248,12 +245,10 @@ fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
         })
     };
     let (asks, tools) = (rules("ask", "command"), rules("ask", "mcp"));
-    let tool = |server: &str, tool: &str| {
-        let named = ["*", &format!("{server}/*"), &format!("{server}/{tool}")].map(String::from);
-        tools.iter().any(|r| named.iter().any(|n| n == r))
-    };
     let direct = crate::adapters::antigravity::servers::server_tool(tc);
-    if (direct.as_deref().and_then(|t| t.split_once('/'))).is_some_and(|(s, t)| tool(s, t)) {
+    if (direct.as_deref().and_then(|t| t.split_once('/')))
+        .is_some_and(|(s, t)| names(&tools, s, t).is_some())
+    {
         return Some("ask");
     }
     if cmd.is_empty() {
@@ -271,16 +266,56 @@ fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
     }
     let found = |file: &str, words: std::vec::IntoIter<String>| {
         let words: Vec<String> = [file.to_string()].into_iter().chain(words).collect();
-        let bare = words.iter().map(String::as_str);
-        let bare: Vec<&str> = bare.filter(|w| !w.starts_with("--")).collect();
-        let relayed = matches!(bare[..], ["brigadier", "mcp", "call", s, t, ..] if tool(s, t));
-        (relayed || any(&asks, &words)).then(String::new)
+        any(&asks, &words).then(String::new)
     };
     if guard::started(cmd, &found, 0, cfg!(windows)).is_some() {
         return Some("ask");
     }
     let words = crate::agent::plain_words(cmd)?;
     any(&rules("allow", "command"), &words).then_some("allow")
+}
+
+/// What each rule of a `kind` names: `github/*` of `mcp(github/*)`.
+fn said<'a>(rules: impl Iterator<Item = &'a Value>, kind: &str) -> Vec<&'a str> {
+    rules
+        .filter_map(|r| r.as_str()?.trim().strip_prefix(kind)?.strip_prefix('('))
+        .filter_map(|r| Some(r.strip_suffix(')')?.trim()))
+        .collect()
+}
+
+/// The one of these `mcp` rules that names a server's tool.
+fn names<'a>(rules: &[&'a str], server: &str, tool: &str) -> Option<&'a str> {
+    let named = ["*", &format!("{server}/*"), &format!("{server}/{tool}")].map(String::from);
+    rules.iter().copied().find(|r| named.iter().any(|n| n == r))
+}
+
+/// The user's rule for a server's tool, in the account's own files, less what every chat's copy of
+/// them leaves out: a deny first, then an ask, which Full access never does, then an allow.
+/// (antigravity.google/docs/permissions)
+pub(in crate::adapters::antigravity) fn tool_rule(
+    spec: &crate::Run,
+    servers: &[Value],
+    tool: &str,
+) -> Option<Rule> {
+    let [own, shared] = folder::rules(spec);
+    let full = spec.level.as_deref() == Some("full");
+    [
+        ("deny", Say::Deny),
+        ("ask", Say::Ask),
+        ("allow", Say::Allow),
+    ]
+    .into_iter()
+    .filter(|(_, say)| *say != Say::Ask || !full)
+    .find_map(|(key, say)| {
+        let all = [
+            &own["permissions"][key],
+            &shared["globalPermissionGrants"][key],
+        ];
+        let all = said(all.into_iter().filter_map(Value::as_array).flatten(), "mcp");
+        let name = |s: &Value| names(&all, s["name"].as_str().unwrap_or(""), tool);
+        let text = format!("mcp({})", servers.iter().find_map(name)?);
+        Some(Rule { say, text })
+    })
 }
 
 /// An edit, delete or move whose every file is in a worker's fences.

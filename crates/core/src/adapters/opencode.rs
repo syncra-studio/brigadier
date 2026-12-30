@@ -17,7 +17,7 @@ mod server;
 use super::setup::set_env;
 use super::{
     Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, ModelInfo, Retune, Rewound,
-    base_env, version,
+    Rule, base_env, version,
 };
 use crate::Run;
 use brigadier_frames::system::{home_path, run as bounded, s, sha1, uuid};
@@ -380,9 +380,11 @@ impl Adapter for OpenCode {
     fn fixed_commands(&self, cwd: Option<&Path>, _run: Option<&Run>) -> Vec<Value> {
         commands::fixed(cwd)
     }
-
     fn mcp_servers(&self, _spec: &Run, folder: &Path) -> Vec<Value> {
         commands::mcp_servers(folder)
+    }
+    fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, _: &Value) -> Option<Rule> {
+        grants::tool_rule(&control::permissions(spec)["own"], servers, tool)
     }
 
     fn parse(&self, line: &str) -> Vec<Event> {
@@ -485,11 +487,9 @@ impl Adapter for OpenCode {
     fn keeps_memory(&self) -> bool {
         false
     }
-
     fn accepted(&self, _spec: &Run, resume: &str, cid: &str) -> bool {
         record::took(resume, cid)
     }
-
     fn lost(&self, _spec: &Run, resume: &str) -> bool {
         record::lost(resume)
     }

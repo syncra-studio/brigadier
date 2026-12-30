@@ -17,7 +17,7 @@ mod updates;
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Launch, ModelInfo, Retune,
-    Rewound, Who, files::shell_home, probe_as, version,
+    Rewound, Rule, Who, files::shell_home, probe_as, version,
 };
 use crate::Run;
 use brigadier_frames::system::{home_path, s};
@@ -355,6 +355,9 @@ impl Adapter for Claude {
     }
     fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         mcp::mcp_servers(spec, folder)
+    }
+    fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, args: &Value) -> Option<Rule> {
+        settings::tool_rule(spec, servers, tool, args)
     }
     fn prompt_server<'a>(&self, name: &'a str) -> Option<&'a str> {
         commands::prompt_server(name)
