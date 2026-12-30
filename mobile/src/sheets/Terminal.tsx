@@ -63,7 +63,7 @@ export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: T
     });
     return () => void (live = false);
   }, [id, tries]);
-  const add = () => onOpen({ id: `t-${newId()}`, name: named((tabs ?? []).length, (tabs ?? []).length + 1), fresh: true });
+  const add = () => onOpen({ id: `t-${newId()}`, name: TERMINAL_WORDS.name, fresh: true });
   return (
     <Sheet title={TERMINAL_WORDS.name} start="large" onClose={onClose} footer={error ? undefined : <DialogButton title={TERMINAL_WORDS.new} size="lg" disabled={!tabs} onPress={add} />}>
       {!tabs && !error ? <Skeleton words="Reading terminals…" /> : null}

@@ -208,7 +208,7 @@ pub fn lines(f: &Value) -> Vec<String> {
     }
     if f["terminal"]["open"] == true {
         out.push(
-            format!("- Terminal panel open: {}", s(&f["terminal"]["id"]))
+            format!("- Terminal open: {}", s(&f["terminal"]["id"]))
                 .trim_end()
                 .into(),
         );

@@ -1,7 +1,7 @@
 //! The tab list's own edits: finding a tab, or the one already showing what's asked for, and
 //! closing tabs, each remembered for ⇧⌘T.
 
-use super::{CHAT, Closed, TERMINAL, Tab};
+use super::{CHAT, Closed, Tab};
 
 const CLOSED_KEPT: usize = 20;
 /// Kinds a session has one of: opening one again brings it to the front, on its new target [D478, D1114].
@@ -64,30 +64,23 @@ impl super::Tabs {
     }
 
     /// Closes `at`; the tab in front goes to its opener, else the nearest on its right, else its
-    /// left, never a terminal, even its opener: the app shows those in a panel of their own.
+    /// left.
     pub(super) fn close(&mut self, at: usize) {
         let tab = self.remove(at);
         if self.active != tab.id {
             return;
         }
-        let shown = |t: &&Tab| t.kind != TERMINAL;
-        let opener = self.at(&tab.opener).map(|i| self.tabs[i].kind != TERMINAL);
-        let next = if opener.unwrap_or(tab.opener == CHAT) {
-            Some(tab.opener)
+        self.active = if self.exists(&tab.opener) {
+            tab.opener
         } else {
-            (self.tabs[at..].iter().find(shown))
-                .or(self.tabs[..at].iter().rev().find(shown))
-                .map(|t| t.id.clone())
+            (self.tabs.get(at).or(self.tabs[..at].last())).map_or(CHAT.into(), |t| t.id.clone())
         };
-        self.active = next.unwrap_or_else(|| CHAT.into());
     }
 
-    /// Closes every tab after `keep` of them but terminals, then shows `id` if the one in front went.
+    /// Closes every tab after `keep` of them, then shows `id` if the one in front went.
     pub(super) fn close_from(&mut self, keep: usize, id: &str) {
         for at in (keep..self.tabs.len()).rev() {
-            if self.tabs[at].kind != TERMINAL {
-                self.remove(at);
-            }
+            self.remove(at);
         }
         if !self.exists(&self.active) {
             self.active = id.into();
