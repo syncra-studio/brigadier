@@ -84,16 +84,16 @@ fn asked<T>(
         "--settings",
         r#"{"autoMemoryEnabled":false,"disableAllHooks":true}"#,
     ];
-    let mut child = brigadier_frames::spawn::windowless(exe)
+    let mut command = brigadier_frames::spawn::windowless(exe);
+    command
         .args(args)
         .env_clear()
         .envs(super::control::env(spec, exe))
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+        .stderr(Stdio::null());
+    let mut child = brigadier_frames::spawn::grouped(&mut command).map_err(|e| e.to_string())?;
     let (stdin, out) = (child.stdin.take(), child.stdout.take());
     let (tx, rx) = channel::<Value>();
     thread::spawn(move || {
@@ -131,11 +131,13 @@ fn asked<T>(
     drop(stdin);
     crate::wait_at_exit(thread::spawn(move || {
         let end = Instant::now() + Duration::from_secs(10);
-        while matches!(child.try_wait(), Ok(None)) && Instant::now() < end {
+        while matches!(child.try_wait(), Ok(None)) {
+            if Instant::now() >= end {
+                drop(brigadier_frames::spawn::Tree(child));
+                return;
+            }
             thread::sleep(Duration::from_millis(50));
         }
-        let _ = child.kill();
-        let _ = child.wait();
     }));
     done
 }

@@ -77,12 +77,18 @@ pub(super) fn runs(argv: &[String], line: &[String]) -> bool {
     direct || (base(program) == "npx" && argv[..] == [title.collect::<Vec<_>>().join(" ")])
 }
 
-/// What runs under the agent `child` but its CLI and Brigadier's own MCP server: its other MCP
-/// servers, a helper of its CLI's, a tool. Its stop ends them all, and what they held in memory.
+/// What runs under the agent `child` but its CLI, the CLI's `spare_helpers` and Brigadier's own MCP
+/// server: its other MCP servers, a tool. Its stop ends them all, and what they held in memory.
 /// Never a `console`, which holds nothing. Brigadier's own is the very line its agent was given,
 /// the program beside this one by its path (the fake agent's stand-in too); where pipes can't be
 /// told apart, only the CLI itself is its.
-pub fn beside(all: &[procs::Proc], child: i32) -> usize {
+pub fn beside(all: &[procs::Proc], fold: &super::Fold, child: i32) -> usize {
+    let adapter = (fold.child.as_ref()).and_then(|c| crate::adapters::get(&c.backend));
+    let spare = adapter.map_or(&[][..], |a| a.spare_helpers());
+    let spared = |p: &procs::Proc| {
+        let argv = procs::argv(p.pid).unwrap_or_default();
+        (argv.first()).is_some_and(|a| spare.contains(&procs::program_name(a)))
+    };
     let cli = server(all, child);
     let cli = cli
         .into_iter()
@@ -105,7 +111,7 @@ pub fn beside(all: &[procs::Proc], child: i32) -> usize {
         skip.extend(procs::descendants(all, p.pid).iter().map(|d| d.pid));
     }
     (below.iter())
-        .filter(|p| !p.zombie && !skip.contains(&p.pid) && !console(p))
+        .filter(|p| !p.zombie && !skip.contains(&p.pid) && !console(p) && !spared(p))
         .count()
 }
 
