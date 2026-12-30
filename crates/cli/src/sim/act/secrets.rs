@@ -8,7 +8,7 @@
 use super::super::screen::{self, El, OWNER, Screen};
 use super::super::simctl::{self, Device};
 use super::super::verbs::Words;
-use super::super::{asks, lock};
+use super::super::{asks, holder, live, lock};
 use super::aim::Aim;
 use super::{focused, landed, send, target};
 use crate::browser::vault;
@@ -190,6 +190,13 @@ fn ready<'a>(
     })
 }
 
+/// The user's no to `key`, told once.
+fn denied(key: &Key) -> Result<(), String> {
+    let mut said = lock(&SAID);
+    let no = said.get(key).cloned().unwrap_or(Ok(()));
+    no.inspect_err(|_| drop(said.remove(key)))
+}
+
 /// Asks for a fill's yes where it still needs one, before its device is held: the card waits on
 /// the user, and nobody else's call may wait on that. In words when it's still up.
 pub(in crate::sim) fn ask(
@@ -205,12 +212,22 @@ pub(in crate::sim) fn ask(
     if d.android() {
         super::super::droid::verify(d)?;
     }
+    // A locked screen shows no field: woken first, the device held only for that.
+    {
+        let busy = holder::one_at_a_time(&d.udid);
+        let _one = lock(&busy);
+        if !live::taken(&d.udid) {
+            super::wake(data, here, d)?;
+        }
+    }
     let r = ready(data, here, me, d, w)?;
     let key = (me.to_string(), r.item.id.clone(), r.on.clone());
+    denied(&key)?;
     if r.granted || lock(&SAID).contains_key(&key) {
         return Ok(None);
     }
     let (label, on, grants) = (r.item.label.clone(), r.on, r.grants);
+    let asked = key.clone();
     let ask = Ask {
         event: "simulator",
         key: json!(["fill", key]).to_string(),
@@ -251,7 +268,8 @@ pub(in crate::sim) fn ask(
     match crate::cards::ask(data, me, ask, &|| None::<()>, here)? {
         Heard::Waiting(v) => Ok(Some(v["text"].as_str().unwrap_or("").into())),
         Heard::Gone => Err("Stopped.".into()),
-        Heard::Said(_) | Heard::Over(()) => Ok(None),
+        // A no ends it here: the screen may have changed since, and `fill` reads it first.
+        Heard::Said(_) | Heard::Over(()) => denied(&asked).map(|()| None),
     }
 }
 

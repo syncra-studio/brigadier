@@ -314,6 +314,13 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
     let mut i = 0;
     while let Some(&ch) = c.get(i) {
         i += 1;
+        // `>"a file"`, `>a\ file`: its target a word of its own, as after a space.
+        if quote.is_none()
+            && !(ch.is_whitespace() || "<>&|(#".contains(ch) || word.ends_with('&'))
+            && redirection(&word) == Some(true)
+        {
+            words.push(std::mem::take(&mut word));
+        }
         match (quote, ch) {
             (Some('\''), '\'') => quote = None,
             (Some('\''), ch) => word.push(ch),
