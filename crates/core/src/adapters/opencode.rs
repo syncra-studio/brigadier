@@ -236,6 +236,9 @@ impl Adapter for OpenCode {
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]
     }
+    fn spare_helpers(&self) -> &[&str] {
+        self.helpers()
+    }
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }

@@ -120,7 +120,7 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
         || f.left_to_user()
         // Between its steps a night has no turn.
         || night(&dir)?
-        || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, c.pid) > 0)
+        || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, &f, c.pid) > 0)
         || crate::tabs::terminal::running(data, id)
         || quiet.is_ok_and(|q| q < limit(core::fold::resumable(&f, state)));
     if held || crate::computer::holds(id) {
