@@ -383,7 +383,8 @@ fn migrate_resume(spec: &Run, from: &Path, app: &Path, id: &str) -> Result<(), S
     }
     let src_brain = src_app.join("brain").join(id);
     if src_brain.is_dir() {
-        copy_dir(&src_brain, &app.join("brain").join(id)).map_err(|e| fail(&src_brain, e))?;
+        crate::os::copy_dir(&src_brain, &app.join("brain").join(id))
+            .map_err(|e| fail(&src_brain, e))?;
     }
     std::fs::create_dir_all(&dst_convs).map_err(|e| fail(&dst_convs, e))?;
     let src_db = src_app.join("conversations").join(format!("{id}.db"));
@@ -411,21 +412,6 @@ fn migrate_resume(spec: &Run, from: &Path, app: &Path, id: &str) -> Result<(), S
         }
     }
     res
-}
-
-fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let to = dst.join(entry.file_name());
-        if kind.is_dir() {
-            copy_dir(&entry.path(), &to)?;
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), to)?;
-        }
-    }
-    Ok(())
 }
 
 /// The folders a worker's session `dir` is fenced off: its sessions' folder (its own worktree in

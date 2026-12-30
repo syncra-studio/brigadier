@@ -277,12 +277,14 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         std::fs::create_dir_all(&to)?;
         // An earlier add's leftover, never listed.
         let _ = std::fs::remove_dir_all(to.join(&name));
-        let copied = Command::new("/bin/cp")
-            .arg("-R")
-            .arg(&from)
-            .arg(to.join(&name))
-            .status()?;
-        if !copied.success() {
+        let to = to.join(&name);
+        let copied = match cfg!(windows) {
+            true => brigadier_core::os::copy_dir(&from, &to).is_ok(),
+            false => (Command::new("/bin/cp").arg("-R").args([&from, &to]))
+                .status()?
+                .success(),
+        };
+        if !copied {
             return Err(refuse(&format!("Couldn't copy {}.", from.display())));
         }
     } else if let Some(url) = v["url"].as_str() {
