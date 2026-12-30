@@ -1,8 +1,8 @@
 //! What a schedule's chats hold on the computer, and their delete with it.
 
 use super::Schedule;
-use super::runs::Run;
-use crate::{sessions, workers};
+use super::runs::{Run, carried};
+use crate::{queue, sessions, workers};
 use brigadier_core::session::Chosen;
 use brigadier_core::{self as core, worktrees};
 use serde_json::{Value, json};
@@ -111,4 +111,56 @@ pub(super) fn delete_chats(data: &Path, s: &Schedule, args: &[String]) -> io::Re
             failed.join("; ")
         ))),
     }
+}
+
+/// Stops what a deleted schedule's runs still do in the chats that stay: with it gone nothing holds
+/// them to a time limit or answers them. Not `but`, the chat whose own agent deletes it.
+pub(super) fn stop_runs(data: &Path, s: &Schedule, but: Option<&str>) -> io::Result<()> {
+    let chats: Vec<String> = (chats(data, s).into_iter())
+        .filter(|id| Some(&**id) != but)
+        .collect();
+    let failed: Vec<String> = core::at_once(&chats, |id| {
+        // Its newest there: the ones before it are over.
+        let run = s.runs.iter().find(|r| r.session.as_ref() == Some(id))?;
+        stop_run(data, id, run.turn.as_ref()?).err()
+    })
+    .into_iter()
+    .flatten()
+    .map(|e| e.to_string())
+    .collect();
+    match failed.is_empty() {
+        true => Ok(()),
+        false => Err(io::Error::other(format!(
+            "The schedule is deleted, but its run couldn't be stopped: {}",
+            failed.join("; ")
+        ))),
+    }
+}
+
+/// Stops run `turn` of chat `id`, its workers with it, unless it's over or the user went on there.
+pub(super) fn stop_run(data: &Path, id: &str, turn: &String) -> io::Result<()> {
+    let dir = core::session_dir(data, id);
+    if !dir.join("session.json").exists() {
+        return Ok(());
+    }
+    let f = core::fold(&dir, true)?.fold;
+    let open = f
+        .turn
+        .as_ref()
+        .is_some_and(|t| t.id == *carried(&f, turn).0);
+    let mut last = false;
+    core::read(&dir, |item| {
+        if item["kind"] == "input" && item["origin"] == "user" && item["control"].is_null() {
+            last = item["cid"].as_str().is_some_and(|c| c.starts_with(turn));
+        }
+    })?;
+    if !open && !last {
+        return Ok(());
+    }
+    if (!f.turn.is_none() || queue::waits(data, id))
+        && queue::stop(data, id, "user", None)?["ok"] == false
+    {
+        return Err(io::Error::other(format!("{id} is still working")));
+    }
+    workers::end_all(data, id, "user")
 }

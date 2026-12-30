@@ -227,8 +227,11 @@ fn drop_chat(data: &Path, id: &str, run: &Run, pinned: &BTreeSet<String>) -> io:
         }
         core::session::begin_delete(&dir, &Chosen::All(false))?;
     }
-    let done = workers::delete(data, id, &Chosen::All(false))?;
-    Ok(done["ok"] == true)
+    match workers::delete(data, id, &Chosen::All(false)) {
+        Ok(done) => Ok(done["ok"] == true),
+        // Nothing went, so its row comes back and a later pass tries again.
+        Err(e) => core::session::unbegin_delete(&dir).and(Err(e)),
+    }
 }
 
 /// Whether the user wrote there or answered something: `turn`'s own message aside in a run's chat,

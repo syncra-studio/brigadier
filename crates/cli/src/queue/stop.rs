@@ -91,7 +91,7 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
 
 /// A chat waiting to carry on by itself, its host gone: at its usage limit, or after its host
 /// died of what nobody chose [D58].
-fn waits(data: &Path, id: &str) -> bool {
+pub(crate) fn waits(data: &Path, id: &str) -> bool {
     let Ok(spec) = core::load(data, id) else {
         return false;
     };

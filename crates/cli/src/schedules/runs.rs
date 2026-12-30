@@ -169,6 +169,10 @@ pub(super) fn repick(data: &Path, chat: &str, was: &[String], now: &[String]) ->
 /// it why it couldn't.
 pub(super) fn launch(data: &Path, run: &Ready) {
     let Ready { id, sid, turn, .. } = run;
+    // Deleted since it was due.
+    if !super::kept(data, id) {
+        return;
+    }
     let args: Vec<String> = if run.again {
         let text = opt(&run.start, "--text").unwrap_or_default();
         let parts = opt(&run.start, "--parts").map(|p| ["--parts", p]);
@@ -202,6 +206,12 @@ pub(super) fn launch(data: &Path, run: &Ready) {
         if !run.again {
             let _ = core::spaces::land(data, sid, id);
         }
+        // Deleted while it started: the delete may have looked before its turn began.
+        if !super::kept(data, id)
+            && let Err(e) = super::holds::stop_run(data, sid, turn)
+        {
+            eprintln!("brigadierd: stopping {sid}, a run of a deleted schedule: {e}");
+        }
         return;
     };
     let made = core::session_dir(data, sid).join("session.json").exists();
@@ -233,7 +243,7 @@ pub(super) fn launch_all(data: &Path, ready: Vec<Ready>) {
 
 /// The turn that carries run turn `turn` on now, and how long it waited at usage limits on the
 /// way (ms).
-fn carried<'a>(f: &'a Fold, turn: &'a String) -> (&'a String, u64) {
+pub(super) fn carried<'a>(f: &'a Fold, turn: &'a String) -> (&'a String, u64) {
     let (mut last, mut waited) = (turn, 0);
     while let Some(next) = f.carried.get(last) {
         let hit = f.end(last).filter(|e| e.how == "limited").map(|e| e.at);

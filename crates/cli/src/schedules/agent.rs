@@ -138,6 +138,9 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             call[2] = given.to_string();
         }
     }
+    if verb == "delete" {
+        call.extend(["--by".into(), me.into()]);
+    }
     match super::run(data, &call) {
         Ok(_) if verb == "delete" => json!({"ok": true, "text": format!("Deleted {}.", words[1])}),
         Ok(r) => {
