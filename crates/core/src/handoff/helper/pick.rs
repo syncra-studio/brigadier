@@ -72,7 +72,11 @@ pub fn choose(
         .filter(|m| model_allowed(&m.id))
         .collect();
     let current: Vec<ModelInfo> = {
-        let non_leg: Vec<ModelInfo> = allowed.iter().filter(|m| !m.legacy).map(clone_info).collect();
+        let non_leg: Vec<ModelInfo> = allowed
+            .iter()
+            .filter(|m| !m.legacy)
+            .map(clone_info)
+            .collect();
         if non_leg.is_empty() { allowed } else { non_leg }
     };
 
@@ -89,8 +93,7 @@ pub fn choose(
         .iter()
         .filter(|m| {
             !(cur_local && !m.local)
-                && cur_prefix
-                    .is_none_or(|pref| m.id.split_once('/').map(|(p, _)| p) == Some(pref))
+                && cur_prefix.is_none_or(|pref| m.id.split_once('/').map(|(p, _)| p) == Some(pref))
                 && !(cur_free && m.cost.is_some_and(|c| c > 0.0))
                 && !(cur_paid && m.cost == Some(0.0))
         })
@@ -106,8 +109,14 @@ pub fn choose(
     let score_on = |board: &HashMap<String, f64>, m: &ModelInfo| {
         lookup_norm(board, &m.name).or_else(|| lookup_norm(board, &m.id))
     };
-    let best_tb = scoped.iter().filter_map(|m| score_on(&tb, m)).reduce(f64::max);
-    let best_eci = scoped.iter().filter_map(|m| score_on(&eci, m)).reduce(f64::max);
+    let best_tb = scoped
+        .iter()
+        .filter_map(|m| score_on(&tb, m))
+        .reduce(f64::max);
+    let best_eci = scoped
+        .iter()
+        .filter_map(|m| score_on(&eci, m))
+        .reduce(f64::max);
     // Keep each benchmark board on its own scale (never compare 0-100 TB directly against 100-180 ECI).
     let rel_score = |m: &ModelInfo| -> Option<f64> {
         if let (Some(s), Some(best)) = (score_on(&tb, m), best_tb)
@@ -325,7 +334,7 @@ fn parse_models(entry: &Value) -> Option<Vec<ModelInfo>> {
     Some(out)
 }
 
-fn curl_json(url: &str, post_body: Option<&str>) -> Option<Vec<u8>> {
+fn curl_json(url: &str) -> Option<Vec<u8>> {
     if LAST_FETCH_FAIL
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -334,11 +343,15 @@ fn curl_json(url: &str, post_body: Option<&str>) -> Option<Vec<u8>> {
         return None;
     }
     let mut cmd = std::process::Command::new(brigadier_frames::curl());
-    cmd.args(["-sSfL", "--max-time", "10", "--max-filesize", "8388608"]);
-    if let Some(body) = post_body {
-        cmd.args(["-H", "Content-Type: application/json", "-d", body]);
-    }
-    cmd.args(["--", url]);
+    cmd.args([
+        "-sSfL",
+        "--max-time",
+        "10",
+        "--max-filesize",
+        "8388608",
+        "--",
+        url,
+    ]);
     let ok = brigadier_frames::system::run(&mut cmd, 15)
         .ok()
         .filter(|out| out.status.success())
@@ -351,54 +364,19 @@ fn curl_json(url: &str, post_body: Option<&str>) -> Option<Vec<u8>> {
 
 fn load_benchmark_scores(data: &Path) -> (HashMap<String, f64>, HashMap<String, f64>) {
     let (mut tb, mut eci) = (HashMap::new(), HashMap::new());
-    let (primary, fallback) = (data.join("benchmarks.json"), data.join("helper-bench.json"));
-    let bytes = std::fs::read(&primary)
-        .or_else(|_| std::fs::read(&fallback))
-        .ok()
-        .or_else(|| {
-            let raw = curl_json(
-                "https://ofhuhcpkvzjlejydnvyd.supabase.co/functions/v1/leaderboard-read",
-                Some(r#"{"package":"terminal-bench/terminal-bench","name":"4-1-0"}"#),
-            )?;
-            let v: Value = serde_json::from_slice(&raw).ok()?;
-            let mut models = serde_json::Map::new();
-            for item in v["rows"].as_array()? {
-                if item["status"].as_str() != Some("display")
-                    || item["metadata"]["is_router"] == true
-                {
-                    continue;
-                }
-                let Some(label) = item["metadata"]["model_display"]["label"].as_str() else {
-                    continue;
-                };
-                let Some(acc) = item["metrics"]["accuracy"]
-                    .as_f64()
-                    .filter(|a| a.is_finite() && (0.0..=100.0).contains(a))
-                else {
-                    continue;
-                };
-                let name = label.split('(').next().unwrap_or(label).trim();
-                let key = norm_key(name);
-                if key.is_empty() {
-                    continue;
-                }
-                let entry = models
-                    .entry(key)
-                    .or_insert_with(|| json!({"name": name, "rows": []}));
-                if let Some(arr) = entry["rows"].as_array_mut() {
-                    arr.push(json!({"score": acc}));
-                }
-            }
-            let doc = json!({"tb": {"models": models}}).to_string();
-            let _ = std::fs::create_dir_all(data);
-            let _ = crate::write_atomic(&fallback, doc.as_bytes());
-            Some(doc.into_bytes())
-        });
-    let Some(v) = bytes.and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
+    let Ok(bytes) = std::fs::read(data.join("benchmarks.json")) else {
+        return (tb, eci);
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&bytes) else {
         return (tb, eci);
     };
     for (board, dst) in [("tb", &mut tb), ("eci", &mut eci)] {
-        for m in v[board]["models"].as_object().into_iter().flatten().map(|(_, m)| m) {
+        for m in v[board]["models"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(_, m)| m)
+        {
             let name = m["name"].as_str().unwrap_or("");
             let best = m["rows"]
                 .as_array()
@@ -416,35 +394,47 @@ fn load_benchmark_scores(data: &Path) -> (HashMap<String, f64>, HashMap<String, 
     (tb, eci)
 }
 
-fn load_prices(data: &Path) -> HashMap<String, f64> {
-    let mut out = HashMap::new();
-    let path = data.join("prices.json");
-    let bytes = std::fs::read(&path).ok().or_else(|| {
-        let raw = curl_json("https://models.dev/api.json", None)?;
-        let parsed: Value = serde_json::from_slice(&raw).ok()?;
-        let mut buckets: HashMap<String, Vec<f64>> = HashMap::new();
-        for prov in parsed.as_object()?.values() {
-            for (id, m) in prov["models"].as_object().into_iter().flatten() {
-                if let Some(inp) = m["cost"]["input"]
-                    .as_f64()
-                    .filter(|&x| x.is_finite() && x > 0.0)
+/// Parses `models.dev/api.json` into a median input USD/MTok map keyed by normalized model name/id.
+/// Shared by `scores::fetch_prices` (daily daemon refresh) and cold-start `prices.json` bootstrap.
+pub fn parse_models_dev_prices(raw: &[u8]) -> Option<serde_json::Map<String, Value>> {
+    let parsed: Value = serde_json::from_slice(raw).ok()?;
+    let mut buckets: HashMap<String, Vec<f64>> = HashMap::new();
+    for prov in parsed.as_object()?.values() {
+        for (id, m) in prov["models"].as_object().into_iter().flatten() {
+            if let Some(inp) = m["cost"]["input"]
+                .as_f64()
+                .filter(|&x| x.is_finite() && x > 0.0)
+            {
+                for raw in m["name"]
+                    .as_str()
+                    .into_iter()
+                    .chain(std::iter::once(id.as_str()))
                 {
-                    for raw in m["name"].as_str().into_iter().chain(std::iter::once(id.as_str())) {
-                        let k = norm_key(raw);
-                        if !k.is_empty() {
-                            buckets.entry(k).or_default().push(inp);
-                        }
+                    let k = norm_key(raw);
+                    if !k.is_empty() {
+                        buckets.entry(k).or_default().push(inp);
                     }
                 }
             }
         }
-        let mut models = serde_json::Map::new();
-        for (k, mut xs) in buckets {
-            xs.sort_by(f64::total_cmp);
-            models.insert(k, json!(xs[xs.len() / 2]));
-        }
-        let doc = json!({"version": 1, "fetched_ms": brigadier_frames::log::now_ms(), "models": models})
-            .to_string();
+    }
+    let mut models = serde_json::Map::new();
+    for (k, mut xs) in buckets {
+        xs.sort_by(f64::total_cmp);
+        models.insert(k, json!(xs[xs.len() / 2]));
+    }
+    (!models.is_empty()).then_some(models)
+}
+
+fn load_prices(data: &Path) -> HashMap<String, f64> {
+    let mut out = HashMap::new();
+    let path = data.join("prices.json");
+    let bytes = std::fs::read(&path).ok().or_else(|| {
+        let raw = curl_json("https://models.dev/api.json")?;
+        let models = parse_models_dev_prices(&raw)?;
+        let doc =
+            json!({"version": 1, "fetched_ms": brigadier_frames::log::now_ms(), "models": models})
+                .to_string();
         let _ = std::fs::create_dir_all(data);
         let _ = crate::write_atomic(&path, doc.as_bytes());
         Some(doc.into_bytes())
@@ -452,22 +442,9 @@ fn load_prices(data: &Path) -> HashMap<String, f64> {
     let Some(v) = bytes.and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
         return out;
     };
-    if let Some(models) = v["models"].as_object() {
-        for (k, p) in models {
-            if let Some(inp) = p.as_f64().filter(|&x| x > 0.0) {
-                insert_norm(&mut out, k, inp);
-            }
-        }
-        return out;
-    }
-    for prov in v.as_object().into_iter().flatten().map(|(_, p)| p) {
-        for (id, m) in prov["models"].as_object().into_iter().flatten() {
-            if let Some(inp) = m["cost"]["input"].as_f64().filter(|&x| x > 0.0) {
-                if let Some(name) = m["name"].as_str() {
-                    insert_norm(&mut out, name, inp);
-                }
-                insert_norm(&mut out, id, inp);
-            }
+    for (k, p) in v["models"].as_object().into_iter().flatten() {
+        if let Some(inp) = p.as_f64().filter(|&x| x > 0.0) {
+            insert_norm(&mut out, k, inp);
         }
     }
     out

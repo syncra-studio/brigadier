@@ -411,22 +411,11 @@ impl Index {
             row["reset"] = json!((e.spec.as_ref()).and_then(|s| {
                 crate::accounts::reset::row(s, &f.fold, !row["worker"].is_null())
             }));
-            // Being stopped for one, or its fresh conversation not yet under way: the composer says so [D112].
-            // A cut for a model picked mid-turn is no rebirth [D124].
-            let cut = f.fold.cut.as_deref().filter(|_| !f.fold.switched);
-            // The user's Continue, till its fresh conversation starts.
-            let last = f.fold.last.as_ref().filter(|_| f.fold.turn.is_none());
-            let going = last.is_some_and(|l| f.fold.go_on.as_deref() == l["id"].as_str());
             // Its CLI compacting, asked or on its own, never past its host's death: what's queued waits for it [D31].
-            row["compacting"] =
-                json!(live.owner != Owner::Dead && core::rebirth::compacting(&f.fold));
-            let refreshing = marks::refreshing_alive(&dir, all);
-            row["optimizing"] = json!(
-                going || refreshing || row["compacting"] == true
-                    || f.fold.turn.as_ref().is_some_and(|t| cut == Some(&t.id)
-                        || (!t.began && t.switch["silent"] != true
-                            && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"))))
-            );
+            let compacting = live.owner != Owner::Dead && core::rebirth::compacting(&f.fold);
+            row["compacting"] = json!(compacting);
+            let (optimizing, refreshing) = marks::optimizing(&f.fold, &dir, all, compacting);
+            row["optimizing"] = json!(optimizing);
             let mark = bridge::mark(&self.data, e, &f.fold, &mut row, hooks, mark);
             (row["mark"], e.own_mark) = (mark.into(), mark);
             let rests = !refreshing && at_rest(&f.fold, &live, shell_none, mark, &worker);

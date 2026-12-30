@@ -5,9 +5,9 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
-use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,7 +30,11 @@ pub fn ask_once(
     let mut args = vec!["acp".to_string()];
     args.extend(super::control::account_flags(spec));
     let fallback = std::env::temp_dir();
-    let dir = if cwd.is_dir() { cwd } else { fallback.as_path() };
+    let dir = if cwd.is_dir() {
+        cwd
+    } else {
+        fallback.as_path()
+    };
     let sys_text = std::fs::read_to_string(system).unwrap_or_default();
     let mut cmd = brigadier_frames::spawn::windowless(exe);
     cmd.args(&args)
@@ -152,17 +156,18 @@ pub fn ask_once(
                 None,
             )?;
             let mut new_params = json!({"cwd": dir.display().to_string(), "mcpServers": []});
-            let no_tools =
-                "IMPORTANT: Do NOT call any tools, read files, or run commands. Reply with text only.";
+            let no_tools = "IMPORTANT: Do NOT call any tools, read files, or run commands. Reply with text only.";
             let prompt_text = if sys_text.trim().is_empty() {
-                new_params["_meta"] = json!({"antigravity": {"systemPrompt": {"append": no_tools}}});
+                new_params["_meta"] =
+                    json!({"antigravity": {"systemPrompt": {"append": no_tools}}});
                 text.to_string()
             } else if sys_text.len() <= 8_000 {
                 let append = format!("{sys_text}\n\n{no_tools}");
                 new_params["_meta"] = json!({"antigravity": {"systemPrompt": {"append": append}}});
                 text.to_string()
             } else {
-                new_params["_meta"] = json!({"antigravity": {"systemPrompt": {"append": no_tools}}});
+                new_params["_meta"] =
+                    json!({"antigravity": {"systemPrompt": {"append": no_tools}}});
                 format!("{sys_text}\n\n{text}")
             };
             let opened = call("session/new", new_params, None)?;
@@ -218,7 +223,10 @@ pub fn ask_once(
                     Ok((Ok(reply), used))
                 }
                 Err(e) => Ok((
-                    Err(format!("error: {}", e.chars().take(200).collect::<String>())),
+                    Err(format!(
+                        "error: {}",
+                        e.chars().take(200).collect::<String>()
+                    )),
                     json!({}),
                 )),
             }

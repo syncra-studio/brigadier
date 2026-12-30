@@ -9,7 +9,8 @@ const SEC2_CAP_CHARS: usize = 40_000;
 /// UTF-8-safe ASCII case-insensitive prefix strip (never panics on multibyte Unicode).
 fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     let head = s.get(..prefix.len())?;
-    head.eq_ignore_ascii_case(prefix).then(|| &s[prefix.len()..])
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &s[prefix.len()..])
 }
 
 /// Parses frame IDs (preserving `i<n>` inherited fork prefixes!) validated against `valid`.
@@ -139,7 +140,9 @@ pub(super) fn assemble_section2(
         }
     }
     for at in picks {
-        let Some(&pos) = db.pos_by_at.get(at) else { continue };
+        let Some(&pos) = db.pos_by_at.get(at) else {
+            continue;
+        };
         if !db.talk_indices.is_empty() {
             let tpos = db.row_to_talk[pos];
             for d in [1usize, 2] {
@@ -153,7 +156,9 @@ pub(super) fn assemble_section2(
         }
     }
     for at in picks {
-        let Some(&pos) = db.pos_by_at.get(at) else { continue };
+        let Some(&pos) = db.pos_by_at.get(at) else {
+            continue;
+        };
         if let Some(prev) = pos.checked_sub(1) {
             add_out(prev, 1_800);
         }

@@ -19,7 +19,11 @@ pub fn ask_once(
     stop: &AtomicBool,
 ) -> super::super::AskResult {
     let fallback = std::env::temp_dir();
-    let dir = if cwd.is_dir() { cwd } else { fallback.as_path() };
+    let dir = if cwd.is_dir() {
+        cwd
+    } else {
+        fallback.as_path()
+    };
     let mut run = brigadier_frames::spawn::windowless(exe);
     run.args([
         "exec",
@@ -112,7 +116,10 @@ pub fn ask_once(
     // Never accept earlier commentary/partial output after a failed turn or non-zero exit.
     if let Some(e) = err {
         return Ok((
-            Err(format!("error: {}", e.chars().take(200).collect::<String>())),
+            Err(format!(
+                "error: {}",
+                e.chars().take(200).collect::<String>()
+            )),
             used,
         ));
     }

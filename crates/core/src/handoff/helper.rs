@@ -17,6 +17,7 @@ use super::estimate::tokens;
 use super::records::upto;
 use crate::adapters::Adapter;
 use crate::{Run, Spec, fold::Fold};
+pub use pick::parse_models_dev_prices;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -49,12 +50,7 @@ pub struct Outcome {
 
 /// Resolves helper setting: `"auto"` by default, `"off"` when disabled, or `<model>:<effort>`.
 fn setting() -> Option<String> {
-    if std::env::var_os("BRIGADIER_NO_HELPER").is_some() {
-        return None;
-    }
-    let raw = std::env::var("BRIGADIER_HELPER")
-        .or_else(|_| std::env::var("BRIGADIER_TRIAL_HELPER"))
-        .unwrap_or_else(|_| "auto".into());
+    let raw = std::env::var("BRIGADIER_HELPER").unwrap_or_else(|_| "auto".into());
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.eq_ignore_ascii_case("off")
@@ -70,7 +66,16 @@ fn setting() -> Option<String> {
 fn log_enabled() -> bool {
     std::env::var_os("BRIGADIER_DUMP_RENEWAL").is_some()
         || std::env::var_os("BRIGADIER_HELPER_LOG").is_some()
-        || std::env::var_os("BRIGADIER_TRIAL_HELPER").is_some()
+}
+
+pub(super) fn merge_usage(dst: &mut serde_json::Map<String, Value>, src: &Value) {
+    for (model, kinds) in src.as_object().into_iter().flatten() {
+        for (kind, n) in kinds.as_object().into_iter().flatten() {
+            let had = dst.get(model).map_or(0, |m| m[kind].as_u64().unwrap_or(0));
+            dst.entry(model.clone()).or_insert_with(|| json!({}))[kind] =
+                (had + n.as_u64().unwrap_or(0)).into();
+        }
+    }
 }
 
 fn now_ns() -> u128 {
@@ -106,9 +111,7 @@ struct CancelWatch {
 impl CancelWatch {
     fn start(dir: &Path, external: Option<Arc<AtomicBool>>) -> Self {
         let started_ns = now_ns();
-        let already = external
-            .as_ref()
-            .is_some_and(|c| c.load(Ordering::SeqCst))
+        let already = external.as_ref().is_some_and(|c| c.load(Ordering::SeqCst))
             || cancelled_on_disk(dir, started_ns);
         let stop = Arc::new(AtomicBool::new(already));
         if already {
@@ -123,9 +126,7 @@ impl CancelWatch {
         let flag = Arc::clone(&stop);
         let worker = thread::spawn(move || {
             while rx.recv_timeout(CANCEL_POLL) == Err(RecvTimeoutError::Timeout) {
-                if external
-                    .as_ref()
-                    .is_some_and(|c| c.load(Ordering::SeqCst))
+                if external.as_ref().is_some_and(|c| c.load(Ordering::SeqCst))
                     || cancelled_on_disk(&watch_dir, started_ns)
                 {
                     flag.store(true, Ordering::SeqCst);
@@ -337,7 +338,16 @@ pub fn preindex(spec: &crate::Ready, f: &Fold, cancel: Arc<AtomicBool>) {
         return;
     }
     let mut row = json!({});
-    let _ = keep::update_delta(spec, a, &run, &choice, &msgs, &pieces, &watch.stop, &mut row);
+    let _ = keep::update_delta(
+        spec,
+        a,
+        &run,
+        &choice,
+        &msgs,
+        &pieces,
+        &watch.stop,
+        &mut row,
+    );
 }
 
 fn last_user_message(msgs: &[keep::Msg], pieces: &[keep::Piece]) -> Option<String> {
@@ -384,8 +394,7 @@ fn swapped(
 
     let (msgs, pieces) = keep::talk(spec).map_err(|e| e.to_string())?;
     let total_talk_bytes: usize = pieces.iter().map(|p| p.text.len()).sum();
-    let force_r2 = std::env::var_os("BRIGADIER_PREFLIGHT").is_some();
-    if force_r2 || total_talk_bytes > REGIME2_TALK_BYTES {
+    if total_talk_bytes > REGIME2_TALK_BYTES {
         let query = if !after.trim().is_empty() {
             Some(after.to_string())
         } else {
@@ -454,17 +463,7 @@ fn run_regime2(
     let room_bytes = keep::MAX_PACKET_BYTES
         .saturating_sub(before_s.len() + history_s.len())
         .min(rem_tok.saturating_mul(3));
-    let ret = preflight::retrieve(
-        spec,
-        a,
-        run,
-        choice,
-        query,
-        room_bytes,
-        rem_tok,
-        stop,
-        row,
-    )?;
+    let ret = preflight::retrieve(spec, a, run, choice, query, room_bytes, rem_tok, stop, row)?;
     let (tail_before_cur, tail_cur) = match history_s.rfind(CURRENT) {
         Some(pos) => (&history_s[..pos], &history_s[pos..]),
         None => (history_s, ""),

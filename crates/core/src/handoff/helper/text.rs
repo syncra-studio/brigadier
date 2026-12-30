@@ -5,16 +5,112 @@ use super::fts::{Row, is_talk, is_user};
 use std::collections::HashMap;
 
 const STOP: &[&str] = &[
-    "the", "and", "for", "that", "this", "with", "from", "you", "your", "are", "was", "were",
-    "have", "has", "had", "not", "but", "what", "all", "can", "will", "just", "when", "there",
-    "been", "out", "its", "about", "into", "than", "then", "them", "they", "their", "our", "would",
-    "could", "should", "also", "more", "some", "one", "two", "see", "now", "only", "very", "how",
-    "did", "does", "here", "where", "which", "who", "why", "dont", "doesnt", "cant", "wont",
-    "like", "make", "made", "get", "got", "use", "used", "using", "still", "back", "right", "look",
-    "looks", "line", "lines", "file", "files", "code", "chat", "work", "working", "session",
-    "brigadier", "user", "agent", "worker", "assistant", "message", "text", "check", "checked",
-    "fix", "fixed", "change", "changed", "update", "updated", "want", "wanted", "need", "needed",
-    "asked", "said", "told", "show", "shown", "shows",
+    "the",
+    "and",
+    "for",
+    "that",
+    "this",
+    "with",
+    "from",
+    "you",
+    "your",
+    "are",
+    "was",
+    "were",
+    "have",
+    "has",
+    "had",
+    "not",
+    "but",
+    "what",
+    "all",
+    "can",
+    "will",
+    "just",
+    "when",
+    "there",
+    "been",
+    "out",
+    "its",
+    "about",
+    "into",
+    "than",
+    "then",
+    "them",
+    "they",
+    "their",
+    "our",
+    "would",
+    "could",
+    "should",
+    "also",
+    "more",
+    "some",
+    "one",
+    "two",
+    "see",
+    "now",
+    "only",
+    "very",
+    "how",
+    "did",
+    "does",
+    "here",
+    "where",
+    "which",
+    "who",
+    "why",
+    "dont",
+    "doesnt",
+    "cant",
+    "wont",
+    "like",
+    "make",
+    "made",
+    "get",
+    "got",
+    "use",
+    "used",
+    "using",
+    "still",
+    "back",
+    "right",
+    "look",
+    "looks",
+    "line",
+    "lines",
+    "file",
+    "files",
+    "code",
+    "chat",
+    "work",
+    "working",
+    "session",
+    "brigadier",
+    "user",
+    "agent",
+    "worker",
+    "assistant",
+    "message",
+    "text",
+    "check",
+    "checked",
+    "fix",
+    "fixed",
+    "change",
+    "changed",
+    "update",
+    "updated",
+    "want",
+    "wanted",
+    "need",
+    "needed",
+    "asked",
+    "said",
+    "told",
+    "show",
+    "shown",
+    "shows",
 ];
 
 pub(super) fn is_stop(w: &str) -> bool {
@@ -57,9 +153,10 @@ pub(super) fn build_epoch_map(rows: &[Row], n_blocks: usize) -> String {
                 continue;
             }
             let mult = if is_user(&r.src) { 3 } else { 1 };
-            for tok in r.body.split(|c: char| {
-                !c.is_alphanumeric() && !matches!(c, '_' | '@' | '.' | '/' | '-')
-            }) {
+            for tok in r
+                .body
+                .split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '@' | '.' | '/' | '-'))
+            {
                 let wl = tok
                     .to_lowercase()
                     .trim_matches(|c| matches!(c, '.' | '-' | '_' | '/'))
@@ -92,7 +189,11 @@ pub(super) fn build_epoch_map(rows: &[Row], n_blocks: usize) -> String {
             })
             .collect();
         scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let top: Vec<&str> = scored.into_iter().take(12).map(|(_, w)| w.as_str()).collect();
+        let top: Vec<&str> = scored
+            .into_iter()
+            .take(12)
+            .map(|(_, w)| w.as_str())
+            .collect();
         lines.push(format!(
             "Block {:2} (#{}..#{}): {}",
             i + 1,
@@ -155,7 +256,10 @@ pub(super) fn center_excerpt(text: &str, terms: &[String], max_chars: usize) -> 
             }
         }
         if !found && tl.chars().count() >= 5 {
-            let stem: String = tl.chars().take(tl.chars().count().saturating_sub(2).max(4)).collect();
+            let stem: String = tl
+                .chars()
+                .take(tl.chars().count().saturating_sub(2).max(4))
+                .collect();
             if let Some(pos) = low.find(&stem) {
                 occs.push((map_back(txt, low.len(), pos), ti));
             }
@@ -199,7 +303,11 @@ pub(super) fn center_excerpt(text: &str, terms: &[String], max_chars: usize) -> 
     let lo = best_center.saturating_sub(win_len / 2).max(head_len);
     let hi = (lo + win_len).min(txt.len());
     let lo = hi.saturating_sub(win_len).max(head_len);
-    let suffix = if hi < txt.len() { "\n...[truncated]..." } else { "" };
+    let suffix = if hi < txt.len() {
+        "\n...[truncated]..."
+    } else {
+        ""
+    };
     format!(
         "{}\n...\n{}{suffix}",
         &txt[..floor_char(txt, head_len)],

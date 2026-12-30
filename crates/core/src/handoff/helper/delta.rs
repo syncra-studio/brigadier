@@ -134,14 +134,8 @@ pub(super) fn ask_keeps(
     row["calls"] = calls.into();
     row["uncounted_calls"] = (calls - used.len()).into();
     let mut by_model = serde_json::Map::new();
-    for (model, kinds) in used.iter().filter_map(Value::as_object).flatten() {
-        for (kind, n) in kinds.as_object().into_iter().flatten() {
-            let had = by_model
-                .get(model)
-                .map_or(0, |m| m[kind].as_u64().unwrap_or(0));
-            by_model.entry(model).or_insert(json!({}))[kind] =
-                (had + n.as_u64().unwrap_or(0)).into();
-        }
+    for u in &used {
+        super::merge_usage(&mut by_model, u);
     }
     row["by_model"] = by_model.into();
     got.sort_by_key(|g| g.0);
@@ -191,10 +185,7 @@ fn named_keep(reply: &str, pieces: &[Piece], part: Range<usize>) -> Result<Vec<u
             out.push(i);
         }
     }
-    if out.is_empty()
-        && !tail.is_empty()
-        && !tail.to_ascii_lowercase().starts_with("none")
-    {
+    if out.is_empty() && !tail.is_empty() && !tail.to_ascii_lowercase().starts_with("none") {
         return Err(format!(
             "no valid piece ids in KEEP line: {}",
             upto(tail, 40).unwrap_or(tail)
@@ -214,7 +205,12 @@ pub(super) fn stands(history: &str, p: &Piece) -> bool {
     }
 }
 
-pub(super) fn section(spec: &Spec, chosen: &BTreeSet<usize>, pieces: &[Piece], msgs: &[Msg]) -> String {
+pub(super) fn section(
+    spec: &Spec,
+    chosen: &BTreeSet<usize>,
+    pieces: &[Piece],
+    msgs: &[Msg],
+) -> String {
     let id = spec.id.as_str();
     let mut out = format!(
         "\n=== 2. FACT BANK: ORIGINAL OLDER MESSAGES ===\nThese are the original older messages of this conversation, word for word and oldest first, picked for the new message and for later; where two disagree, the newest wins. Not all are here: find any other with `brigadier search \"<words>\" --in {id}`.\n"

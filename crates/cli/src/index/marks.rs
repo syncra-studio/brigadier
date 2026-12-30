@@ -383,7 +383,10 @@ pub(super) fn refreshing_alive(dir: &Path, all: &[brigadier_frames::procs::Proc]
     let body = fs::read_to_string(&path).unwrap_or_default();
     let mut parts = body.split_whitespace();
     let pid = parts.next().and_then(|s| s.parse::<i32>().ok());
-    let start_us = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let start_us = parts
+        .next()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
     let alive = match (pid, start_us) {
         (Some(p), s) if p > 0 && s > 0 => brigadier_frames::procs::same_in(all, p, s).is_some(),
         (Some(p), 0) if p > 0 => all.iter().any(|pr| pr.pid == p && !pr.zombie),
@@ -393,4 +396,28 @@ pub(super) fn refreshing_alive(dir: &Path, all: &[brigadier_frames::procs::Proc]
         let _ = fs::remove_file(&path);
     }
     alive
+}
+
+/// Whether the row is currently optimizing/refreshing its context, and whether a live helper
+/// `<session>/refreshing` marker is active (used to keep the row awake until it clears).
+pub(super) fn optimizing(
+    f: &Fold,
+    dir: &Path,
+    all: &[brigadier_frames::procs::Proc],
+    compacting: bool,
+) -> (bool, bool) {
+    let cut = f.cut.as_deref().filter(|_| !f.switched);
+    let last = f.last.as_ref().filter(|_| f.turn.is_none());
+    let going = last.is_some_and(|l| f.go_on.as_deref() == l["id"].as_str());
+    let refreshing = refreshing_alive(dir, all);
+    let opt = going
+        || refreshing
+        || compacting
+        || f.turn.as_ref().is_some_and(|t| {
+            cut == Some(&t.id)
+                || (!t.began
+                    && t.switch["silent"] != true
+                    && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")))
+        });
+    (opt, refreshing)
 }

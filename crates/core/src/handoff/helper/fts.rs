@@ -10,8 +10,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 /// Chronological integer ordering for both inherited (`i<n>` -> `-1_000_000 + n`) and own frames.
-const AT_ORDER_SQL: &str =
-    "CASE WHEN at LIKE 'i%' THEN -1000000 + CAST(substr(at, 2) AS INTEGER) ELSE CAST(at AS INTEGER) END";
+const AT_ORDER_SQL: &str = "CASE WHEN at LIKE 'i%' THEN -1000000 + CAST(substr(at, 2) AS INTEGER) ELSE CAST(at AS INTEGER) END";
 
 #[derive(Clone)]
 pub(super) struct Row {
@@ -59,7 +58,8 @@ impl SessionDb {
         let db_path = data.join("index.db");
         let mut loaded_from_index = None;
         if db_path.exists()
-            && let Ok(conn) = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            && let Ok(conn) =
+                Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         {
             let _ = conn.busy_timeout(Duration::from_secs(2));
             // Hold a read snapshot so `sessions.folded` and `text` agree across all queries.
@@ -266,11 +266,7 @@ impl SessionDb {
             );
         }
         if hits.len() < limit_and {
-            let d0 = self
-                .df
-                .get(&scored[0].to_lowercase())
-                .copied()
-                .unwrap_or(0);
+            let d0 = self.df.get(&scored[0].to_lowercase()).copied().unwrap_or(0);
             if d0 <= (n_rows as f64 * 0.04) as usize {
                 let r1 = [&scored[0]];
                 run_q(
@@ -317,7 +313,12 @@ impl SessionDb {
         scored.into_iter().take(k).map(|(_, w)| w).collect()
     }
 
-    pub(super) fn around_talk_and_raw(&self, at: &str, talk_rad: usize, raw_rad: usize) -> Vec<usize> {
+    pub(super) fn around_talk_and_raw(
+        &self,
+        at: &str,
+        talk_rad: usize,
+        raw_rad: usize,
+    ) -> Vec<usize> {
         let Some(&idx) = self.pos_by_at.get(at) else {
             return vec![];
         };

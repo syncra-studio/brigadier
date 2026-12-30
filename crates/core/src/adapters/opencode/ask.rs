@@ -5,10 +5,10 @@ use crate::Run;
 use brigadier_frames::system::home_path;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
-static DELETE_LOCK: Mutex<()> = Mutex::new(());
+pub(super) static DELETE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Ephemeral `opencode run --standalone --archived --format json` reading its prompt from stdin
 /// (avoiding Windows' 32 KB command-line limit and Unix argv exposure), with user providers
@@ -26,7 +26,11 @@ pub fn ask_once(
     stop: &AtomicBool,
 ) -> super::super::AskResult {
     let fallback = std::env::temp_dir();
-    let dir = if cwd.is_dir() { cwd } else { fallback.as_path() };
+    let dir = if cwd.is_dir() {
+        cwd
+    } else {
+        fallback.as_path()
+    };
     let mut env = control::probe_env(exe, keys);
     let mut config: Value = env
         .iter()
@@ -130,7 +134,10 @@ pub fn ask_once(
     // Never accept partial streamed text after a reported error or non-zero exit.
     if let Some(e) = err {
         return Ok((
-            Err(format!("error: {}", e.chars().take(200).collect::<String>())),
+            Err(format!(
+                "error: {}",
+                e.chars().take(200).collect::<String>()
+            )),
             used,
         ));
     }

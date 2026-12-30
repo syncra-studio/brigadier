@@ -40,18 +40,6 @@ pub(super) struct Retrieved {
     pub tail_check: &'static str,
 }
 
-fn merge_usage(dst: &mut serde_json::Map<String, Value>, src: &Value) {
-    for (model, kinds) in src.as_object().into_iter().flatten() {
-        for (kind, n) in kinds.as_object().into_iter().flatten() {
-            let had = dst
-                .get(model)
-                .map_or(0, |m| m[kind].as_u64().unwrap_or(0));
-            dst.entry(model.clone()).or_insert_with(|| json!({}))[kind] =
-                (had + n.as_u64().unwrap_or(0)).into();
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn ask_step(
     a: &dyn Adapter,
@@ -88,7 +76,7 @@ fn ask_step(
         return Err("stopped".into());
     }
     let (reply, used) = res?;
-    merge_usage(by_model, &used);
+    super::merge_usage(by_model, &used);
     reply
 }
 
@@ -186,7 +174,10 @@ pub(super) fn retrieve(
     let u_used = fill_bucket(&user_lists, (POOL_CHARS as f64 * 0.26) as usize);
     let w_used = fill_bucket(&work_lists, (POOL_CHARS as f64 * 0.16) as usize);
     let o_used = fill_bucket(&out_lists, (POOL_CHARS as f64 * out_share) as usize);
-    let a_used = fill_bucket(&agent_lists, POOL_CHARS.saturating_sub(u_used + w_used + o_used));
+    let a_used = fill_bucket(
+        &agent_lists,
+        POOL_CHARS.saturating_sub(u_used + w_used + o_used),
+    );
     let rem2 = POOL_CHARS.saturating_sub(u_used + w_used + o_used + a_used);
     if rem2 > 1_500 && !out_lists.is_empty() {
         fill_bucket(&out_lists, rem2);
@@ -196,7 +187,9 @@ pub(super) fn retrieve(
     let pool_text: String = pool
         .iter()
         .map(|&idx| {
-            let t = row_terms.get(&idx).map_or(all_terms.as_slice(), Vec::as_slice);
+            let t = row_terms
+                .get(&idx)
+                .map_or(all_terms.as_slice(), Vec::as_slice);
             db.format_row(idx, t, 920)
         })
         .collect::<Vec<_>>()
@@ -335,14 +328,20 @@ pub(super) fn retrieve(
         let h2_text: String = hop2_rows
             .iter()
             .map(|&idx| {
-                let t = row_terms.get(&idx).map_or(all_terms.as_slice(), Vec::as_slice);
+                let t = row_terms
+                    .get(&idx)
+                    .map_or(all_terms.as_slice(), Vec::as_slice);
                 db.format_row(idx, t, 1_000)
             })
             .collect::<Vec<_>>()
             .join("\n\n");
         let u3 = format!(
             "<new_message>\n{question}\n</new_message>\n\n<hop1_picks>\n{}\n</hop1_picks>\n\n<hop2_new_entries count=\"{}\">\n{h2_text}\n</hop2_new_entries>",
-            if h1_brief.is_empty() { "none" } else { &h1_brief },
+            if h1_brief.is_empty() {
+                "none"
+            } else {
+                &h1_brief
+            },
             hop2_rows.len()
         );
         match ask_step(

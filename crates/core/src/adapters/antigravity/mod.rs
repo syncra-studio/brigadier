@@ -109,8 +109,24 @@ impl Adapter for Antigravity {
     fn can_ask_once(&self) -> bool {
         true
     }
-    fn ask_once(&self, spec: &Run, cwd: &Path, system: &Path, text: &str, secs: u64, stop: &std::sync::atomic::AtomicBool) -> Option<super::AskResult> {
-        Some(ask::ask_once(spec, &self.exe()?, cwd, system, text, secs, stop))
+    fn ask_once(
+        &self,
+        spec: &Run,
+        cwd: &Path,
+        system: &Path,
+        text: &str,
+        secs: u64,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Option<super::AskResult> {
+        Some(ask::ask_once(
+            spec,
+            &self.exe()?,
+            cwd,
+            system,
+            text,
+            secs,
+            stop,
+        ))
     }
 
     fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {

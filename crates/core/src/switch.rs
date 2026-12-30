@@ -349,9 +349,7 @@ pub fn forked(
     let to = crate::rebirth::backend(spec, f);
     let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text, alone)?;
     let account = f.accounts.get(to).map(String::as_str);
-    let out = crate::handoff::helper::enhance(
-        spec, f, a, run, account, None, seed, "forked", text,
-    );
+    let out = crate::handoff::helper::enhance(spec, f, a, run, account, None, seed, "forked", text);
     if out.stopped {
         return Err(std::io::Error::other("stopped"));
     }

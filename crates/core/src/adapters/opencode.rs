@@ -173,8 +173,25 @@ impl Adapter for OpenCode {
     fn can_ask_once(&self) -> bool {
         true
     }
-    fn ask_once(&self, spec: &Run, cwd: &Path, system: &Path, text: &str, secs: u64, stop: &std::sync::atomic::AtomicBool) -> Option<super::AskResult> {
-        Some(ask::ask_once(spec, &self.exe()?, cwd, system, text, secs, &self.keys(), stop))
+    fn ask_once(
+        &self,
+        spec: &Run,
+        cwd: &Path,
+        system: &Path,
+        text: &str,
+        secs: u64,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Option<super::AskResult> {
+        Some(ask::ask_once(
+            spec,
+            &self.exe()?,
+            cwd,
+            system,
+            text,
+            secs,
+            &self.keys(),
+            stop,
+        ))
     }
 
     /// Signed in means a saved account (`auth list`); usable means `models` lists something for
@@ -421,24 +438,9 @@ impl Adapter for OpenCode {
         files
     }
 
-    /// The cheapest its server lists on the session model's own provider, never a free one, which may
-    /// keep what it's sent; None for a session on a free or local model [D1029].
+    /// The cheapest its server lists on the session model's own provider, never a free one [D1029].
     fn cheap(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
-        let provider = |id: &str| id.split_once('/').map(|(p, _)| p.to_string());
-        let own = provider(current?)?;
-        let priced = |id: &str| {
-            models
-                .iter()
-                .find(|m| m.id == id)?
-                .cost
-                .filter(|c| *c > 0.0)
-        };
-        priced(current?)?;
-        (models.iter())
-            .filter(|m| provider(&m.id).as_ref() == Some(&own))
-            .filter_map(|m| Some((m, m.cost.filter(|c| *c > 0.0)?)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(m, _)| m.id.clone())
+        models::cheap(current, models)
     }
 
     /// Its log and its commands' output files, in the session's own data folder: nothing reads
@@ -451,8 +453,7 @@ impl Adapter for OpenCode {
     /// Deletes the session and its child sessions from OpenCode's store; one already gone counts
     /// as deleted. Never touches credentials or other sessions.
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
-        static DELETE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ask::DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match self.run(spec, &["session", "delete", resume]) {
             Err(e) if !e.contains("Session not found") => Err(format!("OpenCode: {}", e.trim())),
             _ => Ok(()),
