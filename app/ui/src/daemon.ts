@@ -42,13 +42,8 @@ let thread: ThreadState | undefined;
 let session: Session | null = null;
 let threadRe = 0;
 let threadN: number | undefined;
-let itemAt = new Map<string, number>();
-// The `n` of the first row held, or null once the whole history is in; the older page asked for, if any [D97].
-let before: number | null = null;
+// The older page asked for, if any [D97].
 let olderRe = 0;
-// After find went to an island far up, the `n` of the first newer row not held, or null when the rows held reach the
-// newest; those come a page at a time as the view scrolls down to them [D503].
-let after: number | null = null;
 // Bumped when the rows held start over (a snapshot, an island), so a page asked for before then is dropped.
 let rowsRun = 0;
 let newerAsked = false;
@@ -211,10 +206,8 @@ function setThread(next: ThreadState | undefined, nextSession = session, coalesc
 /** A page or an island put with the rows held (app/shared/thread.ts). */
 function merge(frame: Record<string, any>): void {
   if (!thread || !session) return;
-  const { session: next, touch } = mergePage(session, frame, before, after);
+  const { session: next, touch } = mergePage(session, frame);
   if (!touch) rowsRun++;
-  [before, after] = [next.before as number | null, next.after as number | null];
-  itemAt = new Map(next.items.map((item, at) => [item.id, at]));
   setThread(thread, next);
 }
 
@@ -289,10 +282,17 @@ export function openThread(id: string): void {
   // Older pages and an island are kept too, and the snapshot reaches the same rows, so the place left comes back [D516].
   if (thread?.status === "ready" && session) keep(thread.id, session);
   const kept = left.get(id) ?? null;
-  // The kept rows' own, so a send before the snapshot leaves an island (`latest`).
-  [before, after, newerLater] = [kept?.before ?? null, kept?.after ?? null, false];
+  newerLater = false;
   setThread({ id, status: "loading" }, kept);
   watch(kept ? reachOf(kept) : reached[id]);
+}
+
+/** Its chat isn't shown any more: Rust stops following it, and its rows are kept for when it's opened again. */
+export function closeThread(): void {
+  if (thread?.status === "ready" && session) keep(thread.id, session);
+  setThread(undefined, null);
+  watch();
+  threadRe = linked ? (send({ op: "thread_unwatch" }), 0) : 0;
 }
 
 function applyThread(frame: Record<string, any>): void {
@@ -302,11 +302,11 @@ function applyThread(frame: Record<string, any>): void {
   if (frame.error) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
   if (!session || threadN === undefined) return;
   if (frame.n !== threadN + 1) return watch(reachOf(session));
+  const next = applyThreadFrame(session, frame);
+  if (!next) return watch(reachOf(session));
   threadN = frame.n;
   if ("board" in frame) setBoard(thread.id, frame.board);
   if (frame.tabs) syncTabs(thread.id);
-  const next = applyThreadFrame(session, frame, before, after, itemAt);
-  if (!next) return watch(reachOf(session));
   setThread(thread, next, true);
 }
 
@@ -347,14 +347,10 @@ function onFrame(frame: Record<string, any>): void {
     return;
   } else if (thread && frame.re === threadRe) {
     if (!frame.ok) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
-    const next: Session = frame.session;
     setBoard(thread.id, frame.session.board ?? null);
-    itemAt = new Map(next.items.map((item, at) => [item.id, at]));
     threadN = frame.n;
-    before = frame.session.before;
-    after = next.after ?? null;
     rowsRun++;
-    setThread({ id: thread.id, status: "ready" }, next);
+    setThread({ id: thread.id, status: "ready" }, frame.session);
     if (newerLater) {
       newerLater = false;
       threadSource.newer();
@@ -362,7 +358,7 @@ function onFrame(frame: Record<string, any>): void {
   } else if (thread && session && olderRe && frame.re === olderRe) {
     if (!frame.ok) return paging({ ok: false, error: frame.error });
     merge(frame);
-    paging({ ok: true, before });
+    paging({ ok: true, before: session.before ?? null });
   } else if (frame.thread !== undefined) {
     if (!applySide(frame)) applyThread(frame);
   } else if (frame.re === undefined && typeof frame.n === "number" && n !== undefined) {
@@ -395,28 +391,29 @@ let lasting: ReturnType<typeof setTimeout> | undefined;
 const unanswered = () => (lasting ??= setTimeout(() => set({ stuck: true }), LASTING_MS));
 unanswered();
 
+/** The link is gone, by its own word or as main put another in its place. */
+function down(): void {
+  wire.reset();
+  linked = false;
+  n = undefined;
+  // The open thread keeps its rows while disconnected; reconnecting asks for a fresh snapshot.
+  threadN = undefined;
+  dropSide();
+  lost.push(...wire.drop());
+  if (olderRe) paging({ ok: false, error: "disconnected" });
+  unanswered();
+  // It keeps its first drop's end, however many tries fail meanwhile.
+  if (view.daemon) return void (gap ??= setTimeout(endGap, QUIET_MS, { daemon: null }));
+  // Before the first connection a failed try is the daemon main just launched still starting: connecting, not
+  // disconnected. The socket tries every 250ms, so one that never comes up says so once this has passed [D476].
+  endGap(view.daemon !== undefined || performance.now() > STARTING_MS ? { daemon: null } : {});
+}
 // At module level, not in an effect: main posts the port once the page has loaded, maybe before React's first effect.
 window.addEventListener("message", (event) => {
   if (event.source !== window || event.data !== "daemon-port") return;
+  if (port) (port.close(), down());
   [port] = event.ports;
-  wire.reset();
-  port.onmessage = ({ data }: MessageEvent<Uint8Array | null>) => {
-    if (data) return wire.receive(data);
-    wire.reset();
-    linked = false;
-    n = undefined;
-    // The open thread keeps its rows while disconnected; reconnecting asks for a fresh snapshot.
-    threadN = undefined;
-    dropSide();
-    lost.push(...wire.drop());
-    if (olderRe) paging({ ok: false, error: "disconnected" });
-    unanswered();
-    // It keeps its first drop's end, however many tries fail meanwhile.
-    if (view.daemon) return void (gap ??= setTimeout(endGap, QUIET_MS, { daemon: null }));
-    // Before the first connection a failed try is the daemon main just launched still starting: connecting, not
-    // disconnected. The socket tries every 250ms, so one that never comes up says so once this has passed [D476].
-    endGap(view.daemon !== undefined || performance.now() > STARTING_MS ? { daemon: null } : {});
-  };
+  port.onmessage = ({ data }: MessageEvent<Uint8Array | null>) => (data ? wire.receive(data) : down());
 });
 
 // One that can't start never answers: the launch screen says why, until one does.
@@ -430,7 +427,7 @@ function page(request: object, done: (result: Paged) => void): void {
     if (thread?.id !== id || threadRe !== re || rowsRun !== run) return done({ ok: false, error: "stale" });
     if (!frame.ok) return done({ ok: false, error: frame.error });
     merge(frame);
-    done({ ok: true, before });
+    done({ ok: true, before: session?.before ?? null });
   });
 }
 
@@ -451,24 +448,24 @@ export const threadSource: Omit<Source, "older"> & {
   },
   get: () => asStopped(thread?.id, session),
   older() {
-    // `before` is only this session's once its snapshot is in.
     if (!thread || !session || threadN === undefined) return Promise.resolve({ ok: false, error: "loading" });
-    if (before === null) return Promise.resolve({ ok: true, before: null });
+    const { before } = session;
+    if (before == null) return Promise.resolve({ ok: true, before: null });
     if (!olderRe && !linked) return Promise.resolve({ ok: false, error: "disconnected" });
     if (!olderRe) olderRe = send({ op: "thread_older", session: thread.id, before });
     return new Promise((done) => olderDone.push(done));
   },
   newer() {
-    if (after === null || newerAsked) return;
+    const after = session?.after;
+    if (after == null || newerAsked) return;
     if (threadN === undefined) return void (newerLater = true);
     newerAsked = true;
     page({ op: "thread_older", after }, () => (newerAsked = false));
   },
   latest() {
-    if (after === null) return;
+    if (!thread || session?.after == null) return;
     // The island goes at once, so a message sent from it shows under the rows while the newest come.
-    after = null;
-    if (thread && session) setThread(thread, { ...session, after: null });
+    setThread(thread, { ...session, after: null });
     watch();
   },
   jump(n) {

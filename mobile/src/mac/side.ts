@@ -24,9 +24,7 @@ export function send(pk: string, req: object, onReply: (f: Frame) => void): numb
 /** `error`: why it can't be read, till it's followed again. */
 export const side = store<{ id: string; session: Saved | null; error?: string } | null>(null);
 let [sideMac, sideRe, sideN, olderRe] = ["", 0, undefined as number | undefined, 0];
-// Each item's place, kept across pushes so a streamed token costs a lookup, and the push waiting for the next frame, as the open thread's.
-let itemAt = new Map<string, number>();
-let itemsAt: Session["items"] | null = null;
+// The push waiting for the next frame, as the open thread's.
 let pending: { id: string; session: Session } | null = null;
 let raf: number | null = null;
 
@@ -67,10 +65,8 @@ export function applySide(frame: Frame) {
   if (frame.error) return (flush(), side.set({ id: now.id, session: now.session, error: frame.error }));
   if (frame.reset || (sideN !== undefined && frame.n !== sideN + 1)) return followSide(now.id, sideMac);
   if (!now.session || sideN === undefined) return;
-  if (itemsAt !== now.session.items) itemAt = new Map(now.session.items.map((item, at) => [item.id, at]));
-  const session = applyThreadFrame(now.session, frame, now.session.before ?? null, null, itemAt);
+  const session = applyThreadFrame(now.session, frame);
   if (!session) return followSide(now.id, sideMac, true);
-  itemsAt = session.items;
   sideN = frame.n;
   const next: Saved = { ...session, n: frame.n };
   pending = { id: now.id, session: next };
@@ -91,7 +87,7 @@ export function sideOlder(): boolean {
     const held = side.get();
     // Not one followed again meanwhile, whose rows it would no longer reach.
     if (!reply.ok || held?.id !== id || !held.session) return;
-    side.set({ id, session: mergePage(held.session, reply, held.session.before ?? null, held.session.after ?? null).session });
+    side.set({ id, session: mergePage(held.session, reply).session });
   }));
   return olderRe !== 0;
 }

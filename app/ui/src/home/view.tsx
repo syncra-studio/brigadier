@@ -11,7 +11,7 @@ import { ChipContext, ComposerChip } from "../components/composer/chip";
 import { NoticeRow, RailItem } from "../components/composer/rail";
 import { SendButton } from "../components/composer/send-button";
 import { showToast } from "../components/toast";
-import { openThread } from "../daemon";
+import { openChat } from "../sidebar/live-parts";
 import { store } from "../onboarding/api";
 import { IntroMark } from "../onboarding/mark";
 import { daemonRun } from "../session/composer";
@@ -281,7 +281,7 @@ export function HomeView(props: HomeProps) {
                 <NoticeRow
                   level="warning"
                   subject={
-                    <ChipContext value={{ onOpen: (_, id) => openThread(id), commands: new Map() }}>
+                    <ChipContext value={{ onOpen: (_, id) => openChat(id), commands: new Map() }}>
                       <ComposerChip chip={{ kind: "mention", type: "chat", id: holder.id, label: holder.title }} />
                     </ChipContext>
                   }

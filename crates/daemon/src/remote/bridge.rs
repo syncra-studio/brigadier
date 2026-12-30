@@ -390,8 +390,9 @@ fn deliver_checked(
     let stream = s.streams.get_mut(&id).ok_or("gone")?;
     // An `@` menu or `paths` answer awaited under this same id would take its redaction marker;
     // past `MARKS` awaited, the stream asks no more till one is answered.
-    if let Some(key) = marked(checked.value())
-        && (stream.mentions.len() >= MARKS || !stream.mentions.insert(key))
+    let mark = marked(checked.value());
+    if let Some(key) = &mark
+        && (stream.mentions.len() >= MARKS || stream.mentions.contains(key))
     {
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": allow::REFUSED});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());
@@ -403,6 +404,8 @@ fn deliver_checked(
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());
     }
+    // Only now is an answer coming: a failed or cancelled signature takes no mark.
+    stream.mentions.extend(mark);
     if super::screen::ours_req(checked.value()) {
         return super::screen::request(s, id, checked.value());
     }
