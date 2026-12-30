@@ -181,9 +181,14 @@ pub(super) fn refresh(data: &Path, me: &str, wid: &str) {
 
 /// Never reused again: the next call starts a fresh helper.
 pub(super) fn retire(data: &Path, me: &str, wid: &str) {
-    if let Ok(_family) = family_lock(data, &place(data, me).0)
-        && let Some(mut r) = record(data, me, wid)
-    {
+    if let Ok(_family) = family_lock(data, &place(data, me).0) {
+        retired(data, me, wid);
+    }
+}
+
+/// Under the family's lock.
+fn retired(data: &Path, me: &str, wid: &str) {
+    if let Some(mut r) = record(data, me, wid) {
         r.asked["skill"]["retired"] = true.into();
         let _ = save(data, me, &r);
     }
@@ -217,7 +222,12 @@ pub(crate) fn close_helpers(data: &Path, id: &str) {
         if let Ok(_one) = helper_lock(data, id, server, false)
             && !at_work(data, &r.wid, &procs::all())
         {
-            retire(data, id, &r.wid);
+            // Never waited for: a renewal holds the chat's fence here, which an archive takes after
+            // this lock. Unmarked, it still closes, and a fresh conversation never picks it.
+            let family = brigadier_core::session_dir(data, &place(data, id).0).join("family.lock");
+            if let Ok(Some(_family)) = brigadier_frames::take_lock(&family) {
+                retired(data, id, &r.wid);
+            }
             let _ = crate::owner::call(data, &r.wid, json!({"op": "stop", "by": "idle"}));
         }
     }
