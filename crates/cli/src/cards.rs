@@ -229,7 +229,7 @@ fn take(cards: &mut BTreeMap<String, Card>, out: &dyn Fn(&str, &Card) -> bool) {
 }
 
 /// Whether `request` is a card `answered` takes.
-pub(crate) fn asks(request: &str) -> bool {
+pub fn asks(request: &str) -> bool {
     EVENTS.contains(&event(request))
 }
 
