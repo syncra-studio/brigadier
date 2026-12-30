@@ -193,7 +193,10 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   // What's been picked, in that order, with the id of each one added: kept across presses, so one added before
   // another failed still counts. "" is the new one.
   const order = useRef(new Map<string, string | undefined>()).current;
-  for (const each of [...goingFolders, ...goingRepos, ...(fresh ? [""] : [])]) if (!order.has(each)) order.set(each, undefined);
+  const going = [...goingFolders, ...goingRepos, ...(fresh ? [""] : [])];
+  // One unpicked before it was added loses its place; while adding, one leaves the picks as it's listed, its id still to come.
+  if (!busy) for (const [each, id] of order) if (!id && !going.includes(each)) order.delete(each);
+  for (const each of going) if (!order.has(each)) order.set(each, undefined);
   const total = goingFolders.length + goingRepos.length + (fresh ? 1 : 0);
   const single = total !== 1 ? null : fresh || (goingFolders[0] ? baseName(goingFolders[0]) : folderFromUrl(goingRepos[0]!));
   // Through gh when it can (a private repository, the account that sees it); else git itself clones its URL.

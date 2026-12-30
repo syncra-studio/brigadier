@@ -55,10 +55,9 @@ export function Onboarding({ profile }: { profile: Profile }) {
   /** Marks it done and opens Home, in `project` when one was picked; New chat there stays in it. */
   const finish = (project?: string) => {
     window.location.hash = "";
-    if (project) {
-      keepLeft(activeSpace(), { project });
-      newSession(project);
-    }
+    // With none too, as an earlier finish that couldn't be saved may have left its own.
+    keepLeft(activeSpace(), { project });
+    newSession(project ?? null);
     return setProfile(["--done"], {}, { onboarded: true });
   };
   const finishNew = () => {
