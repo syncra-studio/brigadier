@@ -231,7 +231,7 @@ export function AccountRows({
                 atLimit={atLimit}
                 now={now}
                 online={online}
-                busy={signing !== null || agentBusy}
+                busy={signing !== null || (ownSigning && Boolean(agent.setup?.running)) || agentBusy}
                 chosen={isChosen}
                 scoped={scoped}
                 note={note}

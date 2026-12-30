@@ -69,21 +69,7 @@ pub(crate) fn start(
         close(data, id)?;
     }
     if action == "sign-in" {
-        let own = format!("{SETUP}{}", a.name());
-        let added = accounts::accounts_of(&accounts::load(data), a.name()).into_iter();
-        let open = added
-            .filter(|(acc, _)| !acc.is_empty())
-            .map(|(acc, _)| accounts::sign_in_id(a.name(), &acc))
-            .chain([own])
-            .filter(|other| other != id)
-            .map(|other| run_state(data, &other, None))
-            .any(|s| s["running"] == true && s["action"] == "sign-in");
-        if open {
-            return Err(io::Error::other(format!(
-                "Another {} sign-in is still open. Finish or cancel it first.",
-                a.label()
-            )));
-        }
+        no_other_sign_in(data, a, id)?;
     }
     let mut run = Run::own_login(&setup_spec(a, id, action));
     if browser {
@@ -123,6 +109,26 @@ pub(crate) fn start(
         (argv, env)
     };
     in_terminal(data, &run, argv, env, cols, rows)
+}
+
+/// Refuses while a sign-in of this agent other than `id` is open, on whichever account.
+pub(crate) fn no_other_sign_in(data: &Path, a: &dyn Adapter, id: &str) -> io::Result<()> {
+    let own = format!("{SETUP}{}", a.name());
+    let open = accounts::accounts_of(&accounts::load(data), a.name())
+        .into_iter()
+        .filter(|(acc, _)| !acc.is_empty())
+        .map(|(acc, _)| accounts::sign_in_id(a.name(), &acc))
+        .chain([own])
+        .filter(|other| other != id)
+        .map(|other| run_state(data, &other, None))
+        .any(|s| s["running"] == true && s["action"] == "sign-in");
+    if open {
+        return Err(io::Error::other(format!(
+            "Another {} sign-in is still open. Finish or cancel it first.",
+            a.label()
+        )));
+    }
+    Ok(())
 }
 
 pub fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {
