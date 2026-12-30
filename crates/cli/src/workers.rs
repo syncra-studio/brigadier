@@ -28,6 +28,7 @@ pub use busy::{busy, owes};
 pub use family::{below_ids, delete, outside, tree};
 pub(crate) use family::{git, settle_starts};
 pub(crate) use make::{begin, ours};
+pub(crate) use pause::end_each;
 pub(crate) use result::{board_unsent, board_word, hands_on};
 pub use result::{
     carry_cut, cut_short, deliver, handing, take, take_ask, told_take, unreported, went_with,
@@ -43,7 +44,6 @@ pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews, review_no
 pub(crate) use row::cause;
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, pause::run, skill::still};
-pub(crate) use pause::end_each;
 
 use crate::{owner, queue};
 use brigadier_core as core;
