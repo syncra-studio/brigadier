@@ -184,6 +184,14 @@ pub(super) fn end_turn(st: &mut State, end: Value) {
     let clean = end["ok"] != false;
     st.failed = !clean;
     super::steer::yielded(st);
+    for (_, mut end) in std::mem::take(&mut st.subagents) {
+        if !end.is_null() {
+            if st.stopped {
+                end["status"] = "cancelled".into();
+            }
+            emit("brigadier.tool_end", end);
+        }
+    }
     // Said while the turn is open, so it's the turn that started them.
     if !st.open_bg.is_empty() || st.open_bg.len() != bg {
         let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();

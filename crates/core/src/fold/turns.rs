@@ -317,7 +317,7 @@ impl Fold {
     /// background workers live in their own sessions and strip, so they don't hold the lead's
     /// completed turn open or queue new user messages behind them.
     /// A wake one of them started, on its way, holds it too, unless the user, a Pause or its lead stopped it.
-    pub fn holding(&self, child: bool, _over: impl Fn(&str) -> bool) -> bool {
+    pub fn holding(&self, child: bool) -> bool {
         let halted = self.last.as_ref().is_some_and(|l| {
             l["outcome"] == "stopped"
                 && matches!(l["reason"].as_str(), Some("user" | "pause" | "lead"))

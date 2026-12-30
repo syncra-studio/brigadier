@@ -89,16 +89,6 @@ fn start(
     has: &dyn Fn(&str) -> bool,
 ) -> Result<Value, Value> {
     let said = |e: io::Error| refuse(&e.to_string());
-    if let Some(l) = workers::link(data, me) {
-        let role = if l.review["of"].is_string() {
-            "a reviewer"
-        } else {
-            "a worker"
-        };
-        return Err(refuse(&format!(
-            "You're {role}. Only a lead session can use `brigadier new`."
-        )));
-    }
     if text.trim().is_empty() {
         return Err(refuse(
             "`brigadier new` needs the session's first message, in quotes.",

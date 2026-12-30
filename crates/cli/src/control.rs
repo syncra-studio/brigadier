@@ -287,8 +287,8 @@ pub fn reply(
     by: &str,
 ) -> io::Result<Option<Value>> {
     // One a limit left up is over in its agent: its lead's words go to it as a message.
-    if by == "parent"
-        && let Some(reply) = given::lead(data, id, request, text)?
+    if matches!(by, "parent" | "relayed")
+        && let Some(reply) = given::lead(data, id, request, text, by)?
     {
         return Ok(Some(reply));
     }

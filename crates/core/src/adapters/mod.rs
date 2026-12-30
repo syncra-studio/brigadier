@@ -13,7 +13,6 @@ mod model;
 mod opencode;
 pub mod overhead;
 pub mod reach;
-pub mod review;
 mod rewind;
 pub mod setup;
 mod shell;
@@ -382,8 +381,8 @@ pub trait Adapter: Sync {
     }
     /// The cheapest of `models` for a review's quick look, a one-shot whose launch with the
     /// `sealed` opt blocks every tool, its CLI's own too. None: it can't, so there is no quick
-    /// look and the change gets a full review [beat-competitors D56].
-    fn glance(&self, _models: &[ModelInfo]) -> Option<String> {
+    /// look and the change gets a full review [beat-competitors D56]. `current` as for `cheap`.
+    fn glance(&self, _current: Option<&str>, _models: &[ModelInfo]) -> Option<String> {
         None
     }
     /// Its entries in the default jobs, as (job id, model id or versionless family, effort, rank);

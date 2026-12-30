@@ -46,12 +46,8 @@ impl Adapter for Antigravity {
         models::cheap(models)
     }
 
-    fn glance(&self, models: &[ModelInfo]) -> Option<String> {
+    fn glance(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         models::cheap(models)
-    }
-
-    fn plans(&self) -> bool {
-        true
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {

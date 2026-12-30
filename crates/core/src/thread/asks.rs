@@ -306,6 +306,7 @@ impl Thread {
             .or(c["reason"].as_str().filter(|_| plan))
             .filter(|_| self.items[at]["kind"] == "approval");
         if let Some(text) = reply.filter(|_| c["by"] != "parent") {
+            let text = text.strip_prefix(crate::fold::RELAYED).unwrap_or(text);
             let (ts, cid) = (c["at"].as_u64().unwrap_or_default(), Value::from(cid));
             let row = match c["by"] == "review" {
                 true => Self::peer_item(

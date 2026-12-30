@@ -230,7 +230,7 @@ fn tool(d: &Value) -> Tool {
                 .unwrap_or(title)
                 .into(),
         ),
-        // A subagent it starts, by its role or prompt; it runs apart, its call ending at once.
+        // A subagent it starts, by its role or prompt; its end comes with the turn's (`settle.rs`).
         ("invoke_subagent" | "swarm", _) => (
             "agent",
             first_str(raw, &["Role", "Prompt", "role", "name"])

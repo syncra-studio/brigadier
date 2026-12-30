@@ -351,8 +351,8 @@ impl Adapter for Claude {
     fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         ModelInfo::of_family(models, "haiku").map(|m| m.id.clone())
     }
-    fn glance(&self, models: &[ModelInfo]) -> Option<String> {
-        self.cheap(None, models)
+    fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+        self.cheap(current, models)
     }
 
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {

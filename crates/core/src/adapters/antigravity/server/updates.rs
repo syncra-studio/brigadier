@@ -197,6 +197,9 @@ fn handle_tool(st: &mut State, u: &Value) {
         super::steer::tool(st);
         st.seen_tools.insert(id.clone());
         st.running.insert(id.clone());
+        if matches!(name, "invoke_subagent" | "swarm") {
+            st.subagents.insert(id.clone(), Value::Null);
+        }
         emit(
             "brigadier.tool_start",
             json!({
@@ -224,10 +227,11 @@ fn handle_tool(st: &mut State, u: &Value) {
         }
         // Words streamed while it ran come before its end, not after it.
         flush_buffers(st);
-        emit(
-            "brigadier.tool_end",
-            json!({"id": id, "status": status, "rawOutput": raw, "content": u["content"]}),
-        );
+        let end = json!({"id": id, "status": status, "rawOutput": raw, "content": u["content"]});
+        match st.subagents.get_mut(&id).filter(|_| status == "completed") {
+            Some(held) => *held = end,
+            None => emit("brigadier.tool_end", end),
+        }
         if was_bg {
             let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
             emit("brigadier.pending", json!(ids));

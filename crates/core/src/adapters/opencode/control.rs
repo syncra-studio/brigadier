@@ -192,6 +192,10 @@ pub(super) const RUNS: &[&str] = &["*brigadier*check*", "*brigadier*preview*--*"
 /// commands and network installs still ask [D130].
 pub fn rules(spec: &Spec) -> Value {
     let rule = |action: &str, resource: &str, effect: &str| json!({"action": action, "resource": resource, "effect": effect});
+    // A sealed one-shot has no tool at all [D56].
+    if spec.opts.contains_key("no_tools") || spec.opts.contains_key("sealed") {
+        return json!([rule("*", "*", "deny")]);
+    }
     // A folder chat reads the repos where they are and never edits them there, at every level,
     // after the level's own rules so they win [D494]. Reads stay the level's: secrets still ask.
     let folder = crate::folder::of(spec).map(|p| format!("{}/*", p.folder));

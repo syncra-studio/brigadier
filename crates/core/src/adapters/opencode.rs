@@ -417,7 +417,10 @@ impl Adapter for OpenCode {
 
     /// The cheapest its server lists on the session model's own provider, never a free one [D1029].
     fn cheap(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
-        models::cheap(current, models)
+        models::cheap(current, models, None)
+    }
+    fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+        models::cheap(current, models, Some(models::maker(current?)?))
     }
 
     /// Its log and its commands' output files, in the session's own data folder: nothing reads

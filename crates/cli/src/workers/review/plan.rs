@@ -1,4 +1,4 @@
-//! A plan's adversarial review [§6, D385]: a Claude plan the fold holds (`to: review`) gets a
+//! A plan's adversarial review [§6, D385]: a plan the fold holds (`to: review`) gets a
 //! reviewer, a worker of its session on another agent, whose findings go back as the plan's reply
 //! [D177]; its notes (`plan_review`) move the held plan on (`core::fold::plan`).
 
@@ -62,7 +62,7 @@ pub(super) fn plan_of(data: &Path, me: &str, mark: Value) -> Result<Plan, Value>
         "Review of {}'s plan, before it's built; your worktree is at its current head.\n\n{asked}\n\nThe plan:\n{}\n\n{} {PLAN_BRIEF}",
         core::share::title(&spec),
         plan.trim_end(),
-        core::adapters::review::ADVERSE
+        super::ADVERSE
     );
     Ok(Plan {
         brief,
@@ -187,11 +187,12 @@ fn plan_note(data: &Path, id: &str, request: &str, mut n: Value) {
 
 /// A plan reviewer's end: its findings go back as the plan's reply, framed so its author revises
 /// and counts what it fixed [D177, D357]; or the plan goes to its answerer, with no findings or
-/// saying why the review didn't run [§6].
+/// saying why the review didn't run [§6], or `why` its answer couldn't be used.
 pub(super) fn reviewed(
     data: &Path,
     l: &Link,
     how: &str,
+    why: Option<&str>,
     said: Option<String>,
     findings: Option<u64>,
 ) {
@@ -199,6 +200,14 @@ pub(super) fn reviewed(
     let name = (l.ran["name"].as_str()).or(l.ran["model"].as_str());
     let name = name.unwrap_or("another model");
     let off = |why: &str| plan_note(data, of, request, json!({"phase": "off", "why": why}));
+    // It ran, so the plan's line says it didn't finish [NH-A11].
+    let unfinished = |why: &str| {
+        let n = json!({"phase": "off", "why": why, "ran": true});
+        plan_note(data, of, request, n);
+    };
+    if let Some(why) = why {
+        return unfinished(why);
+    }
     let said = match (how, findings, said) {
         ("finished", Some(0), _) => {
             let n = json!({"phase": "done", "findings": 0, "name": name});
@@ -206,15 +215,8 @@ pub(super) fn reviewed(
         }
         ("finished", _, Some(said)) => said,
         ("finished", _, None) => return off("the reviewer ended without a message"),
-        // Stopped or out of context, it ran: the plan's line says it didn't finish [NH-A11].
         (how @ ("stopped" | "context"), ..) => {
-            let why = format!("the reviewer {}", word(how));
-            return plan_note(
-                data,
-                of,
-                request,
-                json!({"phase": "off", "why": why, "ran": true}),
-            );
+            return unfinished(&format!("the reviewer {}", word(how)));
         }
         (how, ..) => return off(&format!("the reviewer {}", word(how))),
     };
