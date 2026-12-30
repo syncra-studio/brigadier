@@ -102,7 +102,7 @@ pub(super) fn steer(
             let item = q.items.iter().find(|i| i.id == qid);
             // One typed out in full is the session's own agent's: a worker's row is the worker's to take.
             let command = match item {
-                Some(i) if i.command.is_some() || core::message::commands_in(&i.parts) => true,
+                Some(i) if core::message::commands_in(&i.parts) => true,
                 Some(i) => i.to.is_none() && core::message::typed_in(&spec, &i.text, &i.parts)?,
                 None => false,
             };
@@ -184,10 +184,7 @@ pub(super) fn steer(
 /// Whether a message reached the log under `cid`: delivered, logged though not proven delivered
 /// (the log's to settle from here), written to an agent whose reply is still to come, or found there.
 pub(super) fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
-    matches!(
-        reply["result"].as_str(),
-        Some("delivered" | "logged" | "sent")
-    ) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
+    core::went(reply) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
 }
 
 /// What the id of an answer to a question a limit left up starts with (`control/given.rs`).

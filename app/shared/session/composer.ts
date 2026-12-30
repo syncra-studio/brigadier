@@ -129,8 +129,6 @@ export const QUEUE_WORDS = {
   notReady: "The agent wasn't ready to take it. It goes when the turn ends.",
   /** A row Claude was handed at a step's end: the agent's now [D75 T2]. */
   handed: "Handed to the agent · goes in at its next step",
-  /** One of the agent's own commands picked mid-turn [D60]. */
-  command: "Runs when this turn ends",
 } as const;
 
 /** The model picker's notes; its agent not set up, by why. */

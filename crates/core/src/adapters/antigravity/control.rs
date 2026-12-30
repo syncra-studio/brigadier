@@ -261,17 +261,6 @@ pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
     Ok(Delivery::Stdin(format!("{line}\n")))
 }
 
-/// Instant slash commands routed through the helper.
-pub fn command(spec: &Run, name: &str) -> Result<Delivery, String> {
-    match name {
-        "compact" => Ok(Delivery::Stdin(format!(
-            "{}\n",
-            json!({"id": spec.cid, "compact": true})
-        ))),
-        _ => Err("This agent has no command by that name".into()),
-    }
-}
-
 /// Formats an approval or question answer for the ACP helper.
 fn answer(spec: &Run, msg: &Value) -> Result<Value, String> {
     let r = &msg["request"];
@@ -365,15 +354,9 @@ fn question_result(cli: &Value, msg: &Value) -> Value {
     }
 }
 
-/// Built-in commands + discovered skills from project and global Antigravity folders.
+/// The skills from project and global Antigravity folders.
 pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
-    let mut list = vec![json!({
-        "name": "compact",
-        "description": "Summarize the conversation to free up context",
-        "kind": "command",
-        "path": null,
-        "instant": true
-    })];
+    let mut list = vec![];
     let mut folders: Vec<(PathBuf, String)> = vec![];
     if let Some(dir) = cwd {
         for anc in files::up_to_repo(dir) {

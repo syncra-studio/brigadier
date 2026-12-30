@@ -53,9 +53,6 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         }
         return Ok(json!({"ok": true, "result": "late"}));
     }
-    if why == "compact" {
-        return compact(data, id, &spec, &f);
-    }
     if let Some(t) = f.turn.as_ref() {
         // Logged before the stop, so its end is known as this one's, never the user's Stop.
         let cut = json!({"op": "note", "data": {"event": "rebirth_cut", "turn": t.id, "switch": why == "switch"}});
@@ -151,46 +148,4 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         crate::routing::record_launch(data, id);
     }
     Ok(reply)
-}
-
-/// Its CLI compacts between turns [D11, D31]: its instant command where it has one (Codex's
-/// `thread/compact/start`, OpenCode's queued compact), the one the menu's `/compact` runs; else
-/// its own `/compact` as Brigadier's quiet turn (Claude) [D60, D76].
-fn compact(data: &Path, id: &str, spec: &core::Spec, f: &core::fold::Fold) -> io::Result<Value> {
-    let reply = asked(data, id, spec, f)?;
-    // One that couldn't be asked failed: the cycle renews instead of asking again [D31]. A log
-    // that moved meanwhile is asked again on the next pass.
-    if reply["ok"] != true && reply["error"] != "changed" {
-        let note = json!({"event": "compact_failed", "error": reply["error"]});
-        owner::call(data, id, json!({"op": "note", "data": note}))?;
-    }
-    Ok(reply)
-}
-
-fn asked(data: &Path, id: &str, spec: &core::Spec, f: &core::fold::Fold) -> io::Result<Value> {
-    if crate::command::listed(f, "compact") {
-        return crate::command::now(data, id, "compact");
-    }
-    let ping = owner::call(data, id, json!({"op": "ping"}))?;
-    let Some(len) = ping["len"].as_u64() else {
-        return Ok(json!({"ok": false, "error": "not_due"}));
-    };
-    let child = (ping["child"].as_i64()).map(|_| ping["spawn"].as_u64().unwrap_or(0));
-    // One per turn it follows: a repeat or a racing pass finds its id logged [D54].
-    let last = f.last.as_ref().and_then(|l| l["id"].as_str()).unwrap_or("");
-    let cid = format!("cp-{last}");
-    let first = std::cell::Cell::new(true);
-    let call = |mut req: Value| {
-        let writes = matches!(req["op"].as_str(), Some("input" | "spawn"));
-        if req["if_len"].is_null() && writes && first.replace(false) {
-            req["if_len"] = len.into();
-        }
-        owner::call(data, id, req)
-    };
-    let msg = Message::plain("/compact");
-    // With the rules every launch carries, so its setup reads as unchanged [D376].
-    let told = crate::routing::told(data, spec);
-    Ok(core::send(
-        &told, f, child, &call, &cid, "compact", &msg, None, None,
-    ))
 }

@@ -4,9 +4,13 @@
 use crate::Spec;
 use std::path::Path;
 
+/// A level's place, the narrowest first.
+pub fn rank(level: &str) -> Option<usize> {
+    ["ask", "auto", "full"].iter().position(|l| *l == level)
+}
+
 /// `level` held to `cap` (ask < auto < full): past it, the widest of `levels` within it.
 pub fn within(level: Option<String>, cap: Option<&str>, levels: &[&str]) -> Option<String> {
-    let rank = |l: &str| ["ask", "auto", "full"].iter().position(|x| *x == l);
     let Some(cap) = cap.and_then(rank) else {
         return level;
     };

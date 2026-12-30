@@ -256,7 +256,7 @@ impl Index {
             let auto = fold::switchable(&f.fold).is_some_and(|why| {
                 crate::wants(&self.data, &f.fold.backend, why, f.fold.limit_on.as_deref())
             });
-            let holds = crate::workers::holds(&self.data, id, &f.fold, live.child.is_some());
+            let holds = f.fold.holding(live.child.is_some());
             let state_str = state.as_str().unwrap_or("");
             let worker = crate::workers::row(&dir, state_str, &f.fold);
             // A worker's mark says working as its row does, and one between turns whose queue, a
@@ -341,6 +341,8 @@ impl Index {
                              "worker": worker,
                              "stalled": f.fold.last.as_ref().filter(|_| core::rebirth::stalled(&f.fold)).map(|l| &l["id"])}); // the turn the loop guard stopped: its line offers Continue [D144]
             row["account_label"] = login.into();
+            // Its CLI's own queue key: with one, Enter goes into the running work.
+            row["queue_key"] = json!(adapter.zip(run.as_ref()).and_then(|(a, r)| a.queue_key(r)));
             row["ask"] = json!(f.fold.users_ask()); // the question or approval its card reads out
             row["quit"] = fold::quit(&f.fold, state.as_str().unwrap_or("")).into(); // that Stop was the app's quit: its rail offers Resume
             // A drag's place, till a later send moves it up.

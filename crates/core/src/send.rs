@@ -12,12 +12,12 @@ pub use recover::{reconnect, recover, with_back};
 pub use setup::relevel;
 pub mod warm;
 pub(crate) use applied::CONFIRM_WAIT;
-pub use applied::applied;
+pub use applied::{applied, went};
 use setup::{idle, retuned, unheld};
 
 use crate::adapters::{Delivery, Retune};
 use crate::fold::Fold;
-use crate::message::Message;
+use crate::message::{Message, context::marks::Mark};
 use crate::{Ready, adapters, as_run, cli_version};
 use serde_json::{Value, json};
 use std::{io, thread};
@@ -43,8 +43,11 @@ pub fn send(
     backend: Option<&str>,
     retry_of: Option<&str>,
 ) -> Value {
-    let reply = sent(spec, f, child, call, cid, origin, msg, backend, retry_of);
-    lead::told(spec, origin, &reply);
+    let mut marks = vec![];
+    let reply = sent(
+        spec, f, child, call, cid, origin, msg, backend, retry_of, &mut marks,
+    );
+    lead::told(spec, origin, &marks, &reply);
     reply
 }
 
@@ -59,6 +62,7 @@ fn sent(
     msg: &Message,
     backend: Option<&str>,
     retry_of: Option<&str>,
+    marks: &mut Vec<Mark>,
 ) -> Value {
     crate::handoff::remember(spec, f);
     // Brigadier's renewal right after a turn ended past its line: its own input, never a cut [D10, D76].
@@ -66,7 +70,7 @@ fn sent(
     let origin = if renew { "system" } else { origin };
     // The hand-off sent alone ahead of a native command (below) [D210].
     let ahead = renew && cid.starts_with("ho-");
-    let (led, night) = lead::led(spec, f, origin, msg, retry_of);
+    let (led, night) = lead::led(spec, f, origin, msg, retry_of, marks);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());
     // The user's next turn or Resume, including a resent brief, or a worker's result, uses their
     // pick; a message into a running turn stays with it, the pick waiting for the next [D90, D76;
@@ -89,7 +93,7 @@ fn sent(
     // launch too (D87). A native command can't follow a hand-off: its text is its arguments.
     let lost =
         child.is_none() && !picking && f.turn.is_none() && crate::rebirth::lost(spec, f, backend);
-    let command = (msg.commands.iter()).any(|c| c["kind"] == "command" && c["instant"] != true);
+    let command = (msg.commands.iter()).any(|c| c["kind"] == "command");
     // A fork with no conversation of its own begins from the hand-off [D90]; asked once, as asking
     // may try its agent's native fork.
     let forks = (command && !renew && !picking && !lost).then(|| {
@@ -117,6 +121,7 @@ fn sent(
             },
             backend,
             None,
+            &mut vec![],
         );
         // With no hand-off to give, a lost conversation starts fresh from the command, as before.
         if reply["error"] != "no_handoff" {
@@ -139,14 +144,14 @@ fn sent(
                 && f.turn.is_none()
                 && !command
                 && (cut || crate::rebirth::renews(spec, f))));
-    if origin != "compact" && crate::rebirth::compacting(f) {
+    if crate::rebirth::compacting(f) {
         return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
     }
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
         match idle(spec, call, false) {
-            Ok((_, again)) if origin != "compact" && crate::rebirth::compacting(&again) => {
+            Ok((_, again)) if crate::rebirth::compacting(&again) => {
                 return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
             }
             Ok((len, again))

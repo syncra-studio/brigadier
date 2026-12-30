@@ -13,8 +13,8 @@ const ask = (target: EventTarget) => () => void target.dispatchEvent(new Event("
 
 /**
  * Brigadier's own `/` rows in a chat, each opening its own control: the model menu (its efforts and Fast in it), the
- * permission menu, the rename form, the chat's servers, search to open another chat [D54]. `/compact` stays the
- * agent's own row, `/new` the composer's.
+ * permission menu, the rename form, the chat's servers, search to open another chat [D54]. `/new` is the
+ * composer's.
  */
 export function useOwnCommands(owner: string, on: boolean) {
   const [servers, setServers] = useState(false);

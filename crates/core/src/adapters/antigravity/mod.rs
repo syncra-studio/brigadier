@@ -46,12 +46,8 @@ impl Adapter for Antigravity {
         models::cheap(models)
     }
 
-    fn glance(&self, models: &[ModelInfo]) -> Option<String> {
+    fn glance(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         models::cheap(models)
-    }
-
-    fn plans(&self) -> bool {
-        true
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
@@ -150,6 +146,9 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn queue_key(&self, spec: &Run) -> Option<&'static str> {
+        worker::sends_at_once(spec).then_some("Alt+M")
+    }
     fn steer_waits_for_ack(&self) -> bool {
         true
     }
@@ -176,10 +175,6 @@ impl Adapter for Antigravity {
 
     fn control(&self, spec: &Run, msg: &Value) -> Result<Delivery, String> {
         control::control(spec, msg)
-    }
-
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        control::command(spec, name)
     }
 
     fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {

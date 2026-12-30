@@ -13,7 +13,6 @@ mod model;
 mod opencode;
 pub mod overhead;
 pub mod reach;
-pub mod review;
 mod rewind;
 pub mod setup;
 mod shell;
@@ -203,6 +202,11 @@ pub trait Adapter: Sync {
     fn inbox(&self) -> bool {
         false
     }
+    /// Its CLI's own key that queues a message while a turn runs, as an accelerator, two presses as
+    /// "Ctrl+X Enter": there, Enter sends into the running work. None where its Enter waits.
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        None
+    }
     /// Its CLI's own helper processes, by name: never work the agent left running [D105].
     fn helpers(&self) -> &[&str] {
         &[]
@@ -227,6 +231,10 @@ pub trait Adapter: Sync {
     }
     /// True when its reply to a steer says the agent read it: till then the steer waits, unjoined.
     fn steer_waits_for_ack(&self) -> bool {
+        false
+    }
+    /// Whether a line it wrote says it holds the message handed to it as `uuid` (`hook step`).
+    fn holds(&self, _line: &str, _uuid: &str) -> bool {
         false
     }
     /// How long its reply to an input may take (proposed).
@@ -270,11 +278,6 @@ pub trait Adapter: Sync {
     fn control(&self, _spec: &Run, _msg: &Value) -> Result<Delivery, String> {
         Err("This agent takes no control messages yet.".into())
     }
-    /// One of its own commands that runs at once, by the name its list gave it (`instant`), through
-    /// the running agent's own channel [D2009, D2011].
-    fn command(&self, _spec: &Run, _name: &str) -> Result<Delivery, String> {
-        Err("This agent has no command by that name".into())
-    }
     /// The `/` menu before it has listed its own: the old app's builtin commands, and for an agent
     /// whose list names no files, what its folders hold [D2098]. `run`: a session's spec as it runs
     /// now; None on Home's draft, whose trusted project is at `cwd`.
@@ -305,10 +308,10 @@ pub trait Adapter: Sync {
     }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
     fn locate(&self, _run: &Run, _list: &mut [Value]) {}
-    /// Whether `/name` in `spec`'s session runs that skill of the user's by itself, with what its
-    /// file asks of this agent alone; any other skill is read (`brigadier skill`).
-    fn runs_skill(&self, _spec: &Run, _name: &str) -> bool {
-        false
+    /// What `${name}` stands for in the text of the skill at `skill`, where the word is this agent's
+    /// own; `run`: the session it's read in.
+    fn skill_word(&self, _run: &Run, _skill: &Path, _name: &str) -> Option<String> {
+        None
     }
     fn timing(&self) -> Timing {
         Timing {
@@ -378,8 +381,8 @@ pub trait Adapter: Sync {
     }
     /// The cheapest of `models` for a review's quick look, a one-shot whose launch with the
     /// `sealed` opt blocks every tool, its CLI's own too. None: it can't, so there is no quick
-    /// look and the change gets a full review [beat-competitors D56].
-    fn glance(&self, _models: &[ModelInfo]) -> Option<String> {
+    /// look and the change gets a full review [beat-competitors D56]. `current` as for `cheap`.
+    fn glance(&self, _current: Option<&str>, _models: &[ModelInfo]) -> Option<String> {
         None
     }
     /// Its entries in the default jobs, as (job id, model id or versionless family, effort, rank);

@@ -123,17 +123,19 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
         || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, &f, c.pid) > 0)
         || crate::tabs::terminal::running(data, id)
         || quiet.is_ok_and(|q| q < limit(core::fold::resumable(&f, state)));
-    if held || crate::computer::holds(id) {
+    if held || live.child.is_some() && !stop(data, id)? {
         return Ok(false);
     }
-    if live.child.is_some() {
-        let stop = || owner::call(data, id, json!({"op": "stop", "by": "idle"}));
-        match crate::browser::unless_acting(id, stop) {
-            Some(stopped) => drop(stopped?),
-            None => return Ok(false),
-        }
-    }
     release(data, id, &f)
+}
+
+/// Stops an idle agent, a worker's too. False: the computer or the browser is in its hands.
+pub(super) fn stop(data: &Path, id: &str) -> io::Result<bool> {
+    if crate::computer::holds(id) {
+        return Ok(false);
+    }
+    let stop = || owner::call(data, id, json!({"op": "stop", "by": "idle"}));
+    crate::browser::unless_acting(id, stop).map_or(Ok(false), |r| r.map(|_| true))
 }
 
 /// Lets go the host of an agent that's closed, under the locks a send holds: the next message or

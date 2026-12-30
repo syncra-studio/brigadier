@@ -236,7 +236,7 @@ fn tip(repo: &Path, branch: &str) -> io::Result<String> {
 
 /// Whether another session's worktree in place started from it: its diff is against it.
 fn based(dir: &Path, owned: &Owned, branch: &str) -> bool {
-    kept::others(dir).any(|o| o.repo == owned.repo && o.base == branch && live(&o).is_some())
+    kept::others(dir).any(|o| kept::same_repo(&o, owned) && o.base == branch && live(&o).is_some())
 }
 
 /// Whether the record's kept PRs (`prs.json`, a claim's beside it) have an open one from `branch`,

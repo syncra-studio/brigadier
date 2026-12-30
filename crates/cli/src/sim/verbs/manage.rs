@@ -27,7 +27,8 @@ fn answer(v: Value) -> Result<Value, String> {
 }
 
 /// `create ios|android [--model "<name>"] [--os "<version>"] [--name "<name>"] [--choices]`.
-pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
+/// Only when the user asked for a new one: else it fills their machine with copies.
+pub(super) fn create(data: &Path, chat: &str, w: &Words) -> Result<String, String> {
     let Some(platform @ ("ios" | "android")) = w.rest.first().copied() else {
         return Err("Not sent: brigadier sim create ios|android [--model \"<name>\"] [--os \"<version>\"] [--name \"<name>\"] [--choices].".into());
     };
@@ -46,8 +47,14 @@ pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
             })
             .collect();
         return Ok(format!(
-            "Each OS with its models. Make one: brigadier sim create {platform} --os \"<OS>\" --model \"<model>\".\n{}",
+            "Each OS with its models. When the user asked for a new one: brigadier sim create {platform} --os \"<OS>\" --model \"<model>\" --asked \"<their words>\".\n{}",
             lines.join("\n")
+        ));
+    }
+    if w.asked != Some(true) {
+        return Err(format!(
+            "Not sent: a new simulator or emulator is made only when the user asked for one. Use one they have: brigadier sim list. {}",
+            w.unless_asked("a new one")
         ));
     }
     let is = |v: &Value, want: &str| {
@@ -90,6 +97,7 @@ pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
         &json!({"platform": platform, "runtime": runtime["id"], "kind": kind["id"], "name": w.get("--name")}),
     ))?;
     let id = made["device"].as_str().unwrap_or("");
+    records::add(data, &create::made(data), &format!("{chat}\t{id}"));
     Ok(format!(
         "Done: created {} ({}, {id}); brigadier sim boot --device {id} next.",
         named(&made),
@@ -97,7 +105,8 @@ pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
     ))
 }
 
-/// `delete` and `erase`: refused while another session has the device, asked first at Ask.
+/// `delete` and `erase`: only a device `chat` made, or one the user asked for it on; refused while
+/// another session has the device, asked first at Ask.
 pub(super) fn remove(
     data: &Path,
     me: &str,
@@ -107,25 +116,37 @@ pub(super) fn remove(
     rows: &[Value],
     here: &dyn Fn() -> bool,
 ) -> Result<String, String> {
-    let lease = holder::active_lease(data, &d.udid).filter(|c| c != chat);
-    if let Some(other) = lease.or_else(|| holder::blocking_holder(me, chat, &d.udid)) {
+    let made = format!("{chat}\t{}", d.udid);
+    if w.asked != Some(true) && !records::lines(&create::made(data)).contains(&made) {
         return Err(format!(
+            "Not sent: this chat didn't make {}, so it's the user's to {}. {}",
+            d.name,
+            w.verb,
+            w.unless_asked("that")
+        ));
+    }
+    let free = || match holder::other(data, me, chat, &d.udid) {
+        Some(other) => Err(format!(
             "Not sent: {} is in use by {}; it can be {}d once that session lets it go.",
             d.name,
             place::who(data, rows, me, chat, &other),
             w.verb
-        ));
-    }
+        )),
+        None => Ok(()),
+    };
+    free()?;
     asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
     if !here() {
         return Err("Stopped.".into());
     }
-    if w.verb == "delete" {
-        answer(create::delete(data, &json!({"device": d.udid})))?;
-        return Ok(format!("Done: deleted {} ({}).", d.name, d.udid));
-    }
     let busy = holder::one_at_a_time(&d.udid);
     let _one = lock(&busy);
+    // Another session may have taken it while the user was asked.
+    free()?;
+    if w.verb == "delete" {
+        create::remove(data, d)?;
+        return Ok(format!("Done: deleted {} ({}).", d.name, d.udid));
+    }
     match &d.serial {
         Some(serial) if d.android() => {
             emulator::shutdown(serial)?;

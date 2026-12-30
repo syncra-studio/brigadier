@@ -199,6 +199,9 @@ impl Adapter for Claude {
     fn acks_control(&self, msg: &Value) -> bool {
         msg["kind"] == "steer" && !msg["request"].is_object()
     }
+    fn holds(&self, line: &str, uuid: &str) -> bool {
+        line.contains("\"command_lifecycle\"") && line.contains(uuid)
+    }
     /// Its first reply may wait on a slow model (proposed).
     fn confirm_ms(&self) -> u64 {
         30_000
@@ -303,8 +306,8 @@ impl Adapter for Claude {
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         commands::fixed(cwd, run)
     }
-    fn runs_skill(&self, spec: &Run, name: &str) -> bool {
-        commands::runs_skill(spec, name)
+    fn skill_word(&self, run: &Run, skill: &Path, name: &str) -> Option<String> {
+        commands::skill_word(run, skill, name)
     }
     fn relayed(&self) -> &'static [&'static str] {
         &["code-review"]
@@ -348,8 +351,8 @@ impl Adapter for Claude {
     fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         ModelInfo::of_family(models, "haiku").map(|m| m.id.clone())
     }
-    fn glance(&self, models: &[ModelInfo]) -> Option<String> {
-        self.cheap(None, models)
+    fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+        self.cheap(current, models)
     }
 
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {

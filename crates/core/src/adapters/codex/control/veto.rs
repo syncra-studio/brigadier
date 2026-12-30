@@ -122,7 +122,7 @@ pub(super) fn direct(spec: &Spec, open: &mut Value) {
     if brigadier_frames::system::newer("0.150.0", &v) || !brigadier_frames::system::newer(&v, "0") {
         return;
     }
-    if !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed") {
+    if !spec.naked && !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed") {
         open["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"] = HINT.into();
     }
     let mut launch = open["launch"].as_array().cloned().unwrap_or_default();

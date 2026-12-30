@@ -217,7 +217,7 @@ pub(super) fn finish(
         let why = match settled.as_str() {
             "dropped" => Some("removed from its queue"),
             // In its agent's own words.
-            "refused" => (f.replies.get(last(&f, &out.mid))).and_then(|r| r["error"].as_str()),
+            "refused" => (f.replies.get(f.resent(&out.mid))).and_then(|r| r["error"].as_str()),
             _ => None,
         };
         settle_out(data, from, &mut out, &settled, why);
@@ -280,7 +280,7 @@ fn relinked(data: &Path, to: &str, mid: &str) -> bool {
 /// the recovery that gave it back; none yet while the process it went to may still reply. With
 /// none to come, it stays uncertain.
 fn proof(data: &Path, to: &str, f: &Fold, mid: &str) -> Option<&'static str> {
-    let target = last(f, mid);
+    let target = f.resent(mid);
     let went_to = f.acking.get(target).map(|i| &i["child"]);
     // Its own process still, under the host that runs now: a host that died leaves its child in
     // the log, never able to reply through the one started since [D66].
@@ -297,17 +297,4 @@ fn proof(data: &Path, to: &str, f: &Fold, mid: &str) -> Option<&'static str> {
         _ if alive && f.acking.contains_key(target) => None,
         _ => Some("uncertain"),
     }
-}
-
-/// Each Recover that sent `mid` again names the next: the last one's word is its own.
-fn last<'a>(f: &'a Fold, mid: &'a str) -> &'a str {
-    let mut target = mid;
-    for _ in 0..16 {
-        let next = f.replies.get(target).filter(|r| r["how"] == "resent");
-        let Some(next) = next.and_then(|r| r["as"].as_str()) else {
-            break;
-        };
-        target = next;
-    }
-    target
 }

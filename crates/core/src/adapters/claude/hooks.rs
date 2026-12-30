@@ -16,7 +16,7 @@ pub fn no_skill(input: &Value, data: &Path) -> Option<String> {
         .then(|| format!("Not here: {}", no_driving("skill", &on(data))))
 }
 
-/// A skill the user switched off since the session's launch, which linked it, is refused: called by
+/// A skill the user switched off since the session's launch is refused: called by
 /// the Skill tool, or typed as `/name`, which passes no tool call.
 pub fn skill_off(input: &Value, dir: &Path) -> Option<String> {
     let name = match input["hook_event_name"] == "UserPromptExpansion" {

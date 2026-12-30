@@ -219,7 +219,7 @@ export type Overnight = {
 };
 
 /** A worker's state, first match wins in Rust, as the old `workerStateOf`; the ones wave 4 has a cause for [D3029]. */
-export type WorkerStateKind = "needsYou" | "limit" | "paused" | "cliEnded" | "freshContext" | "working" | "failed" | "stopped" | "merged" | "doneNotMerged" | "done";
+export type WorkerStateKind = "needsYou" | "limit" | "paused" | "working" | "failed" | "stopped" | "merged" | "doneNotMerged" | "done";
 
 export type DrawingStep = { kind: "reading" | "drawing" | "changing" | "improving" | "checking"; name: string | null };
 

@@ -13,6 +13,8 @@ pub(crate) mod read;
 mod sessions;
 mod spaces;
 pub(crate) mod wait;
+use crate::relay::worded;
+use crate::tabs::terminal;
 use crate::{models, peers, relay::mockup, workers};
 use brigadier_core::{self as core, standing::extensions};
 use call::{Call, parse};
@@ -158,6 +160,14 @@ pub fn run(
         Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
             return workers::skill::run(data, me, &args[2..], rows, here);
         }
+        // What follows its name is its arguments, dashes and all.
+        Some("skill") if args.len() > 2 && !args[1].starts_with('-') && !help => {
+            let given: Vec<&str> = (args[2..].iter().map(String::as_str))
+                .filter(|a| *a != "--json")
+                .collect();
+            let given = core::library::skill::joined(&given);
+            return crate::relay::skill(data, me, Some(&args[1]), &given);
+        }
         Some("mcp") => {
             if let Some(no) = device_tool(data, me, args) {
                 return no;
@@ -165,12 +175,8 @@ pub fn run(
             let args = &crate::routing::asked::without_asked(args);
             return crate::mcp::agent(data, me, args, rows, here);
         }
-        Some("terminal") => {
-            return crate::relay::worded(args, |w| crate::tabs::terminal::agent::run(data, me, w));
-        }
-        Some("notes") => {
-            return crate::relay::worded(args, |w| crate::relay::notes(data, me, w));
-        }
+        Some("terminal") => return worded(args, |w| terminal::agent::run(data, me, w)),
+        Some("notes") => return worded(args, |w| crate::relay::notes(data, me, w)),
         Some("suggest") => return crate::suggest::agent(data, me, &args[1..]),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),

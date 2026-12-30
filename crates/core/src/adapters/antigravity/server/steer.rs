@@ -1,6 +1,6 @@
 //! Mid-turn steers, each answered by its command id only once agy reads it: at the next model step
-//! after it went (the step running then and that step's calls done first), or when its own prompt
-//! settles. One agy refuses is refused alone; Stop refuses the unread, so none leaks into a later
+//! after it went (the step running or being asked for then, and its calls, done first), or when its
+//! own prompt settles. One agy refuses is refused alone; Stop refuses the unread, so none leaks into a later
 //! prompt; a turn that ends cleanly with some unread carries them on as a prompt of their own.
 
 use super::{State, emit, question, reply};
@@ -11,7 +11,8 @@ pub(super) struct Steer {
     blocks: Vec<Value>,
     /// Written to agy: its prompt is pending.
     sent: bool,
-    /// Sent while a model step ran: that step ends before agy reads it.
+    /// Sent while a model step ran, or with none of its calls running, so the next step was maybe
+    /// asked for already: that step ends before agy reads it.
     after_step: bool,
 }
 
@@ -30,7 +31,7 @@ pub(super) fn steer(st: &mut State, cid: String, blocks: Vec<Value>) {
 
 /// The unsent steers' blocks for the prompt that takes them, and their ids, marked sent.
 pub(super) fn take(st: &mut State) -> (Vec<Value>, Vec<String>) {
-    let open = st.step_open;
+    let open = st.step_open || !calling(st);
     let (mut blocks, mut cids) = (vec![], vec![]);
     for s in st.steers.iter_mut().filter(|s| !s.sent) {
         (s.sent, s.after_step) = (true, open);
@@ -68,14 +69,8 @@ pub(super) fn output(st: &mut State) {
     st.step_open = true;
 }
 
-/// Tool call: a step without text/thought may begin here, or this call may follow `usage_update`
-/// from the step that just closed, so check unread steers without re-opening a model step.
-pub(super) fn tool(st: &mut State) {
-    read(st);
-}
-
-/// A model step's usage report: it ended. One sent with no step running is read; one sent
-/// during it waits for the next.
+/// A model step's usage report: it ended, its own calls maybe still to come. One sent before it
+/// began is read; one sent during it waits for the next.
 pub(super) fn step_end(st: &mut State) {
     read(st);
     for s in st.steers.iter_mut().filter(|s| s.sent) {
@@ -84,11 +79,13 @@ pub(super) fn step_end(st: &mut State) {
     st.step_open = false;
 }
 
+/// Whether the calls the last step asked for still run; background ones outlive it.
+fn calling(st: &State) -> bool {
+    (st.running.iter()).any(|id| !st.open_bg.contains(id) && !st.schedules.contains(id))
+}
+
 fn read(st: &mut State) {
-    // The calls the last step asked for run first; background ones outlive it.
-    let calls =
-        (st.running.iter()).any(|id| !st.open_bg.contains(id) && !st.schedules.contains(id));
-    if calls {
+    if calling(st) {
         return;
     }
     let cids: Vec<String> = (st.steers.iter())

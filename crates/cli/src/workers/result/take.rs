@@ -400,6 +400,11 @@ pub fn going(data: &Path, wid: &str, l: &Link, f: &Fold, direct: bool) -> bool {
     }) || (direct && super::told::turns(f).iter().any(held))
 }
 
+/// Whether it was stopped at or after its turn's `end`: the Stop is how that turn ended.
+pub(in crate::workers) fn stopped_since(l: &Link, end: u64) -> bool {
+    l.last["how"] == "stopped" && l.last["at"].as_u64().is_some_and(|at| at >= end)
+}
+
 /// Whether `wid` is between a reported turn's end and its result: being written, or a turn ended
 /// with its result, or a later end's, still unwritten. A routed worker's limit, which moves on in
 /// its row and is never written, isn't one [D2041].
@@ -409,12 +414,9 @@ pub(crate) fn finishing(data: &Path, wid: &str, l: &Link, f: &Fold) -> bool {
         return false;
     }
     let moves = !l.ran["label"].is_null() && super::review::moves(l);
-    let ended_stop = |t: &str| {
-        l.last["how"] == "stopped"
-            && f.end(t)
-                .is_some_and(|e| l.last["at"].as_u64().is_some_and(|at| at >= e.at))
+    let limited = |t: &str| {
+        moves && (f.end(t)).is_some_and(|e| e.how == "limited" && !stopped_since(l, e.at))
     };
-    let limited = |t: &str| moves && !ended_stop(t) && f.end(t).is_some_and(|e| e.how == "limited");
     let unwritten = |t: &String| {
         !path_of(data, &l.parent, wid, t).exists()
             || !unsaid(data, l, wid, f, t, false, false).is_empty()

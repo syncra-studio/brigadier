@@ -1,11 +1,11 @@
 import { Fragment, type ReactNode } from "react";
 
-import { runWords } from "../../../shared/review";
+import { briefFacts } from "../../../shared/review";
 import { NO_TURN_WORDS } from "../../../shared/words";
 import { cx } from "../components/cx";
-import { baseName, plural, type Tone } from "../panel/words";
+import { plural, type Tone } from "../panel/words";
 import { Counts } from "./hunks";
-import { captured, type FileFlag, type NoTurn, type Review, type ReviewFile } from "./types";
+import type { FileFlag, NoTurn, Review } from "./types";
 
 /**
  * Review's brief (D1188): what changed, which files want a look first, and the session's last test or build run, as
@@ -13,28 +13,6 @@ import { captured, type FileFlag, type NoTurn, type Review, type ReviewFile } fr
  * the card uses the same ones, so the two never disagree (D1199). A `name` in backticks is drawn as
  * code by `Ticks`.
  */
-
-type BriefLine = { text: string; tone: Tone };
-
-/** "a test file lost 12 lines", "touches `package.json`, `Cargo.lock`". */
-function flagWords(files: readonly ReviewFile[]): BriefLine[] {
-  const flagged = files.filter((file) => file.flag);
-  const lost = flagged.filter((file) => file.flag?.kind === "test" && !file.flag.deleted);
-  const gone = flagged.filter((file) => file.flag?.deleted && file.flag.kind === "test");
-  const touched = flagged.filter((file) => file.flag?.kind !== "test");
-  const lines: BriefLine[] = [];
-  if (gone.length > 0) lines.push({ text: gone.length === 1 ? "a test file was deleted" : `${gone.length} test files were deleted`, tone: "warn" });
-  if (lost.length > 0) {
-    const removed = plural(lost.reduce((sum, file) => sum + (file.flag?.removed ?? 0), 0), "line");
-    lines.push({ text: lost.length === 1 ? `a test file lost ${removed}` : `${lost.length} test files lost ${removed}`, tone: "warn" });
-  }
-  if (touched.length > 0) {
-    const names = touched.slice(0, 3).map((file) => `\`${baseName(file.path)}\``);
-    const more = touched.length > 3 ? ` and ${touched.length - 3} more` : "";
-    lines.push({ text: `touches ${names.join(", ")}${more}`, tone: "warn" });
-  }
-  return lines;
-}
 
 /** A flagged file's own fact, beside its name: "lost 12 lines", "lock file". */
 export function fileFact(flag: FileFlag): string {
@@ -45,24 +23,6 @@ export function fileFact(flag: FileFlag): string {
 /** Last turn or a night with nothing to compare: Rust's reason in words (D30). */
 export function noTurnWords(why: NoTurn): string {
   return NO_TURN_WORDS[why];
-}
-
-/** What Last turn's or a night's diff doesn't cover, and how it was taken (D1192). */
-function turnWords(review: Review): BriefLine[] {
-  const lines: BriefLine[] = [];
-  const turn = review.turn;
-  if (turn?.live) lines.push({ text: "The turn is still running: its start against now", tone: "quiet" });
-  if (turn?.missed) lines.push({ text: "The turn's end wasn't captured: its start against now", tone: "warn" });
-  if (review.shared) lines.push({ text: "Another chat works in this folder: its changes may be in this diff", tone: "warn" });
-  if (turn) {
-    const out = turn.excluded.slice(0, 3).map((path) => `\`${baseName(path)}\``);
-    const more = turn.excluded.length > 3 ? ` and ${turn.excluded.length - 3} more` : "";
-    lines.push({
-      text: out.length > 0 ? `Not covered: ${out.join(", ")}${more} (large files or nested repos), and files the project ignores` : "Not covered: files the project ignores",
-      tone: "quiet",
-    });
-  }
-  return lines;
 }
 
 /** Words with `name`s drawn as code. */
@@ -82,7 +42,6 @@ export function BriefStrip({ review }: { review: Review }) {
       {children}
     </span>
   );
-  const facts = [...flagWords(review.files), ...(review.run === undefined ? [] : [runWords(review.run)]), ...(captured(review.scope) ? turnWords(review) : [])];
   return (
     <div data-slot="review-brief" className="flex shrink-0 flex-col gap-1 border-b border-divider bg-fill-faint px-3 py-2.5 text-xs text-muted-foreground">
       {line(
@@ -92,7 +51,7 @@ export function BriefStrip({ review }: { review: Review }) {
           {plural(review.files.length, "file")} · <Counts insertions={review.insertions} deletions={review.deletions} />
         </>,
       )}
-      {facts.map((fact, index) => line(String(index), fact.tone, <span className="truncate"><Ticks text={fact.text} /></span>))}
+      {briefFacts(review).map((fact, index) => line(String(index), fact.tone, <span className="truncate"><Ticks text={fact.text} /></span>))}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 
 use super::{print, session_data};
 use brigadier_core::adapters::{self, claude::hooks, guard, guard::steer};
-use brigadier_core::{folder, worktree_setup};
+use brigadier_core::{data_of, folder, library, load, worktree_setup};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -219,6 +219,15 @@ fn agy_tool(given: &Value) -> Value {
     // A command's own folder, from the agent's.
     let cwd = Path::new(given["cwd"].as_str().unwrap_or("/"))
         .join(first(&adapters::agy::FOLDER).unwrap_or_default());
+    // It starts a skill by opening its file.
+    let off = session().and_then(|d| {
+        let spec = load(d.parent()?.parent()?, d.file_name()?.to_str()?).ok()?;
+        let hidden = library::hidden(&data_of(&spec), library::scope(&spec));
+        hidden.opened(args)
+    });
+    if let Some(why) = off {
+        return deny(&why);
+    }
     let call = json!({"tool_name": tool, "tool_input": args});
     if let Some(why) = refused(&call, command, &cwd) {
         return deny(&why);

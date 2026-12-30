@@ -104,6 +104,12 @@ pub(in crate::adapters::codex) fn plugins(
     on(&crate::data_of(spec), &home, None)
 }
 
+/// Whether the skill in this file is one it ships or its admin's.
+pub(in crate::adapters::codex) fn bundled(path: &Value) -> bool {
+    let path = Path::new(path.as_str().unwrap_or(""));
+    path.starts_with("/etc/codex") || path.ancestors().any(|a| a.ends_with("skills/.system"))
+}
+
 /// Its skills; those it ships (`skills/.system`) are its own, on in its chats, never the library's [D191].
 pub(in crate::adapters::codex) fn skills(
     cwd: Option<&Path>,
@@ -111,10 +117,7 @@ pub(in crate::adapters::codex) fn skills(
 ) -> Vec<Value> {
     let mut skills = crate::adapters::files::skills_in(skill_roots(cwd, run));
     for k in &mut skills {
-        let path = Path::new(k["path"].as_str().unwrap_or(""));
-        if path.ancestors().any(|a| a.ends_with("skills/.system")) {
-            k["bundled"] = true.into();
-        }
+        k["bundled"] = bundled(&k["path"]).into();
     }
     skills
 }

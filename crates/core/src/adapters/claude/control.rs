@@ -75,12 +75,11 @@ pub fn retune(last: &Run, next: &Run) -> Retune {
 }
 
 /// The commit style the message writer follows, so the agent's own commits match [D1029], and
-/// the `brigadier` line [D2025]. Its own messages between sessions off, so every one goes through
-/// Brigadier and shows in the thread [D2035]: none come in, and it can't list or message the
-/// others. A subagent's final result comes back without `SendMessage` [D311].
+/// the `brigadier` line [D2025]. No other session's own messages come in: those go through
+/// Brigadier and show in the thread [D2035].
 /// Every launch is naked, a lead's too [D58]: no MCP servers or user settings, only the project's
 /// [D89], Claude's own commands and skills kept [D60]; every server only through `brigadier mcp`
-/// [D209]. `standing` turns its Workflow tool off [D29].
+/// [D209].
 pub fn naked(argv: &mut Vec<String>) {
     let flags = [
         "--strict-mcp-config",
@@ -201,12 +200,10 @@ pub fn standing(spec: &Run) -> Vec<String> {
             spec,
             &(super::trust::rules(spec)
                 + if crate::rebirth::todo() { load } else { "" }
-                + &super::mcp::listed(spec)),
+                + &crate::library::listed(spec, &super::mcp::plugin_skills(spec))),
         ),
         "--settings".into(),
         settings.to_string(),
-        "--disallowedTools".into(),
-        "ListAgents,SendMessage,Workflow".into(),
     ];
     let dirs = home.into_iter().chain(crate::background::writable(spec));
     args.extend(dirs.flat_map(|d| ["--add-dir".into(), d]));

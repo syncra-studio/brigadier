@@ -334,10 +334,9 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   // Home's agent and project, as the desktop's New chat asks them: loading till the models are read, none with no model [D178].
   const { listed: commands, chats } = useCommands(HOME_DRAFT, project ?? folder, opened, { backend: groups ? (choice?.provider ?? null) : undefined, project });
   const extra = [OVERNIGHT];
-  /** A `/` or + pick: /overnight turns the page's on or off; an instant one needs a chat, as the desktop's; any other goes in as its chip. */
+  /** A `/` or + pick: /overnight turns the page's on or off; any other goes in as its chip. */
   const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
     if (command.id === OVERNIGHT.id) return (replace(""), setOvernight(!overnight));
-    if (command.instant) return (replace(""), sayProblem("Send a message before compacting."));
     put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
   };
   const under = useUnderSheet();

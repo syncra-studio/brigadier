@@ -250,13 +250,6 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
                 json!({"threadId": thread, "expectedTurnId": turn, "input": input(&c["steer"])});
             ask(st, "turn/steer", params, Pending::Reply(cid));
         }
-    } else if c["compact"] == true {
-        ask(
-            st,
-            "thread/compact/start",
-            json!({"threadId": thread}),
-            Pending::Reply(cid),
-        );
     } else if c["answer"].is_object() {
         let (rid, result) = (c["answer"]["rid"].clone(), c["answer"]["result"].clone());
         if c["before"].is_string() {

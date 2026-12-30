@@ -42,7 +42,7 @@ impl Adapter for Codex {
         super::Access::of(check, model)
     }
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
-    fn glance(&self, models: &[super::ModelInfo]) -> Option<String> {
+    fn glance(&self, _current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
         let luna = |m: &&super::ModelInfo| super::family(&m.name).filter(|f| f.0 == "gptluna");
         let newest = models.iter().filter_map(|m| Some((luna(&m)?.1, m)));
         newest
@@ -50,8 +50,8 @@ impl Adapter for Codex {
             .map(|(_, m)| m.id.clone())
     }
     /// The message writer's and the queue judge's, as Claude's Haiku is [beat-competitors D78].
-    fn cheap(&self, _current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
-        self.glance(models)
+    fn cheap(&self, current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
+        self.glance(current, models)
     }
 
     fn draws_first(&self) -> bool {
@@ -238,6 +238,9 @@ impl Adapter for Codex {
         server::run(args)
     }
 
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        Some("Tab")
+    }
     fn can(&self) -> Can {
         Can::ALL
     }
@@ -255,10 +258,6 @@ impl Adapter for Codex {
         control::control(spec, msg)
     }
 
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        control::command(spec, name)
-    }
-
     fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         control::shared(spec, folder)
     }
@@ -266,10 +265,10 @@ impl Adapter for Codex {
         control::servers(spec)
     }
 
-    /// Its compact, the commands mapped to calls, and its skills, its plugins' too (`control::skills`).
+    /// The commands mapped to calls, and its skills, its plugins' too (`control::skills`).
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         let skills = control::skills(cwd, run);
-        events::own().into_iter().chain(skills).collect()
+        control::mapped::rows().into_iter().chain(skills).collect()
     }
     fn relayed(&self) -> &'static [&'static str] {
         &["imagegen"]

@@ -56,6 +56,15 @@ fn tab(cx: &Ctx, owner: &str, id: &str) -> Result<Value, Fail> {
         .cloned()
         .ok_or(REFUSED)
 }
+/// The agent driving the tab now; empty for the user.
+fn driver(data: &std::path::Path, owner: &str, tab: &str) -> String {
+    let tabs = brigadier::run(data, &["tabs".into(), owner.into()]).unwrap_or_default();
+    (tabs["tabs"].as_array().into_iter().flatten())
+        .find(|t| t["id"] == tab)
+        .and_then(|t| t["driver"].as_str())
+        .unwrap_or("")
+        .to_string()
+}
 fn finite(s: &str) -> bool {
     s.parse::<f64>()
         .is_ok_and(|n| n.is_finite() && n.abs() <= 100_000.)
@@ -271,6 +280,9 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
         } else {
             result
         };
+        let ok = result["ok"] == true || result["done"] == true;
+        // Refused input: the computer may have given the tab back to its agent meanwhile.
+        let back = (!ok && !is_tabs && here()).then(|| driver(&data, &owner, &tab));
         let mut s = lock(&STATE);
         if !live(&s, id, &token) {
             if super::terminal::signed_in(&s, s.streams.get(&id)) == Some(signed) {
@@ -278,7 +290,10 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             }
             return;
         }
-        let ok = result["ok"] == true || result["done"] == true;
+        if let Some(agent) = back.filter(|d| !d.is_empty()) {
+            let g = s.streams.get_mut(&id).unwrap().screen.as_mut().unwrap();
+            (g.held, g.driver) = (false, agent);
+        }
         if is_tabs && ok {
             let g = s.streams.get_mut(&id).unwrap().screen.as_mut().unwrap();
             g.held = args[2] == "user";
@@ -338,15 +353,7 @@ fn pump(
     mut re: Value,
 ) {
     let (id, signed, wide) = at;
-    let tabs = brigadier::run(&data, &["tabs".into(), owner.clone()]).unwrap_or_default();
-    let driver = tabs["tabs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|t| t["id"] == tab)
-        .and_then(|t| t["driver"].as_str())
-        .unwrap_or("")
-        .to_string();
+    let driver = driver(&data, &owner, &tab);
     {
         let mut s = lock(&STATE);
         if !live(&s, id, &token) {

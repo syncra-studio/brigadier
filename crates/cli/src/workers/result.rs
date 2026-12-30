@@ -37,7 +37,7 @@ pub use take::{
     carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unreported, unrun,
     went_with, with_next,
 };
-pub(super) use take::{finishing, step};
+pub(super) use take::{finishing, step, stopped_since};
 pub use told::{shell as told_shell, take as told_take, take_shell};
 
 /// The most of its last message a result carries [D3006].
@@ -322,8 +322,7 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             // ended by itself before the Pause took reports as ever; one a later wake hid, as stopped.
             // A routed worker's limit isn't its end: it moves within its job or holds [D2041, D2028].
             // A reviewer ends at its limit so the next eligible independent reviewer runs [D3026].
-            let ended_stop =
-                l.last["how"] == "stopped" && l.last["at"].as_u64().is_some_and(|at| at >= end.at);
+            let ended_stop = stopped_since(&l, end.at);
             let moves =
                 how == "limit" && !ended_stop && !l.ran["label"].is_null() && review::moves(&l);
             // Stopped while it waited at its limit: the Stop is how it ended.

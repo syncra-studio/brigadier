@@ -260,6 +260,14 @@ pub fn tool_start(b: &Value, parent: Option<String>) -> Vec<Event> {
         "WebSearch" => ("web", field("query")),
         "Bash" => shell_step(&field("command")),
         "Agent" | "Task" => ("agent", field("description")),
+        // By its name, the first its script gives.
+        "Workflow" => {
+            let mut quoted = s(input, &["script"]).split(['\'', '"', '`']);
+            let named = Some(s(input, &["name"])).filter(|n| !n.is_empty());
+            let name = named.or(quoted.nth(1)).unwrap_or(name);
+            ("agent", name.into())
+        }
+        "SendMessage" | "ListAgents" => ("other", field("to")),
         // Named by the skill, its argument what it acts on [D211].
         "Skill" => ("skill", field("args")),
         "ToolSearch" | "ExitPlanMode" | "TaskOutput" | "BashOutput" | "TodoWrite"
@@ -300,7 +308,7 @@ pub fn tool_start(b: &Value, parent: Option<String>) -> Vec<Event> {
 pub(super) fn notified(v: &Value) -> Done {
     // Its report, where it handed one back; a stopped one's summary is only its title.
     let report = match s(v, &["handback_report", "text"]) {
-        "" if v["status"] == "completed" => s(v, &["summary"]),
+        "" if v["status"] != "stopped" => s(v, &["summary"]),
         report => report,
     };
     // A background command's code, only in its words: "… failed with exit code 3" [#923].
@@ -464,14 +472,6 @@ pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event>
         parent,
         ..Default::default()
     })]
-}
-
-/// The folder a Bash call runs in, from the launch's hook that echoes its input [D391].
-pub fn cwd(v: &Value) -> Option<Event> {
-    let input: Value = serde_json::from_str(s(v, &["stdout"])).ok()?;
-    let (tool, cwd) = (s(&input, &["tool_use_id"]), s(&input, &["cwd"]));
-    (v["hook_event"] == "PreToolUse" && !tool.is_empty() && !cwd.is_empty())
-        .then(|| Event::Cwd(tool.into(), cwd.into()))
 }
 
 #[cfg(test)]

@@ -15,19 +15,19 @@ mod manage;
 mod pick;
 mod place;
 mod stop;
-use known::known;
-pub(super) use known::{cached, devices, forget};
+mod words;
+pub(super) use known::{cached, devices, forget, known};
 use list::list;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 pub(super) use stop::{owed, stop};
+pub(super) use words::Words;
+use words::words;
 
 #[path = "run.rs"]
 mod batch;
 
-/// Flags that take a value.
-const VALUED: &str = "--device --expect --last --app --grep --ms --for --query --edge --at --in --corner --model --os --name --credential --field";
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
 const ACTS: &str = "boot shutdown install launch open tap double-tap swipe pinch twist type key set location push appearance record run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
 /// What a lead runs on a device with a soft hold: its workers can drive right after.
@@ -53,80 +53,19 @@ pub(super) fn unknown(verb: &str) -> String {
     format!("{why}`brigadier sim` takes {all}; `brigadier sim <verb> --help` shows one.")
 }
 
-pub(super) struct Words<'a> {
-    pub verb: &'a str,
-    pub rest: Vec<&'a str>,
-    flag: Vec<(&'a str, &'a str)>,
-    json: bool,
-    pub batch: bool,
-}
-
-impl Words<'_> {
-    pub fn get(&self, name: &str) -> Option<&str> {
-        self.flag.iter().find(|(k, _)| *k == name).map(|(_, v)| *v)
-    }
-}
-
-fn words(args: &[String]) -> Result<Words<'_>, String> {
-    let mut w = Words {
-        verb: "",
-        rest: vec![],
-        flag: vec![],
-        json: false,
-        batch: false,
-    };
-    let mut it = args.iter().map(String::as_str);
-    while let Some(a) = it.next() {
-        match a {
-            // `set sms <from> "<text>"`: the text is the text, flag-shaped or not.
-            v if w.verb == "set" && w.rest.len() == 2 && w.rest[0] == "sms" => w.rest.push(v),
-            // Text to type or put on the clipboard is the text, flag-shaped or not: only its verb's own flags are flags.
-            v if (w.verb == "type" || w.verb == "clipboard" && w.rest.first() == Some(&"set"))
-                && !matches!(v, "--json" | "--device" | "--expect") =>
-            {
-                w.rest.push(v)
-            }
-            "--json" => w.json = true,
-            f @ ("--interactive" | "--ids" | "--choices") => w.flag.push((f, "")),
-            // After `--`, all is the app's own arguments.
-            "--" => w.rest.extend(&mut it),
-            f if VALUED.split(' ').any(|v| v == f) => {
-                let v = it.next().ok_or(format!("{f} takes a value."))?;
-                w.flag.push((f, v));
-            }
-            f if f.starts_with("--") && f != "--errors" => {
-                let why = format!("Not sent: there's no flag {f}.");
-                return Err(super::wrong(&why, w.verb));
-            }
-            v if w.verb.is_empty() => w.verb = v,
-            v => w.rest.push(v),
-        }
-    }
-    if args.iter().any(|a| a == "--errors") {
-        w.flag.push(("--errors", ""));
-    }
-    let snapshot_flags = ["--interactive", "--query", "--ids"];
-    if w.verb != "snapshot" && snapshot_flags.iter().any(|f| w.get(f).is_some()) {
-        return Err("Only snapshot takes --interactive, --query or --ids.".into());
-    }
-    if w.verb == "alert" {
-        super::alert::action(&w.rest)?;
-    }
-    Ok(w)
-}
-
 pub(super) fn run(
     data: &Path,
     me: &str,
     args: &[String],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
-    lead: bool,
+    (lead, asked): (bool, Option<bool>),
 ) -> Value {
-    let w = match words(args) {
+    let mut w = match words(args) {
         Ok(w) => w,
         Err(e) => return refuse(&e),
     };
+    w.asked = asked;
     if !acts(w.verb) && !sees(w.verb) {
         return refuse(&unknown(w.verb));
     }
@@ -163,7 +102,7 @@ fn verb(
     let named =
         |x: &Device, n: &str| x.udid.eq_ignore_ascii_case(n) || x.name.eq_ignore_ascii_case(n);
     if w.verb == "create" {
-        return manage::create(data, w);
+        return manage::create(data, &chat, w);
     }
     if w.verb == "credentials" {
         return act::secrets::credentials(data, w);
@@ -187,7 +126,11 @@ fn verb(
     if w.verb == "list" {
         return Ok(list(data, me, &chat, &all, &rows_now));
     }
-    let d = pick::device(data, me, &chat, w, &all, &rows_now)?;
+    let mut d = pick::device(data, me, &chat, w, &all, &rows_now)?;
+    let mut over = String::new();
+    if w.verb == "boot" {
+        (d, over) = pick::boot(data, me, &chat, w, d, &all, &rows_now);
+    }
     if ["delete", "erase"].contains(&w.verb) {
         return manage::remove(data, me, &chat, &d, w, &rows_now, here);
     }
@@ -211,10 +154,13 @@ fn verb(
         let who = place::who(data, &rows_now, me, &chat, &other);
         let next = match w.verb {
             "shutdown" => "; that session can shut it down.".into(),
-            _ => format!(
-                "; an agent can't take it from them. {}",
-                pick::other_free(data, me, &chat, &d, &all)
-            ),
+            _ => match pick::other_free(data, me, &chat, &d, &all) {
+                Some(x) => format!(
+                    "; an agent can't take it from them. {} is free: brigadier sim boot --device \"{}\".",
+                    x.name, x.udid
+                ),
+                None => "; an agent can't take it from them. No other is free: wait for that session, or ask the user about a free device.".into(),
+            },
         };
         Err(format!("Not sent: {} is in use by {who}{next}", d.name))
     };
@@ -283,7 +229,17 @@ fn verb(
         holder::read(me, &d.udid);
     }
     if w.verb == "boot" {
-        return boot::boot(data, here, me, &chat, lead, w, &d, &rows_now, &undo);
+        return boot::boot(
+            data,
+            here,
+            me,
+            &chat,
+            lead,
+            w,
+            (&d, &over),
+            &rows_now,
+            &undo,
+        );
     }
     // One still starting is up enough to stop.
     if w.verb == "shutdown" && d.booting {
@@ -293,7 +249,7 @@ fn verb(
         }
         forget();
         records::unbooted(data, &d.udid);
-        holder::put_down(me, &d.udid);
+        holder::clear_device(&d.udid);
         super::views::close(data, &d.udid);
         return Ok(format!("Done: {} is shut down.", d.name));
     }
@@ -375,7 +331,7 @@ fn on_device(
     match w.verb {
         "shutdown" => {
             simctl::shutdown(u)?;
-            holder::put_down(me, u);
+            holder::clear_device(u);
             screen::forget(me, Some(u));
             Ok(format!("Done: {} is shut down.", d.name))
         }

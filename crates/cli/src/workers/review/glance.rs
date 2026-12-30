@@ -156,10 +156,6 @@ fn apply(data: &Path, wid: &str, turn: &str, look: Look, at: &Value) {
     let same = now == l.review["seen"] && (at.is_null() || now == *at);
     let why = match look {
         _ if !same => "a quick look couldn't clear it (its commits moved)".into(),
-        // Its lead asked for a review while it looked: one it gets [D18].
-        _ if l.review["wants"].as_array().is_some_and(|w| !w.is_empty()) => {
-            "your lead asked for it".into()
-        }
         Look::No(name) => {
             let size = l.review["size"].as_str().unwrap_or("").to_string();
             let why = format!("{size}; a quick look by {name} found nothing sensitive");
@@ -179,7 +175,7 @@ fn look(data: &Path, wid: &str) -> Result<(Look, Value), String> {
     if at != l.review["seen"] {
         return Ok((Look::Not("its commits moved".into()), at));
     }
-    let read: Option<Vec<_>> = (spans.iter()).map(|s| task::read(data, wid, s)).collect();
+    let read: Option<Vec<_>> = spans.iter().map(task::read).collect();
     let read = read.ok_or("its change couldn't be read")?;
     // Its reviewer's pick, nothing reserved, then that agent's small model: of another company.
     let parent = core::load(data, &l.parent).map_err(|e| e.to_string())?;
@@ -194,7 +190,7 @@ fn look(data: &Path, wid: &str) -> Result<(Look, Value), String> {
     let a = adapters::get(&pick.agent).ok_or("no reviewer")?;
     let listed = crate::commit::models(data, &pick.agent);
     let other = "no small model of another company that looks without tools";
-    let model = a.glance(&listed).ok_or(other)?;
+    let model = a.glance(pick.model.as_deref(), &listed).ok_or(other)?;
     let maker = |agent: &Value, model: &str| {
         adapters::get(agent.as_str().unwrap_or("")).and_then(|x| x.maker(model))
     };
