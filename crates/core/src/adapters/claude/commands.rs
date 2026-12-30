@@ -36,17 +36,20 @@ const HIDDEN: [&str; 24] = [
 ];
 
 /// A row of its list, with its description (`menuDescription` first), argument hint and aliases as
-/// its `initialize` answer gave them, kept by `keep`: its init line names them only [D54]. `server`:
-/// a prompt's, by its name in the library.
+/// its `initialize` answer gave them, kept by `keep`: its init line names them only [D54].
 fn row(name: &str, kind: &str, known: &[Value]) -> Value {
     let c = (known.iter().find(|c| c["name"] == name)).cloned();
     let c = c.unwrap_or_default();
     let said = |k: &str| c[k].as_str().filter(|s| !s.is_empty()).map(String::from);
     let description = said("menuDescription").or(said("description"));
-    let server = name.strip_prefix("mcp__").filter(|_| kind == "prompt");
-    let server = server.map(|n| crate::library::plain(n.split("__").next().unwrap_or(n)));
-    json!({"name": name, "server": server, "description": description.unwrap_or_default(), "hint": said("argumentHint"),
+    json!({"name": name, "description": description.unwrap_or_default(), "hint": said("argumentHint"),
         "aliases": c["aliases"], "kind": kind, "path": null, "instant": false})
+}
+
+/// The server of a prompt it lists as `mcp__<server>__<prompt>`, by its name in the library.
+pub fn prompt_server(name: &str) -> Option<&str> {
+    let (server, _) = name.strip_prefix("mcp__")?.split_once("__")?;
+    Some(crate::library::plain(server))
 }
 
 /// Its commands as its last `initialize` answer described them.

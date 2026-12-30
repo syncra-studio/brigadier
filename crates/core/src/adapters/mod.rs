@@ -312,6 +312,10 @@ pub trait Adapter: Sync {
     fn launched_servers(&self, spec: &Run) -> Vec<Value> {
         self.mcp_servers(spec, Path::new(&spec.cwd))
     }
+    /// The library name of the server a prompt it lists as `name` comes from; None: not its way of naming one.
+    fn prompt_server<'a>(&self, _name: &'a str) -> Option<&'a str> {
+        None
+    }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
     fn locate(&self, _run: &Run, _list: &mut [Value]) {}
     /// What `${name}` stands for in the text of the skill at `skill`, where the word is this agent's

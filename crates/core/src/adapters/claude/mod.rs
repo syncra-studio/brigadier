@@ -356,6 +356,9 @@ impl Adapter for Claude {
     fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         mcp::mcp_servers(spec, folder)
     }
+    fn prompt_server<'a>(&self, name: &'a str) -> Option<&'a str> {
+        commands::prompt_server(name)
+    }
     fn locate(&self, run: &Run, list: &mut [Value]) {
         commands::locate(run, list)
     }

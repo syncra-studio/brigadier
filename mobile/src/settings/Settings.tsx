@@ -145,7 +145,7 @@ function Home({ computers, go, paired, onConnect }: Connection & { computers: Re
   };
   useEffect(read, [pk]);
   // Another computer's settings: it comes in front, and nothing of the last one's stays shown [D61].
-  const pick = (next: string) => (focus(next), forget(), setOff(keptOf(next) ? null : undefined), setPk(next));
+  const pick = (next: string) => (focus(next), forget(), reload(forMac(next).run, undefined, true), setOff(keptOf(next) ? null : undefined), setPk(next));
   const several = Object.keys(computers).length > 1;
   const now = useSyncExternalStore(settings.subscribe, settings.get);
   const { projects } = useSyncExternalStore(lists.subscribe, lists.get);

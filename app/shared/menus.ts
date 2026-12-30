@@ -247,7 +247,7 @@ export function typedChip<T extends { id: string; label: string; kind: CommandKi
 }
 
 /** A row of Rust's `commands` reply: `on`/`from`, another agent's (its name, its label) that runs there [D54, D60]. */
-export type ListedCommand = { name: string; description?: string; hint?: string | null; aliases?: string[] | null; kind: CommandKind; instant: boolean; on?: string; from?: string; library?: boolean; title?: string; state?: string; /** A prompt's server, by its name in the library. */ server?: string | null };
+export type ListedCommand = { name: string; description?: string; hint?: string | null; aliases?: string[] | null; kind: CommandKind; instant: boolean; on?: string; from?: string; library?: boolean; title?: string; state?: string; };
 
 /** A library server's hint: its sign-in as last known [D58]. */
 const SERVER_HINTS: Record<string, string> = { signed_in: "Signed in", needs_sign_in: "Not signed in", cant_reach: "Can't reach", only_agents: "Can't reach" };

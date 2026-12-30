@@ -17,6 +17,7 @@ import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
 import { changesOver, type Settings } from "../../../app/shared/settings";
 import { store } from "../../../app/shared/store";
+import { onForget } from "../cache";
 import { macNow } from "../link";
 import { readOrder, settingsOf } from "./state";
 import { type Limit, usageTone } from "../../../app/shared/accounts";
@@ -240,6 +241,13 @@ export const st = StyleSheet.create({
 
 // What's typed and not saved, by its computer, page and label: kept past its page, and back in its field when a save fails.
 const drafts = store<Record<string, string | undefined>>({});
+// Each text's newest save on its way: only that one, failing, puts its words back.
+const newest = new Map<string, object>();
+onForget.add((pk) => {
+  const others = ([key]: [string, unknown]) => !key.startsWith(`${pk}\n`);
+  drafts.set(Object.fromEntries(Object.entries(drafts.get()).filter(others)));
+  for (const key of [...newest.keys()]) if (!others([key, null])) newest.delete(key);
+});
 
 /** A row that opens a page, at the row it names. */
 export const LinkRow = ({ label, line, onPress }: { label: string; line?: string; onPress: () => void }) => (
@@ -257,8 +265,14 @@ export function TextSetting({ of = "", label, value, line, placeholder, maxLengt
   const put = (text?: string) => drafts.set({ ...drafts.get(), [key]: text });
   const save = (next: string) => {
     put();
-    // What was typed since the save stays.
-    void onSave(next)?.then((taken) => !taken && drafts.get()[key] === undefined && put(next));
+    const mine = {};
+    newest.set(key, mine);
+    void onSave(next)?.then((taken) => {
+      if (newest.get(key) !== mine) return;
+      newest.delete(key);
+      // What was typed since the save stays.
+      if (!taken && drafts.get()[key] === undefined) put(next);
+    });
   };
   return <Row label={label} line={line} error={error} below={<View style={{ gap: space(2) }}>
     <Input label={label} placeholder={placeholder} maxLength={maxLength} value={typed ?? value} onChange={(text) => put(text === value ? undefined : text)} multiline={multiline} autoCapitalize="none" autoCorrect={false} />
