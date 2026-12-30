@@ -12,6 +12,11 @@ import { PILL, StepFooter, StepHeader } from "./parts";
 
 const GLASS_BUTTON = cx(PILL, "gap-1.5 border border-border bg-fill-subtle px-3 text-foreground enabled:hover:bg-fill");
 
+// Voice saves its on switch before its model downloads. An interrupted download is missing after a restart.
+function canToggle(mod: ModItem) {
+  return mod.installed && mod.status !== "missing" && mod.status !== "failed" && mod.status !== "downloading";
+}
+
 /** Onboarding's last step, for people who had an agent already: turn on or install Brigadier's extensions, then open Home. */
 export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boolean; onBack: () => void; onContinue: () => Promise<unknown> }) {
   const [mods, setMods] = useState<ModsPageData | null>(null);
@@ -68,7 +73,7 @@ export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boo
   };
 
   const catalog = mods?.catalog ?? [];
-  const enabledCount = catalog.filter((each) => each.installed && each.on).length;
+  const enabledCount = catalog.filter((each) => canToggle(each) && each.on).length;
   const hint = offline ? "Reconnecting…" : enabledCount > 0 ? `${enabledCount} extension${enabledCount === 1 ? "" : "s"} enabled` : "You can change these any time in Extensions";
 
   return (
@@ -83,7 +88,8 @@ export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boo
             {catalog.map((mod) => {
               const pct = mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0;
               const active = busy === mod.id;
-              const on = mod.installed && mod.on;
+              const ready = canToggle(mod);
+              const on = ready && mod.on;
               return (
                 <li
                   key={mod.id}
@@ -98,7 +104,7 @@ export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boo
                       <span className="inline-flex h-5.5 items-center rounded-full bg-fill px-2.25 text-2xs font-medium text-tool-box-text">
                         Downloading {pct}%
                       </span>
-                    ) : mod.installed ? (
+                    ) : ready ? (
                       <Switch
                         aria-label={mod.name}
                         checked={mod.on}
@@ -110,12 +116,16 @@ export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boo
                   <div className="flex min-w-0 items-end gap-3">
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <p className="truncate text-nav-title font-medium text-foreground">{mod.name}</p>
-                      <p className="text-xs leading-snug text-foreground opacity-70">{mod.line}</p>
+                      {mod.status === "failed" ? (
+                        <ErrorLine error={mod.error ?? "Install failed."} />
+                      ) : (
+                        <p className="text-xs leading-snug text-foreground opacity-70">{mod.line}</p>
+                      )}
                     </div>
-                    {!mod.installed && mod.status !== "downloading" && (
+                    {!ready && mod.status !== "downloading" && (
                       <Button variant={null} size={null} className={GLASS_BUTTON} disabled={offline || active} onClick={() => install(mod)}>
                         {active && <Spinner aria-hidden className="size-3.25 animate-spin motion-reduce:animate-none" />}
-                        {active ? "Installing…" : "Install"}
+                        {active ? "Installing…" : mod.status === "failed" ? "Retry" : "Install"}
                       </Button>
                     )}
                   </div>

@@ -38,6 +38,7 @@ mod warm;
 pub(crate) use act::{played, shown};
 pub use asks::{answered, live};
 pub use fetch::started;
+pub(crate) use fetch::state as helper_state;
 pub use setup::run;
 
 use serde_json::Value;

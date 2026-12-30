@@ -119,6 +119,14 @@ fn simulators_entry(data: &Path) -> Value {
     let marker = mods::mod_dir(data, "simulators");
     let installed = has_files || marker.exists();
     let on = simulators_on(data);
+    let (helper, _) = crate::sim::helper_state(data).unwrap_or_default();
+    let status = match helper["kind"].as_str() {
+        Some("going") => "downloading",
+        Some("failed") if installed => "failed",
+        Some("absent") if on => "missing",
+        _ if on => "ready",
+        _ => "off",
+    };
     let disk: u64 = dirs.iter().map(|d| mods::disk_bytes(&data.join(d))).sum();
     // iOS Simulators run on a Mac alone.
     let what = if cfg!(target_os = "macos") {
@@ -140,10 +148,10 @@ fn simulators_entry(data: &Path) -> Value {
         "maker": "Brigadier",
         "installed": installed,
         "on": on,
-        "status": if on { "ready" } else { "off" },
-        "done": Value::Null,
-        "size": Value::Null,
-        "error": Value::Null,
+        "status": status,
+        "done": helper["done"],
+        "size": helper["size"],
+        "error": helper["reason"],
         "disk_bytes": disk,
         "path": path,
         "verb": "sim",
