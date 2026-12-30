@@ -229,6 +229,13 @@ const CLIP_MS = 120_000;
 const UPLOAD_MS = 10 * 60_000;
 
 const lostToKey = (pk: string) => `brigadier.lostTo.${pk}`;
+const askedKey = (pk: string, what: "shells" | "sides") => `brigadier.asked.${what}.${pk}`;
+/** Commands the Mac hasn't answered, each under what was typed: kept past a relaunch. */
+function asked<T>(at: string) {
+  const all = new Map<string, T>(JSON.parse(localStorage.getItem(at) ?? "[]"));
+  const save = () => (all.size > 0 ? localStorage.setItem(at, JSON.stringify([...all])) : localStorage.removeItem(at));
+  return { all: () => [...all], get: (key: string) => all.get(key), set: (key: string, value: T) => (all.set(key, value), save()), delete: (key: string) => (all.delete(key), save()) };
+}
 
 function macState(pk: string) {
   /** The sessions whose draft couldn't be saved or read here: their composer does it again once this Mac is connected. */
@@ -258,10 +265,10 @@ function macState(pk: string) {
   const sends = sendState(uncertain, drafts, { connection, offline, sendFailed: (cid, queued) => queued || moving.dropped(cid), told: say });
   /** The queued message this phone pulled back to edit, by session: Rust's one `editing` may be another device's. */
   const edits = new Map<string, Held>();
-  /** Each `!` command whose reply was lost, by session and line: confirmed again, it keeps its id till the Mac takes it, so it runs once. */
-  const shells = new Map<string, string>();
-  /** Each /new whose reply was lost, by session and message: confirmed again, it's the same signed command, so one session is made. */
-  const sides = new Map<string, string[]>();
+  /** Each `!` command not answered yet, by session and line: confirmed again, it keeps its id till the Mac takes it, so it runs once. */
+  const shells = asked<string>(askedKey(pk, "shells"));
+  /** Each /new not answered yet, by session and message: confirmed again, it's the same signed command, so one session is made. */
+  const sides = asked<string[]>(askedKey(pk, "sides"));
   /** Each session's messages to its workers whose reply was lost, by command id, till each is settled or let go. */
   const toWorkers = store<ReadonlyMap<string, readonly ToLost[]>>(new Map(JSON.parse(localStorage.getItem(lostToKey(pk)) ?? "[]")));
   const lostTo = {
@@ -291,7 +298,7 @@ export function forMac(pk = macNow()) {
 export function forgetMac(pk: string) {
   const prefix = `brigadier.uncertain.${pk}.`;
   for (const at of Object.keys(localStorage)) if (at.startsWith(prefix)) localStorage.removeItem(at);
-  localStorage.removeItem(lostToKey(pk));
+  for (const at of [lostToKey(pk), askedKey(pk, "shells"), askedKey(pk, "sides")]) localStorage.removeItem(at);
   macs.delete(pk);
 }
 
