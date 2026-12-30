@@ -329,7 +329,7 @@ const Block = memo(function Block({ text, keep, chip, open, tail, titled, chunks
 /** An inline code as its ref; inside a link it's the link's words, whose click is the link's alone. */
 function CodeRef({ text, plain }: { text: string; plain: ReactNode }) {
   const word = codeWord(text);
-  const file = FILE_ADDRESS.test(text.trim()) || (/[\\/]/.test(word) && /^[^:<>|?*]+\.\w+(?::\d+){0,2}$/.test(word));
+  const file = FILE_ADDRESS.test(text.trim());
   return useContext(InLink) ? plain : <RefWord word={word} label={file ? text : undefined} plain={plain} />;
 }
 

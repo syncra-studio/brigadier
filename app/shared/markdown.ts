@@ -131,8 +131,11 @@ function fileLink(whole: string, ticks?: string, angled?: string, bare?: string,
   const target = angled ?? bare ?? alone;
   if (ticks || !target || !fileTarget(target)) return whole;
   if (alone && /^(?:\/[\w-]+$|www\.)|\/$|\s[\w-]+=/i.test(alone)) return whole;
-  // Before punctuation (`dir\.env`), a backslash would be read as an escape.
-  const path = target.includes("/") && !FILE_ADDRESS.test(target) ? target : target.replaceAll("\\", "/");
+  // A standalone relative path needs a directory and file ending to distinguish it from prose like <owner/repo>.
+  if (alone && !FILE_ADDRESS.test(alone) && !/^(?:~|\.\.?)?[\\/]/.test(alone) && !(NAMED.test(alone) && /^\S+[\\/]/.test(alone))) return whole;
+  // Keep Markdown escapes in URLs and bare names. Windows separators can precede punctuation too.
+  const windows = !target.includes("/") && (FILE_ADDRESS.test(target) || /\\[\p{L}\d.]/u.test(target));
+  const path = windows ? target.replaceAll("\\", "/") : target;
   if (alone) return `[\`${alone}\`](<${path}>)`;
   if (bare?.includes(" ") && !/ (?:'.*'|\(.*\))$/.test(bare)) return `](<${path}>)`;
   return whole.replace(target, () => path);
@@ -234,7 +237,7 @@ export const pictureSize = ({ width, height }: { width: number; height: number }
 
 /** A link's or image's target as a path: `file:///C:/a%20b.png` is `C:/a b.png`, with URL queries and fragments left off. */
 export function pathOf(url: string): string {
-  let path = /^(file|sandbox):/i.test(url) ? url.replace(/[?#].*$/s, "").replace(/^(?:file:(?:\/\/(?:localhost)?)?|sandbox:)(?=\/)/i, "") : url;
+  let path = /^(file|sandbox):/i.test(url) ? url.replace(/[?#].*$/s, "").replace(/^(?:file:(?:\/\/(?:localhost)?)?|sandbox:)(?=\/|[a-z]:[\\/])/i, "") : url;
   try {
     path = decodeURIComponent(path);
   } catch {
