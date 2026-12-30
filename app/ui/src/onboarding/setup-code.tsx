@@ -54,7 +54,7 @@ export function SetupCode({ agent, label = agent.label, run, account, card = fal
       <div className="flex min-w-0 flex-col gap-2">
         <DeviceCode code={code} />
         <p className="text-xs opacity-70">
-          New account? Make it first, then{" "}
+          New account? Make it, then{" "}
           <a href={page} target="_blank" rel="noreferrer" className={LINK}>
             open the page again
           </a>

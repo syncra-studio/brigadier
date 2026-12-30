@@ -21,9 +21,9 @@ function problemOf(agent: Agent, label: string, state: State, failed: string | u
   const { setup } = agent;
   // A sign-in that ended badly yet left the agent signed in is no problem: its test prompt says whether it works.
   const ended = state === "ready" && setup?.action === "sign-in" ? null : runFailure(setup, label);
-  const free = instead ? ` ${instead} is free to use.` : "";
+  const free = instead ? ` ${instead} is free.` : "";
   if (failed !== undefined ? state === "install" : ended && setup?.action === "install")
-    return { text: `${label} couldn't be installed. Check your internet, then try again.`, raw: failed ?? setup?.reason, next: "run" };
+    return { text: `${label} couldn't be installed. Check your internet.`, raw: failed ?? setup?.reason, next: "run" };
   if (failed !== undefined ? state === "signIn" : ended && setup?.action === "sign-in")
     return { text: `Signing in to ${label} didn't finish. Try again`, code: true, raw: failed ?? setup?.reason ?? setup?.error, next: "run" };
   if (failed !== undefined || state === "error") return { text: `${label} couldn't be checked. Try again.`, raw: failed ?? agent.error, next: "check" };
@@ -100,7 +100,7 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
           : setup?.device_code
             ? `Enter this code in your browser${agent.code_minutes ? ` within ${agent.code_minutes} minutes` : ""}.`
             : agent.code_minutes
-              ? <>Sign in with your browser. {pageLink("Open it again")} or {useCode}.</>
+              ? <>Sign in with your browser. {pageLink("Open it again")} or {useCode}</>
               : <>Sign in with your browser. Not working? {pageLink("Get a code", () => setPasting(setup!.id))}.</>
     : testing
       ? "Testing connection… This can take up to a minute."
