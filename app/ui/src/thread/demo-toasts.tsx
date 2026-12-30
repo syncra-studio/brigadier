@@ -60,7 +60,6 @@ export const toasts: Group = {
       ["Archived, a branch kept", keptWords(new Set(["tide-chart"]))],
       ["A favorite wasn’t saved", PIN_WORDS.failed("it failed"), bad],
       ["Checking a tool", OFFER_WORDS.checking, { stays: true }],
-      ["Compact before any message", "Send a message before compacting."],
       ["Can’t read aloud", "Couldn't read this aloud. Your computer may have no voice for it.", { tone: "error", report: false }],
       ["Microphone refused", VOICE_WORDS.denied, { tone: "error", actions: [act(VOICE_WORDS.openSettings)] }],
       ["Words not heard", VOICE_WORDS.failed, bad],

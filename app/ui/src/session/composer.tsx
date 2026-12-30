@@ -22,6 +22,7 @@ import { SessionLevel } from "./level";
 import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
 import { prependParts } from "../../../shared/session/draft";
+import { lostReply } from "../../../shared/session/uncertain";
 import { SessionNotices, useRefusal } from "./notices";
 import { WaitingOffer } from "../offer/waiting";
 import { draftOf, givenError, keepDraft, loadDraft, onGiven, revOf, takeBack } from "./draft";
@@ -271,6 +272,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     field.current?.focus();
   });
 
+  const unanswered = useRef<{ same: string; args: string[] } | null>(null);
   /** To the worker alone, as the user's own message: steered, into its turn; else Rust gives it now or holds it in this
    * session's queue, "To ‹name›", until that worker's turn is over; an edited one goes back to its slot. Taken, the To:
    * goes and the worker opens; refused, the message and its To: come back [D3006, D3013, D3050]. */
@@ -288,12 +290,15 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     setError(null);
     // An edited one goes in its slot only while Rust holds it, then steered as its row's button does: sent from another
     // client meanwhile, it isn't sent again; changed, its words come back.
-    const args = back ? toArgs(id, worker, message, back, false, draft) : toArgs(id, worker, message, { qid: cid }, steer, draft);
+    // One sent again after its answer was lost goes as it went, under its own id, so the worker never has it twice.
+    const same = JSON.stringify([worker, message, draft]);
+    const args = back ? toArgs(id, worker, message, back, false, draft) : unanswered.current?.same === same ? unanswered.current.args : toArgs(id, worker, message, { qid: cid }, steer, draft);
     const added = run(args);
     // Its push is in line as it's clicked, after its add, so a later one never goes first.
     if (steer && back) act({ kind: "remove", qid: back.qid }, ["steer", back.qid, "--stops", String(row?.queue?.stops ?? 0)], undefined, undefined, added);
     void added.then((reply) => {
       setToSending(false);
+      unanswered.current = lostReply(reply) || reply.answered === false ? { same, args } : null;
       if (back && reply.gone) return wordsBack(reply, back, parts, tiles) ? takeBack(run, id, { cid: back.qid, parts, attachmentIds: tiles }) : setTo((now) => (now === worker ? null : now));
       if (reply.ok || reply.result === "logged") {
         setTo((now) => (now === worker ? null : now));

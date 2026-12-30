@@ -181,10 +181,6 @@ impl Adapter for Antigravity {
         control::control(spec, msg)
     }
 
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        control::command(spec, name)
-    }
-
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
         servers::mcp_servers(&Run::own_login(&Spec::default()), Some(folder))
     }

@@ -416,11 +416,6 @@ pub(super) fn row(
             }
         }
         "note" => *need = super::notes::row(cx, args)?,
-        // An instant command the agent lists: the CLI refuses any other name.
-        "command" if n == 3 => {
-            cx.visible(a(1)?)?;
-            plain(a(2)?)?;
-        }
         _ => return Err(REFUSED),
     }
     Ok(())

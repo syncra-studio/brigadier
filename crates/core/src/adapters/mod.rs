@@ -234,6 +234,10 @@ pub trait Adapter: Sync {
     fn steer_waits_for_ack(&self) -> bool {
         false
     }
+    /// Whether a line it wrote says it holds the message handed to it as `uuid` (`hook step`).
+    fn holds(&self, _line: &str, _uuid: &str) -> bool {
+        false
+    }
     /// How long its reply to an input may take (proposed).
     fn confirm_ms(&self) -> u64 {
         10_000
@@ -274,11 +278,6 @@ pub trait Adapter: Sync {
     /// question), `{kind: "steer", text}` or `{kind: "interrupt"}`.
     fn control(&self, _spec: &Run, _msg: &Value) -> Result<Delivery, String> {
         Err("This agent takes no control messages yet.".into())
-    }
-    /// One of its own commands that runs at once, by the name its list gave it (`instant`), through
-    /// the running agent's own channel [D2009, D2011].
-    fn command(&self, _spec: &Run, _name: &str) -> Result<Delivery, String> {
-        Err("This agent has no command by that name".into())
     }
     /// The `/` menu before it has listed its own: the old app's builtin commands, and for an agent
     /// whose list names no files, what its folders hold [D2098]. `run`: a session's spec as it runs

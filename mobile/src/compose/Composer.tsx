@@ -243,7 +243,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     if (!shell && !to && !toWorker && own.typed(partsNow(), setField)) return;
     submitAs(key);
   };
-  useKeptGone(id, row, letGo, show);
+  useKeptGone(id, row, editing.get, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = useStuck(row?.queue?.items);
   const typed = (next: string) => {
@@ -290,17 +290,13 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     setWords(done.next);
     keep(partsNow());
   };
-  const runCommand = (command: Command) => {
-    replace("");
-    void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && sayProblem(refusal(reply)));
-  };
-  /** A `/` or + pick: /overnight turns it on or off, an instant command runs, any other goes in the text as its chip. */
+  /** A `/` or + pick: /overnight turns it on or off, one of Brigadier's own opens its control, any other goes in the text as its chip. */
   const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
     if (command.id === OVERNIGHT.id) {
       replace("");
       return night.ask(night.now ? "off" : "on");
     }
-    if (command.instant) return own.pick(command) ? replace("") : runCommand(command);
+    if (own.pick(command)) return replace("");
     put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
   };
   /** A chip from the + menu where the caret last was, spaced off what's around it. */

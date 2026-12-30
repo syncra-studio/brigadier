@@ -12,7 +12,7 @@ pub use recover::{reconnect, recover, with_back};
 pub use setup::relevel;
 pub mod warm;
 pub(crate) use applied::CONFIRM_WAIT;
-pub use applied::applied;
+pub use applied::{applied, went};
 use setup::{idle, retuned, unheld};
 
 use crate::adapters::{Delivery, Retune};
@@ -93,7 +93,7 @@ fn sent(
     // launch too (D87). A native command can't follow a hand-off: its text is its arguments.
     let lost =
         child.is_none() && !picking && f.turn.is_none() && crate::rebirth::lost(spec, f, backend);
-    let command = (msg.commands.iter()).any(|c| c["kind"] == "command" && c["instant"] != true);
+    let command = (msg.commands.iter()).any(|c| c["kind"] == "command");
     // A fork with no conversation of its own begins from the hand-off [D90]; asked once, as asking
     // may try its agent's native fork.
     let forks = (command && !renew && !picking && !lost).then(|| {
@@ -144,14 +144,14 @@ fn sent(
                 && f.turn.is_none()
                 && !command
                 && (cut || crate::rebirth::renews(spec, f))));
-    if origin != "compact" && crate::rebirth::compacting(f) {
+    if crate::rebirth::compacting(f) {
         return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
     }
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
         match idle(spec, call, false) {
-            Ok((_, again)) if origin != "compact" && crate::rebirth::compacting(&again) => {
+            Ok((_, again)) if crate::rebirth::compacting(&again) => {
                 return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
             }
             Ok((len, again))

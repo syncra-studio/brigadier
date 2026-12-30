@@ -12,7 +12,6 @@ pub mod cards;
 pub mod check;
 mod chips;
 pub mod clean;
-mod command;
 mod commands;
 mod commit;
 pub mod computer;

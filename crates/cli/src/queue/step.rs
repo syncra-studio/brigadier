@@ -1,5 +1,5 @@
-//! A Claude step's end: what waits in the strip is handed over then, each under its row's id with
-//! `priority:"next"`, so it goes in at the very next step and stays editable till then [D34, D49].
+//! A step's end, where the agent's hook says it: what waits in the strip is handed over then, each
+//! under its row's id with `priority:"next"`, so it goes in at the very next step and stays editable till then [D34, D49].
 //! A row moves only forward, waiting, handed, taken in; one its agent didn't take goes back to
 //! waiting once, in its place [D75 T2].
 
@@ -10,18 +10,18 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How long the hook holds Claude for its acknowledgement, at most [D49].
+/// How long the hook holds the agent for its acknowledgement, at most [D49].
 const ACK: Duration = Duration::from_secs(3);
 /// A hand-over the log never had by then failed on its way: the row waits again.
 const LOST_MS: u64 = 10_000;
 
-/// `hook step`: hands what waits over and holds Claude till it says it has it. A hand-over that
+/// `hook step`: hands what waits over and holds the agent till it says it has it. A hand-over that
 /// fails leaves the row waiting, so it goes as the next turn: one step late, never lost [D49].
 pub fn step(dir: &Path) -> io::Result<()> {
     hand(dir, "next")
 }
 
-/// What waits, handed over with `priority`: `next` at Claude's step's end, `queue` into an
+/// What waits, handed over with `priority`: `next` at its step's end, `queue` into an
 /// agent's own inbox for its turn's end, at once [D65 Q19].
 pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     let (Some(id), Some(data)) = (
@@ -107,7 +107,7 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     }
     drop(lock);
     if priority == "next" {
-        held(&path, from, &sent);
+        held(&spec, &path, from, &sent);
     }
     Ok(())
 }
@@ -120,7 +120,8 @@ impl Queue {
         if self.paused || self.stopping || !self.running.is_empty() {
             return vec![];
         }
-        let holds = |i: &Item| i.shell.is_some() || i.command.is_some() || i.text.starts_with('/');
+        let holds =
+            |i: &Item| i.shell.is_some() || core::message::context::command(&i.text).is_some();
         let waits = |i: &Item| i.own() && i.error.is_none() && i.handed.is_none();
         (self.items.iter().enumerate())
             .take_while(|(_, i)| !holds(i))
@@ -147,8 +148,12 @@ fn picks_next(spec: &core::Spec) -> bool {
     f.picked.is_some() || differs
 }
 
-/// Till Claude says it holds each (its `command_lifecycle` for it), [`ACK`] at most.
-fn held(path: &Path, from: u64, uuids: &[String]) {
+/// Till the agent says it holds each, [`ACK`] at most.
+fn held(spec: &core::Spec, path: &Path, from: u64, uuids: &[String]) {
+    let backend = core::fold(&spec.dir, true).map(|f| f.fold.backend.clone());
+    let Some(agent) = backend.ok().and_then(|b| core::adapters::get(&b)) else {
+        return;
+    };
     let Ok(mut r) = Reader::open(path, 0, 0) else {
         return;
     };
@@ -164,9 +169,7 @@ fn held(path: &Path, from: u64, uuids: &[String]) {
                 text.push_str(&String::from_utf8_lossy(&f.data));
                 let whole = text.rfind('\n').map_or(0, |n| n + 1);
                 for line in text[..whole].lines() {
-                    if line.contains("\"command_lifecycle\"") {
-                        left.retain(|u| !line.contains(u.as_str()));
-                    }
+                    left.retain(|u| !agent.holds(line, u));
                 }
                 text.drain(..whole);
             }
@@ -175,21 +178,6 @@ fn held(path: &Path, from: u64, uuids: &[String]) {
             Err(_) => return,
         }
     }
-}
-
-/// A command picked mid-turn waits in the strip, and runs when this turn ends [D60].
-pub fn later(dir: &Path, name: &str) -> io::Result<()> {
-    change(dir, |q| {
-        q.items.push(Item {
-            id: crate::control::new_cid(),
-            text: format!("/{name}"),
-            at: log::now_ms(),
-            command: Some(name.into()),
-            ..Item::default()
-        });
-        q.paused |= q.stopping;
-        Ok(())
-    })
 }
 
 /// Back to waiting in its place, to go again under a new command id.

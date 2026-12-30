@@ -35,7 +35,7 @@ pub use peer::{UNSURE, add_peer, pending, waits_for};
 pub(crate) use peer::{answers, own, stopped_at};
 pub(crate) use push::{LATE, late};
 use push::{gone, passing, went};
-pub use step::{later, settle, step};
+pub use step::{settle, step};
 pub use stop::{started, stop, stopping};
 pub use to::held as give_held;
 pub use wake::{drop_rewound, running};
@@ -93,9 +93,6 @@ struct Item {
     /// under a new one.
     #[serde(default, skip_serializing_if = "is_zero")]
     sends: u64,
-    /// One of the agent's own commands picked mid-turn: it runs when this turn ends [D60].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    command: Option<String>,
     /// The failed message it sends again, after its pick's hand-off went first [D492, D219].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retry_of: Option<String>,
@@ -381,10 +378,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let (f, state) = cut::now(data, id)?;
                 if fold::resumable(&f, &state) || cut::resumes(&dir, &f, &state, q) {
                     let reply = recover(data, id, true)?;
-                    let went = matches!(
-                        reply["result"].as_str(),
-                        Some("delivered" | "logged" | "sent")
-                    );
+                    let went = core::went(&reply);
                     if reply["ok"] != true && !went {
                         if let Some(first) = q.items.iter_mut().find(|i| i.to.is_none()) {
                             let why = reply["message"].as_str().or(reply["error"].as_str());

@@ -357,17 +357,6 @@ pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
     Ok(Delivery::Stdin(format!("{line}\n")))
 }
 
-/// A command that runs at once: its compact, as `thread/compact/start` on the live thread [D2011].
-pub fn command(spec: &Run, name: &str) -> Result<Delivery, String> {
-    match name {
-        "compact" => Ok(Delivery::Stdin(format!(
-            "{}\n",
-            json!({"id": spec.cid, "compact": true})
-        ))),
-        _ => Err("This agent has no command by that name".into()),
-    }
-}
-
 /// The folders a workspace-write sandbox may write besides its own: a folder chat's copies commit
 /// into their repos' own git folders [D494]. Codex refuses a root with a link on its path, as
 /// TMPDIR's short name is: the real ones, and not TMPDIR, which Codex would add itself.

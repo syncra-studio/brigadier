@@ -186,7 +186,7 @@ fn compacted(v: &Value) -> Option<Event> {
     if v["isSynthetic"] != true || !v["parent_tool_use_id"].is_null() {
         return None;
     }
-    // A string after its `/compact`, text blocks after one of its own mid-turn.
+    // A string after an older version's `/compact`, text blocks after one of its own mid-turn.
     let c = &v["message"]["content"];
     let blocks = (c.as_array().into_iter().flatten()).filter_map(|b| b["text"].as_str());
     let text = c
@@ -256,7 +256,7 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
         .into_iter()
         .flatten()
         .collect(),
-        // Its compaction, Brigadier's `/compact` or its own [D31].
+        // Its compaction, its own or an older version's `/compact` [D31].
         ("system", "status") => status(&v),
         ("system", "compact_boundary") => vec![Event::Compaction("done")],
         ("system", "commands_changed") => commands::commands(&v).into_iter().collect(),

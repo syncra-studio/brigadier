@@ -62,8 +62,7 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
         for mut k in listed {
             let name = k["name"].as_str().unwrap_or("");
             // Another agent's row of the list runs there: it's that agent's own.
-            if k["instant"] == true
-                || k["from"].is_string()
+            if k["from"].is_string()
                 || !matches!(k["kind"].as_str(), Some("skill" | "command"))
                 || hidden.has(&k)
                 || NEVER.contains(&name)

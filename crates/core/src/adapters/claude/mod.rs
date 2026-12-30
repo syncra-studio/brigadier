@@ -199,6 +199,9 @@ impl Adapter for Claude {
     fn acks_control(&self, msg: &Value) -> bool {
         msg["kind"] == "steer" && !msg["request"].is_object()
     }
+    fn holds(&self, line: &str, uuid: &str) -> bool {
+        line.contains("\"command_lifecycle\"") && line.contains(uuid)
+    }
     /// Its first reply may wait on a slow model (proposed).
     fn confirm_ms(&self) -> u64 {
         30_000

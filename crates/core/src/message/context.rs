@@ -222,19 +222,19 @@ fn hash(text: &str) -> String {
     format!("{:08x}", crc32fast::hash(text.as_bytes()))
 }
 
-/// A slash command, not a path: its first word is `/name`, with no `/` after the first.
-pub fn command(text: &str) -> bool {
-    let word = text.split_whitespace().next().unwrap_or("");
-    word.strip_prefix('/')
-        .is_some_and(|name| !name.is_empty() && !name.contains('/'))
+/// The name of the slash command `text` starts with, never a path's: its first word is `/name`,
+/// with no `/` after the first.
+pub fn command(text: &str) -> Option<&str> {
+    let name = text.split_whitespace().next()?.strip_prefix('/')?;
+    (!name.is_empty() && !name.contains('/')).then_some(name)
 }
 
 /// `text` with `lead` before it, for its agent only. A command stays its message's first words, the
 /// lead after it, or the agent never runs it [D54].
 pub fn led(lead: &str, text: &str) -> String {
     match command(text) {
-        true => format!("{text}\n\n{lead}"),
-        false => format!("{lead}\n\n{text}"),
+        Some(_) => format!("{text}\n\n{lead}"),
+        None => format!("{lead}\n\n{text}"),
     }
 }
 

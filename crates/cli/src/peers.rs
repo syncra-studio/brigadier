@@ -307,7 +307,7 @@ fn hand(data: &Path, from: &str, out: &mut Out) -> io::Result<&'static str> {
                 || !(can
                     && t.began
                     && t.asks.is_empty()
-                    && !matches!(t.origin.as_str(), "summary" | "compact")
+                    && t.origin != "summary"
                     && !core::rebirth::compacting(&f))
             {
                 return held::hold(data, &to, &mut rec);

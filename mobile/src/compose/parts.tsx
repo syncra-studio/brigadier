@@ -6,11 +6,11 @@ import { type Chip, type Draft } from "../../../app/shared/draft";
 import { Chat, Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
 import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
-import { type ComposerRow, type Kept, type Pulled as Held, showing } from "../../../app/shared/session/queued";
+import { type ComposerRow, type Kept, letsGo, type Pulled as Held, showing } from "../../../app/shared/session/queued";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../../../app/shared/session/composer";
 import { quiet, quietOn } from "../link";
 import { say } from "../lists/actions";
-import { unanswered } from "../act/act";
+import { lostReply } from "../../../app/shared/session/uncertain";
 import NativeLink from "../../modules/link";
 import { computers } from "../mac/mac";
 import { color, spacing, radius, text, shadow, opacity, mono, touch } from "../theme";
@@ -22,6 +22,7 @@ import { type Attachment, forMac, type ToLost } from "./state";
 
 export type { ComposerRow, Op, Sub } from "../../../app/shared/session/queued";
 export type Pulled = Held | null;
+export { lostReply };
 
 /** A chip in the text, which shows there as its label. */
 export type Named = Extract<Chip, { label: string }>;
@@ -75,19 +76,15 @@ export function quotesWhole(was: string, next: string, chips: readonly Named[]):
   return was.slice(0, from) + next.slice(start, next.length - end) + was.slice(to);
 }
 
-/** A reply lost with the link: what it asked may have been done. */
-export const lostReply = (reply: Record<string, any>) => unanswered(reply) || reply.error === "disconnected";
-/** Rust holds `kept` as edited no more: put back or sent from another device. `letGo` is told the one it held. This
+/** Rust holds the message being edited no more: put back or sent from another device; `letGo` is told which. This
  * composer shows the session's Edit Rust answered (`show`), though asked before it reopened. */
-export function useKeptGone(id: string, row: ComposerRow | undefined, letGo: (qid: string) => void, show: (kept: Kept) => void) {
-  const kept = row?.queue?.editing?.id;
+export function useKeptGone(id: string, row: ComposerRow | undefined, editing: () => Pulled, letGo: (qid: string) => void, show: (kept: Kept) => void) {
   useEffect(() => showing(id, { row, show }));
   useEffect(() => () => showing(id, null), [id]);
-  const was = useRef(kept);
   useEffect(() => {
-    if (was.current && was.current !== kept) letGo(was.current);
-    was.current = kept;
-  }, [kept]);
+    const was = editing();
+    if (letsGo(was, row)) letGo(was.qid);
+  }, [row?.touched, row?.queue?.editing?.id]);
 }
 
 /** Not a definite refusal: no answer, or one that says the worker's host may have it (`answered: false`, its I/O failing). */

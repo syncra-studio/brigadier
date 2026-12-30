@@ -101,10 +101,7 @@ pub fn steer_turn(
                     .values()
                     .any(|r| r["items"].is_array() && r["to"] != "parent")
             });
-        let busy = f
-            .turn
-            .as_ref()
-            .is_some_and(|t| matches!(t.origin.as_str(), "summary" | "compact"))
+        let busy = f.turn.as_ref().is_some_and(|t| t.origin == "summary")
             || core::rebirth::compacting(f)
             || question;
         match (running, can) {
@@ -167,7 +164,7 @@ pub fn tell_or(
                 }
                 Some(_) => return missed(),
                 None => steer_as(&data, &id, &text, &Value::Null, Some(&cid), "system", false)
-                    .map(|r| matches!(r["result"].as_str(), Some("delivered" | "logged" | "sent"))),
+                    .map(|r| core::went(&r)),
             };
             if went.unwrap_or(false) {
                 return;

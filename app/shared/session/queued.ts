@@ -30,8 +30,8 @@ export type QueuedMessage = {
   shell?: boolean;
   /** The agent couldn't be given it. */
   refused?: boolean;
-  /** Its note: handed to the agent at a step's end (state `delivered`), or one of the agent's commands for the turn's end. */
-  note?: "handed" | "command";
+  /** Its note: handed to the agent at a step's end (state `delivered`). */
+  note?: "handed";
   /** Waiting in its agent's own queue, which keeps its own order: editable there, never moved [D65 Q19]. */
   fixed?: boolean;
   /** A drawing's answer: changed on its drawing, never edited or pushed here, only deleted. */
@@ -39,7 +39,7 @@ export type QueuedMessage = {
 };
 
 /** A message in Rust's queue: `origin` names another session's; `to` the user's for one of this session's workers. */
-export type RustQueued = { id: string; text: string; parts?: Draft; error?: string; origin?: string; to?: string; /** The user's `!` command: waiting to run, or ended and its report waiting to go. */ shell?: "wait" | "ended"; /** When a step's end handed it to the agent. */ handed?: number; /** Handed into the agent's own queue: still the user's there. */ inbox?: boolean; /** One of the agent's own commands, run at the turn's end. */ command?: string };
+export type RustQueued = { id: string; text: string; parts?: Draft; error?: string; origin?: string; to?: string; /** The user's `!` command: waiting to run, or ended and its report waiting to go. */ shell?: "wait" | "ended"; /** When a step's end handed it to the agent. */ handed?: number; /** Handed into the agent's own queue: still the user's there. */ inbox?: boolean; };
 
 const asDraft = (parts: Draft | undefined, text: string): Draft =>
   Array.isArray(parts?.parts) ? (Array.isArray(parts.attachmentIds) ? parts : { ...parts, attachmentIds: [] }) : { parts: [text], attachmentIds: [] };
@@ -65,7 +65,6 @@ function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): QueuedMes
       return { id: each.id, draft: { parts: [line], attachmentIds: [] }, state: each.shell === "ended" ? "delivered" : "queued", shell: true, refused: each.error !== undefined };
     }
     if (each.handed && !each.inbox) return { id: each.id, draft: asDraft(each.parts, each.text), state: "delivered", note: "handed" };
-    if (each.command) return { id: each.id, draft: { parts: [each.text], attachmentIds: [] }, state: "queued", note: "command" };
     const peer = each.origin?.startsWith("peer:") && each.origin.slice(5);
     if (!peer) {
       // A drawing's answer shows as its one line, not the words the agent reads with it.
@@ -323,6 +322,10 @@ export const changedFrom = (pulled: Pulled, parts: Draft["parts"], tiles: readon
   return !asIs(parts, pulled) || !same([...tiles, ...inlineFiles(parts)], pulled.tiles ?? []);
 };
 
+/** Rust holds `pulled` as edited no more, by a row caught up with when it was taken: a late or stale one never says so. */
+export const letsGo = (pulled: Pulled | null, row: ComposerRow | undefined): pulled is Pulled =>
+  pulled !== null && row !== undefined && (row.touched ?? 0) >= (pulled.at ?? 0) && row.queue?.editing?.id !== pulled.qid;
+
 /**
  * A queue add's command after `queue <id>`. An edited one (`pulled`) goes in its slot only while Rust still holds it: sent
  * or deleted from another client meanwhile, Rust answers `gone` and it isn't made again [D363].
@@ -331,6 +334,9 @@ export const queueAdd = (message: string, qid: string, pulled: Pulled | null | u
 
 /** Whether an edited message's words come back as a new draft: it went elsewhere meanwhile (`gone`), and they were changed. */
 export const wordsBack = (reply: Record<string, any>, pulled: Pulled | null | undefined, parts: Draft["parts"], tiles: readonly string[]): boolean => reply.gone === true && pulled != null && changedFrom(pulled, parts, tiles);
+
+/** Whether the user can move a queued row, or move another to its place: never one the agent holds already. */
+export const movable = (each: QueuedMessage) => !each.fixed && !each.answer && !["local", "uncertain", "unadded", "delivered"].includes(each.state);
 
 /** The queue card's rows in the order the user made, held by id until every move has settled, so Rust's order never
  * undoes one in flight. `onMove` settles when Rust has it; its failure comes back as the card's error. */

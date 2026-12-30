@@ -215,9 +215,7 @@ pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Resu
 /// A command typed out in full, not picked from the menu: `/name …`, which the agent the message
 /// goes to (`to`, else the one its next turn goes to) lists as its own; other `/` text is words [D219].
 pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec<Value>> {
-    let Some(name) = (text.trim_start().strip_prefix('/'))
-        .and_then(|t| t.split_whitespace().next().filter(|n| t.starts_with(n)))
-    else {
+    let Some(name) = super::context::command(text) else {
         return Ok(vec![]);
     };
     let f = crate::fold(&spec.dir, true)?.fold;
@@ -244,7 +242,7 @@ pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec
     Ok((listed.into_iter())
         .filter(|c| {
             let alias = (c["aliases"].as_array().into_iter().flatten()).any(|a| a == name);
-            (c["name"] == name || alias) && c["kind"] == "command" && c["instant"] != true
+            (c["name"] == name || alias) && c["kind"] == "command"
         })
         .take(1)
         .collect())
