@@ -179,7 +179,7 @@ pub trait Adapter: Sync {
     fn browser_helper(&self) -> bool {
         false
     }
-    /// Its mark, one SVG drawn on its card, else a generic terminal [D118, D123].
+    /// Its mark, one SVG drawn on its card only to name it, as the old app had it [D118, D123]. None: a generic terminal is drawn.
     fn mark(&self) -> Option<&'static str> {
         None
     }
