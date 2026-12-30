@@ -3,8 +3,7 @@
 // ID first (switch-agent.tsx, rows.rs `set`); a worker's shown but fixed [D293].
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
-import { asGroups, choiceOf, loadModels, type ModelChoice, type ModelGroup, type ModelRow, modelScope, retiringOf, retiringWords, setArgs } from "../../../app/shared/session/model";
-import { loginName as nameLogin, trackSet } from "../../../app/shared/session/start";
+import { asGroups, loadModels, type ModelChoice, type ModelGroup, type ModelRow, retiringOf, retiringWords } from "../../../app/shared/session/model";
 import { signed } from "../act/act";
 import { Bolt } from "../../../app/ui/src/icons";
 import { color } from "../theme";
@@ -17,19 +16,17 @@ import type { Runner } from "../../../app/shared/session/run";
 import { forMac, modelPicks, newId, sayProblem } from "./state";
 import { effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
-import { accountChoices, accountId, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
+import { accountChoices, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
 import type { Connections } from "../../../app/shared/words";
 import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
-import { asksSwitch, choiceOn, loginShown, pickedLine, usePending } from "../../../app/shared/session/picks";
-
-
+import { asksSwitch, choiceOn, type Picked, useModelPicks } from "../../../app/shared/session/picks";
 
 /** Opens the open chat's model sheet: its /model, /effort and /fast [D54]. */
 export const askModel = store(0);
 
-/** A runner that fails on a refusal, as loadModels wants. */
-const strict = (run: Runner) => (args: string[]) => run(args).then((reply) => (reply.ok ? reply : Promise.reject(refusal(reply))));
+/** A runner that fails on a refusal, as loadModels and useModelPicks want. */
+const strict = (run: Runner): Runner => (args) => run(args).then((reply) => (reply.ok ? reply : Promise.reject(refusal(reply))));
 
 /** The cached list is ready before a model picker opens after sign-in. */
 export function warmModels(pk: string) {
@@ -47,20 +44,14 @@ export function warmModels(pk: string) {
 export function useModelPill({ id, row, connected, open: opened = false }: { id: string; row: ModelRow | undefined; connected: boolean; /** Open at first (a sample screen). */ open?: boolean }) {
   const pk = macNow();
   const { models: lists, run } = forMac(pk);
-  const scope = modelScope(id, row);
-  const [listed, setListed] = useState<{ scope: string; groups: ModelGroup[] } | null>(null);
-  const ownGroups = listed?.scope === scope ? listed.groups : null;
-  // The composer's image and Auto checks read this chat's own list.
-  if (ownGroups) lists.keep(ownGroups, scope);
-  const groups = ownGroups ?? lists.last() ?? cached<ModelGroup[]>(pk, "models");
-  const { pending, setPending, undo, took } = usePending<{ id: string; op: string; choice: ModelChoice; account?: string }>(id, row?.setup_op);
   const [open, setOpen] = useState(opened);
   // Another agent's model, waiting on its confirm, as the desktop asks.
-  const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice; account?: string; connections?: Connections } | null>(null);
+  const [switching, setSwitching] = useState<Picked & { connections?: Connections } | null>(null);
   // The Mac's agents and their logins, read as the sheet opens [D226].
   const [accounts, setAccounts] = useState<SwitchAgent[] | null>(null);
-  // Explicit account selected while browsing another provider before tapping one of its models.
-  const [otherAccounts, setOtherAccounts] = useState<Record<string, string>>({});
+  const say = (cause: unknown) => sayProblem(String(cause));
+  const { scope, setListed, ownGroups, groups, pending, otherAccounts, browse, shown, real, value, send, look, newer, loginOn, nameOf: loginName } =
+    useModelPicks({ id, row, lists, last: () => cached<ModelGroup[]>(pk, "models"), accounts, on: modelPicks, say });
   // A chat just sent isn't the computer's yet: asked then, it refuses.
   const there = row !== undefined;
   useEffect(() => {
@@ -72,14 +63,8 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     });
     return () => { live = false; };
   }, [scope, connected, there]);
-  const shown = choiceOf(row);
-  // No model Rust can name (one started on its CLI's default): the pill stays, its agent's, to choose one [plan D74].
-  const real = pending?.choice ?? shown;
-  const value = real ?? (row?.backend ? { provider: row.backend, model: "", effort: null } : null);
   // The chat's /model, /effort or /fast opens the sheet where it can open; registered before any return, as hooks must be.
   const opener = useRef<(() => void) | null>(null);
-  // The newest pick's look; an older one's late reply is dropped.
-  const looked = useRef(0);
   useEffect(() => {
     const off = askModel.subscribe(() => opener.current?.());
     return () => void off();
@@ -95,7 +80,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       list: (list, fresh) => {
         if (fresh) setListed((now) => now?.scope === scope ? { scope, groups: list } : now);
       },
-      failed: (cause) => sayProblem(String(cause)),
+      failed: say,
     });
   };
   /** Another login of the chat's agent or another provider: "Switch to X?" first where the desktop asks it (`asksSwitch`) [D225, D226]. */
@@ -105,45 +90,13 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     const targetChoice = choice ?? choiceOn(provider, real, row)
       ?? (firstModel ? { provider, model: firstModel.id, effort: firstModel.defaultEffort ?? null } : null);
     if (!targetChoice) return;
-    if (provider !== row?.backend) setOtherAccounts((was) => ({ ...was, [provider]: account }));
-    const op = newId();
-    const mine = ++looked.current;
-    // Its own login picked back only cancels the login picked: no "Switch to X?" for it.
-    if (provider === row?.backend && accountId(own, account) === accountId(own, row?.account ?? "")) return go({ op, choice: targetChoice, account });
-    void run(setArgs(id, targetChoice, op, account, true)).then((reply) => {
-      if (mine !== looked.current) return;
-      if (!reply.ok) return sayProblem(refusal(reply));
-      const to = { op, choice: reply.choice ?? targetChoice, account, connections: reply.connections };
-      if (asksSwitch(provider, row?.backend, real?.provider, to.connections)) setSwitching(to);
-      else go(to);
-    });
-  };
-  /** Its line under the thread at once, as the desktop's [D76]. */
-  const drawPick = (to: { op: string; choice: ModelChoice; account?: string }) => {
-    const line = pickedLine({ groups, row, accounts, choice: to.choice, op: to.op, account: to.account, held: pending });
-    if (line) modelPicks.pick(id, line);
+    if (provider !== row?.backend) browse(provider, account);
+    look({ op: newId(), choice: targetChoice, account }, strict(run), { ask: setSwitching, go, failed: say });
   };
   /** Sends a pick at once: one on the chat's own agent as is, another agent or login signed with no prompt [D225]. */
-  const go = (to: { op: string; choice: ModelChoice; account?: string }) => {
-    drawPick(to);
-    setPending({ ...to, id });
-    const args = setArgs(id, to.choice, to.op, to.account);
-    const mac = pk;
-    const mine = looked.current;
-    void trackSet(id, () => (to.choice.provider === row?.backend && to.account === undefined ? run(args) : signed(args, undefined, mac))).then((reply) => {
-      if (reply.ok) {
-        modelPicks.settle(id, to.op);
-        // Saved, but the running reply couldn't take it.
-        if (reply.missed && mine === looked.current) sayProblem(String(reply.missed));
-        return took(to.op);
-      }
-      undo(to.op);
-      if (modelPicks.picks.get().get(id)?.op === to.op) modelPicks.pick(id, null);
-      sayProblem(refusal(reply));
-    });
-  };
+  const go = (to: Picked) => send(to, strict((args) => (to.choice.provider === row?.backend && to.account === undefined ? run(args) : signed(args, undefined, pk))));
   const change = (choice: ModelChoice) => {
-    looked.current++;
+    newer();
     const op = newId();
     if (choice.provider === row?.backend) return go({ op, choice });
     // The agent already picked, only its model, effort or Fast changed: asked once, so not again.
@@ -162,7 +115,6 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     const list = agent ? accountChoices(agent) : [];
     return list.length > 1 ? list : [];
   };
-  const loginName = (account: string, provider?: string) => nameLogin(accounts, groups, row, account, provider);
   const modelName = model?.name ?? (value.model || group?.label || value.provider);
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
@@ -184,7 +136,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
           value={value}
           accounts={accounts}
           logins={loginsOf}
-          on={(provider) => loginShown(accounts, provider, row, pending, otherAccounts[provider])}
+          on={loginOn}
           onLogin={pickLogin}
           onPick={change}
           onClose={() => setOpen(false)}

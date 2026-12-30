@@ -1,11 +1,12 @@
 // A model's pick as a line under the thread at once, until Rust's row with its op takes its place [D76, D124]: both apps'.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { accountId, nowOn, type SwitchAgent } from "../accounts";
 import { store } from "../store";
 import type { Item, Session } from "../thread";
 import type { Connections } from "../words";
-import { choiceOf, loginOf, type ModelChoice, type ModelGroup, type ModelRow, pickLine } from "./model";
-import { loginName } from "./start";
+import { choiceOf, loginOf, type ModelChoice, type ModelGroup, type ModelRow, modelScope, type modelState, pickLine, setArgs } from "./model";
+import type { Runner } from "./run";
+import { loginName, trackSet } from "./start";
 
 export type PickLine = NonNullable<ReturnType<typeof pickLine>>;
 
@@ -111,4 +112,75 @@ export function pickedLine({ groups, row, accounts, choice, op, account, held }:
   const sameLogin = account === undefined || accountId(target, account) === accountId(target, held?.account ?? row?.picked?.account ?? row?.account ?? "");
   const real = held?.choice ?? choiceOf(row);
   return line && !(sameLogin && real?.provider === choice.provider && real.model === choice.model) ? line : null;
+}
+
+/** A model picked, or a login: `op`, its id until Rust's row has it. */
+export type Picked = { op: string; choice: ModelChoice; account?: string };
+
+/**
+ * What both apps' model pills hold: the chat's own list, the pick on its way and the logins browsed. `last` is the list
+ * that names the model while the chat's own loads, `accounts` the computer's agents, and `say` shows what went wrong.
+ * Each app's runner rejects a refusal.
+ */
+export function useModelPicks({ id, row, lists, last, accounts, on, say }: { id: string; row: ModelRow | undefined; lists: ReturnType<typeof modelState>; last?: () => ModelGroup[] | null; accounts: readonly SwitchAgent[] | null | undefined; on: ReturnType<typeof pickState>; say: (cause: unknown) => void }) {
+  const scope = modelScope(id, row);
+  const [listed, setListed] = useState<{ scope: string; groups: ModelGroup[] } | null>(null);
+  const ownGroups = listed?.scope === scope ? listed.groups : null;
+  // The composer's image and Auto checks read this chat's own list.
+  if (ownGroups) lists.keep(ownGroups, scope);
+  const groups = ownGroups ?? lists.last() ?? last?.() ?? null;
+  const { pending, setPending, undo, took } = usePending<Picked & { id: string }>(id, row?.setup_op);
+  // Explicit account selected while browsing another provider before picking one of its models.
+  const [otherAccounts, setOtherAccounts] = useState<Record<string, string>>({});
+  // The newest pick; an older one's late reply is dropped.
+  const looked = useRef(0);
+  const shown = choiceOf(row);
+  // No model Rust can name (one started on its CLI's default, which the CLI doesn't report): the pill stays, its agent's,
+  // to choose one, never a guessed model [plan D74].
+  const real = pending?.choice ?? shown;
+  const value = real ?? (row?.backend ? { provider: row.backend, model: "", effort: null } : null);
+  const own = accounts?.find((each) => each.name === row?.backend && each.accounts);
+
+  /** Sends a pick, drawn at once: its line under the thread and its pill, put back when Rust refuses [D30, D40, D76]. */
+  const send = (to: Picked, run: Runner) => {
+    const mine = looked.current;
+    setPending({ ...to, id });
+    const line = pickedLine({ groups, row, accounts, choice: to.choice, op: to.op, account: to.account, held: pending });
+    if (line) on.pick(id, line);
+    void trackSet(id, () => run(setArgs(id, to.choice, to.op, to.account))).then((reply) => {
+      on.settle(id, to.op);
+      // Saved, but the running reply couldn't take it.
+      if (reply.missed && mine === looked.current) say(String(reply.missed));
+      took(to.op);
+    }, (cause) => {
+      undo(to.op);
+      if (on.picks.get().get(id)?.op === to.op) on.pick(id, null);
+      say(cause);
+    });
+  };
+  /**
+   * Another login picked: Rust looks first, and one whose servers and connectors differ is asked about, naming them
+   * [D225]. The chat's own picked back only cancels the login picked, so it goes as it is.
+   */
+  const look = (to: Picked & { account: string }, run: Runner, then: { ask: (to: Picked & { account: string; connections: Connections }) => void; go: (to: Picked) => void; failed: (cause: unknown) => void }) => {
+    const mine = ++looked.current;
+    const { provider } = to.choice;
+    if (provider === row?.backend && accountId(own, to.account) === accountId(own, row?.account ?? "")) return then.go(to);
+    void run(setArgs(id, to.choice, to.op, to.account, true)).then((reply) => {
+      if (mine !== looked.current) return;
+      // What the pick runs there: that login's model, effort and Fast where this one's aren't [D226].
+      const found = { ...to, choice: (reply.choice as ModelChoice | undefined) ?? to.choice };
+      const connections = reply.connections as Connections;
+      if (asksSwitch(provider, row?.backend, real?.provider, connections)) then.ask({ ...found, connections });
+      else then.go(found);
+    }, (cause) => mine === looked.current && then.failed(cause));
+  };
+  return {
+    scope, setListed, ownGroups, groups, pending, otherAccounts, shown, real, value, own, send, look,
+    browse: (provider: string, account: string) => setOtherAccounts((was) => ({ ...was, [provider]: account })),
+    /** A newer pick: any look still on its way is dropped. */
+    newer: () => void looked.current++,
+    loginOn: (provider: string) => loginShown(accounts, provider, row, pending, otherAccounts[provider]),
+    nameOf: (account: string, provider?: string) => loginName(accounts, groups, row, account, provider),
+  };
 }
