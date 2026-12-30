@@ -154,8 +154,6 @@ export function serveTray(): void {
     for (const id of stops.splice(0)) event.sender.send("computer-stop", id);
   });
   ipcMain.on("badge", (_event, count: number) => ((needs = count), setMenu()));
-  // A test copy started behind the user's windows stays there (main.ts).
-  ipcMain.on("show-window", () => process.env.BRIGADIER_BEHIND === "1" || showMain());
   // Decoding tray PNG/ICO icons and creating the native status item takes ~40 ms synchronously: defer until after the
   // first window has loaded so it never delays openWindow() or blocks app:// asset serving, with a fallback if no window loads.
   let created = false;

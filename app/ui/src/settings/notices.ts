@@ -77,15 +77,6 @@ function deliver(row: Row, notice: Notice, open: string | null): void {
 const noticeOf = (row: Row) => (row as Row & { notice?: Notice | null }).notice;
 // Each row's notice, workers' too, and whether it's held: what a new one or a let go one changes.
 const noticesWord = (all: readonly Row[] | undefined) => (all ? all.flatMap((row) => (noticeOf(row) && !row.noteChat ? [`${row.id} ${noticeOf(row)!.id} ${Boolean(noticeOf(row)!.held)}`] : [])).join("\n") : "-");
-// What a Quit would end, so it asks first (app/main/tray.ts): workers and what's left running in the background too.
-const workingWord = (all: readonly Row[] | undefined) => {
-  const live = all?.filter((row) => !row.archived) ?? [];
-  return JSON.stringify({
-    chats: live.filter((row) => row.works && !row.worker).length,
-    workers: live.filter((row) => row.works && row.worker).length,
-    background: live.reduce((sum, row) => sum + (row.background?.length ?? 0) + (row.watches?.length ?? 0), 0),
-  });
-};
 // Who uses the computer now and who waits in line for it, each named by the chat it's in (a worker's lead chat), for
 // the menu bar item and the update's wait [D907, D957].
 // Not between a turn's calls, where its Live work row stays: only a call at the computer or in line for it.
@@ -141,8 +132,6 @@ export function useNotices(open: string | null): void {
   useEffect(() => window.brigadier?.badge(count), [count]);
   const running = useLiveRowsWord(runningWord);
   useEffect(() => window.brigadier?.running(JSON.parse(running)), [running]);
-  const working = useLiveRowsWord(workingWord);
-  useEffect(() => window.brigadier?.working(JSON.parse(working)), [working]);
   const using = useLiveRowsWord(usingWord);
   useEffect(() => window.brigadier?.usingComputer(JSON.parse(using)), [using]);
   useEffect(() => window.brigadier?.onComputerStop((id) => void stopComputer(id)), []);
