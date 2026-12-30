@@ -150,9 +150,11 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     fileStore.restore(id, tilesOf(initial));
     fileStore.load(id);
     void drafts.loadDraft(run, id).then((saved) => {
-      if (!saved || !isEmpty({ parts: partsNow(), attachmentIds: [] })) return;
-      setField(saved.parts, false);
-      fileStore.restore(id, tilesOf(saved));
+      if (saved && isEmpty({ parts: partsNow(), attachmentIds: [] })) {
+        setField(saved.parts, false);
+        fileStore.restore(id, tilesOf(saved));
+      }
+      settleNow();
     });
   }, []);
   // The tiles changed: the draft keeps them.
@@ -237,7 +239,8 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     submitAs(key);
   };
   useKeptGone(id, row, editing.get, letGo, show);
-  useWatched(source, () => settleAsked(source.get()?.id === id ? (source.get()?.session ?? null) : null));
+  // Only once the draft is read: one the Mac took already must find its words in the field to clear them.
+  const settleNow = useWatched(source, () => drafts.draftOf(id) && settleAsked(source.get()?.id === id ? (source.get()?.session ?? null) : null));
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = useStuck(row?.queue?.items);
   const typed = (next: string) => {

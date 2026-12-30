@@ -150,13 +150,16 @@ fn words(item: &Value) -> Vec<Cow<'_, str>> {
 fn tool(item: &Value) -> Vec<Cow<'_, str>> {
     let text = |key: &str| item[key].as_str().filter(|t| !t.is_empty());
     let (input, line) = (text("input"), text("command"));
-    let named = matches!(text("step"), None | Some("other" | "skill"));
+    // A tool named as its kind is ("Read") shows in the verb.
+    let named = text("step").is_none_or(|s| {
+        matches!(s, "other" | "skill") || text("name").is_some_and(|n| n.eq_ignore_ascii_case(s))
+    });
     let shown = input.filter(|i| {
         !matches!(text("step"), None | Some("other")) && line.is_none_or(|l| !l.contains(i))
     });
     let name = text("name").filter(|_| line.is_none() && (named || input.is_none()));
     let server = text("server").map(|s| s.replace(['_', '-'], " ").into());
-    ([text("description"), line, shown, name]
+    ([text("description"), line, name, shown]
         .into_iter()
         .flatten())
     .map(Into::into)

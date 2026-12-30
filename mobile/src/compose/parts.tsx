@@ -87,7 +87,7 @@ export function useKeptGone(id: string, row: ComposerRow | undefined, editing: (
   }, [row?.touched, row?.queue?.editing?.id]);
 }
 
-/** `check` now and as the thread or the lists change, neither drawing the composer. */
+/** `check` now and as the thread or the lists change, neither drawing the composer; answers one that runs it by hand. */
 export function useWatched(source: Pick<typeof thread, "subscribe">, check: () => void) {
   const latest = useRef(check);
   latest.current = check;
@@ -97,6 +97,7 @@ export function useWatched(source: Pick<typeof thread, "subscribe">, check: () =
     const offs = [source.subscribe(go), lists.subscribe(go)];
     return () => offs.forEach((off) => off());
   }, [source]);
+  return () => latest.current();
 }
 
 /** Not a definite refusal: no answer, or one that says the worker's host may have it (`answered: false`, its I/O failing). */

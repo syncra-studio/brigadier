@@ -447,8 +447,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, named, reject, undefined, () => run(["queue", id, ...bySlot])));
   };
   /**
-   * A `!` command or a /new the Mac shows, though its answer never came: its id is spent, so the same words typed later
-   * are a new one, and those still in the field to be confirmed again leave it.
+   * A `!` command, a message naming a Mac file or a /new the Mac shows, though its answer never came: its id is spent, so
+   * the same words typed later are a new one, and those still in the field to be confirmed again leave it.
    */
   const settleAsked = (session: Session | null) => {
     const [shells, news] = [mac.shells.all(), mac.sides.all()].map((all) => all.filter(([key]) => key.startsWith(`${id}\n`))) as [[string, string][], [string, string[]][]];
@@ -456,11 +456,17 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const [rows, parts] = [lists.get().rows, partsNow()];
     const queued = (rows.find((each) => each.id === id) as ComposerRow | undefined)?.queue?.items ?? [];
     for (const [key, qid] of shells) {
-      const mine = (cmd: string, line: string) => cmd === qid && `${id}\n${line}` === key;
-      if (!queued.some((each) => each.shell && mine(each.id, each.text)) && !session?.items.some((each) => each.kind === "shell" && mine(each.cmd, each.command))) continue;
+      // A message's key ends with its draft, one line of JSON (`submitWide`); one that went back to the queue goes as `<id>.<n>`.
+      const [words, draft] = [key.slice(0, key.lastIndexOf("\n")), key.slice(key.lastIndexOf("\n") + 1)];
+      const mine = (cmd: string | undefined, line: string, shell: boolean) => cmd?.replace(/\.\d+$/, "") === qid && `${id}\n${line}` === (shell ? key : words);
+      if (!queued.some((each) => mine(each.id, each.text, Boolean(each.shell))) && !session?.items.some((each) => (each.kind === "shell" ? mine(each.cmd, each.command, true) : each.kind === "message" && mine(each.cid, each.text, false)))) continue;
       mac.shells.delete(key);
       if (editing.get()?.qid === qid) editing.set(null);
       if (`${id}\n${shellLine(parts)}` === key) setField([]);
+      else if (parts.some(isWide) && `${id}\n${plainText(parts)}` === words) {
+        fileStore.sent(id, (JSON.parse(draft) as Draft).attachmentIds);
+        setField([]);
+      }
     }
     for (const [key, args] of news) {
       if (!rows.some((each) => each.id === args[2])) continue;
