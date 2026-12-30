@@ -78,12 +78,6 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
       use a code
     </button>
   );
-  // Its page can end in a code without being asked: the field alone, no second page.
-  const pasteCode = (
-    <button type="button" onClick={() => setPasting(setup!.created)} className={cx(LINK, "cursor-pointer")}>
-      paste a code
-    </button>
-  );
   const pageLink = (text: string, onClick?: () => void) => (
     <a href={page!} target="_blank" rel="noreferrer" onClick={onClick} className={LINK}>
       {text}
@@ -106,7 +100,7 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
               ? <>Sign in with your browser. {pageLink("Open the page")} or {useCode}</>
               : agent.code_only
                 ? <>Sign in with your browser, then paste the code it shows. {pageLink("Open the page")}</>
-                : <>Sign in with your browser. {pageLink("Open the page", () => setPasting(setup!.created))} or {pasteCode}</>
+                : <>Sign in with your browser. Nothing opened? {pageLink("Get a code", () => setPasting(setup!.created))}.</>
     : testing
       ? "Testing connection… This can take up to a minute."
       : state === "checking"
