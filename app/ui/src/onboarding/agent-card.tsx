@@ -93,7 +93,7 @@ export function AgentCard({ agent, online, plain = false, starting, closing, set
       : updating
         ? `Updating ${label}…`
         : !page || !agent
-          ? "Sign in on the page in your browser, then come back here."
+          ? "Your browser opens a sign-in page. Sign in, then come back."
           : setup?.device_code
             ? `Enter this code in your browser${agent.code_minutes ? ` within ${agent.code_minutes} minutes` : ""}.`
             : agent.code_minutes
