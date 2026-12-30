@@ -5,7 +5,7 @@ import { useRowsWord } from "../daemon-hooks";
 import { useHomeProject, useStart } from "../home/start";
 import type { ComposerRow } from "../session/composer";
 import { store } from "../onboarding/api";
-import { HOME } from "../shell/tab-store";
+import { HOME, isHome, pageOf } from "../shell/tab-store";
 import type { FileRead } from "../files/types";
 import type { FileStatus } from "./status";
 import type { SourceFile, SourceState } from "./types";
@@ -233,13 +233,13 @@ export const pickRepo = (owner: string, repo: string) => repoPicks.set({ ...repo
 export function useGitWatch(owner: string | null): void {
   const daemon = useOnline();
   // Its own row alone; `recent` only re-renders when the top-8 session ids actually change.
-  const row = useSteadyRow(owner !== null && owner !== HOME ? owner : undefined);
+  const row = useSteadyRow(owner !== null && !isHome(owner) ? owner : undefined);
   const repo = useRepoPick(owner ?? "");
   const project = useHomeProject();
   // A Local or existing checkout is there once Rust has the session: no wait for its agent to start [D85].
   const start = useStart(owner ?? "");
   const starting = start?.asking === true && !(start.args.includes("--local") && row);
-  const target: Target | null = owner === null ? null : owner !== HOME ? { session: repo ? `${owner}@${repo}` : owner } : project ? { project: project.id } : null;
+  const target: Target | null = owner === null || pageOf(owner) ? null : owner !== HOME ? { session: repo ? `${owner}@${repo}` : owner } : project ? { project: project.id } : null;
   const key = target && JSON.stringify(target);
   // Before the paint, so a switch never shows the last checkout's read or an empty one for a frame [D1258].
   useLayoutEffect(() => {
@@ -364,7 +364,7 @@ const files = new Map<string, FileRead>();
 /** Whose files the viewer reads: a folder chat's from the chat, `<repo>/<path>`, whichever repo its watch follows [D776];
  *  with no watch (a chat with no project has no panel), `owner`'s own [D388]. */
 export const readFrom = (watched: Target | null, owner?: string): Target | null =>
-  watched && "session" in watched ? { session: watched.session.split("@")[0]! } : (watched ?? (owner && owner !== HOME ? { session: owner } : null));
+  watched && "session" in watched ? { session: watched.session.split("@")[0]! } : (watched ?? (owner && !isHome(owner) ? { session: owner } : null));
 
 /** A checkout file as the viewer shows it, read again on each watch read that changed something [D1002], or by `again`. */
 export function useFileRead(owner: string, path: string, active = true): { read: FileRead; again: () => void } {

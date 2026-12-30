@@ -15,11 +15,12 @@ import { newNote } from "../notes/route";
 import { newSchedule } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
+import { BlankChatTab, ChatTab, CloseAllDialog, noAutoscroll, PageTab } from "./chat-tab";
 import { OtherTab } from "./other-tab";
 import { endOf, isChip, isHeld, type Item, itemsOf, startOf, TabSlides, useTabDrag } from "./tab-drag";
+import { closeFront } from "./page-place";
 import { useTabKeys } from "./tab-keys";
-import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
+import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, pageOf, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
 import { tabsBlocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
@@ -221,7 +222,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
     closeTab(owner, id);
   };
   const thaw = () => setSweep(null);
-  // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main
+  // ⌘W closes the tab in front, or leaves the session from its Chat tab, a page from its own (closeFront). Home's Chat tab has nothing to close, so main
   // closes the window.
   const closes = !(owner === HOME && active === CHAT);
   useEffect(() => window.brigadier?.closesTab(closes), [closes]);
@@ -230,9 +231,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
     () =>
       window.brigadier?.onMenu((command) => {
         if (command !== "close-tab" || tabsBlocked()) return;
-        const front = tabsOf(owner).active;
-        if (front === CHAT) leave(row);
-        else closeTab(owner, front);
+        closeFront(owner, row);
       }),
     [owner, row],
   );
@@ -332,7 +331,8 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
   const newTab = <NewTabMenu owner={owner} archived={archived} onPick={thaw} />;
   const ruled = active !== CHAT && tabs[0]?.id !== active && !isHeld(carried, items[0]);
-  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} /> : <BlankChatTab owner={owner} project={project} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
+  const page = pageOf(owner);
+  const chat = page ? <PageTab key={page} owner={owner} page={page} active={active === CHAT} plain={bare} separator={!bare && ruled} order={order} /> : row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} /> : <BlankChatTab owner={owner} project={project} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
   // A pill on the row [D71].
   const reconnecting = offline && <span role="status" className="flex h-7 shrink-0 items-center rounded-capsule bg-fill px-3 text-label text-warning">Reconnecting…</span>;
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].

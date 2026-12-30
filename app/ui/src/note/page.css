@@ -42,18 +42,21 @@
   @apply size-8 rounded-control text-nav-title leading-none hover:bg-fill focus-visible:focus-ring aria-selected:bg-fill;
 }
 
-/* The bar over the note: File and Insert capsules. */
-.note-top-bar {
-  @apply flex h-12 shrink-0 items-center gap-1.5 p-2;
+/* The Notes page's headline, which finds a note or starts one. */
+.notes-headline {
+  font-size: calc(var(--spacing) * 10);
+  line-height: calc(var(--spacing) * 11.5);
 }
+.notes-headline {
+  @apply @max-card-one-row/notes:text-hero;
+}
+
+/* The bar over the note: File and Insert capsules. */
 .note-capsule {
   @apply flex h-8 items-center rounded-capsule bg-fill-faint p-0.5 shadow-hairline;
 }
 .note-file-button {
   @apply gap-1 ps-2.5 pe-2 text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring aria-expanded:bg-fill aria-expanded:text-foreground;
-}
-.note-notice {
-  @apply ms-2 text-label text-muted-foreground;
 }
 
 /* The File, Insert and Text menus, and the `/` list. */
@@ -99,15 +102,9 @@
   @apply h-7 w-64 border-0 bg-transparent px-2.5 text-inherit outline-none;
 }
 
-/* The notes column beside the note [D913]. */
+/* The list a two-sided page has at its start (components/two-up.tsx). */
 .note-list-column {
   @apply flex w-72 shrink-0 flex-col border-e border-border;
-}
-.note-list-search {
-  @apply flex shrink-0 items-center gap-1 p-2;
-}
-.note-list {
-  @apply m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto px-2 pb-2;
 }
 .note-list-item {
   @apply relative;
@@ -115,33 +112,14 @@
 .note-list-row {
   @apply flex w-full flex-col gap-0.5 rounded-control px-2.5 py-2 text-start text-label hover:bg-fill-faint aria-current:bg-fill;
 }
-.note-list-item[data-at] .note-list-row:not([aria-current]) {
-  @apply bg-fill-faint;
-}
-.note-list-line {
-  @apply flex items-center gap-2 pe-6;
-}
-.note-list-emoji {
-  @apply shrink-0 leading-none;
-}
-.note-list-ago {
-  @apply me-2 text-quiet-foreground;
-}
-.note-list-preview,
-.note-list-match {
+.note-list-preview {
   @apply truncate text-muted-foreground;
-}
-.note-list-match {
-  @apply text-foreground;
 }
 .note-list-more {
   @apply absolute end-1.5 top-1.5 opacity-0 focus-visible:opacity-100 aria-expanded:opacity-100;
 }
 .note-list-item:hover .note-list-more {
   @apply opacity-100;
-}
-.note-list-empty {
-  @apply px-2 py-3 text-muted-foreground;
 }
 
 /* The body: what Lexical renders, styled as a document. Its box reaches into the gutter, where the drag handle sits

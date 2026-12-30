@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { ask, useDaemonStatus, useRow } from "../daemon";
 import { newId } from "../session/store";
-import { CHAT, groupOf, HOME, isFolded, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
+import { CHAT, groupOf, HOME, isFolded, ownerAt, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
 
 export * from "./tab-kinds";
 
@@ -215,13 +215,10 @@ export const justOpened = (id: string): boolean => opened.delete(id);
 const has = (now: Tabs, id: string) => id === CHAT || now.tabs.some((tab) => tab.id === id);
 
 /** Kinds a session has one of, as Rust's `ONE` [D478, D1114]. */
-const ONE: readonly TabKind[] = ["review", "background", "notes", "actions", "workers", "subagents", "mockup", "scheduled"];
+const ONE: readonly TabKind[] = ["review", "background", "actions", "workers", "subagents", "mockup"];
 
-/** The open chat's id, or Home when in no chat: where new Notes, Scheduled, Note and Schedule tabs open. */
-export function currentOwner(): string {
-  const { hash } = window.location;
-  return hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : HOME;
-}
+/** Whose tabs are in front: the open chat's, the page's, else Home's. */
+export const currentOwner = (): string => ownerAt(window.location.hash);
 // An attachment is one tab by its id, whichever name it was opened by, as Rust has it.
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const TEAM: readonly TabKind[] = ["workers", "subagents"];

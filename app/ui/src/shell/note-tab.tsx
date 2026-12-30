@@ -6,20 +6,20 @@ import { ErrorLine } from "../components/error-line";
 import { showToast } from "../components/toast";
 import { useDaemonStatus, useRow } from "../daemon";
 import { failure } from "../session/composer";
+import { HOME_DRAFT } from "../session/draft";
 import { newId } from "../session/store";
 import { NoteWithChat } from "../note/chat";
-import { NotesColumn } from "../note/list";
 import { keepCaretClear, setNoteEmoji, setNoteProject, setNoteTitle, useKnownNoteTitle, useNoteEmoji, useNoteProject, useNoteTitle } from "../note/meta";
 import { runNote, useNoteChanges, useNoteRefresh, useNotesProject } from "../note/run";
 import { NoteEditor, exportNote, exportNoteState, focusNoteStart } from "../note/editor";
 import { NoteOfEditor, noteDrop } from "../note/image";
 import { EmojiButton, NoteTopBar } from "../note/top-bar";
-import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { headOf, NOTE_WORDS, splitHead } from "../../../shared/notes";
 import "../note/page.css";
-import { deletedNotes, keepFirst, openNotes, peekStartProject, setStartProject } from "../notes/route";
+import { removeNote } from "../notes/nav";
+import { openNotes, peekStartProject, setStartProject, unkept } from "../notes/route";
 import { Path } from "./path-bar";
-import { CHAT, closeTab, HOME, openTab, replaceTab, selectTab } from "./tab-store";
+import { CHAT, HOME, isHome, openTab, pageOf, selectTab } from "./tab-store";
 import { quoted } from "../../../shared/chips";
 import { putBack } from "../session/side";
 import type { Chip } from "../components/composer/draft";
@@ -30,31 +30,25 @@ export { setNoteTitle, useKnownNoteTitle, useNoteEmoji, useNoteProject, useNoteT
 const KEEP_AFTER_MS = 500;
 // The notes read in this run: at a note's first, no undo holds an image it left out.
 const opened = new Set<string>();
-// Whether the notes column shows, the same in every note tab.
-let listing = false;
 
 /** A note as Rust keeps it: its `# ` line as an emoji and a title, its body, and the revision read. */
 type Content = { emoji: string | null; title: string; body: string };
 type Read = Content & { revision: string; chat: string | null; project: string };
 const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null, project: reply.project ?? "" });
 
-/** What the Notes page does for the note it has open, its list beside it. */
-export type NoteOnPage = NonNullable<Parameters<typeof NoteTopBar>[0]["page"]> & { onOpen: (note: string) => void; onDelete: () => void };
-
 /**
  * A project's note as a full-page tab: its emoji over its body, named by its first line until renamed [D913],
  * rich text kept by Rust as Markdown once typing rests, and a floating minichat at the bottom centre that can read
  * and write it [D244, D281]. External edits show at once when clean, or via the conflict banner when unsaved edits exist.
  */
-export function NoteTab({ owner, note, tabId = "", active, page }: { owner: string; note: string; tabId?: string; active: boolean; page?: NoteOnPage }) {
+export function NoteTab({ owner, note, active }: { owner: string; note: string; active: boolean }) {
   const { daemon } = useDaemonStatus();
   const offline = daemon === null;
   const homeProject = useNotesProject(owner);
-  const ownerRow = useRow(owner === HOME ? undefined : owner);
-  const ownProject = owner === HOME ? (homeProject ?? "") : (ownerRow?.project ?? "");
+  const ownerRow = useRow(isHome(owner) ? undefined : owner);
+  const ownProject = isHome(owner) ? (homeProject ?? "") : (ownerRow?.project ?? "");
   const ownRef = useRef(ownProject);
   ownRef.current = ownProject;
-  const pins = usePins();
   const [self] = useState(() => ({}));
   // A tab's note started or moved outside its owner's project: commands go there so typing writes in the right folder.
   const initialStart = useMemo(() => peekStartProject(note), [note]);
@@ -63,7 +57,7 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
   const at = useRef<string | null>(initialAway);
   const run = useCallback(
     (args: string[]) => (at.current === null ? runNote(owner, homeProject, args, self) : runNote(HOME, at.current || null, args, self)),
-    // `movedTo`: what lists by it (the column, the chats) reads again from where the note is.
+    // `movedTo`: what lists by it (the chats) reads again from where the note is.
     [owner, homeProject, self, movedTo], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const aim = (project: string, shown = true) => {
@@ -80,11 +74,11 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
   const [retry, setRetry] = useState(0);
   useNoteChanges(useCallback((id: string) => id === note && setChanged((n) => n + 1), [note]), self);
   useNoteRefresh(active, () => setChanged((n) => n + 1));
-  const [listed, setList] = useState(listing);
   const title = useNoteTitle(note);
   const own = useMemo(() => ({ note, run }), [note, run]);
-  const [renaming, setRenaming] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
+  // Nothing was written in it when it opened: its title is there to fill in.
+  const [blank, setBlank] = useState(false);
   const [read, setRead] = useState<Read | { error: string } | null>(null);
   // Bumped to load content that changed outside the editor.
   const [version, setVersion] = useState(0);
@@ -101,7 +95,6 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
   const pending = useRef<Content | null>(null);
   const inFlight = useRef<Content | null>(null);
   const savingRef = useRef(false);
-  const deletingRef = useRef(false);
   const writeGen = useRef(0);
   const writtenRevs = useRef<Set<string>>(new Set());
   const latest = useRef(content);
@@ -148,15 +141,25 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
     void run(["read", note, ...(first ? ["--first"] : [])]).then((reply) => {
       if (!live) return;
       if (!reply.ok) return setRead((was) => (was && "revision" in was ? was : { error: failure(reply) }));
-      setNoteTitle(note, reply.title);
       const next = readOf(reply);
+      const mine = base.current === null ? unkept.get(note) : undefined;
+      setNoteTitle(note, mine?.content.title || reply.title);
       if (moving.current === 0) {
         known.current = next.project;
         setNoteProject(note, next.project);
-        if (owner === HOME || ownerRow) aim(next.project);
+        if (isHome(owner) || ownerRow) aim(next.project);
       }
       setRead((was) => (moving.current > 0 && was && "revision" in was ? { ...next, project: was.project } : next));
-      if (base.current === null) return take(next);
+      if (base.current === null) {
+        setBlank(!next.title && !next.body);
+        if (!mine) return take(next);
+        // What it held when its tab closed goes on, against what's there now if that changed meanwhile.
+        take({ ...next, ...mine.content });
+        pending.current = latest.current;
+        if (mine.base === null || mine.base === next.revision) return keep();
+        base.current = mine.base;
+        return setConflict(next);
+      }
       if (next.revision === base.current || writtenRevs.current.has(next.revision)) return;
       // Ignore stale reads that overlapped an in-flight or just-completed write.
       if (gen !== writeGen.current || savingRef.current || inFlight.current !== null) return;
@@ -171,7 +174,6 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
   // One write after another, each on the revision the last left, so nothing is ever overwritten unseen.
   const keep = useCallback(() => {
     window.clearTimeout(timer.current);
-    if (deletingRef.current) return;
     flushBody();
     const next = pending.current;
     if (next === null) return;
@@ -180,6 +182,11 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
     writes.current = writes.current.then(() => {
       savingRef.current = true;
       inFlight.current = next;
+      // Not kept: it goes with the next edit, unless a newer one went meanwhile, or as the note opens again.
+      const missed = () => {
+        if (latest.current === next) pending.current ??= next;
+        unkept.set(note, { content: latest.current, base: base.current });
+      };
       return run(["write", note, headOf(next), next.body, ...(base.current === null ? [] : ["--base", base.current])])
         .then((reply) => {
           savingRef.current = false;
@@ -192,12 +199,12 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
               const oldest = writtenRevs.current.values().next().value;
               if (oldest !== undefined) writtenRevs.current.delete(oldest);
             }
+            unkept.delete(note);
             setNoteTitle(note, reply.title);
             setSaved(true);
             return setError(null);
           }
-          // Not kept: it goes with the next edit, unless a newer one went meanwhile.
-          if (latest.current === next) pending.current ??= next;
+          missed();
           if (reply.conflict) return setConflict(readOf(reply));
           setError(String(reply.error ?? "Couldn't keep this edit."));
         })
@@ -205,7 +212,7 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
           savingRef.current = false;
           inFlight.current = null;
           writeGen.current += 1;
-          if (latest.current === next) pending.current ??= next;
+          missed();
           setError(String(err));
         });
     });
@@ -231,37 +238,16 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
     document.addEventListener("selectionchange", onSelection);
     return () => document.removeEventListener("selectionchange", onSelection);
   }, [active]);
-  // Another note or the Notes list opens once this one's edit is kept: one not kept stays here with its banner.
-  const leave = useCallback((go: () => void) => (keep(), void writes.current.then(() => !bodyDirty.current && pending.current === null && !savingRef.current && go())), [keep]);
-  const paged = page !== undefined;
-  useEffect(() => (paged ? keepFirst(leave) : undefined), [paged, leave]);
-  // A new note starts with the cursor ready: its first line names it [D913].
-  const fresh = read !== null && "revision" in read && !read.title && !read.body;
+  // A blank note starts in its title, one named already in its body.
   useEffect(() => {
-    if (!active || !fresh) return;
-    const frame = requestAnimationFrame(() => editor.current && focusNoteStart(editor.current));
-    return () => cancelAnimationFrame(frame);
-  }, [active, fresh]);
-
-  const remove = () => {
-    if (page) return page.onDelete(), Promise.resolve(null);
-    window.clearTimeout(timer.current);
-    deletingRef.current = true;
-    return run(["delete", note]).then((reply) => {
-      if (!reply.ok) {
-        deletingRef.current = false;
-        return failure(reply);
-      }
-      pending.current = null;
-      bodyDirty.current = false;
-      dirtyState.current = null;
-      // Gone from any place it's open, so Back never brings it back blank.
-      deletedNotes.add(note);
-      dropNotePin(note);
-      closeTab(owner, tabId);
-      return null;
+    if (!active || !blank || latest.current.body) return;
+    const frame = requestAnimationFrame(() => {
+      if (!latest.current.title) titleInput.current?.focus();
+      else if (editor.current) focusNoteStart(editor.current);
     });
-  };
+    return () => cancelAnimationFrame(frame);
+  }, [active, blank]);
+
   // Shown in its new project at once, after its last edit is kept; back in its old one if Rust can't.
   // For an empty note not yet written to disk, simply retarget where its first write will land.
   const move = (to: string) => {
@@ -346,6 +332,7 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
     pending.current = null;
     bodyDirty.current = false;
     dirtyState.current = null;
+    unkept.delete(note);
     take(conflict);
     setConflict(null);
   };
@@ -363,10 +350,9 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
     }
     setError(null);
     useTheirs();
-    if (page) page.onOpen(copy);
-    else openTab(owner, "note", copy);
+    setStartProject(copy, read.project);
+    openTab(owner, "note", copy);
   };
-  const showList = (on: boolean) => ((listing = on), setList(on));
   const startInlineRename = () => {
     setEditingTitle(true);
     requestAnimationFrame(() => {
@@ -374,45 +360,23 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
       titleInput.current?.select();
     });
   };
-  // A note picked or made in the column takes this tab's place, as Apple Notes' list does.
-  const show = (id: string) => leave(() => replaceTab(owner, tabId, "note", id));
-  const showInNotes = () => leave(() => openNotes());
+  const paged = pageOf(owner) !== null;
   return (
     <NoteWithChat owner={owner} at={movedTo} note={note} active={active} chat={read && "revision" in read ? read.chat : null} offline={offline} onChat={(chat) => setRead((was) => (was && "revision" in was ? { ...was, chat } : was))}>
       {(ask) => (
       <div className="flex min-h-0 flex-1">
-        {listed && !page && (
-          <NotesColumn
-            note={note}
-            project={movedTo ?? ownProject}
-            active={active}
-            run={run}
-            renaming={renaming}
-            onRenaming={setRenaming}
-            onOpen={show}
-            onNew={() => show(newId())}
-            onRenameOpen={(title) => change({ title })}
-            onDeleteOpen={() => void remove()}
-          />
-        )}
         <div data-slot="note-tab" className="note-tab">
           <NoteTopBar
-            path={<Path parts={[{ label: "Notes", onClick: page ? undefined : showInNotes }, { label: title }]} />}
-            saved={saved && !error && !conflict && Boolean(headOf(content) || content.body)}
-            content={content}
+            path={<Path parts={[{ label: "Notes", onClick: openNotes }, { label: title }]} />}
+            // In Notes itself it goes without saying.
+            saved={!paged && saved && !error && !conflict && Boolean(headOf(content) || content.body)}
             getContent={flushBody}
-            name={title}
-            listing={listed}
-            page={page}
             editor={() => editor.current}
-            sidebarPinned={Boolean(findNotePin(pins, read.project, note))}
-            onSidebarPin={() => toggleNotePin(read.project, note, title, content.emoji)}
-            project={read.project}
+            place={{ kind: "note", project: read.project, note, label: title, emoji: content.emoji }}
             active={active}
             onMove={move}
-            onList={page ? undefined : () => showList(!listed)}
-            onRename={listed && !page ? () => setRenaming(note) : startInlineRename}
-            onDelete={remove}
+            onRename={startInlineRename}
+            onDelete={() => removeNote({ project: read.project, id: note, title })}
           />
           {conflict && (
             <Banner text={NOTE_WORDS.conflict}>
@@ -426,11 +390,11 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
               {!conflict && <Button size="sm" variant="ghost" onClick={() => ((pending.current ??= flushBody()), keep())}>Try again</Button>}
             </Banner>
           )}
-          <div ref={scroller} className="note-scroll" data-dotted="" {...noteDrop(editor)}>
+          <div ref={scroller} className="note-scroll pt-12! pb-28!" data-dotted="" {...noteDrop(editor)}>
             <div className="note-column">
               <div className="note-heading">
                 <EmojiButton emoji={content.emoji} onChange={(emoji) => change({ emoji })} />
-                {(content.title || editingTitle) && (
+                {(content.title || editingTitle || blank) && (
                   <input
                     ref={titleInput}
                     aria-label="Note title"
@@ -467,8 +431,10 @@ export function NoteTab({ owner, note, tabId = "", active, page }: { owner: stri
                 onSend={(text, to) => {
                   if (to === "note") return ask({ parts: [`${quoted(text)}\n`], attachmentIds: [] });
                   const chip: Chip = { kind: "mention", type: "note", id: note, label: content.emoji ? `${content.emoji} ${title}` : title };
-                  putBack(owner, "", true, { parts: [chip, `\n${quoted(text)}\n`], attachmentIds: [] });
-                  selectTab(owner, CHAT);
+                  // A page has no chat of its own: a new one's words.
+                  putBack(paged ? HOME_DRAFT : owner, "", true, { parts: [chip, `\n${quoted(text)}\n`], attachmentIds: [] });
+                  selectTab(paged ? HOME : owner, CHAT);
+                  if (paged) window.location.hash = "";
                 }}
               />
               </NoteOfEditor>

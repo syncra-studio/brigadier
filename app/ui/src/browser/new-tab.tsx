@@ -11,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useRow } from "../daemon";
 import { ArrowUpRight, Globe, Plus, Unpin } from "../icons";
 import { errorText, run } from "../onboarding/api";
-import { HOME, type Tab } from "../shell/tab-store";
+import { isHome, type Tab } from "../shell/tab-store";
 import { webAddress } from "./address";
 import { readFavicon } from "./favicon";
 import { known, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
@@ -188,7 +188,7 @@ export function LocalServers({ owner, active, onOpen }: { owner: string; active:
   const jobs = (row?.background ?? []).map((job) => `${job.pid}.${job.start_us}`).join(" ");
   const [servers, setServers] = useState<string[]>([]);
   useEffect(() => {
-    if (!active || owner === HOME) return setServers([]);
+    if (!active || isHome(owner)) return setServers([]);
     let live = true;
     run(["jobs", owner, "servers"]).then(
       (reply) => live && setServers(Array.isArray(reply.servers) ? (reply.servers as string[]) : []),

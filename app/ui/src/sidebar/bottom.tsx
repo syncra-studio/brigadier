@@ -68,7 +68,7 @@ function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: bo
           New chat
           {keys("new-session")}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={newNote}>
+        <DropdownMenuItem onClick={() => newNote()}>
           <StickyNote />
           New note
           {keys("new-note")}
