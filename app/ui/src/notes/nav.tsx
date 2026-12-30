@@ -1,26 +1,26 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useDaemonStatus } from "../daemon";
-import { showToast } from "../components/toast";
+import { showToast, toastManager } from "../components/toast";
 import { onNoteChange, runNote, useNoteChanges, useNoteRefresh } from "../note/run";
 import { daemonRun, failure } from "../session/composer";
-import { allTabs, closeTab, HOME } from "../shell/tab-store";
-import { dropNotePin, toggleNotePin } from "../sidebar/pins";
-import { type Listed, splitHead } from "../../../shared/notes";
-import { deletedNotes } from "./route";
+import { allTabs, closeTab, HOME, moveTab, openTab, tabsOf } from "../shell/tab-store";
+import { dropNotePin } from "../sidebar/pin-store";
+import { type Listed, UNTITLED_NOTE } from "../../../shared/notes";
+import { deletedNotes, unkept } from "./route";
 
 /* Shared per-project notes store and query hook, kept fresh as UI edits, tab focus, or agent turns land. */
 
 /** Projectless notes (`<data>/notes/`), matching mobile. */
 const NONE = "";
-/** How long a deleted note waits for Undo, as long as the list says it's gone. */
+/** How long a deleted note waits for Undo, its toast in sight. */
 const UNDO_MS = 12_000;
-/** Waits this long after typing before the search is asked, as the notes column does. */
+/** Waits this long after typing before the search is asked. */
 const SEARCH_AFTER_MS = 120;
 
 export type NoteRow = Listed & { project: string };
 
-const byNewest = (a: NoteRow, b: NoteRow) => Number(b.pinned) - Number(a.pinned) || b.at - a.at;
+const byNewest = (a: NoteRow, b: NoteRow) => b.at - a.at;
 
 // Shared per-project list cache so views never double-fetch, and single-project edits only refresh that project.
 type Bucket = { rows: NoteRow[]; error: string | null };
@@ -60,6 +60,9 @@ function fetchProject(project: string): void {
   inFlight.set(project, work);
 }
 
+/** Reads `projects`' lists again, after one failed. */
+export const readNotes = (projects: string[]) => projects.forEach(fetchProject);
+
 /** Shows `note` in project `to` at once; the lists are read again when the move lands or not. */
 function showMoved(note: string, to: string): void {
   const row = [...buckets.values()].flatMap((each) => each.rows).find((each) => each.id === note);
@@ -85,27 +88,33 @@ onNoteChange(({ note, project, owner, to }) => {
 const leaving = new Map<string, () => void>();
 window.addEventListener("pagehide", () => leaving.forEach((now) => now()));
 
-/** Takes `note` out of every list and tab at once; what it returns brings it back, nothing of it lost. `pinned`: in the sidebar. */
-export function removeNote({ project, id, title, head }: NoteRow, pinned: boolean): () => void {
+/** Takes the note out of every list and tab at once, with Undo: that brings back the note, its tabs and its place in the favorites. */
+export function removeNote({ project, id, title }: Pick<NoteRow, "project" | "id" | "title">): void {
+  const tabs = allTabs()
+    .filter(({ tab }) => tab.kind === "note" && tab.target === id)
+    .map(({ owner, tab }) => ({ owner, tab, at: tabsOf(owner).tabs.indexOf(tab), front: tabsOf(owner).active === tab.id }));
+  const favor = dropNotePin(id);
   const back = () => {
-    window.clearTimeout(timer);
     leaving.delete(id);
     deletedNotes.delete(id);
-    if (pinned) toggleNotePin(project, id, title, splitHead(head).emoji);
+    favor();
+    for (const { owner, tab, at, front } of tabs) {
+      openTab(owner, "note", id, tab.id, !front);
+      moveTab(owner, tab.id, at);
+    }
     notifyBuckets();
   };
   const now = () => {
-    window.clearTimeout(timer);
-    leaving.delete(id);
+    if (!leaving.delete(id)) return;
+    unkept.delete(id);
     void runNote(HOME, project || null, ["delete", id], removeNote).then((reply) => reply.ok || (back(), showToast(failure(reply), { tone: "error" })));
   };
-  const timer = window.setTimeout(now, UNDO_MS);
   leaving.set(id, now);
   deletedNotes.add(id);
-  dropNotePin(id);
-  for (const { owner, tab } of allTabs()) if (tab.kind === "note" && tab.target === id) closeTab(owner, tab.id);
+  for (const { owner, tab } of tabs) closeTab(owner, tab.id);
   notifyBuckets();
-  return back;
+  // Gone for good once its Undo is.
+  toastManager.add({ title: `Deleted “${title || UNTITLED_NOTE}”`, type: "neutral", timeout: UNDO_MS, data: { actions: [{ label: "Undo", run: back }] }, onClose: now });
 }
 
 const kept = (row: NoteRow) => !deletedNotes.has(row.id);

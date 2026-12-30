@@ -68,9 +68,6 @@ export const findPagePin = (pins: readonly Pin[], page: AppPagePinId): PagePin |
 export const findWebPin = (pins: readonly Pin[], url: string): WebPin | undefined =>
   pins.find((pin): pin is WebPin => pin.kind === "web" && pin.url === url);
 
-export const findNotePin = (pins: readonly Pin[], project: string, note: string): NotePin | undefined =>
-  pins.find((pin): pin is NotePin => pin.kind === "note" && pin.project === project && pin.note === note);
-
 /** The top tiles' words: favorites, never "pin", which is a space's pinned chats, projects and folders. */
 export const PIN_WORDS = {
   unpin: "Remove from favorites",

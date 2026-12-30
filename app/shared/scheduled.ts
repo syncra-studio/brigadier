@@ -96,7 +96,7 @@ export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string; wh
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (at: Date) => `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 const startOfDay = (at: number) => new Date(at).setHours(0, 0, 0, 0);
-const dayDiff = (at: number, now: number) => Math.round((startOfDay(at) - startOfDay(now)) / 86_400_000);
+export const dayDiff = (at: number, now: number) => Math.round((startOfDay(at) - startOfDay(now)) / 86_400_000);
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** "today", "tomorrow", "yesterday", "Monday" within the week, else "18 Dec". */

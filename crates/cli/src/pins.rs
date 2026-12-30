@@ -11,7 +11,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+mod notes;
 mod valid;
+pub(crate) use notes::{add_note, drop_note, notes, take_old};
 pub use valid::check_pin_id;
 use valid::validate;
 
@@ -293,13 +295,6 @@ fn reply(saved: &Saved) -> Value {
     json!({"ok": true, "rev": saved.rev, "pins": saved.pins})
 }
 
-pub(crate) fn drop_note(data: &Path, note: &str) -> io::Result<()> {
-    drop_where(
-        data,
-        |each| matches!(each, Pin::Note { note: id, .. } if id == note),
-    )
-}
-
 /// Whether a session or one of its tabs is pinned; pins that can't be read say yes.
 pub(crate) fn has_session(data: &Path, session: &str) -> bool {
     read(data).map_or(true, |loaded| {
@@ -374,6 +369,7 @@ fn drop_matching(
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args.len() == 1 {
+        notes::take_all_old(data);
         return Ok(reply(&read(data)?.saved));
     }
     let _lock = projects::lock(data, "pins.lock")?;

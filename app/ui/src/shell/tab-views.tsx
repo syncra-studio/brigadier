@@ -186,7 +186,7 @@ export function TabbedMain({ owner, children }: { owner: string; children: React
                 ) : tab.kind === "actions" ? (
                   <Actions owner={owner} />
                 ) : tab.kind === "note" ? (
-                  <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} tabId={tab.id} active={tab.id === active} />
+                  <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} active={tab.id === active} />
                 ) : tab.kind === "browser" ? (
                   <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "workers" || tab.kind === "subagents" ? (

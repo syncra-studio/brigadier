@@ -20,7 +20,7 @@ export function QuickButtons() {
     openSettings("simulators");
   };
   const buttons = [
-    { name: "Note", Icon: StickyNote, ink: PAGE_LOOKS.notes.ink, run: newNote },
+    { name: "Note", Icon: StickyNote, ink: PAGE_LOOKS.notes.ink, run: () => newNote() },
     { name: "Schedule", Icon: Clock, ink: PAGE_LOOKS.scheduled.ink, run: newSchedule },
     { name: "Browser", Icon: Globe, ink: "text-group-blue", run: () => openTab(HOME, "new") },
     { name: "Simulator", Icon: Phone, ink: "text-group-indigo", run: simulator },

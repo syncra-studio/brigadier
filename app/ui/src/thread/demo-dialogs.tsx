@@ -10,7 +10,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../compo
 import { showToast } from "../components/toast";
 import { useRerun } from "../landing/action-run";
 import { AskLink } from "../mockup/card";
-import { NotesColumn } from "../note/list";
 import { openRemoveProject } from "../projects/remove";
 import { DeleteAsk as ScheduleAsk } from "../scheduled/delete";
 import type { Held, Ran } from "../scheduled/state";
@@ -184,20 +183,6 @@ function Revoke({ state }: Shown) {
   return there && <DeviceRow device={state === "away" ? { ...PHONE, seen: NOW - 2 * DAY } : PHONE} off={false} away remote={remote} load={async () => {}} />;
 }
 
-const listed = (id: string, title: string, preview: string, pinned = false) => ({ id, title, name: title, head: title, preview, at: NOW - DAY, pinned, match: null });
-function DeleteNote() {
-  const [notes, set] = useState([listed("n-1", "Harbour ideas", "Show the next high tide first", true), listed("n-2", "Launch list", "Icon, name, first page")]);
-  const [renaming, rename] = useState<string | null>(null);
-  const drop = (gone: string) => set((was) => was.filter((each) => each.id !== gone));
-  useRun("note list", () => ({ notes }));
-  const run = async (args: readonly string[]) => (args[0] === "delete" && drop(args[1]!), { ok: true, notes });
-  return (
-    <div className="flex h-60 w-64">
-      <NotesColumn key={notes.length} note="n-0" project="p-demo" run={run as never} renaming={renaming} onRenaming={rename} onOpen={() => {}} onNew={() => {}} onRenameOpen={() => {}} onDeleteOpen={() => {}} />
-    </div>
-  );
-}
-
 const secret = (id: string, kind: VaultItem["kind"], label: string, username = ""): VaultItem => ({ id, kind, label, origin: `https://${id}.example.com`, site: `${id}.example.com`, username, hasTotp: false, source: "Brigadier", updatedAtMs: NOW - DAY });
 const VAULT = { items: [secret("harbour", "login", "Harbour office", "sam@example.com"), secret("weather", "secret", "Weather key")], passkeys: [{ id: "pk-1", rpId: "tides.example", rpName: "Tides", origin: "https://tides.example", userName: "sam@example.com", userDisplayName: "Sam", createdAtMs: NOW - 9 * DAY, lastUsedMs: NOW - DAY }] as VaultPasskey[] };
 const GRANTS = [{ id: "g-1", itemId: "harbour", label: "Harbour office", site: "harbour.example.com", lastUsedMs: NOW - DAY }];
@@ -276,7 +261,6 @@ export const confirms: Group = {
     { name: "Remove a plugin", when: "On the Extensions page, when you press Remove.", states: [["server", "A server"], ["skill", "A skill"]], Show: RemovePlugin },
     { name: "Switch on a project’s own server", when: "On the Extensions page, when the server comes from the project’s files, not from you.", Show: StartPlugin },
     { name: "Remove a phone", when: "In Settings, Connections, when you press Revoke beside a phone.", states: [["now", "Connected"], ["away", "Away"], FAILS], Show: Revoke },
-    { name: "Delete a note", when: "When you pick Delete in a note’s menu, in the list beside the open note.", Show: DeleteNote },
     { name: "Change agent at a limit", when: "In the menu at the foot of the sidebar, when you set At limit to change agent.", Show: () => <StatusButton /> },
     { name: "Remove an account", when: "On an agent’s page in Settings, Providers, when you remove one of its accounts.", wide: true, Show: () => <ProvidersPage detail="agent-a" /> },
     { name: "Passwords and passkeys", when: "In Settings, when you open the vault. Delete asks first.", Show: Vault },

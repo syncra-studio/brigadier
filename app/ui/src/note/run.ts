@@ -7,11 +7,11 @@ import { daemonRun } from "../session/composer";
 import { HOME, pageOf } from "../shell/tab-store";
 import { readPins } from "../sidebar/pin-store";
 
-// What changed a note, so each other view of it reads it again: its tab, the notes column, the New tab [D922].
+// What changed a note, so each other view of it reads it again: its tab, the Notes page [D922].
 // `to`: the project it's on its way to ("" for none), told as the move starts; both projects are told again once it lands or not.
 type NoteChange = { note: string; project: string | null; owner: string; to?: string };
 const listeners = new Set<(change: NoteChange, from: unknown) => void>();
-const CHANGES = new Set(["write", "rename", "pin", "delete"]);
+const CHANGES = new Set(["write", "rename", "delete"]);
 
 /** Calls `listener` for every change to a note, whoever makes it, until what it returns is called. */
 export function onNoteChange(listener: (change: NoteChange, from: unknown) => void): () => void {
