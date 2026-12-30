@@ -131,6 +131,29 @@ impl DerefMut for Run {
     }
 }
 
+/// A run whose folder others use at the same time, as a session's writers do: the files its launch
+/// makes for itself alone go in one of its own (`opts["own_dir"]`), gone when this is.
+pub(crate) struct Apart {
+    pub run: Run,
+    dir: PathBuf,
+}
+
+impl Apart {
+    pub fn new(run: &Run) -> std::io::Result<Apart> {
+        let id = brigadier_frames::system::uuid();
+        let (mut run, dir) = (run.clone(), run.dir.join(format!("launch-{id}")));
+        std::fs::create_dir_all(&dir)?;
+        (run.opts).insert("own_dir".into(), dir.display().to_string());
+        Ok(Apart { run, dir })
+    }
+}
+
+impl Drop for Apart {
+    fn drop(&mut self) {
+        let _ = crate::os::remove_tree(&self.dir);
+    }
+}
+
 /// The check: `agent`'s `model` (None: its default) at `effort` (None: the model's default), run in
 /// the folder `cwd`; the rule's words refusing it, else what the rules make of it.
 pub type Check = fn(&Path, &str, &str, Option<&str>, Option<&str>) -> Result<Ruled, String>;

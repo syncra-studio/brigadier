@@ -1,21 +1,17 @@
 //! Antigravity CLI launch config, stdin commands for its ACP helper, and skills.
 
-use super::super::{Delivery, base_env, cli_home, denied, files, stopped};
+use super::super::setup::set_env;
+use super::super::{Adapter, Delivery, base_env, cli_home, denied, files, own_home, stopped};
 use crate::Run;
-use brigadier_frames::system::{home_path, s};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// Environment for `agy acp`: disables background self-update, and keeps extra Brigadier accounts
 /// strictly in file-backed storage under `GEMINI_HOME` so they don't collide with the OS keyring
-/// or inherit the host shell's `GEMINI_API_KEY`.
+/// or take the terminal's `GEMINI_API_KEY`.
 pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
-    let keys: Vec<String> = if spec.account.is_some() {
-        vec!["GEMINI_HOME".into()]
-    } else {
-        vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
-    };
-    let mut env = base_env(spec, exe, &keys);
+    let mut env = base_env(spec, exe, &super::Antigravity.login_keys(spec));
     set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     // Its own compaction no later than ours, in tokens [D31].
     let cap = crate::rebirth::net(spec, "antigravity").to_string();
@@ -48,8 +44,13 @@ pub fn usage_env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
         if let Some(parent) = dst.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Some(src) = token {
-            let _ = std::fs::copy(&src, &dst);
+        if let Some(new) = token.and_then(|src| std::fs::read(src).ok()) {
+            // Whole or not at all: another `agy` may be reading it.
+            if std::fs::read(&dst).ok().as_ref() != Some(&new) {
+                let id = brigadier_frames::system::uuid();
+                let tmp = dst.with_file_name(format!(".{id}.tmp"));
+                let _ = brigadier_frames::atomic::write_atomic_private(&dst, &tmp, &new);
+            }
         } else {
             let _ = std::fs::remove_file(&dst);
         }
@@ -71,14 +72,6 @@ pub(super) fn own(home: &Path, name: &str) -> Option<PathBuf> {
 
 fn has_env(env: &[(String, String)], key: &str) -> bool {
     env.iter().any(|(k, _)| k.eq_ignore_ascii_case(key))
-}
-
-fn set_env(env: &mut Vec<(String, String)>, key: &str, val: &str) {
-    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
-        *v = val.into();
-    } else {
-        env.push((key.into(), val.into()));
-    }
 }
 
 #[cfg(target_os = "linux")]
@@ -365,7 +358,7 @@ pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
             folders.push((anc.join(".agent/skills"), String::new()));
         }
     }
-    let home = run.map_or_else(|| home_path(".gemini"), |sp| cli_home(sp, ".gemini", ""));
+    let home = run.map_or_else(|| own_home(".gemini"), |sp| cli_home(sp, ".gemini", ""));
     folders.push((home.join("config/skills"), String::new()));
     folders.push((home.join("antigravity-cli/skills"), String::new()));
     list.extend(files::skills_in(folders));

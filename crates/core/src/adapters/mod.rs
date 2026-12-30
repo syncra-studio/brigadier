@@ -22,7 +22,7 @@ pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
     SKIPPED, account_connectors, change, counts, denied, drop_lines, own_file, own_home, pages,
-    question, repeat, stopped, under, up_to_repo, user_hooks, who,
+    question, repeat, share, stopped, under, up_to_repo, user_hooks, who,
 };
 pub use model::{
     Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, map_effort,
@@ -43,9 +43,12 @@ pub struct Accounts {
     pub var: &'static str,
     /// Its default home under HOME, the computer's own login.
     pub home: &'static str,
-    /// Entries of the default home linked into each account's home, so a conversation resumes on
-    /// any account: history and instructions, never a credential.
+    /// Folders of the main setup linked into the home of each account added in Brigadier, its
+    /// history first, so a conversation resumes on any account; made there when missing.
     pub links: &'static [&'static str],
+    /// The user's instructions, settings, hooks and plugins there, linked where they have them;
+    /// never a credential.
+    pub shared: &'static [&'static str],
     /// The company whose terms the warning names.
     pub vendor: &'static str,
     /// Its own sign-in and sign-out, as arguments to its binary, run with `var` set.
@@ -156,12 +159,13 @@ pub trait Adapter: Sync {
     fn sign_in_args(&self, _spec: &Run) -> Vec<String> {
         vec![]
     }
-    /// Environment for `sign_in` on `spec`; defaults to `base_env` with `self.keys()`.
+    /// Environment for `sign_in` on `spec`; defaults to `base_env`.
     fn sign_in_env(&self, spec: &Run, exe: &Path) -> Vec<(String, String)> {
-        base_env(spec, exe, &self.keys())
+        base_env(spec, exe, &self.login_keys(spec))
     }
-    /// Credential variables it reads, passed on from the login shell, never stored or logged.
-    fn keys(&self) -> Vec<String> {
+    /// The terminal's variables its CLI would sign in with in place of the account `spec` runs on:
+    /// the only ones it never gets.
+    fn login_keys(&self, _spec: &Run) -> Vec<&'static str> {
         vec![]
     }
     /// Why a worker on it runs without the guard that keeps it in its own worktree, for its start
@@ -422,7 +426,7 @@ pub trait Adapter: Sync {
     fn user_rules(&self) -> Vec<PathBuf>;
     /// Its plugins on at `spec`'s home: id (`<plugin>@<marketplace>`), folder, manifest in it.
     fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)>;
-    /// Whether its CLI keeps notes of its own between chats, which the `memory` setting turns on.
+    /// Whether its CLI keeps notes of its own between chats that the `memory` setting turns on and off.
     fn keeps_memory(&self) -> bool {
         true
     }

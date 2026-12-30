@@ -98,8 +98,11 @@ impl Adapter for Antigravity {
         control::env(spec, exe)
     }
 
-    fn keys(&self) -> Vec<String> {
-        vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
+    fn login_keys(&self, spec: &Run) -> Vec<&'static str> {
+        match spec.account {
+            Some(_) => vec!["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+            None => vec![],
+        }
     }
 
     fn can_ask_once(&self) -> bool {
@@ -133,7 +136,8 @@ impl Adapter for Antigravity {
         Some(Accounts {
             var: "GEMINI_HOME",
             home: ".gemini",
-            links: &["AGENTS.md", "GEMINI.md", "config"],
+            links: &["config"],
+            shared: &["AGENTS.md", "GEMINI.md"],
             vendor: "Google",
             sign_in: &["acp", "--login"],
             sign_out: &[],
@@ -246,6 +250,11 @@ impl Adapter for Antigravity {
     fn user_rules(&self) -> Vec<PathBuf> {
         let home = shell_home("GEMINI_HOME", ".gemini");
         vec![home.join("AGENTS.md"), home.join("GEMINI.md")]
+    }
+
+    /// Its notes can't be switched off, so the `memory` setting has no say.
+    fn keeps_memory(&self) -> bool {
+        false
     }
 
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {

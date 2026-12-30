@@ -53,7 +53,7 @@ pub(super) fn list(server: &Server, dir: &str) {
 fn file(dir: &str, name: &str) -> Option<std::path::PathBuf> {
     let roots =
         super::super::files::up_to_repo(std::path::Path::new(dir)).map(|d| d.join(".opencode"));
-    let roots = roots.chain([home_path(".config/opencode")]);
+    let roots = roots.chain([super::config_home()]);
     let mut files =
         roots.flat_map(|r| ["command", "commands"].map(|f| r.join(f).join(format!("{name}.md"))));
     files.find(|f| !name.is_empty() && f.is_file())
@@ -64,7 +64,7 @@ fn file(dir: &str, name: &str) -> Option<std::path::PathBuf> {
 /// from [D565].
 pub(super) fn mcp_servers(folder: &std::path::Path) -> Vec<Value> {
     let names = ["opencode.jsonc", "opencode.json"];
-    let dirs = [folder.to_path_buf(), home_path(".config/opencode")];
+    let dirs = [folder.to_path_buf(), super::config_home()];
     let files = dirs.iter().flat_map(|d| names.map(|n| d.join(n)));
     let mut all = vec![];
     for file in files {

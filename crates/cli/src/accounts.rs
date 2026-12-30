@@ -8,7 +8,7 @@ use brigadier_core::adapters::{self, Adapter, probe_as};
 use brigadier_core::{self as core, Run, SETUP, Spec, account::account_slot, account_home};
 use brigadier_frames::system;
 use serde_json::{Value, json};
-use std::{fs, io, path::Path, sync::Mutex};
+use std::{fs, io, path::Path};
 
 mod link;
 mod list;
@@ -23,8 +23,6 @@ pub(crate) use start::{
     session_label, starting, tell, told,
 };
 
-static STORE: Mutex<()> = Mutex::new(());
-
 /// `accounts.json`: the extra accounts, whether agents
 /// switch, when each account last hit a limit, for every model or one (`model_key`), and when that
 /// resets (`limited_at`, `limited`), when one ended its plan or ran out of credits, or that mark was
@@ -36,9 +34,10 @@ pub(crate) fn load(data: &Path) -> Value {
     shaped(core::library::saved(&data.join("accounts.json")).unwrap_or_default())
 }
 
-/// `load`, to be changed and saved again: held from other changes until the guard drops.
-pub(crate) fn change(data: &Path) -> io::Result<(std::sync::MutexGuard<'static, ()>, Value)> {
-    let one = STORE.lock().unwrap();
+/// `load`, to be changed and saved again: held from other changes, any process's, until the file
+/// drops.
+pub(crate) fn change(data: &Path) -> io::Result<(fs::File, Value)> {
+    let one = core::projects::lock(data, "accounts.lock")?;
     let v = core::library::saved(&data.join("accounts.json"))?;
     Ok((one, shaped(v)))
 }
@@ -273,6 +272,7 @@ pub(crate) fn find(data: &Path, id: &str) -> io::Result<(&'static dyn Adapter, S
 }
 
 /// Makes the account's home (0700) with its history links, then opens its sign-in, the setup's own.
+/// One that fails leaves nothing behind.
 fn add(
     data: &Path,
     a: &dyn Adapter,
@@ -294,36 +294,25 @@ fn add(
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
     folder.create(&home)?;
-    let main = adapters::own_home(acc.home);
-    for link in acc.links {
-        let target = main.join(link);
-        // A history folder the CLI hasn't made yet is made now, so the account writes into it.
-        if !link.contains('.') {
-            fs::create_dir_all(&target)?;
-        }
-        if target.exists() {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&target, home.join(link))?;
-            // A folder by junction, a file by hard link: neither needs Developer Mode. A CLI that
-            // saves a shared file by rename leaves that account its own copy (port.md).
-            #[cfg(windows)]
-            match target.is_dir() {
-                true => brigadier_core::os::junction(&target, &home.join(link))?,
-                false => fs::hard_link(&target, home.join(link))?,
-            }
-        }
-    }
-    {
+    let listed = adapters::share(acc.var, &home).and_then(|()| {
         let (_one, mut v) = change(data)?;
         let name: String = name.unwrap_or("").trim().chars().take(60).collect();
         v["accounts"]
             .as_array_mut()
             .unwrap()
             .push(json!({"id": id, "agent": a.name(), "name": name, "new": true}));
-        save(data, &v)?;
+        save(data, &v)
+    });
+    if let Err(e) = listed {
+        let _ = fs::remove_dir_all(&home);
+        return Err(e);
     }
     let run = sign_in_id(a.name(), &id);
-    let mut reply = setup::start(data, a, &run, "sign-in", Some(&id), (cols, rows))?;
+    let started = setup::start(data, a, &run, "sign-in", Some(&id), (cols, rows));
+    if started.is_err() {
+        let _ = remove_with(data, &id, false, true);
+    }
+    let mut reply = started?;
     reply["account"] = id.into();
     Ok(reply)
 }
@@ -401,7 +390,7 @@ fn take_away(
         match (c["kept_apart"] == true, a.accounts(), a.exe()) {
             (true, Some(acc), Some(exe)) if !acc.sign_out.is_empty() => {
                 let spec = on_account(a, data, id, "");
-                let out = probe_as(&spec, &exe, &home, &a.keys(), acc.sign_out, 30)
+                let out = probe_as(&spec, &exe, &home, &a.login_keys(&spec), acc.sign_out, 30)
                     .map_err(io::Error::other)?;
                 if !out.status.success() {
                     let said = String::from_utf8_lossy(&out.stderr).trim().to_string();

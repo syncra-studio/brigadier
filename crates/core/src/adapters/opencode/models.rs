@@ -51,11 +51,6 @@ pub(super) fn dial(
     Ok((out, server))
 }
 
-/// The variables its providers' keys are read from, as its last check found them.
-pub(super) fn keys_file() -> PathBuf {
-    crate::data_dir().join("agents/opencode.keys")
-}
-
 /// Where a check runs its commands: `cwd`, but an empty folder of ours for the home folder. Its
 /// server watches the folder it's in, and a watch on home has macOS ask for Desktop, Documents,
 /// Downloads and Photos.
@@ -71,7 +66,7 @@ pub(super) fn folder(cwd: &Path) -> Result<PathBuf, String> {
 /// Runs one command alone, once per version, before any go side by side: the first makes or
 /// changes its database, and two at once break each other there. Every check waits for it, in
 /// whichever of our processes it runs.
-pub(super) fn settle(exe: &Path, cwd: &Path, keys: &[String], version: &str) -> Result<(), String> {
+pub(super) fn settle(exe: &Path, cwd: &Path, version: &str) -> Result<(), String> {
     let dir = crate::data_dir().join("agents");
     let mark = dir.join("opencode.settled");
     let settled = || std::fs::read_to_string(&mark).is_ok_and(|v| v == version);
@@ -85,7 +80,7 @@ pub(super) fn settle(exe: &Path, cwd: &Path, keys: &[String], version: &str) -> 
     if settled() {
         return Ok(());
     }
-    let ask = || control::probe(exe, cwd, keys, &["auth", "list", "--standalone"], 60);
+    let ask = || control::probe(exe, cwd, &["auth", "list", "--standalone"], 60);
     let mut out = ask()?;
     // The user's own OpenCode, started just now, can still break the first.
     if !out.status.success() {
@@ -117,10 +112,9 @@ pub(super) fn filled(
 pub(super) fn list(
     exe: &Path,
     cwd: &Path,
-    keys: &[String],
     local: &impl Fn(&str) -> bool,
 ) -> Result<Vec<ModelInfo>, String> {
-    let out = control::probe(exe, cwd, keys, &["models", "--standalone"], 30)?;
+    let out = control::probe(exe, cwd, &["models", "--standalone"], 30)?;
     if !out.status.success() {
         let said = [out.stdout, out.stderr].concat();
         return Err(String::from_utf8_lossy(&said).into_owned());
@@ -129,7 +123,7 @@ pub(super) fn list(
         .filter(|l| l.contains('/') && !l.contains(' '))
         .map(String::from)
         .collect();
-    let read = catalogue(exe, cwd, keys, &ids).unwrap_or_else(|e| {
+    let read = catalogue(exe, cwd, &ids).unwrap_or_else(|e| {
         eprintln!("OpenCode's models are known by their ids alone: {e}");
         Catalogue::default()
     });
@@ -161,11 +155,11 @@ struct Catalogue {
 }
 
 /// What a server of its own says of `ids`, once it holds them all or its time is up.
-fn catalogue(exe: &Path, cwd: &Path, keys: &[String], ids: &[String]) -> Result<Catalogue, String> {
+fn catalogue(exe: &Path, cwd: &Path, ids: &[String]) -> Result<Catalogue, String> {
     let mut command = Command::new(exe);
     command
         .env_clear()
-        .envs(control::probe_env(exe, keys))
+        .envs(control::probe_env(exe))
         .current_dir(cwd)
         .stderr(Stdio::null());
     let password = uuid();
@@ -235,9 +229,6 @@ fn ask(server: &http::Server, ids: &[String]) -> Result<Catalogue, String> {
         }
         thread::sleep(Duration::from_millis(200));
     };
-    if let Ok(v) = get("/api/integration") {
-        keep_keys(&v);
-    }
     let default = get("/api/model/default").ok();
     Ok(Catalogue {
         models,
@@ -246,26 +237,6 @@ fn ask(server: &http::Server, ids: &[String]) -> Result<Catalogue, String> {
             .filter(|v| v["data"].is_object())
             .map(|v| of(&v["data"])),
     })
-}
-
-/// The API-key variables its providers read, kept for its next launch's environment. Other variables
-/// they name (a cloud's credentials, a GitHub token) are other tools' too, so they aren't passed on.
-fn keep_keys(integrations: &Value) {
-    let methods = (integrations["data"].as_array().into_iter().flatten())
-        .flat_map(|i| i["methods"].as_array().into_iter().flatten())
-        .flat_map(|m| m["names"].as_array().into_iter().flatten());
-    let mut names: Vec<&str> = (methods.filter_map(Value::as_str))
-        .filter(|n| n.ends_with("_API_KEY"))
-        .collect();
-    names.sort();
-    names.dedup();
-    let (path, text) = (keys_file(), names.join("\n"));
-    if !names.is_empty() && std::fs::read_to_string(&path).ok().as_ref() != Some(&text) {
-        let _ = std::fs::create_dir_all(path.parent().unwrap());
-        if let Err(e) = crate::write_atomic(&path, text.as_bytes()) {
-            eprintln!("OpenCode's key names weren't kept: {e}");
-        }
-    }
 }
 
 /// How the user's sign-in pays for running a model in OpenCode: local servers and zero-cost

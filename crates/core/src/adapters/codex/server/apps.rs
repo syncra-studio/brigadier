@@ -52,7 +52,7 @@ impl Server {
         command
             .args(["app-server", "-c", "features.apps=true"])
             .env_clear()
-            .envs(base_env(spec, &exe, &codex.keys()))
+            .envs(base_env(spec, &exe, &codex.login_keys(spec)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());

@@ -1,8 +1,8 @@
 //! What `claude update` would install, as the old app read it: npm's version on its release
 //! channel, within what its settings allow.
 
-use crate::adapters::setup::npm_latest;
-use brigadier_frames::system::{home_path, newer};
+use crate::adapters::{own_home, setup::npm_latest};
+use brigadier_frames::system::newer;
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -22,7 +22,7 @@ pub(super) fn latest() -> Option<String> {
         "/Library/Application Support/ClaudeCode/managed-settings.json"
     };
     let managed = read(managed.into());
-    let both = [managed, read(home_path(".claude/settings.json"))];
+    let both = [managed, read(own_home(".claude").join("settings.json"))];
     let off = |v: &Value| {
         v["env"]["DISABLE_UPDATES"]
             .as_str()

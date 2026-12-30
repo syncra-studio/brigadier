@@ -77,7 +77,7 @@ pub(crate) fn start(
             argv.extend(a.sign_in_args(&run));
             a.sign_in_env(&run, &exe)
         } else {
-            adapters::base_env(&run, &exe, &a.keys())
+            adapters::base_env(&run, &exe, &a.login_keys(&run))
         };
         (argv, env)
     } else {

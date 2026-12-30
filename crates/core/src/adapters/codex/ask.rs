@@ -1,6 +1,6 @@
 //! One-shot non-interactive Codex prompt (`Adapter::ask_once`) for hand-off retrieval/selection.
 
-use super::super::base_env;
+use super::super::{Adapter, base_env};
 use crate::Run;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -60,7 +60,7 @@ pub fn ask_once(
         .arg(dir)
         .arg("-")
         .env_clear()
-        .envs(base_env(spec, exe, &[]))
+        .envs(base_env(spec, exe, &super::Codex.login_keys(spec)))
         .current_dir(dir);
     let out = brigadier_frames::system::run_fed(&mut run, secs, stop, Some(text))?;
     let stdout = String::from_utf8_lossy(&out.stdout);

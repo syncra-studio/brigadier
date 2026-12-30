@@ -54,7 +54,7 @@ fn rules(spec: &Run) -> (String, Vec<String>, Option<usize>) {
     let mut names = vec!["AGENTS.override.md", "AGENTS.md"];
     names.extend(fallbacks.iter().map(String::as_str));
     // Off, the project's files are left out and Codex reads none (`project_doc_max_bytes=0`); its
-    // global AGENTS.md it always reads, only the files it links are left out [D26].
+    // global AGENTS.md goes with the home it is started on (`home::own`) [D26].
     let on = crate::writer::switch;
     let own = match on("project_rules") {
         true => rules::project(&cwd, &names),

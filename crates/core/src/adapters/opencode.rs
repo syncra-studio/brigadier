@@ -14,6 +14,7 @@ mod record;
 mod rewind;
 mod server;
 
+use super::setup::set_env;
 use super::{
     Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, ModelInfo, Retune, Rewound,
     base_env, version,
@@ -31,18 +32,41 @@ pub struct OpenCode;
 /// Providers that run on this Mac: OpenCode finds their servers by itself [D68].
 const LOCAL: [&str; 3] = ["ollama", "lmstudio", "vllm"];
 
+/// Its folder under the variable, as the user's terminal has it, else `default` under HOME.
+fn own_folder(var: &str, default: &str) -> PathBuf {
+    (super::setup::login().vars.get(var).map(PathBuf::from))
+        .unwrap_or_else(|| home_path(default))
+        .join("opencode")
+}
+
+/// The user's own config folder.
+fn config_home() -> PathBuf {
+    (super::setup::login()
+        .vars
+        .get("OPENCODE_CONFIG_DIR")
+        .map(PathBuf::from))
+    .unwrap_or_else(|| own_folder("XDG_CONFIG_HOME", ".config"))
+}
+
+/// The user's own data folder, with its database.
+fn data_home() -> PathBuf {
+    own_folder("XDG_DATA_HOME", ".local/share")
+}
+
 impl OpenCode {
     fn env(&self, spec: &Run) -> Vec<(String, String)> {
-        let mut env = base_env(spec, &self.exe().unwrap_or_default(), &self.keys());
+        let mut env = base_env(spec, &self.exe().unwrap_or_default(), &[]);
         // Keep credentials in its normal database; even output missed during a stream drop is
         // session-owned and removed on delete [D35, D89].
-        let db = home_path(".local/share/opencode/opencode.db");
+        let db = data_home().join("opencode.db");
         let paths = [
             ("XDG_DATA_HOME", spec.dir.join("runtime")),
             ("XDG_STATE_HOME", spec.dir.join("state")),
             ("OPENCODE_DB", db),
         ];
-        env.extend(paths.map(|(key, path)| (key.into(), path.display().to_string())));
+        for (key, path) in paths {
+            set_env(&mut env, key, &path.display().to_string());
+        }
         // The commit style the message writer follows, so the agent's own commits match [D1029], and the `brigadier` line [D2025]:
         // an instructions file in the session's folder, given as inline config, which OpenCode
         // merges with the user's own and loads beside AGENTS.md.
@@ -58,7 +82,7 @@ impl OpenCode {
         if let Err(e) = std::fs::write(&style, crate::agent::standing(spec, &rules)) {
             eprintln!("OpenCode wasn't given its rules: {e}");
         }
-        env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
+        set_env(&mut env, "OPENCODE_CONFIG_CONTENT", &config.to_string());
         env
     }
 
@@ -150,28 +174,6 @@ impl Adapter for OpenCode {
         true
     }
 
-    /// The variables its providers' keys are read from, as its last check found them, and the ones
-    /// people most often use with it; a saved account wins over a variable.
-    fn keys(&self) -> Vec<String> {
-        let kept = std::fs::read_to_string(models::keys_file()).unwrap_or_default();
-        let usual = [
-            "ANTHROPIC_API_KEY",
-            "OPENAI_API_KEY",
-            "GOOGLE_GENERATIVE_AI_API_KEY",
-            "GOOGLE_API_KEY",
-            "GEMINI_API_KEY",
-            "OPENROUTER_API_KEY",
-            "GROQ_API_KEY",
-            "DEEPSEEK_API_KEY",
-            "MISTRAL_API_KEY",
-            "XAI_API_KEY",
-            "OPENCODE_API_KEY",
-        ];
-        (usual.into_iter().chain(kept.lines()))
-            .map(String::from)
-            .collect()
-    }
-
     fn can_ask_once(&self) -> bool {
         true
     }
@@ -191,7 +193,6 @@ impl Adapter for OpenCode {
             system,
             text,
             secs,
-            &self.keys(),
             stop,
         ))
     }
@@ -207,7 +208,7 @@ impl Adapter for OpenCode {
             ));
         }
         let text = |args: &[&str]| -> Result<String, String> {
-            let out = control::probe(exe, cwd, &self.keys(), args, 30)?;
+            let out = control::probe(exe, cwd, args, 30)?;
             let said = String::from_utf8_lossy(&out.stdout).into_owned();
             match out.status.success() {
                 true => Ok(said),
@@ -215,16 +216,16 @@ impl Adapter for OpenCode {
             }
         };
         let cwd = &models::folder(cwd)?;
-        models::settle(exe, cwd, &self.keys(), &version)?;
+        models::settle(exe, cwd, &version)?;
         // Each takes a second or two: asked side by side.
         let local = |id: &str| LOCAL.iter().any(|p| id.starts_with(&format!("{p}/")));
-        let (bin, at, keys) = (exe.to_path_buf(), cwd.clone(), self.keys());
-        let models = std::thread::spawn(move || models::list(&bin, &at, &keys, &local));
+        let (bin, at) = (exe.to_path_buf(), cwd.clone());
+        let models = std::thread::spawn(move || models::list(&bin, &at, &local));
         let ask = ["auth", "list", "--format", "json", "--standalone"];
         let auth = text(&ask);
         let models = models.join().map_err(|_| "model list panicked")?;
         let auth = auth.or_else(|_| text(&ask))?;
-        let models = models::filled(models, || models::list(exe, cwd, &self.keys(), &local))?;
+        let models = models::filled(models, || models::list(exe, cwd, &local))?;
         let auth: Value =
             serde_json::from_str(&auth[auth.find('[').unwrap_or(0)..]).unwrap_or_default();
         let saved: Vec<&str> = auth

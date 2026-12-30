@@ -51,12 +51,11 @@ pub const PEER_HEAD: &str = "[From session ";
 /// The line every session loads, its byte cap checked by `scripts/limits` [D2025].
 pub const LINE: &str = include_str!("agent-line.txt");
 
-pub use crate::standing::{COMMITS, HELP, LEAD, lead_only, standing};
+pub use crate::standing::{COMMITS, HELP, LEAD, standing};
 
 pub mod budget;
 mod limits;
 mod runs;
-use limits::bounded;
 pub use limits::{lower, rank, within};
 pub use runs::Runs;
 pub(crate) use runs::verb;
@@ -412,7 +411,7 @@ pub(crate) fn env(spec: &Spec) -> Option<(String, Vec<(String, String)>)> {
     vars.extend(windows);
     vars.extend(crate::ports::env(&spec.dir));
     vars.extend(browser_shim(spec).map(|shim| ("BROWSER".into(), shim)));
-    vars.extend(bounded(spec));
+    vars.extend(budget::env_vars());
     Some((me.parent()?.display().to_string(), vars))
 }
 
