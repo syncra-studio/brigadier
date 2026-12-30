@@ -110,7 +110,12 @@ export function useAgentSetup(list: Agent[] | undefined, online: unknown) {
  * doesn't ask it again; a new install, sign-in or account asks again [D626].
  */
 const asked = new Map<string, { standing: string; answer: Promise<Answer> }>();
-const standing = (agent: Agent) => JSON.stringify([agent.path, agent.version, agent.signed_in, agent.how, agent.plan, agent.logins, agent.models?.map((m) => m.id)]);
+const standing = (agent: Agent) => {
+  // Only the models its test runs on (test_prompt.rs): a list that grows by one it doesn't leaves the answer standing.
+  const own = agent.models?.filter((m) => !m.local) ?? [];
+  const tested = own.find((m) => m.default);
+  return JSON.stringify([agent.path, agent.version, agent.signed_in, agent.how, agent.plan, agent.logins, own.length > 0, tested?.id, tested?.efforts?.[0], agent.models?.find((m) => m.local)?.id]);
+};
 
 export function AgentsStep({
   plain = false,
