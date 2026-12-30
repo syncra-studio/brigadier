@@ -81,9 +81,9 @@ export function CheckAgainButton({ busy, label, onClick }: { busy: boolean; labe
 /**
  * A run's line while it goes, or why it failed, as the old app's Connect line and sign-in row drew it [D27, D29]: a
  * spinner (or the error mark), its words, Show output, then Cancel while it runs, Try again and Close once it failed;
- * under it, a sign-in's code field or device code. Its output stays folded unless asked for, the run fails, or the
- * agent's sign-in asks in its own prompt. `run` is the agent's own unless an added `account`'s is given. Nothing while
- * neither runs nor failed.
+ * under it, a sign-in's code field or device code. Its output stays folded unless asked for, the run fails without a
+ * reason in words, or the agent's sign-in asks in its own prompt. `run` is the agent's own unless an added `account`'s
+ * is given. Nothing while neither runs nor failed.
  */
 export function SetupLine({
   agent,
@@ -107,7 +107,7 @@ export function SetupLine({
   const problem = failed ?? runFailure(run, label);
   const text = problem ?? (run?.running ? setupWords(run, label) : null);
   if (!text) return null;
-  const output = run && (shown ?? (Boolean(run.prompts) || (problem !== null && !run.running)));
+  const output = run && (shown ?? (Boolean(run.prompts) || (problem !== null && !run.running && !run.reason && !run.error)));
   return (
     <div className={cx("flex min-w-0 flex-col gap-2", className)}>
       <div className="flex min-w-0 items-center gap-2">

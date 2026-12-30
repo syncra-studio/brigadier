@@ -84,12 +84,13 @@ pub fn run_state(data: &Path, id: &str, agent: Option<&dyn Adapter>) -> Value {
 /// A run's reason, in our words when there was no network: the downloader's own (curl, PowerShell)
 /// say nothing to most people.
 fn plain(reason: String) -> String {
-    const OFFLINE: [&str; 5] = [
+    const OFFLINE: [&str; 6] = [
         "could not resolve host",
         "failed to connect to",
         "couldn't connect to server",
         "remote name could not be resolved",
         "no such host is known",
+        "unable to connect to the remote server",
     ];
     let low = reason.to_lowercase();
     if OFFLINE.iter().any(|words| low.contains(words)) {
