@@ -180,7 +180,15 @@ pub fn run(
             return json!({"ok": true, "text": crate::browser::HELP});
         }
         Some("offer") if !help => return crate::offer::agent(data, me, args),
-        Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
+        Some("browser") => {
+            return crate::browser::agent(
+                data,
+                me,
+                &crate::routing::asked::without_asked(args),
+                here,
+            );
+        }
+        Some("sim") => return crate::sim::agent(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         Some("preview") if !help => return crate::preview::daemon(data, me, args),

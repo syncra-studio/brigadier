@@ -43,19 +43,6 @@ pub(super) fn elsewhere(data: &Path, me: &str, w: &super::Words) -> Option<Strin
     ))
 }
 
-/// `kept` (a lead's `args` without `--asked`) with the `--asked` it had put back past the verb,
-/// wherever it stood, for `elsewhere`.
-pub(crate) fn asked_back(args: &[String], mut kept: Vec<String>) -> Vec<String> {
-    let at = (args.iter().take_while(|a| *a != "--")).position(|a| a == "--asked");
-    let end = kept.len().min(2);
-    kept.splice(
-        end..end,
-        at.into_iter()
-            .flat_map(|i| args[i..].iter().take(2).cloned()),
-    );
-    kept
-}
-
 /// Whether `app` is a browser by its name.
 // shortcut: browsers by name; an address bar also tells one, once a read has seen it.
 pub(super) fn named(app: &str) -> bool {

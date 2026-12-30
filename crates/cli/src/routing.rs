@@ -31,7 +31,7 @@ mod words;
 pub(crate) use hold::{ask, due, held, real, refuses, stopped, stops, unbriefed};
 pub(crate) use jobs::{REVIEW, picked};
 pub(crate) use now::current_now;
-pub(crate) use off::{driver, on, review_on, worded};
+pub(crate) use off::{on, review_on, worded};
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, rooms, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
@@ -235,7 +235,7 @@ pub fn told(data: &Path, spec: &Spec) -> Ready {
         spec.lookups = lookups(data, all);
         spec.told.jobs = jobs::pairs(all);
         spec.told.rule_lines = rules::lines(data);
-        // Each by the words its own command looks its job up with (offer.rs, computer/agent.rs, sim.rs).
+        // The job for each, by the words its line has.
         let drives: [(&str, &[&str]); 3] = [
             ("browser", &["browser", "computer"]),
             ("computer-use", &["computer"]),

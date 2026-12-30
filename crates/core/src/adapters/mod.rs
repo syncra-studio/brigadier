@@ -23,7 +23,7 @@ pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
     SKIPPED, account_connectors, change, counts, denied, drop_lines, own_file, own_home, pages,
-    question, repeat, stopped, under, up_to_repo, user_hooks,
+    question, repeat, stopped, under, up_to_repo, user_hooks, who,
 };
 pub use model::{
     Access, Check, Limit, ModelInfo, Who, canonical_effort_rank, family, is_free_plan, map_effort,

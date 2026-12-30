@@ -1,13 +1,12 @@
 //! An agent's `brigadier computer …`: refused on Linux and on a device's window outside Brigadier,
-//! else handed to a worker where a chat's lead asks, else run (verbs.rs).
+//! else run (verbs.rs).
 
 use super::verbs;
 use brigadier_core::adapters::guard::device;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// An agent's `brigadier computer …`. A chat's lead hands it to a worker [D931]: refused here,
-/// as the words alone didn't hold [D941]; its help stays open. Linux has no helper: said first.
+/// An agent's `brigadier computer …`. Linux has no helper: said first.
 pub fn agent(
     data: &Path,
     me: &str,
@@ -15,18 +14,12 @@ pub fn agent(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
-    let help = match verbs::precheck(data, args) {
-        Ok(help) => help,
-        Err(no) => return no,
-    };
+    if let Some(no) = verbs::precheck(data, args) {
+        return no;
+    }
     if let Some(no) = outside(data, me, args) {
         return no;
     }
-    let use_ = ("Computer use", &["computer"][..]);
-    let args = &match crate::routing::asked::lead(data, me, use_, args, &|v| !help && v != "help") {
-        Ok(kept) => verbs::web::asked_back(args, kept), // the user named another browser
-        Err(no) => return no,
-    };
     verbs::agent(data, me, args, rows, here)
 }
 

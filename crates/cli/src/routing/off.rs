@@ -30,15 +30,6 @@ pub(crate) fn worded(text: &str, on: bool) -> String {
         .collect()
 }
 
-/// The `--job` a lead's start for driving takes, by the words its line has: none while Routing is
-/// off; None where the user has no job at all.
-pub(crate) fn driver(data: &Path, words: &[&str]) -> Option<String> {
-    match on(data) {
-        true => job_for(data, words).map(|j| format!("--job \"{j}\" ")),
-        false => Some(String::new()),
-    }
-}
-
 /// What a start that names no model runs on while Routing is off: `agent`'s default where another
 /// than the caller's is named, else the caller's own agent and model, at its effort unless one was
 /// asked for (`effort`).
