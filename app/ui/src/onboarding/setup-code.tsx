@@ -16,18 +16,18 @@ export const LINK = "font-medium underline hover:no-underline";
 export type SetupAction = "install" | "sign-in" | "update";
 /** Each agent whose run was asked for and hasn't answered yet, with which: one window-wide, so a view drawn again (the sidebar collapsed) or another of the same agent still knows. */
 export const startingRuns = store<Readonly<Record<string, SetupAction>>>({});
-/** Each agent whose code sign-in was started here: its page opens by itself, once. */
-const opensPage = new Set<string>();
+/** Only a sign-in started here can ask us to open its page, once. */
+const opensPage = new Map<string, "browser" | "code">();
 
 /** Starts an agent's install, sign-in or update. A sign-in goes by this computer's browser, or `byCode`: a one-time code entered on its page. */
 export async function startSetup(name: string, action: SetupAction, byCode = false): Promise<void> {
   startingRuns.set({ ...startingRuns.get(), [name]: action });
-  if (byCode) opensPage.add(name);
-  else opensPage.delete(name);
+  opensPage.delete(name);
   try {
     // Wide, so a link it prints stays on one line; fewer rows than its pane, as a picker drawn taller and then
     // shrunk to the pane shows its top lines twice, while one grown redraws clean.
-    await run(["setup", name, action, ...(action === "sign-in" && !byCode ? ["--browser"] : []), "--cols", "500", "--rows", "10"]);
+    const started = await run(["setup", name, action, ...(action === "sign-in" && !byCode ? ["--browser"] : []), "--cols", "500", "--rows", "10"]);
+    if (started.open_page || byCode) opensPage.set(name, byCode ? "code" : "browser");
     await checkOne(name, true);
   } finally {
     const { [name]: _, ...rest } = startingRuns.get();
@@ -45,7 +45,10 @@ export function SetupCode({ agent, label = agent.label, run, account, card = fal
   const page = run?.running ? run.code_page : null;
   const code = page ? run?.device_code : null;
   useEffect(() => {
-    if (page && code && !account && opensPage.delete(agent.name)) window.brigadier?.openLink(page);
+    if (page && !account && opensPage.get(agent.name) === (code ? "code" : "browser")) {
+      opensPage.delete(agent.name);
+      window.brigadier?.openLink(page);
+    }
   }, [page, code, account, agent.name]);
   if (run?.action === "sign-in" && runFailure(run, label) && agent.code_minutes && !account) return <BrowserSignIn name={agent.name} />;
   if (!run || !page) return null;
