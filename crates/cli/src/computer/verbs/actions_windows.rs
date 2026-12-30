@@ -184,7 +184,7 @@ fn execute(
                 );
                 return front_win::key_in_front(data, me, s, name, no, here);
             }
-            match front_win::bg_key(name, !s.secure.is_empty()) {
+            match front_win::bg_key(name, front_win::secret(data, me, s, here)?) {
                 Ok(req) => (format!("Pressed {name}"), req),
                 Err(no) => return front_win::key_in_front(data, me, s, name, no, here),
             }
@@ -219,9 +219,10 @@ fn execute(
         }
         "menu" => {
             let path = menu_path(w)?;
+            let no_paste = front_win::secret(data, me, s, here)?;
             (
                 format!("Chose {}", path.join(" > ")),
-                json!({"kind":"menu", "path":path, "no_paste":!s.secure.is_empty()}),
+                json!({"kind":"menu", "path":path, "no_paste":no_paste}),
             )
         }
         _ => unreachable!(),

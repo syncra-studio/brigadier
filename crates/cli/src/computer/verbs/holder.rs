@@ -7,7 +7,7 @@ pub(super) use ends::begun;
 pub(super) use stale::{after, fresh, stale};
 pub(super) use words::{doing, naming};
 
-mod ends;
+pub(in crate::computer) mod ends;
 mod stale;
 mod words;
 use brigadier_frames::log::now_ms;

@@ -227,7 +227,11 @@ fn send(
             // Unanswered by `until`, never waited past: logged; a caller gone early leaves it.
             Err(e) => {
                 verbs::timed(&tool, start.elapsed().as_millis());
-                if Instant::now() >= until {
+                if Instant::now() >= until && verbs::holder::ends::taken() {
+                    // A look from outside the line (a card's picture) never ends the helper under
+                    // the call that has the computer: that one's own wait does.
+                    lock(&HUB.link).waiting.remove(&id);
+                } else if Instant::now() >= until {
                     give_up(id);
                 } else if e == mpsc::RecvTimeoutError::Timeout {
                     UNANSWERED.with_borrow_mut(|u| u.push((id, until)));

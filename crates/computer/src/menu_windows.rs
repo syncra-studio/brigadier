@@ -14,7 +14,7 @@ pub(super) fn menu(app: &Target, p: &Value) -> Action {
         .collect();
     let mut matches = Vec::new();
     find_menu(root, by, &path, 0, &mut matches);
-    let [(menu, pos, id, label)] = matches.as_slice() else {
+    let [(menu, pos, id, pastes)] = matches.as_slice() else {
         if by.is_some() && matches.is_empty() {
             return Err(UNAVAILABLE);
         }
@@ -22,7 +22,7 @@ pub(super) fn menu(app: &Target, p: &Value) -> Action {
             "No unique enabled Windows menu command matches. Use a visible control or ask the user.",
         );
     };
-    if p["no_paste"] == true && label.trim().to_ascii_lowercase().starts_with("paste") {
+    if p["no_paste"] == true && *pastes {
         return Err("This window has a password field, so no pasting. Ask the user.");
     }
     let mut info = MENUINFO {
@@ -45,7 +45,7 @@ fn find_menu(
     by: Option<&str>,
     path: &[&str],
     depth: usize,
-    out: &mut Vec<(HMENU, u32, u32, String)>,
+    out: &mut Vec<(HMENU, u32, u32, bool)>,
 ) {
     if menu.is_null() || depth == 12 || out.len() > 1 {
         return;
@@ -90,7 +90,10 @@ fn find_menu(
                 None => rest.is_empty(),
             }
         {
-            out.push((menu, pos, item.wID, label));
+            // By its Ctrl+V too, which finds a paste item in any language.
+            let pastes = label.to_ascii_lowercase().contains("paste")
+                || shortcut.trim().to_ascii_lowercase().ends_with("+v");
+            out.push((menu, pos, item.wID, pastes));
         }
         if out.len() > 1 {
             break;
