@@ -2,11 +2,12 @@
 //! adapter's lines on stdin (each one HTTP request to its V2 API) and prints the server's events
 //! for that session as lines, with the result of each request that names an id [D222].
 
-use super::grants::{allow, grant, granted, inside, skipping};
-use super::http::Server;
+use super::grants::{allow, grant, granted, inside};
+use super::{events, http::Server};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::process::{self, Child};
 use std::sync::{Arc, Mutex};
 use std::{mem, thread, time::Duration};
@@ -121,13 +122,6 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     } else if c["title"].is_string() {
         ("PATCH", at(""), json!({"title": c["title"]}))
     } else if c["prompt"].is_object() || c["command"].is_object() {
-        // Under Ask, no turn runs that the user's saved rules would let skip an ask [D166, D266].
-        if let Some(why) = skipping(server, state) {
-            if let Some(id) = c["id"].as_str() {
-                say(json!({"type": "brigadier.reply", "data": {"id": id, "error": why}}));
-            }
-            return Ok(());
-        }
         match c["command"].is_object() {
             // Its own command, the rest of the message its text [D164].
             true => ("POST", at("/command"), c["command"].clone()),
@@ -313,14 +307,19 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
                 src["messageID"].as_str().unwrap_or(""),
                 src["id"].as_str().unwrap_or("")
             );
-            let command = (st.tools.get(&call))
-                .and_then(|t| t["input"]["command"].as_str())
-                .map(String::from);
+            let input = |k: &str| st.tools.get(&call).map(|t| t["input"][k].clone());
+            let (command, at) = (input("command"), input("workdir").unwrap_or_default());
+            let folder = Path::new(&st.dir).join(at.as_str().unwrap_or(""));
             if let Some(call) = (d["sessionID"].as_str()).and_then(|c| st.children.get(c)) {
                 v["data"]["parent"] = call.as_str().into();
             }
-            if let Some(command) = command {
-                v["data"]["command"] = command.into();
+            if let Some(command) = command.filter(Value::is_string) {
+                v["data"]["command"] = command;
+            }
+            (v["data"]["cwd"], v["data"]["workdir"]) = (folder.display().to_string().into(), at);
+            if (events::server(&v).into_iter().flatten()).any(crate::allowed::given) {
+                drop(st);
+                return allow(server, &v["data"]);
             }
             st.asked.insert(id, v["data"].clone());
         }

@@ -162,6 +162,25 @@ fn skill(
     ))
 }
 
+/// The files of the skills `msg` asks for, by a chip or typed at its start; a skill run's own one.
+pub(crate) fn followed(spec: &Spec, msg: &super::Message) -> Vec<PathBuf> {
+    if let Some(own) = spec.opts.get("skill") {
+        return vec![own.into()];
+    }
+    let typed = msg.text.trim_start().strip_prefix('/');
+    let typed = typed.filter(|_| msg.commands.is_empty());
+    let typed = typed.and_then(|t| t.split_whitespace().next());
+    let chips = msg.parts["parts"].as_array().into_iter().flatten();
+    let names: Vec<&str> = chips.filter_map(skill_of).chain(typed).collect();
+    if names.is_empty() {
+        return vec![];
+    }
+    let theirs = |k: &&Value| k["bundled"] != true && names.iter().any(|n| k["name"] == *n);
+    let all = crate::library::skills(spec);
+    let path = |k: &Value| k["path"].as_str().map(PathBuf::from);
+    all.iter().filter(theirs).filter_map(path).collect()
+}
+
 /// The skill a chip names.
 fn skill_of(part: &Value) -> Option<&str> {
     let id = part["id"].as_str().filter(|_| part["kind"] == "command");

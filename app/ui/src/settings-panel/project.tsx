@@ -28,7 +28,7 @@ import { useSettings } from "../settings/api";
 import { SpaceMark } from "../sidebar/space-mark";
 import { moveProject, useSpaces } from "../sidebar/spaces";
 import { fileManager } from "../../../shared/files";
-import { followWords, githubWords, loginOf, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
+import { allowedWords, followWords, githubWords, loginOf, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { plural } from "../../../shared/words";
 import { BLOCK, CARD, Failed, LINE, Login, NameField, PRESS, Profile, Row, Title, useFolders, useSave, useTyped } from "./parts";
 import { movedTo, panel } from "./store";
@@ -154,6 +154,18 @@ function Script({ field, label, words, value, className, onSave }: { field: stri
   );
 }
 
+/** One of a list, with its way out. */
+const Kept = ({ text, onRemove }: { text: string; onRemove: () => void }) => (
+  <span className="flex h-7 items-center justify-between gap-2 rounded-control bg-fill-subtle ps-2.5 pe-1 font-mono text-xs">
+    <span title={text} className="min-w-0 truncate">
+      {text}
+    </span>
+    <TooltipIconButton tooltip={`Remove ${text}`} size="icon-xs" onClick={onRemove}>
+      <X />
+    </TooltipIconButton>
+  </span>
+);
+
 function Secrets({ project, save }: Part) {
   const { label, line, placeholder } = PROJECT_WORDS.secrets;
   const [text, setText] = useState("");
@@ -166,14 +178,7 @@ function Secrets({ project, save }: Part) {
   return (
     <Block label={label} title={line} field="secrets">
       {project.include.map((each) => (
-        <span key={each} className="flex h-7 items-center justify-between gap-2 rounded-control bg-fill-subtle ps-2.5 pe-1 font-mono text-xs">
-          <span title={each} className="min-w-0 truncate">
-            {each}
-          </span>
-          <TooltipIconButton tooltip={`Remove ${each}`} size="icon-xs" onClick={() => keep(project.include.filter((of) => of !== each))}>
-            <X />
-          </TooltipIconButton>
-        </span>
+        <Kept key={each} text={each} onRemove={() => keep(project.include.filter((of) => of !== each))} />
       ))}
       <form className="flex gap-1.5" onSubmit={(event) => (event.preventDefault(), add())}>
         <Input aria-label="Secret file" placeholder={placeholder} spellCheck={false} value={text} onChange={(event) => setText(event.currentTarget.value)} />
@@ -188,11 +193,44 @@ function Secrets({ project, save }: Part) {
 const SETUP = ["prefix", "setup", "minutes", "background", "secrets"];
 const { default: MINUTES, unit } = PROJECT_WORDS.minutes;
 
-/** What each new worktree starts with, folded away with what it has said beside it. */
-function Setup({ project, save }: Part) {
+/** A card folded away with what it has said beside it; a search for one of its `fields` opens it. */
+function Folded({ label, title, has, fields, children }: { label: string; title?: string; has: string; fields: string[]; children: ReactNode }) {
   const asked = panel.use().field;
   const [more, setMore] = useState(false);
-  useEffect(() => void (asked && SETUP.includes(asked.name) && setMore(true)), [asked]);
+  useEffect(() => void (asked && fields.includes(asked.name) && setMore(true)), [asked]);
+  return (
+    <Collapsible open={more} onOpenChange={setMore} className={cx(CARD, "divide-y-0!")}>
+      <CollapsibleTrigger title={title} className={cx(LINE, PRESS)}>
+        <span className="flex-1 whitespace-nowrap">{label}</span>
+        {!more && <span className="min-w-0 truncate text-xs text-faint-foreground">{has}</span>}
+        <ChevronDown className={cx("size-icon-sm shrink-0 text-faint-foreground transition-transform", more && "rotate-180")} />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="flex flex-col divide-y divide-divider border-t border-divider">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** What the user allowed here from a card, each with its way back; an entry asks again from the next step on. */
+function AllowedHere({ project, save }: Part) {
+  const { label, line, none } = PROJECT_WORDS.allowed;
+  const all = project.allowed ?? [];
+  return (
+    <Folded label={label} title={line} has={all.length > 0 ? String(all.length) : "None"} fields={["allowed"]}>
+      <div data-field="allowed" className={BLOCK}>
+        {all.length === 0 && <span className="text-xs text-muted-foreground">{none}</span>}
+        {all.map((each) => (
+          <Kept key={each.id} text={allowedWords(project, each)} onRemove={() => save("allowed", { allowed: all.filter((of) => of !== each) }, ["--disallow", each.id])} />
+        ))}
+        <Failed field="allowed" className="" />
+      </div>
+    </Folded>
+  );
+}
+
+/** What each new worktree starts with. */
+function Setup({ project, save }: Part) {
   // With none of its own, a project's branches start with Settings › Git's prefix.
   const inherited = useSettings().value?.branch_prefix ?? PROJECT_WORDS.branchPrefix.default;
   const { branch_prefix: own = null, setup_minutes } = project;
@@ -201,31 +239,22 @@ function Setup({ project, save }: Part) {
   const standard = (setup_minutes ?? MINUTES) === MINUTES;
   const has = [project.setup && "script", project.background && "background", project.include.length > 0 && plural(project.include.length, "secret")].filter(Boolean).join(", ");
   return (
-    <Collapsible open={more} onOpenChange={setMore} className={cx(CARD, "divide-y-0!")}>
-      <CollapsibleTrigger className={cx(LINE, PRESS)}>
-        <span className="flex-1 whitespace-nowrap">Worktree setup</span>
-        {!more && <span className="min-w-0 truncate text-xs text-faint-foreground">{has || "None"}</span>}
-        <ChevronDown className={cx("size-icon-sm shrink-0 text-faint-foreground transition-transform", more && "rotate-180")} />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="flex flex-col divide-y divide-divider border-t border-divider">
-          <Row label={PROJECT_WORDS.branchPrefix.label} title={PROJECT_WORDS.branchPrefix.line} field="prefix" note={own === null ? "From Settings" : own === "" && PROJECT_WORDS.branchPrefix.none} reset={own !== null && `Use Settings' ${inherited || "none"}`} onReset={() => save("prefix", { branch_prefix: null }, ["--inherit-branch-prefix"])}>
-            <span className="w-36" {...prefix.field}>
-              <Input aria-label={PROJECT_WORDS.branchPrefix.label} placeholder={PROJECT_WORDS.branchPrefix.none} spellCheck={false} className={own === null ? "text-muted-foreground" : undefined} value={prefix.text} onChange={(event) => prefix.setText(event.currentTarget.value)} />
-            </span>
-          </Row>
-          <Script field="setup" label={PROJECT_WORDS.setup.label} words={PROJECT_WORDS.setup} value={project.setup} className="h-20" onSave={(setup) => save("setup", { setup }, ["--setup", setup])} />
-          <Row label={PROJECT_WORDS.minutes.label} title={PROJECT_WORDS.minutes.line} field="minutes" note={standard && "Default"} reset={!standard && `Back to ${MINUTES} minutes`} onReset={() => save("minutes", { setup_minutes: MINUTES }, ["--setup-minutes", String(MINUTES)])}>
-            <span className="w-18" {...minutes.field}>
-              <Input aria-label="Time limit in minutes" inputMode="numeric" value={minutes.text} onChange={(event) => minutes.setText(event.currentTarget.value)} />
-            </span>
-            <span className="text-muted-foreground">{unit}</span>
-          </Row>
-          <Script field="background" label="Then, in the background" words={PROJECT_WORDS.background} value={project.background ?? ""} className="h-16" onSave={(background) => save("background", { background }, ["--background", background])} />
-          <Secrets project={project} save={save} />
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+    <Folded label="Worktree setup" has={has || "None"} fields={SETUP}>
+      <Row label={PROJECT_WORDS.branchPrefix.label} title={PROJECT_WORDS.branchPrefix.line} field="prefix" note={own === null ? "From Settings" : own === "" && PROJECT_WORDS.branchPrefix.none} reset={own !== null && `Use Settings' ${inherited || "none"}`} onReset={() => save("prefix", { branch_prefix: null }, ["--inherit-branch-prefix"])}>
+        <span className="w-36" {...prefix.field}>
+          <Input aria-label={PROJECT_WORDS.branchPrefix.label} placeholder={PROJECT_WORDS.branchPrefix.none} spellCheck={false} className={own === null ? "text-muted-foreground" : undefined} value={prefix.text} onChange={(event) => prefix.setText(event.currentTarget.value)} />
+        </span>
+      </Row>
+      <Script field="setup" label={PROJECT_WORDS.setup.label} words={PROJECT_WORDS.setup} value={project.setup} className="h-20" onSave={(setup) => save("setup", { setup }, ["--setup", setup])} />
+      <Row label={PROJECT_WORDS.minutes.label} title={PROJECT_WORDS.minutes.line} field="minutes" note={standard && "Default"} reset={!standard && `Back to ${MINUTES} minutes`} onReset={() => save("minutes", { setup_minutes: MINUTES }, ["--setup-minutes", String(MINUTES)])}>
+        <span className="w-18" {...minutes.field}>
+          <Input aria-label="Time limit in minutes" inputMode="numeric" value={minutes.text} onChange={(event) => minutes.setText(event.currentTarget.value)} />
+        </span>
+        <span className="text-muted-foreground">{unit}</span>
+      </Row>
+      <Script field="background" label="Then, in the background" words={PROJECT_WORDS.background} value={project.background ?? ""} className="h-16" onSave={(background) => save("background", { background }, ["--background", background])} />
+      <Secrets project={project} save={save} />
+    </Folded>
   );
 }
 
@@ -341,6 +370,7 @@ export function ProjectPage({ project }: { project: Project }) {
           </Row>
         </div>
       </section>
+      <AllowedHere project={project} save={save} />
       <Setup project={project} save={save} />
       <div className="flex min-w-0 items-center gap-2 pt-1">
         <Button variant={busy ? "soft" : "soft-destructive"} size="sm" disabled={Boolean(busy)} title={PROJECT_WORDS.remove.line(several)} onClick={() => void openRemoveProject(project.id)}>

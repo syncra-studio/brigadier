@@ -3,7 +3,7 @@
 //! line that names an id [D222]. It speaks the server's JSON-RPC, which needs ids a thread only
 //! gets once started, so the adapter stays stateless.
 
-use super::events::limited;
+use super::events::{app_server_events, limited};
 use super::grants::{can_grant, covered};
 use brigadier_frames::{commands::unwrap_shell, system::uuid};
 use serde_json::{Value, json};
@@ -456,6 +456,7 @@ fn request(state: &Shared, mut v: Value) {
                 .map(|c| c["path"].clone())
                 .collect();
             p["files"] = files.into();
+            p["cwd"] = st.cwd.clone().into();
         }
         "item/permissions/requestApproval" => {}
         "item/tool/requestUserInput" => {
@@ -484,6 +485,9 @@ fn request(state: &Shared, mut v: Value) {
         return write(st, json!({"id": rid, "result": {"decision": decision}}));
     }
     v["id"] = id_of(&st.nonce, &rid).into();
+    if app_server_events(&v).into_iter().any(crate::allowed::given) {
+        return write(st, json!({"id": rid, "result": {"decision": "accept"}}));
+    }
     v["rid"] = rid;
     say(v);
 }

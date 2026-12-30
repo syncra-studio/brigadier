@@ -1,7 +1,7 @@
 // An approval waiting for the user, in the composer's place (D96).
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { APPROVAL_WORDS, ASKED, askWords, grantTip, moreWaiting, type ApprovalDecision, type PendingApproval } from "../../../../shared/cards";
+import { APPROVAL_WORDS, ASKED, askWords, lastingYes, moreWaiting, type ApprovalDecision, type PendingApproval } from "../../../../shared/cards";
 import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, Sparkle } from "../../icons";
 import { typing } from "../../browser/focus-guard";
 import { MentionedWorker, openWorker } from "../../workers/live";
@@ -153,11 +153,11 @@ function Morph({ from, to, morphed }: { from: ReactNode; to: ReactNode; morphed:
 }
 
 /**
- * An approval, compact: kind, the reason as the title, the exact command, then [Deny `Esc`] [Allow … for this
- * session] [Allow once `⏎`]. Esc denies from anywhere in the view. The card takes focus as it comes, unless the user
+ * An approval, compact: kind, the reason as the title, the exact command, then [Deny `Esc`] [Allow in this
+ * project] [Allow once `⏎`]. Esc denies from anywhere in the view. The card takes focus as it comes, unless the user
  * is typing elsewhere, and Enter anywhere in it answers with its main button (D186); a held Enter counts once, so it can't answer the next card. With `onReason` a field beside the buttons takes
- * what the agent should do instead (D192). With words in it the card turns to refusing (D182): Deny and the session
- * grant make way, Allow becomes Send, which denies with the words and never allows. Esc clears the words and
+ * what the agent should do instead (D192). With words in it the card turns to refusing (D182): Deny and the lasting
+ * yes make way, Allow becomes Send, which denies with the words and never allows. Esc clears the words and
  * brings the card back (D183); only with the field empty does it deny. A second Esc within two seconds stops the turn. A plan has no Deny: its words keep the agent planning (D400).
  * While an answer goes (`busy`) the buttons wait, and a refusal shows its `error` on the card.
  */
@@ -171,6 +171,7 @@ export function ApprovalCard({
   step,
   dismiss,
   session = "",
+  project = false,
   onEsc,
 }: {
   approval: PendingApproval;
@@ -186,6 +187,8 @@ export function ApprovalCard({
   dismiss?: () => void;
   /** Whose card it is: a held plan's reviewer chip opens that worker's tab from it. */
   session?: string;
+  /** Its chat is in a project, so a yes can hold there. */
+  project?: boolean;
   /** Each Esc on the card, first: true when it was the second of two, which stops the turn. */
   onEsc?: CardEsc;
 }) {
@@ -221,7 +224,7 @@ export function ApprovalCard({
     return <SecureFormCard approval={approval} meta={secureMeta} onAnswer={onAnswer} busy={busy} error={error} step={step} onEsc={onEsc} />;
   }
 
-  const grant = approval.grant ? grantTip(approval.grant) : null;
+  const lasting = lastingYes(approval, project);
   const allow = shown.allow ?? APPROVAL_WORDS.allowOnce;
   return (
     <ActionCard
@@ -302,7 +305,7 @@ export function ApprovalCard({
               </button>
             </div>
           )}
-          {grant && (
+          {lasting && (
             <div data-gone={refusing || undefined} inert={refusing} className={MAKES_WAY}>
             <Tooltip>
               <TooltipTrigger
@@ -311,13 +314,13 @@ export function ApprovalCard({
                     type="button"
                     className={actionButton("outline")}
                     disabled={busy}
-                    onClick={() => answer("allowSession")}
+                    onClick={() => answer(lasting.decision)}
                   />
                 }
               >
-                {APPROVAL_WORDS.allowSession}
+                {lasting.label}
               </TooltipTrigger>
-              <TooltipContent>{grant}</TooltipContent>
+              <TooltipContent>{lasting.tip}</TooltipContent>
             </Tooltip>
             </div>
           )}
@@ -365,6 +368,7 @@ export function ApprovalSlot({
   onAnswer,
   denyReason = true,
   session = "",
+  project,
   dismiss,
   error,
   onEsc,
@@ -376,6 +380,8 @@ export function ApprovalSlot({
   denyReason?: boolean;
   /** Whose approvals they are: what keeps one session's typed reasons from another's. */
   session?: string;
+  /** They're in a project, as `ApprovalCard`'s. */
+  project?: boolean;
   /** A refused card nothing waits on any more: its Dismiss. */
   dismiss?: (id: string) => (() => void) | undefined;
   /** Rust's refusal, kept with the answer. */
@@ -418,6 +424,7 @@ export function ApprovalSlot({
         dismiss={dismiss?.(id)}
         step={{ index: at, total: approvals.length, onStep: (index) => setShown({ id: approvals[index]?.id ?? null, index }) }}
         session={session}
+        project={project}
         onEsc={onEsc}
       />
     </div>

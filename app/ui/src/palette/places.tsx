@@ -58,6 +58,7 @@ const PROJECT_SETTINGS = [
   ["github", "GitHub account", ""],
   ["secrets", "Secret files", "env worktree"],
   ["trust", "Trust this folder", "permission"],
+  ["allowed", "Allowed without asking", "permission approvals commands"],
 ] as const;
 
 /** Every place, the pages first; `front` is the project in front, `pulls` the pull requests visited. Mounted only while the palette is open, as it reads the notes and extensions. */

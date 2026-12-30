@@ -122,7 +122,7 @@ pub(crate) fn written(
     Ok(refused("busy", Value::Null))
 }
 
-/// `answer <id> <request> allow|allowSession|deny [--reason R]` for an approval, or
+/// `answer <id> <request> allow|allowSession|allowProject|deny [--reason R]` for an approval, or
 /// `answer <id> <request> --answers JSON` for a question: one answer per item, null skipped, one
 /// with images or files as its draft [D177], `--from` the session whose composer holds them.
 pub fn answer(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -242,7 +242,8 @@ fn answered(
     let decision = control["decision"].as_str().map(String::from);
     let answers = control["answers"].as_array().cloned();
     let req = with(json!({"cid": new_cid()}), &mut control, given);
-    deliver(data, id, req, true, |f| {
+    let yes = std::cell::RefCell::new(None);
+    let reply = deliver(data, id, req, true, |f| {
         let asked = pending(f, request)?;
         let wrong = |what: &str| Err(refused("invalid", what.into()));
         match asked["items"].as_array() {
@@ -257,6 +258,14 @@ fn answered(
             None => match decision.as_deref() {
                 Some("allow") => {}
                 Some("allowSession") if asked["grant"].is_object() => {}
+                // The user's alone to give; the agent hears a plain yes, as Brigadier holds the list.
+                Some("allowProject") if control["by"].is_null() && asked["lasting"].is_object() => {
+                    let spec = core::load(data, id);
+                    match spec.and_then(|spec| core::allowed::yes(data, &spec, asked)) {
+                        Ok(new) => drop(yes.replace(Some(new))),
+                        Err(e) => return wrong(&e.to_string()),
+                    }
+                }
                 // A plan has no bare deny: only one with words, its reply [D177, D400].
                 Some("deny") if asked["action"] != "plan" || control["reason"].is_string() => {}
                 _ => return wrong("decision"),
@@ -264,12 +273,23 @@ fn answered(
         }
         let mut msg = control.clone();
         msg["request"] = asked.clone();
+        if decision.as_deref() == Some("allowProject") {
+            msg["decision"] = "allow".into();
+        }
         if answers.is_some() {
             msg["answers"] = given.told.clone().into();
         }
         msg["beside"] = beside(given, asked);
         Ok(msg)
-    })
+    })?;
+    // Kept only once the answer went in: one refused allows nothing later.
+    if let Some(yes) = yes.take().filter(|_| core::went(&reply))
+        && let Err(e) = core::allowed::allow(data, yes)
+    {
+        let why = format!("Allowed this once, but not saved for the project: {e}");
+        return Ok(json!({"ok": false, "result": reply["result"], "error": why}));
+    }
+    Ok(reply)
 }
 
 /// Words that answer `request`, given by someone other than the user's card: a question's answer, or

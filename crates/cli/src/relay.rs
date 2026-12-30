@@ -360,7 +360,9 @@ pub(crate) fn skill(data: &Path, me: &str, name: Option<&str>, args: &str) -> Va
         let text = format!("/{name} is an agent's own command, with no file to read: {then}");
         return json!({"ok": true, "name": name, "text": text});
     };
+    let file = Path::new(path);
     let run = core::load(data, me).ok().and_then(|spec| {
+        core::allowed::skill(&spec, file);
         let f = core::fold(&spec.dir, true).ok()?.fold;
         Some(core::as_run(
             &spec,
@@ -369,7 +371,6 @@ pub(crate) fn skill(data: &Path, me: &str, name: Option<&str>, args: &str) -> Va
             None,
         ))
     });
-    let file = Path::new(path);
     let Some(text) = core::library::skill::text(run.as_ref(), name, file, args) else {
         return json!({"ok": false, "error": format!("Couldn't read {path}.")});
     };

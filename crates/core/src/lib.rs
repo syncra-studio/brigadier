@@ -4,6 +4,7 @@
 pub mod account;
 pub mod adapters;
 pub mod agent;
+pub mod allowed;
 pub mod answer;
 pub mod archive;
 pub mod background;
