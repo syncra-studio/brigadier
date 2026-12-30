@@ -27,6 +27,7 @@ function useDirectSpin(
   gradRef: RefObject<SVGLinearGradientElement | null>,
   spinning: boolean,
   spectrum: boolean,
+  round: boolean,
   enabled: boolean,
 ): void {
   const spinningRef = useRef(spinning);
@@ -40,7 +41,7 @@ function useDirectSpin(
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 
     const apply = (s: Spin) => {
-      columnsAt(s, spectrum).forEach(({ x, stripe, core }, i) => {
+      columnsAt(s, spectrum, round).forEach(({ x, stripe, core }, i) => {
         setRect(stripeRefs.current[i] ?? null, x, 4.4, stripe);
         setRect(coreRefs.current[i] ?? null, x, 9.6, core);
       });
@@ -91,7 +92,7 @@ function useDirectSpin(
       io?.disconnect();
       stop();
     };
-  }, [spinning, spectrum, enabled, svgRef, stripeRefs, coreRefs, gradRef]);
+  }, [spinning, spectrum, round, enabled, svgRef, stripeRefs, coreRefs, gradRef]);
 }
 
 /** A vertical bar with round ends centred on (`cx`, 128); one shorter than it is wide narrows to a dot. */
@@ -126,16 +127,17 @@ function SmallCut({ size }: { size: number }) {
 /**
  * `pixels`: the size it's drawn at, when small, to draw the small cut for that grid instead of the master. `under2x`: the
  * same, only on screens under 2x (Windows and Linux at 100-150%), where a CSS pixel is not a whole number of device
- * pixels, so the cut is laid on the device's grid; at 2x and up the master draws.
+ * pixels, so the cut is laid on the device's grid; at 2x and up the master draws. `round`: it stays a disc as it turns.
  */
 export function BrigadierMark({
   spinOnHover = false,
   spinning = false,
   spectrum = false,
+  round = false,
   pixels,
   under2x,
   ...props
-}: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; spinning?: boolean; spectrum?: boolean; pixels?: number; under2x?: number }) {
+}: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; spinning?: boolean; spectrum?: boolean; round?: boolean; pixels?: number; under2x?: number }) {
   // shortcut: read at render, so a window dragged to a screen of another scale redraws it on its next render.
   const ratio = typeof window !== "undefined" && typeof window.devicePixelRatio === "number" ? window.devicePixelRatio : 2;
   const small = pixels ?? (ratio < 2 ? under2x : undefined);
@@ -147,7 +149,7 @@ export function BrigadierMark({
   const gradRef = useRef<SVGLinearGradientElement | null>(null);
   const stripeRefs = useRef<(SVGRectElement | null)[]>([]);
   const coreRefs = useRef<(SVGRectElement | null)[]>([]);
-  useDirectSpin(svgRef, stripeRefs, coreRefs, gradRef, spinning || (spinOnHover && hovered), spectrum, !grid);
+  useDirectSpin(svgRef, stripeRefs, coreRefs, gradRef, spinning || (spinOnHover && hovered), spectrum, round, !grid);
   const fill = spectrum ? `url(#${gradId})` : "currentColor";
   const mark = (
     <svg

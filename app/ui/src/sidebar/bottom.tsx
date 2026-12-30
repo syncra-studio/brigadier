@@ -11,7 +11,8 @@ import { openAddProject } from "../projects/store";
 import { newNote } from "../notes/route";
 import { keysOf } from "../shortcuts";
 import { StatusButton } from "./foot-menus";
-import { UpdatePills, useUpdates } from "./updates";
+import { UpdatePill } from "./update-pill";
+import { useUpdates } from "./updates";
 import { NewFolderItem } from "./folders";
 import { spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
@@ -21,8 +22,8 @@ import type { Space as UserSpace } from "../../../shared/spaces";
 
 /*
  * The sidebar's foot, one stationary row floating over the list's bottom: Keep awake and Usage on the left, the spaces
- * as centred icons, then + with what it makes. While an update waits, compact pills glide up centred above the row
- * without shifting them.
+ * as centred icons, then + with what it makes. While there's an update, one pill floats above the row without
+ * shifting it.
  */
 
 /**
@@ -113,7 +114,7 @@ export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace
   const waiting = updates.app !== null || updates.tools.length > 0;
   return (
     <div data-float={waiting || undefined} className="sidebar-foot flex h-13.5 items-center pb-1">
-      <UpdatePills updates={updates} />
+      <UpdatePill updates={updates} />
       <StatusButton />
       <FootSpaces {...props} />
       <PlusMenu space={space} hidden={fresh} onNewSpace={onNewSpace} />
