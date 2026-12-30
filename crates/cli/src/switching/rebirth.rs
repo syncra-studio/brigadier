@@ -87,6 +87,14 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
             owner::call(data, id, json!({"op": "stop", "by": "rebirth"}))?;
         }
     }
+    // A try before this one stopped the old agent: what outlived that stop ends first.
+    let f = core::fold(&spec.dir, true)?.fold;
+    if core::rebirth::handed(&f)
+        && f.last.as_ref().is_some_and(|l| l["halted"] == true)
+        && owner::call(data, id, json!({"op": "stop", "by": "handoff"}))?["ok"] != true
+    {
+        return Ok(json!({"ok": false, "error": "stop_failed"}));
+    }
     let ping = owner::call(data, id, json!({"op": "ping"}))?;
     let Some(len) = ping["len"].as_u64() else {
         return Ok(not_due);

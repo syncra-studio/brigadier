@@ -146,6 +146,11 @@ fn past(spec: &Spec) -> io::Result<Past> {
             let ask = (item["cid"].as_str()).is_some_and(|c| c.starts_with(crate::rebirth::ASK));
             asked = ask || asked && item["steer"] == true;
         }
+        // Refused unread: the turn ended on its own.
+        if item["kind"] == "reply" && item["error"].is_string() {
+            let id = item["id"].as_str().unwrap_or("");
+            asked &= !id.starts_with(crate::rebirth::ASK);
+        }
         // A fork's inherited copy ran in the session it came from.
         let own = !at.starts_with('i');
         let cid = |k: &str| item[k].as_str().unwrap_or("").to_string();

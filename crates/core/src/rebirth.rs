@@ -206,16 +206,17 @@ fn asked(f: &Fold, id: &Value) -> bool {
 }
 
 /// Whether the last turn ended as asked, for the agent picked, and nothing carried it on yet:
-/// never past the user's Stop, nor at a limit.
+/// never past the user's Stop, nor at a limit. One that never read the ask ended on its own.
 pub fn handed(f: &Fold) -> bool {
     let last = f.last.as_ref().filter(|_| f.turn.is_none());
     last.is_some_and(|l| {
         let ids = [&l["id"], &l["of"]];
         let carried = |id: &&Value| id.as_str().is_some_and(|id| f.carried.contains_key(id));
+        let unread = |id: &Value| id.as_str().is_some_and(|id| f.unread(&ask_id(id)));
         l["outcome"] == "done"
             && l["left"] != true
             && runs(f, l)
-            && ids.iter().any(|id| asked(f, id))
+            && ids.iter().any(|id| asked(f, id) && !unread(id))
             && !ids.iter().any(carried)
     })
 }
