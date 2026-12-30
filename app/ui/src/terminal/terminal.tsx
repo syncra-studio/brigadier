@@ -83,8 +83,8 @@ export function TerminalPane({ id, ended, onRestart, restarting = false, onGone,
         xterm.clear();
         return false;
       }
-      // xterm sends ⌃3 to ⌃8, and Alt with an arrow or C, to the shell: they show a space or copy, as everywhere.
-      if (["show-space", "previous-space", "next-space", "copy-current"].some((id) => matches(event, id))) return false;
+      // xterm sends ⌃3 to ⌃8, ⌃W, and Alt with an arrow or C, to the shell: they show a space, close the tab or copy, as everywhere.
+      if (["close", "show-space", "previous-space", "next-space", "copy-current"].some((id) => matches(event, id))) return false;
       return true;
     });
     const keys = xterm.onData((bytes) => {
@@ -155,7 +155,7 @@ export function TerminalPane({ id, ended, onRestart, restarting = false, onGone,
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className={`relative min-h-0 flex-1 overflow-hidden ${daemon ? "" : "opacity-disabled"}`}>
-        <div ref={host} className="absolute inset-0 px-3 font-mono text-xs" />
+        <div ref={host} className="absolute inset-x-0 inset-y-2 px-3 font-mono text-xs" />
         {(state.is === "closed" || state.is === "error") && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 ground-fill text-sm">
             {state.is === "closed" && <p className="text-muted-foreground">{TERMINAL_WORDS.starting}</p>}

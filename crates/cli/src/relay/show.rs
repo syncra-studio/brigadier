@@ -181,12 +181,6 @@ fn panel(data: &Path, me: &str, what: &str, behind: bool) -> Option<std::io::Res
         run(data, &args)
     };
     let state = || run(data, &["tabs".into(), me.into()]);
-    let of = |state: &Value, kind: &str| -> Vec<String> {
-        (state["tabs"].as_array().into_iter().flatten())
-            .filter(|t| t["kind"] == kind)
-            .filter_map(|t| t["id"].as_str().map(String::from))
-            .collect()
-    };
     Some((|| match head {
         "review" => {
             let (scope, file) = match rest.split_once(':') {
@@ -230,11 +224,11 @@ fn panel(data: &Path, me: &str, what: &str, behind: bool) -> Option<std::io::Res
             Ok(shown(me, "the Review diff", behind))
         }
         "terminal" => {
-            let terms = of(&state()?, "terminal");
-            let id = match rest {
-                "" => terms.last().cloned(),
-                id => terms.iter().find(|t| *t == id).cloned(),
-            };
+            let state = state()?;
+            let id = (state["tabs"].as_array().into_iter().flatten())
+                .filter(|t| t["kind"] == "terminal" && (rest.is_empty() || t["id"] == rest))
+                .max_by_key(|t| t["made"].as_u64())
+                .and_then(|t| t["id"].as_str().map(String::from));
             let Some(id) = id else {
                 let what = if rest.is_empty() {
                     "No terminal".into()

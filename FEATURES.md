@@ -398,7 +398,7 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 
 ## Terminal, notes and files
 
-- **Terminal.** A terminal under every chat (⌘J), with tabs that agents can list, read and open, so a dev
+- **Terminal.** Terminals as tabs in every chat (⌘J), which agents can list, read and open, so a dev
   server's output is something they can check. [Terminal](https://brigadier.sh/docs/terminal)
 - **Notes.** Markdown notes per project (or projectless notes), each a page in a tab, with per-row menus (Rename, Pin,
   Copy as Markdown, Download, Delete), inline pasted image chips (`|chip`) and resizable block images.

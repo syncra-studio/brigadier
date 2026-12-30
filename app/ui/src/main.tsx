@@ -408,7 +408,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
 // A removed project's draft goes with it, as the shell keeps the draft one of the space's.
 function Home({ children }: { children: ReactNode }) {
   return (
-    <TabbedMain owner={HOME} archived={false}>
+    <TabbedMain owner={HOME}>
       {children}
     </TabbedMain>
   );

@@ -3,32 +3,27 @@ import { useEffect, useState } from "react";
 import { allProfiles, switchProfile } from "../browser/profiles";
 import { matches } from "../shortcuts";
 import { tabsBlocked } from "./titlebar";
-import { closeTerminal, dockOf, onStrip, panelHasKeys, setDock, stepTerminal, termsOf } from "../terminal/dock";
-import { closeOthers, openTab, reopenTab, stepTab, tabsOf } from "./tab-store";
+import { closeOthers, openTab, reopenTab, selectTab, stepTab, type Tab, tabsOf } from "./tab-store";
 
-/**
- * The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here,
- * but in the terminal panel, where it and the tab-stepping keys are its terminals', as VS Code's: taken here, the menu
- * never hears it.
- */
+/** The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here. */
 export function useTabKeys(owner: string, archived: boolean): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || tabsBlocked()) return;
       const is = (id: string) => matches(event, id);
       let run: (() => void) | undefined;
-      // ⌘J and ⌃` show or hide the terminal panel, on Home, in a chat and in a session, as VS Code's; with no terminal yet,
-      // they start one [D428].
+      // ⌘J and ⌃` go to the terminal opened last, on Home, in a chat and in a session; with none yet, they start one [D428].
       if (is("terminal"))
         run = () => {
-          const dock = dockOf(owner);
-          const some = tabsOf(owner).tabs.some((tab) => !onStrip(tab));
-          if (some) setDock(owner, { ...dock, open: !dock.open, keys: !dock.open });
-          else if (!archived) openTab(owner, "terminal");
+          const { tabs, active } = tabsOf(owner);
+          const newest = tabs.filter((tab) => tab.kind === "terminal").reduce<Tab | undefined>((last, tab) => (last && (last.made ?? 0) > (tab.made ?? 0) ? last : tab), undefined);
+          if (!newest) return void (archived || openTab(owner, "terminal"));
+          // In front already, only the keyboard is left to go to it.
+          if (newest.id === active) document.querySelector<HTMLElement>('[role="tabpanel"]:not([inert]) .xterm-helper-textarea')?.focus();
+          else selectTab(owner, newest.id);
         };
       else if (is("new-terminal")) run = () => !archived && openTab(owner, "terminal");
-      else if (is("close") && panelHasKeys(owner)) run = () => closeTerminal(owner, termsOf(owner).front!);
-      else if (is("previous-tab") || is("next-tab")) run = () => (panelHasKeys(owner) ? stepTerminal : stepTab)(owner, is("previous-tab") ? -1 : 1);
+      else if (is("previous-tab") || is("next-tab")) run = () => stepTab(owner, is("previous-tab") ? -1 : 1);
       else if (is("close-others")) run = () => closeOthers(owner, tabsOf(owner).active);
       else if (is("reopen")) run = () => reopenTab(owner);
       else if (is("new-tab")) run = () => openTab(owner, "new");
