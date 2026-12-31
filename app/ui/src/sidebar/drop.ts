@@ -13,7 +13,7 @@ import { chatInFront } from "../shell/tab-strip";
 import { reorder } from "../splits/arrange";
 import { join, rectOf, splitOf, takeOut } from "../splits/layout";
 import { heldLabel } from "./held";
-import { blocksOf, chatOf, chatsOf, isGroup, panesOf, type Split, SPLIT_MOST } from "../../../shared/splits";
+import { blocksOf, chatOf, chatsOf, isGroup, panesOf, type Split, SPLIT_FULL, SPLIT_MOST } from "../../../shared/splits";
 import type { Folder } from "../../../shared/spaces";
 
 /*
@@ -163,7 +163,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
         event.stopPropagation();
         // Over itself there's nowhere to go: no line, and let go it flies back.
         if (grab.el?.contains(event.target as Node)) return show(null);
-        if (split && fullFor(split, id)) return heldLabel.set("A split holds four sessions");
+        if (split && fullFor(split, id)) return heldLabel.set(SPLIT_FULL);
         const row = event.dataTransfer.types.includes(ROW_DRAG) ? all.find((each) => each.id === id) : undefined;
         // A chat goes in one of the space's folders, never between them.
         const among = row && zone.startsWith("folders");

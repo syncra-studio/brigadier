@@ -7,12 +7,11 @@ import { useDragEnd } from "../sidebar/drop";
 import { heldLabel } from "../sidebar/held";
 import { held, ROW_DRAG } from "../sidebar/row";
 import { splitsNow, useSpaces } from "../sidebar/spaces";
-import { chatOf, chatsOf, isGroup, panesOf, type Split } from "../../../shared/splits";
+import { chatOf, chatsOf, isGroup, panesOf, type Split, SPLIT_FULL } from "../../../shared/splits";
 import { aim, type Area, around, blockRect, canSplit, filled, hasRoom, land, making, rectOf, type Spot, spotAt, tabHeld, within } from "./layout";
 
 /** `room`: the split's, for a part, whose block may grow past where it was. */
 type Over = Area & { id: string; whole: boolean; title: string; space: string; beside: string; room?: DOMRect | undefined };
-const FULL = "A split holds four sessions";
 
 /** The room what's taken up can land in, before the panes there make way: for a session the main area, a split's or what one
  *  would have, from the window's top; for a part its own session's, under its bar. */
@@ -102,7 +101,7 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
       data-width={box.width}
       data-height={box.height}
       onDragOver={(event) => {
-        if (full) return heldLabel.set(FULL);
+        if (full) return heldLabel.set(SPLIT_FULL);
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
         show(area, spotAt(around(layout, area), area, event.clientX, event.clientY));
@@ -125,7 +124,7 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
       )}
       {tab && over && full && (
         <span data-x={`${tab.x}px`} data-y={`${tab.y}px`} className="sidebar-held pointer-events-none fixed z-popup flex max-w-48 items-center rounded-control bg-popover px-2 py-1 text-xs shadow-overlay">
-          <span className="truncate">{FULL}</span>
+          <span className="truncate">{SPLIT_FULL}</span>
         </span>
       )}
     </div>,

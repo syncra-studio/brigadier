@@ -26,7 +26,7 @@ function Composer({ className, isolated, ...props }: ComponentProps<"div"> & { i
   // column a layer of its own, which would draw its `@` and `/` menus under them [D332].
   // In a thread (`isolated`), a backdrop root over `ground-fill` stops the strips' 38px glass blur from sampling the thread tail above.
   return (
-    <div className={cx("w-full shrink-0 px-scrollbar pb-3", isolated && "relative z-20 isolate ground-fill")}>
+    <div className={cx("w-full shrink-0 px-scrollbar pb-3", isolated && "@container/composer relative z-20 isolate ground-fill")}>
       <div data-slot="composer" className={cx(COLUMN, "relative z-20 flex flex-col", className)} {...props} />
     </div>
   );
@@ -56,7 +56,7 @@ function ComposerCard({ className, ...props }: ComponentProps<"div">) {
  * The field and its buttons. `line`: one row, + (`tools`) then the field, then its buttons (`children`), till the words
  * take a second line. Then the field has the card's full width over a row of them, until it's empty again. Its height
  * eases from one to the next (composer-row). Else the field over its footer. One tree for both, so a chat moved from its
- * tab to the Mockups canvas keeps its field, caret and dictation.
+ * tab to the Mockups canvas keeps its field, caret and dictation. In a narrow split, buttons that don't fit go under the tools.
  */
 function FieldRow({ line, field, tools, children }: { line: boolean; field: ReactNode; tools: ReactNode; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
@@ -93,9 +93,9 @@ function FieldRow({ line, field, tools, children }: { line: boolean; field: Reac
   return (
     <div ref={row} className={line ? "composer-row" : "contents"}>
       <div className={line ? "min-w-0" : "contents"}>{field}</div>
-      <div data-slot="composer-footer" className={cx(!line && "relative flex items-center gap-1")}>
-        <div className={line ? "flex items-center" : "flex min-w-0 flex-1 flex-wrap items-center gap-0.5"}>{tools}</div>
-        <div className={line ? "col-start-3 flex items-center gap-1" : "contents"}>{children}</div>
+      <div data-slot="composer-footer" className={cx(!line && "relative flex items-center gap-1 @max-card-narrow/composer:flex-wrap")}>
+        <div className={line ? "flex items-center" : "flex min-w-0 flex-1 flex-wrap items-center gap-0.5 @max-card-narrow/composer:flex-auto"}>{tools}</div>
+        <div className={line ? "col-start-3 flex items-center gap-1" : "contents @max-card-narrow/composer:ms-auto @max-card-narrow/composer:flex @max-card-narrow/composer:max-w-full @max-card-narrow/composer:items-center @max-card-narrow/composer:gap-1"}>{children}</div>
       </div>
     </div>
   );

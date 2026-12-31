@@ -19,6 +19,7 @@ export type Split = {
 };
 
 export const SPLIT_MOST = 4;
+export const SPLIT_FULL = "A split holds four sessions or tabs";
 
 /** The chat a pane is, or is a tab of. */
 export const chatOf = (pane: string): string => pane.split("/")[0]!;
