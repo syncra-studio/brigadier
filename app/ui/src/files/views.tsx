@@ -42,7 +42,7 @@ function filesTarget(watched: Target | null, owner: string): Target | null {
 
 /** Reads `owner`'s listing ahead while Files is closed, so it opens on it at once; a folder chat's every repo too [D881]. */
 export function useFilesAhead(owner: string, skip: boolean): void {
-  const { target: watched } = useGit();
+  const { target: watched } = useGit(owner);
   const { daemon } = useDaemonStatus();
   const target = filesTarget(watched, owner);
   const key = target && JSON.stringify(target);
@@ -61,7 +61,7 @@ export function useFilesAhead(owner: string, skip: boolean): void {
 }
 
 export function FilesView({ owner, shown = null, onOpen }: { owner: string; shown?: string | null; onOpen: OnOpen }) {
-  const { target: watched, version } = useGit();
+  const { target: watched, version } = useGit(owner);
   const { daemon } = useDaemonStatus();
   // Mounted on a switch, this view renders once before the watch moves to its owner: another checkout's, never read here [D1258].
   const target = filesTarget(watched, owner);

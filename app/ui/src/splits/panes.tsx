@@ -1,4 +1,5 @@
-import { type KeyboardEvent, memo, type PointerEvent, type SyntheticEvent, use, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type KeyboardEvent, memo, type PointerEvent, type RefObject, type SyntheticEvent, use, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 
 import { typing } from "../browser/focus-guard";
 import { cx } from "../components/cx";
@@ -14,7 +15,7 @@ import { useTabName } from "../shell/other-tab";
 import { TabBar } from "../shell/tab-bar";
 import { isMoved, subscribe, type Tab, TAB_KINDS, tabAnywhere, useTabs } from "../shell/tab-store";
 import { chatInFront } from "../shell/tab-strip";
-import { TabContent, useInProject } from "../shell/tab-views";
+import { moveInto, TabContent, useInProject } from "../shell/tab-views";
 import { useShown } from "../sidebar/actions";
 import { useSeen } from "../sidebar/seen";
 import { useSpaces } from "../sidebar/spaces";
@@ -25,16 +26,88 @@ import { aim, blockRect, drawn, fill, filled, type Gap, goTo, isAlone, making, p
 import { SplitMap } from "./map";
 import { lift } from "./move";
 
-/** The open chat: on its own, or in its split beside the others. */
+/** `scrolled`: how far what's in a box was scrolled as it left its place: hidden, it goes back to its top. */
+type Boxes = { of: (chat: string) => HTMLElement; park: HTMLElement | null; scrolled: Map<HTMLElement, [Element, number, number][]> };
+const BoxesHere = createContext<Boxes | null>(null);
+
+/**
+ * The open chat: on its own, or in its split beside the others. Each is drawn once, in a box that goes whole between the
+ * two, so one that joins or leaves a split has all its tabs, scrolling, words and terminals as they were.
+ */
 export function SessionArea({ id }: { id: string }) {
   const { splits } = useSpaces();
   const split = splitOf(splits, id);
+  const front = usePaneNow(id);
+  const chats = split ? chatsOf(split).sort() : [id];
+  const touch = useRef<(id: string) => void>(() => {});
+  const [boxes] = useState<Boxes>(() => {
+    const all = new Map<string, HTMLElement>();
+    return {
+      park: null,
+      scrolled: new Map(),
+      of: (chat) => {
+        const box = all.get(chat) ?? Object.assign(document.createElement("div"), { className: "contents" });
+        all.set(chat, box);
+        return box;
+      },
+    };
+  });
   return (
-    <>
-      {split ? <Panes key={split.id} split={split} active={id} /> : <SessionThread id={id} />}
+    <BoxesHere value={boxes}>
+      {/* Where a box waits between the two. */}
+      <div ref={(at) => void (boxes.park = at)} hidden />
+      {split ? <Panes key={split.id} split={split} active={id} touched={touch} /> : <BoxSlot key={id} chat={id} />}
       <SplitDrop id={id} split={split} />
-    </>
+      {/* After their places, so what they measure as they mount is real. */}
+      {chats.map((chat) => {
+        const take = () => touch.current(chat);
+        return createPortal(
+          <PaneHere value={split && chat}>
+            <PaneRests value={split !== undefined && chat !== front}>
+              {/* Its pane's own: React tells the split nothing of what's drawn from here. Tab lands with its key down in the one before. */}
+              <div
+                className="contents"
+                onPointerDownCapture={take}
+                onKeyDownCapture={take}
+                onKeyUpCapture={(event) => event.key === "Tab" && take()}
+                onPointerMove={(event) => near(event.currentTarget, event.clientY)}
+                onPointerLeave={(event) => near(event.currentTarget)}
+              >
+                <SessionThread id={chat} />
+              </div>
+            </PaneRests>
+          </PaneHere>,
+          boxes.of(chat),
+          chat,
+        );
+      })}
+    </BoxesHere>
   );
+}
+
+/** Where chat `chat`'s box stands now. */
+function BoxSlot({ chat }: { chat: string }) {
+  const boxes = use(BoxesHere)!;
+  const place = useCallback((at: HTMLDivElement | null) => {
+    const box = boxes.of(chat);
+    if (!at) return;
+    moveInto(at, box);
+    for (const [each, top, left] of boxes.scrolled.get(box) ?? []) each.scrollTo({ top, left, behavior: "instant" });
+    boxes.scrolled.delete(box);
+    return () => {
+      if (box.parentElement !== at || !boxes.park) return;
+      const scrolled = [...box.querySelectorAll("*")].filter((each) => each.scrollTop || each.scrollLeft);
+      boxes.scrolled.set(box, scrolled.map((each) => [each, each.scrollTop, each.scrollLeft]));
+      moveInto(boxes.park, box);
+    };
+  }, [boxes, chat]);
+  return <div ref={place} data-slot="session-slot" className="contents" />;
+}
+
+/** The pointer at `y` over what's in a part, or gone from it: near its top edge, its grip shows. */
+function near(from: Element, y?: number) {
+  const pane = from.closest("[data-slot=split-pane]");
+  pane?.toggleAttribute("data-near", y !== undefined && y - pane.getBoundingClientRect().top < GRIP_NEAR);
 }
 
 /** Chromium says nothing as the keyboard goes from one web page straight to another's, so it's looked at this often. */
@@ -55,7 +128,7 @@ function paneWith(id: string | undefined): string | undefined {
  * last used (`active`, the hash's) is what the window's own parts act on: its side stands here once, for it.
  * `front` is the pane in use, that chat's or its tab's. A press or a key in another makes that one it.
  */
-function Panes({ split, active }: { split: Split; active: string }) {
+function Panes({ split, active, touched }: { split: Split; active: string; touched: RefObject<(id: string) => void> }) {
   const rows = useShown(use(RowsHere), active);
   const offline = useDaemonStatus().daemon === null;
   const held = aim.use();
@@ -78,6 +151,7 @@ function Panes({ split, active }: { split: Split; active: string }) {
   useLayoutEffect(() => openThreads(key.split(" "), active), [key, active]);
   useLayoutEffect(() => used(split, front), [front, split.id]);
   useLayoutEffect(() => () => openThreads([latest.current.active], latest.current.active), []);
+  useEffect(() => () => void (touched.current === touch && (touched.current = () => {})));
   useSessionDevices(active);
 
   // Set as the user's own press or key makes a pane the one in use: the keyboard is where they put it.
@@ -87,7 +161,6 @@ function Panes({ split, active }: { split: Split; active: string }) {
     byHand.current = true;
     goTo(id);
   };
-  const touched = useRef(touch);
   touched.current = touch;
   // From the sidebar, Back or a chat taken out, the keyboard goes to the chat's own message, never from a field elsewhere.
   useEffect(() => {
@@ -215,11 +288,11 @@ function Panes({ split, active }: { split: Split; active: string }) {
                         onKeyDownCapture={take}
                         // Tab lands here with its key down in the one before.
                         onKeyUpCapture={(event: KeyboardEvent) => event.key === "Tab" && take()}
-                        onPointerMove={({ currentTarget: it, clientY }) => it.toggleAttribute("data-near", clientY - it.getBoundingClientRect().top < GRIP_NEAR)}
-                        onPointerLeave={(event) => event.currentTarget.removeAttribute("data-near")}
+                        onPointerMove={(event) => near(event.currentTarget, event.clientY)}
+                        onPointerLeave={(event) => near(event.currentTarget)}
                       >
                         <PaneRests value={id !== front}>
-                          {tabOf(id) ? <TabPart id={id} gone={gone} grip={moving} /> : <SessionThread id={id} />}
+                          {tabOf(id) ? <TabPart id={id} gone={gone} grip={moving} /> : <BoxSlot chat={id} />}
                           {!tabOf(id) && moving && <Grip id={id} whole={group && (parts.length === 1 || lone)} title={row?.title || "Untitled"} />}
                         </PaneRests>
                       </section>

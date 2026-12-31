@@ -68,7 +68,7 @@ function sidebarFold(pane: Element) {
 }
 
 /** Per owner: `floating`, shown over the thread where it floats. Pinned is one app-wide show or hide, on until hidden,
- * kept across restarts [D134]; in a split each session's own, while it's on screen. */
+ * kept across restarts [D134]; in a split each session's own, which it keeps as it leaves till the next show or hide elsewhere. */
 type Card = { pinned: boolean; floating: boolean; layout: Layout | null };
 const PINNED = "summary-pinned";
 let OPENED: Card = { pinned: localStorage.getItem(PINNED) !== "false", floating: false, layout: null };
@@ -244,7 +244,7 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
       cancelAnimationFrame(frame);
       delete element.dataset.summary;
       setSettledFor(null);
-      setCard(owner, { pinned: OPENED.pinned, layout: null, floating: false });
+      setCard(owner, { layout: null, floating: false });
     };
   }, [has, owner, full]);
 

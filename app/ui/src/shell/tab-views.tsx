@@ -1,4 +1,4 @@
-import { createContext, lazy, type ReactNode, Suspense, use, useCallback, useRef, useState } from "react";
+import { createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
@@ -62,6 +62,60 @@ export function useInProject(owner: string): boolean {
   return pageOf(owner) ? false : owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
 }
 
+/** Where each tab was left scrolled, by its scrollers' places in it, and which link had last opened it at a line. */
+type Places = { reveal: number; at: Map<string, { top: number; left: number }> };
+const places = new Map<string, Places>();
+/** The tabs scrolled as plain pages. The others keep their own place: a web page's, a terminal's, a chat's. */
+const PLAIN = new Set<Tab["kind"]>(["file", "review", "attachment", "note", "background", "actions"]);
+/** What it shows may still be read: it's put back in its place for this long, unless the user acts in it first. */
+const PLACE_MS = 3000;
+
+/** Drawn anew, as its session comes back or it's joined with its chat, the tab around this is scrolled where it was left. */
+function KeepsPlace({ id, active }: { id: string; active: boolean }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const root = mark.current!.parentElement!;
+    const was = places.get(id);
+    const kept: Places = was?.reveal === revealOf(id) ? was : { reveal: revealOf(id), at: new Map() };
+    places.set(id, kept);
+    const wanted = new Map(kept.at);
+    const pathOf = (element: Element) => {
+      const steps: number[] = [];
+      for (let each = element; each !== root; each = each.parentElement!) steps.unshift([...each.parentElement!.children].indexOf(each));
+      return steps.join(" ");
+    };
+    const scrolled = ({ target }: Event) => {
+      if (!(target instanceof Element)) return;
+      const path = pathOf(target);
+      if (wanted.has(path)) return;
+      kept.reveal = revealOf(id);
+      kept.at.set(path, { top: target.scrollTop, left: target.scrollLeft });
+    };
+    const until = performance.now() + PLACE_MS;
+    let frame = 0;
+    const back = () => {
+      for (const [path, { top, left }] of wanted) {
+        const element = path.split(" ").reduce<Element | undefined>((at, step) => at?.children[Number(step)], root);
+        if (!element) continue;
+        element.scrollTo({ top, left, behavior: "instant" });
+        if (Math.abs(element.scrollTop - top) < 1) wanted.delete(path);
+      }
+      if (wanted.size && performance.now() < until) frame = requestAnimationFrame(back);
+    };
+    back();
+    const stop = () => wanted.clear();
+    const acts = ["wheel", "pointerdown", "keydown"];
+    root.addEventListener("scroll", scrolled, true);
+    for (const each of acts) root.addEventListener(each, stop, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      root.removeEventListener("scroll", scrolled, true);
+      for (const each of acts) root.removeEventListener(each, stop, true);
+    };
+  }, [id, active]);
+  return <span ref={mark} hidden />;
+}
+
 /** What tab `tab` of `owner` shows, under the strip or in its own part of a split (splits/panes.tsx). */
 export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
@@ -101,6 +155,7 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
         </BrowserTab>
       )}
       </Suspense>
+      {PLAIN.has(tab.kind) && <KeepsPlace id={tab.id} active={active} />}
     </HostOf.Provider>
   );
 }
@@ -111,6 +166,17 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
  */
 /** Claims the session's mounted chat body into a floating host (the Mockups minichat, or the one over a web page) and returns a release callback. */
 export const ChatHost = createContext<((surface: HTMLElement) => () => void) | null>(null);
+
+/** `box` goes into `target` as it stands, scrolled and with the keyboard, where both are on the page. */
+export function moveInto(target: Element, box: HTMLElement): void {
+  const move = (target as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
+  if (box.isConnected && move) {
+    try {
+      return move.call(target, box, null);
+    } catch {}
+  }
+  target.append(box);
+}
 
 /** `shown`: a schedule's run's own, inside Scheduled's: whether it's in front, as only then its tabs draw. */
 export function TabbedMain({ owner, shown, children }: { owner: string; shown?: boolean; children: ReactNode }) {
@@ -151,15 +217,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   const attach = useCallback(
     (target: HTMLElement | null) => {
       if (!target || holder.parentElement === target) return;
-      const move = (target as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
-      let moved = false;
-      if (holder.isConnected && move) {
-        try {
-          move.call(target, holder, null);
-          moved = true;
-        } catch {}
-      }
-      if (!moved) target.append(holder);
+      moveInto(target, holder);
       const restore = savedFocus.current;
       if (restore && holder.contains(restore.el) && !restore.el.closest("[inert]")) {
         savedFocus.current = null;
@@ -206,9 +264,9 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
     },
     [attach],
   );
-  const Root = shown === undefined && !pane ? "main" : "div";
   return (
-    <Root data-slot="tabbed-main" data-gives={gives} data-gives-room={land && (gives === "left" || gives === "right" ? land.w : land.h)} data-gives-part={(gives && !held?.whole) || undefined} className="relative flex min-h-0 flex-1">
+    // One element either way, so a session that joins or leaves a split keeps all it holds.
+    <div role={shown === undefined && !pane ? "main" : undefined} data-slot="tabbed-main" data-gives={gives} data-gives-room={land && (gives === "left" || gives === "right" ? land.w : land.h)} data-gives-part={(gives && !held?.whole) || undefined} className="relative flex min-h-0 flex-1">
       <ChatHost.Provider value={claim}>
         <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
           <div inert={active !== CHAT} className={cx("flex min-h-0 min-w-0 flex-1", run ? "undrawn" : "space-tint")}>
@@ -232,6 +290,6 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
       {!run && !pane && shown !== false && <Side owner={owner} project={project} />}
       {/* Last, so its place above is on the page before it mounts: what it measures then is real, not zero. */}
       {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}
-    </Root>
+    </div>
   );
 }

@@ -354,18 +354,19 @@ const sources = new WeakMap<Git, SourceState | null>();
 const unread = new Map<string, Git>();
 
 /**
- * The checkout around this: a split's resting chat has its own last read, not the watched one's.
+ * The checkout around this: a split's resting chat has its own last read, not the watched one's, and so has `owner`'s
+ * till it's the watched one, as another leaves the split.
  * shortcut: only the chat last used is watched, so the others' Review and Source wait for a click; give each pane its
  * own watch if that shows stale too often.
  */
-function useWatched(): { now: Git; resting: boolean } {
-  const pane = use(PaneHere) ?? "";
+function useWatched(owner?: string): { now: Git; resting: boolean } {
+  const pane = use(PaneHere) ?? (owner && !isHome(owner) ? owner : "");
   const resting = useResting();
   const repo = useRepoPick(pane);
   const now = useSyncExternalStore(subscribe, () => {
-    if (!resting) return git;
     const target = { session: repo ? `${pane}@${repo}` : pane };
     const key = JSON.stringify(target);
+    if (!resting) return (git.key !== key && kept.get(key)) || git;
     const last = kept.get(key) ?? unread.get(key);
     if (last) return last;
     const empty = { ...NONE, key, target };
@@ -376,8 +377,8 @@ function useWatched(): { now: Git; resting: boolean } {
 }
 
 /** The on-screen checkout: its state. */
-export function useGit(): { source: SourceState | null; error: string | null; version: number; target: Target | null; readAtMs: number | null; truth: Truth | null; restoring: boolean; restoreError: string | null; retrying: boolean } {
-  const { now } = useWatched();
+export function useGit(owner?: string): { source: SourceState | null; error: string | null; version: number; target: Target | null; readAtMs: number | null; truth: Truth | null; restoring: boolean; restoreError: string | null; retrying: boolean } {
+  const { now } = useWatched(owner);
   if (!sources.has(now)) sources.set(now, sourceOf(now));
   return { source: sources.get(now) ?? null, error: now.error, version: now.version, target: now.target, readAtMs: now.readAtMs, truth: now.truth, restoring: now.restoring, restoreError: now.restoreError, retrying: now.retrying };
 }
@@ -387,13 +388,13 @@ export function useGit(): { source: SourceState | null; error: string | null; ve
 const files = new Map<string, FileRead>();
 
 /** Whose files the viewer reads: a folder chat's from the chat, `<repo>/<path>`, whichever repo its watch follows [D776];
- *  with no watch (a chat with no project has no panel), `owner`'s own [D388]. */
+ *  with no watch (a chat with no project has no panel), or another's (one left the split), `owner`'s own [D388]. */
 export const readFrom = (watched: Target | null, owner?: string): Target | null =>
-  watched && "session" in watched ? { session: watched.session.split("@")[0]! } : (watched ?? (owner && !isHome(owner) ? { session: owner } : null));
+  watched && !("session" in watched) ? watched : owner && !isHome(owner) ? { session: owner } : watched && { session: watched.session.split("@")[0]! };
 
 /** A checkout file as the viewer shows it, read again on each watch read that changed something [D1002], or by `again`. */
 export function useFileRead(owner: string, path: string, active = true): { read: FileRead; again: () => void } {
-  const { now: { target: watched, version, error }, resting } = useWatched();
+  const { now: { target: watched, version, error }, resting } = useWatched(owner);
   const target = readFrom(watched, owner);
   const key = target && `${JSON.stringify(target)}\0${path}`;
   const [read, setRead] = useState<FileRead>(() => (key && files.get(key)) || { state: "loading" });

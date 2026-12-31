@@ -9,6 +9,9 @@ import { HOME, openFile, setTabScope } from "../shell/tab-store";
 import { ReviewTab } from "./review-tab";
 import { askedScope, captured, type FileContents, type PatchContents, type Review, type ReviewFile, type ReviewScope } from "./types";
 
+/** The file each Review tab was last brought to, by its tab: drawn anew, it's back where it was left, not there again. */
+const broughtTo = new Map<string | undefined, string>();
+
 /**
  * The Review tab on Rust's git [D1035, D1036]: the scope's files and counts first, then each file's patch, a large
  * one's when it's opened. Every watch read that changed something reads it again. Branch since base is read again
@@ -16,7 +19,7 @@ import { askedScope, captured, type FileContents, type PatchContents, type Revie
  * it's sent [D1040]. `target`: the file it opened on, scrolled to once it's there.
  */
 export function ReviewView({ owner, target, tab, kept: keptScope, active = true }: { owner: string; target?: string; tab?: string; kept?: string; active?: boolean }) {
-  const git = useGit();
+  const git = useGit(owner);
   const { daemon } = useDaemon();
   // Last turn first: what the agent just did (D1188). Home's Review is a project's, with no turns.
   // The tab's record keeps the one picked last [D1187].
@@ -35,7 +38,7 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
   const read = useRef(0);
   const panel = useRef<HTMLDivElement>(null);
   // The file it was last brought to: a new target brings its file into view again.
-  const scrolled = useRef<string | null>(null);
+  const scrolled = useRef(broughtTo.get(tab) ?? null);
   // A file opened on that Last turn doesn't hold, shown once in Uncommitted, where Source and older turns' rows have it.
   const sought = useRef<string | null>(null);
   const checkout = git.target;
@@ -129,6 +132,7 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
     }
     if (!target || scrolled.current === target || !file || (!file.large && !file.binary && !contents.has(target))) return;
     scrolled.current = target;
+    broughtTo.set(tab, target);
     panel.current?.querySelector(`[data-slot="review-file"][data-path="${CSS.escape(target)}"]`)?.scrollIntoView({ block: "start" });
   }, [review, contents, target]);
 
@@ -150,6 +154,7 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
   return (
     <div ref={panel} className="flex min-h-0 flex-1 flex-col">
       <ReviewTab
+      id={tab}
       scope={scope}
       onScope={(next) => {
         show(next);

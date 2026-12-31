@@ -2113,9 +2113,13 @@
   /* 1 hidden, 0 shown; a spring moves it between (components/sidebar.tsx). */
   --sidebar-fold: 1;
   & > *,
-  & > * > :is(.sidebar-room, main, .titlebar-search),
+  & > * > :is(.sidebar-room, main, .titlebar-search, [data-slot="session-slot"]),
   & .sidebar-room > *,
-  & main > .right-panel-width-source {
+  /* A session's box and what holds it there (splits/panes.tsx), down to its side. */
+  & [data-slot="session-slot"] > div,
+  & [data-slot="session-slot"] > div > div,
+  & [data-slot="session-slot"] > div > div > [data-slot="tabbed-main"],
+  & [data-slot="tabbed-main"] > .right-panel-width-source {
     --sidebar-fold: inherit;
     --glide-easing: inherit;
     --glide-duration: inherit;
@@ -2239,6 +2243,7 @@
 [data-slot="sidebar-wrapper"]:has(
   > [data-slot="sidebar-panel"] > [data-resizing],
   > .content-card > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing],
+  > .content-card > [data-slot="session-slot"] > div > div > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing],
   > .content-card > [data-slot="tabbed-main"] > div > [role="tabpanel"] > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing]
 ) {
   --edge-held: 1;
@@ -3061,7 +3066,7 @@
   border-radius: var(--radius-content-card);
   background-color: var(--color-background);
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
-  &:has(> [data-slot="tabbed-main"]) {
+  &:has(> :is([data-slot="tabbed-main"], [data-slot="session-slot"])) {
     background-color: transparent;
   }
 }

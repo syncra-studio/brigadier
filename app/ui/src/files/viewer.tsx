@@ -111,7 +111,7 @@ export function FileViewer({
     if (line !== null || !seen.startsWith(`${path}:`)) setView(line === null ? "formatted" : "source");
   }
   const formatted = views !== null && view === "formatted";
-  const { target: watched, version } = useGit();
+  const { target: watched, version } = useGit(owner);
   const target = readFrom(watched, owner);
   const from = target && JSON.stringify(target);
   // New on each watch read that changed something, so an image made or changed since is read again.

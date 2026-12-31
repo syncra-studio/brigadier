@@ -16,6 +16,9 @@ import { ask, termHandlers, useDaemonStatus, useResting } from "../daemon";
 /** The pane's states: the stream loading, the run not started yet, live, ended, failed. */
 type State = { is: "loading" | "closed" | "live" | "exited" } | { is: "error"; message: string };
 
+/** The line at the top of each terminal left scrolled up, by its id: its replay stops there again. */
+const scrolledTo = new Map<string, number>();
+
 /** The terminal in the theme's colours, the old app's tokens, on the ground under it: a tab's tinted page. */
 function theme(): ITheme {
   const style = getComputedStyle(document.documentElement);
@@ -93,6 +96,8 @@ export function TerminalPane({ id, ended, onRestart, restarting = false, onGone,
       if (t?.spawn !== undefined) ask({ op: "keys", session: id, spawn: t.spawn, bytes });
     });
     return () => {
+      const { viewportY, baseY } = xterm.buffer.active;
+      if (viewportY < baseY) scrolledTo.set(id, viewportY);
       keys.dispose();
       xterm.dispose();
       term.current = null;
@@ -110,6 +115,8 @@ export function TerminalPane({ id, ended, onRestart, restarting = false, onGone,
     if (!t || !daemon) return;
     // The size the pane offers once the stream settles; the host logs it, and it comes back.
     let settle = 0;
+    let place = scrolledTo.get(id);
+    scrolledTo.delete(id);
     const offerSize = () => {
       clearTimeout(settle);
       settle = window.setTimeout(() => {
@@ -134,6 +141,11 @@ export function TerminalPane({ id, ended, onRestart, restarting = false, onGone,
       exited: () => {
         t.spawn = undefined;
         setState({ is: "exited" });
+      },
+      drawn: () => {
+        if (place === undefined || t.xterm.buffer.active.baseY < place) return;
+        t.xterm.scrollToLine(place);
+        place = undefined;
       },
     });
     termHandlers.add(stream.take);
