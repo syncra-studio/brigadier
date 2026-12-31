@@ -12,6 +12,8 @@ pub(super) struct Turn {
     pub answer: Option<usize>,
     /// done, cut, stopped or failed; empty while it runs.
     pub end: &'static str,
+    /// `p.entries.len()` when this turn ended.
+    pub end_idx: usize,
 }
 
 /// A turn begins at its CLI's start, or where none runs, at its first output after the messages it
@@ -35,9 +37,11 @@ pub(super) fn end(
     running: &mut bool,
     how: &'static str,
     carried: &mut Vec<String>,
+    end_idx: usize,
 ) {
     if let Some(t) = turns.last_mut().filter(|_| *running) {
         t.end = how;
+        t.end_idx = end_idx;
         if matches!(how, "cut" | "failed") {
             carried.extend(t.took.iter().cloned());
         } else {
@@ -356,6 +360,23 @@ pub(super) fn changes(item: &serde_json::Value) -> bool {
                     .iter()
                     .any(|p| !p.writes.is_empty())
                     || !brigadier_frames::commands::programs(ran).iter().all(looks))
+        }
+        _ => false,
+    }
+}
+
+/// Whether a step is strictly a read-only look (never a check, build, edit, or changing command):
+/// used so a failing look (e.g. `grep` or `test` exiting 1, `ls` on a missing path) isn't listed
+/// as an unsolved failure.
+pub(super) fn is_look(item: &serde_json::Value) -> bool {
+    let ran = [&item["command"], &item["input"]];
+    let ran = ran.iter().find_map(|v| v.as_str()).unwrap_or("");
+    match item["step"].as_str() {
+        Some("read" | "search" | "list" | "glob" | "grep") => true,
+        Some("run") => {
+            brigadier_frames::commands::checks(ran).is_empty()
+                && !crate::fold::runs::tests_or_builds(ran)
+                && !changes(item)
         }
         _ => false,
     }

@@ -72,6 +72,8 @@ struct Past {
     background: Vec<String>,
     /// The commands that may have changed something, by their index in `entries`.
     changed: std::collections::HashSet<usize>,
+    /// Steps that are strictly read-only looks (used to filter non-actionable look failures).
+    looked: std::collections::HashSet<usize>,
 }
 
 fn past(spec: &Spec) -> io::Result<Past> {
@@ -193,7 +195,13 @@ fn past(spec: &Spec) -> io::Result<Past> {
                     "" if !asked => "done",
                     _ => "cut",
                 };
-                records::end(&mut p.turns, &mut running, how, &mut carried);
+                records::end(
+                    &mut p.turns,
+                    &mut running,
+                    how,
+                    &mut carried,
+                    p.entries.len(),
+                );
                 asked = false;
             }
             Some("spawned") => {
@@ -215,9 +223,13 @@ fn past(spec: &Spec) -> io::Result<Past> {
                 p.subs.clear()
             }
             // One its CLI never ended: what else ends a turn in the fold ends it here.
-            _ if let Some(how) = records::ended(item, &agent).filter(|_| running) => {
-                records::end(&mut p.turns, &mut running, how, &mut carried)
-            }
+            _ if let Some(how) = records::ended(item, &agent).filter(|_| running) => records::end(
+                &mut p.turns,
+                &mut running,
+                how,
+                &mut carried,
+                p.entries.len(),
+            ),
             // A step's output stays in the log: the hand-off gives its size, end and reference,
             // the step's own reference that `tool_done` frame, which opens the output whole.
             Some("tool_done") => {
@@ -276,8 +288,13 @@ fn past(spec: &Spec) -> io::Result<Past> {
                 let what = what.into_iter().find(|w| !w.trim().is_empty());
                 p.subs.insert(cid("id"), (at, what.unwrap_or_default()));
             }
-            if entry.is_some() && records::changes(item) {
-                p.changed.insert(merge.unwrap_or(before));
+            if entry.is_some() {
+                let idx = merge.unwrap_or(before);
+                if records::changes(item) {
+                    p.changed.insert(idx);
+                } else if records::is_look(item) {
+                    p.looked.insert(idx);
+                }
             }
         }
         if let (Some(idx), Some(e)) = (merge, entry.as_ref().filter(|e| e.from == "tool")) {

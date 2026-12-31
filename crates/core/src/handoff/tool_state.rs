@@ -1,8 +1,8 @@
 //! Plain-state unresolved tool facts for `## Next`: routine tool logs stay out of the hand-off
 //! (they remain saved and searchable via `brigadier search`), while only facts needed to continue
-//! appear here as plain state: a step still running or cut off half-way, an unsolved failure, the
-//! last check result not yet reported, and (in an unfinished turn) already-completed side effects
-//! or subagent answers so the next agent never repeats them.
+//! appear here in strict order: (1) steps still running or cut off half-way, (2) unsolved failures
+//! (never read-only looks), (3) last check result not yet reported, and (4) bounded, deduplicated
+//! side effects / subagent answers already completed in an unfinished turn.
 
 use super::Past;
 use super::records::{ANSWERED, failure};
@@ -14,6 +14,8 @@ use serde_json::Value;
 const IMAGES: [&str; 9] = [
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".heic", ".tiff",
 ];
+/// Most already-ran lines listed individually in group 4 before collapsing older ones into a range.
+const MAX_RAN: usize = 10;
 
 fn clean_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -35,35 +37,76 @@ fn cmd_label(cwd: &str, e: &Entry) -> String {
     }
 }
 
-/// Plain-state unresolved tool facts since the newest user/peer/worker message, or empty if none.
+/// Folds identical entries (by `key`), keeping the newest occurrence's ref and an `(×N)` count.
+fn fold_lines(items: Vec<(String, String, String)>) -> Vec<(String, String)> {
+    let mut folded: Vec<(String, String, String, usize)> = Vec::new();
+    for (key, line, at) in items {
+        if let Some(pos) = folded.iter().position(|(k, ..)| *k == key) {
+            let count = folded[pos].3 + 1;
+            folded.remove(pos);
+            folded.push((key, line, at, count));
+        } else {
+            folded.push((key, line, at, 1));
+        }
+    }
+    folded
+        .into_iter()
+        .map(|(_, line, at, count)| {
+            let out = if count > 1 {
+                line.replacen(" [ref: ", &format!(" (×{count}) [ref: "), 1)
+            } else {
+                line
+            };
+            (out, at)
+        })
+        .collect()
+}
+
+/// Start index of the current open/unfinished turn (including everything before mid-turn steers or
+/// worker reports, and any earlier cut/failed turn carried into it), or the last completed turn.
+fn open_turn_start(p: &Past, unfinished: bool) -> usize {
+    let Some(last_done) = p.turns.iter().rposition(|t| t.end == "done") else {
+        return 0;
+    };
+    let done_end = p.turns[last_done].end_idx.min(p.entries.len());
+    if unfinished || last_done + 1 < p.turns.len() || done_end < p.entries.len() {
+        done_end
+    } else {
+        last_done
+            .checked_sub(1)
+            .map_or(0, |prev| p.turns[prev].end_idx.min(p.entries.len()))
+    }
+}
+
+/// Plain-state unresolved tool facts for the open/latest turn, or empty if none.
 pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> String {
     let id = spec.id.as_str();
     let cwd = spec.cwd.as_str();
-    let since = p
-        .entries
-        .iter()
-        .rposition(|e| matches!(e.from, "user" | "peer" | "worker"))
-        .map_or(0, |i| i + 1);
+    let unfinished = matches!(why, "cut" | "switched" | "limited")
+        || last["outcome"] != "done"
+        || p.turns.last().is_some_and(|t| t.end != "done");
+    let since = open_turn_start(p, unfinished);
     let last_agent = (since..p.entries.len())
         .rev()
         .find(|&i| p.entries[i].from == "agent" && !p.entries[i].text.trim().is_empty());
-    let unfinished = matches!(why, "cut" | "switched" | "limited")
-        || last["outcome"] != "done"
-        || p.turns.last().is_some_and(|t| t.end.is_empty());
 
-    let mut lines: Vec<String> = Vec::new();
+    let mut g1_cut: Vec<(String, String, String)> = Vec::new();
+    let mut g2_fail: Vec<(String, String, String)> = Vec::new();
+    let mut g3_check: Vec<String> = Vec::new();
+    let mut g4_ran: Vec<(String, String, String)> = Vec::new();
     let mut covered_cut = std::collections::HashSet::new();
 
-    // 1. Steps still running or cut/stopped half-way in the latest turn.
+    // 1. Steps still running or cut/stopped half-way in the open turn.
     for (i, e) in p.entries.iter().enumerate().skip(since) {
         if e.from == "tool" && !e.who.is_empty() {
             match p.outcomes.get(&i) {
                 None => {
                     let label = cmd_label(cwd, e);
-                    lines.push(format!(
+                    let line = format!(
                         "- Still running or cut off before finishing: {} `{label}` [ref: {id}#{}] — check whether it took effect before repeating.\n",
                         e.who, e.at
-                    ));
+                    );
+                    g1_cut.push((format!("run:{}:{label}", e.who), line, e.at.clone()));
                 }
                 Some((how @ ("cut" | "stopped" | "led"), done_at)) => {
                     covered_cut.insert(done_at.as_str());
@@ -73,9 +116,14 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                         "stopped" => "stopped by the user",
                         _ => "stopped by your lead",
                     };
-                    lines.push(format!(
+                    let line = format!(
                         "- Step {desc} mid-way: {} `{label}` [ref: {id}#{done_at}] — check whether it took effect before redoing.\n",
                         e.who
+                    );
+                    g1_cut.push((
+                        format!("cut:{desc}:{}:{label}", e.who),
+                        line,
+                        done_at.clone(),
                     ));
                 }
                 _ => {}
@@ -89,17 +137,16 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                 _ => "stopped by your lead",
             };
             let label = head(&clean_line(&e.text), 140);
-            lines.push(format!(
-                "- Step {desc} mid-way: `{label}` [ref: {id}#{}].\n",
-                e.at
-            ));
+            let line = format!("- Step {desc} mid-way: `{label}` [ref: {id}#{}].\n", e.at);
+            g1_cut.push((format!("rawcut:{desc}:{label}"), line, e.at.clone()));
         }
     }
 
-    // 2. Unsolved failures in the latest turn (not superseded by a later passing run or closing reply).
+    // 2. Unsolved failures (never read-only looks; always keep failing checks & changing steps).
     let mut last_check_idx: Option<usize> = None;
     for (i, e) in p.entries.iter().enumerate().skip(since) {
         if e.from == "tool"
+            && !e.who.is_empty()
             && (!brigadier_frames::commands::checks(&e.text).is_empty()
                 || crate::fold::runs::tests_or_builds(&e.text))
         {
@@ -115,9 +162,11 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
             continue;
         }
         let step_idx = p.failed.get(&i).copied();
+        if step_idx.is_some_and(|s| p.looked.contains(&s)) {
+            continue;
+        }
         let step = step_idx.and_then(|s| p.entries.get(s));
         let cmd = step.map(|s| cmd_label(cwd, s)).unwrap_or_default();
-        // A later successful run of the exact same command solves the earlier failure.
         let solved = !cmd.is_empty()
             && p.entries.iter().enumerate().skip(i + 1).any(|(j, next)| {
                 next.from == "tool"
@@ -131,17 +180,21 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
             shown_fail_step.insert(s);
         }
         let why_err = failure(&e.text);
-        if cmd.is_empty() {
-            lines.push(format!(
-                "- Unsolved failure: {why_err} [ref: {id}#{}]\n",
-                e.at
-            ));
+        let (key, line) = if cmd.is_empty() {
+            (
+                format!("err:{why_err}"),
+                format!("- Unsolved failure: {why_err} [ref: {id}#{}]\n", e.at),
+            )
         } else {
-            lines.push(format!(
-                "- Unsolved failure (`{cmd}`): {why_err} [ref: {id}#{}]\n",
-                e.at
-            ));
-        }
+            (
+                format!("err:{cmd}:{why_err}"),
+                format!(
+                    "- Unsolved failure (`{cmd}`): {why_err} [ref: {id}#{}]\n",
+                    e.at
+                ),
+            )
+        };
+        g2_fail.push((key, line, e.at.clone()));
     }
 
     // 3. Last check result not yet reported in a completed reply.
@@ -162,33 +215,34 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
             Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
             _ => ("not finished", e.at.as_str()),
         };
-        lines.push(format!(
+        g3_check.push(format!(
             "- Last check (not yet reported): `{cmd}` — {verdict} [ref: {id}#{ref_at}]\n"
         ));
     }
 
-    // 4. In an unfinished turn, preserve already-completed subagent answers, non-edit side effects,
-    // and inspected images so the next agent never repeats them or forgets what it saw.
+    // 4. Already completed in an unfinished turn (subagent answers, inspected images, side effects).
     if unfinished {
         for (i, e) in p.entries.iter().enumerate().skip(since) {
-            if e.from != "tool" {
+            if e.from != "tool" || e.who.is_empty() {
                 continue;
             }
             if e.out.starts_with(ANSWERED) {
-                lines.push(format!(
+                let line = format!(
                     "- Subagent already answered in this turn ({}): {} [ref: {id}#{}]\n",
                     e.who, e.out, e.at
-                ));
+                );
+                g4_ran.push((format!("sub:{}:{}", e.who, e.out), line, e.at.clone()));
                 continue;
             }
             let first = rel(cwd, e.text.lines().next().unwrap_or(""));
             let low = first.to_lowercase();
             if IMAGES.iter().any(|x| low.contains(x)) {
-                lines.push(format!(
-                    "- Image opened in this turn (out of context now, re-read to see it): {} [ref: {id}#{}]\n",
-                    head(first, 300),
+                let shown = head(first, 300);
+                let line = format!(
+                    "- Image opened in this turn (out of context now, re-read to see it): {shown} [ref: {id}#{}]\n",
                     e.at
-                ));
+                );
+                g4_ran.push((format!("img:{shown}"), line, e.at.clone()));
                 continue;
             }
             if Some(i) != last_check_idx
@@ -197,13 +251,40 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                 && p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done")
             {
                 let label = cmd_label(cwd, e);
-                lines.push(format!(
+                let line = format!(
                     "- Already ran in this unfinished turn (do not repeat): `{label}` [ref: {id}#{}]\n",
                     e.at
-                ));
+                );
+                g4_ran.push((format!("ran:{label}"), line, e.at.clone()));
             }
         }
     }
 
-    lines.concat()
+    let mut out = String::new();
+    for (line, _) in fold_lines(g1_cut) {
+        out += &line;
+    }
+    for (line, _) in fold_lines(g2_fail) {
+        out += &line;
+    }
+    for line in g3_check {
+        out += &line;
+    }
+    let ran = fold_lines(g4_ran);
+    if ran.len() > MAX_RAN {
+        let hidden = ran.len() - MAX_RAN;
+        let first_at = &ran[0].1;
+        let last_at = &ran[hidden - 1].1;
+        out += &format!(
+            "- ({hidden} earlier steps in this unfinished turn; full: `brigadier read {id}#{first_at} --to {last_at}`)\n"
+        );
+        for (line, _) in &ran[hidden..] {
+            out += line;
+        }
+    } else {
+        for (line, _) in ran {
+            out += &line;
+        }
+    }
+    out
 }
