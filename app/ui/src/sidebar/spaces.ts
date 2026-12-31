@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import { showToast } from "../components/toast";
 import { type Project, type Row, useDaemonProjects, useDaemonSpaces, view } from "../daemon";
+import { onSplits } from "../daemon-hooks";
 import { run, store } from "../onboarding/api";
 import { setSpaceHere, spaceHere } from "./here";
 import { deleteTarget, nextProjectTint, placing } from "../../../shared/sidebar";
@@ -61,6 +62,8 @@ export type Spaces = {
 
 /** The splits as they show now, outside React. */
 export const splitsNow = (): Split[] => pendingSpaces({ spaces: view.spaces ?? ONE, folders: view.folders ?? NONE, splits: view.splits }, changes.get()).splits ?? NO_SPLITS;
+/** Calls `listener` now and as `splitsNow` may have changed. */
+export const followSplits = (listener: () => void) => (listener(), changes.subscribe(listener), onSplits(listener));
 
 export function useSpaces(): Spaces {
   const { spaces, folders, pullPrefs = NO_PREFS, splits = NO_SPLITS } = useDaemonSpaces();

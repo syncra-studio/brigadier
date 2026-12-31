@@ -247,6 +247,8 @@ fn main() -> io::Result<()> {
     if let Err(e) = projects::split(&data) {
         eprintln!("brigadierd: projects: {e}");
     }
+    // A split's tab closed as the last one stopped leaves it before the first list.
+    let _ = brigadier_core::spaces::settle(&data);
     accounts::read_ahead(data.clone());
     git::auto_fetch(data.clone());
     brigadier::clean::startup(data.clone());
@@ -354,7 +356,7 @@ fn main() -> io::Result<()> {
                     let was = ends.insert(id.to_string(), (end.clone(), running, at));
                     if at.is_some() && was.as_ref().is_none_or(|w| w.2.is_none()) {
                         brigadier::sim::archived(&data, id);
-                        // It leaves its split; at the start the first change does that.
+                        // It leaves its split; at the start they were settled already.
                         if was.is_some() {
                             let _ = brigadier_core::spaces::settle(&data);
                         }

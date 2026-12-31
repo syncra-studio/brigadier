@@ -165,7 +165,7 @@ window.addEventListener("keydown", (event) => {
   event.stopImmediatePropagation();
   if (matches(event, "peek-close")) void (event.key === "Escape" ? escape(id) : close());
   else if (matches(event, "peek-tab")) toTab();
-  else if (matches(event, "ask-page")) (toTab(), openPageChat(now.owner));
+  else if (matches(event, "ask-page")) (toTab(), openPageChat(now.owner, now.id));
   else if (matches(event, "peek-copy")) root.querySelector<HTMLElement>("[data-peek-copy]")?.click();
   else if (matches(event, "peek-next")) step(1);
   else if (matches(event, "peek-previous")) step(-1);

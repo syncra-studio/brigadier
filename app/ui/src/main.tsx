@@ -32,9 +32,10 @@ import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
 import { trackPage } from "./shell/page-place";
-import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, useChatInFront, useTabs } from "./shell/tab-store";
+import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, setMoved, useChatInFront, useTabs } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { WindowTabs } from "./shell/window-tabs";
+import { chatsOf, tabOf } from "../../shared/splits";
 import { splitOf, useOnScreen } from "./splits/layout";
 import { SessionArea } from "./splits/panes";
 import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
@@ -51,7 +52,7 @@ import { spaceGround } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { activeSpace, keepPick, projectsHere, seeActive, useActiveSpace } from "./sidebar/active";
 import { type SessionRow, useSameRow } from "./sidebar/words";
-import { draftSpace, keepDraft, putProject, splitsNow, useSpaces } from "./sidebar/spaces";
+import { draftSpace, followSplits, keepDraft, putProject, splitsNow, useSpaces } from "./sidebar/spaces";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
@@ -113,6 +114,8 @@ window.addEventListener(
   },
   true,
 );
+// A tab leaves its strip as its pane comes, in one go.
+followSplits(() => setMoved(splitsNow().flatMap((split) => split.cols.flat().filter(tabOf))));
 
 /** The chat open at `hash`, or null on Home. */
 const openOf = (hash: string): string | null =>
@@ -404,7 +407,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
     stableTrail.current = rows;
   }
   const front = useChatInFront();
-  useWindowShows(split ? split.cols.flat().join(" ") : (front ?? ""), name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       {/* A split's each have their own (splits/panes.tsx). */}

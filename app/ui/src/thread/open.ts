@@ -378,10 +378,13 @@ function useHere<T>(read: (thread: ThreadState | undefined) => T): T {
   const pane = use(PaneHere);
   return useSyncExternalStore(threadSource.subscribe, () => read(at(pane ?? front)?.thread));
 }
+/** Whether a pane isn't the one in use: a chat's moved tab has its own beside it (splits/panes.tsx). */
+export const PaneRests = createContext(false);
 /** Whether this is drawn in a pane of a split that isn't the one last used. */
 export function useResting(): boolean {
   const pane = use(PaneHere);
-  return useSyncExternalStore(threadSource.subscribe, () => pane !== undefined && resting(pane));
+  const rests = use(PaneRests);
+  return useSyncExternalStore(threadSource.subscribe, () => rests || (pane !== undefined && resting(pane)));
 }
 export const useThreadId = (): string | undefined => useHere((thread) => thread?.id);
 export const useThreadStatus = (): string => useHere((thread) => (thread ? `${thread.id}\0${thread.status}` : ""));

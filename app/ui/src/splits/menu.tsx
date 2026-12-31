@@ -1,4 +1,4 @@
-import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
+import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { type Row, useSessionRows } from "../daemon";
 import { ArrowUpRight, Chat, Expand } from "../icons";
 import { useProjects } from "../projects/projects";
@@ -8,6 +8,7 @@ import { useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { listedIn } from "../../../shared/rows";
 import { byLastSend } from "../../../shared/sidebar";
+import { paneOf } from "../../../shared/splits";
 import { canSplit, fill, filled, isFull, join, splitOf, takeOut, titleOf } from "./layout";
 import { SplitMap } from "./map";
 
@@ -37,6 +38,23 @@ export function AddItems({ space, beside }: { space: string; beside: string }) {
   const rows = useOthers(space);
   if (!rows.length) return <DropdownMenuItem disabled>No other chats here</DropdownMenuItem>;
   return <Choices rows={rows} onPick={(id) => join(splits, space, id, beside)} />;
+}
+
+/** A tab's part in splits, in its menu: out of its strip, in a pane of its own beside its chat. */
+export function TabSplitItem({ owner, tab }: { owner: string; tab: string }) {
+  const { splits, ofRow } = useSpaces();
+  const row = (useSessionRows() ?? []).find((each) => each.id === owner);
+  if (!canSplit(row)) return null;
+  const into = splitOf(splits, owner);
+  return (
+    <>
+      <DropdownMenuItem disabled={isFull(into)} onClick={() => join(splits, ofRow(row), paneOf(owner, tab), owner)}>
+        <SplitMap cols={[["a"], ["b"]]} on="b" />
+        <span className="max-w-60 truncate">{into ? `Add to ${into.name ?? "the split"}` : `Open beside ${titleOf(row)}`}</span>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
 }
 
 /** A chat's own part in splits, in its menu: over the main area or out of its split, else beside the chat in front or one picked. */

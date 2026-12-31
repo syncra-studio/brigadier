@@ -6,7 +6,7 @@ import { CloseAllDialog } from "./chat-tab";
 import { useFocus } from "./focus";
 import { closeFront } from "./page-place";
 import { useTabKeys } from "./tab-keys";
-import { CHAT, HOME, useFrontOwner, useStrip } from "./tab-store";
+import { CHAT, closeTab, HOME, isMoved, rawOf, useFrontOwner, useStrip } from "./tab-store";
 import { tabsBlocked } from "./titlebar";
 
 /** What the window does with the tabs in front, once however many strips it shows: the tab keys, ⌘W, and what the agent hears the user sees. */
@@ -25,7 +25,10 @@ export function WindowTabs({ owner, row }: { owner: string; row: SessionRow | un
     () =>
       window.brigadier?.onMenu((command) => {
         if (command !== "close-tab" || tabsBlocked()) return;
-        closeFront(owner, row);
+        // A tab in its own pane of a split, when that's the one in use.
+        const { active } = rawOf(owner);
+        if (isMoved(owner, active)) closeTab(owner, active);
+        else closeFront(owner, row);
       }),
     [owner, row],
   );
