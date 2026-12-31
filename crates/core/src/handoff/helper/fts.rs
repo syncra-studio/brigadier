@@ -131,7 +131,9 @@ impl SessionDb {
                 })
                 .map_err(|e| e.to_string())?;
             for r in iter.flatten() {
-                if !withdrawn.contains(&r.at) {
+                if !withdrawn.contains(&r.at)
+                    && !(r.src == "agent" && crate::fold::no_words(&r.body))
+                {
                     rows.push(r);
                 }
             }

@@ -105,6 +105,10 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             facts.step();
             continue;
         }
+        // Drop silent NO_REPLY turns completely from verbatim history and archived facts.
+        if e.from == "agent" && crate::fold::no_words(&e.text) {
+            continue;
+        }
         let k = stretch(&e.at);
         if k != on {
             cur += &format!("\n--- Stretch {k} ---\n");
@@ -152,12 +156,9 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             }
             _ => {
                 facts.opened = Some(report(e));
-                // Strip stale file-conflict banners and internal-only footers from earlier worker turns.
-                let wtext = if idx < newest {
-                    super::fact::strip_worker_conflict(&text)
-                } else {
-                    text
-                };
+                // Strip routine Brigadier boilerplate on finished workers (keeping failed/missing
+                // checks, unmerged branches, caveats, and all of `Its words:`) plus conflict noise.
+                let wtext = super::fact::strip_worker_boilerplate(&text);
                 // Older worker permission-ask boilerplate crowds out real turns: keep only the ask.
                 let tag = format!("({}) asks for permission (", e.who);
                 let ask = idx < last_idx

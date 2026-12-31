@@ -11,45 +11,57 @@ const REASONING: usize = 800;
 const REPORT: usize = 400;
 pub(super) const LONG_FACT: usize = 5_000;
 
-/// Strips Brigadier's synthetic worker-conflict banner and internal-only footer from archived
-/// worker reports so settled file-conflict lists don't bloat Sections 2-3.
-pub(crate) fn strip_worker_conflict(text: &str) -> String {
-    let mut out = Vec::new();
-    let mut in_conflict = false;
-    for l in text.lines() {
-        let t = l.trim();
-        if in_conflict {
-            if l.starts_with("Worker ") || l.starts_with("The user messaged your worker ") {
-                in_conflict = false;
-            } else {
-                if t.ends_with(']') {
-                    in_conflict = false;
-                }
-                continue;
-            }
-        }
-        if t.starts_with("[Workers ")
-            && (t.contains("changed the same files") || t.contains("may conflict"))
-        {
-            if !t.ends_with(']') {
-                in_conflict = true;
-            }
-            continue;
-        }
-        if t.starts_with("Only you see this, never the user.") {
-            continue;
-        }
-        out.push(l);
-    }
-    out.join("\n").trim().to_string()
+/// Whether a Brigadier-written `Reviewed by ...` line carries a caveat (failed, stopped, refused,
+/// incomplete, dropped, unfixed, or non-zero rejected findings).
+fn review_caveat(line: &str) -> bool {
+    let low = line.to_ascii_lowercase();
+    let has_rejected = low.contains("rejected") && !low.contains("0 rejected");
+    has_rejected
+        || [
+            "failed",
+            "stopped",
+            "refused",
+            "incomplete",
+            "dropped",
+            "unfixed",
+            "not fixed",
+        ]
+        .iter()
+        .any(|w| low.contains(w))
 }
 
-/// One or more worker reports delivered together: strips stale conflict banners, routine telemetry,
-/// and footer boilerplate while preserving every worker's status, checks, merge line and own words.
-pub(super) fn report(e: &Entry) -> FactOpen {
-    let text = e.text.split(crate::fold::WAKE).next().unwrap_or(&e.text);
-    let mut items: Vec<(Vec<&str>, Vec<&str>)> = vec![];
-    let (mut in_words, mut prev_blank, mut in_conflict) = (false, true, false);
+/// Whether a Brigadier-written worker report header line is routine metadata for an already-listed
+/// finished worker (keeps every failed/stale/missing check, unmerged branch, uncommitted list, and
+/// review caveat).
+fn routine_worker_meta(t: &str, finished: bool) -> bool {
+    if t.starts_with("Ran on ") || t.starts_with("Measured by Brigadier:") {
+        return true;
+    }
+    if !finished {
+        return false;
+    }
+    (t.starts_with("Checks: PASSED") && !t.contains("isn't counted"))
+        || (t.starts_with("Merged into ")
+            && (t.contains(": yes,") || t.contains(": yes.") || t.contains(": nothing to merge")))
+        || t.starts_with("Its branch ")
+        || t.starts_with("Its commits: ")
+        || (t.starts_with("Reviewed by ") && !review_caveat(t))
+}
+
+fn worker_footer(t: &str) -> bool {
+    (t.starts_with("`brigadier read ") && t.ends_with(" for more."))
+        || t == "Its whole last message is above."
+        || t.starts_with("Your other workers at ")
+        || t.starts_with("Tick off on your to-do list")
+        || t.starts_with("Only you see this, never the user.")
+}
+
+/// Strips Brigadier's synthetic boilerplate (conflict banners, routine passed/merged/branch/review
+/// receipts on finished workers, and footer prompts) from worker reports in Sections 2, 3, and
+/// Regime 1 while preserving every failed/stale/missing check, unmerged branch, caveat, and words.
+pub(crate) fn strip_worker_boilerplate(text: &str) -> String {
+    let mut out = Vec::new();
+    let (mut in_words, mut prev_blank, mut in_conflict, mut finished) = (false, true, false, false);
     for l in text.lines() {
         let t = l.trim();
         let header = l.starts_with("Worker ") || l.starts_with("The user messaged your worker ");
@@ -73,16 +85,43 @@ pub(super) fn report(e: &Entry) -> FactOpen {
             prev_blank = false;
             continue;
         }
-        let footer = (t.starts_with("`brigadier read ") && t.ends_with(" for more."))
-            || t == "Its whole last message is above."
-            || t.starts_with("Your other workers at ")
-            || t.starts_with("Tick off on your to-do list")
-            || t.starts_with("Only you see this, never the user.");
-        if footer {
+        if worker_footer(t) {
             in_words = false;
             prev_blank = false;
             continue;
         }
+        if header && (!in_words || (prev_blank && l.contains(" ("))) {
+            in_words = false;
+            finished = t.ends_with(" finished.");
+        }
+        if !in_words {
+            if l.starts_with("Its words:") {
+                in_words = true;
+            } else if routine_worker_meta(t, finished) {
+                prev_blank = false;
+                continue;
+            }
+        }
+        out.push(l);
+        prev_blank = t.is_empty();
+    }
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    out.join("\n").trim().to_string()
+}
+
+/// One or more worker reports delivered together: strips stale conflict banners, routine Brigadier
+/// receipt lines on finished workers, and footers while preserving failed/missing checks, unmerged
+/// branches, caveats, and each worker's own words.
+pub(super) fn report(e: &Entry) -> FactOpen {
+    let text = e.text.split(crate::fold::WAKE).next().unwrap_or(&e.text);
+    let cleaned = strip_worker_boilerplate(text);
+    let mut items: Vec<(Vec<&str>, Vec<&str>)> = vec![];
+    let (mut in_words, mut prev_blank) = (false, true);
+    for l in cleaned.lines() {
+        let t = l.trim();
+        let header = l.starts_with("Worker ") || l.starts_with("The user messaged your worker ");
         if header && (!in_words || (prev_blank && l.contains(" ("))) {
             if items
                 .last()
@@ -103,12 +142,7 @@ pub(super) fn report(e: &Entry) -> FactOpen {
                 if !rest.is_empty() {
                     cur.1.push(rest);
                 }
-            } else if !t.is_empty()
-                && !l.starts_with(' ')
-                && !t.starts_with("Checks: NONE")
-                && !t.starts_with("Ran on ")
-                && !t.starts_with("Measured by Brigadier:")
-            {
+            } else if !t.is_empty() && !l.starts_with(' ') {
                 cur.0.push(t);
             }
         } else if !t.is_empty() {
@@ -303,6 +337,9 @@ pub(super) struct Facts {
 
 impl Facts {
     pub(super) fn said(&mut self, e: &Entry) {
+        if crate::fold::no_words(&e.text) {
+            return;
+        }
         let line = clean(&e.text);
         if !line.is_empty() && !self.said.iter().any(|(l, _)| *l == line) {
             self.said.push((line, e.at.clone()));

@@ -7,8 +7,11 @@ use super::fit_ceiling;
 use std::collections::HashMap;
 
 /// Body length ceilings (in characters) Section 2 water-fills down through so the user's own words
-/// stay whole longest in any language while replies and worker/peer reports shrink first.
+/// AND the lead's final answers to the user get space first while worker reports and interim
+/// worker-wake replies shrink first.
 const W_FLOOR: usize = 400;
+const W_TIGHT: usize = 160;
+const U_A_FLOOR: usize = 500;
 const A_FLOOR: usize = 140;
 const Q_FLOOR: usize = 120;
 const A_MIN: usize = 80;
@@ -121,23 +124,39 @@ pub(super) fn fact_bank(
         }
     }
     let steps: &[Step] = &[
+        // 1. Shrink replies to worker/peer wakes first while user prompts and user-turn answers stay whole.
         (A_FLOOR, REPLY, |a| {
-            style(usize::MAX, usize::MAX, a, a, false, false)
+            style(usize::MAX, usize::MAX, usize::MAX, a, false, false)
         }),
+        // 2. Shrink worker/peer report bodies before touching the lead's answers to the user.
         (W_FLOOR, LONG_FACT, |w| {
-            style(usize::MAX, w, A_FLOOR, A_FLOOR, false, false)
+            style(usize::MAX, w, usize::MAX, A_FLOOR, false, false)
+        }),
+        (W_TIGHT, W_FLOOR, |w| {
+            style(usize::MAX, w, usize::MAX, A_FLOOR, false, false)
         }),
         (A_MIN, A_FLOOR, |a| {
-            style(usize::MAX, W_FLOOR, a, a, false, false)
+            style(usize::MAX, W_TIGHT, usize::MAX, a, false, false)
         }),
-        (Q_FLOOR, W_FLOOR, |w| {
-            style(usize::MAX, w, A_MIN, A_MIN, false, false)
+        (Q_FLOOR, W_TIGHT, |w| {
+            style(usize::MAX, w, usize::MAX, A_MIN, false, false)
         }),
+        // 3. Only if still over cap: trim the lead's answers to the user smoothly.
+        (U_A_FLOOR, REPLY, |a| {
+            style(usize::MAX, Q_FLOOR, a, A_MIN, false, false)
+        }),
+        (A_FLOOR, U_A_FLOOR, |a| {
+            style(usize::MAX, Q_FLOOR, a, A_MIN, false, false)
+        }),
+        // 4. Trim long user prompts, switch to compact format, then trim user answers further.
         (W_FLOOR, LONG_FACT, |u| {
-            style(u, Q_FLOOR, A_MIN, A_MIN, false, false)
+            style(u, Q_FLOOR, A_FLOOR, A_MIN, false, false)
         }),
         (Q_FLOOR, W_FLOOR, |u| {
-            style(u, Q_FLOOR, A_MIN, A_MIN, false, true)
+            style(u, Q_FLOOR, A_FLOOR, A_MIN, false, true)
+        }),
+        (A_MIN, A_FLOOR, |a| {
+            style(Q_FLOOR, Q_FLOOR, a, A_MIN, false, true)
         }),
         (0, A_MIN, |a| style(Q_FLOOR, Q_FLOOR, a, A_MIN, false, true)),
     ];
@@ -146,19 +165,24 @@ pub(super) fn fact_bank(
             return out + &render(make(v)).concat();
         }
     }
-    // Keep replies on user turns too unless user turns alone exceed `cap`; worker and peer turns
-    // always keep a readable floor (`Q_FLOOR` body + `A_MIN` reply) and drop oldest first.
-    let floor_st = style(Q_FLOOR, Q_FLOOR, A_MIN, A_MIN, false, true);
-    let user_floor: usize = items
-        .iter()
-        .filter(|(f, ..)| f.is_user())
-        .map(|&(f, cnt, first, _)| {
-            f.render(id, floor_st, (cnt > 1).then_some((cnt, first)))
-                .len()
+    // Keep generous answers on user turns too unless user turns alone exceed `cap`; worker/peer
+    // turns stay at their compact floor and drop oldest first.
+    let u_a = [U_A_FLOOR, A_FLOOR, A_MIN]
+        .into_iter()
+        .find(|&a| {
+            let st = style(W_FLOOR, Q_FLOOR, a, A_MIN, false, true);
+            items
+                .iter()
+                .filter(|(f, ..)| f.is_user())
+                .map(|&(f, cnt, first, _)| {
+                    f.render(id, st, (cnt > 1).then_some((cnt, first))).len()
+                })
+                .sum::<usize>()
+                <= cap
         })
-        .sum();
-    let u_a = if user_floor <= cap { A_MIN } else { 0 };
-    let rendered = render(style(Q_FLOOR, Q_FLOOR, u_a, A_MIN, false, true));
+        .unwrap_or(0);
+    let u_max = if u_a >= A_FLOOR { W_FLOOR } else { Q_FLOOR };
+    let rendered = render(style(u_max, Q_FLOOR, u_a, A_MIN, false, true));
     let total_turns: usize = items.iter().map(|(_, cnt, _, _)| *cnt).sum();
     let marker = |n: usize, first: &str, last: &str| {
         let read = if !first.is_empty() && !last.is_empty() {

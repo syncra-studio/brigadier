@@ -89,8 +89,11 @@ pub(super) fn talk(spec: &Spec) -> std::io::Result<(Vec<Msg>, Vec<Piece>)> {
             if !matches!(e.from, "user" | "agent" | "worker" | "peer") {
                 return;
             }
+            if e.from == "agent" && crate::fold::no_words(&e.text) {
+                return;
+            }
             let body = if e.from == "worker" {
-                crate::handoff::skeleton::strip_worker_conflict(&e.text)
+                crate::handoff::skeleton::strip_worker_boilerplate(&e.text)
             } else {
                 e.text
             };

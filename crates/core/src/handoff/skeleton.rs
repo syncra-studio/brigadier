@@ -25,7 +25,7 @@ use crate::{Spec, fold::Fold};
 use std::collections::HashMap;
 
 pub(super) use self::blocks::peer_body;
-pub(crate) use self::fact::strip_worker_conflict;
+pub(crate) use self::fact::strip_worker_boilerplate;
 
 /// Exact byte offsets of every swappable section in a rendered hand-off packet, carried
 /// directly from `render()` so quoted hand-offs in messages can never mis-split sections.
