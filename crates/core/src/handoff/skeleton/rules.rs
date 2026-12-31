@@ -9,7 +9,7 @@ use super::super::{Past, note, records};
 use super::blocks::{peer_body, words};
 use crate::Spec;
 use crate::archive::Entry;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// Newest user messages always protected from any helper skip list.
 const LATEST: usize = 4;
@@ -108,9 +108,10 @@ struct Collected {
     goal: Option<Item>,
     kept: Vec<Item>,
     pins: Vec<Item>,
+    superseded: Vec<(String, String)>,
 }
 
-fn collect(spec: &Spec, p: &Past, skip: &HashSet<String>) -> Collected {
+fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Collected {
     let id = spec.id.as_str();
     let brief = note::brief(spec);
     // A `!` command's output reads as theirs too, but is no word of theirs.
@@ -168,9 +169,11 @@ fn collect(spec: &Spec, p: &Past, skip: &HashSet<String>) -> Collected {
     let latest_from = users.len().saturating_sub(LATEST);
 
     let mut ordered: Vec<((u8, u64), Item)> = Vec::new();
+    let mut marked_sup: Vec<(String, String)> = Vec::new();
     for (i, &(orig_idx, e)) in users.iter().enumerate() {
         let is_latest = i >= latest_from;
-        if !is_latest && skip.contains(&e.at) {
+        if !is_latest && let Some(new_at) = superseded.get(&e.at) {
+            marked_sup.push((e.at.clone(), new_at.clone()));
             continue;
         }
         let said = words(&spec.dir, e);
@@ -247,6 +250,7 @@ fn collect(spec: &Spec, p: &Past, skip: &HashSet<String>) -> Collected {
         goal,
         kept,
         pins,
+        superseded: marked_sup,
     }
 }
 
@@ -260,7 +264,11 @@ fn render_with(
     shrink_pastes: bool,
 ) -> String {
     let mut out = String::from(HEAD);
-    let empty = c.brief.is_none() && c.goal.is_none() && c.kept.is_empty() && c.pins.is_empty();
+    let empty = c.brief.is_none()
+        && c.goal.is_none()
+        && c.kept.is_empty()
+        && c.pins.is_empty()
+        && c.superseded.is_empty();
     if empty {
         out += "(no user messages yet)\n";
         return out;
@@ -279,13 +287,24 @@ fn render_with(
         let lim = if p.core { core_lim } else { user_lim };
         out += &p.render(q_lim, lim, shrink_pastes);
     }
+    if !c.superseded.is_empty() {
+        let refs: Vec<String> = c
+            .superseded
+            .iter()
+            .map(|(old, new)| format!("{id}#{old}->{id}#{new}"))
+            .collect();
+        out += &format!(
+            "- (Superseded messages omitted: {}; read any with `brigadier read {id}#<n>`)\n",
+            refs.join(", ")
+        );
+    }
     out
 }
 
 /// Renders Section 1 verbatim for typed words, card answers, and kept lines; shrinks large pasted
 /// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out live state.
-pub(super) fn render_all(spec: &Spec, p: &Past, skip: &HashSet<String>) -> String {
-    let c = collect(spec, p, skip);
+pub(super) fn render_all(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> String {
+    let c = collect(spec, p, superseded);
     render_with(
         &spec.id,
         &c,
@@ -303,10 +322,10 @@ pub(super) fn render_all(spec: &Spec, p: &Past, skip: &HashSet<String>) -> Strin
 pub(super) fn render_fit_hard(
     spec: &Spec,
     p: &Past,
-    skip: &HashSet<String>,
+    superseded: &HashMap<String, String>,
     max_tok: usize,
 ) -> String {
-    let c = collect(spec, p, skip);
+    let c = collect(spec, p, superseded);
     let id = spec.id.as_str();
     let full = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, usize::MAX, true);
     if tokens(&full) <= max_tok {

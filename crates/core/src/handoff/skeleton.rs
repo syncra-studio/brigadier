@@ -17,7 +17,7 @@ use self::rules::{render_all, render_fit_hard};
 use super::Past;
 use super::text::{head_lines, tail_lines};
 use crate::{Spec, fold::Fold};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// Section budgets in characters for non-decision sections: (fact bank, history, live).
 /// Section 1 (user rules, decisions, card answers, kept lines) is never artificially capped here.
@@ -194,16 +194,16 @@ fn render(
     out
 }
 
-/// Rebuilds Section 1 alone with `skip` omitted (optionally fitted to `max_tok`).
+/// Rebuilds Section 1 alone with fully superseded entries marked inline (optionally fitted).
 pub(super) fn section1(
     spec: &Spec,
     p: &Past,
-    skip: &HashSet<String>,
+    superseded: &HashMap<String, String>,
     max_tok: Option<usize>,
 ) -> String {
     match max_tok {
-        Some(t) => render_fit_hard(spec, p, skip, t),
-        None => render_all(spec, p, skip),
+        Some(t) => render_fit_hard(spec, p, superseded, t),
+        None => render_all(spec, p, superseded),
     }
 }
 
@@ -219,7 +219,7 @@ pub(super) fn packet(
     hard_room: usize,
 ) -> String {
     let all = blocks(spec, p);
-    let empty = HashSet::new();
+    let empty = HashMap::new();
     let sec1 = render_all(spec, p, &empty);
     let hist_floor = if matches!(ctx.why, "switched" | "cut") {
         SWITCH_HIST_FLOOR
