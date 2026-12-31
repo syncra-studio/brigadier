@@ -142,11 +142,11 @@ const RISKY: &str = concat!(
     "*mcp?*call*|*mcp*$*|*brigadier $*|*brigadier ?$*|*xargs*brigadier*",
 );
 
-/// The level's rules at a launch, and the user's `own` among them, for the helper (`grants::asks`).
-pub fn permissions(spec: &Spec) -> Value {
+/// The level's rules, and the user's `own` among them, for the helper (`grants::asks`); a launch `must` take them.
+pub fn permissions(spec: &Spec, must: bool) -> Value {
     let rules = rules(spec);
     let own = naked::own_rules(rules.as_array().map_or(&[], Vec::as_slice));
-    json!({"permissions": rules, "own": own, "must": true})
+    json!({"permissions": rules, "own": own, "must": must})
 }
 
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].

@@ -21,7 +21,7 @@ use super::{
 };
 use crate::Run;
 use brigadier_frames::system::{home_path, run as bounded, s, sha1, uuid};
-use control::{answers, before_2, message, model_ref, rules, stopped};
+use control::{answers, before_2, message, model_ref, stopped};
 use events::tool_use;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -299,7 +299,7 @@ impl Adapter for OpenCode {
         let mut lines = vec![json!({"open": open, "grants": grants, "writes": w, "must": true})];
         // With none picked, OpenCode's own default.
         lines.extend(model_ref(spec).map(|m| json!({"model": m, "must": true})));
-        lines.push(control::permissions(spec));
+        lines.push(control::permissions(spec, true));
         lines.extend(text.map(|t| message(spec, t)));
         Launch {
             argv,
@@ -326,7 +326,7 @@ impl Adapter for OpenCode {
             lines.extend(model_ref(next).map(|m| json!({"model": m})));
         }
         if last.level != next.level {
-            lines.push(json!({"permissions": rules(next)}));
+            lines.push(control::permissions(next, false));
         }
         if lines.is_empty() {
             return Retune::InMessage;
@@ -386,7 +386,7 @@ impl Adapter for OpenCode {
         commands::mcp_servers(folder)
     }
     fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, _: &Value) -> Option<Rule> {
-        grants::tool_rule(&control::permissions(spec)["own"], servers, tool)
+        grants::tool_rule(&control::permissions(spec, false)["own"], servers, tool)
     }
 
     fn parse(&self, line: &str) -> Vec<Event> {
