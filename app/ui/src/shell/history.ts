@@ -262,11 +262,9 @@ function fits(tab: Tab, place: Place, tabs: readonly Tab[]): boolean {
 }
 
 function reachable(place: Place): boolean {
-  const { rows } = latest;
-  const { projects } = view;
   const owner = ownerOf(place);
-  if ((place.run || place.hash.startsWith("#thread/")) && rows && !rows.some((row) => row.id === owner)) return false;
-  if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
+  if ((place.run || place.hash.startsWith("#thread/")) && latest.rows && !latest.rows.some((row) => row.id === owner)) return false;
+  if (place.project && view.projects && !view.projects.some((project) => project.id === place.project)) return false;
   if (place.kind === "note" && place.target && deletedNotes.has(place.target)) return false;
   if (place.peek && !peekHost.on) return false;
   const tabs = owner === null ? null : readTabsOf(owner);
