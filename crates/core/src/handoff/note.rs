@@ -67,9 +67,15 @@ fn format_row(spec: &Spec, r: &Row, line_cap: usize) -> String {
 ///   check failed, whose commits aren't merged, or that were cut off / failed.
 /// - `finished_settled`: delivered finished workers with no open work (newest first) for
 ///   `## Finished work`.
-pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past, line_cap: usize) -> (String, String) {
+pub(super) fn workers_split(
+    spec: &Spec,
+    f: &Fold,
+    p: &Past,
+    line_cap: usize,
+) -> (String, String, bool) {
     let (rows, reviews) = rows(spec, f, p);
     let active_rows: Vec<&Row> = rows.iter().filter(|r| r.running || r.undelivered).collect();
+    let has_undelivered = active_rows.iter().any(|r| r.undelivered);
     let open_fin_rows: Vec<&Row> = rows
         .iter()
         .rev()
@@ -130,5 +136,5 @@ pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past, line_cap: usize) ->
             finished += &format!("- {reviews} reviews reported to their workers, not you\n");
         }
     }
-    (active, finished)
+    (active, finished, has_undelivered)
 }

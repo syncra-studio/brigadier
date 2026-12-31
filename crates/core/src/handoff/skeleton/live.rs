@@ -365,6 +365,8 @@ pub(super) fn after_decisions(
     }
     out += &state::next(spec, f, p, moved);
     out += &tool_state::unresolved(spec, p, ctx.why, ctx.last);
+    let (active_workers, finished_workers, has_undelivered) =
+        note::workers_split(spec, f, p, open_line_cap);
     let step = super::super::step::next(
         &spec.id,
         p,
@@ -373,6 +375,7 @@ pub(super) fn after_decisions(
         &branch,
         ctx.pending,
         ctx.ahead,
+        has_undelivered,
     );
     out += &format!("{step}\n");
 
@@ -381,7 +384,6 @@ pub(super) fn after_decisions(
     out += &open_todo;
 
     // 5. ## Running & waiting (ALL active workers, active reviews, jobs, commands, cards, promises)
-    let (active_workers, finished_workers) = note::workers_split(spec, f, p, open_line_cap);
     let (active_reviews, finished_reviews) = board::reviews_split(spec, p);
     let to = (!ctx.to.is_empty()).then_some((ctx.to, ctx.model));
     let view = ctx.from == "note";

@@ -5,6 +5,7 @@ use super::Past;
 use serde_json::Value;
 
 /// Builds the fixed continuation instruction for `## Next`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn next(
     id: &str,
     p: &Past,
@@ -13,6 +14,7 @@ pub(super) fn next(
     branch: &str,
     pending: &str,
     ahead: bool,
+    has_undelivered: bool,
 ) -> String {
     // The limit can arrive after a tool returned, before the agent could use its result.
     if why == "limited"
@@ -122,6 +124,9 @@ pub(super) fn next(
         }
         _ if p.turns.last().is_some_and(|t| t.end.is_empty()) => {
             "A turn is in progress. Check the files, carry on from where it stands, and don't redo anything already done.".into()
+        }
+        _ if last["outcome"] == "done" && has_undelivered => {
+            "Your last turn was done, and an undelivered worker report is listed under Running & waiting below — read it and carry on.".into()
         }
         _ if last["outcome"] == "done" => {
             "Your last turn was done. Look at the live state below, then say only that you're ready for the next message.".into()
