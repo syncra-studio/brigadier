@@ -72,6 +72,8 @@ function placeAt(places: Place[], from: number, x: number, width: number): numbe
 
 const isOver = (x: number, y: number) => (box: DOMRect) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 const idOf = (element: Element) => (element instanceof HTMLElement ? (element.dataset.tabId ?? (element.dataset.group === undefined ? "" : CHIP + element.dataset.group)) : "");
+/** Whether `composer` is `owner`'s, whose strip is in `pane` of a split: there, or over one of its pages. Out of a split, any is. */
+const isIts = (composer: Element, pane: Element | null, owner: string) => !pane || pane.contains(composer) || composer.closest<HTMLElement>("[data-slot=browser-chat]")?.dataset.owner === owner;
 /** `fields`: the composers a page can be let go over, where they were as the drag began. */
 type Grip = { held: Held; fields: DOMRect[]; x: number; y: number; from: number; grab: number; since: number; last: number };
 
@@ -145,7 +147,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     // Never over the composer of another chat of the split.
     const pane = strip.current?.closest("[data-slot=split-pane]") ?? null;
     const composer = document.elementsFromPoint(x, y).map((each) => each.closest('[data-slot="composer-card"]')).find(Boolean);
-    if (tab.kind === "browser" && !tab.driver && (fields.some(isOver(x, y)) || (composer && [null, pane].includes(composer.closest("[data-slot=split-pane]"))))) return giveTabToChat(holderOf(owner, id), id);
+    if (tab.kind === "browser" && !tab.driver && (fields.some(isOver(x, y)) || (composer && isIts(composer, pane, owner)))) return giveTabToChat(holderOf(owner, id), id);
     // One brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
     const regroup = into !== groupOf(tab);
     if (regroup && into) bringTab(holderOf(owner, id), id, into);
@@ -211,7 +213,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
       flushSync(() => setHeld(now.held));
       const tab = items[at];
       const pane = list.closest("[data-slot=split-pane]");
-      if (tab && !isChip(tab) && tab.kind === "browser" && !tab.driver) now.fields = [...(pane ?? document).querySelectorAll('[data-slot="composer-card"]')].filter((each) => !each.closest("[inert]")).map((each) => each.getBoundingClientRect());
+      if (tab && !isChip(tab) && tab.kind === "browser" && !tab.driver) now.fields = [...document.querySelectorAll('[data-slot="composer-card"]')].filter((each) => isIts(each, pane, owner) && !each.closest("[inert]")).map((each) => each.getBoundingClientRect());
       carry();
       requestAnimationFrame(tick);
     }, { signal });
