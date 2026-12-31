@@ -1,16 +1,13 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
 
 import { cx } from "../components/cx";
 import { PillDivider } from "../components/composer/composer";
 import { TooltipIconButton } from "../components/icon-button";
 import { TitlebarTips, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useRow } from "../daemon";
-import { useViews } from "../device/views";
 import { justStarted } from "../home/start";
 import { FolderOpen, Phone, Tasks } from "../icons";
 import type { PanelView } from "../panel/memory";
-import { keysOf } from "../shortcuts";
-import { toggleSide, useSide } from "./right-panel";
 import { useCardToggle, useHasSummary } from "./summary-pane";
 import { CHAT, useTabs } from "./tab-store";
 
@@ -48,47 +45,19 @@ function SummaryButton({ owner }: { owner: string }) {
 }
 
 /**
- * The row's end: plain icon buttons, the tab bar's own 28 square as its "+", in order: the phone where Simulators is
- * installed and the chat is in a project (a dot while a device is open), the summary once there's a session (none for
- * New chat before its first message, nor an archived one), then the files in a project, a line after the phone when
- * more follows. The summary shows in the chat's own pane (summary-pane.tsx); the device and the files take turns at the
- * side (right-panel.tsx toggleSide). The chat's "…" is on its tab (chat-tab.tsx) [D200]. What the first message brings
- * fades in; a session that has them shows them at once.
+ * The row's end, after its "+": a line, then the summary once there's a session (none for New chat before its first
+ * message, nor an archived one). The summary shows in the chat's own pane (summary-pane.tsx). The chat's "…" is on its
+ * tab (chat-tab.tsx) [D200]. What the first message brings fades in; a session that has it shows it at once.
  */
 export function Toolbar({ owner }: { owner: string }) {
   const [fresh] = useState(() => justStarted(owner));
-  const side = useSide(owner);
-  const summary = useHasSummary(owner);
-  const views = [...side.views.filter((view) => view === "device"), ...(summary ? (["summary"] as const) : []), ...side.views.filter((view) => view === "files")];
-  const devices = useViews().views;
-  const running = devices.tabs.length + devices.pips.length + devices.windows.length > 0;
   // On every platform, on Windows just before the caption buttons [D60].
   return (
     <TitlebarTips>
-      {views.length > 0 && (
+      {useHasSummary(owner) && (
         <div className={cx("app-no-drag flex shrink-0 items-center gap-1", fresh && "motion-safe:animate-fade-in")}>
-          {views.map((each, index) => {
-            if (each === "summary") return <SummaryButton key={each} owner={owner} />;
-            const Icon = VIEW_ICONS[each];
-            const on = side[each];
-            return (
-              <Fragment key={each}>
-                <TooltipIconButton
-                  look="bar"
-                  tooltip={on ? `Hide ${VIEW_NAMES[each].toLowerCase()}` : `Show ${VIEW_NAMES[each].toLowerCase()}`}
-                  shortcut={on ? keysOf("right-panel")[0] : undefined}
-                  aria-label={VIEW_NAMES[each]}
-                  aria-controls="right-panel-content"
-                  pressed={on}
-                  dot={each === "device" && running ? "bg-toggle-on" : undefined}
-                  onClick={() => toggleSide(owner, each, side)}
-                >
-                  <Icon />
-                </TooltipIconButton>
-                {each === "device" && index < views.length - 1 && <PillDivider />}
-              </Fragment>
-            );
-          })}
+          <PillDivider />
+          <SummaryButton owner={owner} />
         </div>
       )}
     </TitlebarTips>

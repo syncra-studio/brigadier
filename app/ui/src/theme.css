@@ -3372,7 +3372,8 @@
     margin-bottom: calc(var(--spacing) * -1);
   }
   &[data-tools] > [data-slot="session-tabs"] {
-    padding-inline-end: max(0px, var(--tools) + var(--spacing) * 2 - var(--all) * (1 - var(--at) - var(--part)));
+    /* Its "+" as far from the toolbar's line as in the lone chat's row, the toolbar 2 past the pane's end. */
+    padding-inline-end: max(0px, var(--tools) + var(--spacing) * 0.5 - var(--all) * (1 - var(--at) - var(--part)));
   }
   /* The tab in front stands clear of the fades at the strip's ends (tab-bar.tsx's reveal). */
   & .tab-scroll {
@@ -3918,11 +3919,6 @@
     margin-inline: auto;
   }
 }
-/* "+", 28 square, a little past the last tab [D44], beside the session's name with only the chat (uB9LC). */
-.session-tab-new {
-  margin-inline-start: calc(var(--spacing) * -1);
-}
-
 /* An agent's tab group, a browser's [mockup-rebuild D12]: a pill chip in its colour left of its tabs, its name in the
    ink that stands out most on it, the chip and its tabs on one pill washed in its colour (uB9LC). Folded, its tabs
    shrink to nothing over the tabs' 200ms, then hide; only the chip stays. */

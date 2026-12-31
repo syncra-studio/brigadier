@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "reac
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { cx } from "../components/cx";
 import { px, ResizeHandle } from "../components/resize-handle";
+import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { useDaemonStatus, useSteadyRow } from "../daemon";
 import { DevicesPanel } from "../device/places";
@@ -14,13 +15,14 @@ import { useGitWatch } from "../panel/git";
 import { type PanelView, panelNow, setPanelDevice, setPanelOpen, setPanelSide, setPanelWidth, usePanelFromRust, usePanelMemory } from "../panel/memory";
 import { useArchivedGitNotice } from "../panel/notice";
 import { useProjects } from "../projects/projects";
-import { matches } from "../shortcuts";
+import { X } from "../icons";
+import { keysOf, matches } from "../shortcuts";
 import { HOME, openFile, own, useTabs, useTabsProject } from "./tab-store";
 
 /*
  * The side (direction A): what you glance at, beside the main card as its own rounded card, the same gap and radius,
- * on every tab of the session. The tab bar's capsule (toolbar.tsx) toggles the files, or gives it to the device alone
- * till the device is off. Each chat has its own, open or not (owner, 2026-12-07). Its start edge drags to resize it; dragged
+ * on every tab of the session. The New tab's tiles (browser/new-tab.tsx) open the files, or give it to the device alone
+ * till the device is off; its × closes it. Each chat has its own, open or not (owner, 2026-12-07). Its start edge drags to resize it; dragged
  * below half its least width, it closes. Too narrow a window floats it over the main card as glass, only once asked.
  * ⌥⌘B shows or hides it, ⇧⌘E the files [D1284].
  */
@@ -42,7 +44,7 @@ function useSimulators(project: string | null | undefined): boolean {
   return Boolean(project && mod?.installed && mod.on);
 }
 
-/** The views `owner` can show, in the capsule's order: the device where Simulators is installed and the chat is in a
+/** The views `owner` can show, in order: the device where Simulators is installed and the chat is in a
  *  project, the files in a project, Home's its own folder. */
 function useSideViews(owner: string): PanelView[] {
   const home = useTabsProject();
@@ -83,7 +85,7 @@ function keepFront(owner: string) {
   if (front) keepUp(front);
 }
 
-/** A capsule click, given what shows now. The device takes the side and gives it back to the files if they were on. */
+/** Shows or hides a view, given what shows now. The device takes the side and gives it back to the files if they were on. */
 export function toggleSide(owner: string, view: PanelView, shown: { device: boolean; files: boolean }) {
   if (view === "device") {
     if (!shown.device) keepFront(owner);
@@ -130,6 +132,7 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
   useFilesAhead(owner, !views.includes("files") || files);
   const memory = usePanelMemory(owner);
   const expanded = useDevicesExpanded(owner);
+  const devices = useViews().views;
   const [resizing, setResizing] = useState(false);
   const { open: sidebar } = useSidebar();
 
@@ -203,7 +206,7 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
         onTransitionEnd={(event) => event.target === event.currentTarget && !view && last !== "device" && setLast(null)}
         className={cx("sidebar-motion flex h-full overflow-clip rounded-content-card", !float && !expanded && "side-gap-clip", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
         {/* Held at the start, so it slides in from the window's edge and back out with the main card's edge, as the sidebar does. */}
-        <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 shrink-0 flex-col", !float && !expanded && "ps-2.5")}>
+        <div className={cx(expanded ? "w-full" : "right-panel-width", "relative flex h-full min-h-0 shrink-0 flex-col", !float && !expanded && "ps-2.5")}>
           {shown === "device" && (
             <div className={cx("flex min-h-0 flex-1 flex-col overflow-clip rounded-content-card", card)}>
               <DevicesPanel active={device} owner={owner} />
@@ -213,6 +216,12 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
             <div className={cx("flex min-h-0 flex-1 flex-col overflow-clip rounded-content-card", card)}>
               <Files key={owner} owner={owner} />
             </div>
+          )}
+          {/* A device in it has its own Close, in its picker. */}
+          {(shown === "files" || (shown === "device" && !devices.tabs.length)) && (
+            <TooltipIconButton look="bar" tooltip="Close side" shortcut={keysOf("right-panel")[0]} className="absolute end-2.5 top-2.5" onClick={() => (setPanelOpen(owner, false), setFloating(owner, false))}>
+              <X />
+            </TooltipIconButton>
           )}
         </div>
       </div>

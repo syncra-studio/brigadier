@@ -163,9 +163,9 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
   focus(ids[next]!);
 };
 
-/** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
- *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab.
- *  In a split each session has its own, `tools` in the toolbar's place. */
+/** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, and at
+ *  the end "+" and the toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab.
+ *  In a split each session has its own, `tools` before its "+" and the window's one toolbar past it. */
 export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { owner: string; row?: SessionRow | undefined; offline: boolean; tools?: ReactNode }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
@@ -180,8 +180,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { own
   const { held: carried, onPointerDown, follow } = useTabDrag(owner, strip);
   const presence = useTabPresence(useMemo(() => itemsOf(now, carried), [now, carried]));
   // By the tabs now, not those still sliding shut: the last tab closing takes the Chat tab's chip in the same frame. With
-  // no other tab there's no chip: the chat's title plain, none for New chat, and "+" at the
-  // row's end with the chat's buttons [D831 D196].
+  // no other tab there's no chip: the chat's title plain, none for New chat [D831 D196].
   const bare = tabs.length === 0;
   // What's read on opening shows at its size [D423]: nothing slides until a frame after Rust's first answer,
   // nor as one session's tabs take another's place.
@@ -318,7 +317,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { own
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
-  const newTab = <TooltipIconButton look="bar" tooltip="New tab" shortcut={keysOf("new-tab")[0]} className="app-no-drag session-tab-new" onClick={() => (thaw(), openTab(front, "new"))}><Plus /></TooltipIconButton>;
+  const newTab = <TooltipIconButton look="bar" tooltip="New tab" shortcut={keysOf("new-tab")[0]} className="app-no-drag session-tab-new shrink-0" onClick={() => (thaw(), openTab(front, "new"))}><Plus /></TooltipIconButton>;
   const ruled = active !== CHAT && tabs[0]?.id !== active && !isHeld(carried, items[0]);
   const page = pageOf(owner);
   const chat = page ? <PageTab key={page} owner={owner} page={page} active={active === CHAT} plain={bare} separator={!bare && ruled} order={order} /> : row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} /> : <BlankChatTab owner={owner} project={project} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
@@ -328,7 +327,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { own
   return (
     <>
       <header data-slot="session-tabs" data-settled={settled || undefined} onPointerLeave={thaw} onPointerMove={({ movementX, movementY }) => still.on && (movementX || movementY) && setStill({ key: shownKey, on: false })} className={cx(tools ? PANE_BAR : BAR, "session-tab-bar")}>
-        {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
+        {/* The tabs' room, from the start (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
           <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-bare={bare || undefined} data-still={still.on || undefined} data-sweep={sweep !== null || undefined} data-count={shownOrder.length + held} data-groups={Math.max(1, Object.keys(now.groups).length)} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
@@ -356,10 +355,14 @@ export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { own
               </TabSlides>
             </div>
           </div>
-          {newTab}
           {reconnecting}
         </div>
-        {tools ?? <Toolbar owner={front} />}
+        {tools}
+        {/* Always at the row's end, however many tabs there are. */}
+        <div className="flex shrink-0 items-center gap-1">
+          {newTab}
+          {!tools && <Toolbar owner={front} />}
+        </div>
       </header>
       <ConfirmDialog
         open={asking !== null}
