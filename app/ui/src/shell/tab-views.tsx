@@ -24,7 +24,7 @@ const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => (
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyRunTab = lazy(() => import("../scheduled/run").then((m) => ({ default: m.RunTab })));
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
-import { CHAT, HOME, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
+import { CHAT, HOME, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useFrontOwner, useTabs } from "./tab-store";
 
 // Where an older build kept each project's account.
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
@@ -67,14 +67,19 @@ function useInProject(owner: string): boolean {
 /** Claims the session's mounted chat body into a floating host (the Mockups minichat, or the one over a web page) and returns a release callback. */
 export const ChatHost = createContext<((surface: HTMLElement) => () => void) | null>(null);
 
-export function TabbedMain({ owner, children }: { owner: string; children: ReactNode }) {
-  const { tabs, active } = useTabs(owner);
+/** `shown`: a schedule's run's own, inside Scheduled's: whether it's in front, as only then its tabs draw. */
+export function TabbedMain({ owner, shown, children }: { owner: string; shown?: boolean; children: ReactNode }) {
+  const its = useTabs(owner);
+  const { tabs, active } = shown === false ? { tabs: [], active: "" } : its;
+  // A run in front brings its own surface and side.
+  const run = tabs.find((tab) => tab.id === active)?.kind === "run";
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;
   const expanded = useDevicesExpanded(owner);
   const project = useInProject(owner);
-  useSessionDevices(owner);
+  const front = useFrontOwner(owner);
+  useSessionDevices(shown === undefined ? front : null);
   // One mounted chat body moved between the Chat tab and the Mockups minichat so draft, scroll and state survive.
   const [holder] = useState(() => Object.assign(document.createElement("div"), { className: "contents" }));
   const homeSlot = useRef<HTMLDivElement | null>(null);
@@ -153,11 +158,12 @@ export function TabbedMain({ owner, children }: { owner: string; children: React
     },
     [attach],
   );
+  const Root = shown === undefined ? "main" : "div";
   return (
-    <main data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
+    <Root data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
       <ChatHost.Provider value={claim}>
-        <div data-slot="page-surface" className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
-          <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 space-tint">
+        <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
+          <div inert={active !== CHAT} className={cx("flex min-h-0 min-w-0 flex-1", run ? "undrawn" : "space-tint")}>
             <SummarySlot owner={owner}>
               <div ref={toHome} className="contents" />
             </SummarySlot>
@@ -168,7 +174,7 @@ export function TabbedMain({ owner, children }: { owner: string; children: React
               role="tabpanel"
               aria-label={TAB_KINDS[tab.kind].name}
               inert={tab.id !== active}
-              className={cx("absolute inset-0 flex flex-col", tab.id === active ? "space-tint" : "undrawn")}
+              className={cx("absolute inset-0 flex flex-col", tab.id !== active ? "undrawn" : !run && "space-tint")}
             >
               <HostOf.Provider key={host} value={host}>
                 <Suspense fallback={null}>
@@ -208,9 +214,9 @@ export function TabbedMain({ owner, children }: { owner: string; children: React
           ))}
         </div>
       </ChatHost.Provider>
-      <Side owner={owner} project={project} />
+      {!run && shown !== false && <Side owner={owner} project={project} />}
       {/* Last, so its place above is on the page before it mounts: what it measures then is real, not zero. */}
       {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}
-    </main>
+    </Root>
   );
 }

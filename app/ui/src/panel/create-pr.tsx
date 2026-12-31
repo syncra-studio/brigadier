@@ -15,6 +15,7 @@ import type { PullRequest } from "../landing/pull-requests";
 import { mergeBlocked, PR_WORDS } from "../../../shared/prs";
 import { forcePushWords } from "../../../shared/update";
 import { pastedRef } from "../pull-requests/route";
+import { currentOwner } from "../shell/tab-store";
 import type { Pr } from "./types";
 
 /**
@@ -243,7 +244,7 @@ export const frontBranch: { current: (CreateAsk & { remote: boolean; open: Pr | 
 /** ⌘K's PR commands for the session in front: Create PR and Create draft PR, or Merge PR and Open PR in browser. */
 export function prCommands(): { id: string; title: string }[] {
   const at = frontBranch.current;
-  if (!at || window.location.hash !== `#thread/${encodeURIComponent(at.owner)}` || !at.remote) return [];
+  if (!at || currentOwner() !== at.owner || !at.remote) return [];
   if (!at.open)
     return [
       { id: "pr-create", title: "Create PR" },

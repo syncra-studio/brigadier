@@ -21,6 +21,8 @@ const withSpace = (then: (space: string) => void) => void import("../sidebar/act
 const chatOf = (hash: string) => (hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null);
 
 let elsewhere = new Set<string>();
+/** The chat this window shows, a schedule's run in Scheduled too. */
+let here: string | null = null;
 const heard = new Set<() => void>();
 
 if (isMain) {
@@ -56,7 +58,7 @@ export const focusChat = (chat: string) => window.brigadier?.focusChat(chat);
 /** A chat's Open in New Window: a window on this space opens on it; one showing it already comes forward. Shown here, this one goes Home first. */
 export function openInNewWindow(chat: string): void {
   if (elsewhere.has(chat)) return focusChat(chat);
-  if (chatOf(location.hash) === chat) {
+  if (here === chat) {
     window.brigadier?.windowShows(null);
     location.hash = "";
   }
@@ -70,6 +72,7 @@ export function openInNewWindow(chat: string): void {
 export function useWindowShows(chat: string | null, space: string, title: string): void {
   useEffect(() => {
     if (!isMain) return;
+    here = chat;
     window.brigadier!.windowShows(chat);
     setBrowserChat(chat ?? "");
   }, [chat]);
