@@ -292,6 +292,7 @@ impl Adapter for Fake {
                 id: s(&v, &["id"]).into(),
                 ok: v["ok"].as_bool().unwrap_or(true),
                 exit: v["exit"].as_i64(),
+                cut: v["cut"] == true,
                 output: s(&v, &["output"]).into(),
                 parent: v["parent"].as_str().map(String::from),
                 ..Default::default()

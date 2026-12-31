@@ -12,12 +12,14 @@ mod board;
 pub mod estimate;
 pub mod helper;
 mod note;
+mod now;
 pub(crate) mod open;
 mod pointers;
 mod records;
 mod repos;
 mod room;
 mod shell;
+pub use now::now;
 pub use open::{Standing, ended_with_left, settled, workers};
 pub use room::remember;
 pub mod skeleton;
@@ -91,6 +93,9 @@ struct Past {
     step_checks: std::collections::HashMap<usize, Vec<String>>,
     /// Last output lines `(tail, was_cut)` of finished tool steps, for non-own-exit checks.
     step_tail: std::collections::HashMap<usize, (String, bool)>,
+    /// Factual top-level tool steps in chronological order (for `brigadier now`).
+    steps: Vec<now::steps::Step>,
+    step_by_id: std::collections::HashMap<String, usize>,
 }
 
 fn past(spec: &Spec) -> io::Result<Past> {
@@ -202,23 +207,22 @@ fn past(spec: &Spec) -> io::Result<Past> {
             }
             Some("turn_start") => records::begin(&mut p.turns, &mut waiting, &mut running),
             // A CLI that says it once for several messages (Claude's init): a step starts the next.
-            Some("tool") => records::begin(&mut p.turns, &mut waiting, &mut running),
+            Some("tool") => {
+                records::begin(&mut p.turns, &mut waiting, &mut running);
+                records::on_turn_event(&mut p.turns, "tool", item["parent"].is_null());
+            }
+            Some("unanswered") => records::on_turn_event(&mut p.turns, "unanswered", true),
             // A turn a stop cut is the carry-on's to answer; the user's Stop or Pause stopped it.
             Some("turn_end") if running || !waiting.is_empty() => {
                 records::begin(&mut p.turns, &mut waiting, &mut running);
-                let how = match cutting.as_str() {
-                    "user" | "pause" | "lead" => "stopped",
-                    "" if item["ok"] == false => "failed",
-                    "" if !asked => "done",
-                    _ => "cut",
+                let (how, by) = match cutting.as_str() {
+                    "user" | "pause" | "lead" => ("stopped", cutting.as_str()),
+                    "" if item["ok"] == false => ("failed", ""),
+                    "" if !asked => ("done", ""),
+                    "" => ("cut", "handoff"),
+                    _ => ("cut", cutting.as_str()),
                 };
-                records::end(
-                    &mut p.turns,
-                    &mut running,
-                    how,
-                    &mut carried,
-                    p.entries.len(),
-                );
+                records::end(&mut p.turns, &mut running, how, by, &mut carried, p.entries.len());
                 asked = false;
             }
             Some("spawned") => {
@@ -240,17 +244,14 @@ fn past(spec: &Spec) -> io::Result<Past> {
                 p.subs.clear()
             }
             // One its CLI never ended: what else ends a turn in the fold ends it here.
-            _ if let Some(how) = records::ended(item, &agent).filter(|_| running) => records::end(
-                &mut p.turns,
-                &mut running,
-                how,
-                &mut carried,
-                p.entries.len(),
-            ),
+            _ if let Some((how, by)) = records::ended(item, &agent).filter(|_| running) => {
+                records::end(&mut p.turns, &mut running, how, &by, &mut carried, p.entries.len())
+            }
             // A step's output stays in the log: the hand-off gives its size, end and reference,
             // the step's own reference that `tool_done` frame, which opens the output whole.
             Some("tool_done") => {
                 p.subs.remove(&cid("id"));
+                now::steps::record_done(&mut p.steps, &p.step_by_id, item, &at, &cutting);
                 let idx = (item["id"].as_str()).and_then(|id| steps.get(id).copied());
                 let how = match item["ok"] == false {
                     true => records::tool_fail(&cutting),
@@ -288,15 +289,15 @@ fn past(spec: &Spec) -> io::Result<Past> {
                 records::took(&mut p.turns, &mut waiting, running, &at)
             }
             // The entry itself: texts of one output chunk share a frame; ignore silent NO_REPLY.
-            Some("agent") => {
-                records::begin(&mut p.turns, &mut waiting, &mut running);
-                if entry.as_ref().is_some_and(records::real_reply) {
-                    (p.turns.last_mut().into_iter()).for_each(|t| {
-                        t.texts.push(at.clone());
-                        t.answer = Some(p.entries.len());
-                    });
-                }
-            }
+            Some("agent") => records::on_agent(
+                &mut p.turns,
+                &mut waiting,
+                &mut running,
+                entry.as_ref(),
+                item,
+                &at,
+                before,
+            ),
             _ => {}
         }
         let id = item["id"].as_str().filter(|i| !i.is_empty());
@@ -304,6 +305,9 @@ fn past(spec: &Spec) -> io::Result<Past> {
             .filter(|_| matches!(item["kind"].as_str(), Some("tool" | "tool_done")))
             .and_then(|id| steps.get(id).copied());
         if item["kind"] == "tool" {
+            if item["parent"].is_null() {
+                now::steps::record_step(&mut p.steps, &mut p.step_by_id, before, item, &at);
+            }
             if item["step"] == "agent"
                 && item["parent"].is_null()
                 && agents.insert(cid("id"))

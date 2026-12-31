@@ -31,7 +31,7 @@ pub(super) fn brief(spec: &Spec) -> Option<String> {
     Some(link(spec)?["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())
 }
 
-fn format_row(spec: &Spec, r: &Row, line_cap: usize) -> String {
+pub(super) fn format_row(spec: &Spec, r: &Row, line_cap: usize) -> String {
     let dir = spec.dir.with_file_name(&r.wid);
     let branch = crate::worktrees::branch(&dir).ok().flatten();
     let branch = branch.map_or(String::new(), |b| format!("; branch {b}"));

@@ -80,6 +80,11 @@ shell call that long and don't stop it.",
             &[],
         ),
         "show" => (show::HELP, &[], &["--behind", "--keep"]),
+        "now" => (
+            "brigadier now [--json]\n\nLive factual state of your own session right now: the newest message and its turn status, the last turn-ending reply (and any newer mid-turn text), recent steps with commands, outcomes, exit codes and output tails, running or waiting jobs, subagents, workers, reviews, cards and queued messages, open to-dos, and git state.",
+            &[],
+            &[],
+        ),
         "context" => (context::HELP, &[], &[]),
         "repo" => (
             "brigadier repo <name> [--json]
@@ -180,6 +185,14 @@ pub fn run(
             value("--behind").is_some(),
             value("--keep").is_some(),
         )),
+        "now" => Some(
+            core::load(data, me)
+                .and_then(|spec| {
+                    let f = core::fold(&spec.dir, true)?.fold;
+                    core::handoff::now(&spec, &f)
+                })
+                .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()})),
+        ),
         "context" => Some(context::run(data, me)),
         "repo" => Some(
             core::load(data, me)

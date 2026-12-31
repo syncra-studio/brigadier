@@ -16,7 +16,7 @@ pub(super) fn clean(s: &str) -> String {
 }
 
 /// An entry's words with each text it pasted after them, so a paste-only message isn't blank.
-pub(super) fn words(dir: &std::path::Path, e: &Entry) -> String {
+pub(in crate::handoff) fn words(dir: &std::path::Path, e: &Entry) -> String {
     crate::archive::words(dir, e, usize::MAX)
 }
 

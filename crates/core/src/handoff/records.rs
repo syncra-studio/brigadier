@@ -10,8 +10,14 @@ pub(super) struct Turn {
     pub texts: Vec<String>,
     /// Its last real reply's entry, by index (never blank or `NO_REPLY`).
     pub answer: Option<usize>,
+    /// Its turn-ending real reply (non-commentary, non-NO_REPLY, with no tool call after it).
+    pub reply: Option<usize>,
+    /// True when the turn's last agent text was `NO_REPLY` (or `unanswered`).
+    pub ended_silent: bool,
     /// done, cut, stopped or failed; empty while it runs.
     pub end: &'static str,
+    /// Who stopped/cut the turn, or why it failed, when on record.
+    pub by: String,
     /// `p.entries.len()` when this turn ended.
     pub end_idx: usize,
 }
@@ -19,6 +25,48 @@ pub(super) struct Turn {
 /// Whether `e` is a real agent reply with words the user or lead sees (not blank or `NO_REPLY`).
 pub(super) fn real_reply(e: &crate::archive::Entry) -> bool {
     e.from == "agent" && !crate::fold::no_words(&e.text)
+}
+
+/// Records an agent text entry on the open turn, distinguishing turn-ending replies from
+/// commentary and silent `NO_REPLY`.
+pub(super) fn on_agent(
+    turns: &mut Vec<Turn>,
+    waiting: &mut Vec<String>,
+    running: &mut bool,
+    entry: Option<&crate::archive::Entry>,
+    item: &serde_json::Value,
+    at: &str,
+    entry_idx: usize,
+) {
+    begin(turns, waiting, running);
+    let commentary = item["commentary"] == true;
+    if entry.is_some_and(real_reply) {
+        if let Some(t) = turns.last_mut() {
+            t.texts.push(at.into());
+            t.answer = Some(entry_idx);
+            if !commentary {
+                t.reply = Some(entry_idx);
+                t.ended_silent = false;
+            }
+        }
+    } else if entry.is_some_and(|e| crate::fold::no_words(&e.text))
+        && let Some(t) = turns.last_mut()
+    {
+        t.reply = None;
+        t.ended_silent = true;
+    }
+}
+
+/// Clears `reply` when a top-level tool starts (prior text was mid-turn) or marks silent on `unanswered`.
+pub(super) fn on_turn_event(turns: &mut [Turn], kind: &str, top_level: bool) {
+    if let Some(t) = turns.last_mut() {
+        if kind == "tool" && top_level {
+            t.reply = None;
+        } else if kind == "unanswered" {
+            t.reply = None;
+            t.ended_silent = true;
+        }
+    }
 }
 
 /// A turn begins at its CLI's start, or where none runs, at its first output after the messages it
@@ -35,18 +83,23 @@ pub(super) fn begin(turns: &mut Vec<Turn>, waiting: &mut Vec<String>, running: &
     }
 }
 
-/// The running turn ends `how`; if cut or failed (e.g. a limit), its inputs are held in `carried`
-/// so the carry-on turn that finishes them counts as having answered them.
+/// The running turn ends `how` (with optional actor/cause `by`); if cut or failed (e.g. a limit),
+/// its inputs are held in `carried` so the carry-on turn that finishes them counts as taking them.
 pub(super) fn end(
     turns: &mut [Turn],
     running: &mut bool,
     how: &'static str,
+    by: &str,
     carried: &mut Vec<String>,
     end_idx: usize,
 ) {
     if let Some(t) = turns.last_mut().filter(|_| *running) {
         t.end = how;
+        t.by = by.to_string();
         t.end_idx = end_idx;
+        if how != "done" {
+            t.reply = None;
+        }
         if matches!(how, "cut" | "failed") {
             carried.extend(t.took.iter().cloned());
         } else {
@@ -131,14 +184,13 @@ pub(crate) fn withdrawn(dir: &std::path::Path) -> std::io::Result<Withdrawn> {
     Ok(gone)
 }
 
-/// How a frame that isn't its CLI's end ends the running turn, as the fold closes it: a stop, the
-/// agent's process gone (done only where a process a turn exits cleanly), a limit, a sign-in or a
-/// refused resume, or a lost host, said or a new host's start. `agent`: its pid and backend.
+/// How a frame that isn't its CLI's end ends the running turn, as the fold closes it: `(how, by)`.
 pub(super) fn ended(
     item: &serde_json::Value,
     agent: &(Option<i64>, String),
-) -> Option<&'static str> {
+) -> Option<(&'static str, String)> {
     let per_turn = || crate::adapters::get(&agent.1).is_some_and(|a| a.per_turn());
+    let s = |k: &str| item[k].as_str().unwrap_or("").to_string();
     Some(match item["kind"].as_str()? {
         "stopped"
             if matches!(
@@ -146,19 +198,22 @@ pub(super) fn ended(
                 None | Some("" | "user" | "pause" | "lead")
             ) =>
         {
-            "stopped"
+            ("stopped", s("by"))
         }
-        "stopped" => "cut",
+        "stopped" => ("cut", s("by")),
         "exited" if item["pid"].as_i64() != agent.0 => return None,
-        "exited" if per_turn() && item["code"] == 0 => "done",
-        "exited" | "limited" | "sign_in" | "unresumable" => "failed",
+        "exited" if per_turn() && item["code"] == 0 => ("done", String::new()),
+        "exited" => ("failed", "process exited".into()),
+        "limited" => ("failed", "usage limit".into()),
+        "sign_in" => ("failed", "sign-in required".into()),
+        "unresumable" => ("failed", "unresumable".into()),
         "note"
             if matches!(
                 item["event"].as_str(),
                 Some("interrupted" | "owner_started")
             ) =>
         {
-            "failed"
+            ("failed", s("event"))
         }
         _ => return None,
     })

@@ -1,5 +1,6 @@
 brigadier: your tools for your own session and workers, the other sessions in Brigadier, the user's apps and your models.
 
+  brigadier now  where this session stands now
   brigadier sessions  where your workers and the other sessions stand
   brigadier read <id>[#n]  a session's last messages, or around one reference; --user: only the user's words
   brigadier send <id> "…"  message another session; --wait for its answer
@@ -9,14 +10,14 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier stop <id>  a worker you started
   brigadier new "<message>"  a session or fork for the user, only when they ask
   brigadier models  the agents, models and efforts you may use
-  brigadier skill [name] [args]  the user's skills and the agents' own commands, or one to follow, arguments filled in; skill run <name> runs one
+  brigadier skill [name] [args]  user skills and agent commands, or one to follow with args filled; skill run <name> runs one
   brigadier search "…"  any session's messages, tool calls and errors
   brigadier keep "<line>"  a goal change or decision that every fresh conversation must start with
   brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
   brigadier preview <name> -- <cmd>  your dev server or test app, reused while running
-  brigadier browser open <url>  your own tab, for every web or local page, screenshot and UI check, unless they ask for another browser
+  brigadier browser open <url>  your own tab for web/local pages, screenshots and UI checks, unless asked otherwise
 {command}
-  brigadier draw start "<title>" [--ask "<send button>"]  a chart, table or tool in your reply, when seeing or trying beats reading; --ask: a form, only to choose between pictures or fill in several answers (a plain choice: your question tool); not for short answers, prose or diffs; it prints how; don't repeat it
+  brigadier draw start "<title>" [--ask "<send button>"]  chart, table or tool in your reply when seeing/trying beats reading; --ask: form only to pick pictures or fill several answers (plain choice: question tool); never short answers, prose or diffs; prints how, don't repeat it
 {chat}
   brigadier instructions  the user's and this project's rule files
   brigadier show <target>  a file, url, review, terminal or tab beside the chat; alone lists tabs

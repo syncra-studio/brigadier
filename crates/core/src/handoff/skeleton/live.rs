@@ -162,7 +162,7 @@ pub(super) fn wants_now(spec: &Spec, p: &Past, moved: bool) -> String {
 /// Splits the agent's last to-do list into `(open_section, completed_summary)`:
 /// ALL open `[in_progress]` / `[pending]` items stay listed (shortening only long line text under
 /// `line_cap` when ceiling pressure requires it); completed items move into `## Finished work`.
-fn todo_split(f: &Fold, p: &Past, line_cap: usize) -> (String, String) {
+pub(in crate::handoff) fn todo_split(f: &Fold, p: &Past, line_cap: usize) -> (String, String) {
     let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
     else {
         return ("\n## Open to-do items\nNone.\n".into(), String::new());
@@ -259,7 +259,7 @@ fn promised(id: &str, p: &Past, line_cap: usize) -> String {
 
 /// Files changed by session steps outside git (when `branch` is empty) or outside `spec.cwd`,
 /// plus edits already made in an unfinished open turn (Point 12).
-fn extra_changed_files(
+pub(in crate::handoff) fn extra_changed_files(
     spec: &Spec,
     p: &Past,
     was: Option<&str>,

@@ -226,11 +226,23 @@ fn git_in(cwd: &str) -> Command {
     command
 }
 
+/// A git command's output in the session's folder, surfacing launch/timeout/exit failures.
+pub(super) fn git_result(cwd: &str, args: &[&str]) -> Result<String, String> {
+    let out = brigadier_frames::system::run(git_in(cwd).args(args), GIT_SECS)
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() {
+            format!("git exited with {}", out.status)
+        } else {
+            err
+        })
+    }
+}
+
 /// A git command's output in the session's folder; empty outside a repository or past its time.
 pub(super) fn git(cwd: &str, args: &[&str]) -> String {
-    let out = brigadier_frames::system::run(git_in(cwd).args(args), GIT_SECS);
-    out.ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-        .unwrap_or_default()
+    git_result(cwd, args).unwrap_or_default()
 }

@@ -1,0 +1,353 @@
+//! Running/waiting state and git state renderers for `brigadier now`.
+
+use super::super::open;
+use super::super::skeleton::extra_changed_files;
+use super::super::text::{fill, git_result, head};
+use super::super::{Past, board, note, repos, state};
+use crate::{Spec, fold::Fold};
+use serde_json::{Value, json};
+use std::io;
+use std::path::Path;
+
+/// Maximum bytes of uncommitted git files listed before folding the rest into a count line.
+const GIT_DIRTY_CAP: usize = 2_400;
+/// Most recent git commits shown.
+const GIT_COMMITS: usize = 5;
+
+fn read_queue(dir: &Path, f: &Fold) -> Result<(bool, Vec<String>, Value), String> {
+    let path = dir.join("queue.json");
+    let raw = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if f.waiting.is_empty() {
+                return Ok((false, vec![], json!([])));
+            }
+            let lines: Vec<String> = f
+                .waiting
+                .iter()
+                .map(|w| head(w.text.trim(), 120))
+                .collect();
+            let j = json!(lines);
+            return Ok((false, lines, j));
+        }
+        Err(e) => return Err(format!("could not read queue.json: {e}")),
+    };
+    let q: Value =
+        serde_json::from_slice(&raw).map_err(|e| format!("could not parse queue.json: {e}"))?;
+    let paused = q["paused"] == true;
+    let mut lines = Vec::new();
+    for item in q["items"].as_array().into_iter().flatten() {
+        let text = item["text"].as_str().unwrap_or("").trim();
+        let who = item["origin"]
+            .as_str()
+            .or_else(|| item["to"].as_str())
+            .unwrap_or("user");
+        lines.push(format!("[{who}] {}", head(text, 120)));
+    }
+    if let Some(ed) = q["editing"].as_object() {
+        let text = ed.get("text").and_then(Value::as_str).unwrap_or("").trim();
+        lines.push(format!("[editing] {}", head(text, 120)));
+    }
+    let j = json!({"paused": paused, "items": lines});
+    Ok((paused, lines, j))
+}
+
+fn check_dir_readable(path: &Path, label: &str) -> Option<String> {
+    match std::fs::read_dir(path) {
+        Ok(_) => None,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => Some(format!("could not read {label}: {e}")),
+    }
+}
+
+pub(super) fn render_running(spec: &Spec, f: &Fold, p: &Past) -> (String, Value) {
+    let mut out = String::from("Running & waiting:\n");
+    let mut none_list: Vec<&str> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+
+    // 1. Background jobs
+    let (jobs, _) = open::jobs(spec, f, true);
+    let job_lines: Vec<String> = jobs.iter().map(|j| open::job(j, p.end)).collect();
+    if job_lines.is_empty() {
+        none_list.push("background jobs");
+    } else {
+        out += &format!("- Background jobs ({}):\n", job_lines.len());
+        for j in &job_lines {
+            out += &format!("  - {j}\n");
+        }
+    }
+
+    // 2. User `!` commands
+    let cmds = match check_dir_readable(&spec.dir.join("commands"), "commands/") {
+        Some(err) => {
+            errors.push(err);
+            vec![]
+        }
+        None => open::commands(spec),
+    };
+    if !cmds.is_empty() {
+        out += &format!("- User `!` commands running ({}):\n", cmds.len());
+        for (line, t) in &cmds {
+            out += &format!("  - `{line}` (`brigadier terminal read {t}`)\n");
+        }
+    }
+
+    // 3. Subagents
+    let subs: Vec<String> = f
+        .agents
+        .iter()
+        .map(
+            |id| match f.calls.iter().rfind(|c| c["id"] == id.as_str()) {
+                Some(c) => head(c["description"].as_str().unwrap_or("a subagent"), 80),
+                None => format!("a subagent ({id})"),
+            },
+        )
+        .collect();
+    if subs.is_empty() {
+        none_list.push("subagents");
+    } else {
+        out += &format!("- Subagents running: {}\n", subs.join("; "));
+    }
+
+    // 4. Workers & reviews
+    for (sub, lbl) in [("workers", "workers/"), ("results", "results/")] {
+        if let Some(err) = check_dir_readable(&spec.dir.join(sub), lbl) {
+            errors.push(err);
+        }
+    }
+    let (rows, _) = state::rows(spec, f, p);
+    let active_w: Vec<&state::Row> = rows.iter().filter(|r| r.running || r.undelivered).collect();
+    let left_w: Vec<&state::Row> = rows
+        .iter()
+        .rev()
+        .filter(|r| !r.running && !r.undelivered && !r.open_reason.is_empty())
+        .collect();
+    let settled_n = rows
+        .iter()
+        .filter(|r| !r.running && !r.undelivered && r.open_reason.is_empty())
+        .count();
+    if active_w.is_empty() && left_w.is_empty() {
+        if settled_n > 0 {
+            out += &format!(
+                "- Workers: none active or unread ({settled_n} settled finished; `brigadier sessions`)\n"
+            );
+        } else {
+            none_list.push("workers");
+        }
+    } else {
+        if !active_w.is_empty() {
+            out += &format!(
+                "- Workers running or with unread results ({}; {settled_n} settled finished):\n",
+                active_w.len()
+            );
+            for r in &active_w {
+                out += &format!("  {}", note::format_row(spec, r, 200));
+            }
+        }
+        if !left_w.is_empty() {
+            out += &format!(
+                "- Workers ended with something left ({}; check whether dealt with since):\n",
+                left_w.len()
+            );
+            for r in left_w.iter().take(6) {
+                out += &format!("  {}", note::format_row(spec, r, 200));
+            }
+            if left_w.len() > 6 {
+                out += &format!(
+                    "  - ({} more; `brigadier sessions --limit 100`)\n",
+                    left_w.len() - 6
+                );
+            }
+        }
+    }
+    let (active_rev, _) = board::reviews_split(spec, p);
+    if active_rev.is_empty() {
+        none_list.push("active reviews");
+    } else {
+        out += "- Active reviews:\n";
+        for l in active_rev.lines() {
+            out += &format!("  {l}\n");
+        }
+    }
+
+    // 5. Cards & approvals waiting on user
+    let asks =
+        (f.turn.as_ref()).map_or(0, |t| t.asks.values().filter(|r| r["to"].is_null()).count());
+    let open_cards = asks + f.kept.len();
+    if open_cards == 0 {
+        none_list.push("cards/approvals");
+    } else {
+        let left = (f.kept.values()).find_map(|r| r["items"][0]["text"].as_str());
+        let q = f
+            .turn
+            .as_ref()
+            .and_then(|t| t.question.as_deref())
+            .or(left)
+            .map(|q| {
+                let flat = q.split_whitespace().collect::<Vec<_>>().join(" ");
+                format!(" (\"{}\")", head(&flat, 200))
+            })
+            .unwrap_or_default();
+        out += &format!("- Cards & approvals waiting on the user: {open_cards}{q}\n");
+    }
+
+    // 6. Queued messages
+    let queued_json = match read_queue(&spec.dir, f) {
+        Ok((paused, items, j)) => {
+            if items.is_empty() {
+                none_list.push("queued messages");
+            } else {
+                let tag = if paused { " (paused)" } else { "" };
+                out += &format!("- Queued messages ({}){tag}:\n", items.len());
+                for item in items.iter().take(6) {
+                    out += &format!("  - {item}\n");
+                }
+                if items.len() > 6 {
+                    out += &format!("  - ({} more queued)\n", items.len() - 6);
+                }
+            }
+            j
+        }
+        Err(err) => {
+            errors.push(err.clone());
+            json!({"error": err})
+        }
+    };
+
+    for err in &errors {
+        out += &format!("- Read error: {err}\n");
+    }
+    if !none_list.is_empty() {
+        out += &format!("- None running or waiting: {}.\n", none_list.join(", "));
+    }
+    let j = json!({
+        "background_jobs": job_lines,
+        "user_commands": cmds.iter().map(|(l, t)| json!({"line": l, "terminal": t})).collect::<Vec<_>>(),
+        "subagents": subs,
+        "active_workers": active_w.iter().map(|r| json!({"id": r.wid, "title": r.title, "status": r.words})).collect::<Vec<_>>(),
+        "ended_with_left_workers": left_w.iter().map(|r| json!({"id": r.wid, "title": r.title, "reason": r.open_reason, "status": r.words})).collect::<Vec<_>>(),
+        "settled_workers": settled_n,
+        "active_reviews": active_rev.lines().collect::<Vec<_>>(),
+        "open_cards": open_cards,
+        "queued": queued_json,
+        "errors": errors,
+    });
+    (out, j)
+}
+
+pub(super) fn render_git(spec: &Spec, p: &Past, was: Option<&str>) -> (String, Value) {
+    let cwd = spec.cwd.as_str();
+    let mut out = String::from("Git:\n");
+    let mut branch_name = String::new();
+    let mut j = json!({"cwd": cwd});
+
+    if !Path::new(cwd).is_dir() {
+        out += &format!("- Folder not found: {cwd}\n");
+        j["error"] = "folder not found".into();
+    } else {
+        match git_result(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]) {
+            Err(e) if e.to_ascii_lowercase().contains("not a git repository") => {
+                out += "- Not a git repository.\n";
+                j["git"] = false.into();
+            }
+            Err(e) => {
+                out += &format!("- Could not read git branch: {}\n", head(&e, 140));
+                j["error"] = e.into();
+            }
+            Ok(branch) => {
+                branch_name = branch.clone();
+                j["git"] = true.into();
+                j["branch"] = branch.clone().into();
+                let unpushed = match git_result(cwd, &["rev-list", "--count", "@{u}..HEAD"]) {
+                    Ok(n) => Ok((n, "ahead of upstream")),
+                    Err(_) => git_result(cwd, &["rev-list", "--count", "HEAD", "--not", "--remotes"])
+                        .map(|n| (n, "not on any remote")),
+                };
+                let unpushed_txt = match &unpushed {
+                    Ok((n, kind)) => {
+                        j["unpushed"] = n.parse::<u64>().ok().into();
+                        j["unpushed_kind"] = (*kind).into();
+                        format!("{n} ({kind})")
+                    }
+                    Err(e) => {
+                        j["unpushed_error"] = e.clone().into();
+                        format!("could not read ({})", head(e, 80))
+                    }
+                };
+                out += &format!("- Branch: {branch} · unpushed: {unpushed_txt}\n");
+
+                match git_result(cwd, &["status", "--porcelain"]) {
+                    Ok(dirty) if dirty.is_empty() => {
+                        out += "- Uncommitted: none\n";
+                        j["uncommitted"] = json!([]);
+                    }
+                    Ok(dirty) => {
+                        let stat = git_result(
+                            cwd,
+                            &[
+                                "diff",
+                                "--numstat",
+                                "--no-ext-diff",
+                                "--no-textconv",
+                                "HEAD",
+                            ],
+                        )
+                        .unwrap_or_default();
+                        let edits: std::collections::HashMap<&str, String> = stat
+                            .lines()
+                            .filter_map(|l| l.split_once('\t'))
+                            .filter_map(|(a, rest)| Some((a, rest.split_once('\t')?)))
+                            .map(|(add, (cut, path))| (path, format!(" +{add} -{cut}")))
+                            .collect();
+                        let lines: Vec<String> = dirty
+                            .lines()
+                            .map(|l| {
+                                let path = l.get(3..).unwrap_or("").trim_matches('"');
+                                let diff = edits.get(path).cloned().unwrap_or_default();
+                                format!("  {l}{diff}\n")
+                            })
+                            .collect();
+                        j["uncommitted"] =
+                            json!(dirty.lines().map(str::to_string).collect::<Vec<_>>());
+                        out += &format!(
+                            "- Uncommitted ({} files):\n{}",
+                            lines.len(),
+                            fill(lines, GIT_DIRTY_CAP, "`git status`")
+                        );
+                    }
+                    Err(e) => {
+                        out += &format!("- Uncommitted: could not read ({})\n", head(&e, 100));
+                        j["uncommitted_error"] = e.into();
+                    }
+                }
+
+                let n = GIT_COMMITS.to_string();
+                match git_result(cwd, &["log", "-n", &n, "--format=%h %s"]) {
+                    Ok(log) if !log.is_empty() => {
+                        out += "- Last commits:\n";
+                        for l in log.lines() {
+                            out += &format!("  {l}\n");
+                        }
+                        j["commits"] = json!(log.lines().map(str::to_string).collect::<Vec<_>>());
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        out += &format!("- Last commits: could not read ({})\n", head(&e, 100));
+                        j["commits_error"] = e.into();
+                    }
+                }
+            }
+        }
+    }
+
+    let others = repos::others(spec, p, was);
+    if !others.is_empty() {
+        out += &others;
+        j["other_repos"] = json!(others.lines().skip(1).collect::<Vec<_>>());
+    }
+    let extra = extra_changed_files(spec, p, was, &branch_name, false);
+    if !extra.is_empty() {
+        out += &extra;
+    }
+    (out, j)
+}

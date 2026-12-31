@@ -265,7 +265,9 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     let word = |i: usize| args.get(i).map(String::as_str);
     // Commands that only read are asked again of the daemon that comes back.
     let reads = match word(0) {
-        Some("sessions" | "read" | "wait" | "search" | "context" | "models" | "help") => true,
+        Some("now" | "sessions" | "read" | "wait" | "search" | "context" | "models" | "help") => {
+            true
+        }
         Some("notes") => word(1) != Some("add"),
         Some("skill") => word(1) != Some("run"),
         _ => false,

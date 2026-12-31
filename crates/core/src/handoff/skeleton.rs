@@ -24,8 +24,9 @@ use super::{Past, note, pointers, records};
 use crate::{Spec, fold::Fold};
 use std::collections::{HashMap, HashSet};
 
-pub(super) use self::blocks::peer_body;
+pub(super) use self::blocks::{peer_body, words};
 pub(crate) use self::fact::strip_worker_boilerplate;
+pub(super) use self::live::{extra_changed_files, todo_split};
 
 /// Exact byte offsets of every swappable section in a rendered hand-off packet, carried
 /// directly from `render()` so quoted hand-offs in messages can never mis-split sections.

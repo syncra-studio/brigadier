@@ -43,6 +43,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             crate::heard(io::Write::write_all(&mut io::stdout(), note.as_bytes()))?;
             return Ok(Value::Null);
         }
+        "audit" if has(args, "--now") => {
+            let f = core::fold(&spec.dir, true)?.fold;
+            let mut reply = core::handoff::now(&spec, &f)?;
+            if has(args, "--json") {
+                reply.as_object_mut().map(|o| o.remove("text"));
+                return Ok(reply);
+            }
+            let text = reply["text"].as_str().unwrap_or("");
+            crate::heard(io::Write::write_all(&mut io::stdout(), text.as_bytes()))?;
+            return Ok(Value::Null);
+        }
         "audit" => return audit::run(&spec, args),
         // Settled first too: an archived session gets no host to settle with.
         "archive" if has(args, "--check") => return Ok(check(data, &args[1..])),
