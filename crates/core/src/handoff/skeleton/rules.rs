@@ -103,11 +103,16 @@ impl Item {
     }
 }
 
+fn when_opt(ts: u64) -> String {
+    match ts {
+        0 => String::new(),
+        ts => format!(" {}", records::when(ts)),
+    }
+}
+
 struct Collected {
     brief: Option<String>,
-    goal: Option<Item>,
-    kept: Vec<Item>,
-    pins: Vec<Item>,
+    items: Vec<Item>,
     superseded: Vec<(String, String)>,
 }
 
@@ -118,7 +123,8 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
     let is_user = |e: &&Entry| e.from == "user" && e.who.is_empty();
     let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none());
 
-    let goal = first.map(|e| {
+    let mut ordered: Vec<((u64, u8, u64), Item)> = Vec::new();
+    if let Some(e) = first {
         let said = words(&spec.dir, e);
         let said = match e.from {
             "peer" => peer_body(&e.who, &said),
@@ -130,35 +136,35 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
             format!(" [files: {}]", e.sent.join(", "))
         };
         let typed = (!e.pasted.is_empty()).then(|| e.text.trim_end().to_string());
-        Item {
-            prefix: format!("- [{id}#{} goal]", e.at),
-            asked: String::new(),
-            body: said.trim_end().to_string(),
-            typed,
-            files,
-            pointer: format!("`brigadier read {id}#{}`", e.at),
-            core: true,
-        }
-    });
-
-    let kept: Vec<Item> = crate::keeps::list(&spec.dir)
-        .into_iter()
-        .map(|l| {
-            let t = match l.ts {
-                0 => String::new(),
-                ts => format!(" {}", records::when(ts)),
-            };
+        let k = records::key(&e.at);
+        ordered.push((
+            (e.ts, k.0, k.1),
             Item {
-                prefix: format!("- [kept{t}]"),
+                prefix: format!("- [{id}#{}{} goal]", e.at, when_opt(e.ts)),
+                asked: String::new(),
+                body: said.trim_end().to_string(),
+                typed,
+                files,
+                pointer: format!("`brigadier read {id}#{}`", e.at),
+                core: true,
+            },
+        ));
+    }
+
+    for (idx, l) in crate::keeps::list(&spec.dir).into_iter().enumerate() {
+        ordered.push((
+            (l.ts, 2, idx as u64),
+            Item {
+                prefix: format!("- [kept{}]", when_opt(l.ts)),
                 asked: String::new(),
                 body: l.text.trim().to_string(),
                 typed: None,
                 files: String::new(),
                 pointer: "`brigadier keep`".into(),
                 core: true,
-            }
-        })
-        .collect();
+            },
+        ));
+    }
 
     let users: Vec<(usize, &Entry)> = p
         .entries
@@ -168,7 +174,6 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
         .collect();
     let latest_from = users.len().saturating_sub(LATEST);
 
-    let mut ordered: Vec<((u8, u64), Item)> = Vec::new();
     let mut marked_sup: Vec<(String, String)> = Vec::new();
     for (i, &(orig_idx, e)) in users.iter().enumerate() {
         let is_latest = i >= latest_from;
@@ -205,10 +210,11 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
             format!(" [files: {}]", e.sent.join(", "))
         };
         let typed = (!e.pasted.is_empty()).then(|| e.text.trim_end().to_string());
+        let k = records::key(&e.at);
         ordered.push((
-            records::key(&e.at),
+            (e.ts, k.0, k.1),
             Item {
-                prefix: format!("- [{id}#{} user]", e.at),
+                prefix: format!("- [{id}#{}{} user]", e.at, when_opt(e.ts)),
                 asked,
                 body: said.trim_end().to_string(),
                 typed,
@@ -224,15 +230,16 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
             "" => String::new(),
             by => format!(" from {by}"),
         };
+        let ts = p.answered.get(at).copied().unwrap_or(0);
         let asked = p
             .asked
             .get(at)
             .map(|a| a.split_whitespace().collect::<Vec<_>>().join(" "))
             .unwrap_or_default();
         ordered.push((
-            *ord,
+            (ts, ord.0, ord.1),
             Item {
-                prefix: format!("- [{id}#{at} answer{who}]"),
+                prefix: format!("- [{id}#{at}{} answer{who}]", when_opt(ts)),
                 asked,
                 body: text.trim().to_string(),
                 typed: None,
@@ -244,12 +251,10 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
     }
 
     ordered.sort_by_key(|(ord, _)| *ord);
-    let pins = ordered.into_iter().map(|(_, item)| item).collect();
+    let items = ordered.into_iter().map(|(_, item)| item).collect();
     Collected {
         brief,
-        goal,
-        kept,
-        pins,
+        items,
         superseded: marked_sup,
     }
 }
@@ -264,11 +269,7 @@ fn render_with(
     shrink_pastes: bool,
 ) -> String {
     let mut out = String::from(HEAD);
-    let empty = c.brief.is_none()
-        && c.goal.is_none()
-        && c.kept.is_empty()
-        && c.pins.is_empty()
-        && c.superseded.is_empty();
+    let empty = c.brief.is_none() && c.items.is_empty() && c.superseded.is_empty();
     if empty {
         out += "(no user messages yet)\n";
         return out;
@@ -277,13 +278,7 @@ fn render_with(
         let body = cut_signed(b, brief_lim, &format!("`brigadier read {id} --note`"));
         out += &format!("Your brief from your lead, verbatim:\n{body}\n");
     }
-    if let Some(g) = &c.goal {
-        out += &g.render(q_lim, core_lim, shrink_pastes);
-    }
-    for k in &c.kept {
-        out += &k.render(q_lim, core_lim, false);
-    }
-    for p in &c.pins {
+    for p in &c.items {
         let lim = if p.core { core_lim } else { user_lim };
         out += &p.render(q_lim, lim, shrink_pastes);
     }
@@ -332,7 +327,7 @@ pub(super) fn render_fit_hard(
         return full;
     }
     let max_user = c
-        .pins
+        .items
         .iter()
         .filter(|p| !p.core)
         .map(|p| p.body.chars().count())
@@ -354,12 +349,10 @@ pub(super) fn render_fit_hard(
         return render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, u, true);
     }
     let max_core = c
-        .pins
+        .items
         .iter()
         .filter(|p| p.core)
         .map(|p| p.body.chars().count().max(p.asked.chars().count()))
-        .chain(c.kept.iter().map(|k| k.body.chars().count()))
-        .chain(c.goal.iter().map(|g| g.body.chars().count()))
         .chain(c.brief.iter().map(|b| b.chars().count()))
         .max()
         .unwrap_or(HARD_FLOOR);
