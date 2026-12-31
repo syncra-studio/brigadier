@@ -28,7 +28,7 @@ import { Chevron } from "./groups";
 import { ProjectBadge } from "./row";
 import type { Pinned } from "./slide";
 import { SpaceMark } from "./space-mark";
-import { SpaceContextMenu, SpaceMenuItems } from "./space-menu";
+import { AddProjectItem, SpaceContextMenu, SpaceMenuItems } from "./space-menu";
 import { draftSpace, orderSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 import type { Project } from "../projects/projects";
@@ -169,6 +169,7 @@ export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace
               </DropdownMenuItem>
               {look && (
                 <>
+                  <AddProjectItem space={look.id} />
                   <DropdownMenuSeparator />
                   <SpaceMenuItems space={look} only={only} />
                 </>

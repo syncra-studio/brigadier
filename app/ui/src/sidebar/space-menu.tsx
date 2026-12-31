@@ -1,19 +1,23 @@
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
-import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
-import { ArrowLeft, ArrowRight, ChatCompose, Check, FolderPlus, Plus, SettingsSlider, Trash, X } from "../icons";
+import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
+import { ArrowLeft, ArrowRight, ChatCompose, Check, ExternalLink, FolderOpen, Plus, SettingsSlider, StickyNote, Trash, X } from "../icons";
+import { SquarePlus } from "../icons/note";
 import { Folders, Tray } from "../icons/sidebar";
-import { newSession } from "../home/start";
+import { Clock } from "../icons/source";
+import { newChat } from "../home/start";
+import { newNote } from "../notes/route";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
+import { newSchedule } from "../scheduled/route";
 import { openSpace } from "../settings-panel/store";
+import { keysOf } from "../shortcuts";
 import { NewFolderItem } from "./folders";
-import { goSpace, keepLeft, setSpaceHere, spaceHere } from "./here";
-import { activeSpace, spaceProject } from "./active";
+import { keepLeft, setSpaceHere, spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
 import { deleteSpace, editSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
@@ -21,8 +25,8 @@ import { deleteSpaceWords, deleteTarget } from "../../../shared/sidebar";
 import type { Space } from "../../../shared/spaces";
 
 /*
- * A space's menu (add a project, its settings, its view, delete with its one-line ask), a project's Move to space,
- * and the one line after the update saying + makes a space.
+ * What + and a right-click make (NewItems), a space's menu (its view, its settings, delete with its one-line ask), a
+ * project's Move to space, and the one line after the update saying + makes a space.
  */
 
 /** The space whose Delete asks. */
@@ -34,7 +38,59 @@ const VIEWS = [
   ["projects", "Projects view", Folders],
 ] as const;
 
-/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. */
+const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
+
+export const AddProjectItem = ({ space }: { space?: string }) => (
+  <DropdownMenuItem onClick={() => openAddProject("", space)}>
+    <FolderOpen />
+    Add project…
+    {keys("open-folder")}
+  </DropdownMenuItem>
+);
+
+/** What you write first (a chat, a note, a schedule, a window), then what makes the sidebar (a space, a project, a folder, a live one), in the foot's + and the sidebar's right-click; `space`: the one showing. */
+export function NewItems({ space, onNewSpace }: { space?: Space; onNewSpace: () => void }) {
+  return (
+    <>
+      <DropdownMenuItem onClick={newChat}>
+        <ChatCompose />
+        New chat
+        {keys("new-session")}
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => newNote()}>
+        <StickyNote />
+        New note
+        {keys("new-note")}
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={newSchedule}>
+        <Clock />
+        New schedule
+        {keys("new-schedule")}
+      </DropdownMenuItem>
+      {window.brigadier && (
+        <DropdownMenuItem onClick={() => window.brigadier!.openWindow({ space: spaceHere() ?? undefined })}>
+          <ExternalLink />
+          New window
+          {keys("new-window")}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={onNewSpace}>
+        <SquarePlus />
+        New space
+      </DropdownMenuItem>
+      <AddProjectItem space={space?.id} />
+      {space && (
+        <>
+          <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
+          <LiveFolderItems space={space.id} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot: its view, its settings, a move one place left or right, then Delete unless it's the only one. */
 export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
   const { list } = useSpaces();
   const left = spaceStep(list, space.id, -1);
@@ -42,15 +98,6 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
   const view = list.find((each) => each.id === space.id)?.view ?? "inbox";
   return (
     <>
-      <DropdownMenuItem onClick={() => openAddProject("", space.id)}>
-        <FolderPlus />
-        Add a project…
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => openSpace(space.id)}>
-        <SettingsSlider />
-        Space settings…
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
       {VIEWS.map(([id, name, Icon]) => (
         <DropdownMenuItem key={id} aria-current={id === view || undefined} onClick={() => id !== view && void editSpace(space.id, { view: id })}>
           <Icon />
@@ -58,7 +105,11 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
           {id === view && <Check />}
         </DropdownMenuItem>
       ))}
-      {(left || right) && <DropdownMenuSeparator />}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => openSpace(space.id)}>
+        <SettingsSlider />
+        Space settings…
+      </DropdownMenuItem>
       {left && (
         <DropdownMenuItem onClick={left}>
           <ArrowLeft />
@@ -84,10 +135,7 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
   );
 }
 
-/**
- * Right-clicked anywhere in a space a row's own menu doesn't take (the pill, the gaps, New chat): a new
- * chat, folder or project there, its own actions, then New space.
- */
+/** Right-clicked anywhere in a space a row's own menu doesn't take (the pill, the gaps, New chat): what + makes, then the space's own actions. */
 export function SpaceContextMenu({ space, only, onNewSpace, render, children }: {
   space?: Space;
   only: boolean;
@@ -95,26 +143,19 @@ export function SpaceContextMenu({ space, only, onNewSpace, render, children }: 
   render: ReactElement;
   children: ReactNode;
 }) {
+  // As the foot's +: a picked item keeps the focus it moved.
+  const picked = useRef(false);
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={(open, { reason }) => void (picked.current = !open && reason === "item-press")}>
       <ContextMenuTrigger render={render}>{children}</ContextMenuTrigger>
-      <ContextMenuContent>
+      <ContextMenuContent className="w-60" finalFocus={() => document.getElementById("space-name") ?? !picked.current}>
+        <NewItems space={space} onNewSpace={onNewSpace} />
         {space && (
           <>
-            <DropdownMenuItem onClick={() => (activeSpace() !== space.id && goSpace(space.id), newSession(spaceProject(space.id)))}>
-              <ChatCompose />
-              New chat
-            </DropdownMenuItem>
-            <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
-            <LiveFolderItems space={space.id} />
-            <SpaceMenuItems space={space} only={only} />
             <DropdownMenuSeparator />
+            <SpaceMenuItems space={space} only={only} />
           </>
         )}
-        <DropdownMenuItem onClick={onNewSpace}>
-          <Plus />
-          New space
-        </DropdownMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );
