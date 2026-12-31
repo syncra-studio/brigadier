@@ -26,7 +26,6 @@ const platform = process.argv.find((arg) => arg.startsWith("--brigadier-platform
 
 contextBridge.exposeInMainWorld("brigadier", {
   platform,
-  square: process.argv.includes("--brigadier-tabs=square"),
   onDaemonWarning: (pid: number | undefined, listener: (warning: boolean) => void) => {
     let active = true;
     const heard = (_event: unknown, warning: boolean) => listener(warning);

@@ -634,9 +634,8 @@
   /* Clear's count opening: the quick spring (0.18/0.8) made linear() by sidebar/motion.ts's `spring`, where the
      sidebar's other springs are tuned [lead's Arc numbers]. */
   --ease-sidebar-quick: linear(0, 0.051, 0.169, 0.315, 0.461, 0.596, 0.71, 0.802, 0.873, 0.926, 0.962, 0.987, 1.002, 1.01, 1.014, 1.015, 1.014, 1.012, 1.01, 1.008, 1.006, 1.004, 1.003, 1.002, 1);
-  /* A hover, a section header; Clear's count; a foot icon's press (to 95%) and its fill; a drop line. */
+  /* A hover, a section header; a foot icon's press (to 95%) and its fill; a drop line. */
   --duration-sidebar-hover: 100ms;
-  --duration-sidebar-clear: 175ms;
   --duration-sidebar-press: 130ms;
   --duration-sidebar-strip: 160ms;
   --duration-sidebar-drop: 200ms;
@@ -1975,9 +1974,9 @@
     --glide-easing: inherit;
     --glide-duration: inherit;
   }
-  /* The titlebar's Back, Forward, toggle and usage bulb (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
+  /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
      Search and Settings too, growing in with the fold (titlebar-search). */
-  --toggle-room: calc(var(--spacing) * 35.5);
+  --toggle-room: calc(var(--spacing) * 27);
   &[data-state="expanded"] {
     --sidebar-fold: 0;
   }
@@ -2491,7 +2490,7 @@
     background-color: attr(data-fill type(<color>), var(--color-sidebar-row-hover)) !important;
   }
 }
-/* The foot's Settings and + icon buttons, and the top row's usage bulb (oRRjI, aE7YA): their size and hover; pressed, they give a little. */
+/* The foot's Settings and usage bulb buttons (oRRjI, aE7YA): their size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
   display: flex;
   flex-shrink: 0;
@@ -2530,6 +2529,20 @@
   position: absolute;
   inset-inline: calc(var(--spacing) * 2);
   bottom: 0;
+  /* Keep awake and Usage's ringed bulb (26px) and its animated usage arc. */
+  & .sidebar-status-icon {
+    width: calc(var(--spacing) * 6.5);
+    height: calc(var(--spacing) * 6.5);
+  }
+  & .sidebar-status-arc {
+    transition:
+      stroke-dasharray var(--duration-fold) var(--ease-sidebar),
+      stroke var(--duration-sidebar-strip),
+      color var(--duration-sidebar-strip);
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
 }
 /* The spaces' icons in the foot row (foot-spaces.tsx), scrolling with more than fit. */
 @utility sidebar-spaces {
@@ -2941,19 +2954,6 @@
     filter: blur(4px);
   }
 }
-/* The footer + button: fades and shrinks out while the New project page is open. */
-@utility sidebar-plus-btn {
-  transition:
-    background-color var(--duration-sidebar-strip),
-    color var(--duration-sidebar-strip),
-    opacity var(--duration-sidebar-drop),
-    scale var(--duration-sidebar-clear) var(--ease-sidebar-quick);
-  &[data-hidden] {
-    opacity: 0;
-    scale: 0.6;
-    pointer-events: none;
-  }
-}
 /* Soft edge shadow/glow that builds as you pull past the last space (sidebar/swipe.ts), at the right. */
 @utility sidebar-new-edge {
   position: absolute;
@@ -3078,7 +3078,7 @@
 }
 
 /* Sidebar toggle after the traffic lights, Back and Forward flushed to the sidebar's end (and docked beside the toggle
-   with Search and Settings after them while hidden), then the usage bulb [D34 D265 D297]. */
+   with Search and Settings after them while hidden) [D34 D265 D297]. */
 @utility titlebar-nav {
   /* Back and Forward dim further than other disabled buttons while there's nowhere to go (the old app's). */
   --opacity-disabled: var(--opacity-titlebar-nowhere);
@@ -3086,27 +3086,13 @@
   inset-inline-start: var(--spacing-toggle-start);
   width: calc(
     (var(--sidebar-open-width) - var(--spacing) * 4 - var(--spacing-toggle-start)) * (1 - var(--sidebar-fold)) +
-      (var(--spacing) * 50.5) * var(--sidebar-fold)
+      (var(--spacing) * 42) * var(--sidebar-fold)
   );
   transition:
     width var(--duration-fold) var(--ease-sidebar),
     inset-inline-start var(--duration-fold) var(--ease-sidebar);
   @media (prefers-reduced-motion: reduce) {
     transition: none;
-  }
-  /* Keep awake and Usage's ringed bulb (22px) and its animated usage arc. */
-  & .sidebar-status-icon {
-    width: calc(var(--spacing) * 5.5);
-    height: calc(var(--spacing) * 5.5);
-  }
-  & .sidebar-status-arc {
-    transition:
-      stroke-dasharray var(--duration-fold) var(--ease-sidebar),
-      stroke var(--duration-sidebar-strip),
-      color var(--duration-sidebar-strip);
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
   }
 }
 /* Swiping Back and Forward's arrow [D3110]: a round of the menus' glass, halfway down the chat's edge. It comes in from past
@@ -3685,423 +3671,6 @@
     transition: none;
   }
 }
-/* The square tabs (shell/square-tabs.ts), one of two looks being tried: all of it is this one block. Chrome's shape by its
-   own numbers: the row is 43 tall to the page with everything on its same middle line, a tab's body from 9 down, 28 to its
-   foot, the front one's on into the page with a 12 foot at each side. A tab's box is its body and 3 more at each side, so
-   two bodies stand 6 apart with no dead px between them. */
-:root[data-tabs="square"] {
-  .session-tab-bar,
-  .content-card:has([data-slot="tabbed-main"]) {
-    --spacing-tab-bar: 43px;
-  }
-  .content-card .review-dock {
-    --spacing-tab-bar: 2.875rem;
-  }
-  .session-tab-bar {
-    padding-top: 3px;
-  }
-  .session-tab-new {
-    margin-inline-start: -5px;
-  }
-  .session-tab-list {
-    container: none;
-    flex: 0 1 auto;
-    align-self: stretch;
-    height: auto;
-    padding: 0;
-    transition: none;
-  }
-  /* It never scrolls: what has no room is tucked away (data-folded). */
-  .session-tab-list > .tab-scroll {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: visible;
-    mask-image: none;
-    animation: none;
-    transition: none;
-    &::after {
-      content: none;
-    }
-  }
-
-  .session-tab {
-    --page: color-mix(in srgb, var(--tint-own, var(--tint)) 8%, var(--color-background));
-    isolation: isolate;
-    flex: 0 1 auto;
-    width: 238px;
-    min-width: 14px;
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-    color: color-mix(in srgb, var(--color-chat-title) 64%, transparent);
-    transition:
-      width var(--duration-session-tab) var(--ease-session-tab),
-      min-width var(--duration-session-tab) var(--ease-session-tab),
-      opacity var(--duration-session-tab) var(--ease-session-tab);
-    &:hover {
-      color: var(--color-foreground);
-    }
-    &[data-active] {
-      z-index: 2;
-      min-width: 38px;
-      color: var(--color-chat-title);
-    }
-    &[data-held] {
-      z-index: 3;
-    }
-    /* A new one grows out of the end of the one before it. */
-    &[data-fresh] {
-      @starting-style {
-        width: 0;
-        min-width: 0;
-        opacity: 1;
-      }
-    }
-    &:is([data-closing], [data-folded]) {
-      width: 0;
-      min-width: 0;
-      opacity: 0;
-    }
-    &[data-folded] {
-      transition:
-        width var(--duration-session-tab) var(--ease-session-tab),
-        min-width var(--duration-session-tab) var(--ease-session-tab),
-        opacity var(--duration-session-tab) var(--ease-session-tab),
-        visibility 0s linear var(--duration-session-tab);
-    }
-  }
-  /* The first is as long as its title, its body 185 at most, and never gives any of it up to the others: only a row too
-     narrow for it, "+", a chip and the front tab holds it shorter. */
-  .session-tab-list > .session-tab {
-    container: none;
-    flex: none;
-    width: max-content;
-    min-width: 0;
-    max-width: min(191px, 100cqi - 100px);
-    margin-inline-start: -3px;
-  }
-
-  /* What's pressed is the whole box; what shows in it keeps to the body. */
-  .session-tab > [role="tab"] {
-    justify-content: flex-start;
-    gap: 8px;
-    padding-block: 6px;
-    padding-inline: 11px 33px;
-    overflow: hidden;
-    outline: none;
-    transition: none;
-    &::before,
-    &::after {
-      content: none;
-    }
-    &:focus-visible::before {
-      content: "";
-      position: absolute;
-      inset: 6px 3px;
-      min-width: 0;
-      border-radius: var(--radius-row);
-      box-shadow: inset 0 0 0 1.5px var(--color-ring);
-      pointer-events: none;
-      transition: none;
-    }
-    & > :is(.tab-title, [data-slot="browser-your-turn"]) {
-      display: revert-layer;
-    }
-    /* No "…": its end fades, once its words run out of room. */
-    & > .tab-title {
-      --edge-size-x: 20px;
-      flex: 1 1 0;
-      text-overflow: clip;
-      mask-image: linear-gradient(to left, transparent, black min(var(--edge-end), 100% / 3));
-      animation: edge-fade-end linear both;
-      animation-duration: auto;
-      animation-timeline: scroll(self x);
-      animation-range: calc(100% - 1px) 100%;
-      &:dir(rtl) {
-        mask-image: linear-gradient(to right, transparent, black min(var(--edge-end), 100% / 3));
-      }
-    }
-  }
-  .session-tab-list > .session-tab > [role="tab"] {
-    flex: 1 1 auto;
-    padding-inline-end: 11px;
-    & > .tab-title {
-      flex: 0 1 auto;
-    }
-  }
-  .session-tab-list > .session-tab[data-marked] > [role="tab"] {
-    padding-inline-end: 35px;
-  }
-
-  /* ×: a 14 disc, which shows at once and only under the pointer. */
-  .tab-scroll > .session-tab > [data-slot="tab-close"] {
-    display: revert-layer;
-    inset-block: 12px auto;
-    inset-inline-end: 11px;
-    width: 14px;
-    height: 16px;
-    margin: 0;
-    background: none;
-    color: inherit;
-    opacity: 1;
-    pointer-events: auto;
-    & > svg {
-      border-radius: 999px;
-    }
-    &:hover > svg {
-      background: var(--color-fill-active);
-    }
-  }
-  /* The first tab's "…" has no room of its own: it takes the icon's place, and its state keeps the end. */
-  .session-tab-list > .session-tab {
-    & > [data-slot="tab-close"] {
-      inset-block: 12px auto;
-      inset-inline: 11px auto;
-      margin: 0;
-      opacity: 1;
-      pointer-events: auto;
-      visibility: hidden;
-    }
-    & > [data-slot="tab-mark"] {
-      inset-inline-end: 11px;
-      visibility: visible;
-    }
-    &:is(:hover, :has(:focus-visible, > [data-popup-open])):has(> [data-slot="tab-close"]) {
-      & > [data-slot="tab-close"] {
-        visibility: visible;
-      }
-      & > [role="tab"] > :first-child {
-        visibility: hidden;
-      }
-    }
-  }
-
-  /* Hovered: a fill of its own, clear of the page and of its neighbours. */
-  .session-tab::after {
-    inset: 6px 3px;
-    border-radius: clamp(0px, (100cqi - 2px) / 3, var(--radius-row));
-    background-color: var(--color-fill);
-    transition: opacity var(--duration-session-tab) cubic-bezier(0.333333, 0, 0.666667, 0.333333);
-  }
-  .session-tab:not([data-active], :hover, [data-held])::after {
-    opacity: 0;
-  }
-  .session-tab:hover::after {
-    transition-timing-function: var(--ease-session-tab);
-  }
-  /* In front: one shape with the page. ::after is its top, ::before its base and the two feet. */
-  .session-tab[data-active]::after {
-    inset: 6px 3px 12px;
-    border-end-start-radius: 0;
-    border-end-end-radius: 0;
-    background-color: var(--page);
-    transition: none;
-  }
-  .session-tab[data-active]::before {
-    inset: 28px -9px -2px;
-    z-index: -1;
-    width: auto;
-    height: auto;
-    margin: 0;
-    opacity: 1;
-    background:
-      radial-gradient(circle at 0 0, transparent 11.5px, var(--page) 12px) left top / 12px 100% no-repeat,
-      radial-gradient(circle at 100% 0, transparent 11.5px, var(--page) 12px) right top / 12px 100% no-repeat,
-      linear-gradient(var(--page) 0 0) center / calc(100% - 23px) 100% no-repeat;
-    transition: none;
-  }
-  /* The first is the place itself: its left side runs straight down into the page's own, whose corner there is square.
-     Not with the sidebar hidden, when it stands past the titlebar's buttons, inside the page's edge. */
-  :not([data-state="collapsed"]) > .session-tab-bar .session-tab-list > .session-tab[data-active]::before {
-    inset-inline-start: 3px;
-    background:
-      radial-gradient(circle at 100% 0, transparent 11.5px, var(--page) 12px) right top / 12px 100% no-repeat,
-      linear-gradient(var(--page) 0 0) left / calc(100% - 11.5px) 100% no-repeat;
-  }
-  :not([data-state="collapsed"]) > .session-tab-bar .session-tab-list > .session-tab[data-active]:dir(rtl)::before {
-    background:
-      radial-gradient(circle at 0 0, transparent 11.5px, var(--page) 12px) left top / 12px 100% no-repeat,
-      linear-gradient(var(--page) 0 0) right / calc(100% - 11.5px) 100% no-repeat;
-  }
-  [data-slot="sidebar-wrapper"]:not([data-state="collapsed"]:has(> .session-tab-bar)) [data-slot="page-surface"]:has(> :first-child:not([inert])) {
-    border-start-start-radius: 0;
-    clip-path: inset(0 round 0 var(--radius-content-card) var(--radius-content-card));
-    &:dir(rtl) {
-      clip-path: inset(0 round var(--radius-content-card) 0 var(--radius-content-card) var(--radius-content-card));
-    }
-  }
-
-  /* The rule in the middle of the 6 between two bodies, on the one before, the last's too. Gone at once beside the front, a
-     hovered or a held one, and back as its fill goes. */
-  .session-tab:not([data-active])::before {
-    inset-block: 12px auto;
-    inset-inline-end: -1px;
-    width: 2px;
-    height: 16px;
-    margin: 0;
-    border-radius: 1px;
-    background: var(--color-input);
-    opacity: 1;
-    transition: opacity var(--duration-session-tab) cubic-bezier(0.333333, 0, 0.666667, 0.333333);
-  }
-  .session-tab:not([data-active]):is(
-      :hover,
-      [data-held],
-      [data-closing],
-      [data-folded],
-      :has(+ .session-tab:is([data-active], :hover, [data-held])),
-      :has(+ .tab-scroll > .session-tab:first-child:is([data-active], :hover, [data-held])),
-      /* What's tucked away stands last, before a front one that would be too. */
-      :has(+ [data-tucked] ~ .session-tab[data-active]),
-      :has(+ .tab-scroll > [data-tucked]:first-child ~ .session-tab[data-active])
-    )::before,
-  .session-tab-list[data-many] .session-tab:not([data-active])::before {
-    opacity: 0;
-    transition: none;
-  }
-
-  /* Which tabs show × goes by their width, as they move too, and the title has its room only while it's there. */
-  @container session-tab (width <= 138px) {
-    .tab-scroll > .session-tab:not([data-active], :hover, :has(:focus-visible)) {
-      & > [role="tab"] {
-        padding-inline-end: 11px;
-      }
-      & > [data-slot="tab-close"] {
-        display: none;
-      }
-    }
-  }
-  @container session-tab (width < 90px) {
-    .tab-scroll > .session-tab:not([data-active]) {
-      & > [role="tab"] {
-        padding-inline-end: 11px;
-      }
-      & > [data-slot="tab-close"] {
-        display: none;
-      }
-    }
-  }
-  @container session-tab (width < 56px) {
-    .tab-scroll > .session-tab[data-active]:not(:hover, :has(:focus-visible)) {
-      & > [role="tab"] {
-        padding-inline-end: 11px;
-      }
-      & > [data-slot="tab-close"] {
-        display: none;
-      }
-    }
-    .tab-scroll > .session-tab[data-active]:is(:hover, :has(:focus-visible)) {
-      & > [role="tab"] > * {
-        visibility: hidden;
-      }
-      & > [data-slot="tab-close"] {
-        inset-inline: calc(50% - 7px) auto;
-      }
-    }
-  }
-  /* Its icon alone, centred. */
-  @container session-tab (width < 50px) {
-    .tab-scroll > .session-tab:not([data-closing], [data-folded]) > [role="tab"] {
-      justify-content: center;
-      padding-inline: 0;
-      overflow: visible;
-      & > :not(:first-child) {
-        display: none;
-      }
-    }
-  }
-  @container session-tab (width < 22px) {
-    .tab-scroll > .session-tab:not([data-active])::after {
-      inset-inline: 0;
-    }
-  }
-
-  /* An agent's browser tabs: a chip, and one line under them on the page's edge, which goes round the front one. */
-  .tab-group-chip {
-    z-index: 1;
-    &:not([data-closing]) {
-      padding-inline: 7px;
-    }
-    &[data-tucked] {
-      overflow: clip;
-      width: 0;
-      padding-inline: 0;
-      opacity: 0;
-    }
-    &[data-fresh] {
-      @starting-style {
-        padding-inline: 0;
-      }
-    }
-    & > button {
-      max-width: 120px;
-      padding-inline: 6px;
-      border-radius: var(--radius-sm);
-      font-size: var(--text-xs);
-      font-weight: var(--font-weight-normal);
-    }
-  }
-  /* No room for its name: its colour and its agent's state. */
-  .session-tab-list[data-tight] .tab-group-chip > button {
-    justify-content: center;
-    width: 20px;
-    padding-inline: 0;
-    gap: 0;
-    & > :first-child {
-      width: 0;
-    }
-    & > :nth-child(2):has(+ [data-shown]) {
-      width: 0;
-    }
-    & > .tab-group-chip-extra {
-      margin-inline-start: 0;
-    }
-  }
-  .tab-group-wash {
-    inset-block: 38px auto;
-    z-index: 0;
-    height: 2px;
-    margin-inline: 9px;
-    border-radius: 1px;
-    background: var(--group);
-    transition:
-      margin var(--duration-session-tab) var(--ease-session-tab),
-      opacity var(--duration-session-tab) var(--ease-session-tab);
-    &[data-last="front"] {
-      margin-inline-end: -11px;
-    }
-    &:not([data-last]) {
-      opacity: 0;
-    }
-  }
-  .session-tab[data-active][data-group-color] {
-    &::after {
-      border: 2px solid var(--group);
-      border-bottom: 0;
-    }
-    &::before {
-      background:
-        radial-gradient(circle at 2px 0, transparent 9.6px, var(--group) 10.1px 11.9px, var(--page) 12.4px) left top / 14px 100% no-repeat,
-        radial-gradient(circle at calc(100% - 2px) 0, transparent 9.6px, var(--group) 10.1px 11.9px, var(--page) 12.4px) right top / 14px 100% no-repeat,
-        linear-gradient(var(--page) 0 0) center / calc(100% - 27px) 100% no-repeat;
-    }
-  }
-
-  /* What's read on opening just stands there; with reduced motion, so does the rest. */
-  .session-tab-bar:not([data-settled]) :is(.session-tab, .tab-group-chip, .tab-group-wash) {
-    transition: none;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .session-tab-bar .session-tab-list {
-      & .session-tab,
-      & .session-tab::before,
-      & .session-tab::after,
-      & .tab-group-wash {
-        transition: none;
-      }
-    }
-  }
-}
-
 /* Home and a thread take a little of the space's colour (frame-ground's tint), as Arc's page; other pages stay neutral.
    One even colour from top to foot, on every card (the main card, the side's), and what sits on it (the bottom fade,
    the jump button) fills with the same, so none shows as a band. */

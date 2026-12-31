@@ -127,7 +127,7 @@ export const KEEP_AWAKE: readonly { value: Settings["awake"]; label: string; hin
   { value: "always", label: "Always", hint: "The screen stays on and the computer doesn't sleep until you turn this off" },
 ];
 
-/** Tip for the top-row bulb while this computer is being kept awake; null when it may sleep. */
+/** Tip for the sidebar foot's bulb while this computer is being kept awake; null when it may sleep. */
 export function keptAwakeTip(mode: Settings["awake"] | undefined, working: number, night: boolean, platform?: string): string | null {
   const computer = platform === "darwin" ? "Mac" : "computer";
   if (night) return `This ${computer} is kept awake for an overnight run. Click to change.`;

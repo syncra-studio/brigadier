@@ -14,7 +14,7 @@ import { keptAwakeTip, type Settings } from "../../../shared/settings";
 import { ink, lower, MinimalSubmenus, tightestOf } from "./status-menu";
 
 /*
- * The sidebar top row's combined Keep awake and Usage trigger (a ringed bulb) and its minimal submenu menu.
+ * The sidebar foot's combined Keep awake and Usage trigger (a ringed bulb) and its minimal submenu menu.
  */
 
 export type UsageAccount = {
@@ -195,21 +195,21 @@ export function StatusButton() {
             render={
               <DropdownMenuTrigger
                 render={
-                  <button type="button" aria-label={lines.join(". ")} data-status="" data-lit={awake.on || undefined} className="sidebar-foot-button app-no-drag">
+                  <button type="button" aria-label={lines.join(". ")} data-status="" data-lit={awake.on || undefined} className="sidebar-foot-button">
                     <RingedBulb on={awake.on} used={used} />
                   </button>
                 }
               />
             }
           />
-          <TooltipContent side="bottom">
+          <TooltipContent side="top" align="end">
             <span className="flex flex-col items-start text-start tabular-nums">
               <span>{lines[0]}</span>
               <span>{lines[1]}</span>
             </span>
           </TooltipContent>
         </Tooltip>
-        <DropdownMenuContent side="bottom" align="end" collisionAvoidance={{ side: "none" }} aria-label="Usage and keep awake" className="w-64">
+        <DropdownMenuContent side="top" align="end" collisionAvoidance={{ side: "none" }} aria-label="Usage and keep awake" className="w-64">
           <MinimalSubmenus usage={usage} awake={awake} fallback={fallback} close={() => setOpen(false)} />
         </DropdownMenuContent>
       </DropdownMenu>

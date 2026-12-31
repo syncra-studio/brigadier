@@ -44,11 +44,11 @@ const BEATS: readonly Beat[] = [
   { stop: 1, target: ".sidebar-pill", side: "right", title: "Find anything. Start anything.", line: `Press ${keysOf("search")[0]} now, from anywhere.`, done: layerUp },
   // The palette lit over the window: Enter or Esc closes it and moves on.
   { stop: 1, target: "[data-slot=dialog-content]", side: "below", title: "One search for everything.", line: "Type a few letters. Enter opens it.", when: layerUp, done: () => !layerUp() },
-  { stop: 2, target: ".sidebar-plus-btn", side: "right", title: "Give each kind of work a space.", line: "Press +, then New space.", done: () => draftSpace.get() !== null },
+  { stop: 2, target: ".sidebar-pill", side: "right", title: "Give each kind of work a space.", line: "Click the up and down arrows here, then New space.", done: () => draftSpace.get() !== null },
   { stop: 2, target: ".side-panel", side: "right", title: "Name it, then Create.", line: "Pick the projects that live there too.", when: () => draftSpace.get() !== null, done: () => draftSpace.get() === null },
   // The Inbox and a space are always there, so there's always one to swipe to.
   { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's dot below it.", done: (from) => spaceHere() !== from },
-  { stop: 3, target: ".titlebar-nav [data-status]", side: "below", title: "Check your account limits.", line: "Click the bulb to see usage or change Keep awake. Updates appear above the dots." },
+  { stop: 3, target: ".sidebar-foot [data-status]", side: "right", title: "Check your account limits.", line: "Click the bulb to see usage or change Keep awake. Updates appear above the dots." },
   { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals and web pages, as tabs." },
   { stop: 5, target: '[data-slot="composer-status-slot"]', side: "below", title: "Helpers take it from there.", line: "Each works in its own clean copy, side by side. Watch what everyone is doing live." },
   { stop: 6, side: "below", title: "A rival checks the work.", line: "Another company's agent checks risky changes before they reach you." },
