@@ -75,7 +75,7 @@ pub(super) fn load_cached_page(spec: &Spec, page: usize) -> Option<Value> {
     }))
 }
 
-pub(super) fn save_cached_pages(spec: &Spec, page_bytes: usize, pages: &[String]) {
+pub(in crate::handoff) fn save_cached_pages(spec: &Spec, page_bytes: usize, pages: &[String]) {
     let path = crate::background::tmp(&spec.dir).join("now-pages.json");
     if pages.len() > 1 {
         if let Some(dir) = path.parent() {
@@ -89,9 +89,9 @@ pub(super) fn save_cached_pages(spec: &Spec, page_bytes: usize, pages: &[String]
     }
 }
 
-/// Splits `full` into UTF-8 byte-bounded pages (`<= page_bytes` bytes each), preferring blank-line
-/// or block starts within the last 1/5 of each page so messages stay intact.
-pub(super) fn paginate(full: &str, page_bytes: usize) -> Vec<String> {
+/// Splits `full` into UTF-8 byte-bounded raw page bodies (`<= page_bytes - reserve` each),
+/// preferring blank-line or block starts within the last 1/5 of each page so messages stay intact.
+pub(in crate::handoff) fn split_pages(full: &str, page_bytes: usize) -> Vec<String> {
     if full.len() <= page_bytes {
         return vec![full.to_string()];
     }
@@ -137,8 +137,16 @@ pub(super) fn paginate(full: &str, page_bytes: usize) -> Vec<String> {
     if !cur.is_empty() {
         raw_pages.push(cur);
     }
-    let total = raw_pages.len().max(1);
-    if total == 1 {
+    if raw_pages.is_empty() {
+        raw_pages.push(String::new());
+    }
+    raw_pages
+}
+
+/// Adds `"Page N of M"` top/bottom banners when `raw_pages` spans more than one page.
+pub(in crate::handoff) fn add_banners(raw_pages: Vec<String>) -> Vec<String> {
+    let total = raw_pages.len();
+    if total <= 1 {
         return raw_pages;
     }
     raw_pages
@@ -157,6 +165,11 @@ pub(super) fn paginate(full: &str, page_bytes: usize) -> Vec<String> {
             format!("{banner}\n\n{}\n{banner}\n", body.trim_end_matches('\n'))
         })
         .collect()
+}
+
+/// Splits `full` into bannered UTF-8 byte-bounded pages (`<= page_bytes` bytes each).
+pub(super) fn paginate(full: &str, page_bytes: usize) -> Vec<String> {
+    add_banners(split_pages(full, page_bytes))
 }
 
 /// Flattens a reply to one line with markdown markers removed, taking the first `max` chars on a

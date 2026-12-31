@@ -37,6 +37,10 @@ impl Adapter for Antigravity {
         9_500
     }
 
+    fn prompt_bytes(&self) -> Option<usize> {
+        Some(160_000)
+    }
+
     fn access(&self, check: &Value, model: &Value) -> super::Access {
         super::Access::of(check, model)
     }

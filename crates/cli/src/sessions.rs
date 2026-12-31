@@ -38,8 +38,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // The hand-off a renewal would send now, from the same records.
         "audit" if has(args, "--handoff") => {
             let f = core::fold(&spec.dir, true)?.fold;
-            let last = f.last.clone().unwrap_or_default();
-            let note = core::handoff::renewal(&spec, &f, "rebirth", &last, "")?;
+            let note = core::handoff::renewal(&spec, &f, "rebirth", "")?;
             crate::heard(io::Write::write_all(&mut io::stdout(), note.as_bytes()))?;
             return Ok(Value::Null);
         }

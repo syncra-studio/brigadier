@@ -14,6 +14,7 @@ mod results;
 mod state;
 pub(super) mod steps;
 mod talk;
+pub(super) use talk::{add_banners, save_cached_pages, split_pages};
 
 use super::records::{key, real_reply};
 use super::skeleton::{decisions_all, peer_body, strip_worker_boilerplate, words};
@@ -128,38 +129,41 @@ fn incoming_messages(spec: &Spec, p: &Past) -> Vec<MsgInfo> {
     out
 }
 
-fn identity_line(spec: &Spec, f: &Fold, p: &Past) -> (String, Value) {
-    let backend = crate::rebirth::backend(spec, f);
-    let model = f
-        .models
-        .get(backend)
-        .map(String::as_str)
-        .or_else(|| (backend == spec.backend).then_some(spec.model.as_deref()).flatten())
+fn identity_line(
+    spec: &Spec,
+    f: &Fold,
+    p: &Past,
+    target: Option<super::Target<'_>>,
+) -> (String, Value) {
+    let backend = target.map_or_else(|| crate::rebirth::backend(spec, f), |t| t.backend);
+    let model = target
+        .and_then(|t| t.model)
+        .or_else(|| {
+            f.models
+                .get(backend)
+                .map(String::as_str)
+                .or_else(|| (backend == spec.backend).then_some(spec.model.as_deref()).flatten())
+        })
         .unwrap_or("");
-    let effort = f.efforts.get(backend).map(String::as_str);
+    let effort = target
+        .and_then(|t| t.effort)
+        .or_else(|| f.efforts.get(backend).map(String::as_str));
     let on = format!("{backend} {model}").trim().to_string();
     let eff = effort.map_or(String::new(), |e| format!(", effort {e}"));
-    let as_of = if p.end > 0 {
-        clock(p.end, p.end)
-    } else {
-        "now".into()
-    };
+    let as_of = if p.end > 0 { clock(p.end, p.end) } else { "now".into() };
     let line = format!("Session {} · {on}{eff} · as of {as_of}\n", spec.id);
     let j = json!({"id": spec.id, "agent": backend, "model": model, "effort": effort, "as_of_ms": p.end});
     (line, j)
 }
 
 /// Builds the live factual `brigadier now` payload for 1-indexed `page` (`text` + JSON fields).
-/// Page 1 always renders fresh and saves multi-page output to `tmp/now-pages.json`; `--page N`
-/// (`N > 1`) serves from that kept copy so lines never fall between pages (falling back to a
-/// fresh render if no kept copy exists).
 pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     if let Some(cached) = talk::load_cached_page(spec, page) {
         return Ok(cached);
     }
     let backend = crate::rebirth::backend(spec, f);
     let page_bytes = crate::adapters::get(backend).map_or(INLINE_PAGE_BYTES, |a| a.shell_output_bytes());
-    let (full, mut payload) = render_full(spec, f, page_bytes, None)?;
+    let (full, mut payload) = render_full(spec, f, page_bytes, None, None)?;
     let pages = talk::paginate(&full, page_bytes);
     let total_pages = pages.len();
     if page == 1 {
@@ -180,16 +184,21 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     Ok(payload)
 }
 
-/// Renders the whole `brigadier now` page without shell pagination markers, for inlining into a
-/// fresh conversation's starting text (one renderer for both).
-pub(super) fn render_whole(spec: &Spec, f: &Fold, skip_cid: Option<&str>) -> io::Result<String> {
-    render_full(spec, f, INLINE_PAGE_BYTES, skip_cid).map(|(full, _)| full)
+/// Renders the whole `brigadier now` page without shell pagination markers, addressed to `target`.
+pub(super) fn render_whole(
+    spec: &Spec,
+    f: &Fold,
+    target: super::Target<'_>,
+    skip_cid: Option<&str>,
+) -> io::Result<String> {
+    render_full(spec, f, INLINE_PAGE_BYTES, Some(target), skip_cid).map(|(full, _)| full)
 }
 
 fn render_full(
     spec: &Spec,
     f: &Fold,
     page_bytes: usize,
+    target: Option<super::Target<'_>>,
     skip_cid: Option<&str>,
 ) -> io::Result<(String, Value)> {
     let p = super::past(spec, skip_cid)?;
@@ -205,7 +214,7 @@ fn render_full(
         .and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain))
         .filter(|w| *w != spec.cwd);
 
-    let (head_line, session_json) = identity_line(spec, f, &p);
+    let (head_line, session_json) = identity_line(spec, f, &p, target);
 
     // Last reply that ended a `done` turn + any newer text written mid-turn.
     let last_turn_reply_idx = p
@@ -267,14 +276,8 @@ fn render_full(
         let total = since_others.len();
         let omit = total.saturating_sub(MAX_SINCE_MSGS);
         let shown_slice = &since_others[omit..];
-        let silent_n = shown_slice
-            .iter()
-            .filter(|m| m.turn_status == NO_REPLY_STATUS)
-            .count();
-        let open_n = shown_slice
-            .iter()
-            .filter(|m| m.turn_status == "turn open")
-            .count();
+        let silent_n = shown_slice.iter().filter(|m| m.turn_status == NO_REPLY_STATUS).count();
+        let open_n = shown_slice.iter().filter(|m| m.turn_status == "turn open").count();
         let default_status = if silent_n >= 2 && silent_n >= open_n {
             Some((NO_REPLY_STATUS, "turns ended with NO_REPLY unless noted"))
         } else if open_n >= 2 {
@@ -401,8 +404,7 @@ fn render_full(
         None => (0, "in this session (no turn-ending reply yet)".into()),
     };
 
-    // Fit into one page by yielding in strict order: 1. steps -> 2. older talk -> 3. long worker
-    // reports. If protected sections alone pass `page_bytes`, keep reasonable defaults and paginate.
+    // Fit into one page by yielding steps -> older talk -> long worker reports.
     let fixed_bytes = head_line.len()
         + build_sec_a(true, true).len()
         + sec_b.len()

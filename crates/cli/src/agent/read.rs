@@ -313,13 +313,7 @@ fn start(s: &str, max: usize) -> &str {
 fn note(data: &Path, me: &str, id: &str, cap: usize) -> Result<Value, Value> {
     let built = core::load(data, id).and_then(|spec| {
         let f = core::fold(&spec.dir, true)?.fold;
-        core::handoff::renewal(
-            &spec,
-            &f,
-            "rebirth",
-            &f.last.clone().unwrap_or_default(),
-            "note",
-        )
+        core::handoff::renewal(&spec, &f, "rebirth", "note")
     });
     let note = built.map_err(|e| refuse(&format!("{id}'s note can't be built: {e}")))?;
     // Room under the cap for the worker line `run` adds.

@@ -100,6 +100,10 @@ pub trait Adapter: Sync {
     fn shell_output_bytes(&self) -> usize {
         24_000
     }
+    /// Safe byte ceiling for one incoming prompt message (`None` = no CLI cap below window).
+    fn prompt_bytes(&self) -> Option<usize> {
+        None
+    }
     /// How the user's sign-in pays for running `model`, from this adapter's check. Stated by each,
     /// `Access::of` where it fits: a wrong guess spends the user's money.
     fn access(&self, check: &Value, model: &Value) -> Access;

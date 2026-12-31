@@ -240,18 +240,38 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
     Ok(p)
 }
 
-/// The hand-off to the same agent's fresh conversation, nothing sent after it.
-pub fn renewal(spec: &Spec, f: &Fold, why: &str, _last: &Value, from: &str) -> io::Result<String> {
-    Ok(build(spec, f, why, from, "", false, None))
+/// Target agent, model, and effort that will read a fresh conversation's starting text.
+#[derive(Clone, Copy)]
+pub struct Target<'a> {
+    pub backend: &'a str,
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
 }
 
-/// Builds the starting text for a fresh conversation of session `spec` with fold `f`, inlining
-/// the whole `brigadier now` page from the same record. If the page cannot be rendered, logs why
-/// and falls back to directing the agent to run `brigadier now` so the user's message is never
-/// held back. `skip_cid` excludes an unconfirmed message being resent so it stands once at the end.
+/// The hand-off to the same agent's fresh conversation, nothing sent after it.
+pub fn renewal(spec: &Spec, f: &Fold, why: &str, from: &str) -> io::Result<String> {
+    let backend = crate::rebirth::backend(spec, f);
+    let model = f
+        .models
+        .get(backend)
+        .map(String::as_str)
+        .or_else(|| (backend == spec.backend).then_some(spec.model.as_deref()).flatten());
+    let effort = f.efforts.get(backend).map(String::as_str);
+    let to = Target { backend, model, effort };
+    Ok(build(spec, f, to, why, from, "", false, None))
+}
+
+/// Builds the starting text for a fresh conversation of session `spec` with fold `f`, addressed to
+/// `to` and inlining the whole `brigadier now` page when it fits both `to`'s prompt-byte cap and
+/// renewal line (or as many whole pages from page 1 as fit, with an explicit `--page N` pointer).
+/// If the page cannot be rendered, logs why and falls back to directing the agent to run
+/// `brigadier now` so the user's message is never held back. `skip_cid` excludes an unconfirmed
+/// message being resent so it stands once at the end.
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     spec: &Spec,
     f: &Fold,
+    to: Target<'_>,
     why: &str,
     from: &str,
     pending: &str,
@@ -261,8 +281,10 @@ pub fn build(
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
-    match now::render_whole(spec, f, skip_cid) {
-        Ok(page) => skeleton::start(spec, why, from, pending, ahead, was.as_deref(), Some(&page)),
+    match now::render_whole(spec, f, to, skip_cid) {
+        Ok(page) => {
+            skeleton::fit_page(spec, f, to, why, from, pending, ahead, was.as_deref(), &page)
+        }
         Err(e) => {
             eprintln!(
                 "brigadier handoff: couldn't build now page for {}: {e}",

@@ -214,12 +214,13 @@ fn sent(
     run.level.clone_from(&spec.level);
     run.images.clone_from(&msg.images);
     run.commands.clone_from(&msg.commands);
+    let skip_cid = retry_of.filter(|of| cid.starts_with(&format!("{of}.r")));
     let handoff = picked.is_none() && forks.unwrap_or_else(|| crate::fork::handoff(spec, f, &b));
     let (change, sent) = if let Some(p) = picked {
         run.model = Some(p.model.clone());
         run.effort = p.effort.clone();
         run.fast = p.fast;
-        let (mut change, sent) = crate::switch::picked(spec, f, &b, p, text, ahead);
+        let (mut change, sent) = crate::switch::picked(spec, f, &b, p, text, ahead, skip_cid);
         if ahead {
             change["quiet"] = true.into(); // a hand-off ahead of a command [D210]
         }
@@ -244,8 +245,13 @@ fn sent(
                 return json!({"ok": false, "result": "refused", "error": "a command carries no hand-off"});
             }
         } else {
-            let skip_cid = retry_of.filter(|of| cid.starts_with(&format!("{of}.r")));
-            let seed = crate::handoff::build(spec, f, reason, a.label(), after, ahead, skip_cid);
+            let to = crate::handoff::Target {
+                backend: &b,
+                model: run.model.as_deref(),
+                effort: run.effort.as_deref(),
+            };
+            let seed =
+                crate::handoff::build(spec, f, to, reason, a.label(), after, ahead, skip_cid);
             let sent = match after.is_empty() || ahead {
                 true => seed,
                 false => format!("{seed}\n\n{after}"),
@@ -263,7 +269,12 @@ fn sent(
         {
             return json!({"ok": false, "error": e.to_string()});
         }
-        let sent = crate::switch::forked(spec, f, text, ahead);
+        let to = crate::handoff::Target {
+            backend: &b,
+            model: run.model.as_deref(),
+            effort: run.effort.as_deref(),
+        };
+        let sent = crate::switch::forked(spec, f, to, text, ahead, skip_cid);
         // Ahead of a command, its reply kept out as a pick's is [D219].
         (
             ahead.then(|| json!({"why": "forked", "fresh": true, "quiet": true})),

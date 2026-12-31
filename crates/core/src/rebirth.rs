@@ -145,12 +145,12 @@ pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
 
 /// A context reading, `{used, window, of, start}`: the window of the model `of` it, kept from an
 /// earlier one where its CLI leaves it out, and `start` its conversation's first reading, so one
-/// that began past its threshold isn't reborn again and again. A renewal's conversation also keeps what Brigadier sent
-/// it, whether it's a redo, and its `overhead`: what its CLI added by itself [§2.6].
+/// that began past its threshold isn't reborn again and again. A renewal's conversation also keeps
+/// `sent` so `lull_line` applies its growth floor.
 pub fn reading(was: Option<&Value>, item: &Value, model: &Value) -> Value {
     let was = was.cloned().unwrap_or_default();
     let used = item["used"].as_u64().unwrap_or(0);
-    // Ignore pre-turn zero readings (e.g. an agent's session-open frame) so start & overhead stay accurate.
+    // Ignore pre-turn zero readings (e.g. an agent's session-open frame) so start stays accurate.
     let first = was["start"].is_null() && used > 0;
     let start = if first { &item["used"] } else { &was["start"] };
     // The first window after a model changed in a turn may be the step's before it: not taken.
@@ -160,12 +160,9 @@ pub fn reading(was: Option<&Value>, item: &Value, model: &Value) -> Value {
         None => (was["window"].clone(), was["of"].clone()),
     };
     let mut c = json!({"used": item["used"], "window": window, "of": of, "start": start,
-        "sent": was["sent"], "redo": was["redo"], "overhead": was["overhead"]});
+        "sent": was["sent"]});
     if moved && item["window"].is_null() {
         c["moved"] = true.into();
-    }
-    if let Some(sent) = was["sent"].as_u64().filter(|_| first) {
-        c["overhead"] = (used.saturating_sub(sent)).into();
     }
     c
 }
@@ -178,12 +175,14 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
     c["used"].as_u64().is_some_and(|u| u >= line(spec, f)) && !began_past(spec, f)
 }
 
-/// A redo that began past its line again: starting over can't make it smaller [D88], so it's
-/// neither renewed nor compacted by Brigadier, however its cycle went; its CLI's own compaction
-/// at the ceiling is the net. One that began past it gets one redo, with the overhead it measured [§2.6].
+/// A conversation that already began at or past its line: starting over can't make it smaller
+/// [D88], so it's neither renewed nor compacted by Brigadier, however its cycle went; its CLI's
+/// own compaction at the ceiling is the net.
 fn began_past(spec: &Spec, f: &Fold) -> bool {
-    let c = f.context.as_ref();
-    c.is_some_and(|c| c["redo"] == true && c["start"].as_u64().is_some_and(|s| s >= line(spec, f)))
+    f.context
+        .as_ref()
+        .and_then(|c| c["start"].as_u64())
+        .is_some_and(|s| s >= line(spec, f))
 }
 
 /// Whether it can go on after `last`: not at a usage limit, a sign-in or a refused resume, nor past
@@ -368,11 +367,8 @@ pub fn goes_on(f: &Fold) -> bool {
 }
 
 /// The switch a rebirth's input carries: the same agent, account, model, effort and speed, in a
-/// fresh conversation [D88]; the estimate of the first message `sent`, and `redo` when the one it
-/// ends began past its line [§2.6].
+/// fresh conversation [D88], and the estimate of the first message `sent`.
 pub fn record(spec: &Spec, f: &Fold, why: &str, sent: &str) -> Value {
-    let c = f.context.clone().unwrap_or_default();
-    let redo = c["start"].as_u64().is_some_and(|s| s >= line(spec, f));
     let b = backend(spec, f);
     let run = as_run(spec, f, b, None);
     // A cut carries the guard's count on; the user's message starts it over. One whose input
@@ -385,7 +381,7 @@ pub fn record(spec: &Spec, f: &Fold, why: &str, sent: &str) -> Value {
     };
     let empty = (why == "cut").then_some(empty);
     json!({"why": why, "fresh": true, "auto": true, "empty": empty,
-        "sent": crate::handoff::estimate::tokens(sent), "redo": redo,
+        "sent": crate::handoff::estimate::tokens(sent),
         "to": {"backend": b, "account": f.accounts.get(b).map_or("", String::as_str),
                "model": run.model, "effort": run.effort, "fast": run.fast}})
 }

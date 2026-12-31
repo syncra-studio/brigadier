@@ -1,10 +1,12 @@
-//! Fresh conversation starting text: short header + whole `brigadier now` page (or fallback
-//! asking the agent to run `brigadier now` if rendering failed) + `=== CURRENT INPUT ===`.
+//! Fresh conversation starting text: short header + whole `brigadier now` page (guarded against
+//! the next agent's prompt-byte cap and model renewal line, falling back to asking the agent to
+//! run `brigadier now` if rendering fails) + `=== CURRENT INPUT ===`.
 
 mod blocks;
 mod fact;
 mod rules;
 
+use super::Target;
 use crate::{Spec, fold::Fold};
 
 pub(super) use self::blocks::{peer_body, words};
@@ -43,9 +45,9 @@ fn reason(why: &str, from: &str, ahead: bool) -> String {
     }
 }
 
-/// Renders the starting text for a fresh conversation: intro lines, then the whole `brigadier now`
-/// page when `page` is `Some` (or the fallback order to run `brigadier now` when `None`), followed
-/// by `=== CURRENT INPUT ===` when a new message goes at the end.
+/// Renders the starting text for a fresh conversation: intro lines, then `page` when `Some` (or
+/// the fallback order to run `brigadier now` when `None`), followed by `=== CURRENT INPUT ===`
+/// when a new message goes at the end.
 pub(super) fn start(
     spec: &Spec,
     why: &str,
@@ -89,4 +91,75 @@ pub(super) fn start(
         out += "\n=== CURRENT INPUT ===";
     }
     out
+}
+
+/// Inlines `full` whole when intro + page + new message fit both the next adapter's prompt byte
+/// cap and the next model's renewal line (`rebirth::room_line`). Otherwise splits `full` into the
+/// next agent's standard pages, saves them for `--page N`, includes as many whole pages from page
+/// 1 as fit, and appends one explicit line naming the omitted pages and `brigadier now --page N`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fit_page(
+    spec: &Spec,
+    f: &Fold,
+    to: Target<'_>,
+    why: &str,
+    from: &str,
+    pending: &str,
+    ahead: bool,
+    was: Option<&str>,
+    full: &str,
+) -> String {
+    let whole = start(spec, why, from, pending, ahead, was, Some(full));
+    let adapter = crate::adapters::get(to.backend);
+    let max_bytes = adapter.and_then(|a| a.prompt_bytes());
+    let shell_bytes = adapter.map_or(24_000, |a| a.shell_output_bytes());
+    let line = crate::rebirth::room_line(spec, f, to.backend, to.model);
+    let over = crate::adapters::overhead::floor(to.backend);
+    let max_tok = (line * 4 / 5).saturating_sub(over) as usize;
+    let pending_len = if pending.is_empty() || ahead {
+        0
+    } else {
+        pending.len() + 2
+    };
+    let pending_tok = if pending.is_empty() || ahead {
+        0
+    } else {
+        super::estimate::tokens(pending)
+    };
+    let fits = |text: &str| {
+        let bytes_ok = max_bytes.is_none_or(|b| text.len() + pending_len <= b);
+        let tok_ok = super::estimate::tokens(text) + pending_tok <= max_tok;
+        bytes_ok && tok_ok
+    };
+    if fits(&whole) {
+        return whole;
+    }
+
+    let raw = super::now::split_pages(full, shell_bytes);
+    let total = raw.len();
+    super::now::save_cached_pages(spec, shell_bytes, &super::now::add_banners(raw.clone()));
+    for k in (1..total).rev() {
+        let left = total - k;
+        let noun = if left == 1 { "page" } else { "pages" };
+        let mut body: String = raw[..k].concat();
+        if !body.ends_with('\n') {
+            body.push('\n');
+        }
+        body += &format!(
+            "\n({left} more {noun} of {total} omitted to fit this conversation's limit; run `brigadier now --page {}` to read the rest.)\n",
+            k + 1
+        );
+        let cand = start(spec, why, from, pending, ahead, was, Some(&body));
+        if fits(&cand) {
+            return cand;
+        }
+    }
+    let note = if total > 1 {
+        format!(
+            "(All {total} pages of `brigadier now` were omitted to fit this conversation's limit; run `brigadier now` to read from page 1.)\n"
+        )
+    } else {
+        "(The `brigadier now` page was omitted to fit this conversation's limit; run `brigadier now` to read it.)\n".into()
+    };
+    start(spec, why, from, pending, ahead, was, Some(&note))
 }

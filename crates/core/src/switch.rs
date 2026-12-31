@@ -120,10 +120,26 @@ pub fn switch(
         && last["began"] == false
         && (last_origin == "user" || last_origin.starts_with("peer:"));
     let same_model = !fresh && to.model.is_none_or(|m| run.model.as_deref() == Some(m));
+    if let Some(m) = to.model {
+        run.model = Some(m.into());
+    }
+    // An automatic move to another agent's model never takes the effort last used there.
+    if to.effort.is_some() || auto && to.backend != from {
+        run.effort = to.effort.map(String::from);
+    }
+    if let Some(p) = pick {
+        (run.effort, run.fast) = (p.effort.clone(), p.fast);
+    }
     let (origin, text) = if fresh {
+        let target = crate::handoff::Target {
+            backend: to.backend,
+            model: run.model.as_deref(),
+            effort: run.effort.as_deref(),
+        };
         let packet = crate::handoff::build(
             spec,
             f,
+            target,
             why,
             to.from,
             to.next.unwrap_or(""),
@@ -180,16 +196,6 @@ pub fn switch(
     let mut ms = to.ms.clone();
     ms["handoff"] = (began.elapsed().as_millis() as u64).into();
     let began = std::time::Instant::now();
-    if let Some(m) = to.model {
-        run.model = Some(m.into());
-    }
-    // An automatic move to another agent's model never takes the effort last used there.
-    if to.effort.is_some() || auto && to.backend != from {
-        run.effort = to.effort.map(String::from);
-    }
-    if let Some(p) = pick {
-        (run.effort, run.fast) = (p.effort.clone(), p.fast);
-    }
     // The effort and Fast it ran with go on, unless the move names an effort: the fold takes a
     // switch's own, so one left out would drop the user's pick.
     (switch["to"]["effort"], switch["to"]["fast"]) = (run.effort.clone().into(), run.fast.into());
@@ -248,6 +254,7 @@ pub fn picked(
     p: &crate::fold::Picked,
     text: &str,
     alone: bool,
+    skip_cid: Option<&str>,
 ) -> (Value, String) {
     let model = &p.model;
     let from = if f.backend.is_empty() {
@@ -268,7 +275,12 @@ pub fn picked(
     } else {
         "picked"
     };
-    let seed = crate::handoff::build(spec, f, why, &from_label, text, alone, None);
+    let target = crate::handoff::Target {
+        backend: to,
+        model: Some(model.as_str()),
+        effort: p.effort.as_deref(),
+    };
+    let seed = crate::handoff::build(spec, f, target, why, &from_label, text, alone, skip_cid);
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
         "to": {"backend": to, "account": account.unwrap_or(""), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
         "auto": false, "fresh": true, "why": "picked", "note": format!("Switched to {to_label} · {}", p.name),
@@ -284,13 +296,20 @@ pub fn picked(
 
 /// A fork's first message with no conversation of its own: the hand-off from what it keeps of its
 /// source, then the user's own words, which alone the log keeps [D90, D1063].
-pub fn forked(spec: &Spec, f: &Fold, text: &str, alone: bool) -> String {
+pub fn forked(
+    spec: &Spec,
+    f: &Fold,
+    to: crate::handoff::Target<'_>,
+    text: &str,
+    alone: bool,
+    skip_cid: Option<&str>,
+) -> String {
     // The agent the thread came from, which a fork to another agent doesn't run on [D1081].
     let source = crate::fork::record(&spec.dir).map(|r| r["backend"].clone());
     let from = (source.as_ref().and_then(Value::as_str))
         .and_then(adapters::get)
         .map_or("the agent", |a| a.label());
-    let seed = crate::handoff::build(spec, f, "forked", from, text, alone, None);
+    let seed = crate::handoff::build(spec, f, to, "forked", from, text, alone, skip_cid);
     // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D219].
     if alone {
         seed

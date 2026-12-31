@@ -292,8 +292,8 @@ impl Fold {
                 self.renewing = None;
                 self.resume.remove(to);
                 self.pin.remove(to);
-                // What a renewal sent, for its overhead once the first reading comes [§2.6].
-                let sent = json!({"sent": switch["sent"], "redo": switch["redo"]});
+                // What a renewal sent, for `lull_line`'s growth floor once the first reading comes.
+                let sent = json!({"sent": switch["sent"]});
                 self.context = switch["sent"].is_u64().then_some(sent);
             } else if let Some(id) = self.resume.get(to) {
                 self.convs.insert((to.into(), account.into(), id.clone()));
