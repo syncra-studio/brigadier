@@ -11,23 +11,59 @@ const REASONING: usize = 800;
 const REPORT: usize = 400;
 pub(super) const LONG_FACT: usize = 5_000;
 
-/// Whether a Brigadier-written `Reviewed by ...` line carries a caveat (failed, stopped, refused,
-/// incomplete, dropped, unfixed, or non-zero rejected findings).
+/// Parses the integer immediately preceding one of `labels` as whole tokens (e.g. `10 rejected`,
+/// `3 findings`, `1 finding`), so `"10 rejected"` never matches `"0 rejected"`.
+fn count_before(tokens: &[&str], labels: &[&str]) -> Option<u64> {
+    tokens.windows(2).find_map(|w| {
+        labels
+            .contains(&w[1])
+            .then(|| w[0].parse::<u64>().ok())
+            .flatten()
+    })
+}
+
+/// Whether a Brigadier-written `Reviewed by ...` line carries a caveat or open findings: returns
+/// `false` (safe to strip) only when there are no failure/dropped/rejected/accepted caveats and
+/// either `"no findings"` or all findings have a reported `fixed` count at least as large.
 fn review_caveat(line: &str) -> bool {
     let low = line.to_ascii_lowercase();
-    let has_rejected = low.contains("rejected") && !low.contains("0 rejected");
-    has_rejected
-        || [
-            "failed",
-            "stopped",
-            "refused",
-            "incomplete",
-            "dropped",
-            "unfixed",
-            "not fixed",
-        ]
-        .iter()
-        .any(|w| low.contains(w))
+    let verdict = low.split_once("):").map_or(low.as_str(), |(_, v)| v);
+    if [
+        "failed",
+        "stopped",
+        "refused",
+        "incomplete",
+        "dropped",
+        "unfixed",
+        "not fixed",
+    ]
+    .iter()
+    .any(|w| verdict.contains(w))
+    {
+        return true;
+    }
+    let tokens: Vec<&str> = verdict
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if count_before(&tokens, &["rejected"]).unwrap_or(0) > 0
+        || count_before(&tokens, &["accepted"]).unwrap_or(0) > 0
+    {
+        return true;
+    }
+    if verdict.contains("no findings") {
+        return false;
+    }
+    let Some(findings) = count_before(&tokens, &["finding", "findings"]) else {
+        return true;
+    };
+    if findings == 0 {
+        return false;
+    }
+    let Some(fixed) = count_before(&tokens, &["fixed"]) else {
+        return true;
+    };
+    fixed < findings
 }
 
 /// Whether a Brigadier-written worker report header line is routine metadata for an already-listed
