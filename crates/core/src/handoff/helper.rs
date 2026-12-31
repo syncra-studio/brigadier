@@ -385,10 +385,22 @@ fn swapped(
     let (msgs, pieces) = keep::talk(spec).map_err(|e| e.to_string())?;
     let total_talk_bytes: usize = pieces.iter().map(|p| p.text.len()).sum();
     if total_talk_bytes > REGIME2_TALK_BYTES {
-        let query = if !after.trim().is_empty() {
-            Some(after.to_string())
-        } else {
-            last_user_message(&msgs, &pieces)
+        let trimmed = after.trim();
+        let needs_ctx = trimmed.is_empty()
+            || trimmed.len() < 80
+            || trimmed.split_whitespace().count() < 5
+            || trimmed.starts_with("Worker ")
+            || trimmed.starts_with("[Workers ");
+        let query = match (
+            trimmed.is_empty(),
+            needs_ctx,
+            last_user_message(&msgs, &pieces),
+        ) {
+            (true, _, u) => u,
+            (false, true, Some(u)) if u != trimmed => {
+                Some(format!("{trimmed}\n\nLatest user message:\n{u}"))
+            }
+            (false, _, _) => Some(trimmed.to_string()),
         };
         let Some(query) = query else {
             // Never fall back into full-session Regime 1 scans on a >300 KB session.

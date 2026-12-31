@@ -3,7 +3,7 @@
 //! fact is said in one of them only.
 
 use super::open::{self, Standing};
-use super::records::{key, when};
+use super::records::key;
 use super::text::{clock, fill, git, head};
 use super::{Past, WORK, pointers};
 use crate::{Spec, fold::Fold};

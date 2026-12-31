@@ -115,8 +115,8 @@ pub(super) fn assemble_section2(
     let tok_budget = room_tokens.saturating_sub(tokens(&header) + 16);
     let mut selected: BTreeMap<usize, String> = BTreeMap::new();
     let (mut used_out, mut used_tok) = (0usize, 0usize);
-    let mut add_out = |idx: usize, max_other: usize| {
-        if selected.contains_key(&idx) {
+    let mut add_out = |sel: &mut BTreeMap<usize, String>, idx: usize, max_other: usize| {
+        if sel.contains_key(&idx) {
             return;
         }
         let r = &db.rows[idx];
@@ -131,12 +131,12 @@ pub(super) fn assemble_section2(
         }
         used_out += v.len() + 2;
         used_tok += v_tok;
-        selected.insert(idx, v);
+        sel.insert(idx, v);
     };
 
     for at in picks {
         for &idx in db.by_at.get(at).into_iter().flatten() {
-            add_out(idx, usize::MAX);
+            add_out(&mut selected, idx, usize::MAX);
         }
     }
     for at in picks {
@@ -147,10 +147,10 @@ pub(super) fn assemble_section2(
             let tpos = db.row_to_talk[pos];
             for d in [1usize, 2] {
                 if tpos + d < db.talk_indices.len() {
-                    add_out(db.talk_indices[tpos + d], 2_600);
+                    add_out(&mut selected, db.talk_indices[tpos + d], 2_600);
                 }
                 if let Some(prev) = tpos.checked_sub(d) {
-                    add_out(db.talk_indices[prev], 2_600);
+                    add_out(&mut selected, db.talk_indices[prev], 2_600);
                 }
             }
         }
@@ -160,15 +160,48 @@ pub(super) fn assemble_section2(
             continue;
         };
         if let Some(prev) = pos.checked_sub(1) {
-            add_out(prev, 1_800);
+            add_out(&mut selected, prev, 1_800);
         }
         if pos + 1 < db.rows.len() {
-            add_out(pos + 1, 1_800);
+            add_out(&mut selected, pos + 1, 1_800);
+        }
+    }
+
+    let mut backfilled = false;
+    if selected.is_empty() && !db.talk_indices.is_empty() {
+        backfilled = true;
+        // 1. Keep any talk turn carrying a 40-char commit hash (+ its preceding talk turn).
+        for (ti, &idx) in db.talk_indices.iter().enumerate().rev() {
+            if super::keep::has_commit_hash(&db.rows[idx].body) {
+                add_out(&mut selected, idx, 3_600);
+                if let Some(prev) = ti.checked_sub(1) {
+                    add_out(&mut selected, db.talk_indices[prev], 2_400);
+                }
+            }
+        }
+        // 2. Fill with newest older talk turns (user/agent/answer/peer first, then worker) so
+        // older conversation never vanishes on a short message or worker note.
+        for non_worker in [true, false] {
+            for &idx in db.talk_indices.iter().rev() {
+                if selected.len() >= 16 {
+                    break;
+                }
+                let is_worker = db.rows[idx].src == "worker";
+                if is_worker == non_worker {
+                    continue;
+                }
+                add_out(&mut selected, idx, 2_400);
+            }
         }
     }
 
     let body = if selected.is_empty() {
-        "None matched in pre-flight archive search. Verify with `brigadier search` before assuming it was never discussed.".to_string()
+        "No older conversation records yet.".to_string()
+    } else if backfilled {
+        format!(
+            "(Pre-flight search matched no specific older keywords for this trigger; showing key and recent older turns below. Search anything else with `brigadier search \"<1-3 words>\" --in {sid}`.)\n\n{}",
+            selected.values().cloned().collect::<Vec<_>>().join("\n\n")
+        )
     } else {
         selected.values().cloned().collect::<Vec<_>>().join("\n\n")
     };

@@ -11,24 +11,45 @@ const REASONING: usize = 800;
 const REPORT: usize = 400;
 pub(super) const LONG_FACT: usize = 5_000;
 
-/// One or more worker reports delivered together: strips routine telemetry and footer boilerplate
-/// from each report while preserving every worker's status, checks, merge line and own words.
+/// One or more worker reports delivered together: strips stale conflict banners, routine telemetry,
+/// and footer boilerplate while preserving every worker's status, checks, merge line and own words.
 pub(super) fn report(e: &Entry) -> FactOpen {
     let text = e.text.split(crate::fold::WAKE).next().unwrap_or(&e.text);
     let mut items: Vec<(Vec<&str>, Vec<&str>)> = vec![];
-    let (mut in_words, mut prev_blank) = (false, true);
+    let (mut in_words, mut prev_blank, mut in_conflict) = (false, true, false);
     for l in text.lines() {
         let t = l.trim();
+        let header = l.starts_with("Worker ") || l.starts_with("The user messaged your worker ");
+        if in_conflict {
+            if header {
+                in_conflict = false;
+            } else {
+                if t.ends_with(']') {
+                    in_conflict = false;
+                }
+                prev_blank = t.is_empty();
+                continue;
+            }
+        }
+        if t.starts_with("[Workers ")
+            && (t.contains("changed the same files") || t.contains("may conflict"))
+        {
+            if !t.ends_with(']') {
+                in_conflict = true;
+            }
+            prev_blank = false;
+            continue;
+        }
         let footer = (t.starts_with("`brigadier read ") && t.ends_with(" for more."))
             || t == "Its whole last message is above."
             || t.starts_with("Your other workers at ")
-            || t.starts_with("Tick off on your to-do list");
+            || t.starts_with("Tick off on your to-do list")
+            || t.starts_with("Only you see this, never the user.");
         if footer {
             in_words = false;
             prev_blank = false;
             continue;
         }
-        let header = l.starts_with("Worker ") || l.starts_with("The user messaged your worker ");
         if header && (!in_words || (prev_blank && l.contains(" ("))) {
             if items
                 .last()

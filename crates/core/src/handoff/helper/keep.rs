@@ -58,7 +58,7 @@ pub(super) struct KeptIndex {
 }
 
 /// Whether `text` holds a 40-character lowercase hex commit hash (word-bounded, mixed digits+hex).
-fn has_commit_hash(text: &str) -> bool {
+pub(super) fn has_commit_hash(text: &str) -> bool {
     text.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| {
         w.len() == 40
             && w.bytes()
@@ -66,6 +66,39 @@ fn has_commit_hash(text: &str) -> bool {
             && w.bytes().any(|b| b.is_ascii_digit())
             && w.bytes().any(|b| (b'a'..=b'f').contains(&b))
     })
+}
+
+/// Strips Brigadier's synthetic worker-conflict banner and internal-only footer from archived
+/// worker reports so settled conflict lists don't bloat Section 2.
+fn clean_worker(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut in_conflict = false;
+    for l in text.lines() {
+        let t = l.trim();
+        if in_conflict {
+            if l.starts_with("Worker ") || l.starts_with("The user messaged your worker ") {
+                in_conflict = false;
+            } else {
+                if t.ends_with(']') {
+                    in_conflict = false;
+                }
+                continue;
+            }
+        }
+        if t.starts_with("[Workers ")
+            && (t.contains("changed the same files") || t.contains("may conflict"))
+        {
+            if !t.ends_with(']') {
+                in_conflict = true;
+            }
+            continue;
+        }
+        if t.starts_with("Only you see this, never the user.") {
+            continue;
+        }
+        out.push(l);
+    }
+    out.join("\n").trim().to_string()
 }
 
 /// Streams only talk entries (`user|answer|agent|worker|peer`) from the active archive, skipping
@@ -89,7 +122,12 @@ pub(super) fn talk(spec: &Spec) -> std::io::Result<(Vec<Msg>, Vec<Piece>)> {
             if !matches!(e.from, "user" | "agent" | "worker" | "peer") {
                 return;
             }
-            (e.from, e.who, e.text, e.ts)
+            let body = if e.from == "worker" {
+                clean_worker(&e.text)
+            } else {
+                e.text
+            };
+            (e.from, e.who, body, e.ts)
         } else if kind == "input"
             && item["control"].is_object()
             && !item["control"]["by"].is_null()
