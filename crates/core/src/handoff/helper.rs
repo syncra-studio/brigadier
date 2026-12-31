@@ -362,7 +362,6 @@ fn swapped(
     let sp = packet.spans;
     let text = packet.text.as_str();
     let (before_s, history_s) = (&text[..sp.bank_start], &text[sp.hist_start..]);
-    let cur_rel = sp.cur_start.saturating_sub(sp.hist_start);
 
     let mut helper_run = run.clone();
     if let Some(m) = to_model {
@@ -405,7 +404,6 @@ fn swapped(
             &choice,
             before_s,
             history_s,
-            cur_rel,
             after,
             &query,
             stop,
@@ -443,7 +441,6 @@ fn run_regime2(
     choice: &pick::HelperChoice,
     before_s: &str,
     history_s: &str,
-    cur_rel: usize,
     after: &str,
     query: &str,
     stop: &AtomicBool,
@@ -463,11 +460,7 @@ fn run_regime2(
     let rem_tok = eff_room.saturating_sub(base_tok);
     let room_bytes = keep::MAX_SEC2_BYTES.min(rem_tok.saturating_mul(3));
     let ret = preflight::retrieve(spec, a, run, choice, query, room_bytes, rem_tok, stop, row)?;
-    let (tail_before_cur, tail_cur) = history_s.split_at(cur_rel.min(history_s.len()));
-    let out = format!(
-        "{before_s}{}{tail_before_cur}{}{tail_cur}",
-        ret.section_2, ret.tail_check
-    );
+    let out = format!("{before_s}{}{history_s}", ret.section_2);
     if tokens(&out) > eff_room {
         return Ok(None);
     }

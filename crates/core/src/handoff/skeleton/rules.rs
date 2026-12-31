@@ -25,9 +25,7 @@ const SHORT_REPLY: usize = 80;
 /// Tail of the preceding agent prompt quoted for a short user reply (chars).
 const REPLY_CTX: usize = 240;
 
-const DECISIONS_HEAD: &str = "\n## Decisions, rules, card answers & kept lines in force\n";
-
-const HEAD_NOTE: &str = "All user messages, lead/peer instructions, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
+const HEAD_NOTE: &str = "\nAll user messages, lead/peer instructions, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
 Standing rules, decisions, corrections, and preferences remain in force; earlier answered one-off requests are historical context only.\n";
 
 /// Last `max` chars of `s` on one line, snapped forward to a word/run boundary when cut.
@@ -77,7 +75,6 @@ struct Item {
     tag: String,
     kept: bool,
     core: bool,
-    top_pointer: bool,
 }
 
 impl Item {
@@ -130,58 +127,45 @@ fn when_opt(ts: u64) -> String {
 }
 
 struct Collected {
+    brief: Option<String>,
     items: Vec<Item>,
     superseded: Vec<(String, String)>,
 }
 
-fn collect(
-    spec: &Spec,
-    p: &Past,
-    superseded: &HashMap<String, String>,
-    top_refs: &[String],
-) -> Collected {
+fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Collected {
     let id = spec.id.as_str();
     let (brief, lead) = (note::brief(spec), note::lead(spec));
-    let shown_top = |at: &str| top_refs.iter().any(|r| r == at);
     let is_user = |e: &&Entry| e.from == "user" && e.who.is_empty();
     let is_direct = |e: &&Entry| is_user(e) || e.from == "peer";
     let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none());
 
     let mut ordered: Vec<((u64, u8, u64), Item)> = Vec::new();
-    let top_note = "(shown whole in ## What the user wants now above)";
     if let Some(e) = first {
         let k = records::key(&e.at);
-        let is_top = shown_top(&e.at);
-        let (body, typed, files, kept) = if is_top {
-            (top_note.into(), None, String::new(), true)
-        } else {
-            let said = words(&spec.dir, e);
-            let said = match e.from {
-                "peer" => peer_body(&e.who, &said),
-                _ => said,
-            };
-            let files = if e.sent.is_empty() {
-                String::new()
-            } else {
-                format!(" [files: {}]", e.sent.join(", "))
-            };
-            let typed = (!e.pasted.is_empty()).then(|| e.text.trim_end().to_string());
-            (said.trim_end().to_string(), typed, files, false)
+        let said = words(&spec.dir, e);
+        let said = match e.from {
+            "peer" => peer_body(&e.who, &said),
+            _ => said,
         };
+        let files = if e.sent.is_empty() {
+            String::new()
+        } else {
+            format!(" [files: {}]", e.sent.join(", "))
+        };
+        let typed = (!e.pasted.is_empty()).then(|| e.text.trim_end().to_string());
         ordered.push((
             (e.ts, k.0, k.1),
             Item {
                 at: e.at.clone(),
                 prefix: format!("- [{id}#{}{} goal]", e.at, when_opt(e.ts)),
                 asked: String::new(),
-                body,
+                body: said.trim_end().to_string(),
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
                 tag: format!("#{}", e.at),
-                kept,
+                kept: false,
                 core: true,
-                top_pointer: is_top,
             },
         ));
     }
@@ -200,7 +184,6 @@ fn collect(
                 tag: "keep".into(),
                 kept: true,
                 core: true,
-                top_pointer: false,
             },
         ));
     }
@@ -275,33 +258,19 @@ fn collect(
             "peer".into()
         };
         let k = records::key(&e.at);
-        let is_top = shown_top(&e.at);
-        let (asked, body, typed, files, kept, core) = if is_top {
-            (asked, top_note.into(), None, String::new(), true, true)
-        } else {
-            (
-                asked,
-                said.trim_end().to_string(),
-                typed,
-                files,
-                false,
-                is_latest || is_peer,
-            )
-        };
         ordered.push((
             (e.ts, k.0, k.1),
             Item {
                 at: e.at.clone(),
                 prefix: format!("- [{id}#{}{} {kind}]", e.at, when_opt(e.ts)),
                 asked,
-                body,
+                body: said.trim_end().to_string(),
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
                 tag: format!("#{}", e.at),
-                kept,
-                core,
-                top_pointer: is_top,
+                kept: false,
+                core: is_latest || is_peer,
             },
         ));
     }
@@ -330,7 +299,6 @@ fn collect(
                 tag: format!("#{at}"),
                 kept: true,
                 core: true,
-                top_pointer: false,
             },
         ));
     }
@@ -338,6 +306,7 @@ fn collect(
     ordered.sort_by_key(|(ord, _)| *ord);
     let items = ordered.into_iter().map(|(_, item)| item).collect();
     Collected {
+        brief,
         items,
         superseded: marked_sup,
     }
@@ -348,10 +317,13 @@ fn collect(
 fn render_with(
     id: &str,
     c: &Collected,
-    top_whole: &HashSet<String>,
     [q_lim, kept_lim, core_lim, user_lim]: [usize; 4],
 ) -> (String, HashSet<String>) {
-    let mut out = format!("{DECISIONS_HEAD}{HEAD_NOTE}");
+    let mut out = String::new();
+    if let Some(b) = &c.brief {
+        out += &format!("\nYour brief from your lead, verbatim:\n{b}\n");
+    }
+    out += HEAD_NOTE;
     let mut whole_ats = HashSet::new();
     if c.items.is_empty() && c.superseded.is_empty() {
         out += "(no user messages, card answers, or kept lines yet)\n";
@@ -368,13 +340,7 @@ fn render_with(
         };
         let (line, cut, body_cut) = p.render(q_lim, lim);
         any_cut |= cut;
-        if !p.at.is_empty()
-            && if p.top_pointer {
-                top_whole.contains(&p.at)
-            } else {
-                !body_cut
-            }
-        {
+        if !p.at.is_empty() && !body_cut {
             whole_ats.insert(p.at.clone());
         }
         out += &line;
@@ -399,16 +365,14 @@ fn render_with(
 }
 
 /// Renders decisions verbatim for typed words, card answers, and kept lines; shrinks large pasted
-/// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out live state.
+/// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out Sections 2-3.
 pub(super) fn render_all(
     spec: &Spec,
     p: &Past,
     superseded: &HashMap<String, String>,
-    top_refs: &[String],
-    top_whole: &HashSet<String>,
 ) -> (String, HashSet<String>) {
-    let c = collect(spec, p, superseded, top_refs);
-    render_with(&spec.id, &c, top_whole, [usize::MAX; 4])
+    let c = collect(spec, p, superseded);
+    render_with(&spec.id, &c, [usize::MAX; 4])
 }
 
 /// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
@@ -418,17 +382,15 @@ pub(super) fn render_fit_hard(
     spec: &Spec,
     p: &Past,
     superseded: &HashMap<String, String>,
-    top_refs: &[String],
-    top_whole: &HashSet<String>,
     max_tok: usize,
 ) -> (String, HashSet<String>) {
-    let c = collect(spec, p, superseded, top_refs);
+    let c = collect(spec, p, superseded);
     let id = spec.id.as_str();
-    let full = render_with(id, &c, top_whole, [usize::MAX; 4]);
+    let full = render_with(id, &c, [usize::MAX; 4]);
     if tokens(&full.0) <= max_tok {
         return full;
     }
-    let tok_of = |lims| tokens(&render_with(id, &c, top_whole, lims).0);
+    let tok_of = |lims| tokens(&render_with(id, &c, lims).0);
     let max_user = c
         .items
         .iter()
@@ -441,7 +403,7 @@ pub(super) fn render_fit_hard(
             tok_of([usize::MAX, usize::MAX, usize::MAX, u])
         })
     {
-        return render_with(id, &c, top_whole, [usize::MAX, usize::MAX, usize::MAX, u]);
+        return render_with(id, &c, [usize::MAX, usize::MAX, usize::MAX, u]);
     }
     let max_q = c
         .items
@@ -454,7 +416,7 @@ pub(super) fn render_fit_hard(
             tok_of([q, usize::MAX, usize::MAX, HARD_FLOOR])
         })
     {
-        return render_with(id, &c, top_whole, [q, usize::MAX, usize::MAX, HARD_FLOOR]);
+        return render_with(id, &c, [q, usize::MAX, usize::MAX, HARD_FLOOR]);
     }
     let max_core = c
         .items
@@ -468,7 +430,7 @@ pub(super) fn render_fit_hard(
             tok_of([HARD_FLOOR, usize::MAX, m, HARD_FLOOR])
         })
     {
-        return render_with(id, &c, top_whole, [HARD_FLOOR, usize::MAX, m, HARD_FLOOR]);
+        return render_with(id, &c, [HARD_FLOOR, usize::MAX, m, HARD_FLOOR]);
     }
     let max_kept = c
         .items
@@ -481,5 +443,5 @@ pub(super) fn render_fit_hard(
         tok_of([HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
     })
     .unwrap_or(KEPT_FLOOR);
-    render_with(id, &c, top_whole, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
+    render_with(id, &c, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
 }

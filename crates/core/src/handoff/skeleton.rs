@@ -1,13 +1,12 @@
-//! Deterministic skeleton renewal: renders a fresh conversation's hand-off directly from
-//! Brigadier's session log with no LLM summary turn, ordered Orientation-first:
-//!   1. ORIENTATION, DECISIONS & LIVE STATE (what the user wants now -> decisions/rules/answers/
-//!      kept lines -> Next & plain tool state -> all open to-dos -> everything running/waiting ->
-//!      what was changed -> lower-priority finished work)
+//! Deterministic skeleton renewal: renders a fresh conversation's starting text directly from
+//! Brigadier's session log with no LLM summary turn:
+//!   - One-line reason + one uniform continuation protocol (live state lives in `brigadier now`)
+//!   1. USER'S WORDS, DECISIONS, RULES, ANSWERS & KEPT LINES (whole; expands up to `hard_room`)
 //!   2. OLDER CONVERSATION (FACT BANK, swapped by Regime 1 KEEP or Regime 2 preflight)
 //!   3. RECENT CONVERSATION (clean verbatim talk; routine `[Tools]` logs stripped) +
 //!      `## Where everything else is` (always present).
-//! Finished work gives way FIRST, then older/recent conversation; orientation, decisions, and all
-//! open work stay whole and expand up to `hard_room` (below `rebirth::line_to`).
+//! Older and recent conversation yield first; decisions, rules, card answers, and kept lines stay
+//! whole and expand up to `hard_room` (below `rebirth::line_to`).
 
 mod bank;
 mod blocks;
@@ -17,10 +16,9 @@ mod rules;
 
 use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
-use self::live::{after_decisions, finished_work, top_shown_refs, wants_now};
 use self::rules::{render_all, render_fit_hard};
 use super::text::{head_lines, tail_lines};
-use super::{Past, note, pointers, records};
+use super::{Past, note, pointers, skills};
 use crate::{Spec, fold::Fold};
 use std::collections::{HashMap, HashSet};
 
@@ -34,7 +32,6 @@ pub(super) use self::live::{extra_changed_files, todo_split};
 pub struct Spans {
     pub dec_start: usize,
     pub dec_end: usize,
-    pub fin_len: usize,
     pub bank_start: usize,
     pub hist_start: usize,
     pub ptrs_start: usize,
@@ -50,12 +47,10 @@ pub struct Built {
     pub recent_ats: HashSet<String>,
 }
 
-/// Budgets in characters for yieldable sections: `[finished_work, fact_bank, recent_history]`.
-/// Protected orientation, decisions, open to-dos, running/waiting, changes, and pointers are
-/// never capped here.
-type Caps = [usize; 3];
-const LEAN: Caps = [6_000, 62_000, 6_000];
-const SWITCH_HIST_FLOOR: usize = 2_000;
+/// Budgets in characters for yieldable sections: `[fact_bank, recent_history]`.
+/// Decisions, rules, card answers, kept lines, the protocol, and pointers are never capped here.
+type Caps = [usize; 2];
+const LEAN: Caps = [62_000, 6_000];
 
 /// Writes `renewal-<n>.md` when a drill opts in via `BRIGADIER_DUMP_RENEWAL`.
 pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
@@ -100,9 +95,9 @@ pub(super) struct Context<'a> {
     pub was: Option<&'a str>,
 }
 
-/// Opening explanation sentence tailored to renewal, cut, switch, limit, lost, or fork handoffs.
-fn reason(why: &str, from: &str) -> String {
-    match why {
+/// Opening explanation line tailored to why this is a fresh conversation.
+fn reason(why: &str, from: &str, ahead: bool) -> String {
+    let base = match why {
         "rebirth" | "cut" => "its context was renewed".into(),
         "unresumable" => {
             format!("{from} couldn't resume it on this account; this is a fresh conversation")
@@ -115,7 +110,25 @@ fn reason(why: &str, from: &str) -> String {
             "the user forked it at one of the agent's answers to try another way from there".into()
         }
         _ => format!("{from} reached its usage limit"),
+    };
+    if ahead {
+        format!("{base}; a command of the user's follows as its own message, so wait for it")
+    } else {
+        base
     }
+}
+
+/// One uniform continuation protocol shared across every agent, model, and fresh-start reason.
+fn protocol(id: &str) -> String {
+    format!(
+        "\n=== PROTOCOL ===\n\
+         - Run `brigadier now` first. It shows where this session stands at this moment.\n\
+         - The newest message is the job (the current input below, or the newest one in `brigadier now`), unless `brigadier now` shows its turn already ended with a reply — and a reply that only promised work leaves that work open.\n\
+         - Look at the real state (files, git, running jobs or workers) before repeating any step that changes something.\n\
+         - The newest word on a thing wins; when a message names something you don't have, or before answering or writing from memory, look up what may have changed it with `brigadier search \"<1-3 words>\" --in {id}` or `brigadier read {id}#<n>` (`--raw` for full output), trying other words when the first find nothing, and carry over every wish that still stands.\n\
+         - Then carry on with the next step, as the same agent would have.\n\
+         - Lost, back after a long wait, or after your CLI compacted: run `brigadier now` again.\n"
+    )
 }
 
 /// Splits turn blocks into `(spilled, kept_text, kept_unclipped)` within `cap` bytes.
@@ -161,25 +174,23 @@ fn range(id: &str, p: &Past) -> String {
     }
 }
 
-/// Renders the full orientation-first skeleton packet with exact byte offsets on every section.
+/// Renders the full starting packet with exact byte offsets on every section.
 #[allow(clippy::too_many_arguments)]
 fn render(
     spec: &Spec,
     p: &Past,
     all: &[TurnBlock],
     ctx: &Context<'_>,
-    wants: &str,
     decisions: &str,
     s1_whole_ats: &HashSet<String>,
-    open_state: &str,
-    finished_parts: &[String],
+    skill_block: &str,
     tail_pointers: &str,
-    [fin_cap, bank_cap, hist_cap]: Caps,
+    [bank_cap, hist_cap]: Caps,
 ) -> Built {
     let id = spec.id.as_str();
     let mut out = format!(
-        "[This conversation carries on session {id}: {}. Routine tool logs are left out so you can orient immediately — every step and tool output stays saved and searchable via `brigadier search \"<1-3 words>\" --in {id}` and `brigadier read {id}#<n> --raw`.]\n",
-        reason(ctx.why, ctx.from)
+        "[This conversation carries on session {id}: {}. Routine tool logs are left out; every step and tool output stays saved and searchable.]\n",
+        reason(ctx.why, ctx.from, ctx.ahead)
     );
     if let Some(w) = ctx.was {
         out += &format!(
@@ -187,15 +198,12 @@ fn render(
             spec.cwd
         );
     }
-    out += "\n=== 1. ORIENTATION, DECISIONS & LIVE STATE (AUTHORITATIVE; RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===";
-    out += wants;
+    out += &protocol(id);
+    out += "\n=== 1. USER'S WORDS, DECISIONS, RULES, ANSWERS & KEPT LINES ===";
     let dec_start = out.len();
     out += decisions;
     let dec_end = out.len();
-    out += open_state;
-    let fin_start = out.len();
-    out += &finished_work(finished_parts, fin_cap);
-    let fin_len = out.len() - fin_start;
+    out += skill_block;
 
     let (mut spilled, mut recent, mut unclipped) = split_history(all, hist_cap);
     let pin = (hist_cap >= 1_024)
@@ -228,13 +236,13 @@ fn render(
     let bank_start = out.len();
     out += &if bank_cap == 0 && !spilled.is_empty() {
         format!(
-            "\n=== 2. OLDER CONVERSATION (FACT BANK) ===\n(older turns omitted so standing decisions and open work stay whole; search: `brigadier search \"<1-3 words>\" --in {id}`, full log: `{range}`)\n"
+            "\n=== 2. OLDER CONVERSATION (FACT BANK) ===\n(older turns omitted so standing decisions stay whole; search: `brigadier search \"<1-3 words>\" --in {id}`, full log: `{range}`)\n"
         )
     } else {
         fact_bank(id, spilled, pin, bank_cap, &range)
     };
     let hist_start = out.len();
-    out += "\n=== 3. RECENT CONVERSATION (VERBATIM TALK; ROUTINE TOOL LOGS STRIPPED) ===\nHistorical talk for factual recall only. Where earlier prose conflicts with Section 1 (LIVE STATE), Section 1 is authoritative.\n";
+    out += "\n=== 3. RECENT CONVERSATION (VERBATIM TALK; ROUTINE TOOL LOGS STRIPPED) ===\nHistorical talk for factual recall; check `brigadier now` for live state.\n";
     if let Some(b) = spilled.last() {
         out += &format!(
             "(turns 1–{} archived above; full log oldest first: `{range}`)\n",
@@ -254,7 +262,6 @@ fn render(
         spans: Spans {
             dec_start,
             dec_end,
-            fin_len,
             bank_start,
             hist_start,
             ptrs_start,
@@ -273,23 +280,21 @@ pub(super) fn section1(
     superseded: &HashMap<String, String>,
     max_tok: Option<usize>,
 ) -> (String, HashSet<String>) {
-    let (top_refs, top_whole) = top_shown_refs(spec, p);
     match max_tok {
-        Some(t) => render_fit_hard(spec, p, superseded, &top_refs, &top_whole, t),
-        None => render_all(spec, p, superseded, &top_refs, &top_whole),
+        Some(t) => render_fit_hard(spec, p, superseded, t),
+        None => render_all(spec, p, superseded),
     }
 }
 
-/// Builds the full orientation-first packet:
-/// 1. Finished work yields FIRST (`finished_work -> 0`).
-/// 2. Older & recent conversation yield SECOND (`bank -> 0`, `history -> hist_floor`).
-/// 3. Protected orientation, decisions, open to-dos, running/waiting, changes, and lookup
-///    pointers stay WHOLE and expand up to `hard_room` (safely below `rebirth::line_to`).
-/// 4. Only if protected core exceeds `hard_room` are the longest decision lines water-filled with
+/// Builds the full starting packet:
+/// 1. Older & recent conversation yield first (`bank -> 0`, `history -> 0`) to fit `room`.
+/// 2. User words, rules, card answers, kept lines, protocol, and pointers stay WHOLE and expand
+///    up to `hard_room` (safely below `rebirth::line_to`).
+/// 3. Only if Section 1 alone exceeds `hard_room` are the longest entries water-filled with
 ///    explicit inline pointers (never dropping any entry).
 pub(super) fn packet(
     spec: &Spec,
-    f: &Fold,
+    _f: &Fold,
     p: &Past,
     ctx: &Context<'_>,
     room: usize,
@@ -297,33 +302,19 @@ pub(super) fn packet(
 ) -> Built {
     let all = blocks(spec, p);
     let empty = HashMap::new();
-    let (top_refs, top_whole) = top_shown_refs(spec, p);
-    let wants = wants_now(spec, p, ctx.why == "switched");
-    let (decisions, dec_whole) = render_all(spec, p, &empty, &top_refs, &top_whole);
-    let (open_state, finished_parts) = after_decisions(spec, f, p, ctx, usize::MAX);
-    let mut tail_pointers = pointers::section(&spec.id, p, note::CONVERSATIONS);
-    tail_pointers += &format!(
-        "(Snapshot as of {}. See ## Next near the top for where to continue.)\n",
-        records::when(p.end)
-    );
-    let hist_floor = if matches!(ctx.why, "switched" | "cut") {
-        SWITCH_HIST_FLOOR
-    } else {
-        0
-    };
-    let floors: Caps = [0, 0, hist_floor];
+    let (decisions, dec_whole) = render_all(spec, p, &empty);
+    let skill_block = skills::section(spec, p);
+    let tail_pointers = pointers::section(&spec.id, p, note::CONVERSATIONS);
     if room > 0
-        && let Some(out) = fit(room, LEAN, floors, |caps| {
+        && let Some(out) = fit(room, LEAN, [0, 0], |caps| {
             render(
                 spec,
                 p,
                 &all,
                 ctx,
-                &wants,
                 &decisions,
                 &dec_whole,
-                &open_state,
-                &finished_parts,
+                &skill_block,
                 &tail_pointers,
                 caps,
             )
@@ -336,93 +327,43 @@ pub(super) fn packet(
         p,
         &all,
         ctx,
-        &wants,
         &decisions,
         &dec_whole,
-        &open_state,
-        &finished_parts,
+        &skill_block,
         &tail_pointers,
-        [0, 0, hist_floor],
+        [0, 0],
     );
     if super::estimate::tokens(&expanded.text) <= hard_room {
         return expanded;
     }
-    if hist_floor > 0 {
-        let tighter = render(
-            spec,
-            p,
-            &all,
-            ctx,
-            &wants,
-            &decisions,
-            &dec_whole,
-            &open_state,
-            &finished_parts,
-            &tail_pointers,
-            [0, 0, 0],
-        );
-        if super::estimate::tokens(&tighter.text) <= hard_room {
-            return tighter;
-        }
-    }
-    // Ceiling overflow: shorten oversized open-list lines FIRST (preserving every open item and
-    // its reference) while keeping all decisions whole; only shrink decisions if still over.
-    let draw_open = |cap: usize, dec: &str, whole: &HashSet<String>| {
-        let (open_s, _) = after_decisions(spec, f, p, ctx, cap);
-        render(
-            spec,
-            p,
-            &all,
-            ctx,
-            &wants,
-            dec,
-            whole,
-            &open_s,
-            &[],
-            &tail_pointers,
-            [0, 0, 0],
-        )
-    };
-    if let Some(cap) = fit_ceiling(48, 400, hard_room, |c| {
-        super::estimate::tokens(&draw_open(c, &decisions, &dec_whole).text)
-    }) {
-        return draw_open(cap, &decisions, &dec_whole);
-    }
-    let (compact_open, _) = after_decisions(spec, f, p, ctx, 48);
     let empty_set = HashSet::new();
     let frame = render(
         spec,
         p,
         &all,
         ctx,
-        &wants,
         "",
         &empty_set,
-        &compact_open,
-        &[],
+        &skill_block,
         &tail_pointers,
-        [0, 0, 0],
+        [0, 0],
     );
     let dec_tok = hard_room.saturating_sub(super::estimate::tokens(&frame.text));
-    let (fitted, fit_whole) =
-        render_fit_hard(spec, p, &empty, &top_refs, &top_whole, dec_tok);
+    let (fitted, fit_whole) = render_fit_hard(spec, p, &empty, dec_tok);
     render(
         spec,
         p,
         &all,
         ctx,
-        &wants,
         &fitted,
         &fit_whole,
-        &compact_open,
-        &[],
+        &skill_block,
         &tail_pointers,
-        [0, 0, 0],
+        [0, 0],
     )
 }
 
-/// Shrinks yieldable sections within `room` tokens while keeping all protected orientation,
-/// decisions, and open work untouched: finished work gives way FIRST, then bank + history.
+/// Shrinks older and recent conversation within `room` tokens while keeping Section 1 whole.
 fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> Built) -> Option<Built> {
     let (mut prev, mut step) = (usize::MAX, 1usize);
     loop {
@@ -439,27 +380,25 @@ fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> Built) 
         prev = used;
         let sp = out.spans;
         let drawn: Caps = [
-            sp.fin_len,
             sp.hist_start.saturating_sub(sp.bank_start),
             sp.ptrs_start.saturating_sub(sp.hist_start),
         ];
         let shown: Caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
-        let spills = shown[2] > floors[2];
+        let spills = shown[1] > floors[1];
         caps = std::array::from_fn(|i| {
-            if i == 1 && spills {
-                caps[i].min(shown[1] + shown[2])
+            if i == 0 && spills {
+                caps[i].min(shown[0] + shown[1])
             } else {
                 shown[i]
             }
         });
         let over = ((used - room) * 3 + 256).saturating_mul(step);
         let spare: Caps = std::array::from_fn(|i| shown[i].saturating_sub(floors[i]));
-        // Finished work (`0`) yields completely before older/recent conversation (`1`, `2`).
-        let group = [&[0usize][..], &[1, 2][..]]
-            .into_iter()
-            .find(|g| g.iter().any(|&i| spare[i] > 0))?;
-        let all: usize = group.iter().map(|&i| spare[i]).sum();
-        for &i in group {
+        let all: usize = spare.iter().sum();
+        if all == 0 {
+            return None;
+        }
+        for i in 0..2 {
             caps[i] -= (over * spare[i]).div_ceil(all).min(spare[i]);
         }
     }

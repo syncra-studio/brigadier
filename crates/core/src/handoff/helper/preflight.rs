@@ -9,7 +9,6 @@ use super::keep::TempDir;
 use super::pick::HelperChoice;
 use super::text::raw_terms;
 use crate::adapters::Adapter;
-use crate::handoff::estimate::tokens;
 use crate::{Run, Spec};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -31,13 +30,8 @@ const AGENT_S: &[&str] = &["agent"];
 const OUT_S: &[&str] = &["tool", "output", "error"];
 const TALK_S: &[&str] = &["user", "answer", "agent", "worker", "peer"];
 
-const TAIL_CHECK: &str = "\n\n--- Quick check before answering ---\n\
-1. Verify whether a higher-numbered chronological entry above revised or superseded an earlier decision (newest wins) — and if the user asks what holds now/still/in the end while Section 2's newest matching entry is well before the last block of the Topic Map, run one quick 1-2 keyword `brigadier search` to confirm nothing later changed it.\n\
-2. When fulfilling a task/draft/spec/request, explicitly carry over EVERY still-active concrete wish, named control, replacement, number, rule, and constraint from the `USER'S EXACT WORDS` blocks above (never omit or compress a specific detail); if any sub-part isn't fully covered above, run a short 1-3 keyword `brigadier search` first.";
-
 pub(super) struct Retrieved {
     pub section_2: String,
-    pub tail_check: &'static str,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -375,16 +369,14 @@ pub(super) fn retrieve(
     }
     drop(tmp);
 
-    let sec2_bytes = room_bytes.saturating_sub(TAIL_CHECK.len());
-    let sec2_tokens = room_tokens.saturating_sub(tokens(TAIL_CHECK));
     let (section_2, pasted) = assemble_section2(
         &db,
         &picks,
         &row_terms,
         &all_terms,
         &spec.id,
-        sec2_bytes,
-        sec2_tokens,
+        room_bytes,
+        room_tokens,
     );
 
     row["mode"] = "preflight-v8".into();
@@ -395,8 +387,5 @@ pub(super) fn retrieve(
     row["by_model"] = by_model.into();
     row["lost_calls"] = json!([]);
 
-    Ok(Retrieved {
-        section_2,
-        tail_check: TAIL_CHECK,
-    })
+    Ok(Retrieved { section_2 })
 }
