@@ -5556,3 +5556,128 @@
 .design-page {
   color-scheme: light;
 }
+/* The ask for a star: the work done so far, a bar a job, the one pointed at lit (session/star.tsx). */
+.jobs {
+  container-type: inline-size;
+  padding-top: 26px;
+  & h2 {
+    margin-left: -3px;
+    font-size: 44px;
+    line-height: 48px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--color-chat-title);
+    font-variant-numeric: tabular-nums;
+  }
+  & h2 small {
+    font-size: 24px;
+    font-weight: 500;
+    letter-spacing: 0;
+    padding-left: 3px;
+  }
+  & h2 span {
+    font-size: 17px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--color-muted-foreground);
+    padding-left: 6px;
+  }
+}
+.jobs-bars {
+  display: flex;
+  height: 104px;
+  margin-top: 12px;
+  border-radius: 5px;
+  &:focus-visible {
+    outline-offset: 5px;
+  }
+  & > span {
+    flex: 1;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  & > :first-child {
+    flex: 0.64;
+    justify-content: flex-start;
+  }
+  & > :last-child {
+    flex: 0.64;
+    justify-content: flex-end;
+  }
+  & i {
+    width: 10px;
+    height: calc(attr(data-tall type(<number>), 0) * 1%);
+    min-height: 10px;
+    border-radius: 5px;
+    background: color-mix(in oklab, #a48cff 48%, var(--color-background));
+    transform-origin: 50% 100%;
+    transition: background 120ms;
+  }
+  & > [data-on] i {
+    background: #c3b2ff;
+    box-shadow: 0 0 18px rgb(164 140 255 / 45%);
+  }
+}
+.jobs-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 24px;
+  padding-top: 14px;
+  & p {
+    flex: none;
+    font-size: 16px;
+    line-height: 24px;
+    color: var(--color-chat-foreground);
+  }
+}
+/* A long name gives way, its time never. */
+.jobs-now {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+  font-size: 13px;
+  color: #b9a5ff;
+  & > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.jobs-answers {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 14px;
+  & svg {
+    color: #e5a800;
+  }
+}
+.jobs[data-yes] .jobs-answers {
+  visibility: hidden;
+}
+@container (max-width: 38rem) {
+  .jobs h2 span {
+    display: block;
+    padding-left: 3px;
+    line-height: 24px;
+  }
+  .jobs-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .jobs-bars i {
+    width: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jobs[data-yes] .jobs-bars i {
+    animation: jobs-wave 620ms ease-in-out calc(attr(data-at type(<number>), 0) * 28ms);
+  }
+}
+@keyframes jobs-wave {
+  45% {
+    transform: scaleY(1.2);
+    background: var(--color-group-yellow);
+  }
+}

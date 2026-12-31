@@ -55,7 +55,7 @@ pub use create::Create;
 use gh_api::graphql;
 use github::hosted;
 pub(crate) use github::is_for;
-pub use github::{clone_github, github_repos, noreply, project_repos, scopes};
+pub use github::{clone_github, github_repos, noreply, project_repos, scopes, starred};
 pub use prs::kept;
 pub(crate) use repo::Kind;
 pub use repo::{Repo, pr_ref, project_of, repo};
