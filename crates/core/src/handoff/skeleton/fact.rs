@@ -9,77 +9,10 @@ pub(super) const REPLY: usize = 2_000;
 const REPORT: usize = 400;
 pub(super) const LONG_FACT: usize = 5_000;
 
-/// Parses the integer immediately preceding one of `labels` as whole tokens (e.g. `10 rejected`,
-/// `3 findings`, `1 finding`), so `"10 rejected"` never matches `"0 rejected"`.
-fn count_before(tokens: &[&str], labels: &[&str]) -> Option<u64> {
-    tokens.windows(2).find_map(|w| {
-        labels
-            .contains(&w[1])
-            .then(|| w[0].parse::<u64>().ok())
-            .flatten()
-    })
-}
-
-/// Whether a Brigadier-written `Reviewed by ...` line carries a caveat or open findings: returns
-/// `false` (safe to strip) only when there are no failure/dropped/rejected/accepted caveats and
-/// either `"no findings"` or all findings have a reported `fixed` count at least as large.
-fn review_caveat(line: &str) -> bool {
-    let low = line.to_ascii_lowercase();
-    let verdict = low.split_once("):").map_or(low.as_str(), |(_, v)| v);
-    if [
-        "failed",
-        "stopped",
-        "refused",
-        "incomplete",
-        "dropped",
-        "unfixed",
-        "not fixed",
-    ]
-    .iter()
-    .any(|w| verdict.contains(w))
-    {
-        return true;
-    }
-    let tokens: Vec<&str> = verdict
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if count_before(&tokens, &["rejected"]).unwrap_or(0) > 0
-        || count_before(&tokens, &["accepted"]).unwrap_or(0) > 0
-    {
-        return true;
-    }
-    if verdict.contains("no findings") {
-        return false;
-    }
-    let Some(findings) = count_before(&tokens, &["finding", "findings"]) else {
-        return true;
-    };
-    if findings == 0 {
-        return false;
-    }
-    let Some(fixed) = count_before(&tokens, &["fixed"]) else {
-        return true;
-    };
-    fixed < findings
-}
-
-/// Whether a Brigadier-written worker report header line is routine metadata for an already-listed
-/// finished worker (keeps every failed/stale/missing check, unmerged branch, uncommitted list, and
-/// review caveat).
-fn routine_worker_meta(t: &str, finished: bool) -> bool {
-    if t.starts_with("Ran on ") || t.starts_with("Measured by Brigadier:") {
-        return true;
-    }
-    if !finished {
-        return false;
-    }
-    (t.starts_with("Checks: PASSED") && !t.contains("isn't counted"))
-        || (t.starts_with("Merged into ")
-            && (t.contains(": yes,") || t.contains(": yes.") || t.contains(": nothing to merge")))
-        || t.starts_with("Its branch ")
-        || t.starts_with("Its commits: ")
-        || (t.starts_with("Reviewed by ") && !review_caveat(t))
+/// Whether a Brigadier-written worker report header line is uniform furniture present on every
+/// report (never strips Checks, Merged, branch, commits, or Reviewed lines).
+fn routine_worker_meta(t: &str) -> bool {
+    t.starts_with("Ran on ") || t.starts_with("Measured by Brigadier:")
 }
 
 fn worker_footer(t: &str) -> bool {
@@ -90,12 +23,12 @@ fn worker_footer(t: &str) -> bool {
         || t.starts_with("Only you see this, never the user.")
 }
 
-/// Strips Brigadier's synthetic boilerplate (conflict banners, routine passed/merged/branch/review
-/// receipts on finished workers, and footer prompts) from worker reports in Sections 2, 3, and
-/// Regime 1 while preserving every failed/stale/missing check, unmerged branch, caveat, and words.
+/// Strips Brigadier's uniform report furniture (conflict banners, `Ran on`, `Measured by Brigadier`,
+/// and footer lines) from worker reports while keeping Checks, Merged, branch, commits, Reviewed,
+/// and all worker words verbatim.
 pub(crate) fn strip_worker_boilerplate(text: &str) -> String {
     let mut out = Vec::new();
-    let (mut in_words, mut prev_blank, mut in_conflict, mut finished) = (false, true, false, false);
+    let (mut in_words, mut prev_blank, mut in_conflict) = (false, true, false);
     for l in text.lines() {
         let t = l.trim();
         let header = l.starts_with("Worker ") || l.starts_with("The user messaged your worker ");
@@ -126,12 +59,11 @@ pub(crate) fn strip_worker_boilerplate(text: &str) -> String {
         }
         if header && (!in_words || (prev_blank && l.contains(" ("))) {
             in_words = false;
-            finished = t.ends_with(" finished.");
         }
         if !in_words {
             if l.starts_with("Its words:") {
                 in_words = true;
-            } else if routine_worker_meta(t, finished) {
+            } else if routine_worker_meta(t) {
                 prev_blank = false;
                 continue;
             }

@@ -1,9 +1,8 @@
-//! Running/waiting state and git state renderers for `brigadier now`.
+//! Running/waiting, open to-dos, and git state renderers for `brigadier now`.
 
 use super::super::open;
-use super::super::skeleton::extra_changed_files;
 use super::super::text::{fill, git_result, head};
-use super::super::{Past, board, note, repos, state};
+use super::super::{Past, board, note, pointers, repos, state};
 use crate::{Spec, fold::Fold};
 use serde_json::{Value, json};
 use std::io;
@@ -13,6 +12,78 @@ use std::path::Path;
 const GIT_DIRTY_CAP: usize = 2_400;
 /// Most recent git commits shown.
 const GIT_COMMITS: usize = 5;
+/// Maximum session-changed files shown outside git or outside the project folder.
+const MAX_CHANGED_OUTSIDE: usize = 25;
+
+pub(super) fn render_todos(f: &Fold, p: &Past) -> String {
+    let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
+    else {
+        return "Open to-do items:\nNone.\n".into();
+    };
+    let mut open_lines = String::new();
+    let (mut open_n, mut done_n) = (0usize, 0usize);
+    for s in steps {
+        let st = s["status"].as_str().unwrap_or("");
+        let raw = s["text"].as_str().unwrap_or("");
+        if st == "completed" {
+            done_n += 1;
+        } else {
+            open_n += 1;
+            open_lines += &format!("- [{st}] {raw}\n");
+        }
+    }
+    let when = pointers::written(p);
+    if open_n == 0 {
+        format!("Open to-do items (0 open, {done_n} completed; written{when}):\nAll items completed.\n")
+    } else {
+        format!("Open to-do items ({open_n} open, {done_n} completed; written{when}):\n{open_lines}")
+    }
+}
+
+fn extra_changed_files(spec: &Spec, p: &Past, was: Option<&str>, branch: &str) -> String {
+    let id = spec.id.as_str();
+    let cwd = spec.cwd.as_str();
+    let inside =
+        |f: &str| Path::new(f).starts_with(cwd) || was.is_some_and(|w| Path::new(f).starts_with(w));
+    let rel = |f: &str| {
+        [Some(cwd), was]
+            .into_iter()
+            .flatten()
+            .find_map(|b| f.strip_prefix(b)?.strip_prefix('/'))
+            .unwrap_or(f)
+            .to_string()
+    };
+    let no_git = branch.is_empty();
+    let mut outside: Vec<(String, &str)> = Vec::new();
+    for e in &p.entries {
+        for f in &e.files {
+            if no_git || !inside(f) {
+                let name = if no_git { rel(f) } else { f.clone() };
+                outside.retain(|(x, _)| *x != name);
+                outside.push((name, &e.at));
+            }
+        }
+    }
+    if outside.is_empty() {
+        return String::new();
+    }
+    let label = if no_git {
+        "Files changed in this session (no git repo; newest first):"
+    } else {
+        "Files changed outside this project folder (newest first):"
+    };
+    let mut out = format!("{label}\n");
+    for (f, at) in outside.iter().rev().take(MAX_CHANGED_OUTSIDE) {
+        out += &format!("  - {f} [last edit: {id}#{at}]\n");
+    }
+    if outside.len() > MAX_CHANGED_OUTSIDE {
+        out += &format!(
+            "  ({} more; `brigadier search --file <path> --in {id}`)\n",
+            outside.len() - MAX_CHANGED_OUTSIDE
+        );
+    }
+    out
+}
 
 fn read_queue(dir: &Path, f: &Fold) -> Result<(bool, Vec<String>, Value), String> {
     let path = dir.join("queue.json");
@@ -160,7 +231,7 @@ pub(super) fn render_running(spec: &Spec, f: &Fold, p: &Past) -> (String, Value)
             }
         }
     }
-    let (active_rev, _) = board::reviews_split(spec, p);
+    let active_rev = board::active_reviews(spec, p);
     if active_rev.is_empty() {
         none_list.push("active reviews");
     } else {
@@ -345,7 +416,7 @@ pub(super) fn render_git(spec: &Spec, p: &Past, was: Option<&str>) -> (String, V
         out += &others;
         j["other_repos"] = json!(others.lines().skip(1).collect::<Vec<_>>());
     }
-    let extra = extra_changed_files(spec, p, was, &branch_name, false);
+    let extra = extra_changed_files(spec, p, was, &branch_name);
     if !extra.is_empty() {
         out += &extra;
     }

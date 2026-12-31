@@ -1,15 +1,8 @@
-//! The hand-off's workers, split into active/undelivered (protected whole) vs delivered finished
-//! (yields first), and a worker's brief [D32].
+//! Worker link/brief helpers and row formatting reused by Section 1 and `brigadier now` [D32].
 
-use super::Past;
-use super::state::{Row, rows, short};
+use super::state::{Row, short};
 use crate::Spec;
-use crate::fold::Fold;
 
-/// Ceiling for the lower-priority finished-workers list; active/undelivered workers have no cap.
-const FINISHED_WORKERS: usize = 5_000;
-/// Most "Ended with something left" workers listed in `## Running & waiting` before a count line.
-const OPEN_FINISHED: usize = 8;
 /// The conversations the pointers name one by one.
 pub(super) const CONVERSATIONS: usize = 5;
 /// A worker's last words on its line, in characters.
@@ -59,82 +52,4 @@ pub(super) fn format_row(spec: &Spec, r: &Row, line_cap: usize) -> String {
         "- {wid} ({}): {status}{branch}{said}; `brigadier read {wid}`\n",
         short(&r.title, 30.min(line_cap.max(16)))
     )
-}
-
-/// Splits workers into `(active_or_open, finished_settled)`:
-/// - `active_or_open`: EVERY running, waiting, paused, reviewed, or undelivered worker, PLUS a
-///   short "Finished, but still open" group (newest 8 + count line) for delivered workers whose
-///   check failed, whose commits aren't merged, or that were cut off / failed.
-/// - `finished_settled`: delivered finished workers with no open work (newest first) for
-///   `## Finished work`.
-pub(super) fn workers_split(
-    spec: &Spec,
-    f: &Fold,
-    p: &Past,
-    line_cap: usize,
-) -> (String, String, bool) {
-    let (rows, reviews) = rows(spec, f, p);
-    let active_rows: Vec<&Row> = rows.iter().filter(|r| r.running || r.undelivered).collect();
-    let has_undelivered = active_rows.iter().any(|r| r.undelivered);
-    let open_fin_rows: Vec<&Row> = rows
-        .iter()
-        .rev()
-        .filter(|r| !r.running && !r.undelivered && !r.open_reason.is_empty())
-        .collect();
-    let fin_rows: Vec<&Row> = rows
-        .iter()
-        .rev()
-        .filter(|r| !r.running && !r.undelivered && r.open_reason.is_empty())
-        .collect();
-
-    let mut active = String::new();
-    if active_rows.is_empty() {
-        if !fin_rows.is_empty() || !open_fin_rows.is_empty() || reviews > 0 {
-            active += &format!(
-                "- Active or undelivered workers: none ({} finished; `brigadier sessions --limit 100` lists all)\n",
-                fin_rows.len()
-            );
-        } else {
-            active += "- Workers: none\n";
-        }
-    } else {
-        active += &format!(
-            "- Active or undelivered workers ({}; {} finished):\n",
-            active_rows.len(),
-            fin_rows.len()
-        );
-        for r in active_rows {
-            active += &format!("  {}", format_row(spec, r, line_cap));
-        }
-    }
-    if !open_fin_rows.is_empty() {
-        active += &format!(
-            "- Ended with something left ({}; check whether you dealt with it since):\n",
-            open_fin_rows.len()
-        );
-        for r in open_fin_rows.iter().take(OPEN_FINISHED) {
-            active += &format!("  {}", format_row(spec, r, line_cap));
-        }
-        let more_open = open_fin_rows.len().saturating_sub(OPEN_FINISHED);
-        if more_open > 0 {
-            active += &format!(
-                "  - ({more_open} more ended with something left; `brigadier sessions --limit 100` lists all)\n"
-            );
-        }
-    }
-
-    let mut finished = String::new();
-    if !fin_rows.is_empty() || reviews > 0 {
-        let lines = fin_rows.iter().map(|r| format_row(spec, r, usize::MAX));
-        finished += &format!("Finished workers ({}, newest first):\n", fin_rows.len());
-        finished += &super::fill(
-            lines,
-            FINISHED_WORKERS,
-            "`brigadier sessions --limit 100` lists them all",
-        );
-        if reviews > 0 {
-            finished += &format!("- {reviews} reviews reported to their workers, not you\n");
-        }
-    }
-    (active, finished, has_undelivered)
 }

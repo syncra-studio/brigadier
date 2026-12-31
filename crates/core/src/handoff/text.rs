@@ -130,11 +130,6 @@ pub(super) fn head(s: &str, max: usize) -> String {
     }
 }
 
-/// The last `max` bytes, snapped forward to a clean word/run boundary.
-pub(super) fn tail(s: &str, max: usize) -> &str {
-    snap_tail_bytes(s, max)
-}
-
 /// The first `max` bytes snapped back to a whole line (or word/run boundary if one line exceeds `max`).
 pub(super) fn head_lines(s: &str, max: usize) -> &str {
     if s.len() <= max {

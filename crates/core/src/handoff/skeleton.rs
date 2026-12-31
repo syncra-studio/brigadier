@@ -11,7 +11,6 @@
 mod bank;
 mod blocks;
 mod fact;
-mod live;
 mod rules;
 
 use self::bank::fact_bank;
@@ -24,7 +23,6 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) use self::blocks::{peer_body, words};
 pub(crate) use self::fact::strip_worker_boilerplate;
-pub(super) use self::live::{extra_changed_files, todo_split};
 
 /// Exact byte offsets of every swappable section in a rendered hand-off packet, carried
 /// directly from `render()` so quoted hand-offs in messages can never mis-split sections.
@@ -87,9 +85,6 @@ pub(super) fn fit_ceiling(
 pub(super) struct Context<'a> {
     pub why: &'a str,
     pub from: &'a str,
-    pub to: &'a str,
-    pub model: Option<&'a str>,
-    pub last: &'a serde_json::Value,
     pub pending: &'a str,
     pub ahead: bool,
     pub was: Option<&'a str>,

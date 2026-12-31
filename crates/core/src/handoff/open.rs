@@ -1,7 +1,7 @@
 //! The session's own workers and where each stands, and what it left running: the user's `!`
 //! commands and its background jobs. The state block reads them [D19].
 
-use super::{head, text::clock};
+use super::text::{clock, head};
 use crate::archive::Entry;
 use crate::{Spec, fold};
 use brigadier_frames::procs;

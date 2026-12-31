@@ -6,7 +6,7 @@ mod state;
 pub(super) mod steps;
 
 use super::records::{key, real_reply};
-use super::skeleton::{peer_body, todo_split, words};
+use super::skeleton::{peer_body, words};
 use super::text::{clock, snap_head};
 use super::{Past, note, pointers};
 use crate::{Spec, fold::Fold};
@@ -321,8 +321,7 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
 
     // 3. Running & waiting, Open to-dos, Git (measured first so Steps fits cleanly in PAGE_BUDGET).
     let (running_block, running_json) = state::render_running(spec, f, &p);
-    let (open_todo, _) = todo_split(f, &p, usize::MAX);
-    let todo_block = open_todo.trim_start_matches('\n').replacen("## ", "", 1);
+    let todo_block = state::render_todos(f, &p);
     let todos_json = json!({
         "written": pointers::written(&p),
         "steps": f.plan.written.clone().unwrap_or(Value::Null),
