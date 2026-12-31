@@ -24,9 +24,10 @@ pub(super) fn room(spec: &Spec, f: &Fold, to: &str, model: Option<&str>, pending
     room.saturating_sub(tokens(pending))
 }
 
-/// The physical ceiling a hand-off may expand into when standing user rules, decisions, card
-/// answers and kept lines alone exceed the normal start budget: leaves reply headroom inside the
-/// destination model's real window, so decisions win over the start size rather than dropping.
+/// The ceiling a hand-off may expand into when standing decisions and open work alone exceed the
+/// normal start budget: stays clearly below the destination's renewal line (`line_to`) with
+/// working headroom so a fresh start never triggers `began_past` or hands our hand-off over to
+/// the CLI's own compaction.
 pub(super) fn hard_room(
     spec: &Spec,
     f: &Fold,
@@ -35,10 +36,10 @@ pub(super) fn hard_room(
     pending: &str,
 ) -> usize {
     let base = room(spec, f, to, model, pending);
-    let line = crate::rebirth::room_line(spec, f, to, model);
+    let line = crate::rebirth::line_to(spec, f, to, model);
     let over = overhead(spec, f, to, line);
-    let w = crate::rebirth::window_to(spec, f, to, model);
-    let ceil = w.map_or(160_000, |w| w.saturating_sub((w / 12).clamp(1_500, 12_000)));
+    let margin = (line / 8).clamp(1_500, 15_000);
+    let ceil = line.saturating_sub(margin);
     let hard = (ceil.saturating_sub(over) as usize).saturating_sub(tokens(pending));
     hard.max(base)
 }
