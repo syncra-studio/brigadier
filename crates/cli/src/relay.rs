@@ -81,8 +81,8 @@ shell call that long and don't stop it.",
         ),
         "show" => (show::HELP, &[], &["--behind", "--keep"]),
         "now" => (
-            "brigadier now [--json]\n\nLive factual state of your own session right now: the newest message and its turn status, the last turn-ending reply (and any newer mid-turn text), recent steps with commands, outcomes, exit codes and output tails, running or waiting jobs, subagents, workers, reviews, cards and queued messages, open to-dos, and git state.",
-            &[],
+            "brigadier now [--page N] [--json]\n\nLive factual state of your own session right now: newest message and turn status, every user decision, rule, answer, kept line and worker brief whole, open to-dos, earlier replies and recent talk (words only), recent steps, running/waiting items, git state, and search pointers. Paginates automatically under your CLI's shell output limit; use `--page N` when a page names a next page.",
+            &["--page"],
             &[],
         ),
         "context" => (context::HELP, &[], &[]),
@@ -185,14 +185,25 @@ pub fn run(
             value("--behind").is_some(),
             value("--keep").is_some(),
         )),
-        "now" => Some(
-            core::load(data, me)
-                .and_then(|spec| {
-                    let f = core::fold(&spec.dir, true)?.fold;
-                    core::handoff::now(&spec, &f)
-                })
-                .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()})),
-        ),
+        "now" => Some({
+            let page = value("--page")
+                .or_else(|| arg.map(String::from))
+                .map_or(Ok(1usize), |v| {
+                    v.parse::<usize>()
+                        .ok()
+                        .filter(|&n| n >= 1)
+                        .ok_or_else(|| format!("--page expects a positive page number, got {v:?}."))
+                });
+            match page {
+                Err(e) => json!({"ok": false, "error": e}),
+                Ok(page) => core::load(data, me)
+                    .and_then(|spec| {
+                        let f = core::fold(&spec.dir, true)?.fold;
+                        core::handoff::now(&spec, &f, page)
+                    })
+                    .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()})),
+            }
+        }),
         "context" => Some(context::run(data, me)),
         "repo" => Some(
             core::load(data, me)

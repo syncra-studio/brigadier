@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) use self::blocks::{peer_body, words};
 pub(crate) use self::fact::strip_worker_boilerplate;
-pub(super) use self::rules::render_all as decisions_all;
+pub(super) use self::rules::render_all_with_refs as decisions_all;
 
 /// Exact byte offsets of every swappable section in a rendered hand-off packet, carried
 /// directly from `render()` so quoted hand-offs in messages can never mis-split sections.

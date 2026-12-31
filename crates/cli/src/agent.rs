@@ -388,7 +388,8 @@ fn finish(call: &Call, mut reply: Value) -> Value {
             o.remove("text");
         }
     } else if reply["ok"] == true {
-        reply = json!({"ok": true, "text": cap(reply["text"].as_str().unwrap_or(""))});
+        let text = reply["text"].as_str().unwrap_or("");
+        reply = json!({"ok": true, "text": if call.cmd == "now" { text.to_string() } else { cap(text) }});
     }
     reply
 }

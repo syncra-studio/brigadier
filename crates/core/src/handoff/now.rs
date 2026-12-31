@@ -1,4 +1,4 @@
-//! `brigadier now`: live single-page factual state of the caller's own session (plus `--json`).
+//! `brigadier now`: live paged factual state of the caller's own session (plus `--json`).
 //! Order (S2):
 //!   (a) newest message & its status, earlier messages since last turn-ending reply, reply pointers
 //!   (b) every user word, decision, rule, card answer, kept line, and worker brief whole
@@ -6,6 +6,9 @@
 //!   (d) earlier turn-ending replies (1 line each) + recent talk (words only, last reply whole)
 //!   (e) last steps (with real-state reminder), running & waiting, git
 //!   (f) where older things are and how to search them.
+//! Enforces each adapter's real shell byte ceiling (`Adapter::shell_output_bytes()`): steps yield
+//! first, then older talk, then long worker reports; decisions, answers, kept lines, and open
+//! to-dos NEVER give way and flow onto `--page 2`, `--page 3`, ... whole.
 
 mod state;
 pub(super) mod steps;
@@ -20,8 +23,6 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
 
-/// Default page byte ceiling (pagination & per-adapter ceiling added in next commit).
-const DEFAULT_PAGE_BYTES: usize = 24_000;
 /// Preview length for each earlier incoming message since the last turn-ending reply.
 const MSG_LINE_CUT: usize = 120;
 /// Maximum earlier incoming messages listed before folding older ones into a count and range.
@@ -145,8 +146,8 @@ fn identity_line(spec: &Spec, f: &Fold, p: &Past) -> (String, Value) {
     (line, j)
 }
 
-/// Builds the live factual `brigadier now` payload (`text` + structured fields for `--json`).
-pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
+/// Builds the live factual `brigadier now` payload for 1-indexed `page` (`text` + JSON fields).
+pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     let p = super::past(spec)?;
     let id = spec.id.as_str();
     let theirs = (p.before.as_ref()).filter(|_| f.plan.written.is_none());
@@ -160,6 +161,8 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
         .and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain))
         .filter(|w| *w != spec.cwd);
 
+    let backend = crate::rebirth::backend(spec, f);
+    let page_bytes = crate::adapters::get(backend).map_or(24_000, |a| a.shell_output_bytes());
     let (head_line, session_json) = identity_line(spec, f, &p);
 
     // Last reply that ended a `done` turn + any newer text written mid-turn.
@@ -182,18 +185,20 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
         .find(|(_, e)| real_reply(e))
         .map(|(i, _)| i);
 
-    // (a) Current status & messages — compact 1-line index (full text stands once in Recent talk).
+    // (b) Decisions, rules, card answers, kept lines, user wishes & worker brief — NEVER cut/dropped.
+    let empty = HashMap::new();
+    let (dec_body, dec_present_ats) = decisions_all(spec, &p, &empty);
+    let skill_block = skills::section(spec, &p);
+    let sec_b = format!(
+        "## Decisions, rules, answers & kept lines\n{}{skill_block}",
+        dec_body.trim_start_matches('\n')
+    );
+
+    // (a) Current status & messages — compact 1-line index; pointers name where each text really stands.
     let all_msgs = incoming_messages(spec, &p);
     let newest = all_msgs.last();
-    let mut sec_a = String::from("## Status & messages\n");
+    let newest_in_decisions = newest.is_some_and(|m| dec_present_ats.contains(&m.at));
     let newest_json = if let Some(m) = newest {
-        sec_a += &format!(
-            "Newest message: {id}#{} ({}, {} — {}; text in Recent talk below)\n",
-            m.at,
-            m.from,
-            clock(m.ts, p.end),
-            m.turn_status
-        );
         json!({
             "ref": format!("{id}#{}", m.at),
             "from": m.from,
@@ -201,7 +206,6 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
             "turn_status": m.turn_status,
         })
     } else {
-        sec_a += "Newest message: none yet.\n";
         Value::Null
     };
 
@@ -213,6 +217,7 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
     } else {
         vec![]
     };
+    let mut sec_a_since = String::new();
     let mut since_msgs_json = Vec::new();
     let mut omitted_msgs_json = Value::Null;
     if !since_others.is_empty() {
@@ -244,11 +249,11 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
                 "Earlier messages before newest (no turn-ending reply yet; {total} total{note_tag}):\n"
             ),
         };
-        sec_a += &heading;
+        sec_a_since += &heading;
         if omit > 0 {
             let (first_at, last_at) = (&since_others[0].at, &since_others[omit - 1].at);
             let cmd = format!("brigadier read {id}#{first_at} --to {last_at}");
-            sec_a += &format!("({omit} earlier messages: `{cmd}`)\n");
+            sec_a_since += &format!("({omit} earlier messages: `{cmd}`)\n");
             omitted_msgs_json = json!({"count": omit, "from": format!("{id}#{first_at}"), "to": format!("{id}#{last_at}"), "read": cmd});
         }
         for m in shown_slice {
@@ -258,7 +263,7 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
                 Some((def, _)) if m.turn_status == def => String::new(),
                 _ => format!(" — {}", m.turn_status),
             };
-            sec_a += &format!("- {id}#{} ({}, {when}{status_part}): {preview}\n", m.at, m.from);
+            sec_a_since += &format!("- {id}#{} ({}, {when}{status_part}): {preview}\n", m.at, m.from);
             since_msgs_json.push(json!({
                 "ref": format!("{id}#{}", m.at),
                 "from": m.from,
@@ -269,42 +274,64 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
         }
     }
 
-    let last_reply_json = if let Some(ri) = last_turn_reply_idx
+    let (last_reply_line, last_reply_json) = if let Some(ri) = last_turn_reply_idx
         && let Some(e) = p.entries.get(ri)
     {
-        sec_a += &format!(
-            "Last reply that ended a turn: {id}#{} ({}; shown whole in Recent talk below)\n",
-            e.at,
-            clock(e.ts, p.end)
-        );
-        json!({"ref": format!("{id}#{}", e.at), "ts": e.ts})
+        (
+            format!(
+                "Last reply that ended a turn: {id}#{} ({}; shown whole in Recent talk below)\n",
+                e.at,
+                clock(e.ts, p.end)
+            ),
+            json!({"ref": format!("{id}#{}", e.at), "ts": e.ts}),
+        )
     } else {
-        sec_a += "Last reply that ended a turn: none yet.\n";
-        Value::Null
+        ("Last reply that ended a turn: none yet.\n".into(), Value::Null)
     };
-    let mid_reply_json = if let Some(mi) = mid_turn_idx
-        && let Some(e) = p.entries.get(mi)
-    {
-        sec_a += &format!(
-            "Last text written mid-turn: {id}#{} ({}, did not end a turn; shown in Recent talk below)\n",
-            e.at,
-            clock(e.ts, p.end)
-        );
-        json!({"ref": format!("{id}#{}", e.at), "ts": e.ts})
-    } else {
-        Value::Null
+    let mid_reply_json = mid_turn_idx
+        .and_then(|mi| p.entries.get(mi))
+        .map_or(Value::Null, |e| json!({"ref": format!("{id}#{}", e.at), "ts": e.ts}));
+
+    let build_sec_a = |newest_in_talk: bool, mid_in_talk: bool| -> String {
+        let mut s = String::from("## Status & messages\n");
+        if let Some(m) = newest {
+            let loc = if newest_in_talk {
+                "text in Recent talk below".to_string()
+            } else if newest_in_decisions {
+                "text in Decisions below".to_string()
+            } else {
+                format!("full text: `brigadier read {id}#{}`", m.at)
+            };
+            s += &format!(
+                "Newest message: {id}#{} ({}, {} — {}; {loc})\n",
+                m.at,
+                m.from,
+                clock(m.ts, p.end),
+                m.turn_status
+            );
+        } else {
+            s += "Newest message: none yet.\n";
+        }
+        s += &sec_a_since;
+        s += &last_reply_line;
+        if let Some(mi) = mid_turn_idx
+            && let Some(e) = p.entries.get(mi)
+        {
+            let loc = if mid_in_talk {
+                "shown in Recent talk below".to_string()
+            } else {
+                format!("read with `brigadier read {id}#{}`", e.at)
+            };
+            s += &format!(
+                "Last text written mid-turn: {id}#{} ({}, did not end a turn; {loc})\n",
+                e.at,
+                clock(e.ts, p.end)
+            );
+        }
+        s
     };
 
-    // (b) Every decision, rule, card answer, kept line, user wish, and worker brief WHOLE.
-    let empty = HashMap::new();
-    let (dec_body, _) = decisions_all(spec, &p, &empty);
-    let skill_block = skills::section(spec, &p);
-    let sec_b = format!(
-        "## Decisions, rules, answers & kept lines\n{}{skill_block}",
-        dec_body.trim_start_matches('\n')
-    );
-
-    // (c) Open to-dos.
+    // (c) Open to-dos — NEVER cut/dropped.
     let sec_c = format!("## {}", state::render_todos(f, &p));
     let todos_json = json!({
         "written": pointers::written(&p),
@@ -316,34 +343,11 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
         .trim_start_matches('\n')
         .to_string();
 
-    // (e) Running & waiting, Git (measured before budgeting flexible talk & steps).
+    // (e) Running & waiting, Git.
     let (running_block, running_json) = state::render_running(spec, f, &p);
     let (git_block, git_json) = state::render_git(spec, &p, was.as_deref());
-
-    // (d) Earlier turn-ending replies (1 line each) + Recent talk (words only).
     let (earlier_replies, replies_json) = talk::render_earlier_replies(id, &p, last_turn_reply_idx);
 
-    let fixed_len = head_line.len()
-        + sec_a.len()
-        + sec_b.len()
-        + sec_c.len()
-        + earlier_replies.len()
-        + running_block.len()
-        + git_block.len()
-        + sec_f.len()
-        + 64;
-    let flex = DEFAULT_PAGE_BYTES.saturating_sub(fixed_len);
-    let talk_budget = (flex * 3 / 5).clamp(2_400, 7_500);
-    let steps_budget = flex.saturating_sub(talk_budget).clamp(2_000, 6_000);
-
-    let recent_talk = talk::render_recent_talk(spec, &p, last_turn_reply_idx, talk_budget);
-    let sec_d = if earlier_replies.is_empty() {
-        format!("## Recent talk\n{recent_talk}")
-    } else {
-        format!("## Recent talk\n{earlier_replies}\n{recent_talk}")
-    };
-
-    // (e) Steps anchored on the last turn-ending reply.
     let (anchor_idx, anchor_label) = match last_turn_reply_idx {
         Some(r) => (
             r + 1,
@@ -351,13 +355,79 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
         ),
         None => (0, "in this session (no turn-ending reply yet)".into()),
     };
-    let (steps_block, steps_json, earlier_json) =
-        steps::render(id, &p.steps, anchor_idx, &anchor_label, p.end, steps_budget);
-    let sec_e = format!("## Steps, running & git\n{steps_block}\n{running_block}\n{git_block}");
 
-    let text = format!("{head_line}\n{sec_a}\n{sec_b}\n{sec_c}\n{sec_d}\n{sec_e}\n{sec_f}");
+    // Fit into one page by yielding in strict order: 1. steps -> 2. older talk -> 3. long worker
+    // reports. If protected sections alone pass `page_bytes`, keep reasonable defaults and paginate.
+    let fixed_bytes = head_line.len()
+        + build_sec_a(true, true).len()
+        + sec_b.len()
+        + sec_c.len()
+        + earlier_replies.len()
+        + running_block.len()
+        + git_block.len()
+        + sec_f.len()
+        + 96;
+    let try_budgets: Vec<(usize, usize, usize)> = if fixed_bytes + 2_000 <= page_bytes {
+        let flex = page_bytes - fixed_bytes;
+        let t_hi = (flex * 3 / 5).clamp(1_400, 7_500);
+        let s_hi = flex.saturating_sub(t_hi).clamp(1_200, 6_000);
+        vec![
+            (s_hi, t_hi, talk::TALK_WORKER_CAP),
+            (s_hi.min(2_400), t_hi, talk::TALK_WORKER_CAP),
+            (1_600, t_hi.min(3_200), talk::TALK_WORKER_CAP),
+            (1_200, 1_800, 900),
+        ]
+    } else {
+        vec![(2_800, 3_600, 1_400)]
+    };
+
+    let newest_at = newest.map(|m| m.at.as_str());
+    let pin_newest_at = newest.filter(|_| !newest_in_decisions).map(|m| m.at.as_str());
+    let mut chosen = None;
+    for &(s_cap, t_cap, w_cap) in &try_budgets {
+        let tr = talk::render_recent_talk(
+            spec,
+            &p,
+            last_turn_reply_idx,
+            newest_at,
+            pin_newest_at,
+            mid_turn_idx,
+            t_cap,
+            w_cap,
+        );
+        let sec_a = build_sec_a(tr.newest_in_talk, tr.mid_in_talk);
+        let sec_d = if earlier_replies.is_empty() {
+            format!("## Recent talk\n{}", tr.text)
+        } else {
+            format!("## Recent talk\n{earlier_replies}\n{}", tr.text)
+        };
+        let (steps_block, steps_json, earlier_json) =
+            steps::render(id, &p.steps, anchor_idx, &anchor_label, p.end, s_cap);
+        let sec_e = format!("## Steps, running & git\n{steps_block}\n{running_block}\n{git_block}");
+        let full = format!("{head_line}\n{sec_a}\n{sec_b}\n{sec_c}\n{sec_d}\n{sec_e}\n{sec_f}");
+        let fits = full.len() <= page_bytes;
+        chosen = Some((full, steps_json, earlier_json));
+        if fits {
+            break;
+        }
+    }
+    let (full, steps_json, earlier_json) = chosen.unwrap();
+    let pages = talk::paginate(&full, page_bytes);
+    let total_pages = pages.len();
+    if page == 0 || page > total_pages {
+        return Ok(json!({
+            "ok": false,
+            "error": format!("Page {page} does not exist (this session has {total_pages} page{}).", if total_pages == 1 { "" } else { "s" }),
+            "pages": total_pages,
+        }));
+    }
+    let text = pages[page - 1].clone();
     Ok(json!({
         "ok": true,
+        "page": page,
+        "pages": total_pages,
+        "page_bytes": page_bytes,
+        "next_page": (page < total_pages).then_some(page + 1),
         "session": session_json,
         "newest_message": newest_json,
         "messages_since_last_reply": since_msgs_json,

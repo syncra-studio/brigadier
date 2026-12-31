@@ -34,6 +34,10 @@ impl Adapter for Antigravity {
         "Antigravity"
     }
 
+    fn shell_output_bytes(&self) -> usize {
+        9_500
+    }
+
     fn access(&self, check: &Value, model: &Value) -> super::Access {
         super::Access::of(check, model)
     }

@@ -6,7 +6,7 @@
 use super::super::estimate::tokens;
 use super::super::text::{snap_head, snap_tail};
 use super::super::{Past, note, records};
-use super::blocks::{peer_body, words};
+use super::blocks::{after_brief, peer_body, words};
 use crate::Spec;
 use crate::archive::Entry;
 use std::collections::{HashMap, HashSet};
@@ -127,7 +127,7 @@ fn when_opt(ts: u64) -> String {
 }
 
 struct Collected {
-    brief: Option<(String, String)>,
+    brief: Option<(String, String, Option<String>)>,
     items: Vec<Item>,
     superseded: Vec<(String, String)>,
 }
@@ -139,24 +139,24 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
     let is_direct = |e: &&Entry| is_user(e) || e.from == "peer";
     let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief_raw.is_none());
 
-    // When a worker's first peer message carries its verbatim brief (plus Brigadier's fixed footer),
-    // tag the brief heading with its ref/time and skip printing the brief a second time in `items`.
-    let brief_dup_at = brief_raw.as_deref().and_then(|b| {
-        let bt = b.trim();
-        (!bt.is_empty()).then(|| {
-            p.entries.iter().find(|e| {
-                e.from == "peer" && words(&spec.dir, e).contains(bt)
-            })
-        })?
+    // Tag the brief heading with the ref/time of the peer message carrying it; extra words written
+    // alongside the brief in that same message are kept below (never dropped).
+    let brief_bt = brief_raw
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let brief_src = brief_bt.and_then(|bt| {
+        p.entries
+            .iter()
+            .find(|e| e.from == "peer" && words(&spec.dir, e).contains(bt))
     });
-    let brief = brief_raw.map(|b| {
-        let meta = match brief_dup_at {
-            Some(e) => format!(" ({id}#{}{})", e.at, when_opt(e.ts)),
-            None => String::new(),
+    let brief = brief_raw.as_ref().map(|b| {
+        let (meta, at) = match brief_src {
+            Some(e) => (format!(" ({id}#{}{})", e.at, when_opt(e.ts)), Some(e.at.clone())),
+            None => (String::new(), None),
         };
-        (meta, b)
+        (meta, b.clone(), at)
     });
-    let dup_at = brief_dup_at.map(|e| e.at.as_str());
 
     let mut ordered: Vec<((u64, u8, u64), Item)> = Vec::new();
     if let Some(e) = first {
@@ -211,9 +211,7 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
         .entries
         .iter()
         .enumerate()
-        .filter(|(_, e)| {
-            is_direct(e) && first.is_none_or(|f| f.at != e.at) && dup_at != Some(e.at.as_str())
-        })
+        .filter(|(_, e)| is_direct(e) && first.is_none_or(|f| f.at != e.at))
         .collect();
     let latest_from = users.len().saturating_sub(LATEST);
 
@@ -228,11 +226,14 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
             marked_sup.push((e.at.clone(), new_at.clone()));
             continue;
         }
-        let said = words(&spec.dir, e);
+        let raw = words(&spec.dir, e);
         let said = if is_peer {
-            peer_body(&e.who, &said)
+            match brief_bt {
+                Some(bt) if raw.contains(bt) => after_brief(&e.who, &raw, bt),
+                _ => peer_body(&e.who, &raw),
+            }
         } else {
-            said
+            raw
         };
         let trimmed = said.trim();
         if trimmed.is_empty() && e.sent.is_empty() {
@@ -334,21 +335,27 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
 }
 
 /// Renders decisions with ceilings `[q_lim, kept_lim, core_lim, user_lim]`, returning
-/// `(text, whole_ats)` where `whole_ats` is the exact set of frame refs shown whole in Section 1.
+/// `(text, whole_ats, present_ats)` where `whole_ats` are refs shown whole and `present_ats`
+/// includes every ref represented under Decisions (whole, paste-cut with ref, or verbatim brief).
 fn render_with(
     id: &str,
     c: &Collected,
     [q_lim, kept_lim, core_lim, user_lim]: [usize; 4],
-) -> (String, HashSet<String>) {
+) -> (String, HashSet<String>, HashSet<String>) {
     let mut out = String::new();
-    if let Some((meta, b)) = &c.brief {
+    let mut whole_ats = HashSet::new();
+    let mut present_ats = HashSet::new();
+    if let Some((meta, b, at)) = &c.brief {
         out += &format!("\nYour brief from your lead{meta}, verbatim:\n{b}\n");
+        if let Some(a) = at {
+            whole_ats.insert(a.clone());
+            present_ats.insert(a.clone());
+        }
     }
     out += HEAD_NOTE;
-    let mut whole_ats = HashSet::new();
     if c.items.is_empty() && c.superseded.is_empty() {
         out += "(no user messages, card answers, or kept lines yet)\n";
-        return (out, whole_ats);
+        return (out, whole_ats, present_ats);
     }
     let mut any_cut = false;
     for p in &c.items {
@@ -361,8 +368,11 @@ fn render_with(
         };
         let (line, cut, body_cut) = p.render(q_lim, lim);
         any_cut |= cut;
-        if !p.at.is_empty() && !body_cut {
-            whole_ats.insert(p.at.clone());
+        if !p.at.is_empty() {
+            present_ats.insert(p.at.clone());
+            if !body_cut {
+                whole_ats.insert(p.at.clone());
+            }
         }
         out += &line;
     }
@@ -382,7 +392,7 @@ fn render_with(
             refs.join(", ")
         );
     }
-    (out, whole_ats)
+    (out, whole_ats, present_ats)
 }
 
 /// Renders decisions verbatim for typed words, card answers, and kept lines; shrinks large pasted
@@ -393,7 +403,20 @@ pub(in crate::handoff) fn render_all(
     superseded: &HashMap<String, String>,
 ) -> (String, HashSet<String>) {
     let c = collect(spec, p, superseded);
-    render_with(&spec.id, &c, [usize::MAX; 4])
+    let (text, whole, _) = render_with(&spec.id, &c, [usize::MAX; 4]);
+    (text, whole)
+}
+
+/// Same as `render_all`, returning the set of every frame ref present under Decisions (whole,
+/// paste-cut with ref, or verbatim brief) so `brigadier now` never emits a false section pointer.
+pub(in crate::handoff) fn render_all_with_refs(
+    spec: &Spec,
+    p: &Past,
+    superseded: &HashMap<String, String>,
+) -> (String, HashSet<String>) {
+    let c = collect(spec, p, superseded);
+    let (text, _, present) = render_with(&spec.id, &c, [usize::MAX; 4]);
+    (text, present)
 }
 
 /// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
@@ -407,9 +430,9 @@ pub(super) fn render_fit_hard(
 ) -> (String, HashSet<String>) {
     let c = collect(spec, p, superseded);
     let id = spec.id.as_str();
-    let full = render_with(id, &c, [usize::MAX; 4]);
-    if tokens(&full.0) <= max_tok {
-        return full;
+    let (t, w, _) = render_with(id, &c, [usize::MAX; 4]);
+    if tokens(&t) <= max_tok {
+        return (t, w);
     }
     let tok_of = |lims| tokens(&render_with(id, &c, lims).0);
     let max_user = c
@@ -424,7 +447,8 @@ pub(super) fn render_fit_hard(
             tok_of([usize::MAX, usize::MAX, usize::MAX, u])
         })
     {
-        return render_with(id, &c, [usize::MAX, usize::MAX, usize::MAX, u]);
+        let (t, w, _) = render_with(id, &c, [usize::MAX, usize::MAX, usize::MAX, u]);
+        return (t, w);
     }
     let max_q = c
         .items
@@ -437,7 +461,8 @@ pub(super) fn render_fit_hard(
             tok_of([q, usize::MAX, usize::MAX, HARD_FLOOR])
         })
     {
-        return render_with(id, &c, [q, usize::MAX, usize::MAX, HARD_FLOOR]);
+        let (t, w, _) = render_with(id, &c, [q, usize::MAX, usize::MAX, HARD_FLOOR]);
+        return (t, w);
     }
     let max_core = c
         .items
@@ -451,7 +476,8 @@ pub(super) fn render_fit_hard(
             tok_of([HARD_FLOOR, usize::MAX, m, HARD_FLOOR])
         })
     {
-        return render_with(id, &c, [HARD_FLOOR, usize::MAX, m, HARD_FLOOR]);
+        let (t, w, _) = render_with(id, &c, [HARD_FLOOR, usize::MAX, m, HARD_FLOOR]);
+        return (t, w);
     }
     let max_kept = c
         .items
@@ -464,5 +490,6 @@ pub(super) fn render_fit_hard(
         tok_of([HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
     })
     .unwrap_or(KEPT_FLOOR);
-    render_with(id, &c, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
+    let (t, w, _) = render_with(id, &c, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR]);
+    (t, w)
 }

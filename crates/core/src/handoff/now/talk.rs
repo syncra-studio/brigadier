@@ -2,7 +2,7 @@
 
 use super::super::records::real_reply;
 use super::super::skeleton::{peer_body, strip_worker_boilerplate, words};
-use super::super::text::{clock, head, snap_head, snap_tail};
+use super::super::text::{clock, snap_head, snap_tail};
 use super::super::Past;
 use crate::Spec;
 use crate::archive::Entry;
@@ -15,33 +15,108 @@ const REPLY_SENTENCE_CAP: usize = 200;
 /// Per-message byte caps in Recent talk (user/peer, agent, worker report).
 const TALK_USER_CAP: usize = 4_000;
 const TALK_AGENT_CAP: usize = 4_000;
-const TALK_WORKER_CAP: usize = 2_400;
+pub(super) const TALK_WORKER_CAP: usize = 2_400;
+/// Bytes reserved for top + bottom page banners when paginating across multiple pages.
+const PAGE_BANNER_RESERVE: usize = 192;
 
-/// Extracts the first meaningful sentence (up to `max` chars) from an agent reply without picking
-/// by content: skips blank lines, trims leading markdown markers on that line, and stops at the
-/// first sentence-ending punctuation followed by whitespace (or newline).
-fn first_sentence(text: &str, max: usize) -> String {
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("");
-    let cleaned = line
-        .trim_start_matches(['#', '-', '*', '>', ' '])
-        .trim();
-    let flat = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    let bytes = flat.as_bytes();
-    let mut end = flat.len();
-    for i in 0..bytes.len() {
-        if matches!(bytes[i], b'.' | b'?' | b'!')
-            && (i + 1 == bytes.len() || bytes[i + 1].is_ascii_whitespace())
-            && i >= 12
-        {
-            end = i + 1;
-            break;
+/// Splits `full` into UTF-8 byte-bounded pages (`<= page_bytes` bytes each), keeping lines intact
+/// whenever possible and splitting any single giant line cleanly on UTF-8 char boundaries.
+pub(super) fn paginate(full: &str, page_bytes: usize) -> Vec<String> {
+    if full.len() <= page_bytes {
+        return vec![full.to_string()];
+    }
+    let body_cap = page_bytes.saturating_sub(PAGE_BANNER_RESERVE).max(1_024);
+    let mut raw_pages: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for line in full.split_inclusive('\n') {
+        if line.len() <= body_cap {
+            if !cur.is_empty() && cur.len() + line.len() > body_cap {
+                raw_pages.push(std::mem::take(&mut cur));
+            }
+            cur.push_str(line);
+        } else {
+            let mut rest = line;
+            while !rest.is_empty() {
+                if !cur.is_empty() && cur.len() + 256 > body_cap {
+                    raw_pages.push(std::mem::take(&mut cur));
+                }
+                let avail = body_cap.saturating_sub(cur.len());
+                let cut = if rest.len() <= avail {
+                    rest.len()
+                } else {
+                    rest.floor_char_boundary(avail)
+                };
+                cur.push_str(&rest[..cut]);
+                rest = &rest[cut..];
+                if !rest.is_empty() {
+                    cur.push('\n');
+                    raw_pages.push(std::mem::take(&mut cur));
+                }
+            }
         }
     }
-    head(&flat[..end], max)
+    if !cur.is_empty() {
+        raw_pages.push(cur);
+    }
+    let total = raw_pages.len().max(1);
+    if total == 1 {
+        return raw_pages;
+    }
+    raw_pages
+        .into_iter()
+        .enumerate()
+        .map(|(idx, body)| {
+            let n = idx + 1;
+            let banner = if n < total {
+                format!(
+                    "Page {n} of {total}. You must also run `brigadier now --page {}`.",
+                    n + 1
+                )
+            } else {
+                format!("Page {n} of {total}.")
+            };
+            format!("{banner}\n\n{}\n{banner}\n", body.trim_end_matches('\n'))
+        })
+        .collect()
+}
+
+/// Flattens a reply to one line with markdown markers removed, taking the first `max` chars on a
+/// word edge (never stops on a short heading or leaves stray `**`).
+fn reply_preview(text: &str, max: usize) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for raw in text.lines() {
+        let mut l = raw.trim();
+        if l.is_empty()
+            || l.chars()
+                .all(|c| matches!(c, '-' | '=' | '_' | '*' | '|' | ':' | ' '))
+        {
+            continue;
+        }
+        loop {
+            let trimmed = l.trim_start_matches(['#', '>', ' ']);
+            let next = trimmed
+                .strip_prefix("- ")
+                .or_else(|| trimmed.strip_prefix("* "))
+                .or_else(|| trimmed.strip_prefix("+ "))
+                .unwrap_or(trimmed)
+                .trim_start();
+            if next.len() == l.len() {
+                break;
+            }
+            l = next;
+        }
+        let clean = l.replace("**", "").replace("__", "").replace('`', "");
+        let flat = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !flat.is_empty() {
+            parts.push(flat);
+        }
+    }
+    let joined = parts.join(" ");
+    if joined.chars().count() <= max {
+        joined
+    } else {
+        format!("{}…", snap_head(&joined, max))
+    }
 }
 
 /// One line per earlier turn-ending reply (oldest first), excluding `last_reply_idx` (whose full
@@ -83,7 +158,7 @@ pub(super) fn render_earlier_replies(
     let mut j = Vec::new();
     for e in &replies[omit..] {
         let when = clock(e.ts, p.end);
-        let summary = first_sentence(&e.text, REPLY_SENTENCE_CAP);
+        let summary = reply_preview(&e.text, REPLY_SENTENCE_CAP);
         out += &format!("- {id}#{} ({when}): {summary}\n", e.at);
         j.push(json!({"ref": format!("{id}#{}", e.at), "ts": e.ts, "summary": summary}));
     }
@@ -104,7 +179,7 @@ fn clip_talk(id: &str, at: &str, text: &str, max: usize) -> String {
     format!("{start}\n...[truncated {cut} chars; full: `brigadier read {id}#{at}`]...\n{end}")
 }
 
-fn format_entry(spec: &Spec, e: &Entry, end_ts: u64, whole: bool) -> Option<String> {
+fn format_entry(spec: &Spec, e: &Entry, end_ts: u64, whole: bool, worker_cap: usize) -> Option<String> {
     let id = spec.id.as_str();
     let when = clock(e.ts, end_ts);
     let (label, body, cap) = match e.from {
@@ -121,7 +196,7 @@ fn format_entry(spec: &Spec, e: &Entry, end_ts: u64, whole: bool) -> Option<Stri
         "worker" => (
             format!("Worker {}", e.who),
             strip_worker_boilerplate(&e.text),
-            TALK_WORKER_CAP,
+            worker_cap,
         ),
         "agent" => {
             if crate::fold::no_words(&e.text) {
@@ -148,17 +223,31 @@ fn format_entry(spec: &Spec, e: &Entry, end_ts: u64, whole: bool) -> Option<Stri
     Some(format!("[{id}#{} {label} · {when}]\n{shown}{suffix}\n", e.at))
 }
 
+/// Result of rendering `(d) Recent talk`: text plus truth flags for where `newest` and `mid_turn`
+/// actually landed so `(a)` never prints a false section pointer.
+pub(super) struct TalkRender {
+    pub text: String,
+    pub newest_in_talk: bool,
+    pub mid_in_talk: bool,
+}
+
 /// Renders `(d) Recent talk (words only)` within `budget_bytes`:
 /// - Zero tool calls, zero `NO_REPLY`, zero worker furniture or wake footers.
 /// - Shows the last turn-ending reply WHOLE (pinned before recent tail if older), plus the newest
-///   talk entries (including the newest incoming message's full text, never duplicated in `(a)`).
-/// - Uses only plain `brigadier read` range pointers for omitted earlier talk.
+///   talk entries.
+/// - If `pin_newest_at` is `Some(at)` (newest incoming message is NOT already under Decisions) and
+///   it fell out of the tail, pins it whole (or cut with its ref) in chronological place so it
+///   never disappears from the page.
 pub(super) fn render_recent_talk(
     spec: &Spec,
     p: &Past,
     last_reply_idx: Option<usize>,
+    newest_at: Option<&str>,
+    pin_newest_at: Option<&str>,
+    mid_turn_idx: Option<usize>,
     budget_bytes: usize,
-) -> String {
+    worker_cap: usize,
+) -> TalkRender {
     let id = spec.id.as_str();
     let talk: Vec<(usize, &Entry)> = p
         .entries
@@ -170,14 +259,16 @@ pub(super) fn render_recent_talk(
         })
         .collect();
     if talk.is_empty() {
-        return "Recent talk (words only): none yet.\n".into();
+        return TalkRender {
+            text: "Recent talk (words only): none yet.\n".into(),
+            newest_in_talk: false,
+            mid_in_talk: false,
+        };
     }
 
-    // Format entries from newest back while staying within budget_bytes (reserve room for pinned
-    // last turn-ending reply if it falls outside the tail).
     let last_reply_block = last_reply_idx
         .and_then(|ri| p.entries.get(ri))
-        .and_then(|e| format_entry(spec, e, p.end, true));
+        .and_then(|e| format_entry(spec, e, p.end, true, worker_cap));
     let reserve = last_reply_block.as_ref().map_or(0, |s| s.len() + 96);
     let tail_budget = budget_bytes.saturating_sub(reserve.min(budget_bytes / 2));
 
@@ -185,7 +276,7 @@ pub(super) fn render_recent_talk(
     let mut used = 0usize;
     for &(idx, e) in talk.iter().rev() {
         let is_last_rep = last_reply_idx == Some(idx);
-        let Some(block) = format_entry(spec, e, p.end, is_last_rep) else {
+        let Some(block) = format_entry(spec, e, p.end, is_last_rep, worker_cap) else {
             continue;
         };
         if !kept.is_empty() && used + block.len() > tail_budget {
@@ -197,10 +288,22 @@ pub(super) fn render_recent_talk(
     kept.reverse();
 
     let first_kept_idx = kept.first().map(|(i, _, _)| *i).unwrap_or(0);
+    let pin_newest = pin_newest_at.and_then(|at| {
+        if kept.iter().any(|(_, e, _)| e.at == at) {
+            return None;
+        }
+        let &(idx, e) = talk.iter().rev().find(|(_, e)| e.at == at)?;
+        let block = format_entry(spec, e, p.end, true, worker_cap)?;
+        Some((idx, block))
+    });
+
     let mut out = String::from("Recent talk (words only):\n");
     if let Some((_, first_e)) = talk.first()
         && first_e.at != kept.first().map_or("", |(_, e, _)| e.at.as_str())
-        && let Some(prev_pos) = talk.iter().position(|(i, _)| *i == first_kept_idx).filter(|&pos| pos > 0)
+        && let Some(prev_pos) = talk
+            .iter()
+            .position(|(i, _)| *i == first_kept_idx)
+            .filter(|&pos| pos > 0)
     {
         let prev_e = talk[prev_pos - 1].1;
         out += &format!(
@@ -208,17 +311,37 @@ pub(super) fn render_recent_talk(
             first_e.at, prev_e.at
         );
     }
-    // Pin the last turn-ending reply whole if it predates the kept tail.
+
+    // Emit pinned entries (last turn-ending reply and/or pinned newest message) in chronological order.
+    let mut pinned: Vec<(usize, &str, String)> = Vec::new();
     if let Some(ri) = last_reply_idx
         && ri < first_kept_idx
         && let Some(block) = last_reply_block
     {
-        out += "(Last reply that ended a turn, whole:)\n";
-        out += &block;
+        pinned.push((ri, "(Last reply that ended a turn, whole:)\n", block));
+    }
+    if let Some((ni, block)) = pin_newest.as_ref() {
+        pinned.push((*ni, "(Newest incoming message:)\n", block.clone()));
+    }
+    pinned.sort_by_key(|(i, _, _)| *i);
+    if !pinned.is_empty() {
+        for (_, heading, block) in &pinned {
+            out += heading;
+            out += block;
+        }
         out += "(Newest talk since:)\n";
     }
-    for (_, _, block) in kept {
-        out += &block;
+    for (_, _, block) in &kept {
+        out += block;
     }
-    out
+
+    let newest_in_talk = newest_at.is_some_and(|at| {
+        kept.iter().any(|(_, e, _)| e.at == at) || pin_newest.is_some()
+    });
+    let mid_in_talk = mid_turn_idx.is_some_and(|mi| kept.iter().any(|(i, _, _)| *i == mi));
+    TalkRender {
+        text: out,
+        newest_in_talk,
+        mid_in_talk,
+    }
 }

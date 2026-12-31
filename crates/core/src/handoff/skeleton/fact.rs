@@ -29,7 +29,7 @@ fn worker_footer(t: &str) -> bool {
 /// `nothing to merge`, wake footers, and footer lines) from worker reports while keeping Checks,
 /// merge state, branch, commits, Reviewed, and all worker words verbatim.
 pub(crate) fn strip_worker_boilerplate(text: &str) -> String {
-    let text = text.split(crate::fold::WAKE).next().unwrap_or(text);
+    let text = text.replace(crate::fold::WAKE, "");
     let mut out = Vec::new();
     let (mut in_words, mut prev_blank, mut in_conflict) = (false, true, false);
     for l in text.lines() {
@@ -84,8 +84,7 @@ pub(crate) fn strip_worker_boilerplate(text: &str) -> String {
 /// receipt lines on finished workers, and footers while preserving failed/missing checks, unmerged
 /// branches, caveats, and each worker's own words.
 pub(super) fn report(e: &Entry) -> FactOpen {
-    let text = e.text.split(crate::fold::WAKE).next().unwrap_or(&e.text);
-    let cleaned = strip_worker_boilerplate(text);
+    let cleaned = strip_worker_boilerplate(&e.text);
     let mut items: Vec<(Vec<&str>, Vec<&str>)> = vec![];
     let (mut in_words, mut prev_blank) = (false, true);
     for l in cleaned.lines() {

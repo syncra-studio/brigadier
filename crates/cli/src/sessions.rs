@@ -45,7 +45,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         "audit" if has(args, "--now") => {
             let f = core::fold(&spec.dir, true)?.fold;
-            let mut reply = core::handoff::now(&spec, &f)?;
+            let page = flag(args, "--page")
+                .and_then(|p| p.parse::<usize>().ok())
+                .unwrap_or(1);
+            let mut reply = core::handoff::now(&spec, &f, page)?;
             if has(args, "--json") {
                 reply.as_object_mut().map(|o| o.remove("text"));
                 return Ok(reply);
