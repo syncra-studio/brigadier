@@ -17,7 +17,12 @@ const KEEPS: &str = include_str!("keep.txt");
 const PART: usize = 88_000;
 const SIDE: usize = 12;
 const WAIT: Duration = Duration::from_secs(60);
-const KEEP_CAP: usize = 80;
+
+pub(super) struct DeltaFound {
+    pub kept: Vec<String>,
+    pub superseded: Vec<(String, String)>,
+    pub any_lost: bool,
+}
 
 fn line(p: &Piece, msgs: &[Msg]) -> String {
     format!("#{} {}: {}\n", p.id, msgs[p.msg].from, p.text.trim())
@@ -52,12 +57,12 @@ pub(super) fn ask_keeps(
     msgs: &[Msg],
     stop: &AtomicBool,
     row: &mut Value,
-) -> Result<Option<(Vec<String>, bool)>, String> {
+) -> Result<Option<DeltaFound>, String> {
     let run = run.clone().ruled(a.name())?;
     let until = Instant::now() + WAIT;
     let (next, off) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let (calls, used) = (AtomicUsize::new(0), Mutex::new(Vec::<Value>::new()));
-    let one = |n: usize| -> Result<Vec<usize>, String> {
+    let one = |n: usize| -> Result<(Vec<usize>, Vec<(usize, usize)>), String> {
         if stop.load(Ordering::SeqCst) {
             return Err("stopped".into());
         }
@@ -96,7 +101,8 @@ pub(super) fn ask_keeps(
         Err(format!("delta {}: {error}", n + 1))
     };
     let mut panicked = false;
-    let mut got: Vec<(usize, Result<Vec<usize>, String>)> = Vec::with_capacity(parts.len());
+    let mut got: Vec<(usize, Result<(Vec<usize>, Vec<(usize, usize)>), String>)> =
+        Vec::with_capacity(parts.len());
     std::thread::scope(|s| {
         let lanes: Vec<_> = (0..SIDE.min(parts.len()))
             .map(|_| {
@@ -153,18 +159,30 @@ pub(super) fn ask_keeps(
     if !parts.is_empty() && got.iter().all(|g| g.1.is_err()) {
         return Err(lost.into_iter().next().unwrap_or_default());
     }
-    let mut out = vec![];
+    let mut kept = vec![];
+    let mut superseded = vec![];
     for (_, r) in got {
-        if let Ok(ids) = r {
+        if let Ok((ids, sup)) = r {
             for i in ids {
-                out.push(pieces[i].id.clone());
+                kept.push(pieces[i].id.clone());
+            }
+            for (old, new) in sup {
+                superseded.push((pieces[old].id.clone(), pieces[new].id.clone()));
             }
         }
     }
-    Ok(Some((out, !lost.is_empty())))
+    Ok(Some(DeltaFound {
+        kept,
+        superseded,
+        any_lost: !lost.is_empty(),
+    }))
 }
 
-fn named_keep(reply: &str, pieces: &[Piece], part: Range<usize>) -> Result<Vec<usize>, String> {
+fn named_keep(
+    reply: &str,
+    pieces: &[Piece],
+    part: Range<usize>,
+) -> Result<(Vec<usize>, Vec<(usize, usize)>), String> {
     let mut ids: HashMap<String, usize> = HashMap::new();
     for i in part {
         ids.insert(pieces[i].id.clone(), i);
@@ -180,7 +198,6 @@ fn named_keep(reply: &str, pieces: &[Piece], part: Range<usize>) -> Result<Vec<u
     for w in tail.split(|c: char| !c.is_ascii_digit() && c != '.') {
         if let Some(&i) = ids.get(w.trim_matches('.'))
             && !out.contains(&i)
-            && out.len() < KEEP_CAP
         {
             out.push(i);
         }
@@ -191,7 +208,26 @@ fn named_keep(reply: &str, pieces: &[Piece], part: Range<usize>) -> Result<Vec<u
             upto(tail, 40).unwrap_or(tail)
         ));
     }
-    Ok(out)
+    let mut superseded = vec![];
+    if let Some(sup_line) = reply.lines().find_map(|l| {
+        l.trim_start_matches(|c: char| !c.is_alphanumeric())
+            .strip_prefix("SUPERSEDED")
+    }) {
+        let sup_tail = sup_line.trim_start_matches([':', ' ', '\t']).trim();
+        for tok in sup_tail.split([',', ';', ' ']) {
+            if let Some((a, b)) = tok.trim().split_once("->")
+                && let (Some(&old), Some(&new)) = (
+                    ids.get(a.trim().trim_matches('.')),
+                    ids.get(b.trim().trim_matches('.')),
+                )
+                && pieces[new].msg > pieces[old].msg
+                && !superseded.contains(&(old, new))
+            {
+                superseded.push((old, new));
+            }
+        }
+    }
+    Ok((out, superseded))
 }
 
 pub(super) fn stands(history: &str, p: &Piece) -> bool {

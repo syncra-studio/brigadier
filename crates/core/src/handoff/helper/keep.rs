@@ -17,9 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const PIECE: usize = 1_200;
-/// Regime 1 Section 2 ceiling in estimated tokens (~14.5k real tokens) and hard packet byte cap (~19.8k real tokens).
+/// Regime 1 Section 2 ceiling in estimated tokens (~14.5k real tokens) and max Section 2 bytes.
 const FILL_REGIME1: usize = 20_000;
-pub(super) const MAX_PACKET_BYTES: usize = 80_000;
+pub(super) const MAX_SEC2_BYTES: usize = 60_000;
 /// Maximum unpicked recent tail pieces appended only when history is otherwise empty.
 const RECENT_TAIL: usize = 2;
 
@@ -52,6 +52,9 @@ pub(super) struct KeptIndex {
     /// Piece IDs kept so far (append-only union, preserving first-seen order).
     #[serde(default)]
     pub kept: Vec<String>,
+    /// Verified `(old_piece_id, new_piece_id)` pairs where `new` completely supersedes `old`.
+    #[serde(default)]
+    pub superseded: Vec<(String, String)>,
 }
 
 /// Whether `text` holds a 40-character lowercase hex commit hash (word-bounded, mixed digits+hex).
@@ -126,20 +129,21 @@ pub(super) fn load_index(dir: &Path, msgs: &[Msg]) -> KeptIndex {
     let idx: KeptIndex = std::fs::read(&file)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
-        .filter(|k: &KeptIndex| k.v == 2)
+        .filter(|k: &KeptIndex| k.v == 3)
         .unwrap_or_default();
     let valid = idx.last_msg <= msgs.len()
         && (idx.last_msg == 0
             || idx.last_at.is_empty()
             || msgs[idx.last_msg - 1].at == idx.last_at);
     if valid {
-        KeptIndex { v: 2, ..idx }
+        KeptIndex { v: 3, ..idx }
     } else {
         KeptIndex {
-            v: 2,
+            v: 3,
             last_msg: 0,
             last_at: String::new(),
             kept: vec![],
+            superseded: vec![],
         }
     }
 }
@@ -244,13 +248,18 @@ pub(super) fn update_delta(
     }
     match asked {
         Ok(None) => return Ok(None),
-        Ok(Some((found, any_lost))) => {
-            for id in found {
+        Ok(Some(found)) => {
+            for id in found.kept {
                 if !idx.kept.contains(&id) {
                     idx.kept.push(id);
                 }
             }
-            if !any_lost {
+            for pair in found.superseded {
+                if !idx.superseded.contains(&pair) {
+                    idx.superseded.push(pair);
+                }
+            }
+            if !found.any_lost {
                 idx.last_msg = msgs.len();
                 idx.last_at = msgs.last().map_or_else(String::new, |m| m.at.clone());
             } else {
@@ -341,14 +350,66 @@ pub(super) fn run_regime1(
     row["kept"] = kept_indices.len().into();
 
     let room = crate::handoff::room::room(spec, f, a.name(), to_model, after);
-    let rest_tok = tokens(before_s) + tokens(history_s);
-    let cap = FILL_REGIME1.min(room.saturating_sub(rest_tok));
-    let max_sec_bytes = MAX_PACKET_BYTES.saturating_sub(before_s.len() + history_s.len());
+    let hard_room = crate::handoff::room::hard_room(spec, f, a.name(), to_model, after);
 
-    let stands_here = |p: &Piece| {
+    // If Section 1 hit or exceeded the model's physical window, shed only verified superseded user
+    // messages (whose replacement is present) and then indexed non-kept routine chatter before cutting.
+    let mut before_owned = before_s.to_string();
+    let s1_cut =
+        before_s.contains("...[truncated ") || before_s.contains("...[pasted text truncated ");
+    if (s1_cut || tokens(&before_owned) + tokens(history_s) > hard_room)
+        && let Some(s1_pos) = before_s.find("\n=== 1. ")
+    {
+        let preamble = &before_s[..s1_pos];
+        let mut skip = std::collections::HashSet::new();
+        for (old_id, new_id) in &idx.superseded {
+            if let (Some(&oi), Some(&ni)) =
+                (id_map.get(old_id.as_str()), id_map.get(new_id.as_str()))
+                && msgs[pieces[oi].msg].from == "user"
+                && msgs[pieces[ni].msg].from == "user"
+                && pieces[ni].msg > pieces[oi].msg
+                && !skip.contains(&msgs[pieces[ni].msg].at)
+            {
+                skip.insert(msgs[pieces[oi].msg].at.clone());
+            }
+        }
+        if !skip.is_empty()
+            && let Ok(rebuilt) = crate::handoff::section1(spec, &skip, None)
+        {
+            before_owned = format!("{preamble}{rebuilt}");
+        }
+        if tokens(&before_owned) + tokens(history_s) > hard_room {
+            let kept_msgs: std::collections::HashSet<usize> = idx
+                .kept
+                .iter()
+                .filter_map(|id| id_map.get(id.as_str()).map(|&i| pieces[i].msg))
+                .collect();
+            for (mi, m) in msgs.iter().enumerate() {
+                if mi < idx.last_msg && m.from == "user" && !kept_msgs.contains(&mi) {
+                    skip.insert(m.at.clone());
+                }
+            }
+            let budget = hard_room.saturating_sub(tokens(preamble) + tokens(history_s));
+            if let Ok(rebuilt) = crate::handoff::section1(spec, &skip, Some(budget)) {
+                before_owned = format!("{preamble}{rebuilt}");
+            }
+        }
+    }
+    let before_s = before_owned.as_str();
+
+    let rest_tok = tokens(before_s) + tokens(history_s);
+    let eff_room = if rest_tok + 1_000 <= room {
+        room
+    } else {
+        hard_room
+    };
+    let cap = FILL_REGIME1.min(eff_room.saturating_sub(rest_tok));
+    let max_sec_bytes = MAX_SEC2_BYTES.min(cap.saturating_mul(4));
+
+    let stands_here = |p: &Piece, allow_dup_s1: bool| {
         stands(history_mid, p)
             || (p.of == 1 && after == p.text)
-            || (msgs[p.msg].from == "user" && before_s.contains(p.text.trim()))
+            || (!allow_dup_s1 && msgs[p.msg].from == "user" && before_s.contains(p.text.trim()))
     };
     // Pair short/hash assistant replies with their preceding user prompt, walking past any
     // intermediate assistant commentary messages.
@@ -361,10 +422,10 @@ pub(super) fn run_regime1(
     };
 
     let mut chosen = BTreeSet::new();
-    let add_piece = |i: usize, chosen: &mut BTreeSet<usize>| -> bool {
+    let add_piece = |i: usize, chosen: &mut BTreeSet<usize>, allow_dup_s1: bool| -> bool {
         let p = &pieces[i];
         let twin = |&j: &usize| p.text.len() > 200 && pieces[j].text == p.text;
-        if chosen.contains(&i) || stands_here(p) || chosen.iter().any(twin) {
+        if chosen.contains(&i) || stands_here(p, allow_dup_s1) || chosen.iter().any(twin) {
             return true;
         }
         chosen.insert(i);
@@ -376,11 +437,11 @@ pub(super) fn run_regime1(
         true
     };
     for &i in &kept_indices {
-        if !add_piece(i, &mut chosen) {
+        if !add_piece(i, &mut chosen, false) {
             continue;
         }
         if let Some(j) = before(i) {
-            let _ = add_piece(j, &mut chosen);
+            let _ = add_piece(j, &mut chosen, true);
         }
     }
     if chosen.len() < RECENT_TAIL {
@@ -388,12 +449,12 @@ pub(super) fn run_regime1(
             if chosen.len() >= RECENT_TAIL {
                 break;
             }
-            let _ = add_piece(i, &mut chosen);
+            let _ = add_piece(i, &mut chosen, false);
         }
     }
     let sec = section(spec, &chosen, pieces, msgs);
     let out = format!("{before_s}{sec}{history_s}");
-    if tokens(&out) > room {
+    if tokens(&out) > eff_room {
         return Ok(None);
     }
     row["mode"] = "regime1-keep".into();

@@ -383,3 +383,14 @@ pub fn build(
     };
     Ok(skeleton::packet(spec, f, &p, &ctx, room, hard))
 }
+
+/// Rebuilds Section 1 alone with verified `skip` entries omitted (used by the helper only when
+/// physical window pressure requires shedding superseded or non-decision messages).
+pub(super) fn section1(
+    spec: &Spec,
+    skip: &std::collections::HashSet<String>,
+    max_tok: Option<usize>,
+) -> io::Result<String> {
+    let p = past(spec)?;
+    Ok(skeleton::section1(spec, &p, skip, max_tok))
+}

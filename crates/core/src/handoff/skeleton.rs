@@ -194,6 +194,19 @@ fn render(
     out
 }
 
+/// Rebuilds Section 1 alone with `skip` omitted (optionally fitted to `max_tok`).
+pub(super) fn section1(
+    spec: &Spec,
+    p: &Past,
+    skip: &HashSet<String>,
+    max_tok: Option<usize>,
+) -> String {
+    match max_tok {
+        Some(t) => render_fit_hard(spec, p, skip, t),
+        None => render_all(spec, p, skip),
+    }
+}
+
 /// The full renewal/switch/fork packet: keeps Section 1 (user rules, decisions, answers, kept
 /// lines) whole while older history, fact bank, and live state details give way first. If
 /// decisions alone pass `room`, decisions win and the start size expands up to `hard_room`.

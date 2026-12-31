@@ -442,14 +442,18 @@ fn run_regime2(
     row: &mut Value,
 ) -> Result<Option<String>, String> {
     let room_tok = crate::handoff::room::room(spec, f, a.name(), to_model, after);
+    let hard_tok = crate::handoff::room::hard_room(spec, f, a.name(), to_model, after);
     let base_tok = tokens(before_s) + tokens(history_s);
-    if room_tok <= base_tok + 300 {
+    let eff_room = if base_tok + 2_000 <= room_tok {
+        room_tok
+    } else {
+        hard_tok
+    };
+    if eff_room <= base_tok + 300 {
         return Ok(None);
     }
-    let rem_tok = room_tok.saturating_sub(base_tok);
-    let room_bytes = keep::MAX_PACKET_BYTES
-        .saturating_sub(before_s.len() + history_s.len())
-        .min(rem_tok.saturating_mul(3));
+    let rem_tok = eff_room.saturating_sub(base_tok);
+    let room_bytes = keep::MAX_SEC2_BYTES.min(rem_tok.saturating_mul(3));
     let ret = preflight::retrieve(spec, a, run, choice, query, room_bytes, rem_tok, stop, row)?;
     let (tail_before_cur, tail_cur) = match history_s.rfind(CURRENT) {
         Some(pos) => (&history_s[..pos], &history_s[pos..]),
@@ -459,7 +463,7 @@ fn run_regime2(
         "{before_s}{}{tail_before_cur}{}{tail_cur}",
         ret.section_2, ret.tail_check
     );
-    if tokens(&out) > room_tok {
+    if tokens(&out) > eff_room {
         return Ok(None);
     }
     row["section_tokens"] = tokens(&ret.section_2).into();

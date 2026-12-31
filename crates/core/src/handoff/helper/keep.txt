@@ -1,12 +1,15 @@
 Above is one part of an old chat between a user and their coding agent. The chat now starts fresh with a new agent that has seen none of it.
 
-Find the old pieces the new agent must have. Each piece starts with #number sender: and a long message is cut into pieces such as #171.1 and #171.2.
+Find EVERY old piece the new agent must have. Each piece starts with #number sender: and a long message is cut into pieces such as #171.1 and #171.2.
 
-KEEP: the pieces the new agent will need later in this chat, whatever comes next, best first, at most 60. Go through the part from the first piece to the last and take each one that holds: a rule, wish, decision or correction of the user's that still holds; an exact value told by anyone, such as a name, number, path, port, date, id or commit hash, also when another chat or a worker says it in passing; a promise or question still open.
-- When a value changed, take the piece with its newest value, whoever said it, and leave out the older one.
+KEEP: every piece the new agent will need later in this chat, whatever comes next, best first (no fixed count limit — keep all that qualify). Go through the part from the first piece to the last and take each one that holds: a rule, wish, preference, constraint, decision or correction of the user's in ANY language or phrasing that still holds; an exact value told by anyone, such as a name, number, path, port, date, id or commit hash, also when another chat or a worker says it in passing; a promise or question still open.
+- When a newer piece changes a value or rule, ALWAYS keep the piece with its newest value, whoever said it.
 - NEVER keep a routine single-turn task prompt (e.g. reading a single file or counting lines) unless that exact message ALSO states a rule, wish, decision, correction, or fact to remember later.
 - NEVER keep a bare number, count, "ok", or "done" assistant reply, and NEVER keep an assistant recap of a worker result or user fact that is already stated verbatim in an earlier piece (the original worker/peer/user pieces are already kept verbatim).
 - Leave out finished routine work, unless the piece tells what came of it: a commit hash, branch, URL, port, date, id, named path, or finding is always kept, also from routine work, as the user may ask for it later.
 
-Reply with exactly one line, "none" only when no piece holds any such thing:
+Optional second line SUPERSEDED: list old->new pairs ONLY when a strictly newer user piece replaces EVERY single rule or fact in an older user piece with nothing still active left in the older piece (if the older piece has any other rule still in force, or if unsure, leave it out).
+
+Reply with one or two lines ("none" only when no piece holds any such thing):
 KEEP: 12, 90.2     or     KEEP: none
+SUPERSEDED: 12->45     (omit this line if none)
