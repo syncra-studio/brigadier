@@ -66,7 +66,7 @@ export function usePinDrag(pins: Pin[]) {
     return null;
   };
 
-  return useTileDrag(
+  const drag = useTileDrag(
     pins,
     PIN_DRAG,
     (ids, brought) => {
@@ -81,7 +81,6 @@ export function usePinDrag(pins: Pin[]) {
       if (brought) {
         const { id, ...place } = brought;
         pinPlace(place as Place, id);
-        if (brought.kind === "session") leaveGroup(brought.session);
       }
       orderPins(ids);
     },
@@ -102,4 +101,10 @@ export function usePinDrag(pins: Pin[]) {
       },
     },
   );
+  const onDrop = (event: DragEvent) => {
+    drag.zone.onDrop(event);
+    // A chat leaves its group, its tile new or there already.
+    leaveGroup(event.dataTransfer.getData(ROW_DRAG));
+  };
+  return { ...drag, zone: { ...drag.zone, onDrop } };
 }

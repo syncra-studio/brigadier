@@ -29,7 +29,7 @@ import type { Folder } from "../../../shared/spaces";
 
 // A drag's place, else the last send; pinned chats by their pin, which a drag sets too.
 import { needsYou } from "../../../shared/rows";
-import { placeOf, SECTIONS } from "../../../shared/sidebar";
+import { placeOf, SECTIONS, type SideRow } from "../../../shared/sidebar";
 export { byLastSend, byPin, placeOf } from "../../../shared/sidebar";
 
 /** What a dragged folder carries: its id, let go in a level of its own list. */
@@ -140,10 +140,12 @@ export function useDropZones(all: SessionRow[]): DropZone {
     const taken = (event: DragEvent<HTMLElement>) => {
       const types = event.dataTransfer.types;
       if (types.includes(ROW_DRAG)) {
-        const row = all.find((each) => each.id === held.id);
-        // A grouped chat has no list of its own while it's in there: Recents takes the ones that'd be in it.
-        const recent = zone === SECTIONS.quiet && row && !row.pinned && !row.within && !needsYou(row) && row.mark !== "working";
-        return row && ((takes ? takes(row) : rows.includes(row)) || ((recent || zone === "groups") && groupOf(row.id))) ? row.id : null;
+        const row: (SessionRow & Pick<SideRow, "stands">) | undefined = all.find((each) => each.id === held.id);
+        // A grouped chat has no list of its own while it's in there: the Inbox's section it'd be in takes it, as `lay` sorts them.
+        const mark = row?.stands === undefined ? row?.mark : row.stands;
+        const section = mark && needsYou({ mark }) ? SECTIONS.needs : mark === "working" ? SECTIONS.working : SECTIONS.quiet;
+        const its = row && zone === section && !row.pinned && !row.within;
+        return row && ((takes ? takes(row) : rows.includes(row)) || ((its || zone === "groups") && groupOf(row.id))) ? row.id : null;
       }
       if (types.includes(PROJECT_DRAG)) return (pinned && takes) || (zone === "groups" && heldProject.pinned) ? heldProject.id : null;
       if (types.includes(FOLDER_DRAG) && !heldFolder.autoSpace && ((pinned && takes) || (zone === "groups" && (heldFolder.pinned || heldFolder.parent)))) return heldFolder.id;
