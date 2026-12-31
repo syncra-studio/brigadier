@@ -256,9 +256,20 @@ pub(super) fn changes(item: &serde_json::Value) -> bool {
         let prog = brigadier_frames::commands::basename(words.next().unwrap_or(""));
         match prog {
             "git" => {
-                let mut it = words.skip_while(|w| w.starts_with('-'));
-                match it.next() {
-                    Some("diff") => !it.any(|w| w == "--output" || w.starts_with("--output=")),
+                let mut sub = None;
+                while let Some(w) = words.next() {
+                    if matches!(w, "-C" | "-c") {
+                        let _ = words.next();
+                        continue;
+                    }
+                    if w.starts_with('-') {
+                        continue;
+                    }
+                    sub = Some(w);
+                    break;
+                }
+                match sub {
+                    Some("diff") => !words.any(|w| w == "--output" || w.starts_with("--output=")),
                     Some(sub) => matches!(
                         sub,
                         "status"
@@ -278,6 +289,22 @@ pub(super) fn changes(item: &serde_json::Value) -> bool {
                     ),
                     None => false,
                 }
+            }
+            "sed" => {
+                let args: Vec<&str> = words.collect();
+                let quiet = args.iter().any(|w| {
+                    *w == "--quiet"
+                        || *w == "--silent"
+                        || (w.starts_with('-') && !w.starts_with("--") && w.contains('n'))
+                });
+                let mutates = args.iter().any(|w| {
+                    *w == "-i"
+                        || w.starts_with("--in-place")
+                        || *w == "-f"
+                        || w.starts_with("--file")
+                        || (w.starts_with('-') && !w.starts_with("--") && w.contains('i'))
+                });
+                quiet && !mutates
             }
             "brigadier" => words.next().is_some_and(|sub| {
                 matches!(sub, "read" | "search" | "status" | "models" | "sessions")

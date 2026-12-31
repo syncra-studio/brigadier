@@ -78,7 +78,7 @@ pub(super) fn next(
                 ""
             };
             format!(
-                "{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again."
+                "{cause}; nobody refused anything.{cut} Any unfinished step, unsolved failure, or unreported check is listed right above; all tool outputs stay searchable with `brigadier search \"<1-3 words>\" --in {id}` and `brigadier read {id}#<n> --raw`. {check} with the next step{asked}; don't redo what's done, nor what an older message asked."
             )
         }
         "switched" => {
@@ -94,7 +94,21 @@ pub(super) fn next(
                 .take_while(|e| !matches!(e.from, "user" | "worker" | "peer"))
                 .find(|e| e.from == "agent")
                 .map_or(String::new(), |e| {
-                    format!(" ({id}#{}): \"{}\"", e.at, super::text::head(&e.text, 600))
+                    let trimmed = e.text.trim();
+                    let n = trimmed.chars().count();
+                    let quoted = if n <= 1_200 {
+                        trimmed.to_string()
+                    } else {
+                        let cut = n - 1_200;
+                        format!(
+                            "{} ...[truncated {cut} chars; full: `brigadier read {id}#{}`]",
+                            super::text::head(trimmed, 1_200)
+                                .trim_end_matches('…')
+                                .trim_end(),
+                            e.at
+                        )
+                    };
+                    format!(" ({id}#{}): \"{quoted}\"", e.at)
                 });
             format!(
                 "The user moved this chat to you in the middle of the work. Brigadier asked the agent before you to finish its step and end its turn, and its last reply says where the work stands{said}; nobody stopped or refused anything. {check} with the next step{asked}; don't redo what's done. If everything asked is done, say so in one line."

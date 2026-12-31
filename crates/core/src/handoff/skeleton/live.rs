@@ -75,67 +75,6 @@ fn sent(spec: &Spec, p: &Past) -> String {
     )
 }
 
-/// What each step of session `id` ran with `brigadier check`, by any path to it, with its last
-/// verdict and where that is, the newest last.
-fn checks(id: &str, p: &Past) -> Vec<(String, String)> {
-    let mut checks = Vec::<(String, String)>::new();
-    for (i, e) in p.entries.iter().enumerate() {
-        if e.from != "tool" {
-            continue;
-        }
-        // One step has one verdict, however many it ran.
-        let cmd = head(&brigadier_frames::commands::checks(&e.text).join("; "), 160);
-        if cmd.is_empty() {
-            continue;
-        }
-        let (verdict, ref_at) = match p.outcomes.get(&i) {
-            Some(("error", done_at)) => ("failed", done_at.as_str()),
-            Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
-            Some(("done", _)) if e.out.is_empty() => ("finished (no output)", e.at.as_str()),
-            Some(("done", _)) => ("finished with output", e.at.as_str()),
-            _ => ("not finished", e.at.as_str()),
-        };
-        checks.retain(|(c, _)| *c != cmd);
-        checks.push((cmd, format!("{verdict} [ref: {id}#{ref_at}]")));
-    }
-    checks
-}
-
-/// The File & Git Delta Index: each check's last verdict, then every file the session's steps
-/// changed, newest change first, each with that change's reference; within `max` characters.
-fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
-    let id = spec.id.as_str();
-    let rel = |f: &str| {
-        let base = [Some(spec.cwd.as_str()), was].into_iter().flatten();
-        let rel = base
-            .into_iter()
-            .find_map(|b| f.strip_prefix(b)?.strip_prefix('/'));
-        rel.unwrap_or(f).to_string()
-    };
-    let mut files = Vec::<(String, &str)>::new();
-    for e in &p.entries {
-        for f in e.files.iter().map(|f| rel(f)) {
-            files.retain(|(x, _)| *x != f);
-            files.push((f, &e.at));
-        }
-    }
-    let checks = checks(id, p);
-    if files.is_empty() && checks.is_empty() {
-        return String::new();
-    }
-    let checks = (checks.into_iter().rev()).map(|(c, v)| format!("- check `{c}`: {v}\n"));
-    let files =
-        (files.into_iter().rev()).map(|(f, at)| format!("- {f} [last change: {id}#{at}]\n"));
-    format!(
-        "\n## File & check index (the whole session, newest first)\n{}",
-        fill(
-            checks.chain(files),
-            max,
-            "`git log --stat` and `brigadier search` have them"
-        )
-    )
-}
-
 /// Each slot within its fair share of `max`: one that needs less gives the rest to the others, so
 /// no long slot cuts off those after it.
 fn shares(slots: &[String], max: usize) -> String {
@@ -196,7 +135,6 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
         promised(&spec.id, p),
         work,
         commits,
-        delta(spec, p, ctx.was, cap / 2),
         super::super::skills::section(spec, p),
         sent(spec, p),
     ];
@@ -217,7 +155,11 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
         ctx.ahead,
     );
     let moved = ctx.why == "switched";
-    tail += &format!("\n## Next\n{}{step}\n", state::next(spec, f, p, moved));
+    let tools = super::super::tool_state::unresolved(spec, p, ctx.why, ctx.last);
+    tail += &format!(
+        "\n## Next\n{}{tools}{step}\n",
+        state::next(spec, f, p, moved)
+    );
     tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
     // Core live state (background jobs, open cards, current agent/model) stays
     // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.

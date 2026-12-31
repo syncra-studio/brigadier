@@ -142,7 +142,7 @@ fn render(
 ) -> String {
     let id = spec.id.as_str();
     let mut out = format!(
-        "[This conversation carries on session {id}: {}. Below are the user's words, the conversation so far with each step on one line and its output left out, then the state now. Any record whole: `brigadier read {id}#<n>`.]\n",
+        "[This conversation carries on session {id}: {}. Routine tool logs are left out so you can orient immediately — every step and tool output stays saved and searchable via `brigadier search \"<1-3 words>\" --in {id}` and `brigadier read {id}#<n> --raw`.]\n",
         reason(ctx.why, ctx.from)
     );
     if let Some(w) = ctx.was {
@@ -178,7 +178,7 @@ fn render(
     } else {
         fact_bank(id, spilled, pin, bank_cap, &range)
     };
-    out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
+    out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TALK; ROUTINE TOOL LOGS STRIPPED) ===\nHistorical log for factual recall only. Where historical prose conflicts with LIVE STATE, LIVE STATE is authoritative.\n";
     if let Some(b) = spilled.last() {
         out += &format!(
             "(turns 1–{} archived to Fact Bank above; full log oldest first: `{range}`)\n",

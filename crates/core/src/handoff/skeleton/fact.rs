@@ -1,7 +1,7 @@
 //! Depth-1 archived fact extraction and rendering for Section 2 of skeleton hand-off packets.
 
 use super::super::text::head;
-use super::blocks::{clean, names};
+use super::blocks::clean;
 use crate::archive::Entry;
 
 /// An archived turn's final reply, earlier reasoning, worker report head, and long-message clip
@@ -120,7 +120,6 @@ pub(super) struct Style {
     pub(super) u_a: usize,
     pub(super) other_a: usize,
     pub(super) reasoning: bool,
-    pub(super) files: bool,
     pub(super) compact: bool,
 }
 
@@ -131,7 +130,6 @@ pub(super) struct Fact {
     open: Option<FactOpen>,
     reasoning: Option<String>,
     reply: Option<(String, String)>,
-    files: String,
 }
 
 impl Fact {
@@ -148,13 +146,13 @@ impl Fact {
     }
 
     /// Key for lossless deduplication of exact repeated `(user/peer, Q, A)` turns; never merges
-    /// distinct worker reports or turns with differing file lists.
-    pub(super) fn dedup_key(&self) -> Option<(bool, &str, &str, &str)> {
+    /// distinct worker reports.
+    pub(super) fn dedup_key(&self) -> Option<(bool, &str, &str)> {
         let Some(FactOpen::Prompt { text, user, .. }) = &self.open else {
             return None;
         };
         let reply = self.reply.as_ref().map_or("", |(r, _)| r.as_str());
-        Some((*user, text.as_str(), reply, self.files.as_str()))
+        Some((*user, text.as_str(), reply))
     }
 
     /// Renders this turn's fact line under `st`; `repeats` is `Some((count, first_turn))` when
@@ -235,8 +233,7 @@ impl Fact {
                     format!("A: {text} [ref: {id}#{at}]")
                 }
             });
-        let files = (st.files && !self.files.is_empty()).then(|| self.files.clone());
-        let parts: Vec<String> = [opened, r, a, files].into_iter().flatten().collect();
+        let parts: Vec<String> = [opened, r, a].into_iter().flatten().collect();
         format!("- [{tag}] {}\n", parts.join(" | "))
     }
 }
@@ -244,14 +241,13 @@ impl Fact {
 /// One turn's facts as they come: what opened it, and the assistant's lines with how many of them
 /// came before its last step.
 #[derive(Default)]
-pub(super) struct Facts<'a> {
+pub(super) struct Facts {
     pub(super) opened: Option<FactOpen>,
     said: Vec<(String, String)>,
     cut: usize,
-    steps: Vec<&'a Entry>,
 }
 
-impl<'a> Facts<'a> {
+impl Facts {
     pub(super) fn said(&mut self, e: &Entry) {
         let line = clean(&e.text);
         if !line.is_empty() && !self.said.iter().any(|(l, _)| *l == line) {
@@ -259,14 +255,13 @@ impl<'a> Facts<'a> {
         }
     }
 
-    pub(super) fn step(&mut self, e: &'a Entry) {
+    pub(super) fn step(&mut self) {
         self.cut = self.said.len();
-        self.steps.push(e);
     }
 
-    /// The turn's archived fact: what opened it, its pre-step reasoning, its final reply (falling
-    /// back to the last line before a step when nothing came after), and touched files not named.
-    pub(super) fn finish(self, cwd: &str, turn: usize) -> Option<Fact> {
+    /// The turn's archived fact: what opened it, its pre-step reasoning, and its final reply
+    /// (falling back to the last line before a step when nothing came after).
+    pub(super) fn finish(self, turn: usize) -> Option<Fact> {
         let (before, after) = self.said.split_at(self.cut.min(self.said.len()));
         let before: Vec<&(String, String)> = before
             .iter()
@@ -290,37 +285,12 @@ impl<'a> Facts<'a> {
                 .collect();
             head(&shown.join(" / "), REASONING)
         });
-        let mut seen = String::new();
-        if let Some(open) = &self.opened {
-            match open {
-                FactOpen::Prompt { text, .. } => seen += text,
-                FactOpen::Worker { items, .. } => {
-                    for (h, w) in items {
-                        seen.push(' ');
-                        seen += h;
-                        seen.push(' ');
-                        seen += w;
-                    }
-                }
-            }
-        }
-        if let Some(r) = &reasoning {
-            seen.push(' ');
-            seen += r;
-        }
-        if let Some((a, _)) = &reply {
-            seen.push(' ');
-            seen += a;
-        }
-        let files = names(cwd, &self.steps, &seen);
-        let any =
-            self.opened.is_some() || reasoning.is_some() || reply.is_some() || !files.is_empty();
+        let any = self.opened.is_some() || reasoning.is_some() || reply.is_some();
         any.then_some(Fact {
             turn,
             open: self.opened,
             reasoning,
             reply,
-            files,
         })
     }
 }
