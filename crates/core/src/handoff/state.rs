@@ -89,7 +89,7 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
         let (r, file) = (record(wid), open::newest(&results, wid));
         let res = file.map(|(_, x)| x);
         let dir = spec.dir.with_file_name(wid);
-        let mut running = true;
+        let (mut running, mut undelivered) = (true, false);
         let words = match s {
             Standing::Reviewing(of) => format!("review of {of}: reports to it, not you; running"),
             Standing::Working if stopped(wid) => {
@@ -140,15 +140,18 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                     (Some(ts), _) => {
                         format!("{how}, result delivered to you at {}", clock(ts, p.end))
                     }
-                    (None, Some(x)) => format!(
-                        "{how} at {}; result {}, not delivered to you",
-                        at(Some(x), "end"),
-                        if matches!(state, "uncertain" | "dropped") {
-                            state
-                        } else {
-                            "written"
-                        }
-                    ),
+                    (None, Some(x)) => {
+                        undelivered = !running;
+                        format!(
+                            "{how} at {}; result {}, not delivered to you",
+                            at(Some(x), "end"),
+                            if matches!(state, "uncertain" | "dropped") {
+                                state
+                            } else {
+                                "written"
+                            }
+                        )
+                    }
                     (None, None) => {
                         format!("{}, no result", r["state"].as_str().unwrap_or("ended"))
                     }
@@ -176,7 +179,6 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
             .take(3)
             .collect::<Vec<_>>()
             .join(" ");
-        let undelivered = !running && words.contains("not delivered to you");
         if running || undelivered || !matches!(s, Standing::Back) {
             active_ids.insert(wid.clone());
         }

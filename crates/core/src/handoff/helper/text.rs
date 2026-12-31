@@ -167,7 +167,6 @@ pub(super) fn build_epoch_map(rows: &[Row], n_blocks: usize) -> String {
                     && (chars >= 3 || !wl.is_ascii())
                     && !is_stop(&wl)
                     && !wl.chars().all(|c| c.is_ascii_digit())
-                    && !wl.starts_with("s-my")
                 {
                     *tf.entry(wl).or_insert(0) += mult;
                 }
