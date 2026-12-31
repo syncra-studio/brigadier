@@ -141,7 +141,7 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                         format!("{how}, result delivered to you at {}", clock(ts, p.end))
                     }
                     (None, Some(x)) => format!(
-                        "{how} at {}; result {}, not delivered to you (`brigadier read {wid}`)",
+                        "{how} at {}; result {}, not delivered to you",
                         at(Some(x), "end"),
                         if matches!(state, "uncertain" | "dropped") {
                             state

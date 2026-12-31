@@ -12,7 +12,7 @@ const FULL_STEPS: usize = 4;
 /// Character cap for a full step's middle-cut command.
 const FULL_CMD_CHARS: usize = 420;
 /// Character cap for an earlier step's compact single-line summary.
-const SHORT_CMD_CHARS: usize = 110;
+const SHORT_CMD_CHARS: usize = 200;
 /// Trailing non-empty output lines kept per finished step.
 const TAIL_LINES: usize = 4;
 /// Character cap per output line so one minified blob cannot blow the page.
@@ -46,6 +46,27 @@ pub(in crate::handoff) struct Step {
 
 fn clean_one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Cuts `s` in its middle on clean word/run boundaries with a plain sign (no duplicate read
+/// pointer, since the step's ref already stands at the start of the line).
+fn middle_cut_plain(s: &str, max: usize) -> String {
+    let s = s.trim();
+    let n = s.chars().count();
+    if n <= max {
+        return s.to_string();
+    }
+    let a = (max * 3 / 5).max(32);
+    let b = max.saturating_sub(a).max(24);
+    let start = snap_head(s, a);
+    let end = snap_tail(s, b);
+    let cut = n.saturating_sub(start.chars().count() + end.chars().count());
+    let cand = format!("{start} ...[+{cut}c]... {end}");
+    if cand.len() + 8 >= s.len() {
+        s.to_string()
+    } else {
+        cand
+    }
 }
 
 /// Cuts `s` in its middle on clean word/run boundaries with an inline read pointer so both start
@@ -179,17 +200,6 @@ pub(in crate::handoff) fn record_done(
     st.output_truncated = trunc;
 }
 
-fn is_live_self_now(step: &Step) -> bool {
-    if !matches!(step.state, StepState::Running) {
-        return false;
-    }
-    let c = step.command.trim();
-    c == "brigadier now"
-        || c == "brigadier now --json"
-        || (c.starts_with("brigadier now ")
-            && !c.contains([';', '&', '|', '\n']))
-}
-
 fn outcome_label(state: &StepState) -> String {
     match state {
         StepState::Running => "no result yet".into(),
@@ -225,7 +235,7 @@ fn outcome_label(state: &StepState) -> String {
     }
 }
 
-fn format_short(id: &str, step: &Step, end_ts: u64) -> String {
+fn format_short(step: &Step, end_ts: u64) -> String {
     let when = clock(step.ts, end_ts);
     let refs = match &step.done_at {
         Some(d) if d != &step.at => format!("#{} -> #{d}", step.at),
@@ -235,7 +245,7 @@ fn format_short(id: &str, step: &Step, end_ts: u64) -> String {
     let body = if !step.description.is_empty() {
         head(&step.description, SHORT_CMD_CHARS)
     } else {
-        middle_cut(&clean_one_line(&step.command), SHORT_CMD_CHARS, id, &step.at)
+        middle_cut_plain(&clean_one_line(&step.command), SHORT_CMD_CHARS)
     };
     if body.is_empty() {
         format!("- {when} {} ({refs}, {out})\n", step.tool)
@@ -319,13 +329,10 @@ pub(super) fn render(
     end_ts: u64,
     budget: usize,
 ) -> (String, Value, Value) {
-    let mut slice: Vec<&Step> = all_steps
+    let slice: Vec<&Step> = all_steps
         .iter()
         .filter(|s| s.entry_idx >= anchor_idx)
         .collect();
-    if slice.last().is_some_and(|s| is_live_self_now(s)) {
-        slice.pop();
-    }
     if slice.is_empty() {
         return (
             format!("Steps {anchor_label}: none.\n"),
@@ -349,7 +356,7 @@ pub(super) fn render(
     let mut short_blocks: Vec<String> = Vec::new();
     let mut used_short = 0usize;
     for s in older_cands.iter().rev() {
-        let line = format_short(id, s, end_ts);
+        let line = format_short(s, end_ts);
         if used_short + line.len() > avail_for_short {
             break;
         }

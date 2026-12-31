@@ -156,9 +156,8 @@ fn past(spec: &Spec) -> io::Result<Past> {
             // A CLI that says it once for several messages (Claude's init): a step starts the next.
             Some("tool") => {
                 records::begin(&mut p.turns, &mut waiting, &mut running);
-                records::on_turn_event(&mut p.turns, "tool", item["parent"].is_null());
             }
-            Some("unanswered") => records::on_turn_event(&mut p.turns, "unanswered", true),
+            Some("unanswered") => records::on_unanswered(&mut p.turns),
             // A turn a stop cut is the carry-on's to answer; the user's Stop or Pause stopped it.
             Some("turn_end") if running || !waiting.is_empty() => {
                 records::begin(&mut p.turns, &mut waiting, &mut running);

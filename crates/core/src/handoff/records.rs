@@ -6,7 +6,8 @@ use super::estimate::tokens;
 #[derive(Default)]
 pub(super) struct Turn {
     pub took: Vec<String>,
-    /// Its turn-ending real reply (non-commentary, non-NO_REPLY, with no tool call after it).
+    /// Its last real text (non-commentary, non-NO_REPLY); cleared on NO_REPLY, `unanswered`, or any
+    /// non-`done` turn end so only a `done` turn holds a turn-ending reply.
     pub reply: Option<usize>,
     /// True when the turn's last agent text was `NO_REPLY` (or `unanswered`).
     pub ended_silent: bool,
@@ -48,15 +49,11 @@ pub(super) fn on_agent(
     }
 }
 
-/// Clears `reply` when a top-level tool starts (prior text was mid-turn) or marks silent on `unanswered`.
-pub(super) fn on_turn_event(turns: &mut [Turn], kind: &str, top_level: bool) {
+/// Marks the running turn silent when the agent ended without a visible answer.
+pub(super) fn on_unanswered(turns: &mut [Turn]) {
     if let Some(t) = turns.last_mut() {
-        if kind == "tool" && top_level {
-            t.reply = None;
-        } else if kind == "unanswered" {
-            t.reply = None;
-            t.ended_silent = true;
-        }
+        t.reply = None;
+        t.ended_silent = true;
     }
 }
 

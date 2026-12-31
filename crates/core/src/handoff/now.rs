@@ -1,24 +1,26 @@
 //! `brigadier now`: live single-page factual state of the caller's own session (plus `--json`).
-//! Reuses `past()`, `state`, `note`, `board`, `open`, `repos`, `pointers`, and `live` with zero
-//! verdicts or hardcoded command rules.
+//! Reuses `past()`, `state`, `note`, `board`, `open`, `repos`, and `pointers` with zero verdicts
+//! or hardcoded command rules.
 
 mod state;
 pub(super) mod steps;
 
 use super::records::{key, real_reply};
-use super::skeleton::{peer_body, words};
-use super::text::{clock, snap_head};
-use super::{Past, note, pointers};
+use super::skeleton::{peer_body, strip_worker_boilerplate, words};
+use super::text::{clock, head, snap_head};
+use super::{Past, pointers};
 use crate::{Spec, fold::Fold};
 use serde_json::{Value, json};
 use std::io;
 
 /// Target character ceiling for a single `brigadier now` page.
-const PAGE_BUDGET: usize = 7_800;
+const PAGE_BUDGET: usize = 12_000;
 /// Uniform cut ceiling for the newest message (with explicit inline read pointer when longer).
 const NEWEST_CUT: usize = 1_500;
-/// Secondary newest user/lead message ceiling when a worker report or peer message came later.
-const USER_CUT: usize = 400;
+/// Preview length for each earlier incoming message since the last turn-ending reply.
+const MSG_LINE_CUT: usize = 120;
+/// Maximum earlier incoming messages listed before folding older ones into a count and range.
+const MAX_SINCE_MSGS: usize = 12;
 /// Reply excerpt ceiling on the `now` page (with explicit inline read pointer when longer).
 const REPLY_CUT: usize = 600;
 
@@ -36,8 +38,12 @@ fn cut_head(s: &str, max: usize, id: &str, at: &str) -> (String, bool) {
     )
 }
 
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 struct MsgInfo {
-    entry_idx: usize,
+    ord: (u8, u64),
     at: String,
     ts: u64,
     from: String,
@@ -79,27 +85,41 @@ fn turn_status(id: &str, p: &Past, at: &str) -> String {
     }
 }
 
-fn newest_incoming(spec: &Spec, p: &Past) -> Option<MsgInfo> {
+/// All incoming messages (user, peer, worker, user card answers) in chronological order.
+fn incoming_messages(spec: &Spec, p: &Past) -> Vec<MsgInfo> {
     let id = spec.id.as_str();
-    let entry_hit = p.entries.iter().enumerate().rfind(|(_, e)| {
-        (e.from == "user" && e.who.is_empty()) || matches!(e.from, "peer" | "worker")
-    });
-    let answer_hit = p
-        .answers
-        .iter()
-        .filter(|a| a.2.is_empty())
-        .max_by_key(|a| a.3);
-    if let Some(a) = answer_hit
-        && entry_hit.is_none_or(|(_, e)| a.3 > key(&e.at))
-    {
+    let mut out = Vec::new();
+    for e in &p.entries {
+        let is_user = e.from == "user" && e.who.is_empty();
+        if !is_user && !matches!(e.from, "peer" | "worker") {
+            continue;
+        }
+        let full = words(&spec.dir, e);
+        let (from, text) = match e.from {
+            "user" => ("user".into(), full),
+            "peer" => (
+                if e.who.is_empty() {
+                    "peer".into()
+                } else {
+                    format!("peer {}", e.who)
+                },
+                peer_body(&e.who, &full),
+            ),
+            _ => (format!("worker {}", e.who), full),
+        };
+        out.push(MsgInfo {
+            ord: key(&e.at),
+            at: e.at.clone(),
+            ts: e.ts,
+            from,
+            text: text.trim().to_string(),
+            turn_status: turn_status(id, p, &e.at),
+        });
+    }
+    for a in p.answers.iter().filter(|a| a.2.is_empty()) {
         let ts = p.answered.get(&a.0).copied().unwrap_or(p.end);
-        let idx = p
-            .entries
-            .iter()
-            .position(|e| key(&e.at) > a.3)
-            .unwrap_or(p.entries.len());
-        return Some(MsgInfo {
-            entry_idx: idx,
+        out.push(MsgInfo {
+            ord: a.3,
             at: a.0.clone(),
             ts,
             from: "user answer".into(),
@@ -107,87 +127,8 @@ fn newest_incoming(spec: &Spec, p: &Past) -> Option<MsgInfo> {
             turn_status: turn_status(id, p, &a.0),
         });
     }
-    let (idx, e) = entry_hit?;
-    let full = words(&spec.dir, e);
-    let (from, text) = match e.from {
-        "user" => ("user".into(), full),
-        "peer" => (
-            if e.who.is_empty() {
-                "peer".into()
-            } else {
-                format!("peer {}", e.who)
-            },
-            peer_body(&e.who, &full),
-        ),
-        _ => (format!("worker {}", e.who), full),
-    };
-    Some(MsgInfo {
-        entry_idx: idx,
-        at: e.at.clone(),
-        ts: e.ts,
-        from,
-        text: text.trim().to_string(),
-        turn_status: turn_status(id, p, &e.at),
-    })
-}
-
-fn newest_user_or_lead(spec: &Spec, p: &Past, skip_at: &str) -> Option<(String, MsgInfo)> {
-    let id = spec.id.as_str();
-    let lead = note::lead(spec);
-    let label = if lead.is_some() {
-        "Newest lead message"
-    } else {
-        "Newest user message"
-    };
-    let entry_hit = p.entries.iter().enumerate().rfind(|(_, e)| {
-        (e.from == "user" && e.who.is_empty())
-            || (e.from == "peer" && lead.as_deref().is_some_and(|l| l == e.who))
-    });
-    let answer_hit = p
-        .answers
-        .iter()
-        .filter(|a| a.2.is_empty())
-        .max_by_key(|a| a.3);
-    let info = if let Some(a) = answer_hit
-        && entry_hit.is_none_or(|(_, e)| a.3 > key(&e.at))
-    {
-        let ts = p.answered.get(&a.0).copied().unwrap_or(p.end);
-        let idx = p
-            .entries
-            .iter()
-            .position(|e| key(&e.at) > a.3)
-            .unwrap_or(p.entries.len());
-        MsgInfo {
-            entry_idx: idx,
-            at: a.0.clone(),
-            ts,
-            from: "user answer".into(),
-            text: a.1.trim().to_string(),
-            turn_status: turn_status(id, p, &a.0),
-        }
-    } else {
-        let (idx, e) = entry_hit?;
-        let full = words(&spec.dir, e);
-        let text = if e.from == "peer" {
-            peer_body(&e.who, &full)
-        } else {
-            full
-        };
-        let from = if e.from == "peer" {
-            format!("lead {}", e.who)
-        } else {
-            "user".into()
-        };
-        MsgInfo {
-            entry_idx: idx,
-            at: e.at.clone(),
-            ts: e.ts,
-            from,
-            text: text.trim().to_string(),
-            turn_status: turn_status(id, p, &e.at),
-        }
-    };
-    (info.at != skip_at).then(|| (label.into(), info))
+    out.sort_by_key(|m| m.ord);
+    out
 }
 
 fn identity_line(spec: &Spec, f: &Fold, p: &Past) -> (String, Value) {
@@ -228,10 +169,31 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
 
     let (head_line, session_json) = identity_line(spec, f, &p);
 
-    // 1. Newest message (+ newest user/lead message if a worker/peer message came later).
-    let newest = newest_incoming(spec, &p);
+    // Last reply that ended a `done` turn + any newer text written mid-turn.
+    let last_turn_reply_idx = p
+        .turns
+        .iter()
+        .rev()
+        .filter(|t| t.end == "done")
+        .find_map(|t| t.reply);
+    let last_reply_key = last_turn_reply_idx
+        .and_then(|i| p.entries.get(i))
+        .map(|e| key(&e.at));
+    let mid_start = last_turn_reply_idx.map_or(0, |r| r + 1);
+    let mid_turn_idx = p
+        .entries
+        .iter()
+        .enumerate()
+        .skip(mid_start)
+        .rev()
+        .find(|(_, e)| real_reply(e))
+        .map(|(i, _)| i);
+
+    // 1. Newest message + every earlier message since the last turn-ending reply.
+    let all_msgs = incoming_messages(spec, &p);
+    let newest = all_msgs.last();
     let mut msg_block = String::new();
-    let newest_json = if let Some(m) = &newest {
+    let newest_json = if let Some(m) = newest {
         let (shown, cut) = cut_head(&m.text, NEWEST_CUT, id, &m.at);
         msg_block += &format!(
             "Newest message ({}, {id}#{}, {} — {}):\n{shown}\n",
@@ -252,44 +214,57 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
         msg_block += "Newest message: none yet.\n";
         Value::Null
     };
-    let mut user_msg_json = Value::Null;
-    if let Some(m) = &newest
-        && let Some((label, um)) = newest_user_or_lead(spec, &p, &m.at)
-    {
-        let (shown, cut) = cut_head(&um.text, USER_CUT, id, &um.at);
-        msg_block += &format!(
-            "\n{label} ({id}#{}, {} — {}):\n{shown}\n",
-            um.at,
-            clock(um.ts, p.end),
-            um.turn_status
-        );
-        user_msg_json = json!({
-            "ref": format!("{id}#{}", um.at),
-            "from": um.from,
-            "ts": um.ts,
-            "turn_status": um.turn_status,
-            "text": shown,
-            "truncated": cut,
-        });
+
+    let since_others: Vec<&MsgInfo> = if let Some(nm) = newest {
+        all_msgs
+            .iter()
+            .filter(|m| m.at != nm.at && last_reply_key.is_none_or(|rk| m.ord > rk))
+            .collect()
+    } else {
+        vec![]
+    };
+    let mut since_msgs_json = Vec::new();
+    let mut omitted_msgs_json = Value::Null;
+    if !since_others.is_empty() {
+        let total = since_others.len();
+        let heading = match last_turn_reply_idx.and_then(|i| p.entries.get(i)) {
+            Some(r) => format!(
+                "\nEarlier messages since last turn-ending reply {id}#{} ({total} total):\n",
+                r.at
+            ),
+            None => format!("\nEarlier messages before newest (no turn-ending reply yet; {total} total):\n"),
+        };
+        msg_block += &heading;
+        let omit = total.saturating_sub(MAX_SINCE_MSGS);
+        if omit > 0 {
+            let (first_at, last_at) = (&since_others[0].at, &since_others[omit - 1].at);
+            let cmd = format!("brigadier read {id}#{first_at} --to {last_at}");
+            msg_block += &format!("({omit} earlier messages: `{cmd}`)\n");
+            omitted_msgs_json = json!({"count": omit, "from": format!("{id}#{first_at}"), "to": format!("{id}#{last_at}"), "read": cmd});
+        }
+        for m in &since_others[omit..] {
+            let clean_text = if m.from.starts_with("worker ") {
+                strip_worker_boilerplate(&m.text)
+            } else {
+                m.text.clone()
+            };
+            let preview = head(&one_line(&clean_text), MSG_LINE_CUT);
+            let when = clock(m.ts, p.end);
+            msg_block += &format!(
+                "- {id}#{} ({}, {when} — {}): {preview}\n",
+                m.at, m.from, m.turn_status
+            );
+            since_msgs_json.push(json!({
+                "ref": format!("{id}#{}", m.at),
+                "from": m.from,
+                "ts": m.ts,
+                "turn_status": m.turn_status,
+                "preview": preview,
+            }));
+        }
     }
 
     // 2. Last reply that ended a turn + any newer text written mid-turn.
-    let last_turn_reply_idx = p
-        .turns
-        .iter()
-        .rev()
-        .filter(|t| t.end == "done")
-        .find_map(|t| t.reply);
-    let mid_start = last_turn_reply_idx.map_or(0, |r| r + 1);
-    let mid_turn_idx = p
-        .entries
-        .iter()
-        .enumerate()
-        .skip(mid_start)
-        .rev()
-        .find(|(_, e)| real_reply(e))
-        .map(|(i, _)| i);
-
     let mut reply_block = String::new();
     let last_reply_json = if let Some(ri) = last_turn_reply_idx
         && let Some(e) = p.entries.get(ri)
@@ -328,15 +303,13 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
     });
     let (git_block, git_json) = state::render_git(spec, &p, was.as_deref());
 
-    // 4. Steps anchored on the last reply that ended a turn.
-    let (anchor_idx, anchor_label) = match (last_turn_reply_idx, &newest) {
-        (Some(r), Some(m)) if r + 1 < m.entry_idx => (
+    // 4. Steps anchored on the last reply that ended a turn (one rule for all cases).
+    let (anchor_idx, anchor_label) = match last_turn_reply_idx {
+        Some(r) => (
             r + 1,
             format!("since last turn-ending reply {id}#{}", p.entries[r].at),
         ),
-        (Some(_), Some(m)) => (m.entry_idx, format!("since {id}#{}", m.at)),
-        (Some(r), None) => (r + 1, format!("since {id}#{}", p.entries[r].at)),
-        (None, _) => (0, "in this session (no turn-ending reply yet)".into()),
+        None => (0, "in this session (no turn-ending reply yet)".into()),
     };
 
     let fixed_len = head_line.len()
@@ -346,7 +319,7 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
         + todo_block.len()
         + git_block.len()
         + 12;
-    let steps_budget = PAGE_BUDGET.saturating_sub(fixed_len).max(1_800);
+    let steps_budget = PAGE_BUDGET.saturating_sub(fixed_len).max(2_400);
     let (steps_block, steps_json, earlier_json) =
         steps::render(id, &p.steps, anchor_idx, &anchor_label, p.end, steps_budget);
 
@@ -357,7 +330,8 @@ pub fn now(spec: &Spec, f: &Fold) -> io::Result<Value> {
         "ok": true,
         "session": session_json,
         "newest_message": newest_json,
-        "newest_user_message": user_msg_json,
+        "messages_since_last_reply": since_msgs_json,
+        "earlier_messages_omitted": omitted_msgs_json,
         "last_reply": last_reply_json,
         "mid_turn_text": mid_reply_json,
         "steps": steps_json,
