@@ -2,6 +2,7 @@
 //! 20-block TF-IDF Epoch Map generation, and char-boundary-safe term-centered excerpting.
 
 use super::fts::{Row, is_talk, is_user};
+use crate::handoff::text::{snap_head_at, snap_head_bytes, snap_tail_at, snap_tail_bytes};
 use std::collections::HashMap;
 
 const STOP: &[&str] = &[
@@ -269,8 +270,8 @@ pub(super) fn center_excerpt(text: &str, terms: &[String], max_chars: usize) -> 
         let h = max_chars / 2;
         return format!(
             "{}\n...[middle omitted]...\n{}",
-            &txt[..floor_char(txt, h)],
-            &txt[ceil_char(txt, txt.len().saturating_sub(h))..]
+            snap_head_bytes(txt, h),
+            snap_tail_bytes(txt, h)
         );
     }
     occs.sort_unstable();
@@ -297,7 +298,7 @@ pub(super) fn center_excerpt(text: &str, terms: &[String], max_chars: usize) -> 
     if best_center < head_len + win_len / 2 {
         return format!(
             "{}\n...[truncated]...",
-            &txt[..floor_char(txt, max_chars.saturating_sub(20))]
+            snap_head_bytes(txt, max_chars.saturating_sub(20))
         );
     }
     let lo = best_center.saturating_sub(win_len / 2).max(head_len);
@@ -308,9 +309,13 @@ pub(super) fn center_excerpt(text: &str, terms: &[String], max_chars: usize) -> 
     } else {
         ""
     };
-    format!(
-        "{}\n...\n{}{suffix}",
-        &txt[..floor_char(txt, head_len)],
-        &txt[ceil_char(txt, lo)..floor_char(txt, hi)]
-    )
+    let mid_start = ceil_char(txt, lo);
+    let mid_end = floor_char(txt, hi);
+    let mid = snap_head_at(txt, mid_end);
+    let mid = if mid_start < mid.len() {
+        snap_tail_at(mid, mid_start)
+    } else {
+        ""
+    };
+    format!("{}\n...\n{mid}{suffix}", snap_head_bytes(txt, head_len))
 }

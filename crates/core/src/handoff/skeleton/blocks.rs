@@ -3,7 +3,7 @@
 
 use super::super::Past;
 use super::super::records::key;
-use super::super::text::head;
+use super::super::text::{snap_head, snap_tail};
 use super::fact::{Fact, FactOpen, Facts, LONG_FACT, report};
 use crate::Spec;
 use crate::archive::Entry;
@@ -20,7 +20,7 @@ pub(super) fn words(dir: &std::path::Path, e: &Entry) -> String {
     crate::archive::words(dir, e, usize::MAX)
 }
 
-/// `s` whole up to `max` characters, else its start and end around a pointer to it whole.
+/// `s` whole up to `max` characters, else its word/run-snapped start and end around a pointer.
 pub(super) fn clip(id: &str, e: &Entry, s: &str, max: usize) -> String {
     let s = s.trim_end();
     let n = s.chars().count();
@@ -28,13 +28,11 @@ pub(super) fn clip(id: &str, e: &Entry, s: &str, max: usize) -> String {
         return s.into();
     }
     let (a, b) = (max / 2, max / 4);
-    let end: String = s.chars().skip(n - b).collect();
-    let cut = n - a - b;
+    let start = snap_head(s, a);
+    let end = snap_tail(s, b);
+    let cut = n.saturating_sub(start.chars().count() + end.chars().count());
     let at = &e.at;
-    format!(
-        "{}\n...[truncated {cut} chars; full: brigadier read {id}#{at}]...\n{end}",
-        head(s, a).trim_end_matches('…')
-    )
+    format!("{start}\n...[truncated {cut} chars; full: brigadier read {id}#{at}]...\n{end}")
 }
 
 /// Strips Brigadier's `[From session …]` wrapper and wake instruction from a peer message.

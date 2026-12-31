@@ -1,6 +1,6 @@
 //! Depth-1 archived fact extraction and rendering for Section 2 of skeleton hand-off packets.
 
-use super::super::text::head;
+use super::super::text::{head, snap_head, snap_tail};
 use super::blocks::clean;
 use crate::archive::Entry;
 
@@ -203,8 +203,8 @@ pub(super) fn report(e: &Entry) -> FactOpen {
     }
 }
 
-/// `s` whole up to `max` characters, else its start and end around ` … `, so facts near the end of
-/// a long message or paste survive when Section 2 tightens.
+/// `s` whole up to `max` characters, else its start and end snapped to clean word/run boundaries
+/// around ` … `, so facts near the end survive without ever splitting inside a word or value.
 fn ends_inline(s: &str, max: usize) -> String {
     let n = s.chars().count();
     if n <= max {
@@ -216,9 +216,14 @@ fn ends_inline(s: &str, max: usize) -> String {
     let keep = max - 3;
     let a = (keep * 3) / 5;
     let b = keep - a;
-    let start: String = s.chars().take(a).collect();
-    let end: String = s.chars().skip(n - b).collect();
-    format!("{} … {}", start.trim_end(), end.trim_start())
+    let start = snap_head(s, a);
+    let end = snap_tail(s, b);
+    match (start.is_empty(), end.is_empty()) {
+        (true, true) => "…".into(),
+        (true, false) => format!("… {end}"),
+        (false, true) => format!("{start} …"),
+        (false, false) => format!("{start} … {end}"),
+    }
 }
 
 pub(super) enum FactOpen {

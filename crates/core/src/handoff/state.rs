@@ -101,15 +101,10 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
                 .find(|x| x.from == "agent" && !x.text.trim().is_empty())
         {
             let flat = prev.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let n = flat.chars().count();
-            let q = if n <= 240 {
+            let q = if flat.chars().count() <= 240 {
                 flat
             } else {
-                let tail: String = flat.chars().skip(n - 240).collect();
-                format!(
-                    "…{}",
-                    tail.split_once(' ').map_or(tail.as_str(), |(_, r)| r)
-                )
+                format!("…{}", super::text::snap_tail(&flat, 240))
             };
             how += &format!(", in reply to #{}: \"{q}\"", prev.at);
         }

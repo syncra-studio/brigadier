@@ -278,7 +278,7 @@ pub(super) fn failure(text: &str) -> String {
         }
         false
     };
-    let prefix_low = |l: &str| head(l, 120).to_lowercase();
+    let prefix_low = |l: &str| l[..l.floor_char_boundary(120)].to_lowercase();
     let generic_summary = |low: &str| {
         low.starts_with("traceback (most recent call last)")
             || low.starts_with("error: could not compile ")

@@ -3,35 +3,132 @@
 use std::path::Path;
 use std::process::Command;
 
-/// The first `max` characters, on a character boundary, marked where cut.
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF
+    )
+}
+
+/// Characters belonging to an unbroken word/identifier/number run when cutting space-free text.
+fn is_run_char(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+        || matches!(c, '_' | '-')
+        || c.is_numeric()
+        || (c.is_alphabetic() && !is_cjk(c))
+}
+
+/// Snaps a head cut at char boundary `at < s.len()` back to whitespace (or before a split
+/// alphanumeric run in space-free text) so a cut never leaves a half word or half value.
+pub(super) fn snap_head_at(s: &str, at: usize) -> &str {
+    if at >= s.len() {
+        return s;
+    }
+    if at == 0 {
+        return "";
+    }
+    let prefix = &s[..at];
+    if s[at..].starts_with(char::is_whitespace) || prefix.ends_with(char::is_whitespace) {
+        return prefix.trim_end();
+    }
+    if let Some(sp) = prefix.rfind(char::is_whitespace) {
+        return prefix[..sp].trim_end();
+    }
+    if prefix.chars().next_back().is_some_and(is_run_char)
+        && s[at..].chars().next().is_some_and(is_run_char)
+    {
+        return prefix.trim_end_matches(is_run_char);
+    }
+    prefix
+}
+
+/// Snaps a tail cut at char boundary `0 < at < s.len()` forward to whitespace (or past a split
+/// alphanumeric run in space-free text) so a cut never begins with a half word or half value.
+pub(super) fn snap_tail_at(s: &str, at: usize) -> &str {
+    if at == 0 {
+        return s;
+    }
+    if at >= s.len() {
+        return "";
+    }
+    let suffix = &s[at..];
+    if s[..at].ends_with(char::is_whitespace) || suffix.starts_with(char::is_whitespace) {
+        return suffix.trim_start();
+    }
+    if let Some(sp) = suffix.find(char::is_whitespace) {
+        return suffix[sp..].trim_start();
+    }
+    if s[..at].chars().next_back().is_some_and(is_run_char)
+        && suffix.chars().next().is_some_and(is_run_char)
+    {
+        return suffix.trim_start_matches(is_run_char);
+    }
+    suffix
+}
+
+/// Prefix of at most `max_chars` characters snapped back to a clean word/run boundary.
+pub(super) fn snap_head(s: &str, max_chars: usize) -> &str {
+    match s.char_indices().nth(max_chars) {
+        Some((at, _)) => snap_head_at(s, at),
+        None => s,
+    }
+}
+
+/// Suffix of at most `max_chars` characters snapped forward to a clean word/run boundary.
+pub(super) fn snap_tail(s: &str, max_chars: usize) -> &str {
+    let n = s.chars().count();
+    if n <= max_chars {
+        return s;
+    }
+    match s.char_indices().nth(n - max_chars) {
+        Some((at, _)) => snap_tail_at(s, at),
+        None => "",
+    }
+}
+
+/// Prefix of at most `max_bytes` bytes snapped back to a clean word/run boundary.
+pub(super) fn snap_head_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    snap_head_at(s, s.floor_char_boundary(max_bytes))
+}
+
+/// Suffix of at most `max_bytes` bytes snapped forward to a clean word/run boundary.
+pub(super) fn snap_tail_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    snap_tail_at(s, s.ceil_char_boundary(s.len() - max_bytes))
+}
+
+/// The first `max` characters, snapped back to a clean word/run boundary, marked where cut.
 pub(super) fn head(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
-        Some((at, _)) => format!("{}…", &s[..at]),
+        Some((at, _)) => format!("{}…", snap_head_at(s, at)),
         None => s.to_string(),
     }
 }
 
-/// The last `max` bytes, on a character boundary.
+/// The last `max` bytes, snapped forward to a clean word/run boundary.
 pub(super) fn tail(s: &str, max: usize) -> &str {
-    &s[s.ceil_char_boundary(s.len().saturating_sub(max))..]
+    snap_tail_bytes(s, max)
 }
 
-/// The first `max` bytes snapped back to a whole line (or word boundary if one line exceeds `max`).
+/// The first `max` bytes snapped back to a whole line (or word/run boundary if one line exceeds `max`).
 pub(super) fn head_lines(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
     }
-    let slice = &s[..s.floor_char_boundary(max)];
+    let at = s.floor_char_boundary(max);
+    let slice = &s[..at];
     if let Some(nl) = slice.rfind('\n') {
         return &s[..nl + 1];
     }
-    if let Some(sp) = slice.rfind(char::is_whitespace) {
-        return &s[..sp];
-    }
-    slice
+    snap_head_at(s, at)
 }
 
-/// The last `max` bytes snapped forward to a whole line (or word boundary if no newline fits).
+/// The last `max` bytes snapped forward to a whole line (or word/run boundary if no newline fits).
 pub(super) fn tail_lines(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
@@ -46,10 +143,7 @@ pub(super) fn tail_lines(s: &str, max: usize) -> &str {
     {
         return &slice[nl + 1..];
     }
-    if let Some(sp) = slice.find(char::is_whitespace) {
-        return slice[sp..].trim_start();
-    }
-    slice
+    snap_tail_at(s, at)
 }
 
 /// `ms` as the local clock, "21:13", with its weekday when that's another day than `end`'s.

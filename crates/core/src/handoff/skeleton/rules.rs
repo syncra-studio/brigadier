@@ -4,7 +4,7 @@
 //! physical window ceiling are the longest entries water-filled with explicit inline pointers.
 
 use super::super::estimate::tokens;
-use super::super::text::head;
+use super::super::text::{snap_head, snap_tail};
 use super::super::{Past, note, records};
 use super::blocks::{peer_body, words};
 use crate::Spec;
@@ -30,20 +30,18 @@ const DECISIONS_HEAD: &str = "\n## Decisions, rules, card answers & kept lines i
 const HEAD_NOTE: &str = "All user messages, lead/peer instructions, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
 Standing rules, decisions, corrections, and preferences remain in force; earlier answered one-off requests are historical context only.\n";
 
-/// Last `max` chars of `s` on one line, snapped forward to a word boundary when cut.
+/// Last `max` chars of `s` on one line, snapped forward to a word/run boundary when cut.
 fn end_quote(s: &str, max: usize) -> String {
     let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let n = flat.chars().count();
-    if n <= max {
+    if flat.chars().count() <= max {
         return flat;
     }
-    let tail: String = flat.chars().skip(n - max).collect();
-    let trimmed = tail.split_once(' ').map_or(tail.as_str(), |(_, r)| r);
-    format!("…{trimmed}")
+    format!("…{}", snap_tail(&flat, max))
 }
 
-/// Cuts `s` to `max` chars with a compact inline sign pointing to `tag`, returning `(text, cut)`.
-/// Never cuts silently and never returns a string longer than `s` itself.
+/// Cuts `s` to `max` chars snapped on both edges to word/run boundaries with a compact inline
+/// sign pointing to `tag`, returning `(text, cut)`. Never emits a half word or half value, never
+/// cuts silently, and never returns a string longer than `s` itself.
 fn cut_signed(s: &str, max: usize, tag: &str) -> (String, bool) {
     let s = s.trim_end();
     let n = s.chars().count();
@@ -52,14 +50,15 @@ fn cut_signed(s: &str, max: usize, tag: &str) -> (String, bool) {
     }
     let a = (max * 2 / 3).max(20);
     let b = (max / 3).min(n.saturating_sub(a + 1));
-    let cut = n.saturating_sub(a + b);
-    let start = head(s, a);
-    let start = start.trim_end_matches('…').trim_end();
-    let candidate = if b >= 14 {
-        let end: String = s.chars().skip(n - b).collect();
-        format!("{start} ...[+{cut}c; {tag}]... {end}")
-    } else {
-        format!("{start} ...[+{cut}c; {tag}]")
+    let start = snap_head(s, a);
+    let end = if b >= 14 { snap_tail(s, b) } else { "" };
+    let shown = start.chars().count() + end.chars().count();
+    let cut = n.saturating_sub(shown);
+    let candidate = match (start.is_empty(), end.is_empty()) {
+        (true, true) => format!("...[+{cut}c; {tag}]"),
+        (true, false) => format!("...[+{cut}c; {tag}]... {end}"),
+        (false, true) => format!("{start} ...[+{cut}c; {tag}]"),
+        (false, false) => format!("{start} ...[+{cut}c; {tag}]... {end}"),
     };
     if candidate.len() + 24 >= s.len() {
         return (s.to_string(), false);
@@ -100,7 +99,7 @@ impl Item {
                 if base.is_empty() {
                     format!(
                         "{} ...[pasted text truncated ({extra} chars); full: {}]",
-                        head(&self.body, PASTE_SOFT).trim_end_matches('…'),
+                        snap_head(&self.body, PASTE_SOFT),
                         self.pointer
                     )
                 } else {
