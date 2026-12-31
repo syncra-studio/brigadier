@@ -8,7 +8,6 @@ import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
 import { openSearch } from "../palette/palette";
-import { viewAt } from "../settings-panel/store";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { trailBlocked } from "./close-sheets";
@@ -228,17 +227,12 @@ export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: str
           <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" className="app-no-drag" onClick={toggleSidebar}>
             {open ? <Sidebar /> : <SidebarFloatingLeft />}
           </TooltipIconButton>
-          {/* Space and project settings go by their breadcrumb and Esc; the keys still walk the trail. */}
-          {!viewAt(hash) && (
-            <>
-              <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} className="app-no-drag ms-auto" disabled={!canStep(-1)} onClick={() => stepHistory(-1)}>
-                <ArrowLeft />
-              </TooltipIconButton>
-              <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} className="app-no-drag" disabled={!canStep(1)} onClick={() => stepHistory(1)}>
-                <ArrowRight />
-              </TooltipIconButton>
-            </>
-          )}
+          <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} className="app-no-drag ms-auto" disabled={!canStep(-1)} onClick={() => stepHistory(-1)}>
+            <ArrowLeft />
+          </TooltipIconButton>
+          <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} className="app-no-drag" disabled={!canStep(1)} onClick={() => stepHistory(1)}>
+            <ArrowRight />
+          </TooltipIconButton>
           <span inert={open} className="titlebar-search app-no-drag flex shrink-0">
             <TooltipIconButton look="strip" tooltip="Search" shortcut={keysOf("search")[0]} onClick={openSearch}>
               <MagnifyingGlassSearch />
