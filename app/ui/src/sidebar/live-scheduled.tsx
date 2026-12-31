@@ -4,11 +4,11 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { type Row, useDaemonProjects } from "../daemon";
 import { Chat, EyeOff, PauseCircle, PlayCircle, Plus } from "../icons";
-import { Clock } from "../icons/source";
 import { MenuArea, MenuButton, ScheduleItems as BriefItems } from "../scheduled/menus";
 import { editInPage, newSchedule, openRun, openScheduled } from "../scheduled/route";
 import { type Brief, useBriefs } from "../scheduled/state";
 import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
+import { PAGES } from "../shell/tab-kinds";
 import { pageOwner, useTabs } from "../shell/tab-store";
 import { placeOf } from "./drop";
 import { AutoFolder, openChat, QuietLine, WaitsMark } from "./live-parts";
@@ -47,7 +47,7 @@ function ScheduleItems({ schedule, latest }: { schedule: Schedule; latest?: Row 
         {schedule.on ? SCHEDULE_WORDS.pause : SCHEDULE_WORDS.resume}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => editInPage(schedule.id)}>
-        <Clock />
+        <PAGES.scheduled.icon className={PAGES.scheduled.ink} />
         {SCHEDULE_WORDS.edit}
       </DropdownMenuItem>
     </>
@@ -102,7 +102,7 @@ export function ScheduledFolder({ space }: { space: string }) {
       menu={
         <>
           <DropdownMenuItem onClick={() => openScheduled()}>
-            <Clock />
+            <PAGES.scheduled.icon className={PAGES.scheduled.ink} />
             {SCHEDULE_WORDS.open}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={newSchedule}>

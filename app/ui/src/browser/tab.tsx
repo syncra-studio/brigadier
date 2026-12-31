@@ -406,7 +406,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
               {shelfProfile !== null && <DownloadsButton {...shelfProps("downloads", shelfProfile)} />}
               {!peek && tab.driver && <ToChatButton owner={owner} />}
               {/* In a narrow pane of a split their room goes to the address. */}
-              <span className="contents @max-sm/browser-toolbar:hidden">
+              <span className="contents @max-new-tab/browser-toolbar:hidden">
                 {!peek ? (
                   <ProfileButton owner={owner} tab={tab} />
                 ) : (

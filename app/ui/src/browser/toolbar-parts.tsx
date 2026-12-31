@@ -26,7 +26,7 @@ import { tabOf } from "./windows";
 export function AddressLinks({ url, outside, resting }: { url: string; outside: string | null; resting: boolean }) {
   const button = {
     size: "icon-md",
-    className: cx("relative z-10 shrink-0 rounded-capsule @max-lg/browser-toolbar:hidden", resting && "opacity-0 group-hover/address:opacity-100 focus-visible:opacity-100"),
+    className: cx("relative z-10 shrink-0 rounded-capsule @max-new-tab/browser-toolbar:hidden", resting && "opacity-0 group-hover/address:opacity-100 focus-visible:opacity-100"),
     // Typing goes on after the click.
     onMouseDown: (event: MouseEvent) => event.preventDefault(),
   } as const;

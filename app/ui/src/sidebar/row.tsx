@@ -24,6 +24,7 @@ import { snoozedWords } from "../../../shared/snooze";
 import { PictureInPicture } from "../icons/note";
 import { useElsewhere } from "../windows/windows";
 import { useScheduledRun } from "../scheduled/store";
+import { PAGES } from "../shell/tab-kinds";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 /** What a dragged session row carries: its id, dropped among the pinned or in its own list to go there. */
@@ -244,7 +245,7 @@ export const SessionRowItem = memo(function SessionRowItem({
             {/* A pinned chat in its project's list, under its pin (iKtFT). */}
             {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             {/* A schedule's run: its Clock where a pinned row has its pin. */}
-            {!badged && !row.pinned && scheduled && <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
+            {!badged && !row.pinned && scheduled && <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />}
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>

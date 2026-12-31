@@ -4,10 +4,9 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
-import { ArrowLeft, ArrowRight, ChatCompose, Check, ExternalLink, FolderOpen, Plus, SettingsSlider, StickyNote, Trash, X } from "../icons";
+import { ArrowLeft, ArrowRight, ChatCompose, Check, ExternalLink, FolderOpen, Plus, SettingsSlider, Trash, X } from "../icons";
 import { SquarePlus } from "../icons/note";
 import { Folders, Tray } from "../icons/sidebar";
-import { Clock } from "../icons/source";
 import { newChat } from "../home/start";
 import { newNote } from "../notes/route";
 import { store } from "../onboarding/api";
@@ -15,6 +14,7 @@ import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { newSchedule } from "../scheduled/route";
 import { openSpace } from "../settings-panel/store";
+import { PAGES } from "../shell/tab-kinds";
 import { keysOf } from "../shortcuts";
 import { NewFolderItem } from "./folders";
 import { keepLeft, setSpaceHere, spaceHere } from "./here";
@@ -58,12 +58,12 @@ export function NewItems({ space, onNewSpace }: { space?: Space; onNewSpace: () 
         {keys("new-session")}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => newNote()}>
-        <StickyNote />
+        <PAGES.notes.icon className={PAGES.notes.ink} />
         New note
         {keys("new-note")}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={newSchedule}>
-        <Clock />
+        <PAGES.scheduled.icon className={PAGES.scheduled.ink} />
         New schedule
         {keys("new-schedule")}
       </DropdownMenuItem>
