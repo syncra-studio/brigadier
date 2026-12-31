@@ -52,15 +52,16 @@ fn paths(changes: &Value) -> Vec<String> {
         .collect()
 }
 
-/// An item's entry, if it says anything worth finding: the user's words, a worker's result,
-/// another session's message, the agent's text, a tool call and the files it changed, a failure.
-pub fn entry(item: &Value, at: String) -> Option<Entry> {
+/// An item's entry, if it says anything worth finding: the user's words (with structured parts
+/// rendered as the agent read them), a worker's result, another session's message, the agent's
+/// text, a tool call and the files it changed, a failure.
+pub fn entry(dir: &Path, item: &Value, at: String) -> Option<Entry> {
     let s = |k: &str| item[k].as_str().unwrap_or("");
     let (from, who, text, files): (&str, String, String, Vec<String>) = match s("kind") {
         // A control (a Stop, a model change) is no message; Brigadier's own (a hand-off) isn't the
         // user's. Their answer to a question is, but not one the night, a reviewer or a lead gave.
         "input" if item["control"].is_object() => {
-            let text = answer(item).filter(|_| item["control"]["by"].is_null())?;
+            let text = answer(dir, item).filter(|_| item["control"]["by"].is_null())?;
             ("user", String::new(), text, vec![])
         }
         "input" => match s("origin").split(':').collect::<Vec<_>>()[..] {
@@ -68,7 +69,8 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
             ["user"] => {
                 let shell = item["parts"]["shell"].is_string();
                 let who = if shell { "!" } else { "" };
-                ("user", who.into(), s("text").into(), vec![])
+                let body = crate::message::archived(dir, s("text"), &item["parts"], None);
+                ("user", who.into(), body, vec![])
             }
             // A merge suffix may follow: result:finished:<id>:merged=main.
             ["result", _, worker, ..] => ("worker", worker.into(), s("text").into(), vec![]),
@@ -123,10 +125,14 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
         out: String::new(),
         answer: item["control"].is_object(),
         asked: String::new(),
-        pasted: (item["parts"]["parts"].as_array().into_iter().flatten())
-            .filter(|p| p["kind"] == "paste")
-            .filter_map(|p| p["attachmentId"].as_str().map(String::from))
-            .collect(),
+        pasted: if item["control"].is_object() {
+            vec![]
+        } else {
+            (item["parts"]["parts"].as_array().into_iter().flatten())
+                .filter(|p| p["kind"] == "paste")
+                .filter_map(|p| p["attachmentId"].as_str().map(String::from))
+                .collect()
+        },
     })
 }
 
@@ -184,10 +190,10 @@ pub fn noted(item: &Value, at: &str) -> Option<Entry> {
 
 /// What `search` and `read` find under a reference: Brigadier's own line, a step's output, an
 /// entry, or an answer given for the user.
-pub fn found(item: &Value, at: String) -> Option<Entry> {
+pub fn found(dir: &Path, item: &Value, at: String) -> Option<Entry> {
     (noted(item, &at).or_else(|| returned(item, &at)))
-        .or_else(|| entry(item, at.clone()))
-        .or_else(|| answer_entry(item, at).filter(|e| e.from == "answer"))
+        .or_else(|| entry(dir, item, at.clone()))
+        .or_else(|| answer_entry(dir, item, at).filter(|e| e.from == "answer"))
 }
 
 /// A step's output that came back well, capped, so search finds what it returned; its reference
@@ -298,18 +304,9 @@ pub fn output(dir: &Path, at: &str) -> Option<(String, String)> {
     found.filter(|(_, o)| !o.trim().is_empty())
 }
 
-/// The user's answer to an agent's question, if `item` is one.
-pub fn answer(item: &Value) -> Option<String> {
-    let c = &item["control"];
-    if item["kind"] != "input" || c["kind"] != "answer" {
-        return None;
-    }
-    let given = (c["answers"].as_array().into_iter().flatten())
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let text = c["reply"].as_str().map_or(given, String::from);
-    Some(text).filter(|t| !t.trim().is_empty())
+/// The user's answer to an agent's question, if `item` is one, with draft parts rendered.
+pub fn answer(dir: &Path, item: &Value) -> Option<String> {
+    crate::message::answers::archived(dir, item, PASTE)
 }
 
 /// Lowercase text with its whitespace collapsed, for matching the user's words.
@@ -345,7 +342,7 @@ pub fn answered(dir: &Path, at: &str) -> Option<Entry> {
         if here == at {
             found = found
                 .take()
-                .or_else(|| Some(cards.on(item, answer_entry(item, here)?)));
+                .or_else(|| Some(cards.on(item, answer_entry(dir, item, here)?)));
         }
     })
     .ok()?;
@@ -359,7 +356,7 @@ pub fn answers_by(dir: &Path) -> Vec<Entry> {
     let _ = each(dir, |item, here| {
         cards.saw(item);
         if item["event"] == "overnight" {
-            all.extend(answer_entry(item, here).map(|e| cards.on(item, e)));
+            all.extend(answer_entry(dir, item, here).map(|e| cards.on(item, e)));
         }
     });
     all
@@ -379,13 +376,13 @@ pub fn decision(item: &Value) -> Option<String> {
     Some(format!("{title}. Why: {why}. The other option: {other}"))
 }
 
-fn answer_entry(item: &Value, at: String) -> Option<Entry> {
+fn answer_entry(dir: &Path, item: &Value, at: String) -> Option<Entry> {
     // Only the user's own is theirs: Overnight's, a reviewer's or a parent's says so (O50).
     let by = item["control"]["by"].as_str();
     let (from, who, text) = match decision(item) {
         Some(d) => ("decided", "overnight", d),
-        None if by.is_none() => ("user", "", answer(item)?),
-        None => ("answer", by.unwrap_or(""), answer(item)?),
+        None if by.is_none() => ("user", "", answer(dir, item)?),
+        None => ("answer", by.unwrap_or(""), answer(dir, item)?),
     };
     Some(Entry {
         at,
@@ -419,7 +416,7 @@ pub fn inherited(dir: &Path) -> Vec<Entry> {
     for (n, item) in crate::fork::before(dir).unwrap_or_default() {
         cards.saw(&item);
         if !summary(&item, &mut on) {
-            let e = found(&item, format!("i{n}")).map(|e| pasted(dir, e));
+            let e = found(dir, &item, format!("i{n}")).map(|e| pasted(dir, e));
             all.extend(e.map(|e| cards.on(&item, e)));
         }
     }
@@ -432,7 +429,7 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
     each(dir, |item, at| {
         cards.saw(item);
         if !summary(item, &mut on) {
-            all.extend(found(item, at).map(|e| cards.on(item, pasted(dir, e))));
+            all.extend(found(dir, item, at).map(|e| cards.on(item, pasted(dir, e))));
         }
     })?;
     Ok(all)

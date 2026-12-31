@@ -342,7 +342,8 @@ fn note(data: &Path, me: &str, id: &str, cap: usize) -> Result<Value, Value> {
 
 /// The items under a reference, whole and uncapped, written to the reader's own `tmp/`.
 fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
-    let items = match core::archive::items(&core::session_dir(data, id), at) {
+    let dir = core::session_dir(data, id);
+    let items = match core::archive::items(&dir, at) {
         Ok(items) if !items.is_empty() => items,
         Ok(_) => {
             return refuse(&format!(
@@ -358,7 +359,8 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
             "tool" if !s("command").is_empty() => s("command").to_string(),
             "tool" => s("input").to_string(),
             "tool_done" => s("output").to_string(),
-            "input" => core::archive::answer(item).unwrap_or_else(|| s("text").to_string()),
+            "input" => core::archive::answer(&dir, item)
+                .unwrap_or_else(|| core::message::archived(&dir, s("text"), &item["parts"], Some(usize::MAX))),
             "text" | "draw_page" => s("text").to_string(),
             "failed" => s("message").to_string(),
             _ if item["event"] == "summary" => s("text").to_string(),

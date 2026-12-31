@@ -45,8 +45,22 @@ fn reason(why: &str, from: &str, ahead: bool) -> String {
     }
 }
 
-/// Renders the starting text for a fresh conversation: intro lines, then `page` when `Some` (or
-/// the fallback order to run `brigadier now` when `None`), followed by `=== CURRENT INPUT ===`
+/// How much of `brigadier now` is inlined into the starting text.
+pub(super) enum Inlined<'a> {
+    /// None (render failed, or even page 1 did not fit): ask the agent to run `brigadier now` first.
+    None,
+    /// The whole unpaginated page is below: no need to run `brigadier now` first.
+    Whole(&'a str),
+    /// Pages 1..=`shown` of `total` are below: run `brigadier now --page {shown + 1}` first for the rest.
+    Partial {
+        body: &'a str,
+        shown: usize,
+        total: usize,
+    },
+}
+
+/// Renders the starting text for a fresh conversation: intro lines, then the inlined `now` body
+/// (whole, partial, or fallback order to run `brigadier now`), followed by `=== CURRENT INPUT ===`
 /// when a new message goes at the end.
 pub(super) fn start(
     spec: &Spec,
@@ -55,7 +69,7 @@ pub(super) fn start(
     pending: &str,
     ahead: bool,
     was: Option<&str>,
-    page: Option<&str>,
+    page: Inlined<'_>,
 ) -> String {
     let id = spec.id.as_str();
     let mut out = format!(
@@ -68,21 +82,37 @@ pub(super) fn start(
             spec.cwd
         );
     }
+    let search_lines = format!(
+        "For older talk or full records, use `brigadier search \"<1-3 words>\" --in {id}` or `brigadier read {id}#<n> [{id}#<m> ...]` (`--raw` on one ref for uncut output); the newest word on a thing wins.\n\
+         Lost, back after a long wait, or after your CLI compacted: run `brigadier now` again.\n"
+    );
     match page {
-        Some(body) => {
+        Inlined::Whole(body) => {
             out += &format!(
                 "\nBelow is what `brigadier now` shows, taken at this moment — you do not need to run `brigadier now` first.\n\
-                 For older talk or full records, use `brigadier search \"<1-3 words>\" --in {id}` or `brigadier read {id}#<n> [{id}#<m> ...]` (`--raw` on one ref for uncut output); the newest word on a thing wins.\n\
-                 Lost, back after a long wait, or after your CLI compacted: run `brigadier now` again.\n\
+                 {search_lines}\
                  Carry on with the next step, as the same agent would have.\n\n"
             );
             out += body;
         }
-        None => {
+        Inlined::Partial { body, shown, total } => {
+            let range = if shown == 1 {
+                format!("Page 1 of {total} of `brigadier now` is below")
+            } else {
+                format!("Pages 1 to {shown} of {total} of `brigadier now` are below")
+            };
+            let next = shown + 1;
+            out += &format!(
+                "\n{range}, taken at this moment; run `brigadier now --page {next}` first to read the rest.\n\
+                 {search_lines}\
+                 Then carry on with the next step, as the same agent would have.\n\n"
+            );
+            out += body;
+        }
+        Inlined::None => {
             out += &format!(
                 "\nBefore anything else, run `brigadier now` — it holds where this session stands right now, the user's decisions, rules, answers and kept lines, your open to-dos, recent talk, and the last steps.\n\
-                 For older talk or full records, use `brigadier search \"<1-3 words>\" --in {id}` or `brigadier read {id}#<n> [{id}#<m> ...]` (`--raw` on one ref for uncut output); the newest word on a thing wins.\n\
-                 Lost, back after a long wait, or after your CLI compacted: run `brigadier now` again.\n\
+                 {search_lines}\
                  Then carry on with the next step, as the same agent would have.\n"
             );
         }
@@ -97,6 +127,7 @@ pub(super) fn start(
 /// cap and the next model's renewal line (`rebirth::room_line`). Otherwise splits `full` into the
 /// next agent's standard pages, saves them for `--page N`, includes as many whole pages from page
 /// 1 as fit, and appends one explicit line naming the omitted pages and `brigadier now --page N`.
+/// When even page 1 does not fit, falls back to the standard `Inlined::None` intro.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fit_page(
     spec: &Spec,
@@ -109,7 +140,7 @@ pub(super) fn fit_page(
     was: Option<&str>,
     full: &str,
 ) -> String {
-    let whole = start(spec, why, from, pending, ahead, was, Some(full));
+    let whole = start(spec, why, from, pending, ahead, was, Inlined::Whole(full));
     let adapter = crate::adapters::get(to.backend);
     let max_bytes = adapter.and_then(|a| a.prompt_bytes());
     let shell_bytes = adapter.map_or(24_000, |a| a.shell_output_bytes());
@@ -137,7 +168,6 @@ pub(super) fn fit_page(
 
     let raw = super::now::split_pages(full, shell_bytes);
     let total = raw.len();
-    super::now::save_cached_pages(spec, shell_bytes, &super::now::add_banners(raw.clone()));
     for k in (1..total).rev() {
         let left = total - k;
         let noun = if left == 1 { "page" } else { "pages" };
@@ -149,17 +179,23 @@ pub(super) fn fit_page(
             "\n({left} more {noun} of {total} omitted to fit this conversation's limit; run `brigadier now --page {}` to read the rest.)\n",
             k + 1
         );
-        let cand = start(spec, why, from, pending, ahead, was, Some(&body));
+        let cand = start(
+            spec,
+            why,
+            from,
+            pending,
+            ahead,
+            was,
+            Inlined::Partial {
+                body: &body,
+                shown: k,
+                total,
+            },
+        );
         if fits(&cand) {
+            super::now::save_cached_pages(spec, shell_bytes, &super::now::add_banners(raw));
             return cand;
         }
     }
-    let note = if total > 1 {
-        format!(
-            "(All {total} pages of `brigadier now` were omitted to fit this conversation's limit; run `brigadier now` to read from page 1.)\n"
-        )
-    } else {
-        "(The `brigadier now` page was omitted to fit this conversation's limit; run `brigadier now` to read it.)\n".into()
-    };
-    start(spec, why, from, pending, ahead, was, Some(&note))
+    start(spec, why, from, pending, ahead, was, Inlined::None)
 }

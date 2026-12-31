@@ -31,8 +31,9 @@ use store::{fold_into, load, open_db, reset};
 
 /// Bumped with any change to the tables. Together with the normaliser's version it decides
 /// whether `index.db` is still ours, or is rebuilt from the logs.
+/// 12: index composer parts as the agent reads them (picks, quotes, design comments, elements).
 /// 11: porter stemmer on FTS5 + larger tool output indexing cap (10: keeps/outputs/answers/pastes).
-const SCHEMA: i64 = 11;
+const SCHEMA: i64 = 12;
 /// Longer than the watchdog's TERM, wait, KILL, wait (2 s), so it always goes first.
 const SWEEP_AFTER_MS: u64 = 3_000;
 /// A pass with sessions never folded returns after this much work, so their rows show as they come.

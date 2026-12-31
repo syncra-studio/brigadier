@@ -226,8 +226,9 @@ pub(super) fn authors(spec: &core::Spec) -> Vec<Value> {
 /// What its parent or the user asked it after `since` (ms).
 fn asked_since(data: &Path, wid: &str, l: &Link, since: u64) -> String {
     let mut asked = vec![];
-    let _ = core::read(&core::session_dir(data, wid), |i| {
-        let e = core::archive::entry(i, String::new());
+    let dir = core::session_dir(data, wid);
+    let _ = core::read(&dir, |i| {
+        let e = core::archive::entry(&dir, i, String::new());
         asked.extend(e.filter(|e| e.from == "user" || (e.from == "peer" && e.who == l.parent)));
     });
     let words: Vec<String> = (asked.iter())

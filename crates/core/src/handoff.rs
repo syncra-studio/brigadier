@@ -146,7 +146,7 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
         let cid = |k: &str| item[k].as_str().unwrap_or("").to_string();
         match item["kind"].as_str() {
             Some("input") if c["kind"] == "answer" => {
-                if let Some(text) = archive::answer(item) {
+                if let Some(text) = archive::answer(dir, item) {
                     let by = c["by"].as_str().unwrap_or("").to_string();
                     given.insert(cid("cid"), (at.clone(), text, by, item["ack"] == true));
                     p.answered.insert(at.clone(), ts);
@@ -196,7 +196,7 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
         }
         let before = p.entries.len();
         // Answers come only by the delivered path above [D55].
-        let entry = archive::entry(item, at.clone()).filter(|e| !e.answer);
+        let entry = archive::entry(dir, item, at.clone()).filter(|e| !e.answer);
         match entry.as_ref().map(|e| e.from) {
             Some("user" | "worker" | "peer") => {
                 records::took(&mut p.turns, &mut waiting, running, &at)
@@ -290,7 +290,15 @@ pub fn build(
                 "brigadier handoff: couldn't build now page for {}: {e}",
                 spec.id
             );
-            skeleton::start(spec, why, from, pending, ahead, was.as_deref(), None)
+            skeleton::start(
+                spec,
+                why,
+                from,
+                pending,
+                ahead,
+                was.as_deref(),
+                skeleton::Inlined::None,
+            )
         }
     }
 }

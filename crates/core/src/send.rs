@@ -275,11 +275,17 @@ fn sent(
             effort: run.effort.as_deref(),
         };
         let sent = crate::switch::forked(spec, f, to, text, ahead, skip_cid);
-        // Ahead of a command, its reply kept out as a pick's is [D219].
-        (
-            ahead.then(|| json!({"why": "forked", "fresh": true, "quiet": true})),
-            sent,
-        )
+        // Record `sent` so `lull_line` and `began_past` know Brigadier started this conversation
+        // from a hand-off; ahead of a command, its reply is kept out as a pick's is [D219].
+        let mut change = json!({
+            "why": "forked",
+            "fresh": true,
+            "sent": crate::handoff::estimate::tokens(&sent),
+        });
+        if ahead {
+            change["quiet"] = true.into();
+        }
+        (Some(change), sent)
     } else {
         (None, text.to_string())
     };

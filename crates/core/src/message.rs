@@ -12,6 +12,13 @@ pub use again::again;
 
 use crate::{Spec, check_id, data_of, session_dir};
 pub use chips::{kept, typed_in};
+
+/// Renders a logged message's composer `parts` as the agent read it, falling back to `text` when
+/// there are no structured parts. `paste_cap`: `None` leaves pastes to `archive::words`; `Some(n)`
+/// inlines each paste up to `n` characters.
+pub fn archived(dir: &Path, text: &str, parts: &Value, paste_cap: Option<usize>) -> String {
+    chips::archived_parts(dir, parts, paste_cap).unwrap_or_else(|| text.to_string())
+}
 use serde_json::Value;
 use std::fs;
 use std::io;
@@ -214,7 +221,6 @@ fn compose_on(
     for part in parts["parts"].as_array().into_iter().flatten() {
         let label = part["label"].as_str().unwrap_or("");
         match (part["kind"].as_str(), part["type"].as_str()) {
-            (None, _) => agent += part.as_str().unwrap_or(""),
             (Some("mention"), Some("chat")) => {
                 agent += label;
                 notes.push(conversation(
@@ -280,20 +286,12 @@ fn compose_on(
                 agent += label;
                 notes.push(format!("[mentions the {kind} {label}]"));
             }
-            (Some("image"), _) => {
-                // Its path too, so a lead can hand it to a worker that edits images [D298].
-                if let Some(path) = file(part["attachmentId"].as_str().unwrap_or("")) {
-                    agent += &chips::image(path, &mut images);
-                }
-            }
             (Some("paste"), _) => {
                 if let Some(path) = file(part["attachmentId"].as_str().unwrap_or("")) {
                     agent += &fs::read_to_string(path)?;
                 }
             }
-            (Some("pick"), _) => agent += &chips::pick(part, &parts, file, &mut images),
-            (Some("element" | "design" | "quote"), _) => agent += &chips::element(part, &agent),
-            _ => agent += label,
+            _ => chips::append_part(&mut agent, part, &parts, file, &mut images),
         }
     }
     notes.extend(chips::board(spec, &parts));

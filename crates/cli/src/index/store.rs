@@ -127,7 +127,7 @@ pub(super) fn fold_into(
     let folded = core::fold_from(dir, Folded::clone(&e.done), |item| {
         rewound |= item["kind"] == "note" && item["event"] == "rewound";
         let skip = core::archive::summary(item, &mut summary);
-        let entry = core::archive::found(item, core::archive::at(item)).filter(|_| !skip);
+        let entry = core::archive::found(dir, item, core::archive::at(item)).filter(|_| !skip);
         // A first message of no words is no entry, but still titles by what it carries; never a
         // control answer (e.g. a question-card click).
         let is_control = item["control"].is_object();
@@ -140,7 +140,7 @@ pub(super) fn fold_into(
             && !is_control
             && (bare || entry.as_ref().is_some_and(|e| e.from == "user"))
         {
-            let text = entry.as_ref().map_or("", |e| e.text.as_str());
+            let text = item["text"].as_str().unwrap_or("");
             let sent = [core::message::sent(dir)];
             title = crate::title::of(text, &item["parts"], &sent);
         }

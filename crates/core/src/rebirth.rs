@@ -175,12 +175,14 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
     c["used"].as_u64().is_some_and(|u| u >= line(spec, f)) && !began_past(spec, f)
 }
 
-/// A conversation that already began at or past its line: starting over can't make it smaller
-/// [D88], so it's neither renewed nor compacted by Brigadier, however its cycle went; its CLI's
-/// own compaction at the ceiling is the net.
+/// A conversation Brigadier itself started with a hand-off (`sent` recorded) that already began
+/// at or past its line: starting over again can't make it smaller [D88], so it isn't renewed in a
+/// loop; its CLI's own compaction at the ceiling is the net. Native forks, imported chats, and
+/// resumed conversations have no `sent` and still renew once.
 fn began_past(spec: &Spec, f: &Fold) -> bool {
     f.context
         .as_ref()
+        .filter(|c| c["sent"].is_u64())
         .and_then(|c| c["start"].as_u64())
         .is_some_and(|s| s >= line(spec, f))
 }

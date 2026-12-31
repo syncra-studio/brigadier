@@ -299,8 +299,13 @@ impl Fold {
                 self.convs.insert((to.into(), account.into(), id.clone()));
             }
         } else if switch["why"] == "forked" {
-            // A fork's hand-off ahead of a command begins its own conversation: one switch more (D219).
+            // A fork's hand-off begins its own conversation: one switch more (D219), and keeps
+            // `sent` so `lull_line` and `began_past` know Brigadier started it from a hand-off.
             self.generation += 1;
+            if switch["fresh"] == true {
+                let sent = json!({"sent": switch["sent"]});
+                self.context = switch["sent"].is_u64().then_some(sent);
+            }
         }
         if item["origin"] == "summary" {
             // A failed one's retry serves the same turn [session-design-research D113].
