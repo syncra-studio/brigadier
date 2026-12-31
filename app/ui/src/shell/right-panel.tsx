@@ -219,9 +219,11 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
           )}
           {/* A device in it has its own Close, in its picker. */}
           {(shown === "files" || (shown === "device" && !devices.tabs.length)) && (
-            <TooltipIconButton look="bar" tooltip="Close side" shortcut={keysOf("right-panel")[0]} className="absolute end-2.5 top-2.5" onClick={() => (setPanelOpen(owner, false), setFloating(owner, false))}>
-              <X />
-            </TooltipIconButton>
+            <span className="absolute end-2.5 top-2.5">
+              <TooltipIconButton look="bar" tooltip="Close side" shortcut={keysOf("right-panel")[0]} onClick={() => (setPanelOpen(owner, false), setFloating(owner, false))}>
+                <X />
+              </TooltipIconButton>
+            </span>
           )}
         </div>
       </div>
