@@ -37,8 +37,8 @@ pub(super) struct State {
     seen: HashSet<String>,
     newest: String,
     busy: bool,
-    /// The user stopped the turn: a subagent it was still starting is stopped too.
-    stopped: bool,
+    /// The user's Stop, till the next message.
+    stop: child::Stop,
     /// The session's permission rules as its server last took them.
     pub(super) rules: Value,
     /// Those of them the user's own settings hold.
@@ -113,8 +113,8 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     // What waits in its inbox goes back to the strip before the Stop, never run after it.
     if c["interrupt"] == true {
         inbox::withdraw(server, state);
-        state.lock().unwrap().stopped = true;
     }
+    child::told(state, c);
     // A steer that goes with an answer joins the session that asked, a subagent's its own.
     let own = || state.lock().unwrap().session.clone();
     let session = c["session"].as_str().map_or_else(own, String::from);
@@ -302,9 +302,9 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
     let mut st = state.lock().unwrap();
     let d = &v["data"];
     let kind = v["type"].as_str().unwrap_or("").to_string();
-    if child::late(&mut st, &kind, d) {
+    if let Some(starts) = child::late(&mut st, &kind, d) {
         drop(st);
-        return child::interrupt(server, d["sessionID"].as_str().unwrap_or(""));
+        return child::interrupt(server, d["sessionID"].as_str().filter(|_| starts));
     }
     match kind.as_str() {
         "permission.asked"
@@ -492,6 +492,5 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
 
 fn busy(st: &mut State, busy: bool, v: Value) {
     st.busy = busy;
-    st.stopped &= !busy;
     say(v);
 }
