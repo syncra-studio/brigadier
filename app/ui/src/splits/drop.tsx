@@ -8,9 +8,10 @@ import { heldLabel } from "../sidebar/held";
 import { held, ROW_DRAG } from "../sidebar/row";
 import { splitsNow, useSpaces } from "../sidebar/spaces";
 import { chatOf, chatsOf, isGroup, panesOf, type Split } from "../../../shared/splits";
-import { aim, type Area, around, blockRect, canSplit, hasRoom, land, making, rectOf, slotOf, type Spot, spotAt, tabHeld, within } from "./layout";
+import { aim, type Area, around, blockRect, canSplit, filled, hasRoom, land, making, rectOf, type Spot, spotAt, tabHeld, within } from "./layout";
 
-type Over = Area & { id: string; whole: boolean; title: string; space: string; beside: string };
+/** `room`: the split's, for a part, whose block may grow past where it was. */
+type Over = Area & { id: string; whole: boolean; title: string; space: string; beside: string; room?: DOMRect | undefined };
 const FULL = "A split holds four sessions";
 
 /** The room what's taken up can land in, before the panes there make way: for a session the main area, a split's or what one
@@ -25,7 +26,7 @@ function areaFor(split: Split | undefined, open: string, moving: { id: string; w
   const box = split ? seen(whole ? "[data-slot=split-panes]" : parts)[0] : cards[0];
   if (!beside || !box || !cards.length) return null;
   const at = { id, whole, title, space, beside, left: box.left, width: box.width };
-  return whole ? { ...at, top: 0, height: box.bottom, strip: Math.min(...cards.map((each) => each.top)) } : { ...at, top: box.top, height: box.height, strip: 0 };
+  return whole ? { ...at, top: 0, height: box.bottom, strip: Math.min(...cards.map((each) => each.top)) } : { ...at, top: box.top, height: box.height, strip: 0, room: split && seen("[data-slot=split-panes]")[0] };
 }
 
 /**
@@ -36,6 +37,7 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
   const [area, setArea] = useState<Over | null>(null);
   const to = aim.use();
   const tab = tabHeld.use();
+  const fills = filled.use();
   const { ofRow } = useSpaces();
   const latest = useRef({ id, split, ofRow });
   latest.current = { id, split, ofRow };
@@ -82,15 +84,23 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
   }, [tab, area]);
   if (!area) return null;
   const next = to && making(layout, area, to.spot);
-  const slot = next && rectOf(next, slotOf(area));
-  const at = slot && (area.whole ? slot : within(slot, blockRect(next, chatOf(area.id))));
+  const block = next && blockRect(next, chatOf(area.id));
+  const at = block && (area.whole ? block : within(rectOf(next, area.id), block));
+  const place = at && (
+    <div data-x={at.x} data-y={at.y} data-w={at.w} data-h={at.h} data-whole={area.whole || undefined} className="split-place split-slot pointer-events-none flex">
+      <span className="min-w-0 flex-1 truncate rounded-content-card px-4 py-3 text-label font-medium text-foreground">{area.title}</span>
+    </div>
+  );
+  // Its block fills the main area all along if it did.
+  const its = block && fills?.split === split?.id && !fills?.part ? { x: 0, y: 0, w: 1, h: 1 } : block;
+  const box = area.room ?? area;
   return createPortal(
     <div
-      className={cx("split-drop fixed z-60!", !area.whole && "split-parts", tab && "pointer-events-none")}
-      data-left={area.left}
-      data-top={area.top}
-      data-width={area.width}
-      data-height={area.height}
+      className={cx("split-drop fixed z-60!", !area.whole && !area.room && "split-parts", tab && "pointer-events-none")}
+      data-left={box.left}
+      data-top={box.top}
+      data-width={box.width}
+      data-height={box.height}
       onDragOver={(event) => {
         if (full) return heldLabel.set(FULL);
         event.preventDefault();
@@ -104,10 +114,14 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
         end();
       }}
     >
-      {at && (
-        <div data-x={at.x} data-y={at.y} data-w={at.w} data-h={at.h} data-whole={area.whole || undefined} className="split-place split-slot pointer-events-none flex">
-          <span className="min-w-0 flex-1 truncate rounded-content-card px-4 py-3 text-label font-medium text-foreground">{area.title}</span>
+      {area.room && its ? (
+        // As its block stands in panes.tsx: the parts under their bar.
+        <div data-x={its.x} data-y={its.y} data-w={its.w} data-h={its.h} className="split-place flex flex-col">
+          <div className="-mb-1 h-tab-bar shrink-0" />
+          <div className="split-parts relative min-h-0 flex-1">{place}</div>
         </div>
+      ) : (
+        place
       )}
       {tab && over && full && (
         <span data-x={`${tab.x}px`} data-y={`${tab.y}px`} className="sidebar-held pointer-events-none fixed z-popup flex max-w-48 items-center rounded-control bg-popover px-2 py-1 text-xs shadow-overlay">

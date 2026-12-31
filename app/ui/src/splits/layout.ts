@@ -34,8 +34,6 @@ export type Spot = { beside: string | null; side: Side };
 export type Rect = { x: number; y: number; w: number; h: number };
 /** The line after a node of a row or column, that node by its `path` and where it starts, in thousandths; `chat`: inside its block. */
 export type Gap = Rect & { dir: "row" | "col"; path: number[]; from: number; chat?: string };
-/** Stands for what's dragged, where it would land: a session, or a part in its chat's block. */
-export const slotOf = ({ id, whole }: Moving): string => (whole ? "" : paneOf(chatOf(id), ""));
 
 export const splitOf = (splits: readonly Split[], id: string | null): Split | undefined => splits.find((each) => panesOf(each.layout).includes(id!));
 export const isFull = (split: Split | undefined): boolean => split !== undefined && panesOf(split.layout).length >= SPLIT_MOST;
@@ -145,8 +143,8 @@ export function around(layout: SplitNode, { id, whole }: Moving): SplitNode {
 function placed(layout: SplitNode, moving: Moving, as: SplitNode, spot?: Spot): SplitNode {
   const chat = chatOf(moving.id);
   const base = around(layout, moving);
-  const mark = slotOf(moving);
   if (moving.whole) {
+    const mark = "";
     const next = place(base, mark, spot ?? roomIn(drawn(base).panes));
     return fit(withBlocks(next, (one) => (one === mark ? as : blockOf(layout, one as string))));
   }
@@ -180,8 +178,11 @@ export function spotAt(layout: SplitNode, { left, top, width, height, strip }: A
   return { beside: pane.id, side: nearest(px - x0, py - y0, (pane.x + pane.w) * width - px, (pane.y + pane.h) * height - py).side };
 }
 
-/** `layout` as it would be with what's moving dropped at `spot`, its slot in its place. */
-export const making = (layout: SplitNode, moving: Moving, spot: Spot): SplitNode => placed(layout, moving, slotOf(moving), spot);
+/** What lands of what's moving: its session's block as it stands, or the one part. */
+const landing = (splits: readonly Split[], { id, whole }: Moving): SplitNode => (whole ? blockOf(splitOf(splits, chatOf(id))?.layout ?? chatOf(id), chatOf(id)) : id);
+
+/** `layout` as it would be with what's moving dropped at `spot`. */
+export const making = (layout: SplitNode, moving: Moving, spot: Spot): SplitNode => placed(layout, moving, landing(splitsNow(), moving), spot);
 
 /** `layout` with the node at `path` `size` thousandths long, the one after it taking the rest of the two. */
 export function sized(layout: SplitNode, path: number[], size: number): SplitNode {
@@ -204,15 +205,17 @@ const save = (split: Split) => void change(...splitCommands.put(split), "Couldn'
  * one part of that; beside another, its whole session comes, its joined tabs with it. It's the one in front then.
  */
 export function join(splits: readonly Split[], space: string, id: string, beside: string, spot?: Spot): void {
-  const [chat, into, from] = [chatOf(id), splitOf(splits, beside), splitOf(splits, chatOf(id))];
+  const [chat, into] = [chatOf(id), splitOf(splits, beside)];
   const whole = chat !== chatOf(beside);
   if (!hasRoom(splits, id, beside)) return;
-  const layout = placed(into?.layout ?? beside, { id, whole }, whole && from ? blockOf(from.layout, chat) : whole ? chat : id, spot);
+  const layout = placed(into?.layout ?? beside, { id, whole }, landing(splits, { id, whole }), spot);
   // A preview's next file would take its place.
   const tab = tabOf(id);
   if (tab && rawOf(chat).tabs.some((each) => each.id === tab && each.preview)) keepTab(chat, tab);
   save(into ? { ...into, layout } : { id: newSplitId(), name: null, space, layout });
   if (whole || filled.get()?.part) filled.set(null);
+  // The chat's own part moved from under a tab that isn't joined comes forward too.
+  if (id === chat && !whole) selectTab(chat, CHAT);
   goTo(whole ? paneNow(chat) : id);
 }
 /** What's dragged is let go: it goes where it's aimed. */

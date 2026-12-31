@@ -3479,10 +3479,13 @@
   background: var(--color-fill);
   box-shadow: inset 0 0 0 1.5px var(--color-faint-foreground);
 }
-/* A lone chat gives it half its room, at the side it's held over; the side's cards stay past it. */
+/* A lone chat gives it the room it takes, half unless it's several parts, at the side it's held over; the side's cards stay past it. */
+[data-gives] {
+  --room: attr(data-gives-room type(<number>), 0.5);
+}
 [data-slot="tabbed-main"]:is([data-gives="left"], [data-gives="right"])::before {
   content: "";
-  flex: 1;
+  flex: calc(var(--room) / (1 - var(--room)));
   margin-inline-end: calc(var(--spacing) * 2.5);
   transition: flex-grow 340ms cubic-bezier(0.32, 0.9, 0.3, 1);
   @starting-style {
@@ -3493,8 +3496,8 @@
   }
 }
 [data-slot="tabbed-main"]:is([data-gives="top"], [data-gives="bottom"]) > [data-slot="page-surface"] {
-  /* As one of two stacked: half the room from the window's top, less its strip. */
-  height: calc(50% - var(--card-top) / 2);
+  /* As one of two stacked: the rest of the room from the window's top, less its strip. */
+  height: calc((100% + var(--card-top)) * (1 - var(--room)) - var(--card-top));
   [data-gives-part] > & {
     height: calc(50% - var(--spacing) * 1.25);
   }

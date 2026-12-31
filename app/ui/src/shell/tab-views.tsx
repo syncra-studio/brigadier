@@ -14,7 +14,8 @@ import { useFileRead } from "../panel/git";
 import { PaneHere, useSteadyRow } from "../daemon";
 import { BrowserPins, OpenTiles, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
-import { aim } from "../splits/layout";
+import { aim, blockRect, making } from "../splits/layout";
+import { chatOf } from "../../../shared/splits";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
 import { Side, useDevicesExpanded } from "./right-panel";
@@ -123,6 +124,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   // Alone, it gives half its room to a session dragged beside it, or one of its tabs.
   const held = aim.use();
   const gives = pane || shown !== undefined ? undefined : held?.spot.side;
+  const land = gives && held?.whole ? blockRect(making(held.beside, held, held.spot), chatOf(held.id)) : undefined;
   const project = useInProject(owner);
   const front = useFrontOwner(owner);
   useSessionDevices(shown === undefined && !pane ? front : null);
@@ -206,7 +208,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   );
   const Root = shown === undefined && !pane ? "main" : "div";
   return (
-    <Root data-slot="tabbed-main" data-gives={gives} data-gives-part={(gives && !held?.whole) || undefined} className="relative flex min-h-0 flex-1">
+    <Root data-slot="tabbed-main" data-gives={gives} data-gives-room={land && (gives === "left" || gives === "right" ? land.w : land.h)} data-gives-part={(gives && !held?.whole) || undefined} className="relative flex min-h-0 flex-1">
       <ChatHost.Provider value={claim}>
         <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
           <div inert={active !== CHAT} className={cx("flex min-h-0 min-w-0 flex-1", run ? "undrawn" : "space-tint")}>

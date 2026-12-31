@@ -6,6 +6,7 @@ import { browserPage } from "../browser/pages";
 import { SLIDE } from "./tab-group";
 import { grab } from "../components/grab";
 import { aim, land, tabHeld } from "../splits/layout";
+import { rowOf } from "../splits/move";
 import { paneOf } from "../../../shared/splits";
 import { frontOwner, groupOf, holderOf, isMoved, moveGroup, moveTab, stripOf, type Tab, type TabGroup, type useTabs } from "./tab-store";
 
@@ -151,6 +152,8 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     const pane = strip.current?.closest("[data-slot=split-block]") ?? null;
     const composer = document.elementsFromPoint(x, y).map((each) => each.closest('[data-slot="composer-card"]')).find(Boolean);
     if (tab.kind === "browser" && !tab.driver && (fields.some(isOver(x, y)) || (composer && isIts(composer, pane, owner)))) return giveTabToChat(holderOf(owner, id), id);
+    // In a split, out of its own bar and nowhere it can land, over another session say, it goes back.
+    if (pane && tabHeld.get()?.out) return;
     // One brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
     const regroup = into !== groupOf(tab);
     if (regroup && into) bringTab(holderOf(owner, id), id, into);
@@ -188,10 +191,10 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     // Out of its strip's row, a tab can land beside its chat (splits/drop.tsx); a page not over the composer, which takes it.
     const title = handle.getAttribute("aria-label") ?? "";
     // Its row as the drag began: a split's panes move to make room.
-    const { top, bottom } = (list.closest("header") ?? list).getBoundingClientRect();
+    const { top, bottom } = rowOf(list.closest("header") ?? list);
     const carry = () => {
       if (id.startsWith(CHIP)) return;
-      tabHeld.set({ id: paneOf(owner, id), whole: false, title, x: now.x, y: now.y, out: (now.y < top || now.y > bottom) && !now.fields.some(isOver(now.x, now.y)) });
+      tabHeld.set({ id: paneOf(owner, id), whole: false, title, x: now.x, y: now.y, out: (now.y < top || now.y >= bottom) && !now.fields.some(isOver(now.x, now.y)) });
     };
     const tick = (time: number) => {
       if (grip.current !== now) return;

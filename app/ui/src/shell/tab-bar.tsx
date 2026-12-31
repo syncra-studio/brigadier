@@ -15,7 +15,7 @@ import { useSteadyRow } from "../daemon";
 import { keysOf, matches } from "../shortcuts";
 import { splitsNow } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
-import { lift } from "../splits/move";
+import { lift, rowOf } from "../splits/move";
 import { splitOf } from "../splits/layout";
 import { isGroup, paneOf } from "../../../shared/splits";
 import { BlankChatTab, ChatTab, noAutoscroll, PageTab } from "./chat-tab";
@@ -328,7 +328,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { own
     const id = tab?.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId;
     const split = splitOf(splitsNow(), owner);
     if (!tab || !id || !split || strip.current?.contains(tab)) return;
-    lift(event, { id: id === CHAT ? owner : paneOf(owner, id), whole: id === CHAT && isGroup(split), title: tab.getAttribute("aria-label") ?? tab.textContent }, event.currentTarget.closest("header")!.getBoundingClientRect());
+    lift(event, { id: id === CHAT ? owner : paneOf(owner, id), whole: id === CHAT && isGroup(split), title: tab.getAttribute("aria-label") ?? tab.textContent }, rowOf(event.currentTarget.closest("header")!));
   };
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
