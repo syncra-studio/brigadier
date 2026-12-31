@@ -2,6 +2,7 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { typing } from "../../browser/focus-guard";
+import { useResting } from "../../daemon";
 import { matches } from "../../shortcuts";
 import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
@@ -230,9 +231,10 @@ function QuestionPage({
   const litBefore = useRef(highlight);
   const pressedAt = useRef({ x: 0, y: 0 });
   const pickable = options.length > 0;
-  // The card takes focus (the field, when there's nothing to pick), unless the user is typing somewhere.
+  const resting = useResting();
+  // The card takes focus (the field, when there's nothing to pick), unless the user is typing or in another chat.
   useEffect(() => {
-    if (inField(document.activeElement) || typing()) return;
+    if (resting || inField(document.activeElement) || typing()) return;
     if (pickable) card.current?.focus({ preventScroll: true });
     else field.current?.focus();
   }, [pickable]);

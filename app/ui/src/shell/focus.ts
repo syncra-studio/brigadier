@@ -28,7 +28,9 @@ function topOf(root: Element | null, selector: string): Element | undefined {
   return [...(root?.querySelectorAll(selector) ?? [])].find((el) => (el as HTMLElement).offsetParent && el.getBoundingClientRect().bottom > top);
 }
 
-const shown = (selector: string) => [...document.querySelectorAll(selector)].find((el) => (el as HTMLElement).offsetParent);
+/** In the chat in front: a split shows others beside it. */
+const onScreen = (el: Element) => (el as HTMLElement).offsetParent && !el.closest("[data-rest]");
+const shown = (selector: string) => [...document.querySelectorAll(selector)].find(onScreen);
 
 function fileFocus(path: string | undefined) {
   const root = shown('[data-slot="file-tab"]');
@@ -90,7 +92,7 @@ const lastSeen = new Map<string, ReturnType<typeof designOf>>();
 function cardFocus(owner: string) {
   const seen = (el: Element) => {
     const { top, bottom } = el.getBoundingClientRect();
-    return (el as HTMLElement).offsetParent ? Math.min(bottom, innerHeight) - Math.max(top, 0) : 0;
+    return onScreen(el) ? Math.min(bottom, innerHeight) - Math.max(top, 0) : 0;
   };
   const [card] = [...document.querySelectorAll('[data-slot="design-card"]')].filter((el) => seen(el) > 0).sort((a, b) => seen(b) - seen(a));
   if (card) lastSeen.set(owner, designOf(card));
@@ -99,7 +101,7 @@ function cardFocus(owner: string) {
 }
 
 /** The design selected in the Mockups tab in front. */
-const sideFocus = () => designOf([...document.querySelectorAll('[role="tabpanel"] [data-slot="design-side"]')].find((each) => !each.closest("[inert]")));
+const sideFocus = () => designOf([...document.querySelectorAll('[role="tabpanel"] [data-slot="design-side"]')].find((each) => !each.closest("[inert], [data-rest]")));
 
 function designOf(el: Element | null | undefined) {
   if (!(el instanceof HTMLElement)) return undefined;

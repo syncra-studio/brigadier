@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
+import { useResting } from "../daemon";
 import { X } from "../icons";
 import { Cursor } from "../icons/settings";
 import { keepFocus } from "../mockup/over";
@@ -38,12 +39,13 @@ export function PageChat({ ready, ...props }: Props & { ready: boolean }) {
     if (open) close();
     else openPageChat(owner);
   });
+  const resting = useResting();
   useEffect(() => {
-    if (!active || !ready) return;
+    if (!active || resting || !ready) return;
     const key = (event: KeyboardEvent) => onKey(event);
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [active, ready]);
+  }, [active, resting, ready]);
   // Pick brings only its line up, out of the page's way.
   useLayoutEffect(() => void (picking && !open && sizeMinichat("page", "line")), [picking]);
   // A pick waits in the message box: it's brought up to be sent, and stays once Pick is over.
@@ -91,6 +93,7 @@ function Floating({ id, owner, area, active, picking, onClose }: Props & { picki
   return (
     <div
       data-slot="browser-chat"
+      data-rest={useResting() || undefined}
       inert={!shows}
       data-left={bounds?.x}
       data-top={bounds?.y}

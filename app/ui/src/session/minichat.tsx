@@ -194,7 +194,7 @@ export function MiniChat({ over, session, source = answeringOf(session ?? ""), a
     const key = (event: globalThis.KeyboardEvent) => {
       const page = tab.current?.closest("[role=tabpanel], [data-slot=browser-chat]");
       const target = event.target as Element;
-      if (event.key !== "Escape" || event.defaultPrevented || !page || page.closest("[inert]") || document.querySelector(MINI_OVERLAYS)) return;
+      if (event.key !== "Escape" || event.defaultPrevented || !page || page.closest("[inert], [data-rest]") || document.querySelector(MINI_OVERLAYS)) return;
       if ((target !== document.body && !page.contains(target)) || target.closest("[data-slot=action-card]")) return;
       const now = latest.current;
       if (now.ignoreOutsideField && !target.closest("[data-minichat]") && inField(target)) return;

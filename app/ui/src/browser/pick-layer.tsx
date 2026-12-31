@@ -2,6 +2,7 @@ import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject,
 import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
+import { useResting } from "../daemon";
 import { ArrowUp } from "../icons";
 import { useChips } from "../panel/chips";
 import { HOME } from "../shell/tab-store";
@@ -207,6 +208,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
   // A pick more or less, or the page's area another size: they are looked for again.
   useEffect(() => void (on && pickReady && follow()), [on, pickReady, id, scale, picks.length, bounds?.width, bounds?.height]);
 
+  const resting = useResting();
   // Esc cancels an open draft first, then exits Pick mode (unless a menu/dialog is open above).
   useEffect(() => {
     if (!on) return;
@@ -216,7 +218,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
     };
     pickEsc.set(id, esc);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (resting || event.key !== "Escape" || event.defaultPrevented) return;
       if (document.querySelector("[role=menu], [role=dialog], [role=alertdialog], [data-slot=popover-content]")) return;
       if (draft) event.preventDefault();
       esc();
@@ -226,7 +228,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       removeEventListener("keydown", onKey);
       pickEsc.delete(id);
     };
-  }, [on, id, draft]);
+  }, [on, resting, id, draft]);
 
   const layer = document.getElementById("brigadier-agent-layer");
   if (!on || !bounds || !layer) return null;

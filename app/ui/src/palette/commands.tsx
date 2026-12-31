@@ -55,7 +55,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const left = spaceStep(spaces, here, -1);
   const right = spaceStep(spaces, here, 1);
   // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
-  const composing = [...document.querySelectorAll("[data-slot=composer]")].some((each) => each.checkVisibility() && !each.closest("[inert]"));
+  const composing = [...document.querySelectorAll("[data-slot=composer]")].some((each) => each.checkVisibility() && !each.closest("[inert], [data-rest]"));
   const moveNote = useMoveNote();
   const boardAreas = features(useWholeBoard(front ?? ""));
   const mockupsOn = isModOn(useExtensionNames().mods, "mockups");

@@ -430,7 +430,7 @@ function Keys({
       if (root.closest("[data-minichat]") && !active?.closest("[data-minichat]")) return;
       // A focused sidebar row's E is its triage key.
       if (active?.closest("[data-row-id]") && matches(event, "archive-next")) return;
-      if (!root.checkVisibility() || root.closest("[inert]") || document.querySelector(OVERLAYS)) return;
+      if (!root.checkVisibility() || root.closest("[inert], [data-rest]") || document.querySelector(OVERLAYS)) return;
       // At the draft's end, wherever the caret was left; focus() alone keeps the old selection.
       editor.update(() => $getRoot().selectEnd());
       editor.focus();

@@ -6,7 +6,7 @@ import { Popover } from "@base-ui/react/popover";
 import { cx } from "../components/cx";
 import { px } from "../components/resize-handle";
 import { tokenMs } from "../components/tooltip";
-import { useRow } from "../daemon";
+import { useResting, useRow } from "../daemon";
 import { useSettings } from "../settings/api";
 import { useSide } from "./right-panel";
 import { CHAT, currentOwner, isHome, pageAt, tabsOf, useTabs } from "./tab-store";
@@ -251,15 +251,16 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
   // Escape closes it where it floats; a menu or dialog with the focus takes its own Escape first. Captured, as an
   // open popup elsewhere stops the key's way up.
   const floating = state.layout === "float" && state.floating;
+  const resting = useResting();
   useEffect(() => {
-    if (!floating) return;
+    if (!floating || resting) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.activeElement?.closest('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
       setCard(owner, { floating: false });
     };
     addEventListener("keydown", onKeyDown, true);
     return () => removeEventListener("keydown", onKeyDown, true);
-  }, [floating, owner]);
+  }, [floating, resting, owner]);
 
   // Moving on to another tab or changing what the side shows closes it where it floats, rather than leave it over
   // them; coming back to the chat isn't moving on (the old FloatingSummary).

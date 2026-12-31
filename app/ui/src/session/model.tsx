@@ -13,7 +13,7 @@ import { ModelPill } from "../components/composer/model-pill";
 import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { SwitchDivider } from "../components/thread/cards";
 import { ChangeLine } from "../components/thread/line";
-import { threadOf, useOnline } from "../daemon";
+import { threadOf, useOnline, useResting } from "../daemon";
 import { useStart } from "../home/start";
 import { errorText, run } from "../onboarding/api";
 import { readRouting } from "../settings/routing";
@@ -111,11 +111,13 @@ export const useRetiring = (id: string): Retiring | undefined =>
 /** `locked`: shown, never changed, as a worker's in its own tab [D293]. */
 export function useSessionModel(id: string, row: ModelRow | undefined, offline: boolean, locked = false): ReactNode {
   const [chooseAsked, setChooseAsked] = useState(0);
+  const resting = useResting();
   useEffect(() => {
+    if (resting) return;
     const ask = () => setChooseAsked((n) => n + 1);
     askModel.addEventListener("ask", ask);
     return () => askModel.removeEventListener("ask", ask);
-  }, []);
+  }, [resting]);
   const starting = useStart(id)?.asking === true;
   const scope = modelScope(id, row);
   const [listed, setListed] = useState<{ scope: string; groups: ModelGroup[] } | null>(null);

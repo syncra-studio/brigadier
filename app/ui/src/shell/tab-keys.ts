@@ -19,7 +19,7 @@ export function useTabKeys(owner: string, archived: boolean): void {
           const newest = tabs.filter((tab) => tab.kind === "terminal").reduce<Tab | undefined>((last, tab) => (last && (last.made ?? 0) > (tab.made ?? 0) ? last : tab), undefined);
           if (!newest) return void (archived || openTab(frontOwner(owner), "terminal"));
           // In front already, only the keyboard is left to go to it.
-          if (newest.id === active) [...document.querySelectorAll<HTMLElement>('[role="tabpanel"] .xterm-helper-textarea')].find((each) => !each.closest("[inert]"))?.focus();
+          if (newest.id === active) [...document.querySelectorAll<HTMLElement>('[role="tabpanel"] .xterm-helper-textarea')].find((each) => !each.closest("[inert], [data-rest]"))?.focus();
           else selectTab(owner, newest.id);
         };
       else if (is("new-terminal")) run = () => !archived && openTab(frontOwner(owner), "terminal");

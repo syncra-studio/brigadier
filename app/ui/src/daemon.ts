@@ -11,7 +11,7 @@ import { pruneLeft } from "./thread/left";
 import { applyOpen, dropOpen, followOpen, openReply, pruneOpen } from "./thread/open";
 import { applySide, dropSide, followSide, sideReply } from "./thread/side";
 export { sideSource } from "./thread/side";
-export { keep, left, openThread, openThreads, type OpenSource, type Older, type Paged, PaneHere, peekThread, resting, showStop, threadOf, threadSource, useThreadId, useThreadSource, useThreadStatus } from "./thread/open";
+export { keep, left, openThread, openThreads, type OpenSource, type Older, type Paged, PaneHere, peekThread, resting, showStop, threadOf, threadSource, useResting, useThreadId, useThreadSource, useThreadStatus } from "./thread/open";
 
 export type { Project, Row } from "../../shared/rows";
 export { connected, onPulls, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRowActivity, useRows, useRowsOf, useRowState, useSessionRows, useSteadyRow, view } from "./daemon-hooks";

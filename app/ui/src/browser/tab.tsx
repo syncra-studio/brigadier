@@ -2,6 +2,7 @@ import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEff
 
 import { cx } from "../components/cx";
 import { showToast } from "../components/toast";
+import { useResting } from "../daemon";
 import { run } from "../onboarding/api";
 import { canTabBack, canTabForward, stepTabHistory, useHistory } from "../shell/history";
 import { PathBar } from "../shell/path-bar";
@@ -317,12 +318,13 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   const peekKeys = peek?.keys;
   // The tab's keys while it is in front (see `browserKey`): ⌘L the address, ⌘←/⌘→, ⌘R and ⇧⌘R
   // the page, ⌘P print, ⌥⌘I its DevTools, ⌘F/⌘G/⇧⌘G finding, ⌘=/⌘-/⌘0 zoom. A field's own ⌘← and ⌘→ stay its own.
+  const resting = useResting();
   useEffect(() => {
     if (peekKeys) {
       peekKeys.current = (key) => void onBrowserKey(key);
       return () => void (peekKeys.current = null);
     }
-    if (!active) return;
+    if (!active || resting) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const key = browserKey(event, MAC);
@@ -346,9 +348,9 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onShelfKey, true);
     };
-  }, [active, peekKeys]);
+  }, [active, resting, peekKeys]);
 
-  useNewTabKeyboard(active && !peek && Boolean(onNavigate), field);
+  useNewTabKeyboard(active && !resting && !peek && Boolean(onNavigate), field);
 
   // A page loaded while the find bar is open: its matches are looked for again.
   const wasLoading = useRef(loading);

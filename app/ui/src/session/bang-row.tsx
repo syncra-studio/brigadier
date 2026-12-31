@@ -4,7 +4,7 @@ import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { showToast } from "../components/toast";
 import { ToolRow } from "../components/thread/tool";
-import { ask, useRow } from "../daemon";
+import { ask, useResting, useRow } from "../daemon";
 import { Spinner } from "../icons";
 import { openTab } from "../shell/tab-store";
 import { typeIn } from "../terminal/terminal";
@@ -32,8 +32,9 @@ export function BangRow({ item }: { item: Extract<Item, { kind: "shell" }> }) {
     const timer = window.setInterval(read, 2000);
     return () => clearInterval(timer);
   }, [running, session, item.cmd]);
+  const resting = useResting();
   useEffect(() => {
-    if (!running || !session) return;
+    if (!running || !session || resting) return;
     inView.push(item.cmd);
     const onKey = (event: KeyboardEvent) => {
       if (inView.at(-1) !== item.cmd || !isStopKey(event)) return;
@@ -42,7 +43,7 @@ export function BangRow({ item }: { item: Extract<Item, { kind: "shell" }> }) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => (inView.splice(inView.indexOf(item.cmd), 1), window.removeEventListener("keydown", onKey, true));
-  }, [running, session, item.cmd]);
+  }, [running, session, resting, item.cmd]);
   useEffect(() => {
     if (!running) setBusy(null);
   }, [running]);
