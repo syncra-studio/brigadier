@@ -1,4 +1,4 @@
-import { type KeyboardEvent, memo, type PointerEvent, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, memo, type PointerEvent, type ReactNode, type SyntheticEvent, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { typing } from "../browser/focus-guard";
 import { cx } from "../components/cx";
@@ -135,7 +135,8 @@ function Panes({ split, active }: { split: Split; active: string }) {
           const gone = (full && id !== front) || id === held?.id;
           const rect = full && id === front ? { x: 0, y: 0, w: 1, h: 1 } : rectOf(gone ? split.layout : shown, id);
           const row = rows?.find((each) => each.id === chatOf(id));
-          const take = () => touch(id);
+          // Not from its own buttons: one taken out while another is in use leaves that one so.
+          const take = (event: SyntheticEvent) => !(event.target as Element).closest(".split-tools") && touch(id);
           return (
             <section
               key={id}
@@ -155,7 +156,7 @@ function Panes({ split, active }: { split: Split; active: string }) {
               onPointerDownCapture={take}
               onKeyDownCapture={take}
               // Tab lands here with its key down in the one before.
-              onKeyUpCapture={(event: KeyboardEvent) => event.key === "Tab" && take()}
+              onKeyUpCapture={(event: KeyboardEvent) => event.key === "Tab" && take(event)}
             >
               <PaneHere value={chatOf(id)}>
                 <PaneRests value={id !== front}>
