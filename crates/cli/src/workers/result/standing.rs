@@ -176,6 +176,29 @@ pub(crate) fn mine(data: &Path, me: &str, table: &[procs::Proc]) -> HashMap<Stri
     )
 }
 
+/// Each own worker whose newest end result reported `Checks: FAILED...`, mapped to that line.
+pub(crate) fn failed_checks(data: &Path, me: &str) -> HashMap<String, String> {
+    let mut newest: HashMap<String, Res> = HashMap::new();
+    for (_, r) in all(data, me) {
+        if !ends(&r) {
+            continue;
+        }
+        if newest
+            .get(&r.wid)
+            .is_none_or(|old| (r.at, r.end) >= (old.at, old.end))
+        {
+            newest.insert(r.wid.clone(), r);
+        }
+    }
+    newest
+        .into_iter()
+        .filter_map(|(wid, r)| {
+            let line = core::handoff::check_failed_line(&r.text)?;
+            Some((wid, line.to_string()))
+        })
+        .collect()
+}
+
 /// "Taken" alone isn't "delivered": only a proof in the parent's log is, for one that waited and
 /// went, as `unsent::proved` reads it.
 fn delivery(r: &Res, f: Option<&fold::Fold>, state: &str) -> &'static str {

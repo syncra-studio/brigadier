@@ -54,11 +54,33 @@ pub(super) fn sessions(
             .as_ref()
             .is_none_or(|s| r["space"] == *s || r["id"] == me)
     });
-    // How many it started, run now, are in review or wait, whatever the limit lists [D18].
+    // How many it started, run now, are in review, wait, or finished but still open [D18].
+    let failed_checks = if mine.is_empty() {
+        HashMap::new()
+    } else {
+        crate::workers::standing::failed_checks(data, me)
+    };
     let count = |p: &str| mine.values().filter(|w| w.starts_with(p)).count();
     let (running, review, waiting) = (count("running"), count("in review"), count("waiting"));
-    let counts =
-        json!({"started": mine.len(), "running": running, "in_review": review, "waiting": waiting});
+    let is_active_worker = |wid: &str, kind: &str| {
+        matches!(kind, "working" | "needsYou" | "limit" | "paused")
+            || mine.get(wid).is_some_and(|st| {
+                ["running", "queued", "in review", "waiting", "paused"]
+                    .iter()
+                    .any(|p| st.starts_with(p))
+            })
+    };
+    let still_open = rows
+        .iter()
+        .filter(|r| {
+            let wid = str_of(r, "id");
+            let kind = r["worker"]["kind"].as_str().unwrap_or("");
+            mine.contains_key(wid)
+                && !is_active_worker(wid, kind)
+                && (matches!(kind, "doneNotMerged" | "failed") || failed_checks.contains_key(wid))
+        })
+        .count();
+    let counts = json!({"started": mine.len(), "running": running, "in_review": review, "waiting": waiting, "still_open": still_open});
     let rank = |r: &Value| (r["id"] != me, !mine.contains_key(str_of(r, "id")));
     let newest = |r: &Value| std::cmp::Reverse(r["updated"].as_u64().unwrap_or(0));
     rows.sort_by_key(|r| (rank(r), newest(r)));
@@ -98,21 +120,32 @@ pub(super) fn sessions(
                     s["review"] = format!("by {by}, {at}; `brigadier read {by}` has its findings").into();
                 }
                 // Merged or not, where its word doesn't say: one that failed may still have merged.
-                let dir = core::session_dir(data, str_of(r, "id"));
+                let wid = str_of(r, "id");
+                let dir = core::session_dir(data, wid);
                 let last = link.map(|l| l.last);
                 s["merged"] = match last.as_ref().map(|l| (&l["merged"], &l["landed"])) {
                     Some((Value::Bool(true), _)) => core::worktrees::base(&dir).unwrap_or_default().into(),
                     Some((_, Value::Bool(false))) => false.into(),
                     _ => Value::Null,
                 };
+                let kind = w["kind"].as_str().unwrap_or("");
+                if !is_active_worker(wid, kind)
+                    && let Some(line) = failed_checks.get(wid)
+                {
+                    s["checks"] = line.clone().into();
+                }
             }
             s
         })
         .collect();
     let mut head = you["text"].as_str().unwrap_or("").to_string();
     if !mine.is_empty() {
-        let more = [(review, "in review"), (waiting, "waiting")]
-            .map(|(n, w)| (n > 0).then(|| format!(", {n} {w}")));
+        let more = [
+            (review, "in review"),
+            (waiting, "waiting"),
+            (still_open, "finished, still open"),
+        ]
+        .map(|(n, w)| (n > 0).then(|| format!(", {n} {w}")));
         head += &format!(
             "Your workers: {} started, {running} running{}\n",
             mine.len(),
@@ -200,6 +233,13 @@ fn line(s: &Value, spaces: &HashMap<&str, &str>) -> String {
             _ => {}
         }
     }
+    if s["checks"]
+        .as_str()
+        .is_some_and(|c| c.starts_with("Checks: FAILED"))
+        && !outcome.contains("check failed")
+    {
+        outcome += " · check failed";
+    }
     let mut age = (s["updated"].as_u64()).map_or(String::new(), |ms| format!(" · {}", ago(ms)));
     if let Some(name) = s["space"].as_str().and_then(|id| spaces.get(id)) {
         age += &format!(" · in {name}");
@@ -212,6 +252,9 @@ fn line(s: &Value, spaces: &HashMap<&str, &str>) -> String {
         [str_of(s, "agent"), str_of(s, "model")].join(" ").trim(),
         str_of(s, "state"),
     );
+    if let Some(c) = s["checks"].as_str() {
+        line += &format!("    {c}\n");
+    }
     if let Some(r) = s["receipt"].as_str() {
         let r = r.trim_start_matches("Ran on ");
         line += &format!("    Ran on {r}, {}\n", str_of(s, "why"));
