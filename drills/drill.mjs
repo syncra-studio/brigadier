@@ -3677,6 +3677,8 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
         const all = cli(['read', id]).all.map((x) => JSON.stringify(x)).join('\n')
         if (process.env.KEEP === '1') fs.writeFileSync(`${ROOT}/${name}.jsonl`, all)
         keep(`${name}.transcript.jsonl`, all)
+        const sd = `${DATA}/sessions/${id}`
+        if (fs.existsSync(sd)) for (const f of fs.readdirSync(sd).filter((f) => /^renewal-\d+\.md$|^helper\.jsonl$/.test(f))) keep(`${name}.${f}`, fs.readFileSync(`${sd}/${f}`, 'utf8'))
         const left = cleanup(); return left
       },
     }
@@ -3943,6 +3945,8 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   if (process.env.KEEP === '1') fs.writeFileSync(`${ROOT}/${name}.jsonl`, all.map((x) => JSON.stringify(x)).join('\n'))
   keep(`${name}.transcript.jsonl`, all.map((x) => JSON.stringify(x)).join('\n'))
   for (const [w, wid] of Object.entries(wids)) if (wid) keep(`${name}.${w}.transcript.jsonl`, cli(['read', wid]).all.map((x) => JSON.stringify(x)).join('\n'))
+  const sd = `${DATA}/sessions/${id}`
+  if (fs.existsSync(sd)) for (const f of fs.readdirSync(sd).filter((f) => /^renewal-\d+\.md$|^helper\.jsonl$/.test(f))) keep(`${name}.${f}`, fs.readFileSync(`${sd}/${f}`, 'utf8'))
   out.left = cleanup()
   delete process.env.BRIGADIER_FAKE_ACCOUNTS
   log(out)
@@ -4367,7 +4371,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
         const final = cli(['read', id]).all.filter((x) => x.kind)
         keep(`${name}.transcript.jsonl`, final.map((x) => JSON.stringify(x)).join('\n'))
         const sd = `${DATA}/sessions/${id}`
-        for (const f of fs.readdirSync(sd).filter((f) => /^renewal-\d+\.md$/.test(f))) keep(`${name}.${f}`, fs.readFileSync(`${sd}/${f}`, 'utf8'))
+        if (fs.existsSync(sd)) for (const f of fs.readdirSync(sd).filter((f) => /^renewal-\d+\.md$|^helper\.jsonl$/.test(f))) keep(`${name}.${f}`, fs.readFileSync(`${sd}/${f}`, 'utf8'))
         const left = cleanup(); drop(scr); delete process.env.BRIGADIER_FAKE_ACCOUNTS; delete process.env.BRIGADIER_REBIRTH_AT; delete process.env.BRIGADIER_DUMP_RENEWAL; return left
       },
     }
