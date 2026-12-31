@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
+import { view } from "../daemon";
 import { errorText, store } from "../onboarding/api";
 import { closeSheets } from "../shell/close-sheets";
 import { spaceOf } from "../sidebar/active";
-import { setSpaceHere, spaceHere } from "../sidebar/here";
+import { goSpace, setSpaceHere, spaceHere } from "../sidebar/here";
 import { cancelDraft, draftSpace } from "../sidebar/spaces";
 
 /*
@@ -46,6 +47,12 @@ addEventListener("hashchange", (event) => {
   if (to) over = was?.kind === "space" && was.id !== to.id && (to.kind === "project" || to.id === draft?.id) ? from : null;
   // A new space left by any way out was never made.
   if (draft && to?.id !== draft.id && spaceHere() === draft.id) cancelDraft();
+  // Back and Forward bring only the address: the window goes to the page's space, one still there.
+  const now = viewNow();
+  const its = now?.kind === "project" ? spaceOf(now.id) : view.spaces?.find((each) => each.id === now?.id)?.id;
+  if (!its || its === spaceHere()) return;
+  if (now!.kind === "space") goSpace(its);
+  else setSpaceHere(its);
 });
 
 const go = (hash: string) => void (window.location.hash = hash);
