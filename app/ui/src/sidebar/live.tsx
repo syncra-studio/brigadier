@@ -34,7 +34,7 @@ export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionR
   return pulls ?? runs;
 }
 
-/** The space right-click's and bottom +'s Live folder submenu: creates a Pull requests folder with its own filters, shows the space's hidden one, or opens the filters that left it empty. */
+/** The space right-click's Live folder submenu: creates a Pull requests folder with its own filters, shows the space's hidden one, or opens the filters that left it empty. */
 export function LiveFolderItems({ space }: { space: string }) {
   const { list, folders, pullPrefs } = useSpaces();
   const own = list.find((one) => one.id === space);
