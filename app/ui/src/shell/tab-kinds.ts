@@ -9,11 +9,11 @@ import { HOME_DRAFT } from "../session/draft";
 /** What a tab is, kept apart from the store that keeps them (tab-store.ts). */
 export const CHAT = "chat";
 export const HOME = HOME_DRAFT;
-/** The app's own pages: each is the first tab of a strip of its own, as a chat is of its. */
+/** The app's own pages: each is the first tab of a strip of its own, as a chat is of its. Its icon and colour (`ink`, and `tone` under a white icon) stand for it, its notes and its schedules everywhere. */
 export const PAGES = {
-  notes: { name: TAB_NAMES.notes, icon: StickyNote },
-  scheduled: { name: TAB_NAMES.scheduled, icon: Clock },
-} satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
+  notes: { name: TAB_NAMES.notes, icon: StickyNote, ink: "text-group-yellow", tone: "bg-group-yellow" },
+  scheduled: { name: TAB_NAMES.scheduled, icon: Clock, ink: "text-group-teal", tone: "bg-group-teal" },
+} satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }>; ink: string; tone: string }>;
 export type Page = keyof typeof PAGES;
 // The underscore keeps it apart from Home's per project, whose ids never start with one (tabs/home.rs's `is_page`).
 export const pageOwner = (page: Page): string => `${HOME}:_${page}`;
@@ -40,7 +40,7 @@ export const TAB_KINDS = {
   review: { name: TAB_NAMES.review, icon: Compare },
   attachment: { name: TAB_NAMES.attachment, icon: FileDocument },
   background: { name: TAB_NAMES.background, icon: Clock },
-  note: { name: TAB_NAMES.note, icon: StickyNote },
+  note: { name: TAB_NAMES.note, icon: PAGES.notes.icon },
   actions: { name: TAB_NAMES.actions, icon: PlayCircle },
   browser: { name: TAB_NAMES.browser, icon: Globe },
   mockup: { name: TAB_NAMES.mockup, icon: ImageSquare },
@@ -49,7 +49,7 @@ export const TAB_KINDS = {
   workers: { name: TAB_NAMES.workers, icon: TeamGlyph },
   subagents: { name: TAB_NAMES.subagents, icon: TeamGlyph },
   // A schedule's run beside its schedule, by its chat's id.
-  run: { name: TAB_NAMES.run, icon: Clock },
+  run: { name: TAB_NAMES.run, icon: PAGES.scheduled.icon },
 } satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
 export type TabKind = keyof typeof TAB_KINDS;
 /**

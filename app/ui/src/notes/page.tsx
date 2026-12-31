@@ -13,13 +13,12 @@ import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { useDaemonStatus } from "../daemon";
 import { ChevronDown, DotsHorizontal, Plus } from "../icons";
-import { StickyNote } from "../icons/tab";
 import { setNoteEmoji, setNoteTitle } from "../note/meta";
 import { runNote } from "../note/run";
 import { copyNote, downloadNote, NO_PROJECT, NoteFileItems, ProjectItems } from "../note/top-bar";
 import { useProjects } from "../projects/projects";
 import { failure } from "../session/composer";
-import { HOME } from "../shell/tab-store";
+import { HOME, PAGES } from "../shell/tab-store";
 import { ProjectBadge } from "../sidebar/row";
 import { NOTE_WORDS, noteGroups, noteTime, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { type NoteRow, readNotes, removeNote, useNotes } from "./nav";
@@ -75,7 +74,7 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
           className={cx("flex w-full cursor-pointer gap-8 text-start text-base focus-visible:focus-ring @max-settings/notes:gap-x-5", big ? "items-start rounded-composer px-6 py-5 @max-reading/notes:flex-wrap @max-reading/notes:gap-y-1" : "h-10 items-center rounded-surface px-3")}
         >
           <span className={cx("flex w-84 shrink-0 gap-3 @max-settings/notes:w-60 @max-reading/notes:w-0 @max-reading/notes:flex-1", big ? "text-xl font-semibold tracking-tight text-balance" : "items-center font-medium")}>
-            <span aria-hidden className={cx("-ms-0.5 flex size-5 shrink-0 items-center justify-center", emoji ? "text-base leading-none" : "text-faint-foreground", big && "mt-1 tracking-normal")}>{emoji ?? <StickyNote className="size-icon-md" />}</span>
+            <span aria-hidden className={cx("-ms-0.5 flex size-5 shrink-0 items-center justify-center", emoji ? "text-base leading-none" : PAGES.notes.ink, big && "mt-1 tracking-normal")}>{emoji ?? <PAGES.notes.icon className="size-icon-md" />}</span>
             <span className={cx("min-w-0", big ? "line-clamp-3 wrap-anywhere" : "truncate")}>{name}</span>
           </span>
           <span className={cx("min-w-0 flex-1 text-muted-foreground", big ? "mt-1 line-clamp-3 wrap-anywhere @max-reading/notes:order-last @max-reading/notes:basis-full @max-reading/notes:ps-7.5 @max-reading/notes:pe-8" : "truncate @max-reading/notes:hidden")}>{row.match ?? row.preview}</span>

@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 
 import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
+import { cx } from "../components/cx";
 import { showToast } from "../components/toast";
 import { useOnline } from "../daemon";
 import { Spinner } from "../icons";
-import { Clock } from "../icons/source";
+import { PAGES } from "../shell/tab-kinds";
 import { barLine, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { editInPage, openScheduled } from "./route";
@@ -30,7 +31,7 @@ function ScheduleBar({ schedule }: { schedule: Schedule }) {
   const off = !online || saving;
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider ps-4 pe-3 text-sm">
-      <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+      <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />
       <span className="min-w-0 truncate text-muted-foreground">{barLine(schedule, now)}</span>
       <span className="ms-auto flex shrink-0 items-center gap-1">
         <Button
@@ -75,7 +76,7 @@ export function RunBar({ id }: { id: string }) {
 export function SetupBar() {
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider ps-4 pe-3 text-sm">
-      <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+      <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />
       <span className="min-w-0 truncate text-muted-foreground">{W.setupLine}</span>
       <Button variant="ghost" size="xs" className="ms-auto shrink-0" onClick={() => openScheduled()}>
         {W.open}
