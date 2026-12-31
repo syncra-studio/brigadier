@@ -197,8 +197,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
     // ground of their own, so the page's bar shows under them.
     ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR - 1, color: introColours.clear, symbolColor: themeForeground } } : {}),
     webPreferences: {
-      // Temporary, until the owner picks a look: BRIGADIER_TABS=square runs the square tabs (app/ui/src/shell/square-tabs.ts).
-      additionalArguments: [`--brigadier-platform=${platform}`, ...(process.env.BRIGADIER_TABS === "square" ? ["--brigadier-tabs=square"] : [])],
+      additionalArguments: [`--brigadier-platform=${platform}`],
       preload: path.join(__dirname, "preload.js"),
       sandbox: true,
       contextIsolation: true,
