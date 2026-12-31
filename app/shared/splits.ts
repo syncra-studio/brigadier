@@ -28,6 +28,26 @@ export const paneOf = (chat: string, tab: string): string => `${chat}/${tab}`;
 export const panesOf = (node: SplitNode): string[] => (typeof node === "string" ? [node] : node.of.flatMap(panesOf));
 /** A split's chats, each once. */
 export const chatsOf = (split: Split): string[] => [...new Set(panesOf(split.layout).map(chatOf))];
+/** Whether it holds two or more chats: the sidebar's group. One chat's own tabs side by side are no group. */
+export const isGroup = (split: Split): boolean => chatsOf(split).length > 1;
+/** A layout's part for each chat, in its panes' order: a chat's own panes stand together. */
+export function blocksOf(node: SplitNode): SplitNode[] {
+  const only = (each: SplitNode) => {
+    const chats = new Set(panesOf(each).map(chatOf));
+    return chats.size === 1 ? [...chats][0] : undefined;
+  };
+  if (typeof node === "string" || only(node)) return [node];
+  const blocks: SplitNode[] = [];
+  for (let at = 0; at < node.of.length; ) {
+    const chat = only(node.of[at]!);
+    let end = at + 1;
+    while (chat && end < node.of.length && only(node.of[end]!) === chat) end++;
+    if (end - at > 1) blocks.push({ dir: node.dir, of: node.of.slice(at, end), sizes: node.sizes.slice(at, end) });
+    else blocks.push(...blocksOf(node.of[at]!));
+    at = end;
+  }
+  return blocks;
+}
 
 export const newSplitId = () => `split-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
