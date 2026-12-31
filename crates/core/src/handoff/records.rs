@@ -255,44 +255,69 @@ pub(super) fn changes(item: &serde_json::Value) -> bool {
         let mut words = part.split_whitespace();
         let prog = brigadier_frames::commands::basename(words.next().unwrap_or(""));
         match prog {
-            "git" => words.find(|w| !w.starts_with('-')).is_some_and(|sub| {
-                matches!(
-                    sub,
-                    "status"
-                        | "log"
-                        | "diff"
-                        | "show"
-                        | "blame"
-                        | "rev-parse"
-                        | "rev-list"
-                        | "ls-files"
-                        | "ls-tree"
-                        | "grep"
-                        | "describe"
-                        | "merge-base"
-                        | "cat-file"
-                        | "symbolic-ref"
-                        | "shortlog"
-                        | "show-ref"
-                )
-            }),
+            "git" => {
+                let mut it = words.skip_while(|w| w.starts_with('-'));
+                match it.next() {
+                    Some("diff") => !it.any(|w| w == "--output" || w.starts_with("--output=")),
+                    Some(sub) => matches!(
+                        sub,
+                        "status"
+                            | "log"
+                            | "show"
+                            | "blame"
+                            | "rev-parse"
+                            | "rev-list"
+                            | "ls-files"
+                            | "ls-tree"
+                            | "grep"
+                            | "describe"
+                            | "merge-base"
+                            | "cat-file"
+                            | "shortlog"
+                            | "show-ref"
+                    ),
+                    None => false,
+                }
+            }
             "brigadier" => words.next().is_some_and(|sub| {
+                matches!(sub, "read" | "search" | "status" | "models" | "sessions")
+            }),
+            "find" => !words.any(|w| {
                 matches!(
-                    sub,
-                    "read" | "search" | "status" | "models" | "sessions" | "notes" | "skill"
+                    w,
+                    "-delete"
+                        | "-exec"
+                        | "-execdir"
+                        | "-ok"
+                        | "-okdir"
+                        | "-fls"
+                        | "-fprint"
+                        | "-fprint0"
+                        | "-fprintf"
                 )
             }),
-            "sed" => !words.any(|w| {
-                w == "-i"
-                    || w.starts_with("--in-place")
-                    || (w.starts_with('-') && !w.starts_with("--") && w.contains('i'))
+            "fd" => !words.any(|w| {
+                w == "--exec"
+                    || w == "--exec-batch"
+                    || w.starts_with("--exec=")
+                    || w.starts_with("--exec-batch=")
+                    || (w.starts_with('-')
+                        && !w.starts_with("--")
+                        && (w.contains('x') || w.contains('X')))
             }),
+            "sort" => !words.any(|w| {
+                w == "--output"
+                    || w.starts_with("--output=")
+                    || (w.starts_with('-') && !w.starts_with("--") && w.contains('o'))
+            }),
+            "rg" => !words.any(|w| w == "--pre" || w.starts_with("--pre=")),
             "cd" | "echo" | "printf" | "true" | "false" | "pwd" | "which" | "type" | "sleep"
-            | "sort" | "uniq" | "cut" | "tr" | "jq" | "diff" | "stat" | "du" | "df" | "ps"
-            | "lsof" | "date" | "test" | "[" | "cat" | "head" | "tail" | "nl" | "less" | "more"
-            | "bat" | "wc" | "ls" | "tree" | "eza" | "exa" | "find" | "fd" | "rg" | "grep"
-            | "egrep" | "fgrep" | "ag" | "ack" | "file" | "realpath" | "readlink" | "dirname"
-            | "basename" | "env" | "printenv" | "uname" | "whoami" | "id" | "" => true,
+            | "cut" | "tr" | "jq" | "diff" | "stat" | "du" | "df" | "ps" | "lsof" | "date"
+            | "test" | "[" | "cat" | "head" | "tail" | "nl" | "bat" | "wc" | "ls" | "tree"
+            | "eza" | "exa" | "grep" | "egrep" | "fgrep" | "ag" | "ack" | "file" | "realpath"
+            | "readlink" | "dirname" | "basename" | "printenv" | "uname" | "whoami" | "id" | "" => {
+                true
+            }
             _ => false,
         }
     };
