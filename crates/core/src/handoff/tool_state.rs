@@ -246,16 +246,24 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                 continue;
             }
             if Some(i) != last_check_idx
-                && p.changed.contains(&i)
                 && e.files.is_empty()
                 && p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done")
             {
-                let label = cmd_label(cwd, e);
-                let line = format!(
-                    "- Already ran in this unfinished turn (do not repeat): `{label}` [ref: {id}#{}]\n",
-                    e.at
-                );
-                g4_ran.push((format!("ran:{label}"), line, e.at.clone()));
+                if p.changed.contains(&i) {
+                    let label = cmd_label(cwd, e);
+                    let line = format!(
+                        "- Already ran in this unfinished turn (do not repeat): `{label}` [ref: {id}#{}]\n",
+                        e.at
+                    );
+                    g4_ran.push((format!("ran:{label}"), line, e.at.clone()));
+                } else if p.uncertain.contains(&i) {
+                    let label = cmd_label(cwd, e);
+                    let line = format!(
+                        "- Ran in this unfinished turn (effect unknown — check whether it changed state before repeating): `{label}` [ref: {id}#{}]\n",
+                        e.at
+                    );
+                    g4_ran.push((format!("unk:{label}"), line, e.at.clone()));
+                }
             }
         }
     }

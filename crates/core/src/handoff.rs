@@ -17,6 +17,7 @@ mod pointers;
 mod records;
 mod repos;
 mod room;
+mod shell;
 pub use open::{Standing, settled, workers};
 pub use room::remember;
 pub mod skeleton;
@@ -70,8 +71,10 @@ struct Past {
     subs: std::collections::BTreeMap<String, (String, String)>,
     /// What its CLI last said it runs in the background, by id.
     background: Vec<String>,
-    /// The commands that may have changed something, by their index in `entries`.
+    /// Steps known to have changed state, by their index in `entries`.
     changed: std::collections::HashSet<usize>,
+    /// Steps whose side effect can't be known statically (`python3`, `node`, etc.).
+    uncertain: std::collections::HashSet<usize>,
     /// Steps that are strictly read-only looks (used to filter non-actionable look failures).
     looked: std::collections::HashSet<usize>,
 }
@@ -290,10 +293,17 @@ fn past(spec: &Spec) -> io::Result<Past> {
             }
             if entry.is_some() {
                 let idx = merge.unwrap_or(before);
-                if records::changes(item) {
-                    p.changed.insert(idx);
-                } else if records::is_look(item) {
-                    p.looked.insert(idx);
+                match shell::effect(item) {
+                    shell::Effect::Changed => {
+                        p.changed.insert(idx);
+                    }
+                    shell::Effect::Uncertain => {
+                        p.uncertain.insert(idx);
+                    }
+                    shell::Effect::Look => {
+                        p.looked.insert(idx);
+                    }
+                    shell::Effect::Check => {}
                 }
             }
         }
