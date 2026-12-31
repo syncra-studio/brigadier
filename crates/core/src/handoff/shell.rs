@@ -356,6 +356,34 @@ pub(super) struct Classified {
     pub uncertain: Option<(String, usize)>,
 }
 
+/// Extracts every individual check/test/build command from `ran` (across subshells, `sh -c`,
+/// newlines, and multi-check lines) in run order, deduplicated within the step.
+pub(super) fn extract_checks(ran: &str) -> Vec<String> {
+    let mut list = Vec::new();
+    collect_parts(ran, &mut list);
+    let mut out = Vec::new();
+    for (raw, ws, _) in &list {
+        let chk = if ws.len() >= 2 && basename(&ws[0]) == "brigadier" && ws[1] == "check" {
+            match ws.get(2).map(String::as_str) {
+                Some("--list" | "--help") => None,
+                Some(_) => Some(ws[2..].join(" ")),
+                None => Some("brigadier check".into()),
+            }
+        } else if crate::fold::runs::tests_or_builds(raw) {
+            Some(raw.clone())
+        } else {
+            None
+        };
+        if let Some(c) = chk {
+            let norm = c.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !norm.is_empty() && !out.contains(&norm) {
+                out.push(norm);
+            }
+        }
+    }
+    out
+}
+
 /// Classifies a logged tool step into its overall effect plus bounded labels for its changing
 /// and unknown-effect parts.
 pub(super) fn classify(item: &serde_json::Value) -> Classified {

@@ -87,6 +87,8 @@ struct Past {
     check_own_exit: std::collections::HashSet<usize>,
     /// Full normalized command text for `run` steps (for exact failure-solved matching).
     step_cmd: std::collections::HashMap<usize, String>,
+    /// Individual check commands run by a check step, in order.
+    step_checks: std::collections::HashMap<usize, Vec<String>>,
     /// Last output lines `(tail, was_cut)` of finished tool steps, for non-own-exit checks.
     step_tail: std::collections::HashMap<usize, (String, bool)>,
 }
@@ -322,8 +324,14 @@ fn past(spec: &Spec) -> io::Result<Past> {
                 if tool_state::own_exit(item) {
                     p.own_exit.insert(idx);
                 }
-                if c.effect == shell::Effect::Check && tool_state::check_own_exit(raw_cmd) {
-                    p.check_own_exit.insert(idx);
+                if c.effect == shell::Effect::Check {
+                    if tool_state::check_own_exit(raw_cmd) {
+                        p.check_own_exit.insert(idx);
+                    }
+                    let list = shell::extract_checks(raw_cmd);
+                    if !list.is_empty() {
+                        p.step_checks.insert(idx, list);
+                    }
                 }
                 if item["step"] == "run" && !raw_cmd.is_empty() {
                     let norm = raw_cmd.split_whitespace().collect::<Vec<_>>().join(" ");

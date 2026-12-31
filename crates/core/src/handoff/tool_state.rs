@@ -102,6 +102,8 @@ const IMAGES: [&str; 9] = [
 ];
 /// Most already-ran lines listed individually in group 4 before collapsing older ones into a range.
 const MAX_RAN: usize = 10;
+/// Most unreported checks listed individually in group 3 before collapsing older ones into a range.
+const MAX_CHECKS: usize = 12;
 
 fn clean_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -183,7 +185,7 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
 
     let mut g1_cut: Vec<(String, String, String)> = Vec::new();
     let mut g2_fail: Vec<(String, String, String)> = Vec::new();
-    let mut g3_check: Vec<String> = Vec::new();
+    let mut g3_check: Vec<(String, String)> = Vec::new();
     let mut g4_ran: Vec<(String, String, String)> = Vec::new();
     let mut covered_cut = std::collections::HashSet::new();
 
@@ -235,15 +237,29 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
 
     // 2. Unsolved failures: ONLY for checks, builds, known state changes, or raw unlinked errors
     // (never read-only looks; failed unknown-effect commands carry their error line in group 4).
-    let mut last_check_idx: Option<usize> = None;
+    let mut checks_newest: Vec<(String, usize)> = Vec::new();
     for (i, e) in p.entries.iter().enumerate().skip(report_since) {
-        if e.from == "tool"
-            && !e.who.is_empty()
-            && (p.checked.contains(&i)
-                || !brigadier_frames::commands::checks(&e.text).is_empty()
-                || crate::fold::runs::tests_or_builds(&e.text))
+        if e.from != "tool" || e.who.is_empty() {
+            continue;
+        }
+        let step_chks: Vec<String> = if let Some(list) = p.step_checks.get(&i) {
+            list.clone()
+        } else if p.checked.contains(&i)
+            || !checks(&e.text).is_empty()
+            || crate::fold::runs::tests_or_builds(&e.text)
         {
-            last_check_idx = Some(i);
+            let fallback = super::shell::extract_checks(&e.text);
+            if fallback.is_empty() {
+                vec![cmd_label(cwd, e)]
+            } else {
+                fallback
+            }
+        } else {
+            continue;
+        };
+        for chk in step_chks {
+            checks_newest.retain(|(c, _)| c != &chk);
+            checks_newest.push((chk, i));
         }
     }
     let mut shown_fail_step = std::collections::HashSet::new();
@@ -258,15 +274,21 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
         let cmd = step.map(|s| cmd_label(cwd, s)).unwrap_or_default();
         let solved = step_idx.is_some_and(|s| {
             let full_s = p.step_cmd.get(&s);
+            let s_chks = p.step_checks.get(&s);
             let s_ent = &p.entries[s];
             p.entries.iter().enumerate().skip(i + 1).any(|(j, next)| {
                 next.from == "tool"
                     && p.outcomes.get(&j).is_some_and(|(h, _)| *h == "done")
                     && p.own_exit.contains(&j)
-                    && match full_s {
+                    && (match full_s {
                         Some(fs) => p.step_cmd.get(&j) == Some(fs),
                         None => next.who == s_ent.who && next.text == s_ent.text,
-                    }
+                    } || s_chks.is_some_and(|sc| {
+                        !sc.is_empty()
+                            && p.step_checks
+                                .get(&j)
+                                .is_some_and(|jc| sc.iter().all(|c| jc.contains(c)))
+                    }))
             })
         });
         if solved {
@@ -302,44 +324,64 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
         g2_fail.push((key, line, e.at.clone()));
     }
 
-    // 3. Last check result not yet reported in a real reply.
-    if let Some(ci) = last_check_idx
-        && !shown_fail_step.contains(&ci)
-    {
+    // 3. Every distinct check since the last real reply, once, with its newest result.
+    let kept_checks: Vec<(String, usize)> = checks_newest
+        .into_iter()
+        .filter(|(_, ci)| !shown_fail_step.contains(ci))
+        .collect();
+    let mut last_for_step = std::collections::HashMap::new();
+    for (pos, &(_, ci)) in kept_checks.iter().enumerate() {
+        last_for_step.insert(ci, pos);
+    }
+    for (pos, (chk, ci)) in kept_checks.iter().enumerate() {
+        let ci = *ci;
         let e = &p.entries[ci];
-        let chk = brigadier_frames::commands::checks(&e.text).join("; ");
-        let cmd = if chk.is_empty() {
-            cmd_label(cwd, e)
-        } else {
-            head(&chk, 160)
-        };
-        let line = match p.outcomes.get(&ci) {
-            Some(("done", done_at)) if p.check_own_exit.contains(&ci) => {
-                format!("- Last check (not yet reported): `{cmd}` — passed [ref: {id}#{done_at}]\n")
+        let cmd = head(chk, 160);
+        let (line, ref_at) = match p.outcomes.get(&ci) {
+            Some(("done", done_at)) if p.check_own_exit.contains(&ci) => (
+                format!("- Check (not yet reported): `{cmd}` — passed [ref: {id}#{done_at}]\n"),
+                done_at.clone(),
+            ),
+            Some(("done", done_at)) => {
+                let mut l = format!(
+                    "- Check (not yet reported): `{cmd}` — finished (whole command exited 0, not the check's own exit) [ref: {id}#{done_at}]\n"
+                );
+                if last_for_step.get(&ci) == Some(&pos) {
+                    match p.step_tail.get(&ci) {
+                        Some((tail, true)) if !tail.is_empty() => {
+                            l += &format!(
+                                "  last output of {id}#{done_at}: `…{tail}` (cut; full: `brigadier read {id}#{done_at} --raw`)\n"
+                            );
+                        }
+                        Some((tail, false)) if !tail.is_empty() => {
+                            l += &format!("  output of {id}#{done_at}: `{tail}`\n");
+                        }
+                        _ => {
+                            l += &format!(
+                                "  read output: `brigadier read {id}#{done_at} --raw`\n"
+                            );
+                        }
+                    }
+                }
+                (l, done_at.clone())
             }
-            Some(("done", done_at)) => match p.step_tail.get(&ci) {
-                Some((tail, true)) if !tail.is_empty() => format!(
-                    "- Last check (not yet reported): `{cmd}` — finished (whole command exited 0, not the check's own exit; ends: `…{tail}`, full: `brigadier read {id}#{done_at} --raw`) [ref: {id}#{done_at}]\n"
+            Some(("error", done_at)) => (
+                format!("- Check (not yet reported): `{cmd}` — failed [ref: {id}#{done_at}]\n"),
+                done_at.clone(),
+            ),
+            Some(("cut" | "stopped" | "led", done_at)) => (
+                format!("- Check (not yet reported): `{cmd}` — stopped [ref: {id}#{done_at}]\n"),
+                done_at.clone(),
+            ),
+            _ => (
+                format!(
+                    "- Check (not yet reported): `{cmd}` — not finished [ref: {id}#{}]\n",
+                    e.at
                 ),
-                Some((tail, false)) if !tail.is_empty() => format!(
-                    "- Last check (not yet reported): `{cmd}` — finished (whole command exited 0, not the check's own exit; output: `{tail}`) [ref: {id}#{done_at}]\n"
-                ),
-                _ => format!(
-                    "- Last check (not yet reported): `{cmd}` — finished (whole command exited 0, not the check's own exit; read: `brigadier read {id}#{done_at} --raw`) [ref: {id}#{done_at}]\n"
-                ),
-            },
-            Some(("error", done_at)) => {
-                format!("- Last check (not yet reported): `{cmd}` — failed [ref: {id}#{done_at}]\n")
-            }
-            Some(("cut" | "stopped" | "led", done_at)) => {
-                format!("- Last check (not yet reported): `{cmd}` — stopped [ref: {id}#{done_at}]\n")
-            }
-            _ => format!(
-                "- Last check (not yet reported): `{cmd}` — not finished [ref: {id}#{}]\n",
-                e.at
+                e.at.clone(),
             ),
         };
-        g3_check.push(line);
+        g3_check.push((line, ref_at));
     }
 
     // 4. Already completed in an unfinished turn (subagent answers, inspected images, side effects).
@@ -367,7 +409,7 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                 g4_ran.push((format!("img:{shown}"), line, e.at.clone()));
                 continue;
             }
-            if Some(i) != last_check_idx && e.files.is_empty() {
+            if !p.checked.contains(&i) && e.files.is_empty() {
                 let extra = |n: usize, noun: &str| match n {
                     0 => String::new(),
                     1 => format!(" (+1 more {noun} part)"),
@@ -417,8 +459,19 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
     for (line, _) in fold_lines(g2_fail) {
         out += &line;
     }
-    for line in g3_check {
-        out += &line;
+    if g3_check.len() > MAX_CHECKS {
+        let hidden = g3_check.len() - MAX_CHECKS;
+        let (first_at, last_at) = (&g3_check[0].1, &g3_check[hidden - 1].1);
+        out += &format!(
+            "- ({hidden} earlier checks since the last reply; full: `brigadier read {id}#{first_at} --to {last_at}`)\n"
+        );
+        for (line, _) in &g3_check[hidden..] {
+            out += line;
+        }
+    } else {
+        for (line, _) in g3_check {
+            out += &line;
+        }
     }
     let ran = fold_lines(g4_ran);
     if ran.len() > MAX_RAN {
