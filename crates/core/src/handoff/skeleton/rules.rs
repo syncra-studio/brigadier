@@ -9,7 +9,7 @@ use super::super::{Past, note, records};
 use super::blocks::{peer_body, words};
 use crate::Spec;
 use crate::archive::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Newest user messages always protected from any helper skip list.
 const LATEST: usize = 4;
@@ -18,10 +18,26 @@ const HARD_FLOOR: usize = 64;
 /// Pasted attachment size above which pasted text is replaced by an inline pointer right away
 /// so a large pasted log never crowds out Sections 2-3 or pushes the start budget up.
 const PASTE_SOFT: usize = 1_200;
+/// Short user reply ceiling (chars) below which we quote the end of the preceding agent message.
+const SHORT_REPLY: usize = 80;
+/// Tail of the preceding agent prompt quoted for a short user reply (chars).
+const REPLY_CTX: usize = 240;
 
 const HEAD: &str = "\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n\
 All user messages, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
 Standing rules, decisions, corrections, and preferences remain in force; one-off task requests from earlier turns that were already answered are historical context only.\n";
+
+/// Last `max` chars of `s` on one line, snapped forward to a word boundary when cut.
+fn end_quote(s: &str, max: usize) -> String {
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let n = flat.chars().count();
+    if n <= max {
+        return flat;
+    }
+    let tail: String = flat.chars().skip(n - max).collect();
+    let trimmed = tail.split_once(' ').map_or(tail.as_str(), |(_, r)| r);
+    format!("…{trimmed}")
+}
 
 /// Cuts `s` to `max` chars with an explicit inline sign pointing to the full record. Never silent.
 fn cut_signed(s: &str, max: usize, pointer: &str) -> String {
@@ -143,24 +159,16 @@ fn collect(spec: &Spec, p: &Past, skip: &HashSet<String>) -> Collected {
         })
         .collect();
 
-    let users: Vec<&Entry> = (p.entries.iter().filter(is_user))
-        .filter(|e| first.is_none_or(|f| f.at != e.at))
+    let users: Vec<(usize, &Entry)> = p
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| is_user(e) && first.is_none_or(|f| f.at != e.at))
         .collect();
     let latest_from = users.len().saturating_sub(LATEST);
 
-    // Exact-identical plain repeats (e.g. repeated "continue" / "ok") keep only the newest ref.
-    let mut newest_dup: HashMap<&str, usize> = HashMap::new();
-    for (i, e) in users.iter().enumerate() {
-        if e.sent.is_empty() && e.pasted.is_empty() {
-            let t = e.text.trim();
-            if !t.is_empty() {
-                newest_dup.insert(t, i);
-            }
-        }
-    }
-
     let mut ordered: Vec<((u8, u64), Item)> = Vec::new();
-    for (i, e) in users.iter().enumerate() {
+    for (i, &(orig_idx, e)) in users.iter().enumerate() {
         let is_latest = i >= latest_from;
         if !is_latest && skip.contains(&e.at) {
             continue;
@@ -170,12 +178,24 @@ fn collect(spec: &Spec, p: &Past, skip: &HashSet<String>) -> Collected {
         if trimmed.is_empty() && e.sent.is_empty() {
             continue;
         }
-        if e.sent.is_empty()
-            && e.pasted.is_empty()
-            && newest_dup.get(e.text.trim()).is_some_and(|&n| n != i)
-        {
-            continue;
-        }
+        let asked =
+            if trimmed.chars().count() <= SHORT_REPLY && e.sent.is_empty() && e.pasted.is_empty() {
+                p.entries[..orig_idx]
+                    .iter()
+                    .rev()
+                    .take_while(|prev| !matches!(prev.from, "user" | "peer"))
+                    .find(|prev| prev.from == "agent" && !prev.text.trim().is_empty())
+                    .map(|prev| {
+                        format!(
+                            "in reply to #{}: \"{}\"",
+                            prev.at,
+                            end_quote(&prev.text, REPLY_CTX)
+                        )
+                    })
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
         let files = if e.sent.is_empty() {
             String::new()
         } else {
@@ -186,7 +206,7 @@ fn collect(spec: &Spec, p: &Past, skip: &HashSet<String>) -> Collected {
             records::key(&e.at),
             Item {
                 prefix: format!("- [{id}#{} user]", e.at),
-                asked: String::new(),
+                asked,
                 body: said.trim_end().to_string(),
                 typed,
                 files,
