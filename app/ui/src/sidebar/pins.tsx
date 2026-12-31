@@ -23,7 +23,7 @@ import { StarFilled } from "../icons/composer";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, openNote, openNotes } from "../notes/route";
 import { useKnownNoteTitle, useNoteEmoji, useNoteProject } from "../shell/note-tab";
-import { CHAT, HOME, openFile, openTab, ownerAt, pageAt, selectTab, type TabKind, tabsRead, useTabs } from "../shell/tab-store";
+import { CHAT, HOME, openFile, openTab, ownerAt, pageAt, selectTab, type TabKind, tabsRead, useStrip } from "../shell/tab-store";
 import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { openScheduled } from "../scheduled/route";
@@ -214,7 +214,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
 
   const page = pageAt(hash);
   const inTabsView = page !== null || hash === "" || hash.startsWith("#thread/");
-  const tabs = useTabs(inTabsView ? ownerAt(hash) : "");
+  const tabs = useStrip(inTabsView ? ownerAt(hash) : "");
   const frontTab = inTabsView && tabs.active !== CHAT ? tabs.tabs.find((tab) => tab.id === tabs.active) : undefined;
   const frontBrowser = frontTab?.kind === "browser" ? browserPages.get(frontTab.id) : undefined;
   const frontWebUrl = frontTab?.kind === "browser" ? (frontBrowser?.url || frontTab.target || "") : "";

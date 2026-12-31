@@ -5,7 +5,7 @@ import { bringTab, giveTabToChat, takeBackTab } from "../browser/give";
 import { browserPage } from "../browser/pages";
 import { SLIDE } from "./tab-group";
 import { grab } from "../components/grab";
-import { groupOf, moveGroup, moveTab, type Tab, type TabGroup, tabsOf, type useTabs } from "./tab-store";
+import { frontOwner, groupOf, holderOf, moveGroup, moveTab, stripOf, type Tab, type TabGroup, type useTabs } from "./tab-store";
 
 /*
  * Dragging along the tab strip. What's held is drawn where it would land, in the group it would join, all along, so a
@@ -87,10 +87,11 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
   const follow = (settling: boolean) => {
     const [list, now] = [strip.current, grip.current];
     if (!list || !now?.since) return;
-    const { groups, tabs } = tabsOf(owner);
+    const { groups, tabs } = stripOf(owner);
     const items = listed({ groups, tabs, active: "" });
     const tab = tabs.find((each) => each.id === now.held.id);
-    const web = tab?.kind === "browser" && /^https?:/i.test(browserPage(tab.id)?.url || tab.target || "");
+    // A page's own tab is in no agent's reach: only one of the run's chat joins its agents' groups.
+    const web = tab?.kind === "browser" && holderOf(owner, tab.id) === frontOwner(owner) && /^https?:/i.test(browserPage(tab.id)?.url || tab.target || "");
     const widths = new Map([...list.children].map((element) => [idOf(element), element.getBoundingClientRect().width]));
     const widthOf = (id: string) => widths.get(id) ?? 0;
     const block = items.filter((item) => isHeld(now.held, item));
@@ -122,7 +123,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
   };
 
   const drop = ({ held: { id, at, into }, x, y }: Grip) => {
-    const { tabs, groups } = tabsOf(owner);
+    const { tabs, groups } = stripOf(owner);
     const rest = listed({ tabs, groups, active: "" }).filter((item) => !isHeld({ id, at }, item));
     const to = rest.slice(0, at).filter((item) => !isChip(item)).length;
     if (id.startsWith(CHIP)) {
@@ -133,11 +134,11 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     const tab = tabs.find((each) => each.id === id);
     if (!tab) return;
     // A browser tab let go over the composer goes to the session's agent, as its menu's Give does [D775].
-    if (tab.kind === "browser" && !tab.driver && document.elementsFromPoint(x, y).some((each) => each.closest('[data-slot="composer-card"]'))) return giveTabToChat(owner, id);
+    if (tab.kind === "browser" && !tab.driver && document.elementsFromPoint(x, y).some((each) => each.closest('[data-slot="composer-card"]'))) return giveTabToChat(holderOf(owner, id), id);
     // One brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
     const regroup = into !== groupOf(tab);
-    if (regroup && into) bringTab(owner, id, into);
-    if (regroup && !into) takeBackTab(owner, id);
+    if (regroup && into) bringTab(holderOf(owner, id), id, into);
+    if (regroup && !into) takeBackTab(holderOf(owner, id), id);
     if (regroup || to !== tabs.indexOf(tab)) moveTab(owner, id, to);
   };
 
@@ -149,7 +150,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     stop.current?.();
     const { pointerId, clientX, clientY } = event;
     const id = idOf(element);
-    const items = listed(tabsOf(owner));
+    const items = listed(stripOf(owner));
     const at = items.findIndex((item) => item.id === id);
     if (at < 0) return;
     const now: Grip = { held: { id, at, into: keyOf(items[at]) }, x: clientX, y: clientY, from: 0, grab: clientX - element.getBoundingClientRect().left, since: 0, last: 0 };

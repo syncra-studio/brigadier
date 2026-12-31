@@ -99,7 +99,7 @@ function cardFocus(owner: string) {
 }
 
 /** The design selected in the Mockups tab in front. */
-const sideFocus = () => designOf(document.querySelector('[role="tabpanel"]:not([inert]) [data-slot="design-side"]'));
+const sideFocus = () => designOf([...document.querySelectorAll('[role="tabpanel"] [data-slot="design-side"]')].find((each) => !each.closest("[inert]")));
 
 function designOf(el: Element | null | undefined) {
   if (!(el instanceof HTMLElement)) return undefined;

@@ -15,7 +15,8 @@ import { withAnswers } from "../session/decisions";
 import { ThreadDrop } from "../session/files";
 import { SentBubbles, useSending } from "../session/sent";
 import { ArchivedPage } from "../sessions/archived";
-import { closeTab, replaceTab, type Tab, toOwnTabs, useTabs, useTabsFromRust } from "../shell/tab-store";
+import { CHAT, closeTab, replaceTab, selectTab, type Tab, useTabs, useTabsFromRust } from "../shell/tab-store";
+import { TabbedMain } from "../shell/tab-views";
 import { useReadTo } from "../sidebar/seen";
 import { showRow } from "../thread/place";
 import { sideSource } from "../thread/side";
@@ -37,7 +38,7 @@ const FOLD = "mt-1 flex h-8 cursor-pointer items-center gap-1 rounded-control te
 const shownIn = (brief: Brief | undefined, id: string, older: { chat: string; turn: string } | null) =>
   (older?.chat === id ? brief?.ran.find((each) => each.run.session === id && each.run.turn === older.turn) : undefined) ?? brief?.ran.find((each) => each.run.session === id);
 
-/** A run in its tab: its chat, with the schedule it came from beside it. Another run of the list takes its place in the same tab. */
+/** A run in its tab: its chat, with the schedule it came from beside it, and the chat's own tabs, which Scheduled's strip lists. Another run of the list takes its place in the same tab. */
 export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const id = tab.target ?? "";
   const online = useOnline();
@@ -46,12 +47,12 @@ export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active
   const brief = briefs?.find((each) => each.ran.some((ran) => ran.run.session === id));
   const run = shownIn(brief, id, older);
   const row = useRow(id);
-  // What the run opened is in the chat's own tabs, which show with the chat itself.
   useTabsFromRust(id);
-  const opened = useTabs(id).tabs.length;
   // Narrow, the schedule takes the chat's place.
   const [beside, setBeside] = useState(false);
-  useReadTo(row && id, row?.finished ?? 0, active);
+  // Behind one of its tabs it stays unread, as any chat.
+  const read = useTabs(id).active === CHAT;
+  useReadTo(row && id, row?.finished ?? 0, active && read);
 
   // Deleted while it's open: its schedule's newest run takes its place, else the tab goes.
   const was = useRef<string>(undefined);
@@ -68,44 +69,43 @@ export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active
     const chat = to.row!.id;
     olderRun.set({ chat, turn: to.run.turn ?? "" });
     setBeside(false);
+    // Its chat, not the tab last in front there: this list is beside it.
+    selectTab(chat, CHAT);
     if (chat !== id) replaceTab(owner, tab.id, "run", chat);
   };
   return (
-    <section aria-label={brief ? `${brief.name}${run ? `, ${runTime(run.at)}` : ""}` : W.runs} className="@container/run flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col px-16 pt-6 motion-safe:animate-fade-in @max-settings/run:px-6 @max-settings/run:pt-3">
-        <div className="-mx-3 flex h-8 shrink-0 items-center justify-end gap-1">
-          {brief && (
-            <div className="me-auto hidden min-w-0 @max-settings/run:flex">
-              <Button variant="ghost" size="sm" aria-expanded={beside} className="min-w-0 text-muted-foreground" onClick={() => setBeside(!beside)}>
-                <span className="truncate">{beside ? "Back to the chat" : brief.name}</span>
-                {!beside && <ChevronRightAlt />}
+    <TabbedMain owner={id} shown={active}>
+      <section aria-label={brief ? `${brief.name}${run ? `, ${runTime(run.at)}` : ""}` : W.runs} className="@container/run flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col px-16 pt-6 motion-safe:animate-fade-in @max-settings/run:px-6 @max-settings/run:pt-3">
+          <div className="-mx-3 flex h-8 shrink-0 items-center justify-end gap-1">
+            {brief && (
+              <div className="me-auto hidden min-w-0 @max-settings/run:flex">
+                <Button variant="ghost" size="sm" aria-expanded={beside} className="min-w-0 text-muted-foreground" onClick={() => setBeside(!beside)}>
+                  <span className="truncate">{beside ? "Back to the chat" : brief.name}</span>
+                  {!beside && <ChevronRightAlt />}
+                </Button>
+              </div>
+            )}
+            {next && (
+              <Button variant="ghost" size="sm" title={next.name} className="min-w-0 text-muted-foreground" onClick={() => openRun(next.news!.ran.row!.id)}>
+                <span className="truncate">Next: {next.name}</span>
+                <ArrowRight />
               </Button>
-            </div>
-          )}
-          {row && opened > 0 && (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => toOwnTabs(id)}>
-              {W.openTabs(opened)}
-            </Button>
-          )}
-          {next && (
-            <Button variant="ghost" size="sm" title={next.name} className="min-w-0 text-muted-foreground" onClick={() => openRun(next.news!.ran.row!.id)}>
-              <span className="truncate">Next: {next.name}</span>
-              <ArrowRight />
-            </Button>
-          )}
-        </div>
-        <div className="mt-6 flex min-h-0 flex-1 gap-16 @max-settings/run:mt-2">
-          <div className={cx("-mx-6 flex min-w-0 flex-1 flex-col", beside && "@max-settings/run:hidden")}>
-            {row?.archived ? <ArchivedPage row={row} /> : <Chat key={id} id={id} active={active} offline={!online} older={older?.chat === id ? older : null} newest={brief?.ran.find((each) => each.run.session === id)?.run.turn} />}
+            )}
           </div>
-          {brief && (
-            <aside aria-label={brief.name} className={cx("hide-scrollbar -mx-3 w-78 shrink-0 overflow-y-auto px-3 pb-6 @max-settings/run:w-auto @max-settings/run:flex-1", !beside && "@max-settings/run:hidden")}>
-              <Beside brief={brief} run={run} online={Boolean(online)} onOpen={open} />
-            </aside>
-          )}
+          <div className="mt-6 flex min-h-0 flex-1 gap-16 @max-settings/run:mt-2">
+            <div className={cx("-mx-6 flex min-w-0 flex-1 flex-col", beside && "@max-settings/run:hidden")}>
+              {row?.archived ? <ArchivedPage row={row} /> : <Chat key={id} id={id} active={active} offline={!online} older={older?.chat === id ? older : null} newest={brief?.ran.find((each) => each.run.session === id)?.run.turn} />}
+            </div>
+            {brief && (
+              <aside aria-label={brief.name} className={cx("hide-scrollbar -mx-3 w-78 shrink-0 overflow-y-auto px-3 pb-6 @max-settings/run:w-auto @max-settings/run:flex-1", !beside && "@max-settings/run:hidden")}>
+                <Beside brief={brief} run={run} online={Boolean(online)} onOpen={open} />
+              </aside>
+            )}
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </TabbedMain>
   );
 }
 

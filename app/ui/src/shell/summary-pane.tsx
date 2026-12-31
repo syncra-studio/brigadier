@@ -9,7 +9,7 @@ import { tokenMs } from "../components/tooltip";
 import { useRow } from "../daemon";
 import { useSettings } from "../settings/api";
 import { useSide } from "./right-panel";
-import { CHAT, isHome, tabsOf, useTabs } from "./tab-store";
+import { CHAT, currentOwner, isHome, pageAt, tabsOf, useTabs } from "./tab-store";
 
 /*
  * Where the summary card sits [D132–D137]: pinned at the thread pane's top end, 8 from its edges.
@@ -125,10 +125,8 @@ export function useCardToggle(owner: string) {
 
 /** ⌘K's and the app menu's Toggle summary [D133]: for the session in front, its chat in front too, as the toggle's. */
 export function toggleSummary() {
-  const { hash } = window.location;
-  if (!hash.startsWith("#thread/")) return;
-  const owner = decodeURIComponent(hash.slice("#thread/".length));
-  if (tabsOf(owner).active === CHAT) toggle(owner);
+  const owner = currentOwner();
+  if (!isHome(owner) && tabsOf(owner).active === CHAT) toggle(owner);
 }
 window.brigadier?.onMenu((command) => command === "toggle-summary" && toggleSummary());
 
@@ -227,7 +225,8 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
       paneWidth = width;
       const before = cardOf(owner);
       const sliding = fold(element);
-      const layout = layoutOf(width + sliding.left, full);
+      // A run's page keeps its schedule there: the card floats over it, once asked for.
+      const layout = pageAt(window.location.hash) ? "float" : layoutOf(width + sliding.left, full);
       const changed = element.dataset.summary !== layout;
       // On the element at once, for CSS: the column's move and the card's hiding land in this frame, not the next.
       element.dataset.summary = layout;

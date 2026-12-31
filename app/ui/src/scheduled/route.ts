@@ -4,8 +4,9 @@ import { homeProject } from "../home/start";
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
 import { openPage } from "../shell/page-place";
-import { CHAT, currentOwner, isHome, openTab, pageOwner, selectTab } from "../shell/tab-store";
+import { CHAT, currentOwner, isHome, openTab, ownerAt, pageOwner, selectTab } from "../shell/tab-store";
 import { view } from "../daemon";
+import { focusChat, shownElsewhere } from "../windows/windows";
 import { blankOf, flagValue } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 
@@ -42,9 +43,20 @@ export const editInPage = (id: string): void => openScheduled(id);
 
 /** A run's chat, in a tab of its own beside the page's; `older` brings one that isn't its chat's newest to view. */
 export function openRun(chat: string, older?: string): void {
-  if (older) olderRun.set({ chat, turn: older });
+  // Its chat, not the tab last in front there.
+  if (older) (olderRun.set({ chat, turn: older }), selectTab(chat, CHAT));
+  // One window shows a chat at a time.
+  if (shownElsewhere(chat) && currentOwner() !== chat) return void focusChat(chat);
   openTab(pageOwner("scheduled"), "run", chat);
   openPage("scheduled");
+}
+/** `#thread/<a schedule's run>`, from a link, search or a notice: the run opens inside Scheduled, never as a chat of its own. `was`: the hash before it. */
+export function takeRun(hash: string, was: string): boolean {
+  const chat = hash.startsWith("#thread/") ? ownerAt(hash) : null;
+  if (!view.rows?.some((row) => row.id === chat && row.schedule)) return false;
+  history.replaceState(null, "", `${location.pathname}${location.search}${was === hash ? "" : was}`);
+  openRun(chat!);
+  return true;
 }
 /** The older run a chat its runs share was last opened at, by its turn. */
 export const olderRun = store<{ chat: string; turn: string } | null>(null);

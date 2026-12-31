@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { allProfiles, switchProfile } from "../browser/profiles";
 import { matches } from "../shortcuts";
 import { tabsBlocked } from "./titlebar";
-import { closeOthers, openTab, reopenTab, selectTab, stepTab, type Tab, tabsOf } from "./tab-store";
+import { closeOthers, frontOwner, openTab, reopenTab, selectTab, stepTab, stripOf, type Tab } from "./tab-store";
 
 /** The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here. */
 export function useTabKeys(owner: string, archived: boolean): void {
@@ -15,22 +15,22 @@ export function useTabKeys(owner: string, archived: boolean): void {
       // ⌘J and ⌃` go to the terminal opened last, on Home, in a chat and in a session; with none yet, they start one [D428].
       if (is("terminal"))
         run = () => {
-          const { tabs, active } = tabsOf(owner);
+          const { tabs, active } = stripOf(owner);
           const newest = tabs.filter((tab) => tab.kind === "terminal").reduce<Tab | undefined>((last, tab) => (last && (last.made ?? 0) > (tab.made ?? 0) ? last : tab), undefined);
-          if (!newest) return void (archived || openTab(owner, "terminal"));
+          if (!newest) return void (archived || openTab(frontOwner(owner), "terminal"));
           // In front already, only the keyboard is left to go to it.
-          if (newest.id === active) document.querySelector<HTMLElement>('[role="tabpanel"]:not([inert]) .xterm-helper-textarea')?.focus();
+          if (newest.id === active) [...document.querySelectorAll<HTMLElement>('[role="tabpanel"] .xterm-helper-textarea')].find((each) => !each.closest("[inert]"))?.focus();
           else selectTab(owner, newest.id);
         };
-      else if (is("new-terminal")) run = () => !archived && openTab(owner, "terminal");
+      else if (is("new-terminal")) run = () => !archived && openTab(frontOwner(owner), "terminal");
       else if (is("previous-tab") || is("next-tab")) run = () => stepTab(owner, is("previous-tab") ? -1 : 1);
-      else if (is("close-others")) run = () => closeOthers(owner, tabsOf(owner).active);
+      else if (is("close-others")) run = () => closeOthers(owner, stripOf(owner).active);
       else if (is("reopen")) run = () => reopenTab(owner);
-      else if (is("new-tab")) run = () => openTab(owner, "new");
+      else if (is("new-tab")) run = () => openTab(frontOwner(owner), "new");
       else if (is("switch-profile") && window.brigadier) {
         const profile = allProfiles()[Number(event.code.slice(-1)) - 1];
         // One from a page comes as a press made here (browser/keys.ts): the page had the keyboard, and keeps it.
-        if (profile) run = () => void switchProfile(owner, profile.id, { keyboard: !event.isTrusted });
+        if (profile) run = () => void switchProfile(frontOwner(owner), profile.id, { keyboard: !event.isTrusted });
       }
       if (!run) return;
       event.preventDefault();

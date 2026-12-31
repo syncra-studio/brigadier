@@ -11,6 +11,7 @@ import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
 import { Clock, Dock, Globe, Plus, Spinner, StickyNote, X } from "../icons";
+import { useSteadyRow } from "../daemon";
 import { newNote } from "../notes/route";
 import { newSchedule } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
@@ -20,7 +21,7 @@ import { OtherTab } from "./other-tab";
 import { endOf, isChip, isHeld, type Item, itemsOf, startOf, TabSlides, useTabDrag } from "./tab-drag";
 import { closeFront } from "./page-place";
 import { useTabKeys } from "./tab-keys";
-import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, pageOf, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
+import { CHAT, closeTab, foldGroup, HOME, groupOf, holderOf, isFolded, moveGroup, moveTab, openTab, pageOf, selectTab, stripOf, type Tab, type TabGroup, tabOrder, useFrontOwner, useStrip, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
 import { tabsBlocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
@@ -171,11 +172,14 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: string; row?: SessionRow | undefined; offline: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
-  const now = useTabs(owner);
+  const now = useStrip(owner);
+  // With a schedule's run in front, its chat, whose tabs the strip shows too.
+  const front = useFrontOwner(owner);
+  const run = useSteadyRow(front === owner ? undefined : front);
   const { tabs, active } = now;
   useTabsFromRust(owner);
-  useFocus(owner);
-  const archived = Boolean(row?.archived);
+  useFocus(front);
+  const archived = Boolean((run ?? row)?.archived);
   useTabKeys(owner, archived);
   const strip = useRef<HTMLDivElement>(null);
   const { held: carried, onPointerDown, follow } = useTabDrag(owner, strip);
@@ -186,14 +190,14 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   const bare = tabs.length === 0;
   // What's read on opening shows at its size [D423]: nothing slides until a frame after Rust's first answer,
   // nor as one session's tabs take another's place.
-  const read = useTabsRead(owner);
+  const read = useTabsRead(front);
   const [settledFor, setSettledFor] = useState<string | null>(null);
-  const settled = settledFor === owner;
+  const settled = settledFor === front;
   useEffect(() => {
     if (!read) return;
-    const frame = requestAnimationFrame(() => setSettledFor(owner));
+    const frame = requestAnimationFrame(() => setSettledFor(front));
     return () => cancelAnimationFrame(frame);
-  }, [read, owner]);
+  }, [read, front]);
   const list = useRef<HTMLDivElement>(null);
   // The first tab opening: the pill and Chat's tab grow from the plain title's widths, which CSS can't know from here.
   const plain = useRef<number[] | null>(null);
@@ -270,7 +274,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
     };
   }, [active, count, settled]);
 
-  const keysOver = (ids: string[]) => keysAlong(ids, active, (id) => selectTab(owner, id), (id) => closeTab(owner, id), () => tabsOf(owner).active);
+  const keysOver = (ids: string[]) => keysAlong(ids, active, (id) => selectTab(owner, id), (id) => closeTab(owner, id), () => stripOf(owner).active);
 
   // The wheel scrolls the strip from anywhere on the pill: the chat tab and the pill's edge move it as the tabs do,
   // and a mouse wheel's up and down move it along; a sideways swipe over the strip it already scrolls itself.
@@ -313,6 +317,8 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
     let to = liveTabs.indexOf(tab) + by;
     const over = groupOf(liveTabs[to]);
     if (!groupOf(tab) && over) while (groupOf(liveTabs[to + by]) === over) to += by;
+    // Past the run's own tabs for one of Scheduled's; those stay together.
+    while (liveTabs[to] && holderOf(owner, liveTabs[to].id) !== holderOf(owner, tab.id)) to += by;
     if (to >= 0 && to < liveTabs.length) moveTab(owner, tab.id, to);
   };
   // ⌘←/→ on a chip: its group a place along, a whole group being one place, and the chip keeps the keyboard.
@@ -329,7 +335,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
-  const newTab = <NewTabMenu owner={owner} archived={archived} onPick={thaw} />;
+  const newTab = <NewTabMenu owner={front} archived={archived} onPick={thaw} />;
   const ruled = active !== CHAT && tabs[0]?.id !== active && !isHeld(carried, items[0]);
   const page = pageOf(owner);
   const chat = page ? <PageTab key={page} owner={owner} page={page} active={active === CHAT} plain={bare} separator={!bare && ruled} order={order} /> : row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} /> : <BlankChatTab owner={owner} project={project} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
@@ -355,7 +361,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
                   const next = items.slice(index + 1).find((each) => (isChip(each) ? each.group.folded && !presence.closing.has(each.id) : shown(each)));
                   // None beside what's held, as beside the front tab.
                   const separator = item.id !== active && !closing && Boolean(next) && next?.id !== active && isHeld(carried, item) === isHeld(carried, next);
-                  if (isChip(item)) return <GroupChip key={item.id} owner={owner} driver={item.key} tabs={item.tabs} group={item.group} closing={closing} entering={entering} onFold={thaw} onAsk={setAsking} onMove={(forward) => stepGroup(item.key, forward)} />;
+                  if (isChip(item)) return <GroupChip key={item.id} owner={front} driver={item.key} tabs={item.tabs} group={item.group} closing={closing} entering={entering} onFold={thaw} onAsk={setAsking} onMove={(forward) => stepGroup(item.key, forward)} />;
                   const key = groupOf(item);
                   const group = key ? now.groups[key] : undefined;
                   return <OtherTab key={item.id} owner={owner} tab={item} onStep={(forward) => step(item, forward)} selected={item.id === active} separator={separator} closing={closing} entering={entering} order={order} onClose={() => closeHere(item.id)} group={group} />;
@@ -370,7 +376,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
           {newTab}
           {reconnecting}
         </div>
-        <Toolbar owner={owner} />
+        <Toolbar owner={front} />
       </header>
       <ConfirmDialog
         open={asking !== null}
@@ -381,7 +387,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
         destructive
         onConfirm={() => {
           // Its tabs as they are now, not when it asked: one may have left it or joined it since.
-          tabsOf(owner).tabs.forEach((tab) => asking && groupOf(tab) === asking.key && closeTab(owner, tab.id));
+          stripOf(owner).tabs.forEach((tab) => asking && groupOf(tab) === asking.key && closeTab(owner, tab.id));
           setAsking(null);
         }}
       />

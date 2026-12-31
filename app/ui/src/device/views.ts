@@ -192,13 +192,14 @@ export function setViewsSession(next: string) {
 }
 
 /** Keeps the main window's active session synced with Rust's per-session device views. */
-export function useSessionDevices(owner: string) {
-  const key = own(owner);
+export function useSessionDevices(owner: string | null) {
+  const key = owner === null ? null : own(owner);
   const { views: now, loaded, session: at } = useViews();
   useLayoutEffect(() => {
-    setViewsSession(key);
+    if (key !== null) setViewsSession(key);
   }, [key]);
   useEffect(() => {
+    if (key === null) return;
     if (shows !== key) {
       shows = key;
       if (main) ask(asked(), (reply) => land(reply, false, true));
@@ -210,7 +211,7 @@ export function useSessionDevices(owner: string) {
     };
   }, [key]);
   useEffect(() => {
-    if (!loaded || at !== key) return;
+    if (!loaded || key === null || at !== key) return;
     const returned = returns.get(at);
     if (!returned) return;
     returns.delete(at);

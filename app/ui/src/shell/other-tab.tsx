@@ -24,7 +24,7 @@ import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./c
 import { useNoteEmoji, useNoteProject, useNoteTitle } from "./note-tab";
 import { endOf } from "./tab-drag";
 import { TabGroupItems } from "./tab-group";
-import { groupOf, HOME, justOpened, keepTab, pageOf, reopenTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabs, useTabsProject } from "./tab-store";
+import { groupOf, holderOf, HOME, justOpened, keepTab, pageOf, reopenTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabs, useTabsProject } from "./tab-store";
 
 export { tabName };
 
@@ -148,7 +148,8 @@ function PageItems({ owner, tab }: { owner: string; tab: Tab }) {
  * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle (tab-drag.tsx); Alt+←/→ moves it from the keyboard.
  * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip).
  */
-export function OtherTab({ owner, tab, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
+export function OtherTab({ owner: strip, tab, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
+  const owner = holderOf(strip, tab.id);
   const folded = Boolean(group?.folded);
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
@@ -199,7 +200,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
       folded={folded}
       color={group?.color}
       group={group && groupOf(tab)}
-      onSelect={() => selectTab(owner, tab.id)}
+      onSelect={() => selectTab(strip, tab.id)}
       onClose={onClose}
       onDoubleClick={() => tab.preview && keepTab(owner, tab.id)}
       onKeyDown={(event) => {
@@ -226,8 +227,8 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
           )}
           {tab.kind === "browser" && <PageItems owner={owner} tab={tab} />}
           <TabGroupItems owner={owner} tab={tab} />
-          <TabMenuItems owner={owner} id={tab.id} order={order} onClose={onClose} />
-          <DropdownMenuItem onClick={() => reopenTab(owner)}>
+          <TabMenuItems owner={strip} id={tab.id} order={order} onClose={onClose} />
+          <DropdownMenuItem onClick={() => reopenTab(strip)}>
             <Undo />
             Reopen closed tab
           </DropdownMenuItem>

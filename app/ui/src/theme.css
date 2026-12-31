@@ -2237,7 +2237,8 @@
 }
 [data-slot="sidebar-wrapper"]:has(
   > [data-slot="sidebar-panel"] > [data-resizing],
-  > .content-card > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing]
+  > .content-card > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing],
+  > .content-card > [data-slot="tabbed-main"] > div > [role="tabpanel"] > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing]
 ) {
   --edge-held: 1;
 }

@@ -2,7 +2,7 @@ import { onboarding } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { settingsOpen } from "../settings/shell";
 import { closeSheets } from "../shell/close-sheets";
-import { currentOwner, HOME, isHome, openTab } from "../shell/tab-store";
+import { chatInFront, HOME, openTab } from "../shell/tab-store";
 
 /**
  * Where a web link opens: in a Browser tab of the chat it's in, in Peek when it's in none, or in the user's default
@@ -26,9 +26,7 @@ function sessionInFront(): string | null {
   if (onboarding()) return null;
   // Settings' sheet would cover the tab.
   if (settingsOpen()) return null;
-  const { hash } = window.location;
-  if (hash.startsWith("#thread/")) return decodeURIComponent(hash.slice("#thread/".length));
-  return HOME;
+  return chatInFront() ?? HOME;
 }
 
 /** Puts a tab on Home with `open`, and Home in front to show it, from wherever the user is. */
@@ -70,7 +68,7 @@ export function takeLinks(): void {
     // Onboarding has no tab to show: the browser before Brigadier opens it.
     if (onboarding()) return urls.forEach((url) => window.brigadier?.openLink(url));
     // A page has no browser of its own to show it beside: Home's.
-    const owner = isHome(currentOwner()) ? HOME : currentOwner();
+    const owner = chatInFront() ?? HOME;
     const show = () => urls.forEach((url) => openTab(owner, "browser", url));
     if (owner === HOME) onHome(show);
     else show();
