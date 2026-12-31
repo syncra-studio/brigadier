@@ -122,7 +122,7 @@ export function AddressField({ owner, tab, url, coming, active, field, open, eng
         className={cx("group/address relative flex h-control-md min-w-0 items-center rounded-capsule p-0.5", resting ? "hover:bg-fill" : "w-full bg-control ring-1 ring-glass-stroke ring-inset")}
       >
         {resting && url && !coming && <span className="relative z-10 flex shrink-0"><SiteInfo url={url} profile={isTemporary(id) ? undefined : tab.profile} /></span>}
-        {resting && <span aria-hidden className="flex min-w-0"><Path parts={[{ label: site }, ...(title && title !== site && title !== url ? [{ label: title }] : [])]} /></span>}
+        {resting && <span aria-hidden className="flex min-w-0 overflow-hidden"><Path parts={[{ label: site }, ...(title && title !== site && title !== url ? [{ label: title }] : [])]} /></span>}
         <input
           ref={field}
           // A new tab opens to type an address at once. A tab with an address has its page coming.

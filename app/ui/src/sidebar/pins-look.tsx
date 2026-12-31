@@ -26,8 +26,8 @@ export const SETTINGS_INKS: Record<string, string> = Object.fromEntries(
   ["text-group-blue", "text-group-brown", "text-group-cyan", "text-group-green", "text-group-grey", "text-group-indigo", "text-group-orange", "text-group-pink", "text-group-purple", "text-group-red", "text-group-teal"].map((each) => [each.replace("text-", "bg-"), each]),
 );
 
-/** An app page's chip, as ⌘K shows it. */
-export const PageChip = ({ page }: { page: AppPagePinId }) => <NavBadge icon={PAGE_LOOKS[page].icon} tone={PAGE_LOOKS[page].tone} />;
+/** An app page in ⌘K: Notes and Scheduled in their one outlined icon, Extensions its chip. */
+export const PageChip = ({ page }: { page: AppPagePinId }) => (page === "extensions" ? <NavBadge {...PAGE_LOOKS[page]} /> : pageIcon(page, PAGE_LOOKS[page].ink));
 
 // A tab kind's colour: Notes', Scheduled's and a bare web page's own where it is one of those, else the nearest
 // Settings or project page's (a terminal is project Setup's orange, a review Git's pink, Agents Providers' purple).

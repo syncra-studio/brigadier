@@ -405,12 +405,15 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
               {canBookmark && <BookmarkStar {...shelfProps("bookmark", shelfProfile)} url={url} title={title ?? ""} active={active} />}
               {shelfProfile !== null && <DownloadsButton {...shelfProps("downloads", shelfProfile)} />}
               {!peek && tab.driver && <ToChatButton owner={owner} />}
-              {!peek ? (
-                <ProfileButton owner={owner} tab={tab} />
-              ) : (
-                tab.profile && <PeekProfileButton profileId={tab.profile} site={peek.site} onPick={peek.onSwitchProfile} onBeforeSettings={peek.onLeave} />
-              )}
-              <BrowserShotButton id={id} ready={ready} />
+              {/* In a narrow pane of a split their room goes to the address. */}
+              <span className="contents @max-sm/browser-toolbar:hidden">
+                {!peek ? (
+                  <ProfileButton owner={owner} tab={tab} />
+                ) : (
+                  tab.profile && <PeekProfileButton profileId={tab.profile} site={peek.site} onPick={peek.onSwitchProfile} onBeforeSettings={peek.onLeave} />
+                )}
+                <BrowserShotButton id={id} ready={ready} />
+              </span>
               <BrowserPickButton id={id} ready={ready} />
               <span ref={optionsButton} className="flex shrink-0">
                 <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={() => showFind()} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} onShelf={shelfProfile === null ? undefined : setShelf} />
