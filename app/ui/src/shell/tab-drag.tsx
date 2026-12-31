@@ -17,7 +17,7 @@ type Chip = { id: string; key: string; group: TabGroup; tabs: Tab[] };
 export type Item = Tab | Chip;
 /** What's held, a tab or a whole group by its chip, and where it would land: before the `at`th of the rest, in group `into`. */
 export type Held = { id: string; at: number; into?: string | undefined };
-const CHIP = "group:";
+export const CHIP = "group:";
 export const isChip = (item: Item | undefined): item is Chip => item !== undefined && "key" in item;
 const keyOf = (item: Item | undefined) => (item && !isChip(item) ? groupOf(item) : undefined);
 /** Whether `item` is what's held, or in the group that is. */
@@ -40,18 +40,27 @@ export function itemsOf(now: ReturnType<typeof useTabs>, held: Held | null): Ite
   return items.filter((item) => !isHeld(held, item)).toSpliced(held.at, 0, ...block);
 }
 
-type Place = Pick<Held, "at" | "into"> & { left: number };
-/** Where what's held can land, by its left edge there: between each two, and at an open group's end twice, in it and `past` it. */
-function placesOf(held: Held, items: Item[], joins: (key: string) => boolean, widthOf: (id: string) => number, past: number): Place[] {
+/** `gap`: the first `at` between the same two tabs that show. */
+type Place = Pick<Held, "at" | "into"> & { left: number; gap: number };
+/** Where what's held can land, by its left edge there: between each two, and at an open group's end twice, in it and `past` it.
+ *  Tabs `tucked` between two that show (square-tabs.ts) make no places of their own: it's where it was among them (`home`), else before them. */
+function placesOf({ held, home }: Grip, items: Item[], joins: (key: string) => boolean, widthOf: (id: string) => number, past: number, tucked: Set<string>): Place[] {
   const rest = items.filter((item) => !isHeld(held, item));
   const places: Place[] = [];
   let x = 0;
+  let gap = 0;
+  const add = (place: Place) => {
+    const same = places.findIndex((each) => each.gap === place.gap && each.into === place.into);
+    if (same < 0) places.push(place);
+    else if (place.at === home) places[same] = { ...place, left: places[same]!.left };
+  };
   for (let at = 0; at <= rest.length; at += 1) {
     const [before, next] = [rest[at - 1], rest[at]];
+    if (!before || !tucked.has(before.id)) gap = at;
     const key = isChip(before) ? before.key : keyOf(before);
     const whole = held.id.startsWith(CHIP);
-    if (key && !whole && joins(key)) places.push({ at, into: key, left: x });
-    if (!key || keyOf(next) !== key) places.push({ at, left: x + (key || whole ? past : 0) });
+    if (key && !whole && joins(key)) add({ at, into: key, left: x, gap });
+    if (!key || keyOf(next) !== key) add({ at, left: x + (key || whole ? past : 0), gap });
     if (next) x += widthOf(next.id);
   }
   return places;
@@ -61,14 +70,15 @@ function placesOf(held: Held, items: Item[], joins: (key: string) => boolean, wi
  *  its own width from where it would rest, so it neither flickers there nor joins or leaves by a nudge. */
 function placeAt(places: Place[], from: number, x: number, width: number): number {
   let at = from;
-  const edge = (a: Place, b: Place) => (a.at === b.at ? width / 4 : (b.left - a.left) / 2 + 2);
+  const edge = (a: Place, b: Place) => (a.gap === b.gap ? width / 4 : (b.left - a.left) / 2 + 2);
   while (places[at + 1] && x > places[at]!.left + edge(places[at]!, places[at + 1]!)) at += 1;
   while (places[at - 1] && x < places[at]!.left - edge(places[at - 1]!, places[at]!)) at -= 1;
   return at;
 }
 
 const idOf = (element: Element) => (element instanceof HTMLElement ? (element.dataset.tabId ?? (element.dataset.group === undefined ? "" : CHIP + element.dataset.group)) : "");
-type Grip = { held: Held; x: number; y: number; from: number; grab: number; since: number; last: number };
+/** `home`: the `at` it was picked up from. */
+type Grip = { held: Held; home: number; x: number; y: number; from: number; grab: number; since: number; last: number };
 
 /** The strip's drag: 5 from the press, so a click stays one; Escape, or the window losing the pointer, puts it back. */
 export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null>) {
@@ -93,10 +103,11 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     const web = tab?.kind === "browser" && /^https?:/i.test(browserPage(tab.id)?.url || tab.target || "");
     const widths = new Map([...list.children].map((element) => [idOf(element), element.getBoundingClientRect().width]));
     const widthOf = (id: string) => widths.get(id) ?? 0;
+    const tucked = new Set([...list.children].filter((element) => element.hasAttribute("data-tucked")).map(idOf));
     const block = items.filter((item) => isHeld(now.held, item));
     if (!block.length) return stop.current?.();
     const width = block.reduce((sum, item) => sum + widthOf(item.id), 0);
-    const places = placesOf(now.held, items, (key) => !groups[key]?.folded && (web || key === groupOf(tab)), widthOf, parseFloat(getComputedStyle(document.documentElement).fontSize));
+    const places = placesOf(now, items, (key) => !groups[key]?.folded && !tucked.has(CHIP + key) && (web || key === groupOf(tab)), widthOf, parseFloat(getComputedStyle(document.documentElement).fontSize), tucked);
     const origin = list.getBoundingClientRect().left - list.scrollLeft;
     // The way to the press that started it is caught up in a slide's time, not at once.
     const late = now.from * Math.max(0, 1 - (performance.now() - now.since) / SLIDE.duration) ** 2;
@@ -152,7 +163,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     const items = listed(tabsOf(owner));
     const at = items.findIndex((item) => item.id === id);
     if (at < 0) return;
-    const now: Grip = { held: { id, at, into: keyOf(items[at]) }, x: clientX, y: clientY, from: 0, grab: clientX - element.getBoundingClientRect().left, since: 0, last: 0 };
+    const now: Grip = { held: { id, at, into: keyOf(items[at]) }, home: at, x: clientX, y: clientY, from: 0, grab: clientX - element.getBoundingClientRect().left, since: 0, last: 0 };
     grip.current = now;
     const listening = new AbortController();
     const { signal } = listening;
