@@ -9,12 +9,10 @@ use super::{Past, WORK, pointers};
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
 
-/// The most background jobs listed one by one; the rest are counted.
-const JOBS: usize = 5;
-/// The most subagents and background commands listed that ended with the old conversation.
-const STOPPED: usize = 10;
 /// The most files of the user's newest words listed; the rest are counted.
 const FILES: usize = 20;
+/// Pasted attachment size above which newest words show typed text + inline read pointer.
+const PASTE_SOFT: usize = 1_200;
 
 /// A result not yet given to the lead, whatever its log holds.
 const UNSENT: [&str; 6] = ["written", "held", "quiet", "sent", "uncertain", "dropped"];
@@ -28,29 +26,40 @@ pub(super) fn short(s: &str, max: usize) -> String {
     }
 }
 
-/// The user's newest words, `#n (clock[, answering your question]): "…"; files: …`, and after an
-/// answer, their newest message too `(at, formatted)`: with its reference first and whether any names a file.
-pub(super) type Newest = (String, u64, String, Option<(String, String)>, bool);
+/// The user's (or lead's) newest words WHOLE (never cut at 200 chars), plus files and whether
+/// already answered.
+pub(super) struct Newest {
+    pub at: String,
+    pub words: String,
+    pub message: Option<(String, String)>,
+    pub named: bool,
+}
 
 pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
+    let id = spec.id.as_str();
     let folder = crate::message::sent(&spec.dir);
-    let quote = |at: &str, ts: u64, how: &str, text: &str, sent: &[String]| {
-        let lines = text
-            .lines()
-            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
-        let words = short(
-            &lines
-                .filter(|l| !l.is_empty())
-                .collect::<Vec<_>>()
-                .join(" / "),
-            200,
-        );
+    let quote = |at: &str, ts: u64, how: &str, typed: &str, full: &str, sent: &[String]| {
+        let raw = if full.chars().count() > typed.chars().count() + PASTE_SOFT {
+            let extra = full.chars().count().saturating_sub(typed.chars().count());
+            let base = typed.trim();
+            if base.is_empty() {
+                format!(
+                    "{} ...[pasted text truncated ({extra} chars); full: `brigadier read {id}#{at}`]",
+                    head(full.trim(), PASTE_SOFT).trim_end_matches('…')
+                )
+            } else {
+                format!(
+                    "{base} ...[pasted text truncated ({extra} chars); full: `brigadier read {id}#{at}`]"
+                )
+            }
+        } else {
+            full.trim().to_string()
+        };
         let mut files: Vec<String> = (sent.iter())
             .map(|f| folder.join(f).display().to_string())
             .collect();
-        files.extend(crate::rules::paths(text).into_iter().map(String::from));
+        files.extend(crate::rules::paths(full).into_iter().map(String::from));
         let named = !files.is_empty();
-        // A message naming hundreds is pointed at, not copied.
         let more = files.len().saturating_sub(FILES);
         files.truncate(FILES);
         let files = match (named, more) {
@@ -60,61 +69,76 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
         };
         (
             format!(
-                "#{at} ({}{how}): \"{words}\"; files: {files}",
+                "#{at} ({}{how}):\n{raw}\n(files: {files})",
                 clock(ts, p.end)
             ),
             named,
         )
     };
-    let mine = (p.entries.iter()).rfind(|e| e.from == "user" && e.who.is_empty());
-    let message = mine.map(|e| quote(&e.at, e.ts, "", &e.text, &e.sent));
+    let mine = p
+        .entries
+        .iter()
+        .rfind(|e| e.from == "user" && e.who.is_empty())
+        .or_else(|| p.entries.iter().rfind(|e| e.from == "peer"));
+    let message = mine.map(|e| {
+        let full = crate::archive::words(&spec.dir, e, usize::MAX);
+        quote(&e.at, e.ts, "", &e.text, &full, &e.sent)
+    });
     let answer = (p.answers.iter())
         .filter(|a| a.2.is_empty())
         .max_by_key(|a| a.3);
     match answer.filter(|a| mine.is_none_or(|e| a.3 > key(&e.at))) {
         Some(a) => {
             let ts = p.answered.get(&a.0).copied().unwrap_or(p.end);
-            let (words, named) = quote(&a.0, ts, ", answering your question", &a.1, &[]);
+            let (words, named) = quote(&a.0, ts, ", answering your question", &a.1, &a.1, &[]);
             let named = named || message.as_ref().is_some_and(|m| m.1);
             let msg = mine.zip(message).map(|(e, (m, _))| (e.at.clone(), m));
-            Some((a.0.clone(), ts, words, msg, named))
+            Some(Newest {
+                at: a.0.clone(),
+                words,
+                message: msg,
+                named,
+            })
         }
         None => {
             let (words, named) = message?;
-            Some((mine?.at.clone(), mine?.ts, words, None, named))
+            Some(Newest {
+                at: mine?.at.clone(),
+                words,
+                message: None,
+                named,
+            })
         }
     }
 }
 
 /// The turn that took the user's newest words (`at`) and was done: its last reply's reference.
-fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
+pub(super) fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
     let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.iter().any(|t| t == at));
     done.and_then(|t| t.texts.last())
 }
 
-/// `## Next` opens with the user's newest words, their files to open first [D19], then the old
-/// to-do list to bring up to date, the workers it names by their own section [D61]. `moved`: the
-/// chat came from another agent mid-work, so words a turn took are begun, not to start from.
+/// Brief status line in `## Next` referencing the full newest request already shown at the top,
+/// plus to-do staleness reminder when open items exist.
 pub(super) fn next(spec: &Spec, f: &Fold, p: &Past, moved: bool) -> String {
-    let mut out = newest(spec, p).map_or(String::new(), |(at, _, words, message, named)| {
-        // A turn that took them and was done answered them: no step starts from them again.
-        if let Some(last) = answered(p, &at) {
-            let id = &spec.id;
-            return format!("Your {id}#{last} answered the user's newest words, {words}. Don't answer them again.\n");
+    let mut out = newest(spec, p).map_or(String::new(), |n| {
+        let id = &spec.id;
+        if let Some(last) = answered(p, &n.at) {
+            return format!(
+                "Your {id}#{last} already answered the newest words ({id}#{}, shown above). Don't answer them again.\n",
+                n.at
+            );
         }
-        let message = message
-            .filter(|(msg_at, _)| answered(p, msg_at).is_none())
-            .map_or(String::new(), |(_, m)| format!("; their newest message is {m}"));
-        let open = if named {
-            " Open each file before you answer."
+        let open = if n.named {
+            " Open each named file before you answer."
         } else {
             ""
         };
-        let lead = match moved && p.turns.iter().any(|t| t.took.contains(&at)) {
-            true => "The agent before you already began on the user's newest words,",
-            false => "Start from the user's newest words,",
+        let lead = match moved && p.turns.iter().any(|t| t.took.contains(&n.at)) {
+            true => "The agent before you already began on the newest words",
+            false => "Start from the newest words",
         };
-        format!("{lead} {words}{message}.{open}\n")
+        format!("{lead} ({id}#{}, shown whole at the top).{open}\n", n.at)
     });
     let steps = (f.plan.written.as_ref().and_then(Value::as_array)).map_or(&[][..], |s| s);
     let open = (steps.iter().filter(|s| s["status"] != "completed")).count();
@@ -131,13 +155,14 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past, moved: bool) -> String {
 }
 
 /// One of the session's own workers as the state says it, its result's first line when one is
-/// in: `running`, its result still to come.
+/// in: `running`, its result still to come; `undelivered`, finished but result not yet delivered.
 pub(super) struct Row {
     pub wid: String,
     pub title: String,
     pub words: String,
     pub said: String,
     pub running: bool,
+    pub undelivered: bool,
 }
 
 /// What the worker in `dir` does now that its records don't say: none when it only runs its first
@@ -286,44 +311,24 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
             .or_else(|| said.split_once("Its last message:\n"))
             .map_or(said, |(_, m)| m);
         let said = said.lines().map(str::trim).find(|l| !l.is_empty());
+        let undelivered = !running && words.contains("not delivered to you");
         rows.push(Row {
             wid: wid.clone(),
             title: title.clone(),
             words,
             said: said.unwrap_or("").into(),
             running,
+            undelivered,
         });
     }
     (rows, reviews)
 }
 
-pub(super) fn section(spec: &Spec, f: &Fold, p: &Past, view: bool) -> String {
-    let mut out = format!(
-        "\n## State now (from Brigadier's record, {})\n",
-        when(p.end)
-    );
-    out += &running(spec, f, p, view);
-
-    // A written one is shown whole in its own section.
-    let written = f.plan.written.as_ref().and_then(Value::as_array);
-    if written.is_none_or(|s| s.is_empty()) {
-        out += "- Your to-do list: none\n";
-    }
-    out
-}
-
 /// What it left running: its own background jobs, and the user's `!` commands; and unless this is a
-/// live `view`, what of its own ended with the old conversation.
-fn running(spec: &Spec, f: &Fold, p: &Past, view: bool) -> String {
+/// live `view`, what of its own ended with the old conversation. Listed whole (no silent drops).
+pub(super) fn running(spec: &Spec, f: &Fold, p: &Past, view: bool) -> String {
     let (jobs, ended) = open::jobs(spec, f, view);
-    let mut listed: Vec<String> = jobs
-        .iter()
-        .take(JOBS)
-        .map(|j| open::job(j, p.end))
-        .collect();
-    if jobs.len() > JOBS {
-        listed.push(format!("and {} more", jobs.len() - JOBS));
-    }
+    let listed: Vec<String> = jobs.iter().map(|j| open::job(j, p.end)).collect();
     let listed = if listed.is_empty() {
         "none".into()
     } else {
@@ -332,7 +337,6 @@ fn running(spec: &Spec, f: &Fold, p: &Past, view: bool) -> String {
     let mut out = format!("- Your own background jobs still running: {listed}\n");
     if !view {
         let ids = (p.background.iter()).filter_map(|id| Some(f.job(id)?.0));
-        // One its CLI listed is told by that label; one that outlived it still runs.
         let rest = ended.into_iter().filter(|(_, task)| {
             task.as_ref()
                 .is_none_or(|t| !p.background.iter().any(|id| id == t))
@@ -351,23 +355,17 @@ fn running(spec: &Spec, f: &Fold, p: &Past, view: bool) -> String {
         });
         let all: Vec<String> = subs.chain(jobs).collect();
         if !all.is_empty() {
-            let more = match all.len().saturating_sub(STOPPED) {
-                0 => String::new(),
-                n => format!("; and {n} more"),
-            };
             out += &format!(
-                "- Stopped with the old conversation before they ended: {}{more}. Check what each already did, and start again only what is still needed.\n",
-                all[..all.len().min(STOPPED)].join("; ")
+                "- Stopped with the old conversation before they ended: {}. Check what each already did, and start again only what is still needed.\n",
+                all.join("; ")
             );
         }
     }
     let all = open::commands(spec);
-    let mut commands: Vec<String> = (all.iter().take(JOBS))
+    let commands: Vec<String> = all
+        .iter()
         .map(|(line, t)| format!("`{line}` (`brigadier terminal read {t}`)"))
         .collect();
-    if all.len() > JOBS {
-        commands.push(format!("and {} more", all.len() - JOBS));
-    }
     if !commands.is_empty() {
         out += &format!(
             "- The user's `!` commands still running, each telling you when it ends: {}\n",
@@ -387,7 +385,6 @@ pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String,
         work += &format!("Branch: {branch}\n");
         let dirty = git(cwd, &["status", "--porcelain"]);
         if !dirty.is_empty() {
-            // How much each tracked file's edits add and take, by its path.
             let stat = git(
                 cwd,
                 &[
@@ -411,7 +408,7 @@ pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String,
                 "Uncommitted:\n{}",
                 fill(
                     dirty.lines().map(|l| format!("  {l}{}\n", edit(l))),
-                    WORK / 2,
+                    WORK * 3,
                     "`git status`"
                 )
             );

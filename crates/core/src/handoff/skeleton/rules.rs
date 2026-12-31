@@ -23,9 +23,11 @@ const SHORT_REPLY: usize = 80;
 /// Tail of the preceding agent prompt quoted for a short user reply (chars).
 const REPLY_CTX: usize = 240;
 
-const HEAD: &str = "\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n\
-All user messages, lead/peer instructions, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
-Standing rules, decisions, corrections, and preferences remain in force; one-off task requests from earlier turns that were already answered are historical context only.\n";
+pub(crate) const DECISIONS_HEAD: &str =
+    "\n## Decisions, rules, card answers & kept lines in force\n";
+
+const HEAD_NOTE: &str = "All user messages, lead/peer instructions, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
+Standing rules, decisions, corrections, and preferences remain in force; earlier answered one-off requests are historical context only.\n";
 
 /// Last `max` chars of `s` on one line, snapped forward to a word boundary when cut.
 fn end_quote(s: &str, max: usize) -> String {
@@ -111,7 +113,6 @@ fn when_opt(ts: u64) -> String {
 }
 
 struct Collected {
-    brief: Option<String>,
     items: Vec<Item>,
     superseded: Vec<(String, String)>,
 }
@@ -271,7 +272,6 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
     ordered.sort_by_key(|(ord, _)| *ord);
     let items = ordered.into_iter().map(|(_, item)| item).collect();
     Collected {
-        brief,
         items,
         superseded: marked_sup,
     }
@@ -280,21 +280,16 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
 fn render_with(
     id: &str,
     c: &Collected,
-    brief_lim: usize,
     q_lim: usize,
     core_lim: usize,
     user_lim: usize,
     shrink_pastes: bool,
 ) -> String {
-    let mut out = String::from(HEAD);
-    let empty = c.brief.is_none() && c.items.is_empty() && c.superseded.is_empty();
+    let mut out = format!("{DECISIONS_HEAD}{HEAD_NOTE}");
+    let empty = c.items.is_empty() && c.superseded.is_empty();
     if empty {
-        out += "(no user messages yet)\n";
+        out += "(no user messages, card answers, or kept lines yet)\n";
         return out;
-    }
-    if let Some(b) = &c.brief {
-        let body = cut_signed(b, brief_lim, &format!("`brigadier read {id} --note`"));
-        out += &format!("Your brief from your lead, verbatim:\n{body}\n");
     }
     for p in &c.items {
         let lim = if p.core { core_lim } else { user_lim };
@@ -314,19 +309,11 @@ fn render_with(
     out
 }
 
-/// Renders Section 1 verbatim for typed words, card answers, and kept lines; shrinks large pasted
+/// Renders decisions verbatim for typed words, card answers, and kept lines; shrinks large pasted
 /// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out live state.
 pub(super) fn render_all(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> String {
     let c = collect(spec, p, superseded);
-    render_with(
-        &spec.id,
-        &c,
-        usize::MAX,
-        usize::MAX,
-        usize::MAX,
-        usize::MAX,
-        true,
-    )
+    render_with(&spec.id, &c, usize::MAX, usize::MAX, usize::MAX, true)
 }
 
 /// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
@@ -340,7 +327,7 @@ pub(super) fn render_fit_hard(
 ) -> String {
     let c = collect(spec, p, superseded);
     let id = spec.id.as_str();
-    let full = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, usize::MAX, true);
+    let full = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, true);
     if tokens(&full) <= max_tok {
         return full;
     }
@@ -353,30 +340,21 @@ pub(super) fn render_fit_hard(
         .unwrap_or(0);
     if max_user > HARD_FLOOR
         && let Some(u) = super::fit_ceiling(HARD_FLOOR, max_user, max_tok, |u| {
-            tokens(&render_with(
-                id,
-                &c,
-                usize::MAX,
-                usize::MAX,
-                usize::MAX,
-                u,
-                true,
-            ))
+            tokens(&render_with(id, &c, usize::MAX, usize::MAX, u, true))
         })
     {
-        return render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, u, true);
+        return render_with(id, &c, usize::MAX, usize::MAX, u, true);
     }
     let max_core = c
         .items
         .iter()
         .filter(|p| p.core)
         .map(|p| p.body.chars().count().max(p.asked.chars().count()))
-        .chain(c.brief.iter().map(|b| b.chars().count()))
         .max()
         .unwrap_or(HARD_FLOOR);
     let lim = super::fit_ceiling(HARD_FLOOR, max_core.max(HARD_FLOOR), max_tok, |m| {
-        tokens(&render_with(id, &c, m, m, m, HARD_FLOOR.min(m), true))
+        tokens(&render_with(id, &c, m, m, HARD_FLOOR.min(m), true))
     })
     .unwrap_or(HARD_FLOOR);
-    render_with(id, &c, lim, lim, lim, HARD_FLOOR.min(lim), true)
+    render_with(id, &c, lim, lim, HARD_FLOOR.min(lim), true)
 }

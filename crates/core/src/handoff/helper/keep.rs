@@ -352,23 +352,28 @@ pub(super) fn run_regime1(
     let room = crate::handoff::room::room(spec, f, a.name(), to_model, after);
     let hard_room = crate::handoff::room::hard_room(spec, f, a.name(), to_model, after);
 
-    // Only when Section 1 whole (with pastes already shrunk) exceeds `hard_room` by size alone:
-    // replace user messages ONLY when EVERY piece is superseded by a strictly newer shown message
-    // (printed with one explicit pointer line), then water-fill with inline signs if still over.
+    // Only when the decisions block whole (with pastes already shrunk) pushes Section 1 + tail
+    // past `hard_room` by size alone: replace user messages ONLY when EVERY piece is superseded by
+    // a strictly newer shown message (printed with one explicit pointer line), preserving all
+    // orientation and open-work blocks around `## Decisions...`.
     let mut before_owned = before_s.to_string();
     if !idx.superseded.is_empty()
-        && let Some(s1_pos) = before_s.find("\n=== 1. ")
+        && let Some(dec_pos) = before_s.find(crate::handoff::skeleton::DECISIONS_HEAD)
+        && let Some(rel_next) = before_s[dec_pos..].rfind(crate::handoff::skeleton::NEXT_HEAD)
     {
-        let preamble = &before_s[..s1_pos];
+        let next_pos = dec_pos + rel_next;
+        let pre = &before_s[..dec_pos];
+        let post = &before_s[next_pos..];
         let empty = HashMap::new();
-        if let Ok(full_s1) = crate::handoff::section1(spec, &empty, None)
-            && tokens(preamble) + tokens(&full_s1) + tokens(history_s) > hard_room
+        if let Ok(full_dec) = crate::handoff::section1(spec, &empty, None)
+            && tokens(pre) + tokens(&full_dec) + tokens(post) + tokens(history_s) > hard_room
         {
             let sup_map = super::delta::verified_superseded(&idx.superseded, pieces, msgs, &id_map);
             if !sup_map.is_empty() {
-                let budget = hard_room.saturating_sub(tokens(preamble) + tokens(history_s));
+                let budget =
+                    hard_room.saturating_sub(tokens(pre) + tokens(post) + tokens(history_s));
                 if let Ok(rebuilt) = crate::handoff::section1(spec, &sup_map, Some(budget)) {
-                    before_owned = format!("{preamble}{rebuilt}");
+                    before_owned = format!("{pre}{rebuilt}{post}");
                 }
             }
         }

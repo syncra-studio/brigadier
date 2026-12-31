@@ -94,7 +94,10 @@ pub(super) fn section(id: &str, p: &Past, listed: usize) -> String {
         );
     }
     out += &format!(
-        "- everything from {id}#{first} to {id}#{end}: `brigadier search \"<words>\" --in {id}` finds it\n- any record whole, a step's input or output uncut: `brigadier read {id}#<n> --raw` writes it to a file\n"
+        "- search anything (messages, worker reports, tool steps, tool outputs, errors): `brigadier search \"<1-3 words>\" --in {id}` (add `--from output|user|worker|agent` or `--file <path>` to narrow)\n\
+         - read any record or tool output uncut: `brigadier read {id}#<n> --raw`\n\
+         - list all workers and sessions: `brigadier sessions --limit 100`\n\
+         - full log range: {id}#{first} to {id}#{end}\n"
     );
     out
 }

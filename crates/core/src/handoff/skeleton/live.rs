@@ -1,65 +1,248 @@
-//! Section 4 of a skeleton packet, the live state: what may be trimmed, then the slots it never
-//! cuts (workers, to-do list, git, recent commits, the session's file and check index), then the
-//! volatile tail with its snapshot time last, so everything before it stays the same between builds.
+//! Orientation & live state sections at the top of every hand-off, ordered:
+//! 1. `## What the user wants now` (brief, opening goal, newest request whole)
+//! 2. `## Decisions, rules, card answers & kept lines in force` (rendered by `rules.rs`)
+//! 3. `## Next` (where work stopped, plain-state unresolved tool facts, exact next step)
+//! 4. `## Open to-do items` (all open items whole, never hidden behind completed items)
+//! 5. `## Running & waiting` (all active/undelivered workers, active reviews, jobs, commands,
+//!    open cards, `You now`, unfulfilled promises — all whole)
+//! 6. `## What was changed` (branch, uncommitted files, non-git / outside-project / open-turn
+//!    edits, dirty other repos, invoked skills)
+//! 7. `## Finished work` (delivered workers, completed to-dos, finished reviews, recent commits,
+//!    sent files — lower priority; yields FIRST when space tightens).
 
 use super::super::text::{fill, head, head_lines};
-use super::super::{FILES, Past, board, note, pointers, records, state};
+use super::super::{FILES, Past, board, note, pointers, state, tool_state};
 use super::Context;
+use super::blocks::{peer_body, words};
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
+use std::path::Path;
 
-/// The to-do list's and the work's most, in characters.
-const PLAN: usize = 2_000;
-const WORK: usize = 2_000;
-/// The most of its own promises listed.
-const PROMISES: usize = 4;
+pub(crate) const NEXT_HEAD: &str = "\n## Next\n";
+pub(super) const FINISHED_HEAD: &str = "\n## Finished work\n";
 
-/// The agent's own last to-do list, as it wrote it, or nothing.
-fn todo(f: &Fold, p: &Past) -> String {
-    let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
-    else {
-        return String::new();
-    };
-    let plan = steps.iter().map(|s| {
-        format!(
-            "- [{}] {}\n",
-            s["status"].as_str().unwrap_or(""),
-            s["text"].as_str().unwrap_or("")
-        )
-    });
-    let when = pointers::written(p);
-    format!(
-        "\n## Your own last to-do list, as you wrote it{when}\n{}",
-        fill(plan, PLAN, "they're in the archive")
-    )
+/// Maximum distinct promises listed (generous so open commitments aren't dropped).
+const MAX_PROMISES: usize = 30;
+/// Maximum session-changed files shown outside git / outside the project folder.
+const MAX_CHANGED_OUTSIDE: usize = 25;
+/// Pasted attachment ceiling when showing the opening goal.
+const PASTE_SOFT: usize = 1_200;
+
+/// 1. `## What the user wants now`: worker brief (if any), opening goal whole (when distinct from
+/// newest), and the user's newest words/answer WHOLE with files and status.
+pub(super) fn wants_now(spec: &Spec, p: &Past, moved: bool) -> String {
+    let id = spec.id.as_str();
+    let mut out = String::from("\n## What the user wants now\n");
+    let brief = note::brief(spec);
+    if let Some(b) = &brief {
+        out += &format!("Your brief from your lead, verbatim:\n{b}\n");
+    }
+    let newest = state::newest(spec, p);
+    let newest_at = newest.as_ref().map(|n| n.at.as_str());
+    let is_user = |e: &&crate::archive::Entry| e.from == "user" && e.who.is_empty();
+    let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none());
+    if let Some(g) = first
+        && newest_at != Some(g.at.as_str())
+    {
+        let full = words(&spec.dir, g);
+        let full = if g.from == "peer" {
+            peer_body(&g.who, &full)
+        } else {
+            full
+        };
+        let typed = if g.from == "peer" {
+            peer_body(&g.who, &g.text)
+        } else {
+            g.text.clone()
+        };
+        let shown = if full.chars().count() > typed.chars().count() + PASTE_SOFT {
+            let extra = full.chars().count().saturating_sub(typed.chars().count());
+            let base = typed.trim();
+            if base.is_empty() {
+                format!(
+                    "{} ...[pasted text truncated ({extra} chars); full: `brigadier read {id}#{}`]",
+                    head(full.trim(), PASTE_SOFT).trim_end_matches('…'),
+                    g.at
+                )
+            } else {
+                format!(
+                    "{base} ...[pasted text truncated ({extra} chars); full: `brigadier read {id}#{}`]",
+                    g.at
+                )
+            }
+        } else {
+            full.trim().to_string()
+        };
+        out += &format!("Opening goal ({id}#{}): {shown}\n", g.at);
+    }
+    if let Some(n) = newest {
+        let status = if let Some(last) = state::answered(p, &n.at) {
+            format!("already answered by {id}#{last} — do not answer again")
+        } else if moved && p.turns.iter().any(|t| t.took.contains(&n.at)) {
+            "already begun by the previous agent — continue, do not restart".into()
+        } else {
+            "current request to work on".into()
+        };
+        out += &format!("Newest words ({status}): {}\n", n.words);
+        if let Some((msg_at, msg_text)) = n.message
+            && state::answered(p, &msg_at).is_none()
+        {
+            out += &format!("Newest message (still open): {msg_text}\n");
+        }
+    } else if brief.is_none() {
+        out += "(no user request yet)\n";
+    }
+    out
 }
 
-/// What the agent's closing replies said it would still do, the newest first.
-/// shortcut: English only, and a kept promise stays listed; the to-do list holds the rest.
+/// Splits the agent's last to-do list into `(open_section, completed_summary)`:
+/// ALL open `[in_progress]` / `[pending]` items stay whole in `## Open to-do items`;
+/// completed items move into `## Finished work` so they yield first.
+fn todo_split(f: &Fold, p: &Past) -> (String, String) {
+    let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
+    else {
+        return ("\n## Open to-do items\nNone.\n".into(), String::new());
+    };
+    let mut open_lines = String::new();
+    let mut done_lines = String::new();
+    let (mut open_n, mut done_n) = (0usize, 0usize);
+    for s in steps {
+        let st = s["status"].as_str().unwrap_or("");
+        let line = format!("- [{st}] {}\n", s["text"].as_str().unwrap_or(""));
+        if st == "completed" {
+            done_n += 1;
+            done_lines += &line;
+        } else {
+            open_n += 1;
+            open_lines += &line;
+        }
+    }
+    let when = pointers::written(p);
+    let open_sec = if open_n == 0 {
+        format!(
+            "\n## Open to-do items (0 open, {done_n} completed; written{when})\nAll items completed.\n"
+        )
+    } else {
+        format!(
+            "\n## Open to-do items ({open_n} open, {done_n} completed; written{when})\n{open_lines}"
+        )
+    };
+    let done_sec = if done_n == 0 {
+        String::new()
+    } else {
+        format!("Completed to-do items ({done_n}):\n{done_lines}")
+    };
+    (open_sec, done_sec)
+}
+
+/// Unfulfilled promises from completed replies, newest first, deduplicated.
 fn promised(id: &str, p: &Past) -> String {
     let said = (p.turns.iter().rev()).filter(|t| t.end == "done");
     let said = said.filter_map(|t| p.entries.get(t.answer?));
-    let lines = said.flat_map(|e| {
-        let said = e.text.lines().filter(|l| !l.starts_with('#'));
-        let mine = said.flat_map(|l| l.split_inclusive(". ")).filter(|s| {
-            let s = s.replace('\u{2019}', "'").to_lowercase();
-            // An offer waits for the user's word: not a promise.
+    let mut seen = std::collections::HashSet::new();
+    let mut out = String::new();
+    let mut count = 0usize;
+    for e in said {
+        let lines = e.text.lines().filter(|l| !l.starts_with('#'));
+        for s in lines.flat_map(|l| l.split_inclusive(". ")) {
+            let low = s.replace('\u{2019}', "'").to_lowercase();
             let offer = ["if ", "say ", "tell me", "once you", "when you"];
-            (s.contains("i'll ") || s.contains("i will ")) && !offer.iter().any(|o| s.contains(o))
-        });
-        mine.map(|s| {
-            let s = s.trim().trim_start_matches(['-', '*', '[', ']', ' ']);
-            format!("- {id}#{}: {}\n", e.at, head(s, 160))
-        })
-    });
-    let lines: String = lines.take(PROMISES).collect();
-    match lines.is_empty() {
-        true => lines,
-        false => format!("\n## What you said you'd do, newest first: check each is done\n{lines}"),
+            if !(low.contains("i'll ") || low.contains("i will "))
+                || offer.iter().any(|o| low.contains(o))
+            {
+                continue;
+            }
+            let clean = s.trim().trim_start_matches(['-', '*', '[', ']', ' ']);
+            let shown = head(clean, 200);
+            if seen.insert(shown.to_lowercase()) {
+                out += &format!("- {id}#{}: {shown}\n", e.at);
+                count += 1;
+                if count >= MAX_PROMISES {
+                    return out;
+                }
+            }
+        }
     }
+    out
 }
 
-/// What came with the messages, the newest first.
+/// Files changed by session steps outside git (when `branch` is empty) or outside `spec.cwd`,
+/// plus edits already made in an unfinished open turn (Point 12).
+fn extra_changed_files(
+    spec: &Spec,
+    p: &Past,
+    was: Option<&str>,
+    branch: &str,
+    unfinished: bool,
+) -> String {
+    let id = spec.id.as_str();
+    let cwd = spec.cwd.as_str();
+    let inside =
+        |f: &str| Path::new(f).starts_with(cwd) || was.is_some_and(|w| Path::new(f).starts_with(w));
+    let rel = |f: &str| {
+        [Some(cwd), was]
+            .into_iter()
+            .flatten()
+            .find_map(|b| f.strip_prefix(b)?.strip_prefix('/'))
+            .unwrap_or(f)
+            .to_string()
+    };
+    let mut out = String::new();
+    if unfinished {
+        let since = tool_state::open_turn_start(p, true);
+        let mut turn_files: Vec<(String, &str)> = Vec::new();
+        for e in p.entries.iter().skip(since) {
+            for f in &e.files {
+                let name = rel(f);
+                turn_files.retain(|(x, _)| *x != name);
+                turn_files.push((name, &e.at));
+            }
+        }
+        if !turn_files.is_empty() {
+            out += "Edits already made in this unfinished turn (do not redo):\n";
+            for (f, at) in turn_files.iter().rev().take(MAX_CHANGED_OUTSIDE) {
+                out += &format!("  - {f} [ref: {id}#{at}]\n");
+            }
+            if turn_files.len() > MAX_CHANGED_OUTSIDE {
+                out += &format!(
+                    "  ({} more; search with `brigadier search --file <path> --in {id}`)\n",
+                    turn_files.len() - MAX_CHANGED_OUTSIDE
+                );
+            }
+        }
+    }
+    let no_git = branch.is_empty();
+    let mut outside: Vec<(String, &str)> = Vec::new();
+    for e in &p.entries {
+        for f in &e.files {
+            if no_git || !inside(f) {
+                let name = if no_git { rel(f) } else { f.clone() };
+                outside.retain(|(x, _)| *x != name);
+                outside.push((name, &e.at));
+            }
+        }
+    }
+    if !outside.is_empty() {
+        let label = if no_git {
+            "Files changed in this session (no git repo; newest first):"
+        } else {
+            "Files changed outside this project folder (newest first):"
+        };
+        out += &format!("{label}\n");
+        for (f, at) in outside.iter().rev().take(MAX_CHANGED_OUTSIDE) {
+            out += &format!("  - {f} [last edit: {id}#{at}]\n");
+        }
+        if outside.len() > MAX_CHANGED_OUTSIDE {
+            out += &format!(
+                "  ({} more; `brigadier search --file <path> --in {id}`)\n",
+                outside.len() - MAX_CHANGED_OUTSIDE
+            );
+        }
+    }
+    out
+}
+
+/// Files sent with messages, newest first (for `## Finished work`).
 fn sent(spec: &Spec, p: &Past) -> String {
     let id = spec.id.as_str();
     let sent = (p.entries.iter().rev())
@@ -70,81 +253,35 @@ fn sent(spec: &Spec, p: &Past) -> String {
     }
     let folder = crate::message::sent(&spec.dir);
     format!(
-        "\n## Files sent with the messages, in {}\n{sent}",
+        "Files sent with the messages (in {}):\n{sent}",
         folder.display()
     )
 }
 
-/// Each slot within its fair share of `max`: one that needs less gives the rest to the others, so
-/// no long slot cuts off those after it.
-fn shares(slots: &[String], max: usize) -> String {
-    let mut caps: Vec<usize> = slots.iter().map(String::len).collect();
-    let (mut left, mut open): (usize, Vec<usize>) = (max, (0..slots.len()).collect());
-    while !open.is_empty() {
-        let share = left / open.len();
-        let (fits, over): (Vec<usize>, Vec<usize>) = open.iter().partition(|&&i| caps[i] <= share);
-        if fits.is_empty() {
-            over.iter().for_each(|&i| caps[i] = share);
-            break;
-        }
-        left -= fits.iter().map(|&i| caps[i]).sum::<usize>();
-        open = over;
-    }
-    (slots.iter().zip(caps))
-        .map(|(s, c)| match s.len() > c {
-            true => {
-                let kept = head_lines(s, c.saturating_sub(32));
-                let more = s[kept.len()..]
-                    .lines()
-                    .filter(|l| !l.trim().is_empty())
-                    .count();
-                match (kept.is_empty(), more) {
-                    (true, _) => String::new(),
-                    (false, 0) => format!("{kept}\n"),
-                    (false, n) => format!("{kept}({n} more lines omitted)\n"),
-                }
-            }
-            false => s.clone(),
-        })
-        .collect()
-}
-
-/// Section 4: authoritative live ground truth & workboard, always placed last for recency. The
-/// state and board give way first; the workers, to-do list, git, commits, delta index, skills and
-/// files sent only once nothing else is left within `cap`, each then to its share, never `## Next`;
-/// the snapshot time comes last. What changes as the session goes on lives here, never above, so
-/// Sections 1-3 stay one prefix the prompt cache keeps.
-pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> String {
+/// Protected top-of-packet sections AFTER `## Decisions...`:
+/// `## Next`, `## Open to-do items`, `## Running & waiting`, `## What was changed`.
+/// Also returns the prebuilt lower-priority finished items (`Vec<String>`) for `finished_work`.
+pub(super) fn after_decisions(
+    spec: &Spec,
+    f: &Fold,
+    p: &Past,
+    ctx: &Context<'_>,
+) -> (String, Vec<String>) {
     let (work, others, branch) = state::work(spec, p, ctx.was);
-    let work = match work.is_empty() && others.is_empty() {
-        true => String::new(),
-        false => format!(
-            "\n## The work\n{}{}",
-            head(&work, WORK),
-            head(&others, WORK)
-        ),
-    };
-    let commits = super::super::text::git(&spec.cwd, &["log", "-n", "8", "--format=%h %s"]);
-    let commits = match commits.is_empty() {
-        true => commits,
-        false => format!("\n## Recent commits\n{commits}\n"),
-    };
-    let slots = [
-        note::workers(spec, f, p),
-        todo(f, p),
-        promised(&spec.id, p),
-        work,
-        commits,
-        super::super::skills::section(spec, p),
-        sent(spec, p),
-    ];
-    let mut tail = String::new();
+    let moved = ctx.why == "switched";
+    let unfinished = matches!(ctx.why, "cut" | "switched" | "limited")
+        || ctx.last["outcome"] != "done"
+        || p.turns.last().is_some_and(|t| t.end != "done");
+
+    // 3. ## Next
+    let mut out = String::from(NEXT_HEAD);
     if p.stopped {
-        tail += "\n## Stopped\nThe user pressed Stop on a turn since their last message. A Stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
+        out += "Note: The user pressed Stop on a turn since their last message. A Stop isn't a refusal: a step it cut may have run in part or in full.\n";
     } else if p.led {
-        tail += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
+        out += "Note: Your lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may have run in part or in full.\n";
     }
-    tail += &pointers::section(&spec.id, p, note::CONVERSATIONS);
+    out += &state::next(spec, f, p, moved);
+    out += &tool_state::unresolved(spec, p, ctx.why, ctx.last);
     let step = super::super::step::next(
         &spec.id,
         p,
@@ -154,27 +291,92 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
         ctx.pending,
         ctx.ahead,
     );
-    let moved = ctx.why == "switched";
-    let tools = super::super::tool_state::unresolved(spec, p, ctx.why, ctx.last);
-    tail += &format!(
-        "\n## Next\n{}{tools}{step}\n",
-        state::next(spec, f, p, moved)
-    );
-    tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
-    // Core live state (background jobs, open cards, current agent/model) stays
-    // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.
+    out += &format!("{step}\n");
+
+    // 4. ## Open to-do items (ALL open items whole)
+    let (open_todo, done_todo) = todo_split(f, p);
+    out += &open_todo;
+
+    // 5. ## Running & waiting (ALL active workers, active reviews, jobs, commands, cards, promises)
+    let (active_workers, finished_workers) = note::workers_split(spec, f, p);
+    let (active_reviews, finished_reviews) = board::reviews_split(spec, p);
     let to = (!ctx.to.is_empty()).then_some((ctx.to, ctx.model));
-    // `brigadier read <id> --note` looks on: the conversation goes on, and what it runs with it.
     let view = ctx.from == "note";
-    let core_raw = state::section(spec, f, p, view) + &board::section(spec, f, p, to, view);
-    let core_cap = cap.saturating_sub(tail.len()) / 2;
-    let core = if core_raw.len() > core_cap {
-        head_lines(&core_raw, core_cap).to_string()
+    out += "\n## Running & waiting\n";
+    out += &active_workers;
+    if !active_reviews.is_empty() {
+        out += "Active reviews:\n";
+        out += &active_reviews;
+    }
+    out += &state::running(spec, f, p, view);
+    out += &board::now(spec, f, to, view);
+    let promises = promised(&spec.id, p);
+    if !promises.is_empty() {
+        out += "What you said you'd do (check each is done):\n";
+        out += &promises;
+    }
+
+    // 6. ## What was changed
+    let extra_files = extra_changed_files(spec, p, ctx.was, &branch, unfinished);
+    let skills = super::super::skills::section(spec, p);
+    out += "\n## What was changed\n";
+    if work.is_empty() && others.is_empty() && extra_files.is_empty() {
+        out += "No uncommitted or session file changes recorded.\n";
     } else {
-        core_raw
+        out += &work;
+        out += &extra_files;
+        out += &others;
+    }
+    out += &skills;
+
+    // Lower-priority finished items (yield FIRST in `skeleton::fit`).
+    let commits = super::super::text::git(&spec.cwd, &["log", "-n", "8", "--format=%h %s"]);
+    let commits = match commits.is_empty() {
+        true => String::new(),
+        false => format!("Recent commits:\n{commits}\n"),
     };
-    let kept = shares(&slots, cap.saturating_sub(core.len() + tail.len()));
-    format!(
-        "\n=== 4. LIVE STATE & WORKBOARD (RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===\n{core}{kept}{tail}"
-    )
+    let fin_reviews = match finished_reviews.is_empty() {
+        true => String::new(),
+        false => format!("Finished reviews (newest first):\n{finished_reviews}"),
+    };
+    let finished = vec![
+        finished_workers,
+        done_todo,
+        fin_reviews,
+        commits,
+        sent(spec, p),
+    ];
+    (out, finished)
+}
+
+/// Renders `## Finished work` fitted to `cap` bytes (returns empty string when `cap == 0` so
+/// finished work yields FIRST before older/recent conversation or any open work).
+pub(super) fn finished_work(parts: &[String], cap: usize) -> String {
+    if cap == 0 || parts.iter().all(|s| s.is_empty()) {
+        return String::new();
+    }
+    let body: String = parts.iter().map(String::as_str).collect();
+    if body.len() + FINISHED_HEAD.len() <= cap {
+        return format!("{FINISHED_HEAD}{body}");
+    }
+    let budget = cap.saturating_sub(FINISHED_HEAD.len() + 48);
+    if budget < 64 {
+        return String::new();
+    }
+    let kept = head_lines(&body, budget);
+    if kept.is_empty() {
+        return String::new();
+    }
+    let omitted = body[kept.len()..]
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .count();
+    let note = if omitted > 0 {
+        format!(
+            "({omitted} more finished lines omitted; `brigadier sessions --limit 100` / `git log`)\n"
+        )
+    } else {
+        String::new()
+    };
+    format!("{FINISHED_HEAD}{kept}{note}")
 }

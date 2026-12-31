@@ -249,7 +249,7 @@ pub(super) fn section(
 ) -> String {
     let id = spec.id.as_str();
     let mut out = format!(
-        "\n=== 2. FACT BANK: ORIGINAL OLDER MESSAGES ===\nThese are the original older messages of this conversation, word for word and oldest first, picked for the new message and for later; where two disagree, the newest wins. Not all are here: find any other with `brigadier search \"<words>\" --in {id}`.\n"
+        "\n=== 2. OLDER CONVERSATION (VERBATIM KEPT MESSAGES) ===\nThese are the original older messages of this conversation, word for word and oldest first, picked for the new message and for later; where two disagree, the newest wins. Not all are here: find any other with `brigadier search \"<1-3 words>\" --in {id}`.\n"
     );
     if chosen.is_empty() {
         out += "None picked.\n";

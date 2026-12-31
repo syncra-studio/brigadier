@@ -34,9 +34,9 @@ const REFRESH_SHOW_AFTER: Duration = Duration::from_millis(500);
 /// Poll interval for cooperative Stop / session-removal cancellation.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
-const BANK: &str = "\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n";
-const HISTORY: &str = "\n=== 3. ";
-const LIVE: &str = "\n=== 4. ";
+const BANK: &str = "\n=== 2. OLDER CONVERSATION (FACT BANK) ===\n";
+const HISTORY: &str = "\n=== 3. RECENT CONVERSATION ";
+const POINTERS: &str = "\n## Where everything else is\n";
 const CURRENT: &str = "\n\n=== CURRENT INPUT ===";
 
 /// Result of enhancing a hand-off packet.
@@ -364,13 +364,15 @@ fn swapped(
     stop: &AtomicBool,
     row: &mut Value,
 ) -> Result<Option<String>, String> {
-    let cut = packet.find(BANK).and_then(|b| {
-        let h = b + packet[b..].find(HISTORY)?;
-        Some((b, h, h + packet[h..].find(LIVE)?))
-    });
-    let (bank, history, live) = cut.ok_or("the packet has no sections")?;
+    let cut = (|| {
+        let p = packet.rfind(POINTERS).unwrap_or(packet.len());
+        let h = packet[..p].rfind(HISTORY)?;
+        let b = packet[..h].rfind(BANK)?;
+        Some((b, h, p))
+    })();
+    let (bank, history, ptrs) = cut.ok_or("the packet has no sections")?;
     let (before_s, history_mid, history_s) =
-        (&packet[..bank], &packet[history..live], &packet[history..]);
+        (&packet[..bank], &packet[history..ptrs], &packet[history..]);
 
     let mut helper_run = run.clone();
     if let Some(m) = to_model {

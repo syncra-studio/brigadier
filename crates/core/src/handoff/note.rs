@@ -1,11 +1,13 @@
-//! The hand-off's workers, each on one line, and a worker's brief [D32].
+//! The hand-off's workers, split into active/undelivered (protected whole) vs delivered finished
+//! (yields first), and a worker's brief [D32].
 
 use super::Past;
-use super::state::{rows, short};
+use super::state::{Row, rows, short};
 use crate::Spec;
 use crate::fold::Fold;
 
-const WORKERS: usize = 5_000;
+/// Ceiling for the lower-priority finished-workers list; active/undelivered workers have no cap.
+const FINISHED_WORKERS: usize = 5_000;
 /// The conversations the pointers name one by one.
 pub(super) const CONVERSATIONS: usize = 5;
 /// A worker's last words on its line, in characters.
@@ -22,37 +24,68 @@ pub(super) fn brief(spec: &Spec) -> Option<String> {
     Some(link(spec)?["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())
 }
 
-/// Each of the session's workers on one line, running ones first, then the newest finished,
-/// never its result whole [D32]; past the budget, `brigadier sessions` lists the rest (D65 Q17).
-pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> String {
+fn format_row(spec: &Spec, r: &Row) -> String {
+    let dir = spec.dir.with_file_name(&r.wid);
+    let branch = crate::worktrees::branch(&dir).ok().flatten();
+    let branch = branch.map_or(String::new(), |b| format!("; branch {b}"));
+    let said = match r.said.is_empty() {
+        true => String::new(),
+        false => format!("; it reported \"{}\"", short(&r.said, SAID)),
+    };
+    let wid = &r.wid;
+    format!(
+        "- {wid} ({}): {}{branch}{said}; `brigadier read {wid}`\n",
+        short(&r.title, 30),
+        r.words
+    )
+}
+
+/// Splits workers into `(active_or_undelivered, finished_delivered)`:
+/// - `active_or_undelivered`: EVERY running, waiting, paused, reviewed, or undelivered worker,
+///   whole with zero cap, for `## Running & waiting`.
+/// - `finished_delivered`: delivered finished workers (newest first) for `## Finished work`.
+pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past) -> (String, String) {
     let (rows, reviews) = rows(spec, f, p);
-    if rows.is_empty() && reviews == 0 {
-        return "\n## Your workers\nNone.\n".into();
+    let active_rows: Vec<&Row> = rows.iter().filter(|r| r.running || r.undelivered).collect();
+    let fin_rows: Vec<&Row> = rows
+        .iter()
+        .rev()
+        .filter(|r| !r.running && !r.undelivered)
+        .collect();
+
+    let mut active = String::new();
+    if active_rows.is_empty() {
+        if !fin_rows.is_empty() || reviews > 0 {
+            active += &format!(
+                "- Active or undelivered workers: none ({} finished; `brigadier sessions --limit 100` lists all)\n",
+                fin_rows.len()
+            );
+        } else {
+            active += "- Workers: none\n";
+        }
+    } else {
+        active += &format!(
+            "- Active or undelivered workers ({}; {} finished):\n",
+            active_rows.len(),
+            fin_rows.len()
+        );
+        for r in active_rows {
+            active += &format!("  {}", format_row(spec, r));
+        }
     }
-    let order = (rows.iter().filter(|r| r.running)).chain(rows.iter().rev().filter(|r| !r.running));
-    let lines = order.map(|r| {
-        let dir = spec.dir.with_file_name(&r.wid);
-        let branch = crate::worktrees::branch(&dir).ok().flatten();
-        let branch = branch.map_or(String::new(), |b| format!("; branch {b}"));
-        let said = match r.said.is_empty() {
-            true => String::new(),
-            false => format!("; it reported \"{}\"", short(&r.said, SAID)),
-        };
-        let wid = &r.wid;
-        format!(
-            "- {wid} ({}): {}{branch}{said}; `brigadier read {wid}`\n",
-            short(&r.title, 30),
-            r.words
-        )
-    });
-    let mut out = format!("\n## Your workers, running first ({})\n", rows.len());
-    out += &super::fill(
-        lines,
-        WORKERS,
-        "`brigadier sessions --limit 100` lists them all",
-    );
-    if reviews > 0 {
-        out += &format!("- {reviews} reviews reported to their workers, not you\n");
+
+    let mut finished = String::new();
+    if !fin_rows.is_empty() || reviews > 0 {
+        let lines = fin_rows.iter().map(|r| format_row(spec, r));
+        finished += &format!("Finished workers ({}, newest first):\n", fin_rows.len());
+        finished += &super::fill(
+            lines,
+            FINISHED_WORKERS,
+            "`brigadier sessions --limit 100` lists them all",
+        );
+        if reviews > 0 {
+            finished += &format!("- {reviews} reviews reported to their workers, not you\n");
+        }
     }
-    out
+    (active, finished)
 }

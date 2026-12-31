@@ -64,7 +64,7 @@ fn fold_lines(items: Vec<(String, String, String)>) -> Vec<(String, String)> {
 
 /// Start index of the current open/unfinished turn (including everything before mid-turn steers or
 /// worker reports, and any earlier cut/failed turn carried into it), or the last completed turn.
-fn open_turn_start(p: &Past, unfinished: bool) -> usize {
+pub(super) fn open_turn_start(p: &Past, unfinished: bool) -> usize {
     let Some(last_done) = p.turns.iter().rposition(|t| t.end == "done") else {
         return 0;
     };

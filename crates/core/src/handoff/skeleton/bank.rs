@@ -90,7 +90,7 @@ pub(super) fn fact_bank(
     cap: usize,
     range: &str,
 ) -> String {
-    let out = String::from("\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n");
+    let out = String::from("\n=== 2. OLDER CONVERSATION (FACT BANK) ===\n");
     let raw: Vec<&Fact> = (spilled.iter().enumerate())
         .filter(|(i, _)| Some(*i) != skip)
         .filter_map(|(_, b)| b.fact.as_ref())
