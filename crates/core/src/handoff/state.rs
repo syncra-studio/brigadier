@@ -76,23 +76,46 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
         )
     };
     let lead = super::note::lead(spec);
-    let mine = p.entries.iter().rfind(|e| {
+    let mine = p.entries.iter().enumerate().rfind(|(_, e)| {
         (e.from == "user" && e.who.is_empty())
             || (e.from == "peer" && lead.as_deref().is_some_and(|l| l == e.who))
     });
-    let message = mine.map(|e| {
+    let message = mine.map(|(orig_idx, e)| {
         let full = crate::archive::words(&spec.dir, e, usize::MAX);
-        let (typed, body, how) = if e.from == "peer" {
+        let (typed, body, mut how) = if e.from == "peer" {
             (
                 super::skeleton::peer_body(&e.who, &e.text),
                 super::skeleton::peer_body(&e.who, &full),
-                ", from your lead",
+                ", from your lead".to_string(),
             )
         } else {
-            (e.text.clone(), full, "")
+            (e.text.clone(), full, String::new())
         };
-        quote(&e.at, e.ts, how, &typed, &body, &e.sent)
+        if body.trim().chars().count() <= 80
+            && e.sent.is_empty()
+            && e.pasted.is_empty()
+            && let Some(prev) = p.entries[..orig_idx]
+                .iter()
+                .rev()
+                .take_while(|x| !matches!(x.from, "user" | "peer"))
+                .find(|x| x.from == "agent" && !x.text.trim().is_empty())
+        {
+            let flat = prev.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let n = flat.chars().count();
+            let q = if n <= 240 {
+                flat
+            } else {
+                let tail: String = flat.chars().skip(n - 240).collect();
+                format!(
+                    "…{}",
+                    tail.split_once(' ').map_or(tail.as_str(), |(_, r)| r)
+                )
+            };
+            how += &format!(", in reply to #{}: \"{q}\"", prev.at);
+        }
+        quote(&e.at, e.ts, &how, &typed, &body, &e.sent)
     });
+    let mine = mine.map(|(_, e)| e);
     let answer = (p.answers.iter())
         .filter(|a| a.2.is_empty())
         .max_by_key(|a| a.3);

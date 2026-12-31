@@ -268,14 +268,7 @@ fn collect(
         };
         let k = records::key(&e.at);
         let (asked, body, typed, files, kept, core) = if shown_top(&e.at) {
-            (
-                String::new(),
-                top_note.into(),
-                None,
-                String::new(),
-                true,
-                true,
-            )
+            (asked, top_note.into(), None, String::new(), true, true)
         } else {
             (
                 asked,
