@@ -32,7 +32,7 @@ import { underSettings, viewAt } from "./settings-panel/store";
 import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
-import { trackPage } from "./shell/page-place";
+import { pageInFront, trackPage } from "./shell/page-place";
 import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, setMoved, useChatInFront, useTabs } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { WindowTabs } from "./shell/window-tabs";
@@ -155,8 +155,7 @@ function App() {
       // Over any page or sheet, Settings' too, which closes; not under a dialog or a menu.
       if (blocked("[data-sheet]")) return;
       if (matches(event, "scheduled")) return (event.preventDefault(), openScheduled());
-      // Only from their own pages, with no sheet over them.
-      const page = blocked() ? null : pageAt(window.location.hash);
+      const page = pageInFront();
       if (page === "notes" && matches(event, "new-note")) return (event.preventDefault(), newNote());
       if (page === "scheduled" && matches(event, "new-schedule")) return (event.preventDefault(), newSchedule());
     };

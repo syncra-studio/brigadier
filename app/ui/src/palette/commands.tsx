@@ -18,9 +18,10 @@ import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { viewAt } from "../settings-panel/store";
 import { isModOn, useExtensionNames } from "../settings/plugins";
+import { pageInFront } from "../shell/page-place";
 import { toggleSide, useSide } from "../shell/right-panel";
 import { toggleSummary } from "../shell/summary-pane";
-import { CHAT, chatInFront, closeTab, currentOwner, HOME, openTab, pageAt, PAGES, TAB_KINDS, tabsOf } from "../shell/tab-store";
+import { CHAT, chatInFront, closeTab, currentOwner, HOME, openTab, PAGES, TAB_KINDS, tabsOf } from "../shell/tab-store";
 import { VIEW_ICONS, VIEW_NAMES } from "../shell/toolbar";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
@@ -43,7 +44,7 @@ const press = (id: string, title: string, icon: ReactNode, also = ""): Command =
  */
 export function useCommands(rows: SessionRow[], project: Project | undefined): Command[] {
   const { hash } = window.location;
-  const page = pageAt(hash);
+  const page = pageInFront();
   const thread = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
   // A run's in Scheduled too: its tabs and side are in front, though the sidebar's keys (archive, pin) aren't its.
   const front = chatInFront();

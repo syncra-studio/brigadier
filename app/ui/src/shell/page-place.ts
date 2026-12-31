@@ -4,7 +4,7 @@ import { justStarted, setHomeDraft } from "../home/start";
 import type { SessionRow } from "../sidebar/words";
 import { shownElsewhere } from "../windows/windows";
 import { closeSheets } from "./close-sheets";
-import { CHAT, closeTab, type Page, pageAt, pageOf, stripOf } from "./tab-store";
+import { CHAT, closeTab, type Page, pageAt, pageOf, pageOwner, stripOf, tabsOf } from "./tab-store";
 
 /*
  * Opening, closing and leaving the app's own pages (tab-kinds.ts's PAGES: Notes, Scheduled), one way for all of them.
@@ -41,6 +41,12 @@ export function trackPage(was: string, now: string): void {
 export function openPage(page: Page): void {
   closeSheets();
   window.location.hash = `#${page}`;
+}
+
+/** The page in front itself, none of its other tabs and no sheet over it: New note and New schedule are only there. */
+export function pageInFront(): Page | null {
+  const page = pageAt(window.location.hash);
+  return page && tabsOf(pageOwner(page)).active === CHAT && !document.querySelector("[data-sheet]:not([data-page])") ? page : null;
 }
 
 /** Whether the place at `hash` is still there: New chat and pages always, a chat till it's deleted or another window has it. */
