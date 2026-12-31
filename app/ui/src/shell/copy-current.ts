@@ -2,7 +2,7 @@ import { browserPage } from "../browser/pages";
 import { copyWithToast } from "../components/copy-button";
 import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
-import { CHAT, ownerAt, tabsOf } from "./tab-store";
+import { CHAT, chatInFront, currentOwner, tabsOf } from "./tab-store";
 
 /** ⇧⌘C: copies what's in front: the page's link, the file's path, else the chat's branch. */
 export function copyCurrent(): void {
@@ -11,9 +11,8 @@ export function copyCurrent(): void {
 }
 
 async function front(): Promise<[text: string | null | undefined, what: string]> {
-  const { hash } = window.location;
-  const thread = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
-  const { tabs, active } = tabsOf(ownerAt(hash));
+  const thread = chatInFront();
+  const { tabs, active } = tabsOf(currentOwner());
   const tab = active === CHAT ? undefined : tabs.find((each) => each.id === active);
   const target = tab?.target;
   if (tab?.kind === "browser") return [browserPage(tab.id)?.url || target, "link"];

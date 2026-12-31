@@ -20,7 +20,7 @@ import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
 import type { SessionRow } from "../sidebar/words";
 import { isPrUrl } from "../../../shared/prs";
 import { trailBlocked } from "./close-sheets";
-import { CHAT, closeTab, isSame, openFile, openTab, ownerAt, pageAt, readTabsOf, replaceTab, selectTab, setTabProfile, setTabScope, setTabUrl, type Tab, tabAnywhere, type TabKind, userOpened, useTabs } from "./tab-store";
+import { CHAT, closeTab, frontOwner, isHome, isSame, openFile, openTab, ownerAt, pageAt, readTabsOf, replaceTab, selectTab, setTabProfile, setTabScope, setTabUrl, type Tab, tabAnywhere, type TabKind, userOpened, useStrip } from "./tab-store";
 
 /*
  * The trail Back and Forward walk, one for the whole app [D170 replaced]: every page, chat, tab, page in a browser tab,
@@ -34,11 +34,12 @@ import { CHAT, closeTab, isSame, openFile, openTab, ownerAt, pageAt, readTabsOf,
 type Web = { guest: number; at: number };
 /**
  * A page, Home's draft on Home, and the tab that had focus where there's a tab bar (none until its tabs are read) with
- * what it showed; then what was over them. `opens`: the user opened its tab in this step.
+ * what it showed (`run`: the chat of the run in front on Scheduled, for a tab of its own); then what was over them. `opens`: the user opened its tab in this step.
  */
 type Place = {
   hash: string;
   project?: string | null;
+  run?: string;
   tab?: string;
   kind?: TabKind;
   target?: string;
@@ -55,7 +56,7 @@ type Side = -1 | 1;
 /** The kinds whose tab goes from one thing to another in place, each its own step. */
 const SHOWN: readonly (TabKind | undefined)[] = ["new", "browser", "file", "note", "run"];
 const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null }) : "");
-const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : pageAt(place.hash) ? ownerAt(place.hash) : null);
+const ownerOf = (place: Place): string | null => place.run ?? (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : pageAt(place.hash) ? ownerAt(place.hash) : null);
 const shows = ({ kind, target }: Place) => (SHOWN.includes(kind) ? `${kind} ${target ?? ""}` : "");
 const itemOf = ({ schedule }: Place) => schedule?.item ?? "";
 const over = ({ peek, settings, caps }: Place) => JSON.stringify([peek?.from.at, settings, caps]);
@@ -102,12 +103,15 @@ function webOf(id: string): Web | undefined {
   return { guest: historyOf(id), at };
 }
 
-/** Where the app is now. `pending`: its browser page hasn't come to its address yet. */
+/** Where the app is now. `pending`: its browser page hasn't come to its address yet. A run in front has no tab till its chat's are read. */
 function placeNow(): { place: Place; pending: boolean } {
   const { hash } = latest;
   const place: Place = { hash, ...(hash === "" && { project: homeProject() }) };
+  const chat = pageAt(hash) && frontOwner(ownerAt(hash));
+  const its = chat && !isHome(chat) ? readTabsOf(chat) : undefined;
+  if (its && its.active !== CHAT) place.run = chat!;
   const owner = ownerOf(place);
-  const tabs = owner === null ? null : readTabsOf(owner);
+  const tabs = owner === null || its === null ? null : readTabsOf(owner);
   if (tabs) {
     place.tab = tabs.active;
     const tab = tabs.tabs.find((each) => each.id === tabs.active);
@@ -228,7 +232,7 @@ export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
   latest = { hash, rows };
   useHomeDraft();
   schedulePlace.use();
-  useTabs(ownerAt(hash));
+  useStrip(ownerAt(hash));
   useDaemonProjects();
   peek.use();
   dialog.use();
@@ -258,11 +262,9 @@ function fits(tab: Tab, place: Place, tabs: readonly Tab[]): boolean {
 }
 
 function reachable(place: Place): boolean {
-  const { rows } = latest;
-  const { projects } = view;
   const owner = ownerOf(place);
-  if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
-  if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
+  if ((place.run || place.hash.startsWith("#thread/")) && latest.rows && !latest.rows.some((row) => row.id === owner)) return false;
+  if (place.project && view.projects && !view.projects.some((project) => project.id === place.project)) return false;
   if (place.kind === "note" && place.target && deletedNotes.has(place.target)) return false;
   if (place.peek && !peekHost.on) return false;
   const tabs = owner === null ? null : readTabsOf(owner);
@@ -341,7 +343,7 @@ export function stepTo(side: Side, wanted: (hash: string) => boolean): boolean {
   return true;
 }
 
-/** To the place at `index`: the tabs opened since close, then Home's draft, the tab on its page, the page, and what was over it. */
+/** To the place at `index`: the tabs opened since close, then Home's draft, its run (the chat itself in front for one of no tab of its own), the tab on its page, the page, and what was over it. */
 function land(index: number, close = true): void {
   const { places, at } = trail.get();
   const from = places[at]!;
@@ -352,6 +354,8 @@ function land(index: number, close = true): void {
   if (place.hash === "" && homeKey(place) !== draftKey()) setHomeDraft({ project: place.project ?? null });
   // Its project's Home is in that project's space.
   if (place.hash === "" && place.project) showProject(place.project, false);
+  if (place.run) userOpened.delete(openTab(ownerAt(place.hash), "run", place.run));
+  else if (place.kind === "run" && place.target) selectTab(place.target, CHAT);
   const owner = ownerOf(place);
   if (owner !== null && place.tab && readTabsOf(owner)) {
     place = showTab(owner, place.tab, place, from, index > at);

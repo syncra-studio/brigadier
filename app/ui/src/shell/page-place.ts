@@ -4,7 +4,7 @@ import { justStarted, setHomeDraft } from "../home/start";
 import type { SessionRow } from "../sidebar/words";
 import { shownElsewhere } from "../windows/windows";
 import { closeSheets } from "./close-sheets";
-import { CHAT, closeTab, type Page, pageAt, pageOf, tabsOf } from "./tab-store";
+import { CHAT, closeTab, type Page, pageAt, pageOf, stripOf } from "./tab-store";
 
 /*
  * Opening, closing and leaving the app's own pages (tab-kinds.ts's PAGES: Notes, Scheduled), one way for all of them.
@@ -69,7 +69,7 @@ export function leave(row: SessionRow | undefined): void {
  * the page is left; a chat is left from its own first tab.
  */
 export function closeFront(owner: string, row: SessionRow | undefined): void {
-  const { tabs, active } = tabsOf(owner);
+  const { tabs, active } = stripOf(owner);
   const page = pageOf(owner);
   const id = active !== CHAT ? active : page ? tabs.at(-1)?.id : undefined;
   if (id !== undefined) closeTab(owner, id);

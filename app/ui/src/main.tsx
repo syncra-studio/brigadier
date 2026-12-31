@@ -1,6 +1,6 @@
 import { newWindow, useElsewhere, useWindowShows } from "./windows/windows";
 import { PrDialogHost } from "./panel/create-pr";
-import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import { readAccounts, useFreshAccounts } from "./accounts/api";
@@ -12,7 +12,7 @@ import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRow
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
 import { newNote, notesPageOf, openNote, openNotes } from "./notes/route";
-import { newSchedule, openScheduled, scheduledPageOf } from "./scheduled/route";
+import { newSchedule, openScheduled, scheduledPageOf, takeRun } from "./scheduled/route";
 import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
@@ -32,7 +32,7 @@ import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere, SessionThread } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
 import { trackPage } from "./shell/page-place";
-import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, useTabs } from "./shell/tab-store";
+import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, useChatInFront, useTabs } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings, useSettings } from "./settings/api";
@@ -103,7 +103,7 @@ window.addEventListener(
   "hashchange",
   () => {
     const hash = window.location.hash;
-    if (takeLibraryHash(hash)) return;
+    if (takeLibraryHash(hash) || takeRun(hash, lastAppHash)) return;
     trackPage(lastAppHash, hash);
     lastAppHash = hash;
     localStorage.setItem("route", hash);
@@ -122,12 +122,15 @@ const OpenHere = createContext<string | null>(null);
 function Live({ children }: { children: ReactNode }) {
   const open = openOf(useHash());
   const rows = useStartingRows(open);
+  // One open before the rows said what it is: on launch, or in a new window.
+  const run = open !== null && Boolean(rows?.find((row) => row.id === open)?.schedule);
+  useLayoutEffect(() => void (run && takeRun(window.location.hash, lastAppHash)), [run, open]);
   useDeviceWindows();
   // The schedules, for their page and the sidebar's Clock on the chats their runs started.
   useScheduledFromRust();
   useFreshAccounts(useDaemonUsage());
   // Notices and the Dock badge for the app's lifetime [D200, D2012].
-  useNotices(open);
+  useNotices(useChatInFront());
   return (
     <OpenHere value={open}>
       <RowsHere value={rows}>{children}</RowsHere>
@@ -394,7 +397,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   if (!rows || !stableTrail.current || rows.length !== stableTrail.current.length || rows.some((row, at) => row.id !== stableTrail.current![at]!.id)) {
     stableTrail.current = rows;
   }
-  useWindowShows(active, name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(useChatInFront(), name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       <TabBar owner={active ?? ownerAt(hash)} row={active ? titled : undefined} offline={offline} />
