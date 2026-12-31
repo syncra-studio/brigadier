@@ -4,10 +4,8 @@ use super::super::text::{head, snap_head, snap_tail};
 use super::blocks::clean;
 use crate::archive::Entry;
 
-/// An archived turn's final reply, earlier reasoning, worker report head, and long-message clip
-/// ceiling, in characters.
+/// An archived turn's final reply, worker report head, and long-message clip ceiling, in chars.
 pub(super) const REPLY: usize = 2_000;
-pub(super) const REASONING: usize = 800;
 const REPORT: usize = 400;
 pub(super) const LONG_FACT: usize = 5_000;
 
@@ -266,6 +264,19 @@ impl Fact {
         matches!(self.open, Some(FactOpen::Prompt { user: true, .. }))
     }
 
+    /// Total rendered character length of all intermediate notes in this turn (0 if none).
+    pub(super) fn notes_len(&self) -> usize {
+        self.thoughts
+            .iter()
+            .enumerate()
+            .map(|(i, (l, at))| {
+                let sep = if i == 0 { 0 } else { 3 };
+                let tag = if at.is_empty() { 0 } else { at.len() + 4 };
+                sep + tag + l.chars().count()
+            })
+            .sum()
+    }
+
     /// Record pointer of this turn: its opening message, else its final reply.
     pub(super) fn at(&self) -> &str {
         match &self.open {
@@ -340,36 +351,57 @@ impl Fact {
                 }
             }
         });
-        let r = (st.reasoning_max > 0 && !self.thoughts.is_empty()).then(|| {
-            if st.reasoning_max <= REASONING {
-                let shown: Vec<String> = (self.thoughts.iter().rev().take(3).rev())
-                    .map(|(l, _)| head(l, 200))
-                    .collect();
-                format!("Reasoning: {}", head(&shown.join(" / "), st.reasoning_max))
-            } else {
-                let mut kept = Vec::new();
-                let mut used = 0usize;
-                for (l, at) in self.thoughts.iter().rev() {
-                    let piece = if at.is_empty() {
-                        l.clone()
-                    } else {
-                        format!("[#{at}] {l}")
-                    };
-                    let add = piece.chars().count() + if kept.is_empty() { 0 } else { 3 };
-                    if !kept.is_empty() && used + add > st.reasoning_max {
-                        break;
-                    }
-                    used += add;
-                    kept.push(piece);
+        let r = (!self.thoughts.is_empty()).then(|| {
+            let omit_range = |slice: &[(String, String)]| {
+                let first = slice
+                    .iter()
+                    .find_map(|(_, a)| (!a.is_empty()).then_some(a.as_str()));
+                let last = slice
+                    .iter()
+                    .rev()
+                    .find_map(|(_, a)| (!a.is_empty()).then_some(a.as_str()));
+                match (first, last) {
+                    (Some(a), Some(b)) if a != b => format!("; {id}#{a}..#{b}"),
+                    (Some(a), _) => format!("; {id}#{a}"),
+                    _ => String::new(),
                 }
-                kept.reverse();
-                let more = self.thoughts.len().saturating_sub(kept.len());
-                let body = kept.join(" / ");
-                if more > 0 {
-                    format!("Notes: ({more} earlier notes in T{}) / {body}", self.turn)
+            };
+            if st.reasoning_max == 0 {
+                let n = self.thoughts.len();
+                let noun = if n == 1 { "note" } else { "notes" };
+                let refs = omit_range(&self.thoughts);
+                return format!("Notes: ({n} {noun} omitted{refs})");
+            }
+            let mut kept = Vec::new();
+            let mut used = 0usize;
+            for (l, at) in self.thoughts.iter().rev() {
+                let tag = if at.is_empty() {
+                    String::new()
                 } else {
-                    format!("Notes: {body}")
+                    format!("[#{at}] ")
+                };
+                let sep = if kept.is_empty() { 0 } else { 3 };
+                let full_len = tag.chars().count() + l.chars().count();
+                if !kept.is_empty() && used + sep + full_len > st.reasoning_max {
+                    break;
                 }
+                if kept.is_empty() && full_len > st.reasoning_max {
+                    let avail = st.reasoning_max.saturating_sub(tag.chars().count()).max(40);
+                    kept.push(format!("{tag}{}", head(l, avail)));
+                    break;
+                }
+                used += sep + full_len;
+                kept.push(format!("{tag}{l}"));
+            }
+            kept.reverse();
+            let more = self.thoughts.len().saturating_sub(kept.len());
+            let body = kept.join(" / ");
+            if more > 0 {
+                let noun = if more == 1 { "note" } else { "notes" };
+                let refs = omit_range(&self.thoughts[..more]);
+                format!("Notes: ({more} earlier {noun} omitted{refs}) / {body}")
+            } else {
+                format!("Notes: {body}")
             }
         });
         let a_lim = if self.is_user() { st.u_a } else { st.other_a };

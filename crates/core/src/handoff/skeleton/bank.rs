@@ -2,7 +2,7 @@
 
 use super::super::records::key;
 use super::blocks::TurnBlock;
-use super::fact::{Fact, LONG_FACT, REASONING, REPLY, Style};
+use super::fact::{Fact, LONG_FACT, REPLY, Style};
 use super::fit_ceiling;
 use std::collections::HashMap;
 
@@ -15,6 +15,10 @@ const U_A_FLOOR: usize = 500;
 const A_FLOOR: usize = 140;
 const Q_FLOOR: usize = 120;
 const A_MIN: usize = 80;
+/// Soft ceiling for per-turn intermediate notes before worker reports yield, and floor before
+/// collapsing a turn's notes to an explicit omitted-count pointer.
+const NOTE_SOFT: usize = 2_000;
+const NOTE_FLOOR: usize = 120;
 
 struct Seen<'a> {
     cnt: usize,
@@ -114,46 +118,67 @@ pub(super) fn fact_bank(
             .map(|&(f, cnt, first, _)| f.render(id, st, (cnt > 1).then_some((cnt, first))).len())
             .sum()
     };
-    for st in [
-        style(
-            usize::MAX,
-            usize::MAX,
-            usize::MAX,
-            usize::MAX,
-            usize::MAX,
-            false,
-        ),
-        style(usize::MAX, usize::MAX, usize::MAX, usize::MAX, 4_000, false),
-        style(
-            usize::MAX,
-            usize::MAX,
-            usize::MAX,
-            usize::MAX,
-            REASONING,
-            false,
-        ),
-        style(usize::MAX, usize::MAX, usize::MAX, usize::MAX, 0, false),
-    ] {
-        let lines = render(st);
-        if lines.iter().map(String::len).sum::<usize>() <= cap {
-            return out + &lines.concat();
-        }
+    let max_notes = items
+        .iter()
+        .map(|(f, ..)| f.notes_len())
+        .max()
+        .unwrap_or(0);
+    let full = style(
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+        false,
+    );
+    if size(full) <= cap {
+        return out + &render(full).concat();
+    }
+    // 0. Water-fill mega-turns' intermediate notes down to NOTE_SOFT before touching worker text.
+    if max_notes > NOTE_SOFT
+        && let Some(r) = fit_ceiling(NOTE_SOFT, max_notes, cap, |r| {
+            size(style(usize::MAX, usize::MAX, usize::MAX, usize::MAX, r, false))
+        })
+    {
+        return out + &render(style(usize::MAX, usize::MAX, usize::MAX, usize::MAX, r, false)).concat();
+    }
+    let n_soft = max_notes.min(NOTE_SOFT);
+    // 1. Shrink replies to worker/peer wakes and worker/peer report bodies down to W_TIGHT/A_MIN
+    //    while keeping intermediate notes up to NOTE_SOFT whole, then water-fill notes smoothly
+    //    with fit_ceiling down to NOTE_FLOOR before collapsing notes to explicit omitted pointers.
+    if let Some(a) = fit_ceiling(A_FLOOR, REPLY, cap, |a| {
+        size(style(usize::MAX, usize::MAX, usize::MAX, a, n_soft, false))
+    }) {
+        return out + &render(style(usize::MAX, usize::MAX, usize::MAX, a, n_soft, false)).concat();
+    }
+    if let Some(w) = fit_ceiling(W_FLOOR, LONG_FACT, cap, |w| {
+        size(style(usize::MAX, w, usize::MAX, A_FLOOR, n_soft, false))
+    }) {
+        return out + &render(style(usize::MAX, w, usize::MAX, A_FLOOR, n_soft, false)).concat();
+    }
+    if let Some(w) = fit_ceiling(W_TIGHT, W_FLOOR, cap, |w| {
+        size(style(usize::MAX, w, usize::MAX, A_FLOOR, n_soft, false))
+    }) {
+        return out + &render(style(usize::MAX, w, usize::MAX, A_FLOOR, n_soft, false)).concat();
+    }
+    if let Some(a) = fit_ceiling(A_MIN, A_FLOOR, cap, |a| {
+        size(style(usize::MAX, W_TIGHT, usize::MAX, a, n_soft, false))
+    }) {
+        return out + &render(style(usize::MAX, W_TIGHT, usize::MAX, a, n_soft, false)).concat();
+    }
+    if n_soft > NOTE_FLOOR
+        && let Some(r) = fit_ceiling(NOTE_FLOOR, n_soft, cap, |r| {
+            size(style(usize::MAX, W_TIGHT, usize::MAX, A_MIN, r, false))
+        })
+    {
+        return out + &render(style(usize::MAX, W_TIGHT, usize::MAX, A_MIN, r, false)).concat();
+    }
+    let no_notes = style(usize::MAX, W_TIGHT, usize::MAX, A_MIN, 0, false);
+    if max_notes > 0 && size(no_notes) <= cap {
+        return out + &render(no_notes).concat();
     }
     let steps: &[Step] = &[
-        // 1. Shrink replies to worker/peer wakes first while user prompts and user-turn answers stay whole.
-        (A_FLOOR, REPLY, |a| {
-            style(usize::MAX, usize::MAX, usize::MAX, a, 0, false)
-        }),
-        // 2. Shrink worker/peer report bodies before touching the lead's answers to the user.
-        (W_FLOOR, LONG_FACT, |w| {
-            style(usize::MAX, w, usize::MAX, A_FLOOR, 0, false)
-        }),
-        (W_TIGHT, W_FLOOR, |w| {
-            style(usize::MAX, w, usize::MAX, A_FLOOR, 0, false)
-        }),
-        (A_MIN, A_FLOOR, |a| {
-            style(usize::MAX, W_TIGHT, usize::MAX, a, 0, false)
-        }),
+        // 2. Shrink worker/peer report bodies further before touching the lead's answers to the user.
         (Q_FLOOR, W_TIGHT, |w| {
             style(usize::MAX, w, usize::MAX, A_MIN, 0, false)
         }),
