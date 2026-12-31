@@ -130,37 +130,65 @@ pub(crate) fn read(
             let marker = format!("[... {id}#{at} shown above ...]\n\n");
             let room = crate::agent::CAP.saturating_sub(text.len() + hdr.len() + marker.len() + 384);
             if room >= 200 {
-                // Keep context closest to `#at` first, alternating before/after so neither side
-                // starves and total stays strictly under `CAP`.
+                // Keep context closest to `#at` first, stopping each side at the first neighbour
+                // that does not fit (never skipping over a big neighbour to leave a silent hole).
                 let mut before_kept: Vec<String> = Vec::new();
                 let mut after_kept: Vec<String> = Vec::new();
+                let (mut before_stop, mut after_stop) = (None::<&str>, None::<&str>);
                 let mut used = 0usize;
                 let max_pairs = before_slice.len().max(after_slice.len());
                 for k in 0..max_pairs {
-                    if let Some(e) = before_slice.len().checked_sub(1 + k).and_then(|x| before_slice.get(x)) {
+                    if before_stop.is_none()
+                        && let Some(e) = before_slice
+                            .len()
+                            .checked_sub(1 + k)
+                            .and_then(|x| before_slice.get(x))
+                    {
                         let s = crate::agent::read::shown_entry(data, id, e, steps);
                         if used + s.len() <= room {
                             used += s.len();
                             before_kept.push(s);
+                        } else {
+                            before_stop = Some(e.at.as_str());
                         }
                     }
-                    if let Some(e) = after_slice.get(k) {
+                    if after_stop.is_none()
+                        && let Some(e) = after_slice.get(k)
+                    {
                         let s = crate::agent::read::shown_entry(data, id, e, steps);
                         if used + s.len() <= room {
                             used += s.len();
                             after_kept.push(s);
+                        } else {
+                            after_stop = Some(e.at.as_str());
                         }
                     }
                 }
                 before_kept.reverse();
-                if !before_kept.is_empty() || !after_kept.is_empty() {
+                if !before_kept.is_empty()
+                    || !after_kept.is_empty()
+                    || before_stop.is_some()
+                    || after_stop.is_some()
+                {
                     text += &hdr;
+                    if let Some(m) = before_stop {
+                        let first_b = before_slice.first().map_or(m, |e| e.at.as_str());
+                        text += &format!(
+                            "(earlier context stopped at {id}#{m}; read with `brigadier read {id}#{first_b} --to {m}`)\n"
+                        );
+                    }
                     for s in before_kept {
                         text += &s;
                     }
                     text += &marker;
                     for s in after_kept {
                         text += &s;
+                    }
+                    if let Some(m) = after_stop {
+                        let last_a = after_slice.last().map_or(m, |e| e.at.as_str());
+                        text += &format!(
+                            "(later context stopped at {id}#{m}; read with `brigadier read {id}#{m} --to {last_a}`)\n"
+                        );
                     }
                 }
             }

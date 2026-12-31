@@ -2,11 +2,12 @@
 
 use super::super::records::real_reply;
 use super::super::skeleton::{peer_body, strip_worker_boilerplate, words};
-use super::super::text::{clock, snap_head, snap_tail};
+use super::super::text::{clock, head, snap_head, snap_tail};
 use super::super::Past;
 use crate::Spec;
 use crate::archive::Entry;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// Maximum earlier turn-ending replies listed one-line-each before folding older ones to a range.
 const MAX_EARLIER_REPLIES: usize = 25;
@@ -19,19 +20,95 @@ pub(super) const TALK_WORKER_CAP: usize = 2_400;
 /// Bytes reserved for top + bottom page banners when paginating across multiple pages.
 const PAGE_BANNER_RESERVE: usize = 192;
 
-/// Splits `full` into UTF-8 byte-bounded pages (`<= page_bytes` bytes each), keeping lines intact
-/// whenever possible and splitting any single giant line cleanly on UTF-8 char boundaries.
+/// Character cap for the one-line reference stub in Recent talk when a user/peer message already
+/// stands whole under Decisions above.
+const DEC_STUB_CHARS: usize = 100;
+
+/// Finds a clean break boundary in `cur` (after a blank line, or before a heading / list item /
+/// message header) within `[min_keep, cur.len())` so pages avoid cutting mid-message unless doing
+/// so would waste more than ~1/5 of the page.
+fn clean_break(cur: &str, min_keep: usize) -> Option<usize> {
+    let mut best = None;
+    let mut off = 0usize;
+    for line in cur.split_inclusive('\n') {
+        if off >= min_keep && off < cur.len() {
+            let after_blank = cur[..off].ends_with("\n\n");
+            let starts_block = line.starts_with("## ")
+                || line.starts_with("- ")
+                || line.starts_with('[');
+            if after_blank || starts_block {
+                best = Some(off);
+            }
+        }
+        off += line.len();
+    }
+    best
+}
+
+/// Cache file inside the session's tmp folder holding pages rendered by `--page 1` so `--page N`
+/// never drifts if new steps or reports land between page calls.
+pub(super) fn load_cached_page(spec: &Spec, page: usize) -> Option<Value> {
+    if page <= 1 {
+        return None;
+    }
+    let path = crate::background::tmp(&spec.dir).join("now-pages.json");
+    let raw = std::fs::read(&path).ok()?;
+    let saved: Value = serde_json::from_slice(&raw).ok()?;
+    let arr = saved["pages"].as_array().filter(|a| !a.is_empty())?;
+    let total = arr.len();
+    if page > total {
+        return Some(json!({
+            "ok": false,
+            "error": format!("Page {page} does not exist (this session has {total} page{}).", if total == 1 { "" } else { "s" }),
+            "pages": total,
+        }));
+    }
+    let page_bytes = saved["page_bytes"].as_u64().unwrap_or(24_000) as usize;
+    Some(json!({
+        "ok": true,
+        "page": page,
+        "pages": total,
+        "page_bytes": page_bytes,
+        "next_page": (page < total).then_some(page + 1),
+        "cached": true,
+        "text": arr[page - 1].as_str().unwrap_or(""),
+    }))
+}
+
+pub(super) fn save_cached_pages(spec: &Spec, page_bytes: usize, pages: &[String]) {
+    let path = crate::background::tmp(&spec.dir).join("now-pages.json");
+    if pages.len() > 1 {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(bytes) = serde_json::to_vec(&json!({"page_bytes": page_bytes, "pages": pages})) {
+            let _ = crate::write_atomic(&path, &bytes);
+        }
+    } else {
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Splits `full` into UTF-8 byte-bounded pages (`<= page_bytes` bytes each), preferring blank-line
+/// or block starts within the last 1/5 of each page so messages stay intact.
 pub(super) fn paginate(full: &str, page_bytes: usize) -> Vec<String> {
     if full.len() <= page_bytes {
         return vec![full.to_string()];
     }
     let body_cap = page_bytes.saturating_sub(PAGE_BANNER_RESERVE).max(1_024);
+    let min_keep = body_cap * 4 / 5;
     let mut raw_pages: Vec<String> = Vec::new();
     let mut cur = String::new();
     for line in full.split_inclusive('\n') {
         if line.len() <= body_cap {
             if !cur.is_empty() && cur.len() + line.len() > body_cap {
-                raw_pages.push(std::mem::take(&mut cur));
+                if let Some(split) = clean_break(&cur, min_keep) {
+                    let tail = cur.split_off(split);
+                    raw_pages.push(std::mem::take(&mut cur));
+                    cur = tail;
+                } else {
+                    raw_pages.push(std::mem::take(&mut cur));
+                }
             }
             cur.push_str(line);
         } else {
@@ -179,7 +256,14 @@ fn clip_talk(id: &str, at: &str, text: &str, max: usize) -> String {
     format!("{start}\n...[truncated {cut} chars; full: `brigadier read {id}#{at}`]...\n{end}")
 }
 
-fn format_entry(spec: &Spec, e: &Entry, end_ts: u64, whole: bool, worker_cap: usize) -> Option<String> {
+fn format_entry(
+    spec: &Spec,
+    e: &Entry,
+    end_ts: u64,
+    whole: bool,
+    worker_cap: usize,
+    dec_whole_ats: &HashSet<String>,
+) -> Option<String> {
     let id = spec.id.as_str();
     let when = clock(e.ts, end_ts);
     let (label, body, cap) = match e.from {
@@ -209,6 +293,16 @@ fn format_entry(spec: &Spec, e: &Entry, end_ts: u64, whole: bool, worker_cap: us
     let trimmed = body.trim();
     if trimmed.is_empty() {
         return None;
+    }
+    // User/peer messages already standing whole under Decisions become a 1-line chronological stub
+    // in Recent talk so the same text never appears twice on one page.
+    if matches!(e.from, "user" | "peer") && dec_whole_ats.contains(&e.at) {
+        let flat = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+        let preview = head(&flat, DEC_STUB_CHARS);
+        return Some(format!(
+            "[{id}#{} {label} · {when}] {preview} (full in Decisions above)\n",
+            e.at
+        ));
     }
     let shown = if whole {
         clip_talk(id, &e.at, trimmed, cap.max(6_000))
@@ -245,6 +339,7 @@ pub(super) fn render_recent_talk(
     newest_at: Option<&str>,
     pin_newest_at: Option<&str>,
     mid_turn_idx: Option<usize>,
+    dec_whole_ats: &HashSet<String>,
     budget_bytes: usize,
     worker_cap: usize,
 ) -> TalkRender {
@@ -268,7 +363,7 @@ pub(super) fn render_recent_talk(
 
     let last_reply_block = last_reply_idx
         .and_then(|ri| p.entries.get(ri))
-        .and_then(|e| format_entry(spec, e, p.end, true, worker_cap));
+        .and_then(|e| format_entry(spec, e, p.end, true, worker_cap, dec_whole_ats));
     let reserve = last_reply_block.as_ref().map_or(0, |s| s.len() + 96);
     let tail_budget = budget_bytes.saturating_sub(reserve.min(budget_bytes / 2));
 
@@ -276,7 +371,8 @@ pub(super) fn render_recent_talk(
     let mut used = 0usize;
     for &(idx, e) in talk.iter().rev() {
         let is_last_rep = last_reply_idx == Some(idx);
-        let Some(block) = format_entry(spec, e, p.end, is_last_rep, worker_cap) else {
+        let Some(block) = format_entry(spec, e, p.end, is_last_rep, worker_cap, dec_whole_ats)
+        else {
             continue;
         };
         if !kept.is_empty() && used + block.len() > tail_budget {
@@ -293,7 +389,7 @@ pub(super) fn render_recent_talk(
             return None;
         }
         let &(idx, e) = talk.iter().rev().find(|(_, e)| e.at == at)?;
-        let block = format_entry(spec, e, p.end, true, worker_cap)?;
+        let block = format_entry(spec, e, p.end, true, worker_cap, dec_whole_ats)?;
         Some((idx, block))
     });
 

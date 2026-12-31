@@ -329,34 +329,12 @@ pub(super) fn render_git(spec: &Spec, p: &Past, was: Option<&str>) -> (String, V
                 branch_name = branch.clone();
                 j["git"] = true.into();
                 j["branch"] = branch.clone().into();
-                let sync_txt = match git_result(
-                    cwd,
-                    &["rev-list", "--left-right", "--count", "@{u}...HEAD"],
-                ) {
-                    Ok(lr) => match lr.split_once('\t') {
-                        Some((b, a)) => {
-                            let behind = b.trim().parse::<u64>().unwrap_or(0);
-                            let ahead = a.trim().parse::<u64>().unwrap_or(0);
-                            j["upstream"] = true.into();
-                            j["ahead"] = ahead.into();
-                            j["behind"] = behind.into();
-                            match (ahead, behind) {
-                                (0, 0) => "up to date".into(),
-                                (a, 0) => format!("{a} ahead"),
-                                (0, b) => format!("{b} behind"),
-                                (a, b) => format!("{a} ahead, {b} behind"),
-                            }
-                        }
-                        None => {
-                            j["upstream"] = false.into();
-                            "no upstream".into()
-                        }
-                    },
-                    Err(_) => {
-                        j["upstream"] = false.into();
-                        "no upstream".into()
+                let (sync_txt, _, sync_j) = repos::git_sync(cwd);
+                if let Some(obj) = sync_j.as_object() {
+                    for (k, v) in obj {
+                        j[k] = v.clone();
                     }
-                };
+                }
                 out += &format!("- Branch: {branch} · {sync_txt}\n");
 
                 match git_result(cwd, &["status", "--porcelain"]) {

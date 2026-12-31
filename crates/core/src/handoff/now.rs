@@ -147,7 +147,14 @@ fn identity_line(spec: &Spec, f: &Fold, p: &Past) -> (String, Value) {
 }
 
 /// Builds the live factual `brigadier now` payload for 1-indexed `page` (`text` + JSON fields).
+/// Page 1 always renders fresh and saves multi-page output to `tmp/now-pages.json`; `--page N`
+/// (`N > 1`) serves from that kept copy so lines never fall between pages (falling back to a
+/// fresh render if no kept copy exists).
 pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
+    if let Some(cached) = talk::load_cached_page(spec, page) {
+        return Ok(cached);
+    }
+
     let p = super::past(spec)?;
     let id = spec.id.as_str();
     let theirs = (p.before.as_ref()).filter(|_| f.plan.written.is_none());
@@ -187,7 +194,7 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
 
     // (b) Decisions, rules, card answers, kept lines, user wishes & worker brief — NEVER cut/dropped.
     let empty = HashMap::new();
-    let (dec_body, dec_present_ats) = decisions_all(spec, &p, &empty);
+    let (dec_body, dec_whole_ats, dec_present_ats) = decisions_all(spec, &p, &empty);
     let skill_block = skills::section(spec, &p);
     let sec_b = format!(
         "## Decisions, rules, answers & kept lines\n{}{skill_block}",
@@ -197,6 +204,7 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     // (a) Current status & messages — compact 1-line index; pointers name where each text really stands.
     let all_msgs = incoming_messages(spec, &p);
     let newest = all_msgs.last();
+    let newest_whole_in_decisions = newest.is_some_and(|m| dec_whole_ats.contains(&m.at));
     let newest_in_decisions = newest.is_some_and(|m| dec_present_ats.contains(&m.at));
     let newest_json = if let Some(m) = newest {
         json!({
@@ -295,7 +303,9 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     let build_sec_a = |newest_in_talk: bool, mid_in_talk: bool| -> String {
         let mut s = String::from("## Status & messages\n");
         if let Some(m) = newest {
-            let loc = if newest_in_talk {
+            let loc = if newest_whole_in_decisions {
+                "text in Decisions below".to_string()
+            } else if newest_in_talk {
                 "text in Recent talk below".to_string()
             } else if newest_in_decisions {
                 "text in Decisions below".to_string()
@@ -367,15 +377,17 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
         + git_block.len()
         + sec_f.len()
         + 96;
-    let try_budgets: Vec<(usize, usize, usize)> = if fixed_bytes + 2_000 <= page_bytes {
+    let try_budgets: Vec<(usize, usize, usize)> = if fixed_bytes + 500 <= page_bytes {
         let flex = page_bytes - fixed_bytes;
-        let t_hi = (flex * 3 / 5).clamp(1_400, 7_500);
-        let s_hi = flex.saturating_sub(t_hi).clamp(1_200, 6_000);
+        let t_hi = (flex * 3 / 5).clamp(800, 7_500);
+        let s_hi = flex.saturating_sub(t_hi).clamp(600, 6_000);
         vec![
             (s_hi, t_hi, talk::TALK_WORKER_CAP),
             (s_hi.min(2_400), t_hi, talk::TALK_WORKER_CAP),
             (1_600, t_hi.min(3_200), talk::TALK_WORKER_CAP),
-            (1_200, 1_800, 900),
+            (1_000, t_hi.min(1_800), 900),
+            (550, 900, 600),
+            (300, 450, 400),
         ]
     } else {
         vec![(2_800, 3_600, 1_400)]
@@ -392,6 +404,7 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
             newest_at,
             pin_newest_at,
             mid_turn_idx,
+            &dec_whole_ats,
             t_cap,
             w_cap,
         );
@@ -414,6 +427,9 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     let (full, steps_json, earlier_json) = chosen.unwrap();
     let pages = talk::paginate(&full, page_bytes);
     let total_pages = pages.len();
+    if page == 1 {
+        talk::save_cached_pages(spec, page_bytes, &pages);
+    }
     if page == 0 || page > total_pages {
         return Ok(json!({
             "ok": false,

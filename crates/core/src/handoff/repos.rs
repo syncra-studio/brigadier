@@ -2,10 +2,56 @@
 //! found from the paths their steps named outside the session's own folder.
 
 use super::Past;
-use super::text::git;
+use super::text::{git, git_result};
 use crate::Spec;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
+
+/// Sync state of a git repo against its upstream/remotes: `(label, has_local_only_work, json_fields)`.
+/// - With upstream: ahead / behind / up to date (`has_local_only_work = ahead > 0 || behind > 0`).
+/// - Without upstream, with remotes: `"no upstream, N commits on no remote"` (`has_local_only_work = n > 0`).
+/// - With no remotes at all: `"no remote"` (`has_local_only_work = head has >= 1 commit`).
+pub(super) fn git_sync(dir: &str) -> (String, bool, Value) {
+    if let Ok(lr) = git_result(dir, &["rev-list", "--left-right", "--count", "@{u}...HEAD"])
+        && let Some((b, a)) = lr.split_once('\t')
+    {
+        let behind = b.trim().parse::<u64>().unwrap_or(0);
+        let ahead = a.trim().parse::<u64>().unwrap_or(0);
+        let label = match (ahead, behind) {
+            (0, 0) => "up to date".into(),
+            (a, 0) => format!("{a} ahead"),
+            (0, b) => format!("{b} behind"),
+            (a, b) => format!("{a} ahead, {b} behind"),
+        };
+        return (
+            label,
+            ahead > 0 || behind > 0,
+            json!({"upstream": true, "ahead": ahead, "behind": behind}),
+        );
+    }
+    let has_remote = git_result(dir, &["remote"]).is_ok_and(|r| !r.trim().is_empty());
+    if !has_remote {
+        let local = git_result(dir, &["rev-list", "--count", "HEAD"])
+            .ok()
+            .and_then(|n| n.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        return (
+            "no remote".into(),
+            local > 0,
+            json!({"upstream": false, "remote": false}),
+        );
+    }
+    let unpushed = git_result(dir, &["rev-list", "--count", "HEAD", "--not", "--remotes"])
+        .ok()
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    let noun = if unpushed == 1 { "commit" } else { "commits" };
+    (
+        format!("no upstream, {unpushed} {noun} on no remote"),
+        unpushed > 0,
+        json!({"upstream": false, "remote": true, "commits_on_no_remote": unpushed}),
+    )
+}
 
 /// The most other repos listed, and folders looked at for them (proposed): each costs git calls.
 const REPOS: usize = 6;
@@ -107,29 +153,13 @@ pub(super) fn others(spec: &Spec, p: &Past, was: Option<&str>) -> String {
             roots.push(root);
         }
     }
-    // Only one with work left: nothing to say of a repo only read.
+    // Only one with work left (dirty, ahead/behind, or local commits not on any remote).
     let lines = roots.iter().filter_map(|root| {
         let dirty = git(root, &["status", "--porcelain"]).lines().count();
-        let lr = git(root, &["rev-list", "--left-right", "--count", "@{u}...HEAD"]);
-        let (behind, ahead, has_up) = match lr.split_once('\t') {
-            Some((b, a)) => (
-                b.trim().parse::<usize>().unwrap_or(0),
-                a.trim().parse::<usize>().unwrap_or(0),
-                true,
-            ),
-            None => (0, 0, false),
-        };
+        let (sync, local_work, _) = git_sync(root);
         let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
-        (dirty > 0 || ahead > 0 || behind > 0).then(|| {
-            let sync = match (has_up, ahead, behind) {
-                (false, _, _) => "no upstream".into(),
-                (true, 0, 0) => "up to date".into(),
-                (true, a, 0) => format!("{a} ahead"),
-                (true, 0, b) => format!("{b} behind"),
-                (true, a, b) => format!("{a} ahead, {b} behind"),
-            };
-            format!("- {root}: branch {branch}, {dirty} uncommitted, {sync}\n")
-        })
+        (dirty > 0 || local_work)
+            .then(|| format!("- {root}: branch {branch}, {dirty} uncommitted, {sync}\n"))
     });
     let lines: String = lines.take(REPOS).collect();
     match lines.is_empty() {

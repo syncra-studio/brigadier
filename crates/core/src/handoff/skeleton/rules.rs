@@ -407,16 +407,15 @@ pub(in crate::handoff) fn render_all(
     (text, whole)
 }
 
-/// Same as `render_all`, returning the set of every frame ref present under Decisions (whole,
-/// paste-cut with ref, or verbatim brief) so `brigadier now` never emits a false section pointer.
+/// Same as `render_all`, returning `(text, whole_ats, present_ats)` so `brigadier now` avoids
+/// duplicating user/peer messages already whole under Decisions and never emits false pointers.
 pub(in crate::handoff) fn render_all_with_refs(
     spec: &Spec,
     p: &Past,
     superseded: &HashMap<String, String>,
-) -> (String, HashSet<String>) {
+) -> (String, HashSet<String>, HashSet<String>) {
     let c = collect(spec, p, superseded);
-    let (text, _, present) = render_with(&spec.id, &c, [usize::MAX; 4]);
-    (text, present)
+    render_with(&spec.id, &c, [usize::MAX; 4])
 }
 
 /// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
