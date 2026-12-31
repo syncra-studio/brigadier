@@ -12,8 +12,10 @@ use std::{fs, io};
 
 mod check;
 mod pulls;
+mod splits;
 pub use check::{check_id, check_look, name};
 pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs, PullState};
+pub use splits::Split;
 
 const FILE: &str = "spaces.json";
 
@@ -129,6 +131,9 @@ pub struct Saved {
     /// What each pull requests folder lists, by its id or its space's.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pull_prefs: BTreeMap<String, PullFolderPrefs>,
+    /// The chats shown side by side.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub splits: Vec<Split>,
     /// What another build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
@@ -349,11 +354,12 @@ fn tidy(data: &Path, saved: &mut Saved) {
         }
     }
     saved.tidy_pulls();
-    if saved.within.is_empty() {
+    if saved.within.is_empty() && saved.splits.is_empty() {
         return;
     }
     let list = projects::list(data).unwrap_or_default();
     let mut roots = Roots::default();
+    saved.tidy_splits(data, &list, &mut roots);
     let members: Vec<(String, String)> = saved.within.clone().into_iter().collect();
     for (chat, folder) in members {
         let keep = match saved.folder(&folder) {
@@ -450,7 +456,7 @@ pub fn drop_project(data: &Path, id: &str) -> io::Result<()> {
     .map(drop)
 }
 
-/// After a chat joined a project: out of a folder that no longer takes it.
+/// After a chat joined a project or was archived: out of a folder or a split that no longer takes it.
 pub fn settle(data: &Path) -> io::Result<()> {
     change(data, |_| Ok(())).map(drop)
 }

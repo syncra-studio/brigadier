@@ -1,6 +1,7 @@
 // Spaces and folders: a space is made by the user and holds the projects they put in it and its chats, loose ones (in no
 // project) too. A folder groups chats inside a space. Rust keeps both in `spaces.json` and alone decides what is where;
 // every change is pushed to every window in the list frames, before its reply.
+import type { Split } from "./splits";
 
 /** A space; the list's order is the foot's. There is always one: the first run makes Default, holding everything. */
 export type Space = {
@@ -111,15 +112,18 @@ export type SpacesHeld = {
   folders: Folder[];
   /** By the kept folder's id, or its space's for the one that shows by itself; none kept is the default. */
   pullPrefs?: Record<string, PullFolderPrefs>;
+  /** The chats shown side by side (splits.ts); the phone leaves them. */
+  splits?: Split[];
 };
 
-/** A list frame's `spaces`, `folders` and `pull_prefs` are each whole whenever one changed, the first frame's always. */
+/** A list frame's `spaces`, `folders`, `pull_prefs` and `splits` are each whole whenever one changed, the first frame's always. */
 export function applySpacesFrame(frame: Record<string, any>, held: SpacesHeld): SpacesHeld {
-  if (!frame.spaces && !frame.folders && !frame.pull_prefs) return held;
+  if (!frame.spaces && !frame.folders && !frame.pull_prefs && !frame.splits) return held;
   return {
     spaces: (frame.spaces as Space[] | undefined) ?? held.spaces,
     folders: (frame.folders as Folder[] | undefined) ?? held.folders,
     pullPrefs: (frame.pull_prefs as SpacesHeld["pullPrefs"]) ?? held.pullPrefs,
+    splits: (frame.splits as Split[] | undefined) ?? held.splits,
   };
 }
 
@@ -135,24 +139,26 @@ export type SpaceChange = {
   /** A chat's folder, by its id. */
   within?: Record<string, string | null>;
   pulls?: (all: Record<string, PullFolderPrefs>) => Record<string, PullFolderPrefs>;
+  splits?: (list: Split[]) => Split[];
 };
 /** A command as `run` takes it, and what it shows till its answer. */
 export type SpaceCommand = [args: string[], what: SpaceChange];
 
 /** `held` with the unanswered `changes` on top, in the order made: one refused goes alone, and the others stand. */
 export function pendingSpaces(held: SpacesHeld, changes: readonly SpaceChange[]) {
-  let { spaces, folders, pullPrefs } = held;
+  let { spaces, folders, pullPrefs, splits } = held;
   const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
   for (const each of changes) {
     if (each.spaces) spaces = each.spaces(spaces);
     if (each.folders) folders = each.folders(folders);
+    if (each.splits) splits = each.splits(splits ?? []);
     if (each.pulls) pullPrefs = each.pulls(pullPrefs ?? {});
     Object.assign(at, each.at);
     Object.assign(moved, each.moved);
     Object.assign(folded, each.folded);
     Object.assign(within, each.within);
   }
-  return { spaces, folders, pullPrefs, at, moved, folded, within };
+  return { spaces, folders, pullPrefs, splits, at, moved, folded, within };
 }
 
 const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));

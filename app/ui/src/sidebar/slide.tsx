@@ -14,28 +14,38 @@ import { type DropZone, FOLDER_DRAG, PROJECT_DRAG, useDragEnd } from "./drop";
 import { type FolderEntry, FolderItem, type LevelProps } from "./folders";
 import { ScheduledFolder, SessionPullsFolder } from "./live";
 import { Groups, LaidGroup, NewChatRow } from "./groups";
+import { SplitItem } from "./split-item";
 import { ROW_DRAG, Rows, SessionRowItem } from "./row";
 import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import type { Spaces } from "./spaces";
 import type { SessionRow } from "./words";
+import type { Split } from "../../../shared/splits";
 
 /*
  * One slide of the sidebar's track, a space's: New chat; its live folders (Pull requests and those
- * kept); Pinned, its pinned chats, whole projects and folders; then the rest of its chats as its view has them: the Projects
- * view under its Projects header, its folders, Chats and each project a group; the Inbox view its folders, then by what
- * needs you, works and is quiet (Recents). Snoozed comes last, at the foot while the list is short. Each header folds
+ * kept); its splits, each with its chats, which show nowhere else in the list; Pinned, its pinned chats, whole projects
+ * and folders; then the rest of its chats as its view has them: the Projects view under its Projects header, its folders,
+ * Chats and each project a group; the Inbox view its folders, then by what needs you, works and is quiet (Recents).
+ * Snoozed comes last, at the foot while the list is short. Each header folds
  * what's under it, per space.
  */
 
 export type Pinned = SharedPinned<SessionRow, Project>;
-export type Lay = SharedLay<SessionRow, Project>;
+/** A split, and its chats the space lists, as they stand in it. */
+export type SplitEntry = { split: Split; rows: SessionRow[] };
+export type Lay = SharedLay<SessionRow, Project> & { splits: SplitEntry[] };
 
-/** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts): a kept live folder's chats first, as they're drawn. */
+/** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts): a kept live folder's chats first, then the splits', as they're drawn. */
 export const lay = (each: Space, active: string | null, more: string[], seen: Spaces): Lay => {
-  const laid = layOut(each, active, more, seen);
+  const splits = seen.splits.flatMap((split) => {
+    const rows = split.space === each.id ? split.cols.flat().flatMap((id) => each.rows.find((row) => row.id === id) ?? []) : [];
+    return rows.length > 0 ? [{ split, rows }] : [];
+  });
+  const side = new Set(splits.flatMap(({ rows }) => rows));
+  const laid = layOut(side.size > 0 ? { ...each, rows: each.rows.filter((row) => !side.has(row)) } : each, active, more, seen);
   const live = new Set(visible(laid.folders.filter((entry) => entry.folder.live), active));
-  return live.size > 0 ? { ...laid, order: [...live, ...laid.order.filter((row) => !live.has(row))] } : laid;
+  return { ...laid, splits, order: live.size + side.size > 0 ? [...live, ...side, ...laid.order.filter((row) => !live.has(row))] : laid.order };
 };
 
 export const Slide = memo(function Slide({
@@ -72,7 +82,7 @@ export const Slide = memo(function Slide({
   zone: DropZone;
   onNewSpace: () => void;
 }) {
-  const { pinned, sections, folders, groups, snoozed } = laid;
+  const { pinned, sections, folders, groups, snoozed, splits } = laid;
   const drop: DropZone = (...args) => (here ? zone(...args) : {});
   const row = (item: SessionRow, badged: boolean, indent = 0) => (
     <SessionRowItem
@@ -114,6 +124,13 @@ export const Slide = memo(function Slide({
             <ScheduledFolder space={each.id} />
             <SessionPullsFolder space={each.id} here={here} />
             <FolderLists name="folders:live" entries={folders.filter((entry) => entry.folder.live)} level={level} />
+            {splits.length > 0 && (
+              <ul className="flex shrink-0 flex-col">
+                {splits.map((entry) => (
+                  <SplitItem key={entry.split.id} entry={entry} active={active} row={row} />
+                ))}
+              </ul>
+            )}
             <PinnedPart here={here} pinned={pinned} {...level} />
             {projectsView && (
               <>

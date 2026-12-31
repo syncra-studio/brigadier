@@ -147,6 +147,7 @@ static TABLE: &[Row] = &[
     new("pins",       Zero,   Yes,    Other,  false, false,     pins::run),
     new("space",      Zero,   Yes,    Other,  false, true,      spaces::run),
     new("folder",     Zero,   Yes,    Other,  false, true,      spaces::run),
+    new("split",      Zero,   Yes,    Other,  false, true,      spaces::splits::run),
     new("schedule",   Zero,   Yes,    Other,  false, false,     schedules::run),
     new("models",     Zero,   Yes,    Other,  false, false,     models::run),
     new("set",        First,  Yes,    Other,  true,  false,     models::run),

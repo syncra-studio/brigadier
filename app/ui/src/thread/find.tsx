@@ -356,7 +356,7 @@ export function Find(props: FindProps) {
   useEffect(() => {
     const finds = (target: EventTarget | null) => {
       const root = now.current.scroller();
-      if (!root?.isConnected || root.clientHeight === 0 || root.closest("[inert]")) return false;
+      if (!root?.isConnected || root.clientHeight === 0 || root.closest("[inert], [data-rest]")) return false;
       const mini = root.closest("[data-minichat]");
       if (mini) return target instanceof Element && mini.contains(target) && !target.closest('.xterm, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
       return !(target instanceof Element && target.closest(ELSEWHERE));

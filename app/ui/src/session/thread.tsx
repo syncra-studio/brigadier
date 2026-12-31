@@ -6,7 +6,7 @@ import { DrawBoundary } from "../components/thread/error-state";
 import { ParentName } from "../components/thread/cards";
 import { PARENT } from "../../../shared/cards";
 import { statusLineOf } from "../../../shared/thread-rows";
-import { openThread, type Row, useDaemonStatus, useSteadyRow, useThreadStatus } from "../daemon";
+import { openThreads, PaneHere, type Row, useDaemonStatus, useSteadyRow, useThreadStatus } from "../daemon";
 import { StartingBubble, StartingLine, StartingSetup } from "../home/home";
 import { useStart } from "../home/start";
 import { Chat } from "../icons";
@@ -18,7 +18,7 @@ import { SessionComposer } from "./composer";
 import { SentBubbles, useSending } from "./sent";
 import { ThreadDrop } from "./files";
 import { RewindProvider } from "./rewind";
-import { answeringSource } from "./decisions";
+import { answeringOf } from "./decisions";
 import { PendingModelLine, useModelPick } from "./model";
 import { StarAsk, useStar } from "./star";
 import { PendingSideLines, useSidePending } from "./side";
@@ -43,12 +43,14 @@ export function SessionThread({ id }: { id: string }) {
   const parent = useSteadyRow(row?.worker?.parent);
   const thread = useRef<ThreadHandle>(null);
   // Before the paint, and the Thread waits for it below: a new one never starts on the last session's rows.
-  useLayoutEffect(() => openThread(id), [id]);
+  // In a split, the split opens them all together (splits/panes.tsx).
+  const pane = use(PaneHere);
+  useLayoutEffect(() => (pane === undefined ? openThreads([id], id) : undefined), [id, pane]);
   const threadStatus = useThreadStatus();
   const sending = useSending(id);
   const sides = useSidePending(id);
   const full = useSettings().value?.thread_width === "full";
-  const arriving = useArriving(id, answeringSource);
+  const arriving = useArriving(id, answeringOf(id));
   const picking = useModelPick(id);
   // The agent's own retry, stall or safety hold, in its words' place (D487).
   const status = statusLineOf(row);
@@ -83,7 +85,7 @@ export function SessionThread({ id }: { id: string }) {
                     key={id}
                     id={id}
                     ref={thread}
-                    source={answeringSource}
+                    source={answeringOf(id)}
                     footer={
                       (line || sending || starting || sides || picking || arriving.length > 0 || star) && (
                         <>

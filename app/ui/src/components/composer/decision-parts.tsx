@@ -46,7 +46,7 @@ export function useCardKeys(enabled: boolean, keys: { enter?: () => void; escape
     if (!enter && !(matches(event, "decline") && keys.escape)) return;
     if (event.defaultPrevented || event.repeat) return;
     // The Chat tab's copy, behind the board whose minichat shows the same card.
-    if (within?.current?.closest("[inert]")) return;
+    if (within?.current?.closest("[inert], [data-rest]")) return;
     const target = event.target instanceof Element ? event.target : null;
     if (inField(target)) return;
     // Over the Mockups canvas Esc steps back; only a focused card takes it as its answer.

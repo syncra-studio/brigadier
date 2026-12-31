@@ -1,4 +1,4 @@
-import { createContext, lazy, type ReactNode, Suspense, useCallback, useRef, useState } from "react";
+import { createContext, lazy, type ReactNode, Suspense, use, useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
@@ -11,9 +11,10 @@ import { HostOf } from "../landing/host";
 import { BoardSession } from "../mockup/board";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
-import { useSteadyRow } from "../daemon";
+import { PaneHere, useSteadyRow } from "../daemon";
 import { BrowserPins, OpenTiles, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
+import { aim } from "../splits/layout";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
 import { Side, useDevicesExpanded } from "./right-panel";
@@ -53,7 +54,7 @@ function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: bool
 }
 
 /** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet); a page never. */
-function useInProject(owner: string): boolean {
+export function useInProject(owner: string): boolean {
   const home = useHomeProject();
   const row = useSteadyRow(owner);
   const start = useStart(owner);
@@ -76,10 +77,14 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;
-  const expanded = useDevicesExpanded(owner);
+  // One of a split's: the split has the side and the devices, for the session last used (splits/panes.tsx).
+  const pane = use(PaneHere) !== undefined;
+  const expanded = useDevicesExpanded(owner) && !pane;
+  // Alone, it gives half its room to a session dragged beside it.
+  const gives = aim.use()?.spot.col;
   const project = useInProject(owner);
   const front = useFrontOwner(owner);
-  useSessionDevices(shown === undefined ? front : null);
+  useSessionDevices(shown === undefined && !pane ? front : null);
   // One mounted chat body moved between the Chat tab and the Mockups minichat so draft, scroll and state survive.
   const [holder] = useState(() => Object.assign(document.createElement("div"), { className: "contents" }));
   const homeSlot = useRef<HTMLDivElement | null>(null);
@@ -158,9 +163,9 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
     },
     [attach],
   );
-  const Root = shown === undefined ? "main" : "div";
+  const Root = shown === undefined && !pane ? "main" : "div";
   return (
-    <Root data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
+    <Root data-slot="tabbed-main" data-gives={gives === undefined || pane || shown !== undefined ? undefined : gives ? "end" : "start"} className="relative flex min-h-0 flex-1">
       <ChatHost.Provider value={claim}>
         <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
           <div inert={active !== CHAT} className={cx("flex min-h-0 min-w-0 flex-1", run ? "undrawn" : "space-tint")}>
@@ -214,7 +219,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
           ))}
         </div>
       </ChatHost.Provider>
-      {!run && shown !== false && <Side owner={owner} project={project} />}
+      {!run && !pane && shown !== false && <Side owner={owner} project={project} />}
       {/* Last, so its place above is on the page before it mounts: what it measures then is real, not zero. */}
       {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}
     </Root>

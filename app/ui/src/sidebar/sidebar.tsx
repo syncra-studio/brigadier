@@ -162,8 +162,10 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const slides = useMemo<Space[]>(() => {
     const listed = projects.filter((project) => !leaving.has(project.id));
     const favorites = new Set(pins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : [])));
-    const own = (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id) && (!row.schedule || row.pinned || seen.within(row)));
-    return spaceSlides(draft ? [...seen.list, draft] : seen.list, own, listed, seen);
+    // A chat in a split stands in it either way.
+    const side = new Set(seen.splits.flatMap((split) => split.cols.flat()));
+    const own = (shown ?? NO_ROWS).filter((row) => side.has(row.id) || (!favorites.has(row.id) && (!row.schedule || row.pinned || seen.within(row))));
+    return spaceSlides(draft ? [...seen.list, draft] : seen.list, own, listed, { ...seen, within: (row) => (side.has(row.id) ? row.id : seen.within(row)) });
   }, [shown, projects, leaving, seen, draft, pins]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const current = slides[spaceAt]!;
@@ -237,6 +239,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     current.id,
     shown === undefined ? "1" : "0",
     order.map((each) => each.id).join(","),
+    activeLaid.splits.map(({ split }) => split.id).join(","),
     activeLaid.pinned.map((each) => each.id).join(","),
     activeLaid.folders.map((f) => f.folder.id).join(","),
     activeLaid.groups.map((g) => g.key).join(","),

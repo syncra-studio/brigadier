@@ -48,7 +48,7 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
       const armed = armedAt !== null && event.timeStamp - armedAt < ESC_WINDOW_MS;
       // Armed by a card, the next card may still hide the button: the column it sits in is what has to show.
       const shown = armed && byCard ? button.current?.closest("[data-slot=composer]") : button.current;
-      if (!button.current || !shown?.checkVisibility() || button.current.closest("[inert]")) return;
+      if (!button.current || !shown?.checkVisibility() || button.current.closest("[inert], [data-rest]")) return;
       // The Esc that denied, still held down, isn't a second press.
       if (armed && byCard && event.repeat) return;
       const host = button.current.closest("[data-minichat]");

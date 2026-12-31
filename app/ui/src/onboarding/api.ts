@@ -139,8 +139,8 @@ declare global {
       onUpdateStatus(listener: (update: UpdateStatus) => void): () => void;
       checkForUpdates(): void;
       setBetaUpdates(on: boolean): void;
-      /** Several main windows: says the chat this one shows; hears the chats the others show; brings the one with `chat` forward; opens one. */
-      windowShows(chat: string | null): void;
+      /** Several main windows: says the chats this one shows; hears the chats the others show; brings the one with `chat` forward; opens one. */
+      windowShows(chats: string[]): void;
       onWindows(listener: (chats: string[]) => void): () => void;
       focusChat(chat: string): void;
       openWindow(at: { space?: string; chat?: string }): void;

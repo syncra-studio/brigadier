@@ -134,7 +134,10 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     const tab = tabs.find((each) => each.id === id);
     if (!tab) return;
     // A browser tab let go over the composer goes to the session's agent, as its menu's Give does [D775].
-    if (tab.kind === "browser" && !tab.driver && document.elementsFromPoint(x, y).some((each) => each.closest('[data-slot="composer-card"]'))) return giveTabToChat(holderOf(owner, id), id);
+    // Never over the composer of another chat of the split.
+    const pane = strip.current?.closest("[data-slot=split-pane]") ?? null;
+    const composer = document.elementsFromPoint(x, y).map((each) => each.closest('[data-slot="composer-card"]')).find(Boolean);
+    if (tab.kind === "browser" && !tab.driver && composer && [null, pane].includes(composer.closest("[data-slot=split-pane]"))) return giveTabToChat(holderOf(owner, id), id);
     // One brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
     const regroup = into !== groupOf(tab);
     if (regroup && into) bringTab(holderOf(owner, id), id, into);

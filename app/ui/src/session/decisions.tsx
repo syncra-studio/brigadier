@@ -7,7 +7,7 @@ import { forgetCard, withMessage } from "../components/composer/question-kept";
 import type { Draft } from "../components/composer/draft";
 import type { CardEsc } from "../components/composer/send-button";
 import { RailItem, WaitingRow } from "../components/composer/rail";
-import { ask, threadSource } from "../daemon";
+import { ask, type OpenSource, threadOf, threadSource } from "../daemon";
 import { useFamilyRows, useOnline } from "../daemon-hooks";
 import type { Session } from "../thread/item";
 import type { Source } from "../thread/thread";
@@ -43,41 +43,18 @@ export function hasAnsweredCards(session: string): boolean {
   let active = false;
   for (const each of mine.values()) if (each.error === undefined) { active = true; break; }
   if (!active) return false;
-  const shown = answeringSource.get();
-  return shown?.id === session ? !hasLiveCard(shown) : true;
+  const shown = answeringOf(session).get();
+  return shown ? !hasLiveCard(shown) : true;
 }
 
 /** A draft answer as its row shows it, its files from the session's own. */
 const overlay = (session: Session, mine: ReadonlyMap<string, Answer> | undefined) => sharedOverlay(session, mine, (draft, images) => saidDraft(session.id, draft, images));
 
-let answeringMemo: { from: Session | null; mine: ReadonlyMap<string, Answer> | undefined; out: Session | null } = { from: null, mine: undefined, out: null };
-/** The open thread with the answers on their way already in it. */
-export const answeringSource: Omit<Source, "older"> & Pick<typeof threadSource, "older" | "newer" | "latest" | "jump" | "findOlder"> = {
-  subscribe(listener) {
-    const off = threadSource.subscribe(listener);
-    const offMine = subscribe(listener);
-    return () => {
-      off();
-      offMine();
-    };
-  },
-  get() {
-    const from = threadSource.get();
-    const mine = from ? answering.get().get(from.id) : undefined;
-    if (from !== answeringMemo.from || mine !== answeringMemo.mine) answeringMemo = { from, mine, out: from && overlay(from, mine) };
-    return answeringMemo.out;
-  },
-  older: () => threadSource.older(),
-  newer: () => threadSource.newer(),
-  latest: () => threadSource.latest(),
-  jump: (n) => threadSource.jump(n),
-  findOlder: (query, limit) => threadSource.findOlder(query, limit),
-};
-
-/** Another snapshot (a worker's tab) with its answers on their way in it, as `answeringSource` is the open thread's [D305]. */
-export function withAnswers(from: Source): Source & { raw(): Session | null } {
-  let memo: typeof answeringMemo = { from: null, mine: undefined, out: null };
+/** A snapshot (the open thread, a pane's, a worker's tab) with its answers on their way in it [D305]. */
+export function withAnswers<From extends Source>(from: From): From & { raw(): Session | null } {
+  let memo: { from: Session | null; mine: ReadonlyMap<string, Answer> | undefined; out: Session | null } = { from: null, mine: undefined, out: null };
   return {
+    ...from,
     subscribe(listener) {
       const off = from.subscribe(listener);
       const offMine = subscribe(listener);
@@ -93,8 +70,18 @@ export function withAnswers(from: Source): Source & { raw(): Session | null } {
       return memo.out;
     },
     raw: () => from.get(),
-    older: from.older,
   };
+}
+
+type Answering = OpenSource & { raw(): Session | null };
+/** The thread last used with the answers on their way already in it. */
+export const answeringSource: Answering = withAnswers(threadSource);
+const answeringById = new Map<string, Answering>();
+/** Session `id`'s, while its thread is open. */
+export function answeringOf(id: string): Answering {
+  const kept = answeringById.get(id) ?? withAnswers(threadOf(id));
+  answeringById.set(id, kept);
+  return kept;
 }
 
 /**
@@ -181,7 +168,7 @@ export function useDecisions(id: string, source: Source) {
   const { approvals: ownApprovals, questions: ownQuestions, raw } = useSyncExternalStore(source.subscribe, () => {
     const shown = source.get();
     const s = shown?.id === id ? shown : null;
-    const rawNow = hasMine ? ((source as { raw?: () => Session | null }).raw?.() ?? threadSource.get()) : null;
+    const rawNow = hasMine ? ((source as { raw?: () => Session | null }).raw?.() ?? threadOf(id).get()) : null;
     const approvals = s?.approvals;
     const questions = s?.questions;
     const cur = snap.current;
@@ -194,7 +181,7 @@ export function useDecisions(id: string, source: Source) {
   // A worker's card answered goes at once; refused, it comes back with its error.
   const open = (each: { id: string }) => mine?.get(each.id)?.error !== undefined || !mine?.has(each.id);
   useEffect(() => {
-    const cur = raw ?? ((source as { raw?: () => Session | null }).raw?.() ?? threadSource.get());
+    const cur = raw ?? ((source as { raw?: () => Session | null }).raw?.() ?? threadOf(id).get());
     if (cur?.id !== id) return;
     if (mine?.size) settleAnswers(cur, mine);
     // A worker's answer taken goes once that worker no longer lists it.

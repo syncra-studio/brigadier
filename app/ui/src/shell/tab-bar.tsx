@@ -14,20 +14,18 @@ import { Plus, Spinner, X } from "../icons";
 import { useSteadyRow } from "../daemon";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { BlankChatTab, ChatTab, CloseAllDialog, noAutoscroll, PageTab } from "./chat-tab";
+import { BlankChatTab, ChatTab, noAutoscroll, PageTab } from "./chat-tab";
 import { OtherTab } from "./other-tab";
 import { endOf, isChip, isHeld, type Item, itemsOf, startOf, TabSlides, useTabDrag } from "./tab-drag";
-import { closeFront } from "./page-place";
-import { useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, holderOf, isFolded, moveGroup, moveTab, openTab, pageOf, selectTab, stripOf, type Tab, type TabGroup, tabOrder, useFrontOwner, useStrip, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
-import { tabsBlocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
-import { useFocus } from "./focus";
 
 // The titlebar row: across the window's top from its start edge, everything on its middle
 // line, its last button 8 from the window's end [D43 D44 D48 D823 D40].
 const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
+// A split's session's: the top of its own part of the main area (splits/panes.tsx).
+const PANE_BAR = "titlebar-clear relative flex h-tab-bar shrink-0 items-center gap-2";
 // The Devices panel's tabs': a press is a click until it moves, as a drag that started on the press would take the click.
 export const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 type Ask = (group: { name: string; key: string }) => void;
@@ -166,8 +164,9 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 };
 
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
- *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: string; row?: SessionRow | undefined; offline: boolean }): ReactNode {
+ *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab.
+ *  In a split each session has its own, `tools` in the toolbar's place. */
+export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { owner: string; row?: SessionRow | undefined; offline: boolean; tools?: ReactNode }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
   const now = useStrip(owner);
@@ -176,9 +175,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   const run = useSteadyRow(front === owner ? undefined : front);
   const { tabs, active } = now;
   useTabsFromRust(owner);
-  useFocus(front);
   const archived = Boolean((run ?? row)?.archived);
-  useTabKeys(owner, archived);
   const strip = useRef<HTMLDivElement>(null);
   const { held: carried, onPointerDown, follow } = useTabDrag(owner, strip);
   const presence = useTabPresence(useMemo(() => itemsOf(now, carried), [now, carried]));
@@ -224,19 +221,6 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
     closeTab(owner, id);
   };
   const thaw = () => setSweep(null);
-  // ⌘W closes the tab in front, or leaves the session from its Chat tab, a page from its own (closeFront). Home's Chat tab has nothing to close, so main
-  // closes the window.
-  const closes = !(owner === HOME && active === CHAT);
-  useEffect(() => window.brigadier?.closesTab(closes), [closes]);
-  useEffect(() => () => window.brigadier?.closesTab(false), []);
-  useEffect(
-    () =>
-      window.brigadier?.onMenu((command) => {
-        if (command !== "close-tab" || tabsBlocked()) return;
-        closeFront(owner, row);
-      }),
-    [owner, row],
-  );
 
   // The tab in front comes into view as it changes, with the tabs' own slide, and as the strip's own room changes [D44];
   // never as another group folds or unfolds, which would pull the strip off the chip just clicked.
@@ -342,7 +326,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].
   return (
     <>
-      <header data-slot="session-tabs" data-settled={settled || undefined} onPointerLeave={thaw} onPointerMove={({ movementX, movementY }) => still.on && (movementX || movementY) && setStill({ key: shownKey, on: false })} className={cx(BAR, "session-tab-bar")}>
+      <header data-slot="session-tabs" data-settled={settled || undefined} onPointerLeave={thaw} onPointerMove={({ movementX, movementY }) => still.on && (movementX || movementY) && setStill({ key: shownKey, on: false })} className={cx(tools ? PANE_BAR : BAR, "session-tab-bar")}>
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
@@ -374,7 +358,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
           {newTab}
           {reconnecting}
         </div>
-        <Toolbar owner={front} />
+        {tools ?? <Toolbar owner={front} />}
       </header>
       <ConfirmDialog
         open={asking !== null}
@@ -389,7 +373,6 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
           setAsking(null);
         }}
       />
-      <CloseAllDialog />
     </>
   );
 });

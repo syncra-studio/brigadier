@@ -2391,6 +2391,12 @@
     color: var(--color-foreground);
   }
 }
+/* A split's chats in its card (sidebar/split-item.tsx), a step in, hung on a line that drops from its map. */
+.split-hung {
+  margin: calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 1.25) calc(var(--spacing) * 4);
+  padding-inline-start: calc(var(--spacing) * 2);
+  border-inline-start: 1px solid var(--color-sidebar-row-hover);
+}
 [data-sidebar="sidebar"] .live-card :is([data-nav-row]:hover, .group\/row:is(:hover, :has([data-popup-open])) [data-nav-row]) {
   background-color: var(--color-fill);
 }
@@ -3059,6 +3065,141 @@
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
   &:has(> [data-slot="tabbed-main"]) {
     background-color: transparent;
+  }
+}
+
+/* Chats side by side (splits/panes.tsx): each its own tabs over its own card, the content card and the titlebar row over it
+   the room they share. Nothing cuts that room, as the row's toolbar stands at the window's end. */
+.content-card:has(> .split-main) {
+  overflow: visible;
+  clip-path: none;
+}
+.split-main {
+  --split-gap: calc(var(--spacing) * 2.5);
+  /* The window's toolbar, over the pane at the end. */
+  --tools: attr(data-tools-width px, 0px);
+  /* Past the titlebar's own buttons, from where the panes start: as the lone chat's tabs (sidebar-width-source). */
+  --pane-clear: calc(
+    max(0px, var(--spacing-toggle-start) + var(--toggle-room) - var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
+      max(0px, var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 8 - var(--side-panel-room, 0px)) * var(--sidebar-fold)
+  );
+}
+/* Its part of the room (data-x, -y, -w, -h: 0 to 1), a gap between two columns. */
+.split-place {
+  --at: attr(data-x type(<number>), 0);
+  --part: attr(data-w type(<number>), 1);
+  position: absolute;
+  top: calc(100% * attr(data-y type(<number>), 0));
+  height: calc(100% * attr(data-h type(<number>), 1));
+  inset-inline-start: calc((100% + var(--split-gap)) * var(--at));
+  width: calc((100% + var(--split-gap)) * var(--part) - var(--split-gap));
+  transition-property: top, height, inset-inline-start, width, opacity;
+  transition-duration: 340ms, 340ms, 340ms, 340ms, 200ms;
+  transition-timing-function: cubic-bezier(0.32, 0.9, 0.3, 1);
+  [data-sizing] > & {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+.split-pane {
+  --tabs-start: 0px;
+  &[data-start] {
+    --tabs-start: var(--pane-clear);
+  }
+  &[data-tools] > [data-slot="session-tabs"] {
+    padding-inline-end: calc(var(--tools) + var(--spacing) * 2);
+  }
+  /* The one last used has its tabs at full strength; the others step back. */
+  & > [data-slot="session-tabs"] > :first-child {
+    transition: opacity 120ms;
+  }
+  &[data-rest] > [data-slot="session-tabs"] > :first-child {
+    opacity: 0.6;
+  }
+  &[data-gone] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  &[data-new] {
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+.split-tools {
+  transition: opacity 120ms;
+  .split-pane[data-rest]:not(:hover, :has(> * > .split-tools :focus-visible)) & {
+    opacity: 0;
+  }
+}
+/* The gap between two columns takes hold of itself, as does the room over a chat under another. */
+.split-divider {
+  position: absolute;
+  z-index: 3;
+  top: var(--spacing-tab-bar);
+  bottom: 0;
+  inset-inline-start: calc((100% + var(--split-gap)) * attr(data-x type(<number>), 0) - var(--split-gap));
+  width: var(--split-gap);
+  cursor: col-resize;
+  touch-action: none;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: calc(50% - var(--spacing) * 5.5) 3px;
+    border-radius: 9px;
+    background: transparent;
+    transition: background 120ms;
+  }
+  &:is(:hover, [data-sizing])::after {
+    background: var(--color-faint-foreground);
+  }
+}
+.split-divider-low {
+  top: calc(100% * attr(data-y type(<number>), 0));
+  bottom: auto;
+  inset-inline-start: calc((100% + var(--split-gap)) * attr(data-x type(<number>), 0));
+  width: calc((100% + var(--split-gap)) * attr(data-w type(<number>), 1) - var(--split-gap));
+  height: var(--split-gap);
+  translate: 0 -50%;
+  cursor: row-resize;
+  &::after {
+    inset: 3px calc(50% - var(--spacing) * 5.5);
+  }
+}
+/* Where a chat dragged from the sidebar lands (splits/drop.tsx): the page it will be, still empty. */
+.split-drop {
+  --split-gap: calc(var(--spacing) * 2.5);
+  left: attr(data-left px, 0px);
+  top: attr(data-top px, 0px);
+  width: attr(data-width px, 0px);
+  height: attr(data-height px, 0px);
+}
+.split-slot > span {
+  background: var(--color-fill);
+  box-shadow: inset 0 0 0 1.5px var(--color-faint-foreground);
+}
+/* A lone chat gives it half its room, at the side it's held over; the side's cards stay past it. */
+[data-slot="tabbed-main"][data-gives]::before {
+  content: "";
+  flex: 1;
+  margin-inline-end: calc(var(--spacing) * 2.5);
+  transition: flex-grow 340ms cubic-bezier(0.32, 0.9, 0.3, 1);
+  @starting-style {
+    flex-grow: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+[data-slot="tabbed-main"][data-gives="end"] {
+  &::before {
+    order: 1;
+    margin-inline: calc(var(--spacing) * 2.5) 0;
+  }
+  & > [data-slot="side"] {
+    order: 1;
   }
 }
 

@@ -1,22 +1,17 @@
-import { useSyncExternalStore } from "react";
-
 import { client, QUIET_MS } from "../../shared/client";
 import { putList, rows, set, showPick, view } from "./daemon-hooks";
 import { type ModelPick, pickArgs } from "../../shared/session/model";
 import type { Daemon } from "../../shared/rows";
-import type { Session } from "./thread/item";
-import { applyThreadFrame, mergePage } from "../../shared/thread-merge";
-import { setBoard } from "./mockup/board";
 import { pace } from "./pace";
 import { pruneUncertain } from "./session/uncertain";
 import { pruneDeleting } from "./sessions/archive";
 import { HOME } from "./shell/tab-kinds";
-import { pruneTabs, syncTabs } from "./shell/tab-store";
-import { pruneLeft, store } from "./thread/left";
-import { asStopped, markStop } from "./thread/stopping";
-import type { Source } from "./thread/thread";
+import { pruneTabs } from "./shell/tab-store";
+import { pruneLeft } from "./thread/left";
+import { applyOpen, dropOpen, followOpen, openReply, pruneOpen } from "./thread/open";
 import { applySide, dropSide, followSide, sideReply } from "./thread/side";
 export { sideSource } from "./thread/side";
+export { keep, left, openThread, openThreads, type OpenSource, type Older, type Paged, PaneHere, peekThread, resting, showStop, threadOf, threadSource, useResting, useThreadId, useThreadSource, useThreadStatus } from "./thread/open";
 
 export type { Project, Row } from "../../shared/rows";
 export { connected, onPulls, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRowActivity, useRows, useRowsOf, useRowState, useSessionRows, useSteadyRow, view } from "./daemon-hooks";
@@ -33,33 +28,7 @@ export const termHandlers = new Set<(frame: Record<string, any>) => void>();
 export const simHandlers = new Set<(frame: Record<string, any>) => void>();
 var onGit: ((frame: Record<string, any>) => void) | undefined;
 var onBrowser: ((call: Record<string, any>) => void) | undefined;
-let browserChat = "";
-
-/** The open thread's request: what the view shows beside the rows (loading, not found, an error). */
-type ThreadState = { id: string; status: "loading" | "ready" | "missing" | "error"; error?: string };
-// One open thread: its snapshot at N, then updates N+1, N+2… that replace rows by id [D40, D64].
-let thread: ThreadState | undefined;
-let session: Session | null = null;
-let threadRe = 0;
-let threadN: number | undefined;
-let itemAt = new Map<string, number>();
-// The `n` of the first row held, or null once the whole history is in; the older page asked for, if any [D97].
-let before: number | null = null;
-let olderRe = 0;
-// After find went to an island far up, the `n` of the first newer row not held, or null when the rows held reach the
-// newest; those come a page at a time as the view scrolls down to them [D503].
-let after: number | null = null;
-// Bumped when the rows held start over (a snapshot, an island), so a page asked for before then is dropped.
-let rowsRun = 0;
-let newerAsked = false;
-// Newer rows asked for before the snapshot came: asked again once it has, as the row that asked stays drawn.
-let newerLater = false;
-// The older page's answer, for whoever asked.
-let olderDone: ((result: Paged) => void)[] = [];
-const threadListeners = new Set<() => void>();
-// The sessions last left, as Rust last sent them: one opened again paints at once, its snapshot then replacing rows by id [D30].
-const KEPT_THREADS = 10;
-export const left = new Map<string, Session>();
+let browserChats: string[] = [];
 
 // Sessions shown before Rust has made them (a start from Home, a fork, a send as new): their own commands (tabs, draft,
 // seen, chips…) wait for the start's answer, or with `listed` for Rust's list to show the session, then go in order, so
@@ -168,147 +137,10 @@ export function setGitHandler(handler: typeof onGit): void {
 /** Where agents' browser calls go: this window runs them once the daemon is told so, on each connect [D516]. */
 export function setBrowserHandler(handler: typeof onBrowser): void {
   onBrowser = handler;
-  if (linked) send({ op: "browser", chat: browserChat });
+  if (linked) send({ op: "browser", chats: browserChats });
 }
-/** The chat this window shows: its agent's browser calls come here first, once this window runs them. */
-export const setBrowserChat = (chat: string) => void ((browserChat = chat), onBrowser && linked && send({ op: "browser", chat }));
-
-let threadFrame = 0;
-let threadPending = false;
-function flushThread(): void {
-  threadFrame = 0;
-  if (document.hidden) {
-    threadPending = true;
-    return;
-  }
-  threadPending = false;
-  for (const listener of threadListeners) listener();
-}
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && threadPending) flushThread();
-});
-
-function setThread(next: ThreadState | undefined, nextSession = session, coalesce = false): void {
-  thread = next;
-  session = nextSession;
-  if (next?.status === "ready" && nextSession) keepReach(next.id, reachOf(nextSession));
-  if (coalesce) {
-    if (document.hidden) {
-      threadPending = true;
-      return;
-    }
-    if (!threadFrame) threadFrame = requestAnimationFrame(flushThread);
-    return;
-  }
-  if (threadFrame) {
-    cancelAnimationFrame(threadFrame);
-    threadFrame = 0;
-  }
-  threadPending = false;
-  for (const listener of threadListeners) listener();
-}
-
-/** A page or an island put with the rows held (app/shared/thread.ts). */
-function merge(frame: Record<string, any>): void {
-  if (!thread || !session) return;
-  const { session: next, touch } = mergePage(session, frame, before, after);
-  if (!touch) rowsRun++;
-  [before, after] = [next.before as number | null, next.after as number | null];
-  itemAt = new Map(next.items.map((item, at) => [item.id, at]));
-  setThread(thread, next);
-}
-
-/** An older page came (`before`: the new first row's `n`, null once the whole history is in), or why not. */
-export type Paged = { ok: true; before: number | null } | { ok: false; error: string };
-/** Find in the conversation's matches in every row: each row's `n` and how many [D470]. */
-export type Older = { ok: true; matches: { n: number; count: number }[]; more: boolean } | { ok: false; error: string };
-
-function paging(result: Paged): void {
-  olderRe = 0;
-  const waiting = olderDone;
-  olderDone = [];
-  for (const done of waiting) done(result);
-}
-
-/** The rows a session holds, for its snapshot to reach: from its first (1 once its whole history is in) to its end [D516]. */
-const reachOf = (held: Session | null | undefined): { from?: number; to?: number } =>
-  held ? { from: held.before ?? 1, to: held.after ?? undefined } : {};
-
-/**
- * The rows each session held, in this window's sessionStorage, which outlives the page: reloaded after its renderer
- * died (main.ts), a session opens on the same rows, so the place kept in thread/left.ts is on them again.
- */
-const REACH = "thread-reach";
-const reached: Record<string, { from?: number; to?: number }> = (() => {
-  try {
-    return JSON.parse(sessionStorage.getItem(REACH) ?? "{}");
-  } catch {
-    return {};
-  }
-})();
-function keepReach(id: string, reach: { from?: number; to?: number }): void {
-  if (reached[id]?.from === reach.from && reached[id]?.to === reach.to) return;
-  reached[id] = reach;
-  store(REACH, reached);
-}
-
-function watch(reach: { from?: number; to?: number } = {}): void {
-  threadN = undefined;
-  if (olderRe) paging({ ok: false, error: "stale" });
-  if (thread && linked) threadRe = send({ op: "thread", session: thread.id, pieces: true, ...reach });
-}
-
-export function keep(id: string, kept: Session): void {
-  left.delete(id);
-  left.set(id, kept);
-  if (left.size > KEPT_THREADS) left.delete(left.keys().next().value!);
-}
-
-/** When each session was last peeked at (0 while a peek is on its way). */
-const peeked = new Map<string, number>();
-/**
- * The pointer or focus is on a session: Rust's snapshot of it, unfollowed, into the kept threads, so opening it
- * paints its rows at once instead of an empty column until the watch's snapshot comes [D477].
- */
-export function peekThread(id: string): void {
-  const at = peeked.get(id);
-  if (thread?.id === id || at === 0 || (at !== undefined && performance.now() - at < 2000)) return;
-  peeked.set(id, 0);
-  ask({ op: "peek", session: id, ...reachOf(left.get(id)) }, (reply) => {
-    peeked.set(id, performance.now());
-    if (!reply.ok || (thread?.id === id && thread.status === "ready")) return;
-    keep(id, reply.session);
-    // Opened while it was on its way: it paints now, and the watch's snapshot replaces it.
-    if (thread?.id === id && !session) setThread(thread, reply.session);
-  });
-}
-
-/** Opens a session's thread; the last one's rows go at once, so no other session flashes in. */
-export function openThread(id: string): void {
-  if (thread?.id === id && (thread.status === "loading" || thread.status === "ready")) return;
-  // Older pages and an island are kept too, and the snapshot reaches the same rows, so the place left comes back [D516].
-  if (thread?.status === "ready" && session) keep(thread.id, session);
-  const kept = left.get(id) ?? null;
-  // The kept rows' own, so a send before the snapshot leaves an island (`latest`).
-  [before, after, newerLater] = [kept?.before ?? null, kept?.after ?? null, false];
-  setThread({ id, status: "loading" }, kept);
-  watch(kept ? reachOf(kept) : reached[id]);
-}
-
-function applyThread(frame: Record<string, any>): void {
-  if (!thread || frame.watch !== threadRe) return;
-  // The session was made again under the same id: start over from a fresh snapshot.
-  if (frame.reset) return watch();
-  if (frame.error) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
-  if (!session || threadN === undefined) return;
-  if (frame.n !== threadN + 1) return watch(reachOf(session));
-  threadN = frame.n;
-  if ("board" in frame) setBoard(thread.id, frame.board);
-  if (frame.tabs) syncTabs(thread.id);
-  const next = applyThreadFrame(session, frame, before, after, itemAt);
-  if (!next) return watch(reachOf(session));
-  setThread(thread, next, true);
-}
+/** The chats this window shows: their agents' browser calls come here first, once this window runs them. */
+export const setBrowserChats = (chats: string[]) => void ((browserChats = chats), onBrowser && linked && send({ op: "browser", chats }));
 
 function subscribe(): void {
   n = undefined;
@@ -332,9 +164,8 @@ function onFrame(frame: Record<string, any>): void {
     linked = true;
     const daemon = Object.assign(next, { pid: frame.pid, version: frame.version, build: frame.build });
     subscribe();
-    if (onBrowser) send({ op: "browser", chat: browserChat });
-    // The open thread's snapshot reaches the rows it still shows, so a place far up stays put [D537].
-    watch(reachOf(session));
+    if (onBrowser) send({ op: "browser", chats: browserChats });
+    followOpen();
     followSide();
     endGap({ daemon, refused: undefined, stuck: undefined });
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
@@ -343,28 +174,10 @@ function onFrame(frame: Record<string, any>): void {
   } else if (frame.re === listId) {
     n = frame.n;
     listed(frame, true, true);
-  } else if (sideReply(frame)) {
+  } else if (sideReply(frame) || openReply(frame)) {
     return;
-  } else if (thread && frame.re === threadRe) {
-    if (!frame.ok) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
-    const next: Session = frame.session;
-    setBoard(thread.id, frame.session.board ?? null);
-    itemAt = new Map(next.items.map((item, at) => [item.id, at]));
-    threadN = frame.n;
-    before = frame.session.before;
-    after = next.after ?? null;
-    rowsRun++;
-    setThread({ id: thread.id, status: "ready" }, next);
-    if (newerLater) {
-      newerLater = false;
-      threadSource.newer();
-    }
-  } else if (thread && session && olderRe && frame.re === olderRe) {
-    if (!frame.ok) return paging({ ok: false, error: frame.error });
-    merge(frame);
-    paging({ ok: true, before });
   } else if (frame.thread !== undefined) {
-    if (!applySide(frame)) applyThread(frame);
+    if (!applySide(frame)) applyOpen(frame);
   } else if (frame.re === undefined && typeof frame.n === "number" && n !== undefined) {
     if (frame.n !== n + 1) return subscribe();
     n = frame.n;
@@ -377,12 +190,7 @@ function listed(frame: Record<string, any>, first: boolean, prune: boolean): voi
   if (frame.indexing) return;
   if (prune) {
     const live = new Set(rows.keys());
-    pruneUncertain(live); pruneDeleting(live); pruneLeft(live); pruneTabs(live);
-    for (const k of [...peeked.keys()]) if (!live.has(k)) peeked.delete(k);
-    for (const k of [...left.keys()]) if (!live.has(k)) left.delete(k);
-    let dirtyR = false;
-    for (const k of Object.keys(reached)) if (!live.has(k)) { delete reached[k]; dirtyR = true; }
-    if (dirtyR) store(REACH, reached);
+    pruneUncertain(live); pruneDeleting(live); pruneLeft(live); pruneTabs(live); pruneOpen(live);
   }
   for (const [id, { listed }] of unmadeRuns) if (listed && rows.has(id)) releaseRuns(id);
 }
@@ -405,11 +213,9 @@ window.addEventListener("message", (event) => {
     wire.reset();
     linked = false;
     n = undefined;
-    // The open thread keeps its rows while disconnected; reconnecting asks for a fresh snapshot.
-    threadN = undefined;
     dropSide();
     lost.push(...wire.drop());
-    if (olderRe) paging({ ok: false, error: "disconnected" });
+    dropOpen();
     unanswered();
     // It keeps its first drop's end, however many tries fail meanwhile.
     if (view.daemon) return void (gap ??= setTimeout(endGap, QUIET_MS, { daemon: null }));
@@ -421,76 +227,3 @@ window.addEventListener("message", (event) => {
 
 // One that can't start never answers: the launch screen says why, until one does.
 window.brigadier?.onDaemonFailed?.((why) => view.daemon || set({ refused: why }));
-
-/** Asks for a page or an island of the open thread; its answer is dropped once the rows held start over. */
-function page(request: object, done: (result: Paged) => void): void {
-  const [id, re, run] = [thread?.id, threadRe, rowsRun];
-  if (!id || !session || threadN === undefined) return done({ ok: false, error: "loading" });
-  ask({ session: id, ...request }, (frame) => {
-    if (thread?.id !== id || threadRe !== re || rowsRun !== run) return done({ ok: false, error: "stale" });
-    if (!frame.ok) return done({ ok: false, error: frame.error });
-    merge(frame);
-    done({ ok: true, before });
-  });
-}
-
-export const showStop = (id: string) => markStop(id, thread?.id === id ? session : null, () => setThread(thread, session));
-/** The open thread as the view's source, a Stop on its way drawn: null while it loads. */
-export const threadSource: Omit<Source, "older"> & {
-  older(): Promise<Paged>;
-  /** The rows held after find went to an island far up: the page under them, or the newest again [D503]. */
-  newer(): void;
-  latest(): void;
-  /** Find going to row `n`, not held: the turns around it, the rows between left to load as the view gets there. */
-  jump(n: number): Promise<Paged>;
-  findOlder(query: string, limit: number): Promise<Older>;
-} = {
-  subscribe(listener) {
-    threadListeners.add(listener);
-    return () => threadListeners.delete(listener);
-  },
-  get: () => asStopped(thread?.id, session),
-  older() {
-    // `before` is only this session's once its snapshot is in.
-    if (!thread || !session || threadN === undefined) return Promise.resolve({ ok: false, error: "loading" });
-    if (before === null) return Promise.resolve({ ok: true, before: null });
-    if (!olderRe && !linked) return Promise.resolve({ ok: false, error: "disconnected" });
-    if (!olderRe) olderRe = send({ op: "thread_older", session: thread.id, before });
-    return new Promise((done) => olderDone.push(done));
-  },
-  newer() {
-    if (after === null || newerAsked) return;
-    if (threadN === undefined) return void (newerLater = true);
-    newerAsked = true;
-    page({ op: "thread_older", after }, () => (newerAsked = false));
-  },
-  latest() {
-    if (after === null) return;
-    // The island goes at once, so a message sent from it shows under the rows while the newest come.
-    after = null;
-    if (thread && session) setThread(thread, { ...session, after: null });
-    watch();
-  },
-  jump(n) {
-    // An older page on its way would start from rows no longer held.
-    if (olderRe) paging({ ok: false, error: "stale" });
-    return new Promise((done) => page({ op: "thread_around", n }, done));
-  },
-  findOlder(query, limit) {
-    // Bound to this session's watch: an answer after it changed (another session, a reconnect) is dropped.
-    const id = thread?.id;
-    const re = threadRe;
-    return new Promise((done) => {
-      if (!id || !session || threadN === undefined) return done({ ok: false, error: "loading" });
-      // Every row's, held or not: the view counts only what it draws itself.
-      ask({ op: "thread_find", session: id, before: Number.MAX_SAFE_INTEGER, query, limit }, (frame) => {
-        if (thread?.id !== id || threadRe !== re) return done({ ok: false, error: "stale" });
-        done(frame.ok ? { ok: true, matches: frame.matches, more: frame.more } : { ok: false, error: frame.error });
-      });
-    });
-  },
-};
-
-export const useThread = (): ThreadState | undefined => useSyncExternalStore(threadSource.subscribe, () => thread);
-export const useThreadId = (): string | undefined => useSyncExternalStore(threadSource.subscribe, () => thread?.id);
-export const useThreadStatus = (): string => useSyncExternalStore(threadSource.subscribe, () => (thread ? `${thread.id}\0${thread.status}` : ""));

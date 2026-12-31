@@ -184,9 +184,9 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
     // When Voice isn't enabled yet, the dictate shortcut offers 1-click install on the active/first composer.
     if (!matches(event, "dictate")) return;
     const composer = box.current?.closest("[data-slot=composer]");
-    if (!composer?.checkVisibility() || composer.closest("[inert]")) return;
+    if (!composer?.checkVisibility() || composer.closest("[inert], [data-rest]")) return;
     const focused = document.activeElement?.closest("[data-slot=composer]");
-    const first = [...document.querySelectorAll("[data-slot=voice]")].map((el) => el.closest("[data-slot=composer]")).find((el) => el?.checkVisibility() && !el.closest("[inert]"));
+    const first = [...document.querySelectorAll("[data-slot=voice]")].map((el) => el.closest("[data-slot=composer]")).find((el) => el?.checkVisibility() && !el.closest("[inert], [data-rest]"));
     if (focused ? focused !== composer : first !== composer) return;
     event.preventDefault();
     if (!enabled) {

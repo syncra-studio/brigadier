@@ -16,7 +16,7 @@ export function useWalk(picking: boolean) {
     const to = cameFrom.current;
     cameFrom.current = null;
     // Gone with the chat it was in: the one open now's composer.
-    (to?.isConnected && to !== document.body ? to : document.querySelector<HTMLElement>("[data-slot=composer-card] [contenteditable=true]"))?.focus();
+    (to?.isConnected && to !== document.body ? to : document.querySelector<HTMLElement>("[data-slot=composer-card]:not([data-rest] *) [contenteditable=true]"))?.focus();
     return Boolean(to);
   };
   const focusRows = useCallback(() => {

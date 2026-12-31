@@ -29,7 +29,7 @@ export const asksSwitch = (provider: string, own: string | undefined, picked: st
   (provider !== own && provider !== picked) || Boolean(connections?.gained.length || connections?.lost.length);
 
 /** One app's picks by session; `open`, its open thread, whose rows settle them: read when used, as its module may load after. */
-export function pickState(open: () => { subscribe: (listener: () => void) => () => void; get: () => Session | null | undefined }) {
+export function pickState(open: (id: string) => { subscribe: (listener: () => void) => () => void; get: () => Session | null | undefined }) {
   const picks = store<ReadonlyMap<string, PickLine>>(new Map());
   const pick = (id: string, line: PickLine | null) => {
     const next = new Map(picks.get());
@@ -42,13 +42,13 @@ export function pickState(open: () => { subscribe: (listener: () => void) => () 
    * never brings it back at the bottom [D92].
    */
   function settle(id: string, op: string) {
-    const has = () => open().get()?.items.some((item) => "op" in item && item.op === op) === true;
+    const has = () => open(id).get()?.items.some((item) => "op" in item && item.op === op) === true;
     const done = () => {
       stop();
       clearTimeout(timer);
       if (picks.get().get(id)?.op === op) pick(id, null);
     };
-    const stop = open().subscribe(() => has() && done());
+    const stop = open(id).subscribe(() => has() && done());
     // shortcut: a pick Rust draws no row for (no model known before it) goes after 3s; drop once `set` says whether it drew one.
     const timer = setTimeout(done, 3000);
     if (has()) done();

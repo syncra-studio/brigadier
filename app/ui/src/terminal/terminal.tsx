@@ -10,7 +10,7 @@ import { EmptyState } from "../components/empty-state";
 import { Dock } from "../icons";
 import { own } from "../shell/tab-store";
 import { matches } from "../shortcuts";
-import { ask, termHandlers, useDaemonStatus } from "../daemon";
+import { ask, termHandlers, useDaemonStatus, useResting } from "../daemon";
 
 /** The pane's states: the stream loading, the run not started yet, live, ended, failed. */
 type State = { is: "loading" | "closed" | "live" | "exited" } | { is: "error"; message: string };
@@ -147,10 +147,11 @@ export function TerminalPane({ id, ended, onRestart, restarting = false, onGone,
     };
   }, [id, daemon]);
 
+  const resting = useResting();
   useEffect(() => {
     if (term.current) term.current.xterm.options.disableStdin = !live;
-    if (live && active) term.current?.xterm.focus();
-  }, [live, active]);
+    if (live && active && !resting) term.current?.xterm.focus();
+  }, [live, active, resting]);
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">

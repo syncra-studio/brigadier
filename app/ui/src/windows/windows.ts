@@ -1,10 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { setBrowserChat } from "../daemon";
+import { setBrowserChats } from "../daemon";
 
 /*
  * Several main windows (app/main/windows.ts), each with its own space and chat: a chat is open in one at a time. This
- * page says which chat it shows and hears which the others show. Their rows wear a mark, and any way into one (a row, a
+ * page says which chats it shows (a split's are several) and hears which the others show. Their rows wear a mark, and any way into one (a row, a
  * link, a notice, Back) brings its window forward instead. Imported first, so its hash guard runs before the app's.
  */
 
@@ -21,8 +21,8 @@ const withSpace = (then: (space: string) => void) => void import("../sidebar/act
 const chatOf = (hash: string) => (hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null);
 
 let elsewhere = new Set<string>();
-/** The chat this window shows, a schedule's run in Scheduled too. */
-let here: string | null = null;
+/** The chats this window shows: the open one, a schedule's run in Scheduled too, or all of its split's. */
+let here: string[] = [];
 const heard = new Set<() => void>();
 
 if (isMain) {
@@ -33,7 +33,7 @@ if (isMain) {
   // A way into a chat another window has: that window comes forward, and this one stays where it was.
   addEventListener("hashchange", (event) => {
     const chat = chatOf(location.hash);
-    if (chat === null || !elsewhere.has(chat)) return;
+    if (chat === null || here.includes(chat) || !elsewhere.has(chat)) return;
     event.stopImmediatePropagation();
     history.replaceState(history.state, "", event.oldURL);
     window.brigadier!.focusChat(chat);
@@ -58,23 +58,23 @@ export const focusChat = (chat: string) => window.brigadier?.focusChat(chat);
 /** A chat's Open in New Window: a window on this space opens on it; one showing it already comes forward. Shown here, this one goes Home first. */
 export function openInNewWindow(chat: string): void {
   if (elsewhere.has(chat)) return focusChat(chat);
-  if (here === chat) {
-    window.brigadier?.windowShows(null);
+  if (here.includes(chat)) {
+    window.brigadier?.windowShows([]);
     location.hash = "";
   }
   withSpace((space) => window.brigadier?.openWindow({ space, chat }));
 }
 
 /**
- * Tells the app which chat this window shows, for the other windows and the agents' browser calls, and names the
+ * Tells the app which chats this window shows (`chats`, a space between), for the other windows and the agents' browser calls, and names the
  * window "space · chat" where the system lists it (the Window menu).
  */
-export function useWindowShows(chat: string | null, space: string, title: string): void {
+export function useWindowShows(chats: string, space: string, title: string): void {
   useEffect(() => {
     if (!isMain) return;
-    here = chat;
-    window.brigadier!.windowShows(chat);
-    setBrowserChat(chat ?? "");
-  }, [chat]);
+    here = chats ? chats.split(" ") : [];
+    window.brigadier!.windowShows(here);
+    setBrowserChats(here);
+  }, [chats]);
   useEffect(() => void (isMain && (document.title = `${space} · ${title}`)), [space, title]);
 }

@@ -1,6 +1,8 @@
 //! `space` and `folder` (app/shared/spaces.ts): the user's spaces and folders, kept and settled by
 //! core's spaces.rs. Each answers `{ok, rev}`; the daemon pushes the lists before it.
 
+pub mod splits;
+
 use crate::arg;
 use brigadier_core::projects::{self, Roots};
 use brigadier_core::spaces::{self, Folder, Live, Saved, Space, Spot, err};

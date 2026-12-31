@@ -8,7 +8,7 @@ import { SidebarProvider } from "./components/sidebar";
 import { DrawBoundary } from "./components/thread/error-state";
 import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
-import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThreadStatus, view } from "./daemon";
+import { useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThreadStatus, view } from "./daemon";
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
 import { newNote, notesPageOf, openNote, openNotes } from "./notes/route";
@@ -29,26 +29,29 @@ import { keepInSidebar, useLeaving, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { SettingsPanel } from "./settings-panel/panel";
 import { ImageViewerHost } from "./components/image-viewer";
-import { RowsHere, SessionThread } from "./session/thread";
+import { RowsHere } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
 import { trackPage } from "./shell/page-place";
 import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, useChatInFront, useTabs } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
+import { WindowTabs } from "./shell/window-tabs";
+import { splitOf, useOnScreen } from "./splits/layout";
+import { SessionArea } from "./splits/panes";
 import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings, useSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
 import { listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
+import { peekRow, REST_MS } from "./sidebar/peek-row";
 import { usePins } from "./sidebar/pin-store";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { sameSidebarRow } from "./sidebar/words";
 import { spaceGround } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { activeSpace, keepPick, projectsHere, seeActive, useActiveSpace } from "./sidebar/active";
-import type { SessionRow } from "./sidebar/words";
-import { draftSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
+import { type SessionRow, useSameRow } from "./sidebar/words";
+import { draftSpace, keepDraft, putProject, splitsNow, useSpaces } from "./sidebar/spaces";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
@@ -103,7 +106,7 @@ window.addEventListener(
   "hashchange",
   () => {
     const hash = window.location.hash;
-    if (takeLibraryHash(hash) || takeRun(hash, lastAppHash)) return;
+    if (takeLibraryHash(hash) || (!splitOf(splitsNow(), openOf(hash)) && takeRun(hash, lastAppHash))) return;
     trackPage(lastAppHash, hash);
     lastAppHash = hash;
     localStorage.setItem("route", hash);
@@ -123,14 +126,16 @@ function Live({ children }: { children: ReactNode }) {
   const open = openOf(useHash());
   const rows = useStartingRows(open);
   // One open before the rows said what it is: on launch, or in a new window.
-  const run = open !== null && Boolean(rows?.find((row) => row.id === open)?.schedule);
+  const { splits } = useSpaces();
+  // One in a split is there, not in Scheduled.
+  const run = open !== null && !splitOf(splits, open) && Boolean(rows?.find((row) => row.id === open)?.schedule);
   useLayoutEffect(() => void (run && takeRun(window.location.hash, lastAppHash)), [run, open]);
   useDeviceWindows();
   // The schedules, for their page and the sidebar's Clock on the chats their runs started.
   useScheduledFromRust();
   useFreshAccounts(useDaemonUsage());
   // Notices and the Dock badge for the app's lifetime [D200, D2012].
-  useNotices(useChatInFront());
+  useNotices(useOnScreen(splitOf(splits, open), useChatInFront()));
   return (
     <OpenHere value={open}>
       <RowsHere value={rows}>{children}</RowsHere>
@@ -215,7 +220,7 @@ function App() {
   if (open !== null) {
     return (
       <Shell hash={hash} active={open}>
-        <SessionThread id={open} />
+        <SessionArea id={open} />
       </Shell>
     );
   }
@@ -316,6 +321,8 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
       onFocus={(event) => peekRow(event.target)}
     >
       <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(here ? spaceGround(here) : {})}>
+        {/* The titlebar row of a split, whose tabs aren't on it: first, as the last of what's drawn has a drag's say. */}
+        {splitOf(seen.splits, active) && <div className="app-drag titlebar-clear fixed inset-x-0 top-0 h-tab-bar" />}
         <Sidebar
           projects={projects ?? []}
           active={active}
@@ -384,23 +391,25 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   const page = pageAt(hash);
   const home = active === null && !page;
   useEffect(() => void (home && seen.list.some((each) => each.id === space) && (keepLeft(space, { chat: null }), project && keepPick(project, space))), [home, project]);
-  useSeen(activeRow);
+  const owner = active ?? ownerAt(hash);
+  const split = splitOf(seen.splits, active);
+  useSeen(split ? undefined : activeRow);
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const shown = useShown(rows);
   shownRows = shown;
-  const rawTitled = shown?.find((each) => each.id === active);
-  const stableTitled = useRef(rawTitled);
-  if (!rawTitled || !stableTitled.current || !sameSidebarRow(stableTitled.current, rawTitled)) stableTitled.current = rawTitled;
-  const titled = stableTitled.current;
+  const titled = useSameRow(shown?.find((each) => each.id === active));
   const stableTrail = useRef(rows);
   if (!rows || !stableTrail.current || rows.length !== stableTrail.current.length || rows.some((row, at) => row.id !== stableTrail.current![at]!.id)) {
     stableTrail.current = rows;
   }
-  useWindowShows(useChatInFront(), name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
+  const front = useChatInFront();
+  useWindowShows(split ? split.cols.flat().join(" ") : (front ?? ""), name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
-      <TabBar owner={active ?? ownerAt(hash)} row={active ? titled : undefined} offline={offline} />
+      {/* A split's each have their own (splits/panes.tsx). */}
+      {!split && <TabBar owner={owner} row={active ? titled : undefined} offline={offline} />}
+      <WindowTabs owner={owner} row={active ? titled : undefined} />
       <TitlebarNav hash={hash} rows={stableTrail.current} />
     </>
   );
@@ -429,15 +438,6 @@ function AppPage({ page }: { page: Page }) {
     </TabbedMain>
   );
 }
-
-/** A row the pointer rests on is peeked shortly, so a sweep down the sidebar folds nothing; a press or focus at once. */
-const REST_MS = 80;
-let resting: ReturnType<typeof setTimeout> | undefined;
-const peekRow = (target: EventTarget, wait = 0) => {
-  const id = target instanceof Element ? target.closest("[data-row-id]")?.getAttribute("data-row-id") : null;
-  clearTimeout(resting);
-  if (id) resting = setTimeout(() => peekThread(id), wait);
-};
 
 // View › Add project… and File › Open Folder… (⇧⌘O) [D165].
 listenToMenu();
