@@ -160,7 +160,7 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past, moved: bool) -> String {
         return out;
     }
     out += &format!(
-        "Your to-do list is the old conversation's (written{}; {} of {} open): bring it up to date by the state above before you go on.\n",
+        "Your to-do list is the old conversation's (written{}; {} of {} open): bring it up to date by the state below before you go on.\n",
         pointers::written(p),
         open,
         steps.len()

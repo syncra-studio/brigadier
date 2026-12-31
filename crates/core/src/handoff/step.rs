@@ -124,7 +124,7 @@ pub(super) fn next(
             "A turn is in progress. Check the files, carry on from where it stands, and don't redo anything already done.".into()
         }
         _ if last["outcome"] == "done" => {
-            "Your last turn was done. Look at the live state above, then say only that you're ready for the next message.".into()
+            "Your last turn was done. Look at the live state below, then say only that you're ready for the next message.".into()
         }
         _ if last["began"] == true => {
             "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into()
