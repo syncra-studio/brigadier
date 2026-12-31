@@ -142,18 +142,22 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
         }
     }
 
-    // 2. Unsolved failures (never read-only looks; always keep failing checks & changing steps).
+    // 2. Unsolved failures: ONLY for checks, builds, known state changes, or raw unlinked errors
+    // (never read-only looks; failed unknown-effect commands carry their error line in group 4).
     let mut last_check_idx: Option<usize> = None;
     for (i, e) in p.entries.iter().enumerate().skip(since) {
         if e.from == "tool"
             && !e.who.is_empty()
-            && (!brigadier_frames::commands::checks(&e.text).is_empty()
+            && (p.checked.contains(&i)
+                || !brigadier_frames::commands::checks(&e.text).is_empty()
                 || crate::fold::runs::tests_or_builds(&e.text))
         {
             last_check_idx = Some(i);
         }
     }
     let mut shown_fail_step = std::collections::HashSet::new();
+    let mut uncertain_err: std::collections::HashMap<usize, (String, String)> =
+        std::collections::HashMap::new();
     for (i, e) in p.entries.iter().enumerate().skip(since) {
         if e.from != "error" {
             continue;
@@ -162,9 +166,6 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
             continue;
         }
         let step_idx = p.failed.get(&i).copied();
-        if step_idx.is_some_and(|s| p.looked.contains(&s)) {
-            continue;
-        }
         let step = step_idx.and_then(|s| p.entries.get(s));
         let cmd = step.map(|s| cmd_label(cwd, s)).unwrap_or_default();
         let solved = !cmd.is_empty()
@@ -174,6 +175,15 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                     && cmd_label(cwd, next) == cmd
             });
         if solved {
+            continue;
+        }
+        if let Some(s) = step_idx
+            && !p.changed.contains(&s)
+            && !p.checked.contains(&s)
+        {
+            if p.uncertain.contains(&s) {
+                uncertain_err.insert(s, (failure(&e.text), e.at.clone()));
+            }
             continue;
         }
         if let Some(s) = step_idx {
@@ -245,11 +255,8 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                 g4_ran.push((format!("img:{shown}"), line, e.at.clone()));
                 continue;
             }
-            if Some(i) != last_check_idx
-                && e.files.is_empty()
-                && p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done")
-            {
-                if p.changed.contains(&i) {
+            if Some(i) != last_check_idx && e.files.is_empty() {
+                if p.changed.contains(&i) && p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done") {
                     let label = cmd_label(cwd, e);
                     let line = format!(
                         "- Already ran in this unfinished turn (do not repeat): `{label}` [ref: {id}#{}]\n",
@@ -258,11 +265,18 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                     g4_ran.push((format!("ran:{label}"), line, e.at.clone()));
                 } else if p.uncertain.contains(&i) {
                     let label = cmd_label(cwd, e);
-                    let line = format!(
-                        "- Ran in this unfinished turn (effect unknown — check whether it changed state before repeating): `{label}` [ref: {id}#{}]\n",
-                        e.at
-                    );
-                    g4_ran.push((format!("unk:{label}"), line, e.at.clone()));
+                    if let Some((why_err, err_at)) = uncertain_err.get(&i) {
+                        let line = format!(
+                            "- Ran in this unfinished turn (effect unknown; exited with {why_err} — check before repeating): `{label}` [ref: {id}#{err_at}]\n"
+                        );
+                        g4_ran.push((format!("unkerr:{label}"), line, err_at.clone()));
+                    } else if p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done") {
+                        let line = format!(
+                            "- Ran in this unfinished turn (effect unknown — check whether it changed state before repeating): `{label}` [ref: {id}#{}]\n",
+                            e.at
+                        );
+                        g4_ran.push((format!("unk:{label}"), line, e.at.clone()));
+                    }
                 }
             }
         }
