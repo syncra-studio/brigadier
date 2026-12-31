@@ -3,7 +3,7 @@ import type { DragEvent } from "react";
 import { PULL_PREFS } from "../../../shared/live-folders";
 import { type Pin, type Place, findPin, newPinId } from "../../../shared/pins";
 import { view } from "../daemon";
-import { FOLDER_DRAG, heldFolder } from "./drop";
+import { FOLDER_DRAG, heldFolder, leaveGroup } from "./drop";
 import { spaceHere } from "./here";
 import { materializeAutoPulls } from "./live-pulls";
 import { land } from "./motion";
@@ -81,6 +81,7 @@ export function usePinDrag(pins: Pin[]) {
       if (brought) {
         const { id, ...place } = brought;
         pinPlace(place as Place, id);
+        if (brought.kind === "session") leaveGroup(brought.session);
       }
       orderPins(ids);
     },
