@@ -1,13 +1,9 @@
 import { Button } from "../components/button";
 import { showToast } from "../components/toast";
-import { Clock, Globe, Phone } from "../icons";
-import { StickyNote } from "../icons/tab";
-import { newNote } from "../notes/route";
-import { newSchedule } from "../scheduled/route";
+import { Globe, Phone } from "../icons";
 import { openSettings } from "../settings/shell";
 import { toggleSide, useSide } from "../shell/right-panel";
 import { HOME, openTab, useTabsProject } from "../shell/tab-store";
-import { PAGE_LOOKS } from "../sidebar/pins-look";
 
 /** New chat's other starts, quiet under its composer. */
 export function QuickButtons() {
@@ -20,8 +16,6 @@ export function QuickButtons() {
     openSettings("simulators");
   };
   const buttons = [
-    { name: "Note", Icon: StickyNote, ink: PAGE_LOOKS.notes.ink, run: () => newNote() },
-    { name: "Schedule", Icon: Clock, ink: PAGE_LOOKS.scheduled.ink, run: newSchedule },
     { name: "Browser", Icon: Globe, ink: "text-group-blue", run: () => openTab(HOME, "new") },
     { name: "Simulator", Icon: Phone, ink: "text-group-indigo", run: simulator },
   ];

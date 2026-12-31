@@ -16,8 +16,8 @@ import { ScheduledFolder, SessionPullsFolder } from "./live";
 import { Groups, LaidGroup, NewChatRow } from "./groups";
 import { SplitItem } from "./split-item";
 import { ROW_DRAG, Rows, SessionRowItem } from "./row";
-import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
-import { SpaceContextMenu, SpacesHint } from "./space-menu";
+import { SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
+import { SpaceContextMenu } from "./space-menu";
 import type { Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { panesOf, type Split } from "../../../shared/splits";
@@ -120,7 +120,6 @@ export const Slide = memo(function Slide({
         ) : (
           <>
             <NewChatRow space={each.id} />
-            <SpacesHint only={only} name={nameOf(each)} />
             <ScheduledFolder space={each.id} />
             <SessionPullsFolder space={each.id} here={here} />
             <FolderLists name="folders:live" entries={folders.filter((entry) => entry.folder.live)} level={level} />

@@ -18,6 +18,7 @@ import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { viewAt } from "../settings-panel/store";
 import { isModOn, useExtensionNames } from "../settings/plugins";
+import { pageInFront } from "../shell/page-place";
 import { toggleSide, useSide } from "../shell/right-panel";
 import { toggleSummary } from "../shell/summary-pane";
 import { CHAT, chatInFront, closeTab, currentOwner, HOME, openTab, PAGES, TAB_KINDS, tabsOf } from "../shell/tab-store";
@@ -43,6 +44,7 @@ const press = (id: string, title: string, icon: ReactNode, also = ""): Command =
  */
 export function useCommands(rows: SessionRow[], project: Project | undefined): Command[] {
   const { hash } = window.location;
+  const page = pageInFront();
   const thread = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
   // A run's in Scheduled too: its tabs and side are in front, though the sidebar's keys (archive, pin) aren't its.
   const front = chatInFront();
@@ -66,8 +68,8 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   };
   return [
     { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: () => openHome(spaceProject()) },
-    press("new-note", "New note", <PAGES.notes.icon className={PAGES.notes.ink} />, "write"),
-    press("new-schedule", "New schedule", <PAGES.scheduled.icon className={PAGES.scheduled.ink} />, "scheduled repeat every"),
+    ...(page === "notes" ? [press("new-note", "New note", <PAGES.notes.icon className={PAGES.notes.ink} />, "write")] : []),
+    ...(page === "scheduled" ? [press("new-schedule", "New schedule", <PAGES.scheduled.icon className={PAGES.scheduled.ink} />, "scheduled repeat every")] : []),
     ...(moveNote ? [{ id: "move-note", title: "Move note to project…", also: "change", icon: <Folder />, run: moveNote }] : []),
     ...(chat
       ? [

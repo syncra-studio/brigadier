@@ -1,20 +1,16 @@
-import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useRef } from "react";
 
-import { TooltipIconButton } from "../components/icon-button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
-import { ArrowLeft, ArrowRight, ChatCompose, Check, ExternalLink, FolderOpen, Plus, SettingsSlider, Trash, X } from "../icons";
+import { ArrowLeft, ArrowRight, ChatCompose, Check, ExternalLink, FolderOpen, Plus, SettingsSlider, Trash } from "../icons";
 import { SquarePlus } from "../icons/note";
 import { Folders, Tray } from "../icons/sidebar";
 import { newChat } from "../home/start";
-import { newNote } from "../notes/route";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
-import { newSchedule } from "../scheduled/route";
 import { openSpace } from "../settings-panel/store";
-import { PAGES } from "../shell/tab-kinds";
 import { keysOf } from "../shortcuts";
 import { NewFolderItem } from "./folders";
 import { keepLeft, setSpaceHere, spaceHere } from "./here";
@@ -25,8 +21,8 @@ import { deleteSpaceWords, deleteTarget } from "../../../shared/sidebar";
 import type { Space } from "../../../shared/spaces";
 
 /*
- * What a right-click makes (NewItems), a space's menu (its view, its settings, delete with its one-line ask), a
- * project's Move to space, and the one line after the update saying where to make a space.
+ * What a right-click makes (NewItems), a space's menu (its view, its settings, delete with its one-line ask), and a
+ * project's Move to space.
  */
 
 /** The space whose Delete asks. */
@@ -48,7 +44,7 @@ export const AddProjectItem = ({ space }: { space?: string }) => (
   </DropdownMenuItem>
 );
 
-/** What you write first (a chat, a note, a schedule, a window), then what makes the sidebar (a space, a project, a folder, a live one), in the sidebar's right-click; `space`: the one showing. */
+/** What you write first (a chat, a window), then what makes the sidebar (a space, a project, a folder, a live one), in the sidebar's right-click; `space`: the one showing. */
 export function NewItems({ space, onNewSpace }: { space?: Space; onNewSpace: () => void }) {
   return (
     <>
@@ -56,16 +52,6 @@ export function NewItems({ space, onNewSpace }: { space?: Space; onNewSpace: () 
         <ChatCompose />
         New chat
         {keys("new-session")}
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => newNote()}>
-        <PAGES.notes.icon className={PAGES.notes.ink} />
-        New note
-        {keys("new-note")}
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={newSchedule}>
-        <PAGES.scheduled.icon className={PAGES.scheduled.ink} />
-        New schedule
-        {keys("new-schedule")}
       </DropdownMenuItem>
       {window.brigadier && (
         <DropdownMenuItem onClick={() => window.brigadier!.openWindow({ space: spaceHere() ?? undefined })}>
@@ -215,29 +201,5 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
-  );
-}
-
-const HINT = "sidebar.spacesHint";
-
-/** After the update, while there's one space: one line saying where to make another, until dismissed. */
-export function SpacesHint({ only, name }: { only: boolean; name: string }) {
-  const [gone, setGone] = useState(() => localStorage.getItem(HINT) !== null);
-  if (gone || !only) return null;
-  return (
-    <div role="status" className="flex shrink-0 items-start gap-1 ps-2 pe-0.5 pt-0.5 pb-1.5">
-      <p className="min-w-0 flex-1 pt-0.5 text-2xs text-faint-foreground">All your projects are here, in {name}. Click the up and down arrows beside that name, then New space, to split them up.</p>
-      <TooltipIconButton
-        tooltip="Dismiss"
-        size="icon-xs"
-        className="text-faint-foreground"
-        onClick={() => {
-          localStorage.setItem(HINT, "1");
-          setGone(true);
-        }}
-      >
-        <X />
-      </TooltipIconButton>
-    </div>
   );
 }
