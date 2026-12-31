@@ -28,6 +28,8 @@ use std::io;
 const MSG_LINE_CUT: usize = 120;
 /// Maximum earlier incoming messages listed before folding older ones into a count and range.
 const MAX_SINCE_MSGS: usize = 12;
+/// Standard unpaged render budget used when inlining the whole `now` page into a starting text.
+const INLINE_PAGE_BYTES: usize = 24_000;
 const NO_REPLY_STATUS: &str = "its turn ended without a visible reply (NO_REPLY)";
 
 fn one_line(s: &str) -> String {
@@ -155,8 +157,42 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     if let Some(cached) = talk::load_cached_page(spec, page) {
         return Ok(cached);
     }
+    let backend = crate::rebirth::backend(spec, f);
+    let page_bytes = crate::adapters::get(backend).map_or(INLINE_PAGE_BYTES, |a| a.shell_output_bytes());
+    let (full, mut payload) = render_full(spec, f, page_bytes, None)?;
+    let pages = talk::paginate(&full, page_bytes);
+    let total_pages = pages.len();
+    if page == 1 {
+        talk::save_cached_pages(spec, page_bytes, &pages);
+    }
+    if page == 0 || page > total_pages {
+        return Ok(json!({
+            "ok": false,
+            "error": format!("Page {page} does not exist (this session has {total_pages} page{}).", if total_pages == 1 { "" } else { "s" }),
+            "pages": total_pages,
+        }));
+    }
+    payload["page"] = page.into();
+    payload["pages"] = total_pages.into();
+    payload["page_bytes"] = page_bytes.into();
+    payload["next_page"] = (page < total_pages).then_some(page + 1).into();
+    payload["text"] = pages[page - 1].clone().into();
+    Ok(payload)
+}
 
-    let p = super::past(spec)?;
+/// Renders the whole `brigadier now` page without shell pagination markers, for inlining into a
+/// fresh conversation's starting text (one renderer for both).
+pub(super) fn render_whole(spec: &Spec, f: &Fold, skip_cid: Option<&str>) -> io::Result<String> {
+    render_full(spec, f, INLINE_PAGE_BYTES, skip_cid).map(|(full, _)| full)
+}
+
+fn render_full(
+    spec: &Spec,
+    f: &Fold,
+    page_bytes: usize,
+    skip_cid: Option<&str>,
+) -> io::Result<(String, Value)> {
+    let p = super::past(spec, skip_cid)?;
     let id = spec.id.as_str();
     let theirs = (p.before.as_ref()).filter(|_| f.plan.written.is_none());
     let forked = theirs.map(|steps| {
@@ -169,8 +205,6 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
         .and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain))
         .filter(|w| *w != spec.cwd);
 
-    let backend = crate::rebirth::backend(spec, f);
-    let page_bytes = crate::adapters::get(backend).map_or(24_000, |a| a.shell_output_bytes());
     let (head_line, session_json) = identity_line(spec, f, &p);
 
     // Last reply that ended a `done` turn + any newer text written mid-turn.
@@ -437,39 +471,24 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     }
     let (full, res_json, res_omitted_json, steps_json, earlier_json) =
         chosen.or(first_render).unwrap();
-    let pages = talk::paginate(&full, page_bytes);
-    let total_pages = pages.len();
-    if page == 1 {
-        talk::save_cached_pages(spec, page_bytes, &pages);
-    }
-    if page == 0 || page > total_pages {
-        return Ok(json!({
-            "ok": false,
-            "error": format!("Page {page} does not exist (this session has {total_pages} page{}).", if total_pages == 1 { "" } else { "s" }),
-            "pages": total_pages,
-        }));
-    }
-    let text = pages[page - 1].clone();
-    Ok(json!({
-        "ok": true,
-        "page": page,
-        "pages": total_pages,
-        "page_bytes": page_bytes,
-        "next_page": (page < total_pages).then_some(page + 1),
-        "session": session_json,
-        "newest_message": newest_json,
-        "messages_since_last_reply": since_msgs_json,
-        "earlier_messages_omitted": omitted_msgs_json,
-        "last_reply": last_reply_json,
-        "mid_turn_text": mid_reply_json,
-        "earlier_replies": replies_json,
-        "results": res_json,
-        "earlier_results_omitted": res_omitted_json,
-        "steps": steps_json,
-        "earlier_steps_omitted": earlier_json,
-        "running": running_json,
-        "todos": todos_json,
-        "git": git_json,
-        "text": text,
-    }))
+    Ok((
+        full,
+        json!({
+            "ok": true,
+            "session": session_json,
+            "newest_message": newest_json,
+            "messages_since_last_reply": since_msgs_json,
+            "earlier_messages_omitted": omitted_msgs_json,
+            "last_reply": last_reply_json,
+            "mid_turn_text": mid_reply_json,
+            "earlier_replies": replies_json,
+            "results": res_json,
+            "earlier_results_omitted": res_omitted_json,
+            "steps": steps_json,
+            "earlier_steps_omitted": earlier_json,
+            "running": running_json,
+            "todos": todos_json,
+            "git": git_json,
+        }),
+    ))
 }

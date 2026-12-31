@@ -19,7 +19,6 @@ use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const CACHE_FILE: &str = "benchmarks.json";
-const PRICES_FILE: &str = "prices.json";
 const FORMAT_VERSION: u32 = 3;
 
 const REFRESH_OK_MS: u64 = 24 * 3600 * 1000;
@@ -236,7 +235,6 @@ pub(in crate::routing) fn maybe_refresh(data: &Path) {
     let now = log::now_ms();
     if let Some(board) = load(data)
         && !board.any_needs_refresh(now)
-        && !prices_needs_refresh(data, now)
     {
         return;
     }
@@ -306,26 +304,6 @@ fn refresh_into(dir: &Path) {
             let _ = core::write_atomic(&path, &bytes);
         }
     }
-    if prices_needs_refresh(dir, now)
-        && let Some(doc) = fetch::fetch_prices(now)
-    {
-        let _ = fs::create_dir_all(dir);
-        if let Ok(bytes) = serde_json::to_vec(&doc) {
-            let _ = core::write_atomic(&dir.join(PRICES_FILE), &bytes);
-        }
-    }
-}
-
-fn prices_needs_refresh(data: &Path, now: u64) -> bool {
-    let path = data.join(PRICES_FILE);
-    let Ok(bytes) = fs::read(&path) else {
-        return true;
-    };
-    let Ok(v) = serde_json::from_slice::<Value>(&bytes) else {
-        return true;
-    };
-    let fetched = v["fetched_ms"].as_u64().unwrap_or(0);
-    fetched == 0 || now.saturating_sub(fetched) >= REFRESH_OK_MS
 }
 
 /// A model's best published result, at any effort and under any harness.

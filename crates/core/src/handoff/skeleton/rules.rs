@@ -3,7 +3,6 @@
 //! Never drops any entry and never cuts silently: only when Section 1 alone exceeds the model's
 //! physical window ceiling are the longest entries water-filled with explicit inline pointers.
 
-use super::super::estimate::tokens;
 use super::super::text::{snap_head, snap_tail};
 use super::super::{Past, note, records};
 use super::blocks::{after_brief, peer_body, words};
@@ -13,10 +12,6 @@ use std::collections::{HashMap, HashSet};
 
 /// Newest user messages always protected from any helper skip list.
 const LATEST: usize = 4;
-/// Minimum floor (chars) for emergency physical-window water-filling; never drops an entry.
-const HARD_FLOOR: usize = 64;
-/// Higher floor for `brigadier keep` lines & card answers so short kept invariants stay whole.
-const KEPT_FLOOR: usize = 160;
 /// Pasted attachment size above which pasted text is replaced by an inline pointer right away
 /// so a large pasted log never crowds out Sections 2-3 or pushes the start budget up.
 const PASTE_SOFT: usize = 1_200;
@@ -397,18 +392,9 @@ fn render_with(
 
 /// Renders decisions verbatim for typed words, card answers, and kept lines; shrinks large pasted
 /// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out Sections 2-3.
-pub(in crate::handoff) fn render_all(
-    spec: &Spec,
-    p: &Past,
-    superseded: &HashMap<String, String>,
-) -> (String, HashSet<String>) {
-    let c = collect(spec, p, superseded);
-    let (text, whole, _) = render_with(&spec.id, &c, [usize::MAX; 4]);
-    (text, whole)
-}
-
-/// Same as `render_all`, returning `(text, whole_ats, present_ats)` so `brigadier now` avoids
-/// duplicating user/peer messages already whole under Decisions and never emits false pointers.
+/// Renders all standing decisions, rules, answers, kept lines, and user words whole, returning
+/// `(text, whole_ats, present_ats)` so `brigadier now` avoids duplicating user/peer messages
+/// already whole under Decisions and never emits false pointers.
 pub(in crate::handoff) fn render_all_with_refs(
     spec: &Spec,
     p: &Past,
@@ -416,79 +402,4 @@ pub(in crate::handoff) fn render_all_with_refs(
 ) -> (String, HashSet<String>, HashSet<String>) {
     let c = collect(spec, p, superseded);
     render_with(&spec.id, &c, [usize::MAX; 4])
-}
-
-/// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
-/// water-fills ordinary user messages first, then long card questions, then non-kept core items,
-/// keeping `brigadier keep` lines and card answers whole longest.
-pub(super) fn render_fit_hard(
-    spec: &Spec,
-    p: &Past,
-    superseded: &HashMap<String, String>,
-    max_tok: usize,
-) -> (String, HashSet<String>) {
-    let c = collect(spec, p, superseded);
-    let id = spec.id.as_str();
-    let (t, w, _) = render_with(id, &c, [usize::MAX; 4]);
-    if tokens(&t) <= max_tok {
-        return (t, w);
-    }
-    let tok_of = |lims| tokens(&render_with(id, &c, lims).0);
-    let max_user = c
-        .items
-        .iter()
-        .filter(|p| !p.core)
-        .map(|p| p.body.chars().count())
-        .max()
-        .unwrap_or(0);
-    if max_user > HARD_FLOOR
-        && let Some(u) = super::fit_ceiling(HARD_FLOOR, max_user, max_tok, |u| {
-            tok_of([usize::MAX, usize::MAX, usize::MAX, u])
-        })
-    {
-        let (t, w, _) = render_with(id, &c, [usize::MAX, usize::MAX, usize::MAX, u]);
-        return (t, w);
-    }
-    let max_q = c
-        .items
-        .iter()
-        .map(|p| p.asked.chars().count())
-        .max()
-        .unwrap_or(0);
-    if max_q > HARD_FLOOR
-        && let Some(q) = super::fit_ceiling(HARD_FLOOR, max_q, max_tok, |q| {
-            tok_of([q, usize::MAX, usize::MAX, HARD_FLOOR])
-        })
-    {
-        let (t, w, _) = render_with(id, &c, [q, usize::MAX, usize::MAX, HARD_FLOOR]);
-        return (t, w);
-    }
-    let max_core = c
-        .items
-        .iter()
-        .filter(|p| p.core && !p.kept)
-        .map(|p| p.body.chars().count())
-        .max()
-        .unwrap_or(0);
-    if max_core > HARD_FLOOR
-        && let Some(m) = super::fit_ceiling(HARD_FLOOR, max_core, max_tok, |m| {
-            tok_of([HARD_FLOOR, usize::MAX, m, HARD_FLOOR])
-        })
-    {
-        let (t, w, _) = render_with(id, &c, [HARD_FLOOR, usize::MAX, m, HARD_FLOOR]);
-        return (t, w);
-    }
-    let max_kept = c
-        .items
-        .iter()
-        .filter(|p| p.kept)
-        .map(|p| p.body.chars().count())
-        .max()
-        .unwrap_or(KEPT_FLOOR);
-    let k = super::fit_ceiling(KEPT_FLOOR, max_kept.max(KEPT_FLOOR), max_tok, |k| {
-        tok_of([HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
-    })
-    .unwrap_or(KEPT_FLOOR);
-    let (t, w, _) = render_with(id, &c, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR]);
-    (t, w)
 }

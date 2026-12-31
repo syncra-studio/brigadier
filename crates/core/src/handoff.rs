@@ -1,7 +1,7 @@
-//! The hand-off a new conversation starts from [D103, D104, D110]: built at once from the records
-//! (`skeleton`), capped however long the session ran, with pointers for everything else. A rebirth,
-//! a limit switch, a picked agent and a fork all start from it; live state lives in `brigadier now`
-//! and anything else is read with `brigadier search` and `brigadier read`.
+//! The hand-off a new conversation starts from [D103, D104, D110]: built directly from the
+//! records using the same `brigadier now` renderer, inlined whole into the starting text (falling
+//! back to asking the agent to run `brigadier now` if rendering fails). A rebirth, a limit switch,
+//! a picked agent, a fork, and a lost conversation all start from it.
 
 use crate::archive::{self, Entry};
 use crate::{Spec, fold::Fold};
@@ -10,17 +10,14 @@ use std::io;
 
 mod board;
 pub mod estimate;
-pub mod helper;
 mod note;
 mod now;
 pub(crate) mod open;
 mod pointers;
 mod records;
 mod repos;
-mod room;
 pub use now::now;
 pub use open::{Standing, ended_with_left, settled, workers};
-pub use room::remember;
 pub use skeleton::strip_worker_boilerplate;
 pub mod skeleton;
 mod skills;
@@ -59,7 +56,7 @@ struct Past {
     worker_titles: std::collections::HashMap<String, String>,
 }
 
-fn past(spec: &Spec) -> io::Result<Past> {
+fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
     let dir = spec.dir.as_path();
     let mut p = Past::default();
     // Answers as Brigadier gave them, on every agent (Codex logs no answer of its own), kept once
@@ -82,7 +79,9 @@ fn past(spec: &Spec) -> io::Result<Past> {
     // A fork's past first, under its `i<n>` references, then its own log.
     archive::each(dir, |item, at| {
         let cid = item["cid"].as_str().unwrap_or("");
-        if item["kind"] == "input" && withdrawn.cids.contains(cid) {
+        if item["kind"] == "input"
+            && (withdrawn.cids.contains(cid) || skip_cid.is_some_and(|s| s == cid))
+        {
             return;
         }
         let fresh = &item["switch"];
@@ -242,86 +241,34 @@ fn past(spec: &Spec) -> io::Result<Past> {
 }
 
 /// The hand-off to the same agent's fresh conversation, nothing sent after it.
-pub fn renewal(spec: &Spec, f: &Fold, why: &str, last: &Value, from: &str) -> io::Result<String> {
-    build(
-        spec,
-        f,
-        why,
-        last,
-        from,
-        crate::rebirth::backend(spec, f),
-        None,
-        "",
-        false,
-    )
+pub fn renewal(spec: &Spec, f: &Fold, why: &str, _last: &Value, from: &str) -> io::Result<String> {
+    Ok(build(spec, f, why, from, "", false, None))
 }
 
-/// The hand-off for session `spec` with fold `f`. `why`: rebirth (the next message follows), cut
-/// (its last turn was stopped mid-way for a fresh context, or its window filled), limited,
-/// unresumable, picked, switched (picked mid-turn, which it carries on) or forked; `from` names
-/// where it came from. `to` is the agent the fresh conversation runs on, `model` the one picked
-/// there if any, and `pending` what's sent after the hand-off: together they set its room [§2.6].
-/// `ahead`: pending is a native command that goes as its own input after this one [D210].
-#[allow(clippy::too_many_arguments)]
+/// Builds the starting text for a fresh conversation of session `spec` with fold `f`, inlining
+/// the whole `brigadier now` page from the same record. If the page cannot be rendered, logs why
+/// and falls back to directing the agent to run `brigadier now` so the user's message is never
+/// held back. `skip_cid` excludes an unconfirmed message being resent so it stands once at the end.
 pub fn build(
     spec: &Spec,
     f: &Fold,
     why: &str,
-    last: &Value,
     from: &str,
-    to: &str,
-    model: Option<&str>,
     pending: &str,
     ahead: bool,
-) -> io::Result<String> {
-    build_parts(spec, f, why, last, from, to, model, pending, ahead).map(|b| b.text)
-}
-
-/// Same as `build`, carrying exact section byte offsets so `helper::enhance` never splits on
-/// headings quoted inside user messages or briefs.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_parts(
-    spec: &Spec,
-    f: &Fold,
-    why: &str,
-    _last: &Value,
-    from: &str,
-    to: &str,
-    model: Option<&str>,
-    pending: &str,
-    ahead: bool,
-) -> io::Result<skeleton::Built> {
-    let p = past(spec)?;
-    // A fork's to-do list is its source's, as it stood at the answer, till it writes its own.
-    let theirs = (p.before.as_ref()).filter(|_| f.plan.written.is_none());
-    let forked = theirs.map(|steps| {
-        let mut f = f.clone();
-        f.plan.wrote(steps);
-        f
-    });
-    let f = forked.as_ref().unwrap_or(f);
+    skip_cid: Option<&str>,
+) -> String {
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
-    let room = room::room(spec, f, to, model, pending);
-    let hard = room::hard_room(spec, f, to, model, pending);
-    let ctx = skeleton::Context {
-        why,
-        from,
-        pending,
-        ahead,
-        was: was.as_deref(),
-    };
-    Ok(skeleton::packet(spec, f, &p, &ctx, room, hard))
-}
-
-/// Rebuilds Section 1 alone with fully superseded entries (`old_at -> new_at`) replaced by one
-/// explicit reference line (used only when ceiling pressure requires reclaiming room).
-pub(super) fn section1(
-    spec: &Spec,
-    superseded: &std::collections::HashMap<String, String>,
-    max_tok: Option<usize>,
-) -> io::Result<(String, std::collections::HashSet<String>)> {
-    let p = past(spec)?;
-    Ok(skeleton::section1(spec, &p, superseded, max_tok))
+    match now::render_whole(spec, f, skip_cid) {
+        Ok(page) => skeleton::start(spec, why, from, pending, ahead, was.as_deref(), Some(&page)),
+        Err(e) => {
+            eprintln!(
+                "brigadier handoff: couldn't build now page for {}: {e}",
+                spec.id
+            );
+            skeleton::start(spec, why, from, pending, ahead, was.as_deref(), None)
+        }
+    }
 }

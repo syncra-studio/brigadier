@@ -2,7 +2,6 @@
 //! never the owner's own service [D86, D159]. It uses OpenCode's own store, so a key the user saved there
 //! works in every session, and delete removes the session through OpenCode itself [D35, D89].
 
-mod ask;
 mod commands;
 mod control;
 mod events;
@@ -174,29 +173,6 @@ impl Adapter for OpenCode {
 
     fn sign_in_prompts(&self) -> bool {
         true
-    }
-
-    fn can_ask_once(&self) -> bool {
-        true
-    }
-    fn ask_once(
-        &self,
-        spec: &Run,
-        cwd: &Path,
-        system: &Path,
-        text: &str,
-        secs: u64,
-        stop: &std::sync::atomic::AtomicBool,
-    ) -> Option<super::AskResult> {
-        Some(ask::ask_once(
-            spec,
-            &self.exe()?,
-            cwd,
-            system,
-            text,
-            secs,
-            stop,
-        ))
     }
 
     /// Signed in means a saved account (`auth list`); usable means `models` lists something for
@@ -438,7 +414,8 @@ impl Adapter for OpenCode {
     /// Deletes the session and its child sessions from OpenCode's store; one already gone counts
     /// as deleted. Never touches credentials or other sessions.
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
-        let _guard = ask::DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        static DELETE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match self.run(spec, &["session", "delete", resume]) {
             Err(e) if !e.contains("Session not found") => Err(format!("OpenCode: {}", e.trim())),
             _ => Ok(()),

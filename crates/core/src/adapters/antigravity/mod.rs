@@ -1,7 +1,6 @@
 //! Google Antigravity CLI (`agy`): chat runs `agy acp` through Brigadier's helper, one ACP
 //! session per chat in its own agy folder, made from `~/.gemini` or an added account's `GEMINI_HOME`.
 
-mod ask;
 mod control;
 mod events;
 pub mod hooks;
@@ -112,29 +111,6 @@ impl Adapter for Antigravity {
             Some(_) => vec!["GEMINI_API_KEY", "GOOGLE_API_KEY"],
             None => vec![],
         }
-    }
-
-    fn can_ask_once(&self) -> bool {
-        true
-    }
-    fn ask_once(
-        &self,
-        spec: &Run,
-        cwd: &Path,
-        system: &Path,
-        text: &str,
-        secs: u64,
-        stop: &std::sync::atomic::AtomicBool,
-    ) -> Option<super::AskResult> {
-        Some(ask::ask_once(
-            spec,
-            &self.exe()?,
-            cwd,
-            system,
-            text,
-            secs,
-            stop,
-        ))
     }
 
     fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {

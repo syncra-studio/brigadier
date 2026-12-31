@@ -417,11 +417,10 @@ impl Index {
             // Its CLI compacting, asked or on its own, never past its host's death: what's queued waits for it [D31].
             let compacting = live.owner != Owner::Dead && core::rebirth::compacting(&f.fold);
             row["compacting"] = json!(compacting);
-            let (optimizing, refreshing) = marks::optimizing(&f.fold, &dir, all, compacting);
-            row["optimizing"] = json!(optimizing);
+            row["optimizing"] = json!(marks::optimizing(&f.fold, compacting));
             let mark = bridge::mark(&self.data, e, &f.fold, &mut row, hooks, mark);
             (row["mark"], e.own_mark) = (mark.into(), mark);
-            let rests = !refreshing && at_rest(&f.fold, &live, shell_none, mark, &worker);
+            let rests = at_rest(&f.fold, &live, shell_none, mark, &worker);
             e.asleep = rests && marks::asleep(&e.marks, &f.fold, &live, &worker);
             e.rest = rests.then_some(key);
             e.archived_settled = rests && e.marks.archived.is_some() && e.marks.lifecycle.is_null();

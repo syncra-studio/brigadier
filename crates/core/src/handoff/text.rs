@@ -106,59 +106,12 @@ pub(super) fn snap_tail(s: &str, max_chars: usize) -> &str {
     }
 }
 
-/// Prefix of at most `max_bytes` bytes snapped back to a clean word/run boundary.
-pub(super) fn snap_head_bytes(s: &str, max_bytes: usize) -> &str {
-    if s.len() <= max_bytes {
-        return s;
-    }
-    snap_head_at(s, s.floor_char_boundary(max_bytes))
-}
-
-/// Suffix of at most `max_bytes` bytes snapped forward to a clean word/run boundary.
-pub(super) fn snap_tail_bytes(s: &str, max_bytes: usize) -> &str {
-    if s.len() <= max_bytes {
-        return s;
-    }
-    snap_tail_at(s, s.ceil_char_boundary(s.len() - max_bytes))
-}
-
 /// The first `max` characters, snapped back to a clean word/run boundary, marked where cut.
 pub(super) fn head(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", snap_head_at(s, at)),
         None => s.to_string(),
     }
-}
-
-/// The first `max` bytes snapped back to a whole line (or word/run boundary if one line exceeds `max`).
-pub(super) fn head_lines(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        return s;
-    }
-    let at = s.floor_char_boundary(max);
-    let slice = &s[..at];
-    if let Some(nl) = slice.rfind('\n') {
-        return &s[..nl + 1];
-    }
-    snap_head_at(s, at)
-}
-
-/// The last `max` bytes snapped forward to a whole line (or word/run boundary if no newline fits).
-pub(super) fn tail_lines(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        return s;
-    }
-    let at = s.ceil_char_boundary(s.len().saturating_sub(max));
-    if at == 0 || s.as_bytes()[at - 1] == b'\n' {
-        return &s[at..];
-    }
-    let slice = &s[at..];
-    if let Some(nl) = slice.find('\n')
-        && nl + 1 < slice.len()
-    {
-        return &slice[nl + 1..];
-    }
-    snap_tail_at(s, at)
 }
 
 /// `ms` as the local clock, "21:13", with its weekday when that's another day than `end`'s.
