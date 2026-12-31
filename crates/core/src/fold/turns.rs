@@ -147,6 +147,9 @@ pub struct End {
     pub id: String,
     /// When that one began (ms).
     pub began: u64,
+    /// How long of that it waited on an answer (ms).
+    #[serde(default)]
+    pub waited: u64,
     /// Why it failed (`Turn::why`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
@@ -278,16 +281,6 @@ impl Fold {
         self.ends.get(turn).and_then(|e| e.last())
     }
 
-    /// A message a running turn sent its own worker holds that turn open as its start does: it
-    /// reports back too.
-    pub(super) fn messaged(&mut self, item: &Value) {
-        let to = item["to"].as_str().filter(|_| item["worker"] == true);
-        if let (Some(to), Some(t)) = (to, self.turn.as_mut()) {
-            t.messaged.insert(to.into());
-            self.workers.insert(to.into());
-        }
-    }
-
     /// A `worker` note: one a running turn started holds that turn open; its end, its stop (its
     /// result `held` for the parent's next turn), or the result its parent's own `wait` or next
     /// message took, lets go [D151, D3009, D314].
@@ -412,11 +405,16 @@ impl Fold {
                     self.dealt = ts;
                 }
             }
+            let asking = match turn.asks.is_empty() {
+                true => 0,
+                false => ts.saturating_sub(turn.asked_at),
+            };
             let end = End {
                 at: ts,
                 how: outcome.into(),
                 id: turn.id.clone(),
                 began: turn.ts,
+                waited: turn.waited + asking,
                 why: turn.why.clone(),
                 by: (outcome == "stopped")
                     .then(|| reason.as_str().map(String::from))
@@ -438,7 +436,7 @@ impl Fold {
                 .collect();
             self.last = Some(
                 json!({"id": turn.id, "unanswered": unanswered, "cid": turn.cid, "origin": turn.origin, "of": turn.of, "backend": turn.backend, "retry_of": turn.retry_of, "text": turn.text, "parts": turn.parts, "outcome": outcome, "reason": reason, "why": turn.why, "ts": ts, "began_at": turn.delivered.unwrap_or(turn.ts), "quiet": turn.quiet || silent, "users": turn.users,
-                       "waited": turn.waited + if turn.asks.is_empty() { 0 } else { ts.saturating_sub(turn.asked_at) },
+                       "waited": turn.waited + asking,
                        "delivered": turn.delivered.is_some(), "began": turn.began, "switch": turn.switch, "moved": turn.moved || (turn.replying && outcome == "done"), "said": turn.said, "reply": turn.reply, "unchecked": turn.unchecked,
                        // The log's proof by command id that no child read it: no `spawned` record, and its spawn failed or its owner died [D300].
                        "never_ran": turn.delivered.is_none() && turn.spawning && turn.orphaned}),

@@ -59,6 +59,7 @@ mod side;
 pub mod signin;
 pub mod sim;
 mod spaces;
+mod star;
 mod start;
 mod storage;
 mod suggest;

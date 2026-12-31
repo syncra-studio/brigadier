@@ -13,8 +13,8 @@ use crate::{
     accounts, arg, attach, attach_file, browser, chips, command, commands, computer, control,
     draft, draw, feedback, fork, git, has, host, index, labels, mark, mcp, message, models, mods,
     offer, out, overnight, owner_of, panel, peers, pins, plugins, queued, quit, recover, relay,
-    rename, rewind, routing, schedules, seen, sessions, settings, setup, side, sim, spaces, start,
-    start_chat, status, stop, storage, tabs, transcript, unknown, up, usage, voice, workers,
+    rename, rewind, routing, schedules, seen, sessions, settings, setup, side, sim, spaces, star,
+    start, start_chat, status, stop, storage, tabs, transcript, unknown, up, usage, voice, workers,
 };
 
 /// Which words of a command are session ids, checked before any path is built from one [D706].
@@ -119,6 +119,7 @@ static TABLE: &[Row] = &[
     new("jobs",       First,  Yes,    Other,  true,  false,     sessions::run),
     new("audit",      First,  Never,  Other,  false, false,     sessions::run),
     new("feedback",   Zero,   Yes,    Other,  false, false,     feedback::run),
+    new("star",       First,  Yes,    Other,  false, false,     star::run),
     new("title",      Zero,   Yes,    Other,  false, false,     rename::title),
     new("level",      First,  Yes,    Urgent, true,  false,     control::level),
     new("overnight",  First,  Yes,    Other,  true,  false,     overnight::run),
