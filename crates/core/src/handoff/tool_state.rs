@@ -9,7 +9,93 @@ use super::records::{ANSWERED, failure, real_reply};
 use super::text::head;
 use crate::Spec;
 use crate::archive::Entry;
+use brigadier_frames::commands::{asked_line, basename, checks, parts, words};
 use serde_json::Value;
+
+fn own_exit_inner(ran: &str, depth: u8) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    let line = asked_line(ran);
+    let line = line.trim();
+    if line.is_empty() {
+        return false;
+    }
+    let (mut quote, mut chars) = (None, line.chars().peekable());
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (q, '\\') if q != Some('\'') => drop(chars.next()),
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '&') if chars.next_if_eq(&'&').is_some() || chars.next_if_eq(&'>').is_some() => {
+            }
+            (None, '>') => drop(chars.next_if_eq(&'&')),
+            (None, ';' | '|' | '&' | '\n' | '(' | ')') => return false,
+            _ => {}
+        }
+    }
+    let ps: Vec<String> = parts(line)
+        .into_iter()
+        .map(|p| p.text.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if ps.is_empty() {
+        return false;
+    }
+    for p in &ps {
+        let ws = words(p);
+        let Some(first) = ws.first().map(String::as_str) else {
+            return false;
+        };
+        if matches!(
+            first,
+            "!" | "if" | "then" | "else" | "elif" | "while" | "until" | "for" | "case"
+        ) {
+            return false;
+        }
+        let Some(i) = super::shell::command_start(&ws) else {
+            return false;
+        };
+        let tail = &ws[i..];
+        let nested = tail.len() >= 3
+            && ((matches!(basename(&tail[0]), "sh" | "bash" | "zsh")
+                && matches!(tail[1].as_str(), "-c" | "-lc")
+                && !own_exit_inner(&tail[2], depth - 1))
+                || (basename(&tail[0]) == "brigadier"
+                    && tail[1] == "check"
+                    && !matches!(tail[2].as_str(), "--list" | "--help")
+                    && !own_exit_inner(&tail[2..].join(" "), depth - 1)));
+        if nested {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether exit code 0 of a logged tool step belongs strictly to its own commands (joined by `&&`
+/// only, no pipes, `;`, `||`, `&`, subshells, or negation — recursively through `brigadier check`
+/// and `sh -c`). Non-shell tools always own their exit.
+pub(super) fn own_exit(item: &Value) -> bool {
+    let cmd = item["command"].as_str().unwrap_or("");
+    let inp = item["input"].as_str().unwrap_or("");
+    let ran = if !cmd.is_empty() { cmd } else { inp };
+    match item["step"].as_str() {
+        Some("run") => own_exit_inner(ran, 4),
+        Some("edit") if !cmd.is_empty() && cmd != inp => own_exit_inner(cmd, 4),
+        _ => true,
+    }
+}
+
+/// Whether exit code 0 of `ran` proves its check passed: `own_exit` and the last part is a check.
+pub(super) fn check_own_exit(ran: &str) -> bool {
+    own_exit_inner(ran, 4)
+        && parts(&asked_line(ran))
+            .into_iter()
+            .map(|p| p.text.trim().to_string())
+            .rfind(|t| !t.is_empty())
+            .is_some_and(|last| !checks(&last).is_empty() || crate::fold::runs::tests_or_builds(&last))
+}
 
 const IMAGES: [&str; 9] = [
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".heic", ".tiff",
@@ -170,12 +256,19 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
         let step_idx = p.failed.get(&i).copied();
         let step = step_idx.and_then(|s| p.entries.get(s));
         let cmd = step.map(|s| cmd_label(cwd, s)).unwrap_or_default();
-        let solved = !cmd.is_empty()
-            && p.entries.iter().enumerate().skip(i + 1).any(|(j, next)| {
+        let solved = step_idx.is_some_and(|s| {
+            let full_s = p.step_cmd.get(&s);
+            let s_ent = &p.entries[s];
+            p.entries.iter().enumerate().skip(i + 1).any(|(j, next)| {
                 next.from == "tool"
                     && p.outcomes.get(&j).is_some_and(|(h, _)| *h == "done")
-                    && cmd_label(cwd, next) == cmd
-            });
+                    && p.own_exit.contains(&j)
+                    && match full_s {
+                        Some(fs) => p.step_cmd.get(&j) == Some(fs),
+                        None => next.who == s_ent.who && next.text == s_ent.text,
+                    }
+            })
+        });
         if solved {
             continue;
         }
@@ -220,15 +313,33 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
         } else {
             head(&chk, 160)
         };
-        let (verdict, ref_at) = match p.outcomes.get(&ci) {
-            Some(("done", done_at)) => ("passed", done_at.as_str()),
-            Some(("error", done_at)) => ("failed", done_at.as_str()),
-            Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
-            _ => ("not finished", e.at.as_str()),
+        let line = match p.outcomes.get(&ci) {
+            Some(("done", done_at)) if p.check_own_exit.contains(&ci) => {
+                format!("- Last check (not yet reported): `{cmd}` — passed [ref: {id}#{done_at}]\n")
+            }
+            Some(("done", done_at)) => match p.step_tail.get(&ci) {
+                Some((tail, true)) if !tail.is_empty() => format!(
+                    "- Last check (not yet reported): `{cmd}` — finished (whole command exited 0, not the check's own exit; ends: `…{tail}`, full: `brigadier read {id}#{done_at} --raw`) [ref: {id}#{done_at}]\n"
+                ),
+                Some((tail, false)) if !tail.is_empty() => format!(
+                    "- Last check (not yet reported): `{cmd}` — finished (whole command exited 0, not the check's own exit; output: `{tail}`) [ref: {id}#{done_at}]\n"
+                ),
+                _ => format!(
+                    "- Last check (not yet reported): `{cmd}` — finished (whole command exited 0, not the check's own exit; read: `brigadier read {id}#{done_at} --raw`) [ref: {id}#{done_at}]\n"
+                ),
+            },
+            Some(("error", done_at)) => {
+                format!("- Last check (not yet reported): `{cmd}` — failed [ref: {id}#{done_at}]\n")
+            }
+            Some(("cut" | "stopped" | "led", done_at)) => {
+                format!("- Last check (not yet reported): `{cmd}` — stopped [ref: {id}#{done_at}]\n")
+            }
+            _ => format!(
+                "- Last check (not yet reported): `{cmd}` — not finished [ref: {id}#{}]\n",
+                e.at
+            ),
         };
-        g3_check.push(format!(
-            "- Last check (not yet reported): `{cmd}` — {verdict} [ref: {id}#{ref_at}]\n"
-        ));
+        g3_check.push(line);
     }
 
     // 4. Already completed in an unfinished turn (subagent answers, inspected images, side effects).

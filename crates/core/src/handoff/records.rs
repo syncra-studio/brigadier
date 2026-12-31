@@ -228,6 +228,18 @@ pub(super) fn tool_fail(cutting: &str) -> &'static str {
     }
 }
 
+/// A finished step's last output lines on one line (`(shown, was_cut)`), bounded to ~200 chars so
+/// a non-own-exit check can show its real tail without claiming "passed".
+pub(super) fn output_tail(o: &str) -> (String, bool) {
+    let lines: Vec<&str> = o.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let keep = lines.len().min(4);
+    let tail_lines = &lines[lines.len() - keep..];
+    let joined = tail_lines.join(" | ");
+    let clipped = super::text::snap_tail(&joined, 200);
+    let cut = lines.len() > keep || clipped.len() < joined.len();
+    (clipped.to_string(), cut)
+}
+
 /// A finished step's output for `e.out`: whole where short, else its size, reference and end.
 pub(super) fn tool_out(id: &str, at: &str, o: &str) -> String {
     let end = super::tail(o, 300);

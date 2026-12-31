@@ -59,7 +59,7 @@ fn has_subst(raw: &str) -> bool {
 }
 
 /// Index of the command word after leading shell keywords, env assignments, and wrappers.
-fn command_start(w: &[String]) -> Option<usize> {
+pub(super) fn command_start(w: &[String]) -> Option<usize> {
     let mut takes = false;
     for (i, word) in w.iter().enumerate() {
         if std::mem::take(&mut takes) {

@@ -81,6 +81,14 @@ struct Past {
     step_changed: std::collections::HashMap<usize, (String, usize)>,
     /// Compact `(label, omitted_part_count)` of the unknown-effect part(s) of a shell step.
     step_uncertain: std::collections::HashMap<usize, (String, usize)>,
+    /// Steps whose exit code 0 is strictly their own (not masked by pipe/`;`/`||`/`&`).
+    own_exit: std::collections::HashSet<usize>,
+    /// Check steps whose exit code 0 proves the check passed (`own_exit` and last part is a check).
+    check_own_exit: std::collections::HashSet<usize>,
+    /// Full normalized command text for `run` steps (for exact failure-solved matching).
+    step_cmd: std::collections::HashMap<usize, String>,
+    /// Last output lines `(tail, was_cut)` of finished tool steps, for non-own-exit checks.
+    step_tail: std::collections::HashMap<usize, (String, bool)>,
 }
 
 fn past(spec: &Spec) -> io::Result<Past> {
@@ -250,6 +258,12 @@ fn past(spec: &Spec) -> io::Result<Past> {
                     p.outcomes.insert(i, (how, at.clone()));
                 }
                 let o = item["output"].as_str().unwrap_or("").trim_end();
+                if let Some(i) = idx
+                    && how == "done"
+                    && !o.is_empty()
+                {
+                    p.step_tail.insert(i, records::output_tail(o));
+                }
                 let step = (how == "done" && !o.is_empty())
                     .then_some(idx)
                     .flatten()
@@ -300,6 +314,21 @@ fn past(spec: &Spec) -> io::Result<Past> {
             if entry.is_some() {
                 let idx = merge.unwrap_or(before);
                 let c = shell::classify(item);
+                let raw_cmd = item["command"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| item["input"].as_str())
+                    .unwrap_or("");
+                if tool_state::own_exit(item) {
+                    p.own_exit.insert(idx);
+                }
+                if c.effect == shell::Effect::Check && tool_state::check_own_exit(raw_cmd) {
+                    p.check_own_exit.insert(idx);
+                }
+                if item["step"] == "run" && !raw_cmd.is_empty() {
+                    let norm = raw_cmd.split_whitespace().collect::<Vec<_>>().join(" ");
+                    p.step_cmd.insert(idx, norm);
+                }
                 if let Some(s) = c.changed {
                     p.step_changed.insert(idx, s);
                 }
