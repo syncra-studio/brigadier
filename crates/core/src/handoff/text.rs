@@ -3,10 +3,18 @@
 use std::path::Path;
 use std::process::Command;
 
-fn is_cjk(c: char) -> bool {
+/// Scripts written without inter-word spaces (CJK, Kana, Hangul, Thai, Lao, Khmer, Myanmar).
+fn is_space_free(c: char) -> bool {
     matches!(
         c as u32,
-        0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF
+        0x0E00..=0x0EFF // Thai & Lao
+            | 0x1000..=0x109F // Myanmar
+            | 0x1780..=0x17FF // Khmer
+            | 0x3040..=0x30FF // Hiragana & Katakana
+            | 0x3400..=0x4DBF // CJK Ext A
+            | 0x4E00..=0x9FFF // CJK Unified Ideographs
+            | 0xAC00..=0xD7AF // Hangul
+            | 0xF900..=0xFAFF // CJK Compatibility
     )
 }
 
@@ -15,11 +23,12 @@ fn is_run_char(c: char) -> bool {
     c.is_ascii_alphanumeric()
         || matches!(c, '_' | '-')
         || c.is_numeric()
-        || (c.is_alphabetic() && !is_cjk(c))
+        || (c.is_alphabetic() && !is_space_free(c))
 }
 
-/// Snaps a head cut at char boundary `at < s.len()` back to whitespace (or before a split
-/// alphanumeric run in space-free text) so a cut never leaves a half word or half value.
+/// Snaps a head cut at char boundary `at < s.len()` back to whitespace (within the last third of
+/// the piece) or before a split alphanumeric run so a cut never leaves a half word or half value
+/// and never collapses a space-free CJK/Thai message back to a distant early space.
 pub(super) fn snap_head_at(s: &str, at: usize) -> &str {
     if at >= s.len() {
         return s;
@@ -28,22 +37,28 @@ pub(super) fn snap_head_at(s: &str, at: usize) -> &str {
         return "";
     }
     let prefix = &s[..at];
-    if s[at..].starts_with(char::is_whitespace) || prefix.ends_with(char::is_whitespace) {
+    let left = prefix.chars().next_back();
+    let right = s[at..].chars().next();
+    if left.is_some_and(char::is_whitespace) || right.is_some_and(char::is_whitespace) {
         return prefix.trim_end();
     }
-    if let Some(sp) = prefix.rfind(char::is_whitespace) {
+    if left.is_some_and(is_space_free) && right.is_some_and(is_space_free) {
+        return prefix;
+    }
+    if let Some(sp) = prefix.rfind(char::is_whitespace)
+        && sp >= prefix.len() * 2 / 3
+    {
         return prefix[..sp].trim_end();
     }
-    if prefix.chars().next_back().is_some_and(is_run_char)
-        && s[at..].chars().next().is_some_and(is_run_char)
-    {
+    if left.is_some_and(is_run_char) && right.is_some_and(is_run_char) {
         return prefix.trim_end_matches(is_run_char);
     }
     prefix
 }
 
-/// Snaps a tail cut at char boundary `0 < at < s.len()` forward to whitespace (or past a split
-/// alphanumeric run in space-free text) so a cut never begins with a half word or half value.
+/// Snaps a tail cut at char boundary `0 < at < s.len()` forward to whitespace (within the first
+/// third of the piece) or past a split alphanumeric run so a cut never begins with a half value
+/// and never discards most of a space-free CJK/Thai message.
 pub(super) fn snap_tail_at(s: &str, at: usize) -> &str {
     if at == 0 {
         return s;
@@ -52,15 +67,20 @@ pub(super) fn snap_tail_at(s: &str, at: usize) -> &str {
         return "";
     }
     let suffix = &s[at..];
-    if s[..at].ends_with(char::is_whitespace) || suffix.starts_with(char::is_whitespace) {
+    let left = s[..at].chars().next_back();
+    let right = suffix.chars().next();
+    if left.is_some_and(char::is_whitespace) || right.is_some_and(char::is_whitespace) {
         return suffix.trim_start();
     }
-    if let Some(sp) = suffix.find(char::is_whitespace) {
+    if left.is_some_and(is_space_free) && right.is_some_and(is_space_free) {
+        return suffix;
+    }
+    if let Some(sp) = suffix.find(char::is_whitespace)
+        && sp <= suffix.len() / 3
+    {
         return suffix[sp..].trim_start();
     }
-    if s[..at].chars().next_back().is_some_and(is_run_char)
-        && suffix.chars().next().is_some_and(is_run_char)
-    {
+    if left.is_some_and(is_run_char) && right.is_some_and(is_run_char) {
         return suffix.trim_start_matches(is_run_char);
     }
     suffix
