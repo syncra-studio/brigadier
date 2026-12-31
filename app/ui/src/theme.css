@@ -3837,7 +3837,7 @@
       background: var(--color-fill-active);
     }
   }
-  /* The first tab's "…" has no room of its own: it takes the icon's place, and its state keeps the end. */
+  /* The first tab's "…" has no room of its own: in front, it takes the icon's place, and its state keeps the end. */
   .session-tab-list > .session-tab {
     & > [data-slot="tab-close"] {
       inset-block: 12px auto;
@@ -3851,7 +3851,7 @@
       inset-inline-end: 11px;
       visibility: visible;
     }
-    &:is(:hover, :has(:focus-visible, > [data-popup-open])):has(> [data-slot="tab-close"]) {
+    &[data-active]:is(:hover, :has(:focus-visible, > [data-popup-open])):has(> [data-slot="tab-close"]) {
       & > [data-slot="tab-close"] {
         visibility: visible;
       }
@@ -3937,8 +3937,8 @@
       :has(+ .session-tab:is([data-active], :hover, [data-held])),
       :has(+ .tab-scroll > .session-tab:first-child:is([data-active], :hover, [data-held])),
       /* What's tucked away stands last, before a front one that would be too. */
-      :has(+ [data-tucked] ~ .session-tab[data-active]),
-      :has(+ .tab-scroll > [data-tucked]:first-child ~ .session-tab[data-active])
+      :has(+ [data-folded] ~ .session-tab[data-active]),
+      :has(+ .tab-scroll > [data-folded]:first-child ~ .session-tab[data-active])
     )::before,
   .session-tab-list[data-many] .session-tab:not([data-active])::before {
     opacity: 0;
@@ -4006,12 +4006,6 @@
     z-index: 1;
     &:not([data-closing]) {
       padding-inline: 7px;
-    }
-    &[data-tucked] {
-      overflow: clip;
-      width: 0;
-      padding-inline: 0;
-      opacity: 0;
     }
     &[data-fresh] {
       @starting-style {
