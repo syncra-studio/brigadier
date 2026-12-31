@@ -77,6 +77,24 @@ impl Node {
         }
     }
 
+    /// The chat of each block of it, in its panes' order: the nodes side by side that are one chat's.
+    fn blocks(&self) -> Vec<&str> {
+        let Node::Line { of, .. } = self else {
+            return self.panes().iter().map(|pane| parts(pane).0).collect();
+        };
+        let mut all = Vec::new();
+        let mut last = None;
+        for one in of {
+            let its = one.blocks();
+            let only = (its.len() == 1).then(|| its[0]);
+            if only.is_none() || only != last {
+                all.extend(its);
+            }
+            last = only;
+        }
+        all
+    }
+
     /// Each row and column has a size for each node, none of them nothing or past the whole.
     fn is_sized(&self) -> bool {
         match self {
@@ -203,6 +221,9 @@ impl Split {
                     return err("A tab goes in a split beside its session.");
                 }
             }
+        }
+        if self.layout.blocks().len() != self.chats().len() {
+            return err("A session and its tabs stand together in a split.");
         }
         Ok(())
     }

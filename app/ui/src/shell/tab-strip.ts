@@ -7,36 +7,35 @@ import { closeTab, cutAfter, keepOnly, notify, rawOf, selectTab, subscribe, tabO
 
 /*
  * What a strip shows and whose tabs are in front: with a schedule's run in front in Scheduled, its chat's own beside it.
- * A tab standing in a pane of a split (splits/layout.ts) is out of its strip till it's put back; it stays its chat's, at
- * its place, and while Rust has it in front, its pane is the one in use.
+ * A tab standing in a pane of a split (splits/layout.ts) is joined with its chat: first in its strip, out of the others'
+ * order till it's taken out. While Rust has it in front, its pane is the one in use.
  */
 
-let moved: ReadonlySet<string> = new Set();
-/** The tabs standing in a pane now, by their pane's id. */
+let moved: readonly string[] = [];
+/** The tabs standing in a pane now, by their pane's id, in the order they stand. */
 export function setMoved(panes: string[]): void {
-  if (panes.length === moved.size && panes.every((pane) => moved.has(pane))) return;
-  moved = new Set(panes);
+  if (panes.join() === moved.join()) return;
+  moved = panes;
   notify();
 }
-export const isMoved = (owner: string, id: string): boolean => moved.has(paneOf(owner, id));
+export const isMoved = (owner: string, id: string): boolean => moved.includes(paneOf(owner, id));
 
-const views = new Map<string, { raw: Tabs; moved: ReadonlySet<string>; shown: Tabs; strip: Tabs }>();
+const views = new Map<string, { raw: Tabs; moved: readonly string[]; shown: Tabs; plain: Tabs; strip: Tabs }>();
 function viewOf(owner: string) {
   const raw = rawOf(owner);
   const was = views.get(owner);
   if (was?.raw === raw && was.moved === moved) return was;
-  const tabs = raw.tabs.filter((tab) => !isMoved(owner, tab.id));
-  // With one in a pane in use, the strip keeps the front it had.
-  const front = tabs.find((tab) => tab.id === was?.shown.active && !isFolded(raw, tab))?.id ?? CHAT;
-  const shown = isMoved(owner, raw.active) ? { ...raw, active: front } : raw;
-  const view = { raw, moved, shown, strip: tabs.length === raw.tabs.length ? shown : { ...shown, tabs } };
+  const joined = moved.flatMap((pane) => raw.tabs.find((tab) => paneOf(owner, tab.id) === pane) ?? []);
+  const shown = isMoved(owner, raw.active) ? { ...raw, active: CHAT } : raw;
+  const tabs = raw.tabs.filter((tab) => !joined.includes(tab));
+  const view = { raw, moved, shown, plain: joined.length ? { ...shown, tabs } : raw, strip: joined.length ? { ...raw, tabs: [...joined, ...tabs] } : raw };
   views.set(owner, view);
   return view;
 }
-/** `owner`'s tabs, with the one in front in its strip. */
+/** `owner`'s tabs, the chat itself in front while one joined with it is in use. */
 export const shownOf = (owner: string): Tabs => viewOf(owner).shown;
-/** The same without those standing in a pane. */
-export const inStrip = (owner: string): Tabs => viewOf(owner).strip;
+/** The same without those joined. */
+export const inStrip = (owner: string): Tabs => viewOf(owner).plain;
 export const useInStrip = (owner: string): Tabs => useSyncExternalStore(subscribe, () => inStrip(owner));
 
 /** The schedule's run in front on page `owner`: its chat's own tabs show in the page's strip, beside it. */
@@ -52,11 +51,11 @@ export const useFrontOwner = (owner: string): string => useSyncExternalStore(sub
 export const holderOf = (owner: string, id: string): string => (id === CHAT || shownOf(owner).tabs.some((tab) => tab.id === id) ? owner : frontOwner(owner));
 
 const strips = new Map<string, { page: Tabs; chat: Tabs; strip: Tabs }>();
-/** The tabs `owner`'s strip shows: its own, and after a run in front, those of the run's chat, which stay the chat's. */
+/** The tabs `owner`'s strip shows: its own, those joined with the chat first, and after a run in front, those of the run's chat, which stay the chat's. */
 export function stripOf(owner: string): Tabs {
   const page = inStrip(owner);
   const run = runIn(owner);
-  if (!run) return page;
+  if (!run) return viewOf(owner).strip;
   const chat = inStrip(run.target ?? "");
   const was = strips.get(owner);
   if (was?.page === page && was.chat === chat) return was.strip;
@@ -95,30 +94,31 @@ export function closeRight(owner: string, id: string): void {
   else if (before) keepOnly(run.target!, CHAT);
 }
 
-/** Place `to` in `owner`'s strip without what's `held`, as one among all of `at`'s own tabs without it. */
+/** Place `to` in `owner`'s strip, those joined with the chat aside, without what's `held`, as one among all of `at`'s own tabs without it. */
 export function placeIn(owner: string, at: string, held: (tab: Tab) => boolean, to: number): number {
   const its = shownOf(at).tabs.filter((tab) => !held(tab));
-  const before = stripOf(owner).tabs.filter((tab) => !held(tab)).slice(0, to).findLast((tab) => its.some((each) => each.id === tab.id));
+  const before = stripOf(owner).tabs.filter((tab) => !held(tab) && !isMoved(owner, tab.id)).slice(0, to).findLast((tab) => its.some((each) => each.id === tab.id));
   return its.findIndex((tab) => tab.id === before?.id) + 1;
 }
 
-/** Tab `id` is about to close: its pane goes, or with another in one, the strip's front becomes the strip's own next. */
+/** Tab `id` is about to close: its pane goes, or in front beside joined ones, the next in its strip's own order comes. */
 export function clearPane(its: string, id: string): void {
   const { tabs, active } = inStrip(its);
+  const all = rawOf(its);
   if (isMoved(its, id)) {
-    if (rawOf(its).active === id) selectTab(its, active);
+    if (all.active === id) selectTab(its, CHAT);
     leaveSplit(its, id);
-  } else if (id !== CHAT && active === id && tabs.length < rawOf(its).tabs.length) {
+  } else if (id !== CHAT && active === id && tabs.length < all.tabs.length) {
     const at = tabs.findIndex((tab) => tab.id === id);
-    const back = [CHAT, ...tabs.map((tab) => tab.id)].find((each) => each === tabs[at]?.opener);
+    const back = tabOrder(all).find((each) => each === tabs[at]?.opener);
     selectTab(its, back ?? (tabs[at + 1] ?? tabs[at - 1])?.id ?? CHAT);
   }
 }
 
-/** The strip's tabs `gone` close one by one, and those in a pane of a split stay; false: there are none, so Rust takes them all at once. */
+/** With some joined, the strip's tabs `gone` close one by one, so their panes go too; false: there are none, so Rust takes them all at once. */
 export function closeEach(owner: string, id: string, gone: (tabs: Tab[]) => Tab[]): boolean {
-  const { tabs, active } = inStrip(owner);
-  if (tabs.length === rawOf(owner).tabs.length) return false;
+  const { tabs, active } = viewOf(owner).strip;
+  if (tabs === rawOf(owner).tabs) return false;
   const closing = gone(tabs);
   if (closing.some((tab) => tab.id === active)) selectTab(owner, id);
   for (const tab of closing) closeTab(owner, tab.id);

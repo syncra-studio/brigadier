@@ -4,7 +4,7 @@ import { showToast } from "../components/toast";
 import { ask, useDaemonStatus, useRow } from "../daemon";
 import { newId } from "../session/store";
 import { CHAT, groupOf, HOME, isFolded, pageOf, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
-import { clearPane, closeEach, frontOwner, holderOf, placeIn, shownOf, stripOf } from "./tab-strip";
+import { clearPane, closeEach, frontOwner, holderOf, isMoved, placeIn, shownOf, stripOf } from "./tab-strip";
 
 export * from "./tab-kinds";
 export * from "./tab-strip";
@@ -464,7 +464,7 @@ export function reopenTab(owner: string): void {
 /** ⌃Tab and its reverse pass over tabs folded away, as a browser's do. */
 export function stepTab(owner: string, step: 1 | -1): void {
   const now = stripOf(owner);
-  const order = tabOrder(now).filter((id) => id === now.active || !isFolded(now, now.tabs.find((tab) => tab.id === id)));
+  const order = tabOrder(now).filter((id) => id === now.active || isMoved(owner, id) || !isFolded(now, now.tabs.find((tab) => tab.id === id)));
   selectTab(owner, order[(order.indexOf(now.active) + step + order.length) % order.length]!);
 }
 

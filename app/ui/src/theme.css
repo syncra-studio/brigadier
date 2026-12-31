@@ -3319,7 +3319,7 @@
   }
 }
 
-/* Chats side by side (splits/panes.tsx): each its own tabs over its own card, the content card and the titlebar row over it
+/* Chats side by side (splits/panes.tsx): each its own tabs over its own card, or its parts' cards, the content card and the titlebar row over it
    the room they share. Nothing cuts that room, as the row's toolbar stands at the window's end. */
 .content-card:has(> .split-main) {
   overflow: visible;
@@ -3354,14 +3354,21 @@
   transition-property: top, height, inset-inline-start, width, opacity;
   transition-duration: 340ms, 340ms, 340ms, 340ms, 200ms;
   transition-timing-function: cubic-bezier(0.32, 0.9, 0.3, 1);
-  [data-sizing] > & {
+  .split-panes[data-sizing] & {
     transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }
 }
-.split-pane {
+/* One session's parts under its bar: a gap between two stacked too, as no bar is there. */
+.split-parts > :is(.split-place, .split-divider) {
+  --low: attr(data-y type(<number>), 0);
+  --tall: attr(data-h type(<number>), 1);
+  top: calc((100% + var(--split-gap)) * var(--low));
+  height: calc((100% + var(--split-gap)) * var(--tall) - var(--split-gap));
+}
+.split-block {
   --tabs-start: 0px;
   /* Those at the window's top leave its own buttons and toolbar what of them reaches over each. */
   --all: calc((100% + var(--split-gap)) / var(--part));
@@ -3379,6 +3386,8 @@
   & .tab-scroll {
     scroll-padding-inline: var(--spacing-session-tab-fade);
   }
+}
+:is(.split-block, .split-pane) {
   &[data-gone] {
     opacity: 0;
     pointer-events: none;
@@ -3389,9 +3398,31 @@
     }
   }
 }
+/* At a part's top edge while the pointer is near it: dragged, it moves that part, or its session (splits/move.ts). */
+.split-grip {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  inset-inline: calc(50% - var(--spacing) * 5.5);
+  height: calc(var(--spacing) * 2.5);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 120ms;
+  .split-pane[data-near] > & {
+    opacity: 1;
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 3px 0;
+    border-radius: 9px;
+    background: var(--color-faint-foreground);
+  }
+}
 .split-tools {
   transition: opacity 120ms;
-  .split-pane[data-rest]:not(:hover, :has(> * > .split-tools :focus-visible)) & {
+  .split-block[data-rest]:not(:hover, :has(.split-tools :focus-visible)) & {
     opacity: 0;
   }
 }
@@ -3428,6 +3459,11 @@
     inset: 3px calc(50% - var(--spacing) * 5.5);
   }
 }
+.split-parts > .split-divider-low {
+  top: calc((100% + var(--split-gap)) * var(--low) - var(--split-gap));
+  height: var(--split-gap);
+  translate: none;
+}
 /* Where a chat dragged from the sidebar lands (splits/drop.tsx): the page it will be, still empty. */
 .split-drop {
   --split-gap: calc(var(--spacing) * 2.5);
@@ -3436,17 +3472,20 @@
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
 }
-.split-slot {
+.split-slot[data-whole] {
   padding-top: calc(var(--spacing-tab-bar) - var(--spacing));
 }
 .split-slot > span {
   background: var(--color-fill);
   box-shadow: inset 0 0 0 1.5px var(--color-faint-foreground);
 }
-/* A lone chat gives it half its room, at the side it's held over; the side's cards stay past it. */
+/* A lone chat gives it the room it takes, half unless it's several parts, at the side it's held over; the side's cards stay past it. */
+[data-gives] {
+  --room: attr(data-gives-room type(<number>), 0.5);
+}
 [data-slot="tabbed-main"]:is([data-gives="left"], [data-gives="right"])::before {
   content: "";
-  flex: 1;
+  flex: calc(var(--room) / (1 - var(--room)));
   margin-inline-end: calc(var(--spacing) * 2.5);
   transition: flex-grow 340ms cubic-bezier(0.32, 0.9, 0.3, 1);
   @starting-style {
@@ -3457,8 +3496,11 @@
   }
 }
 [data-slot="tabbed-main"]:is([data-gives="top"], [data-gives="bottom"]) > [data-slot="page-surface"] {
-  /* As one of two stacked: half the room from the window's top, less its strip. */
-  height: calc(50% - var(--card-top) / 2);
+  /* As one of two stacked: the rest of the room from the window's top, less its strip. */
+  height: calc((100% + var(--card-top)) * (1 - var(--room)) - var(--card-top));
+  [data-gives-part] > & {
+    height: calc(50% - var(--spacing) * 1.25);
+  }
   animation: split-give 340ms cubic-bezier(0.32, 0.9, 0.3, 1);
   @media (prefers-reduced-motion: reduce) {
     animation: none;
@@ -3641,9 +3683,11 @@
    with "+" right after it [D196]. */
 @utility session-tab-list {
   position: relative;
-  --chat-least: var(--spacing-session-tab-min);
-  /* Kept beside the front tab in a narrow split: Chat's icon and both fades. */
-  --front-rest: calc(var(--spacing-session-tab-min) + 2 * var(--spacing-session-tab-fade));
+  /* The tabs joined with Chat in a split, which stay put with it. */
+  --joined: attr(data-joined type(<number>), 0);
+  --chat-least: calc((1 + var(--joined)) * var(--spacing-session-tab-min));
+  /* Kept beside the front tab in a narrow split: Chat's icon, those joined with it and both fades. */
+  --front-rest: calc((1 + var(--joined)) * var(--spacing-session-tab-min) + 2 * var(--spacing-session-tab-fade));
   --all: attr(data-count type(<number>), 1);
   --groups: attr(data-groups type(<number>), 1);
   --chips: attr(data-chips type(<number>), 0);
@@ -3660,7 +3704,7 @@
     padding: 1.5px;
   }
   &:has(> .session-tab[data-active]) {
-    --chat-least: max(var(--spacing-session-tab-min), min(var(--spacing-session-tab-front), 100% - var(--front-rest)));
+    --chat-least: calc(var(--joined) * var(--spacing-session-tab-min) + max(var(--spacing-session-tab-min), min(var(--spacing-session-tab-front), 100% - var(--front-rest))));
   }
   /* Chat's rule sits beside the strip's first tab, which isn't its sibling [D437]. */
   &:has(> * > .session-tab:first-child:hover) > .session-tab::before {
@@ -3757,7 +3801,7 @@
   }
   /* A strip tab's share is less its part of the group chips' room (data-chips, tab-bar.tsx), which Chat's keeps. */
   .tab-scroll > & {
-    --chip-share: calc(var(--chips) * 1px / max(var(--all) - 1, 1));
+    --chip-share: calc(var(--chips) * 1px / max(var(--all) - 1 - var(--joined), 1));
   }
   /* Its icon and title centred between two springs, the end one 28 at least with the 6 gap for its × (Chat's "…"),
      the start one 11. */
@@ -3883,6 +3927,27 @@
       transition: none;
     }
   }
+}
+/* Chat and the tabs joined with it in a split: one tab of parts, a rule between two, in front with any of them. */
+.session-tab-list[data-joined] > .session-tab {
+  &::after {
+    opacity: 1;
+    border-radius: 0;
+  }
+  &:first-child::after {
+    border-start-start-radius: var(--radius-capsule);
+    border-end-start-radius: var(--radius-capsule);
+  }
+  &:has(+ .tab-scroll)::after {
+    border-start-end-radius: var(--radius-capsule);
+    border-end-end-radius: var(--radius-capsule);
+  }
+  &:not(:has(+ .tab-scroll))::before {
+    opacity: 1;
+  }
+}
+.session-tab-list[data-joined]:has(> .session-tab[data-active]) > .session-tab::after {
+  @apply space-tint;
 }
 /* Too narrow for its title: its icon alone, centred, and no ×, so a click there only ever picks the tab. The front
    one stays wide and keeps its ×. */
