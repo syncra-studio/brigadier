@@ -75,16 +75,11 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
             named,
         )
     };
-    let is_worker = super::note::link(spec).is_some();
-    let mine = if is_worker {
-        p.entries
-            .iter()
-            .rfind(|e| (e.from == "user" && e.who.is_empty()) || e.from == "peer")
-    } else {
-        p.entries
-            .iter()
-            .rfind(|e| e.from == "user" && e.who.is_empty())
-    };
+    let lead = super::note::lead(spec);
+    let mine = p.entries.iter().rfind(|e| {
+        (e.from == "user" && e.who.is_empty())
+            || (e.from == "peer" && lead.as_deref().is_some_and(|l| l == e.who))
+    });
     let message = mine.map(|e| {
         let full = crate::archive::words(&spec.dir, e, usize::MAX);
         let (typed, body, how) = if e.from == "peer" {

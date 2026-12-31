@@ -82,7 +82,7 @@ struct Item {
 }
 
 impl Item {
-    fn render(&self, q_lim: usize, body_lim: usize, shrink_pastes: bool) -> (String, bool) {
+    fn render(&self, q_lim: usize, body_lim: usize) -> (String, bool) {
         let mut any_cut = false;
         let asked = if self.asked.is_empty() {
             String::new()
@@ -91,8 +91,8 @@ impl Item {
             any_cut |= cut;
             format!(" ({q})")
         };
-        let raw = match (&self.typed, shrink_pastes) {
-            (Some(t), true) if self.body.chars().count() > t.chars().count() + PASTE_SOFT => {
+        let raw = match &self.typed {
+            Some(t) if self.body.chars().count() > t.chars().count() + PASTE_SOFT => {
                 let extra = self.body.chars().count().saturating_sub(t.chars().count());
                 let base = t.trim_end();
                 if base.is_empty() {
@@ -138,9 +138,8 @@ fn collect(
     top_refs: &[String],
 ) -> Collected {
     let id = spec.id.as_str();
-    let brief = note::brief(spec);
+    let (brief, lead) = (note::brief(spec), note::lead(spec));
     let shown_top = |at: &str| top_refs.iter().any(|r| r == at);
-    // A `!` command's output reads as theirs too, but is no word of theirs.
     let is_user = |e: &&Entry| e.from == "user" && e.who.is_empty();
     let is_direct = |e: &&Entry| is_user(e) || e.from == "peer";
     let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none());
@@ -258,7 +257,15 @@ fn collect(
                 t.to_string()
             }
         });
-        let kind = if is_peer { "peer" } else { "user" };
+        let kind = if !is_peer {
+            "user".into()
+        } else if lead.as_deref().is_some_and(|l| l == e.who) {
+            format!("from lead {}", e.who)
+        } else if !e.who.is_empty() {
+            format!("from {}", e.who)
+        } else {
+            "peer".into()
+        };
         let k = records::key(&e.at);
         let (asked, body, typed, files, kept, core) = if shown_top(&e.at) {
             (
@@ -330,18 +337,14 @@ fn collect(
     }
 }
 
+/// Renders decisions with ceilings `[q_lim, kept_lim, core_lim, user_lim]`.
 fn render_with(
     id: &str,
     c: &Collected,
-    q_lim: usize,
-    kept_lim: usize,
-    core_lim: usize,
-    user_lim: usize,
-    shrink_pastes: bool,
+    [q_lim, kept_lim, core_lim, user_lim]: [usize; 4],
 ) -> String {
     let mut out = format!("{DECISIONS_HEAD}{HEAD_NOTE}");
-    let empty = c.items.is_empty() && c.superseded.is_empty();
-    if empty {
+    if c.items.is_empty() && c.superseded.is_empty() {
         out += "(no user messages, card answers, or kept lines yet)\n";
         return out;
     }
@@ -354,7 +357,7 @@ fn render_with(
         } else {
             user_lim
         };
-        let (line, cut) = p.render(q_lim, lim, shrink_pastes);
+        let (line, cut) = p.render(q_lim, lim);
         any_cut |= cut;
         out += &line;
     }
@@ -386,15 +389,7 @@ pub(super) fn render_all(
     top_refs: &[String],
 ) -> String {
     let c = collect(spec, p, superseded, top_refs);
-    render_with(
-        &spec.id,
-        &c,
-        usize::MAX,
-        usize::MAX,
-        usize::MAX,
-        usize::MAX,
-        true,
-    )
+    render_with(&spec.id, &c, [usize::MAX; 4])
 }
 
 /// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
@@ -409,11 +404,10 @@ pub(super) fn render_fit_hard(
 ) -> String {
     let c = collect(spec, p, superseded, top_refs);
     let id = spec.id.as_str();
-    let full = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, usize::MAX, true);
+    let full = render_with(id, &c, [usize::MAX; 4]);
     if tokens(&full) <= max_tok {
         return full;
     }
-    // 1. Water-fill non-core user messages first.
     let max_user = c
         .items
         .iter()
@@ -426,17 +420,12 @@ pub(super) fn render_fit_hard(
             tokens(&render_with(
                 id,
                 &c,
-                usize::MAX,
-                usize::MAX,
-                usize::MAX,
-                u,
-                true,
+                [usize::MAX, usize::MAX, usize::MAX, u],
             ))
         })
     {
-        return render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, u, true);
+        return render_with(id, &c, [usize::MAX, usize::MAX, usize::MAX, u]);
     }
-    // 2. Water-fill long card question text next while keeping answers and kept lines whole.
     let max_q = c
         .items
         .iter()
@@ -448,17 +437,12 @@ pub(super) fn render_fit_hard(
             tokens(&render_with(
                 id,
                 &c,
-                q,
-                usize::MAX,
-                usize::MAX,
-                HARD_FLOOR,
-                true,
+                [q, usize::MAX, usize::MAX, HARD_FLOOR],
             ))
         })
     {
-        return render_with(id, &c, q, usize::MAX, usize::MAX, HARD_FLOOR, true);
+        return render_with(id, &c, [q, usize::MAX, usize::MAX, HARD_FLOOR]);
     }
-    // 3. Water-fill non-kept core items (goal, peer, newest user messages) before kept/answers.
     let max_core = c
         .items
         .iter()
@@ -471,17 +455,12 @@ pub(super) fn render_fit_hard(
             tokens(&render_with(
                 id,
                 &c,
-                HARD_FLOOR,
-                usize::MAX,
-                m,
-                HARD_FLOOR,
-                true,
+                [HARD_FLOOR, usize::MAX, m, HARD_FLOOR],
             ))
         })
     {
-        return render_with(id, &c, HARD_FLOOR, usize::MAX, m, HARD_FLOOR, true);
+        return render_with(id, &c, [HARD_FLOOR, usize::MAX, m, HARD_FLOOR]);
     }
-    // 4. Last resort: water-fill kept lines / card answers too (never growing any short line).
     let max_kept = c
         .items
         .iter()
@@ -491,9 +470,11 @@ pub(super) fn render_fit_hard(
         .unwrap_or(HARD_FLOOR);
     let k = super::fit_ceiling(HARD_FLOOR, max_kept.max(HARD_FLOOR), max_tok, |k| {
         tokens(&render_with(
-            id, &c, HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR, true,
+            id,
+            &c,
+            [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR],
         ))
     })
     .unwrap_or(HARD_FLOOR);
-    render_with(id, &c, HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR, true)
+    render_with(id, &c, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
 }

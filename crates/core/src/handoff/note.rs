@@ -19,6 +19,11 @@ pub(super) fn link(spec: &Spec) -> Option<serde_json::Value> {
     serde_json::from_slice(&link).ok()
 }
 
+/// A worker's parent (lead) session id, or none for any non-worker session.
+pub(super) fn lead(spec: &Spec) -> Option<String> {
+    Some(link(spec)?["parent"].as_str()?.to_string()).filter(|p| !p.is_empty())
+}
+
 /// The brief a worker started from, its lead's words, from its link [plan D3006].
 pub(super) fn brief(spec: &Spec) -> Option<String> {
     Some(link(spec)?["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())
