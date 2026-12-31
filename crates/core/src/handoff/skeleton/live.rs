@@ -211,6 +211,7 @@ fn promised(id: &str, p: &Past, line_cap: usize) -> String {
     let done: Vec<&crate::archive::Entry> = (p.turns.iter().rev())
         .filter(|t| t.end == "done")
         .filter_map(|t| p.entries.get(t.answer?))
+        .filter(|e| !matches!(e.text.trim(), "" | "NO_REPLY"))
         .collect();
     let mut seen = std::collections::HashSet::new();
     let mut out = String::new();
@@ -239,12 +240,21 @@ fn promised(id: &str, p: &Past, line_cap: usize) -> String {
             }
         }
     }
+    if shown_n == 0 {
+        return if older_n > 0 {
+            format!(
+                "- Earlier promises ({older_n} older lines omitted; `brigadier search \"I'll\" --in {id} --from agent` / `brigadier search \"I will\" --in {id} --from agent`)\n"
+            )
+        } else {
+            String::new()
+        };
+    }
     if older_n > 0 {
         out += &format!(
             "- ({older_n} earlier promise lines omitted; `brigadier search \"I'll\" --in {id} --from agent` / `brigadier search \"I will\" --in {id} --from agent`)\n"
         );
     }
-    out
+    format!("What you said you'd do (check each is done):\n{out}")
 }
 
 /// Files changed by session steps outside git (when `branch` is empty) or outside `spec.cwd`,
@@ -402,11 +412,7 @@ pub(super) fn after_decisions(
         out += &running;
     }
     out += &board::now(spec, f, to, view);
-    let promises = promised(&spec.id, p, open_line_cap);
-    if !promises.is_empty() {
-        out += "What you said you'd do (check each is done):\n";
-        out += &promises;
-    }
+    out += &promised(&spec.id, p, open_line_cap);
 
     // 6. ## What was changed
     let extra_files = extra_changed_files(spec, p, ctx.was, &branch, unfinished);
