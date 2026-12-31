@@ -179,13 +179,13 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
 
 const HINT = "sidebar.spacesHint";
 
-/** After the update, while there's one space: one line saying + makes a space, until dismissed. */
+/** After the update, while there's one space: one line saying where to make another, until dismissed. */
 export function SpacesHint({ only, name }: { only: boolean; name: string }) {
   const [gone, setGone] = useState(() => localStorage.getItem(HINT) !== null);
   if (gone || !only) return null;
   return (
     <div role="status" className="flex shrink-0 items-start gap-1 ps-2 pe-0.5 pt-0.5 pb-1.5">
-      <p className="min-w-0 flex-1 pt-0.5 text-2xs text-faint-foreground">All your projects are here, in {name}. Press + at the bottom to make a space and split them up.</p>
+      <p className="min-w-0 flex-1 pt-0.5 text-2xs text-faint-foreground">All your projects are here, in {name}. Click the up and down arrows beside that name, then New space, to split them up.</p>
       <TooltipIconButton
         tooltip="Dismiss"
         size="icon-xs"

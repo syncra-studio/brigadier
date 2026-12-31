@@ -74,8 +74,16 @@ export function withAnswers<From extends Source>(from: From): From & { raw(): Se
 }
 
 type Answering = OpenSource & { raw(): Session | null };
-/** The thread last used with the answers on their way already in it. */
-export const answeringSource: Answering = withAnswers(threadSource);
+/** The thread last used with the answers on their way already in it. Asked for at each call: this module loads before `threadSource` is made, as they import each other. */
+export const answeringSource: Answering = withAnswers<OpenSource>({
+  subscribe: (listener) => threadSource.subscribe(listener),
+  get: () => threadSource.get(),
+  older: () => threadSource.older(),
+  newer: () => threadSource.newer(),
+  latest: () => threadSource.latest(),
+  jump: (n) => threadSource.jump(n),
+  findOlder: (query, limit) => threadSource.findOlder(query, limit),
+});
 const answeringById = new Map<string, Answering>();
 /** Session `id`'s, while its thread is open. */
 export function answeringOf(id: string): Answering {
