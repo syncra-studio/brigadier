@@ -100,7 +100,7 @@ function place(layout: SplitNode, id: string, { beside, side }: Spot): SplitNode
 function roomIn(layout: SplitNode): Spot {
   const { panes } = drawn(layout);
   const { id, w, h } = panes.reduce((most, each) => (each.w * each.h >= most.w * most.h ? each : most));
-  const area = document.querySelector("[data-slot=split-panes], [data-slot=tabbed-main]");
+  const area = document.querySelector("[data-slot=split-panes]") ?? document.querySelector("[data-slot=tabbed-main]");
   const [width, height] = area?.clientWidth ? [area.clientWidth, area.clientHeight] : [innerWidth, innerHeight];
   return { beside: id, side: panes.length < 2 || w * width >= h * height ? "right" : "bottom" };
 }
@@ -127,10 +127,8 @@ export function spotAt(layout: SplitNode, { left, top, width, height, strip }: A
   if (outer.by < BAND) return { beside: null, side: outer.side };
   // The last that starts before it, as panes are listed from the start and top.
   const pane = drawn(layout).panes.findLast((each) => each.x * width <= px && each.y * height <= py)!;
-  // What the outer bands leave of it.
-  const [x0, x1] = [Math.max(pane.x * width, BAND), Math.min((pane.x + pane.w) * width, width - BAND)];
-  const [y0, y1] = [Math.max(pane.y * height, strip + BAND), Math.min((pane.y + pane.h) * height, height - BAND)];
-  return { beside: pane.id, side: nearest((px - x0) / (x1 - x0), (py - y0) / (y1 - y0), (x1 - px) / (x1 - x0), (y1 - py) / (y1 - y0)).side };
+  const [x0, y0] = [pane.x * width, Math.max(pane.y * height, strip)];
+  return { beside: pane.id, side: nearest(px - x0, py - y0, (pane.x + pane.w) * width - px, (pane.y + pane.h) * height - py).side };
 }
 
 /** `layout` as it would be with pane `id` dropped at `spot`, SLOT in its place. */
