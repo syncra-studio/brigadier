@@ -193,7 +193,7 @@ export function OpenTiles({ owner, tab }: { owner: string; tab: Tab }) {
     { name: "Simulators", Icon: Phone, on: side.views.includes("files"), open: () => (side.views.includes("device") ? side.device || toggleSide(owner, "device", side) : openSettings("simulators")) },
   ].filter((tile) => tile.on);
   return (
-    <section aria-label="Open here" className="grid grid-cols-2 gap-2 @new-tab:grid-cols-3">
+    <section aria-label="Open here" className="grid grid-cols-2 gap-2">
       {tiles.map(({ name, Icon, open }) => (
         <button
           key={name}
