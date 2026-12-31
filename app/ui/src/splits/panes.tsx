@@ -19,9 +19,9 @@ import { useShown } from "../sidebar/actions";
 import { useSeen } from "../sidebar/seen";
 import { useSpaces } from "../sidebar/spaces";
 import { type SessionRow, useSameRow } from "../sidebar/words";
-import { chatOf, chatsOf, paneOf, type Split, tabOf } from "../../../shared/splits";
+import { chatOf, chatsOf, paneOf, panesOf, type Split, type SplitNode, tabOf } from "../../../shared/splits";
 import { SplitDrop } from "./drop";
-import { aim, fill, filled, goTo, making, rectOf, resize, splitOf, takeOut, usePaneNow, used } from "./layout";
+import { aim, drawn, fill, filled, type Gap, goTo, making, rectOf, resize, sized, splitOf, takeOut, usePaneNow, used } from "./layout";
 import { SplitMap } from "./map";
 
 /** The open chat: on its own, or in its split beside the others. */
@@ -36,8 +36,6 @@ export function SessionArea({ id }: { id: string }) {
   );
 }
 
-// How far a divider goes, as Rust keeps it (core's spaces/splits.rs).
-const [LEAST, MOST] = [300, 700];
 /** Chromium says nothing as the keyboard goes from one web page straight to another's, so it's looked at this often. */
 const PAGE_LOOK_MS = 250;
 
@@ -48,7 +46,7 @@ function paneWith(id: string | undefined): string | undefined {
 }
 
 /**
- * A split's panes side by side: chats, each with its own strip and page, and tabs moved out of one. The chat last used
+ * A split's panes together: chats, each with its own strip and page, and tabs moved out of one. The chat last used
  * (`active`, the hash's) is what the window's own parts act on: its toolbar and side stand here once, for it. `front` is
  * the pane in use, that chat's or its tab's. A press or a key in another makes that one it.
  */
@@ -57,11 +55,12 @@ function Panes({ split, active }: { split: Split; active: string }) {
   const offline = useDaemonStatus().daemon === null;
   const held = aim.use();
   const full = filled.use() === split.id && !held;
-  // The divider's place while it's dragged, kept in Rust as it's let go.
-  const [sizes, setSizes] = useState<Partial<Pick<Split, "share" | "tops">> | null>(null);
-  const shown = held ? making(split, held.id, held.spot) : { ...split, ...sizes };
+  // The divider dragged, by the node before it, and that node's size: for the layout it began in, kept in Rust as it's let go.
+  const [drag, setDrag] = useState<{ on: SplitNode; path: number[]; size: number } | null>(null);
+  const sizing = drag?.on === split.layout ? drag : null;
+  const shown = held ? making(split.layout, held.id, held.spot) : sizing ? sized(split.layout, sizing.path, sizing.size) : split.layout;
   // In one order whatever the layout, so moving one never draws another anew.
-  const ids = split.cols.flat().sort();
+  const ids = panesOf(split.layout).sort();
   const [first] = useState(ids);
   const key = chatsOf(split).sort().join(" ");
   const front = usePaneNow(active);
@@ -128,15 +127,13 @@ function Panes({ split, active }: { split: Split; active: string }) {
   const side = useSide(active);
   const expanded = useDevicesExpanded(active);
   const project = useInProject(active);
-  // The pane under the window's own buttons, and the one its toolbar stands over.
-  const [start, end] = full ? [front, front] : [shown.cols[0]![0], shown.cols.at(-1)![0]];
-  const divided = !full && !held;
+  const { gaps } = drawn(shown);
   return (
     <main data-slot="tabbed-main" data-split className="split-main relative flex min-h-0 flex-1">
-      <div data-slot="split-panes" data-sizing={sizes !== null || undefined} className={cx("split-panes relative min-w-0 flex-1", expanded && "hidden")}>
+      <div data-slot="split-panes" data-sizing={sizing !== null || undefined} className={cx("split-panes relative min-w-0 flex-1", expanded && "hidden")}>
         {ids.map((id) => {
           const gone = (full && id !== front) || id === held?.id;
-          const rect = full && id === front ? { x: 0, y: 0, w: 1, h: 1 } : rectOf(gone ? split : shown, id);
+          const rect = full && id === front ? { x: 0, y: 0, w: 1, h: 1 } : rectOf(gone ? split.layout : shown, id);
           const row = rows?.find((each) => each.id === chatOf(id));
           const take = () => touch(id);
           return (
@@ -148,8 +145,8 @@ function Panes({ split, active }: { split: Split; active: string }) {
               data-y={rect.y}
               data-w={rect.w}
               data-h={rect.h}
-              data-start={id === start || undefined}
-              data-tools={(id === end && !(side.shown && !side.narrow)) || undefined}
+              data-top={rect.y === 0 || undefined}
+              data-tools={(rect.y === 0 && !(side.shown && !side.narrow)) || undefined}
               data-rest={id !== front || undefined}
               data-gone={gone || undefined}
               data-new={!first.includes(id) || undefined}
@@ -168,33 +165,19 @@ function Panes({ split, active }: { split: Split; active: string }) {
             </section>
           );
         })}
-        {divided && shown.cols.length > 1 && (
-          <Divider
-            at={shown.share}
-            onSize={(share) => setSizes({ share })}
-            onDone={() => {
-              if (sizes?.share) resize(split, { share: sizes.share });
-              setSizes(null);
-            }}
-          />
-        )}
-        {divided &&
-          shown.cols.map((col, at) => {
-            if (col.length < 2) return null;
-            const { x, w } = rectOf(shown, col[0]!);
-            return (
-              <Divider
-                key={at}
-                at={shown.tops[at] ?? 500}
-                over={{ x, w }}
-                onSize={(top) => setSizes({ tops: shown.tops.with(at, top) as Split["tops"] })}
-                onDone={() => {
-                  if (sizes?.tops) resize(split, { tops: sizes.tops });
-                  setSizes(null);
-                }}
-              />
-            );
-          })}
+        {!full &&
+          !held &&
+          gaps.map((gap) => (
+            <Divider
+              key={gap.path.join()}
+              gap={gap}
+              onSize={(to) => setDrag({ on: split.layout, path: gap.path, size: to - gap.from })}
+              onDone={() => {
+                if (sizing) resize(split, shown);
+                setDrag(null);
+              }}
+            />
+          ))}
       </div>
       <SplitTools owner={active} />
       <Side owner={active} project={project} />
@@ -206,7 +189,7 @@ function Panes({ split, active }: { split: Split; active: string }) {
 function paneTools(split: Split, id: string, full: boolean, out: () => void): ReactNode {
   return full ? (
     <button type="button" onClick={() => fill(split, id, false)} className="app-no-drag flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-capsule bg-fill ps-2.5 pe-3 text-label font-medium text-chat-title hover:bg-fill-hover focus-visible:focus-ring">
-      <SplitMap cols={split.cols} share={split.share} on={id} />
+      <SplitMap layout={split.layout} on={id} />
       Back to the split
     </button>
   ) : (
@@ -282,8 +265,9 @@ function SplitTools({ owner }: { owner: string }) {
   );
 }
 
-/** The gap between two columns, or (`over`: the column it's in) between two chats one above the other: dragged, it sizes both. */
-function Divider({ at, over, onSize, onDone }: { at: number; over?: { x: number; w: number }; onSize: (at: number) => void; onDone: () => void }) {
+/** The gap between two nodes of a row or a column: dragged, it sizes both; `onSize` gets where it's held, in thousandths of the main area. */
+function Divider({ gap: { dir, x, y, w, h }, onSize, onDone }: { gap: Gap; onSize: (to: number) => void; onDone: () => void }) {
+  const low = dir === "col";
   const [on, setOn] = useState(false);
   const stop = () => {
     if (!on) return;
@@ -297,21 +281,22 @@ function Divider({ at, over, onSize, onDone }: { at: number; over?: { x: number;
     const gap = event.currentTarget;
     const box = gap.parentElement!.getBoundingClientRect();
     const across = getComputedStyle(gap).direction === "rtl" ? box.right - event.clientX : event.clientX - box.left;
-    const along = over ? (event.clientY - box.top) / box.height : (across + gap.offsetWidth / 2) / (box.width + gap.offsetWidth);
-    onSize(Math.round(Math.min(Math.max(along * 1000, LEAST), MOST)));
+    const along = low ? (event.clientY - box.top) / box.height : (across + gap.offsetWidth / 2) / (box.width + gap.offsetWidth);
+    onSize(Math.round(along * 1000));
   };
   return (
     <div
       role="separator"
       aria-label="Resize"
-      aria-orientation={over ? "horizontal" : "vertical"}
-      aria-valuenow={Math.round(at / 10)}
+      aria-orientation={low ? "horizontal" : "vertical"}
+      aria-valuenow={Math.round((low ? y : x) * 100)}
       data-slot="split-divider"
       data-sizing={on || undefined}
-      data-x={over ? over.x : at / 1000}
-      data-y={over ? at / 1000 : undefined}
-      data-w={over?.w}
-      className={over ? "split-divider split-divider-low" : "split-divider"}
+      data-x={x}
+      data-y={y}
+      data-w={w}
+      data-h={h}
+      className={low ? "split-divider split-divider-low" : "split-divider"}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();

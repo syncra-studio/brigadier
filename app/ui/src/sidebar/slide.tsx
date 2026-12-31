@@ -20,7 +20,7 @@ import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import type { Spaces } from "./spaces";
 import type { SessionRow } from "./words";
-import type { Split } from "../../../shared/splits";
+import { panesOf, type Split } from "../../../shared/splits";
 
 /*
  * One slide of the sidebar's track, a space's: New chat; its live folders (Pull requests and those
@@ -39,7 +39,7 @@ export type Lay = SharedLay<SessionRow, Project> & { splits: SplitEntry[] };
 /** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts): a kept live folder's chats first, then the splits', as they're drawn. */
 export const lay = (each: Space, active: string | null, more: string[], seen: Spaces): Lay => {
   const splits = seen.splits.flatMap((split) => {
-    const rows = split.space === each.id ? split.cols.flat().flatMap((id) => each.rows.find((row) => row.id === id) ?? []) : [];
+    const rows = split.space === each.id ? panesOf(split.layout).flatMap((id) => each.rows.find((row) => row.id === id) ?? []) : [];
     return rows.length > 0 ? [{ split, rows }] : [];
   });
   const side = new Set(splits.flatMap(({ rows }) => rows));

@@ -136,7 +136,10 @@ pub struct Saved {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pull_prefs: BTreeMap<String, PullFolderPrefs>,
     /// The chats shown side by side.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        deserialize_with = "splits::kept",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub splits: Vec<Split>,
     /// What another build keeps here, written back as it was.
     #[serde(flatten)]

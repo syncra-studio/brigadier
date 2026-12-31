@@ -8,9 +8,11 @@ import { useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { listedIn } from "../../../shared/rows";
 import { byLastSend } from "../../../shared/sidebar";
-import { paneOf } from "../../../shared/splits";
+import { paneOf, type SplitNode } from "../../../shared/splits";
 import { canSplit, fill, filled, isFull, join, splitOf, takeOut, titleOf } from "./layout";
 import { SplitMap } from "./map";
+
+const BESIDE: SplitNode = { dir: "row", of: ["a", "b"], sizes: [500, 500] };
 
 /** The chats one can be shown beside: those its space lists, in no split yet. */
 function useOthers(space: string, but?: string): Row[] {
@@ -49,7 +51,7 @@ export function TabSplitItem({ owner, tab }: { owner: string; tab: string }) {
   return (
     <>
       <DropdownMenuItem disabled={isFull(into)} onClick={() => join(splits, ofRow(row), paneOf(owner, tab), owner)}>
-        <SplitMap cols={[["a"], ["b"]]} on="b" />
+        <SplitMap layout={BESIDE} on="b" />
         <span className="max-w-60 truncate">{into ? `Add to ${into.name ?? "the split"}` : `Open beside ${titleOf(row)}`}</span>
       </DropdownMenuItem>
       <DropdownMenuSeparator />
@@ -72,7 +74,7 @@ export function SplitItems({ row }: { row: SessionRow }) {
     return (
       <>
         <DropdownMenuItem onClick={() => fill(mine, row.id, !on)}>
-          {on ? <SplitMap cols={mine.cols} share={mine.share} on={row.id} /> : <Expand />}
+          {on ? <SplitMap layout={mine.layout} on={row.id} /> : <Expand />}
           {on ? "Back to the split" : "Fill the main area"}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => takeOut(mine, row.id, front)}>
@@ -87,7 +89,7 @@ export function SplitItems({ row }: { row: SessionRow }) {
     const into = splitOf(splits, beside.id);
     return (
       <DropdownMenuItem disabled={isFull(into)} onClick={() => join(splits, space, row.id, beside.id)}>
-        <SplitMap cols={[["a"], ["b"]]} on="b" />
+        <SplitMap layout={BESIDE} on="b" />
         <span className="max-w-60 truncate">{into ? `Add to ${into.name ?? "the split"}` : `Open beside ${titleOf(beside)}`}</span>
       </DropdownMenuItem>
     );
@@ -96,7 +98,7 @@ export function SplitItems({ row }: { row: SessionRow }) {
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
-        <SplitMap cols={[["a"], ["b"]]} on="b" />
+        <SplitMap layout={BESIDE} on="b" />
         Open side by side with
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>

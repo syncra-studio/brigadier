@@ -12,7 +12,7 @@ import { bring, goTo, isFull, openSplit, rename, separate, titleOf, usePaneNow }
 import { SplitMap } from "../splits/map";
 import { AddItems } from "../splits/menu";
 import { NameField } from "./folders";
-import { chatOf, tabOf } from "../../../shared/splits";
+import { chatOf, panesOf, tabOf } from "../../../shared/splits";
 import type { SplitEntry } from "./slide";
 import type { SessionRow } from "./words";
 
@@ -22,7 +22,7 @@ export function SplitItem({ entry: { split, rows }, active, row }: { entry: Spli
   const name = split.name ?? rows.map(titleOf).join(" + ");
   const front = usePaneNow(active ?? "");
   const on = rows.some((each) => each.id === active) ? front : undefined;
-  const map = <SplitMap cols={split.cols} share={split.share} on={on} className={on ? "text-foreground" : "text-muted-foreground"} />;
+  const map = <SplitMap layout={split.layout} on={on} className={on ? "text-foreground" : "text-muted-foreground"} />;
   const menu = (
     <>
       <DropdownMenuItem onClick={() => setNaming(true)}>
@@ -68,7 +68,7 @@ export function SplitItem({ entry: { split, rows }, active, row }: { entry: Spli
                       <Plus />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start">
-                      <AddItems space={split.space} beside={chatOf(split.cols[0]![0]!)} />
+                      <AddItems space={split.space} beside={chatOf(panesOf(split.layout)[0]!)} />
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}
@@ -88,7 +88,7 @@ export function SplitItem({ entry: { split, rows }, active, row }: { entry: Spli
       >
         {rows.flatMap((each) => [
           cloneElement(row(each, true), { active: on === each.id }),
-          ...split.cols.flat().filter((id) => tabOf(id) && chatOf(id) === each.id).map((id) => <TabRow key={id} id={id} active={on === id} />),
+          ...panesOf(split.layout).filter((id) => tabOf(id) && chatOf(id) === each.id).map((id) => <TabRow key={id} id={id} active={on === id} />),
         ])}
       </ul>
     </li>
