@@ -68,16 +68,16 @@ function sidebarFold(pane: Element) {
 }
 
 /** Per owner: `floating`, shown over the thread where it floats. Pinned is one app-wide show or hide, on until hidden,
- * kept across restarts [D134]. */
+ * kept across restarts [D134]; in a split each session's own, while it's on screen. */
 type Card = { pinned: boolean; floating: boolean; layout: Layout | null };
 const PINNED = "summary-pinned";
 let OPENED: Card = { pinned: localStorage.getItem(PINNED) !== "false", floating: false, layout: null };
 const cards = new Map<string, Card>();
 const listeners = new Set<() => void>();
-function setPinned(pinned: boolean) {
+function setPinned(owner: string, pinned: boolean) {
   OPENED = { ...OPENED, pinned };
   localStorage.setItem(PINNED, String(pinned));
-  for (const [owner, card] of cards) cards.set(owner, { ...card, pinned });
+  for (const [id, card] of cards) if (id === owner || card.layout === null) cards.set(id, { ...card, pinned });
   for (const listener of listeners) listener();
 }
 
@@ -98,14 +98,14 @@ const toggle = (owner: string) => {
   // No card here (an archived chat), nothing to toggle.
   if (card.layout === null) return;
   if (card.layout === "float") setCard(owner, { floating: !card.floating });
-  else setPinned(!card.pinned);
+  else setPinned(owner, !card.pinned);
 };
 
 /** Shows the card whatever its layout, for what a press elsewhere has to show in it. */
 export const showSummary = (owner: string) => {
   const card = cardOf(owner);
   if (card.layout === "float") setCard(owner, { floating: true });
-  else if (card.layout !== null && !card.pinned) setPinned(true);
+  else if (card.layout !== null && !card.pinned) setPinned(owner, true);
 };
 
 /** Closes the card where it floats over the thread, for what a press in it goes to there. */
@@ -162,7 +162,7 @@ function SummaryCard({ shown, settled = true, surface, children }: { shown: bool
  * The card where it floats, a popover: over the thread at the pane's top end, at most as tall as the room
  * left; it fades in and out (menu-motion). Its toggle, Escape or a click outside closes it [D135].
  */
-function FloatingCard({ open, onClose, surface }: { open: boolean; onClose: () => void; surface: Ref<HTMLDivElement> }) {
+function FloatingCard({ owner, open, onClose, surface }: { owner: string; open: boolean; onClose: () => void; surface: Ref<HTMLDivElement> }) {
   // The pane's whole width, so the card follows the pane's end as the pane narrows.
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -172,7 +172,7 @@ function FloatingCard({ open, onClose, surface }: { open: boolean; onClose: () =
       {/* Focus is on the card, so its own Escape closes it; so does a click outside, but on the toggle, whose click does. */}
       <Popover.Root
         open={open}
-        onOpenChange={(next, details) => !next && !(details.event?.target instanceof Element && details.event.target.closest("[data-summary-toggle]")) && onClose()}
+        onOpenChange={(next, details) => !next && !(details.event?.target instanceof Element && details.event.target.closest(`[data-summary-toggle="${CSS.escape(owner)}"]`)) && onClose()}
       >
         <Popover.Portal>
           {/* Over the thread, under the toasts and its own menus (z-popup), which come before it in the page. Never flipped
@@ -244,7 +244,7 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
       cancelAnimationFrame(frame);
       delete element.dataset.summary;
       setSettledFor(null);
-      setCard(owner, { layout: null, floating: false });
+      setCard(owner, { pinned: OPENED.pinned, layout: null, floating: false });
     };
   }, [has, owner, full]);
 
@@ -315,7 +315,7 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
       {/* Keyed by its session: what it holds carries across layouts, never to another session. */}
       {has && content && createPortal(card, holder, owner)}
       {card !== null && state.layout === "float" && (
-        <FloatingCard open={state.floating} onClose={() => setCard(owner, { floating: false })} surface={toFloat} />
+        <FloatingCard owner={owner} open={state.floating} onClose={() => setCard(owner, { floating: false })} surface={toFloat} />
       )}
       {has && state.layout !== null && (
         // Hidden where it floats (summary-floats), so the pane widening again eases it back in.

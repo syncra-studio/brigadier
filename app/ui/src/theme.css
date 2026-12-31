@@ -3320,27 +3320,22 @@
 }
 
 /* Chats side by side (splits/panes.tsx): each its own tabs over its own card, or its parts' cards, the content card and the titlebar row over it
-   the room they share. Nothing cuts that room, as the row's toolbar stands at the window's end. */
+   the room they share. Nothing cuts that room, as those at the top reach over the row. */
 .content-card:has(> .split-main) {
   overflow: visible;
   clip-path: none;
 }
 .split-main {
   --split-gap: calc(var(--spacing) * 2.5);
-  /* The window's toolbar, over the pane at the end. */
-  --tools: attr(data-tools-width px, 0px);
   /* Past the titlebar's own buttons, from where the panes start: as the lone chat's tabs (sidebar-width-source). */
   --pane-clear: calc(
     max(0px, var(--spacing-toggle-start) + var(--toggle-room) - var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
       max(0px, var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 8) * var(--sidebar-fold)
   );
 }
-/* Both from the window's top, over the row. */
+/* From the window's top, over the row. */
 .split-panes {
   margin-top: calc(var(--card-top) * -1);
-}
-.split-toolbar {
-  top: calc(var(--card-top) * -1);
 }
 /* Its part of the room (data-x, -y, -w, -h: 0 to 1), a gap between two side by side. */
 .split-place {
@@ -3370,17 +3365,19 @@
 }
 .split-block {
   --tabs-start: 0px;
-  /* Those at the window's top leave its own buttons and toolbar what of them reaches over each. */
+  /* Those at the window's top leave its own buttons what of them reaches over each. */
   --all: calc((100% + var(--split-gap)) / var(--part));
   &[data-top] {
     --tabs-start: max(0px, var(--pane-clear) - var(--all) * var(--at));
   }
   & > [data-slot="session-tabs"] {
     margin-bottom: calc(var(--spacing) * -1);
+    container: split-bar / inline-size;
   }
-  &[data-tools] > [data-slot="session-tabs"] {
-    /* Its "+" as far from the toolbar's line as in the lone chat's row. */
-    padding-inline-end: max(0px, var(--tools) + var(--spacing) - var(--all) * (1 - var(--at) - var(--part)));
+  &[data-caption] > [data-slot="session-tabs"] {
+    @variant win {
+      padding-inline-end: max(0px, var(--spacing-caption) - var(--all) * (1 - var(--at) - var(--part)));
+    }
   }
   /* The tab in front stands clear of the fades at the strip's ends (tab-bar.tsx's reveal). */
   & .tab-scroll {
@@ -3422,6 +3419,10 @@
 }
 .split-tools {
   transition: opacity 120ms;
+  /* In a narrow one the tabs take their room: the tabs' and the sidebar's menus have both. */
+  @container split-bar (width < 24rem) {
+    display: none;
+  }
   .split-block[data-rest]:not(:hover, :has(.split-tools :focus-visible)) & {
     opacity: 0;
   }

@@ -30,7 +30,7 @@ function SummaryButton({ owner }: { owner: string }) {
           tip={false}
           tooltip={tip}
           aria-label={VIEW_NAMES.summary}
-          data-summary-toggle
+          data-summary-toggle={owner}
           pressed={shown}
           dot={!shown && failedPr ? "bg-destructive" : undefined}
           disabled={!onChat}

@@ -169,7 +169,7 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, and at
  *  the end "+" and the toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab.
- *  In a split each session has its own, `tools` before its "+" and the window's one toolbar past it. The tabs that stand
+ *  In a split each session has its own, whole, with `tools` before its "+". The tabs that stand
  *  beside the chat there are joined with it, as one tab of parts before the others. */
 export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { owner: string; row?: SessionRow | undefined; offline: boolean; tools?: ReactNode }): ReactNode {
   const tabsProject = useTabsProject();
@@ -380,7 +380,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { own
         {/* Always at the row's end, however many tabs there are. */}
         <div className="flex shrink-0 items-center gap-1">
           {newTab}
-          {tools === undefined && <Toolbar owner={front} />}
+          <Toolbar owner={front} />
         </div>
       </header>
       <ConfirmDialog

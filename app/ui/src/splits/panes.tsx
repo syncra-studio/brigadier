@@ -15,7 +15,6 @@ import { TabBar } from "../shell/tab-bar";
 import { isMoved, subscribe, type Tab, TAB_KINDS, tabAnywhere, useTabs } from "../shell/tab-store";
 import { chatInFront } from "../shell/tab-strip";
 import { TabContent, useInProject } from "../shell/tab-views";
-import { Toolbar } from "../shell/toolbar";
 import { useShown } from "../sidebar/actions";
 import { useSeen } from "../sidebar/seen";
 import { useSpaces } from "../sidebar/spaces";
@@ -53,7 +52,7 @@ function paneWith(id: string | undefined): string | undefined {
 
 /**
  * A split's sessions together, each a block: its one tab bar over its parts, the chat and the tabs joined with it. The chat
- * last used (`active`, the hash's) is what the window's own parts act on: its toolbar and side stand here once, for it.
+ * last used (`active`, the hash's) is what the window's own parts act on: its side stands here once, for it.
  * `front` is the pane in use, that chat's or its tab's. A press or a key in another makes that one it.
  */
 function Panes({ split, active }: { split: Split; active: string }) {
@@ -178,7 +177,7 @@ function Panes({ split, active }: { split: Split; active: string }) {
               data-w={rect.w}
               data-h={rect.h}
               data-top={rect.y === 0 || undefined}
-              data-tools={(rect.y === 0 && !(side.shown && !side.narrow)) || undefined}
+              data-caption={(rect.y === 0 && !(side.shown && !side.narrow)) || undefined}
               data-rest={chat !== active || undefined}
               data-gone={out || undefined}
               data-new={!first.includes(chat) || undefined}
@@ -234,7 +233,6 @@ function Panes({ split, active }: { split: Split; active: string }) {
         })}
         {!held && !fills && gaps.filter((gap) => !gap.chat).map((gap) => divider(gap))}
       </div>
-      <SplitTools owner={active} />
       <Side owner={active} project={project} />
     </main>
   );
@@ -288,25 +286,6 @@ const TabGrip = ({ id, tab }: { id: string; tab: Tab }) => <Grip id={id} whole={
 
 /** What moves a part, or a session that is one part, from its top edge; the keyboard has the menus. */
 const Grip = ({ id, whole, title }: { id: string; whole: boolean; title: string }) => <div aria-hidden className="split-grip" onPointerDown={(event) => lift(event, { id, whole, title })} />;
-
-
-/** The window's toolbar over the split's end corner, for the chat last used; the strip under it leaves it its width. */
-function SplitTools({ owner }: { owner: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = box.current!;
-    const measure = () => el.parentElement!.setAttribute("data-tools-width", String(el.offsetWidth));
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    measure();
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div ref={box} className="split-toolbar absolute end-0 z-10 flex h-tab-bar items-center win:pe-caption">
-      <Toolbar key={owner} owner={owner} />
-    </div>
-  );
-}
 
 /** The gap between two nodes of a row or a column: dragged, it sizes both; `onSize` gets where it's held, 0 to 1 of the room it's in. `inner`: inside one session's block. */
 function Divider({ gap: { dir, x, y, w, h }, inner, onSize, onDone }: { gap: Rect & Pick<Gap, "dir">; inner: boolean; onSize: (to: number) => void; onDone: () => void }) {
