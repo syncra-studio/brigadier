@@ -220,6 +220,48 @@ pub(crate) fn read(
     opened(data, id, row, text, list, from)
 }
 
+/// Packs several `brigadier read` targets opened in order under one shared `CAP` page limit,
+/// stopping at the first target that does not fit and naming the remaining command.
+pub(crate) fn pack_many(
+    specs: &[String],
+    flag_tail: &str,
+    mut open_one: impl FnMut(&str, Option<&str>) -> Result<Value, Value>,
+) -> Result<Value, Value> {
+    let budget = crate::agent::CAP.saturating_sub(384);
+    let (mut out, mut items, mut remaining) = (String::new(), Vec::new(), Vec::new());
+    for (idx, raw) in specs.iter().enumerate() {
+        let (tid, tat) = match raw.split_once('#') {
+            Some((t, a)) => (t, Some(a)),
+            None => (raw.as_str(), None),
+        };
+        let one = open_one(tid, tat)?;
+        let chunk = one["text"].as_str().unwrap_or("").trim_end();
+        let sep = if out.is_empty() { 0 } else { 2 };
+        if idx > 0 && out.len() + sep + chunk.len() > budget {
+            remaining.extend(specs[idx..].iter().cloned());
+            break;
+        }
+        if sep > 0 {
+            out += "\n\n";
+        }
+        if chunk.len() > budget {
+            let cut = chunk.floor_char_boundary(budget);
+            out += &format!("{}…\n", &chunk[..cut]);
+        } else {
+            out += chunk;
+            out.push('\n');
+        }
+        items.push(one);
+    }
+    if !remaining.is_empty() {
+        out += &format!(
+            "\n[did not fit; run `brigadier read {}{flag_tail}`]\n",
+            remaining.join(" ")
+        );
+    }
+    Ok(json!({"ok": true, "items": items, "remaining": remaining, "text": out}))
+}
+
 /// What `read` opened, under a line naming the session's agent and project.
 pub(crate) fn opened(
     data: &Path,

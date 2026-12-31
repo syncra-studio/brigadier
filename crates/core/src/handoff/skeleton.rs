@@ -138,7 +138,7 @@ fn compact_start(spec: &Spec, ctx: &Context<'_>) -> Built {
     }
     out += &format!(
         "\nBefore anything else, you MUST run `brigadier now` — it holds where this session stands right now, the user's decisions, rules, answers and kept lines, your open to-dos, recent talk, and the last steps.\n\
-         For older talk or full records, use `brigadier search \"<1-3 words>\" --in {id}` or `brigadier read {id}#<n>` (`--raw` for full output); the newest word on a thing wins.\n\
+         For older talk or full records, use `brigadier search \"<1-3 words>\" --in {id}` or `brigadier read {id}#<n> [{id}#<m> ...]` (`--raw` on one ref for uncut output); the newest word on a thing wins.\n\
          Lost, back after a long wait, or after your CLI compacted: run `brigadier now` again.\n\
          Then carry on with the next step, as the same agent would have.\n"
     );

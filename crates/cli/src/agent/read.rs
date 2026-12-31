@@ -76,6 +76,49 @@ pub(crate) fn when(ms: u64) -> String {
     format!("{day}{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
+pub(super) fn run_all(
+    data: &Path,
+    me: &str,
+    id: &str,
+    at: Option<&str>,
+    call: &Call,
+    rows: &[Value],
+) -> Result<Value, Value> {
+    if call.extra.is_empty() {
+        let row = rows.iter().find(|r| r["id"] == id).cloned().unwrap_or_default();
+        return run(data, me, id, at, call, &row);
+    }
+    if call.value("--to").is_some() || call.has("--raw") || call.has("--note") {
+        return Err(refuse("Pass one reference with --to, --raw or --note."));
+    }
+    let first = match at {
+        Some(a) => format!("{id}#{a}"),
+        None => id.to_string(),
+    };
+    let mut specs = vec![first];
+    specs.extend(call.extra.iter().map(|s| (*s).to_string()));
+    let mut flag_tail = String::new();
+    for k in ["--around", "--last", "--limit"] {
+        if let Some(v) = call.value(k) {
+            flag_tail += &format!(" {k} {v}");
+        }
+    }
+    for k in ["--user", "--steps"] {
+        if call.has(k) {
+            flag_tail += &format!(" {k}");
+        }
+    }
+    crate::relay::pack_many(&specs, &flag_tail, |tid, tat| {
+        if core::check_id(tid).is_err() {
+            return Err(refuse(&format!("No session {tid:?}. `brigadier sessions` lists them.")));
+        }
+        let Some(row) = rows.iter().find(|r| r["id"] == tid) else {
+            return Err(refuse(&format!("No session {tid:?}. `brigadier sessions` lists them.")));
+        };
+        run(data, me, tid, tat, call, row)
+    })
+}
+
 pub(super) fn run(
     data: &Path,
     me: &str,

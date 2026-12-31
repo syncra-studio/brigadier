@@ -10,7 +10,7 @@ mod read;
 mod show;
 pub(crate) mod skills;
 
-pub(crate) use read::{archive, opened, read, sender};
+pub(crate) use read::{archive, opened, pack_many, read, sender};
 
 use brigadier_core::{self as core, library::described};
 use serde_json::{Value, json};

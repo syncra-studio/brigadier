@@ -9,6 +9,8 @@ use serde_json::Value;
 pub(super) struct Call<'a> {
     pub(super) cmd: &'a str,
     pub(super) id: Option<&'a str>,
+    /// Extra positional references for `brigadier read <ref1> <ref2> …`.
+    pub(super) extra: Vec<&'a str>,
     /// `send`'s message, after its id.
     pub(super) text: Option<&'a str>,
     pub(super) values: Vec<(&'a str, &'a str)>,
@@ -48,6 +50,7 @@ pub(super) fn parse(args: &[String], on: bool) -> Result<Call<'_>, Value> {
     let mut call = Call {
         cmd,
         id: None,
+        extra: vec![],
         text: None,
         values: vec![],
         flags: vec![],
@@ -68,6 +71,8 @@ pub(super) fn parse(args: &[String], on: bool) -> Result<Call<'_>, Value> {
         } else if cmd == "send" && call.id.is_some() && call.text.is_none() {
             // A message may start with a dash.
             call.text = Some(a);
+        } else if cmd == "read" && call.id.is_some() && !a.starts_with('-') {
+            call.extra.push(a);
         } else if a.starts_with('-') || call.id.is_some() {
             return Err(wrong(&format!("`brigadier {cmd}` doesn't take `{a}`.")));
         } else {

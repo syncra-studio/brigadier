@@ -95,7 +95,7 @@ pub(super) fn section(id: &str, p: &Past, listed: usize) -> String {
     }
     out += &format!(
         "- search anything (messages, worker reports, tool steps, tool outputs, errors): `brigadier search \"<1-3 words>\" --in {id}` (add `--from output|user|worker|agent` or `--file <path>` to narrow)\n\
-         - read any record or tool output uncut: `brigadier read {id}#<n> --raw`\n\
+         - read one or several records in one call: `brigadier read {id}#<n> {id}#<m>` (add `--raw` on one ref for uncut tool output)\n\
          - list all workers and sessions: `brigadier sessions --limit 100`\n\
          - full log range: {id}#{first} to {id}#{end}\n"
     );

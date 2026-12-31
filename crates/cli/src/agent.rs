@@ -341,10 +341,7 @@ pub fn run(
         "sessions" => call
             .number("--limit", 20, LIMIT_MOST)
             .map(|n| sessions::sessions(data, me, n, &rows(), call.value("--space"))),
-        "read" => {
-            let row = rows().into_iter().find(|r| r["id"] == id);
-            read::run(data, me, id, at, &call, &row.unwrap_or_default())
-        }
+        "read" => read::run_all(data, me, id, at, &call, &rows()),
         "wait" if id == me => Err(refuse("You can't wait for yourself.")),
         "wait" => workers::waited(data, me, id)
             .and_then(|ids| secs.map(|s| wait::wait(data, me, &ids, s, rows, here))),
