@@ -21,8 +21,10 @@ use std::path::Path;
 pub(crate) const NEXT_HEAD: &str = "\n## Next\n";
 pub(super) const FINISHED_HEAD: &str = "\n## Finished work\n";
 
-/// Maximum distinct promises listed (generous so open commitments aren't dropped).
-const MAX_PROMISES: usize = 30;
+/// Recent completed replies checked for promises even when no to-do list was written recently.
+const PROMISE_REPLIES: usize = 5;
+/// Most promise lines shown directly before folding older ones into a count + search pointer.
+const MAX_PROMISES: usize = 8;
 /// Maximum session-changed files shown outside git / outside the project folder.
 const MAX_CHANGED_OUTSIDE: usize = 25;
 /// Pasted attachment ceiling when showing the opening goal.
@@ -167,14 +169,19 @@ fn todo_split(f: &Fold, p: &Past) -> (String, String) {
     (open_sec, done_sec)
 }
 
-/// Unfulfilled promises from completed replies, newest first, deduplicated.
+/// Unfulfilled promises from recent completed replies (last `PROMISE_REPLIES` done replies, or
+/// since the to-do list was last written), newest first; older promises fold into one count line.
 fn promised(id: &str, p: &Past) -> String {
-    let said = (p.turns.iter().rev()).filter(|t| t.end == "done");
-    let said = said.filter_map(|t| p.entries.get(t.answer?));
+    let plan_key = p.plan.as_ref().map(|(at, _)| records::key(at));
+    let done: Vec<&crate::archive::Entry> = (p.turns.iter().rev())
+        .filter(|t| t.end == "done")
+        .filter_map(|t| p.entries.get(t.answer?))
+        .collect();
     let mut seen = std::collections::HashSet::new();
     let mut out = String::new();
-    let mut count = 0usize;
-    for e in said {
+    let (mut shown_n, mut older_n) = (0usize, 0usize);
+    for (ri, e) in done.iter().enumerate() {
+        let recent = ri < PROMISE_REPLIES || plan_key.is_some_and(|pk| records::key(&e.at) >= pk);
         let lines = e.text.lines().filter(|l| !l.starts_with('#'));
         for s in lines.flat_map(|l| l.split_inclusive(". ")) {
             let low = s.replace('\u{2019}', "'").to_lowercase();
@@ -186,14 +193,21 @@ fn promised(id: &str, p: &Past) -> String {
             }
             let clean = s.trim().trim_start_matches(['-', '*', '[', ']', ' ']);
             let shown = head(clean, 200);
-            if seen.insert(shown.to_lowercase()) {
+            if !seen.insert(shown.to_lowercase()) {
+                continue;
+            }
+            if recent && shown_n < MAX_PROMISES {
                 out += &format!("- {id}#{}: {shown}\n", e.at);
-                count += 1;
-                if count >= MAX_PROMISES {
-                    return out;
-                }
+                shown_n += 1;
+            } else {
+                older_n += 1;
             }
         }
+    }
+    if older_n > 0 {
+        out += &format!(
+            "- ({older_n} earlier promise lines omitted; `brigadier search \"I'll\" --in {id} --from agent` / `brigadier search \"I will\" --in {id} --from agent`)\n"
+        );
     }
     out
 }
