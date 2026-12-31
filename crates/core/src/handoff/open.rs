@@ -6,6 +6,7 @@ use crate::archive::Entry;
 use crate::{Spec, fold};
 use brigadier_frames::procs;
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// Where one of the session's own workers stands, by its record and results.
@@ -94,14 +95,12 @@ pub fn check_failed_line(text: &str) -> Option<&str> {
         .find(|l| l.starts_with("Checks: FAILED"))
 }
 
-/// Reasons a delivered, non-running worker is still open, built strictly from `worker.json` and
-/// its newest result record (no new records). A worker without a check and nothing to merge stays
-/// finished (returns empty string).
-pub(super) fn open_reason(
+fn open_reason(
     dir: &Path,
     how: &str,
     res: Option<&Value>,
     rec_state: &str,
+    failed_check: bool,
 ) -> String {
     let mut reasons: Vec<&str> = Vec::new();
     match how {
@@ -113,11 +112,7 @@ pub(super) fn open_reason(
         _ if res.is_none() && rec_state == "failed" => reasons.push("failed"),
         _ => {}
     }
-    if res
-        .and_then(|x| x["text"].as_str())
-        .and_then(check_failed_line)
-        .is_some()
-    {
+    if failed_check {
         reasons.push("check failed");
     }
     let link: Value = std::fs::read(dir.join("worker.json"))
@@ -140,12 +135,8 @@ pub(super) fn open_reason(
 /// Returns the set of earlier worker IDs whose failure/cut-off was explicitly superseded by a
 /// later retry worker (linked via `retry.retry_of` or `retry.chain` in `workers/<wid>.json`) that
 /// ended cleanly and landed/merged. Never guesses from titles or prose.
-pub(super) fn retry_solved(
-    records: &[Value],
-    clean_finished: &std::collections::HashSet<String>,
-) -> std::collections::HashSet<String> {
-    let mut parent_of: std::collections::HashMap<&str, (&str, &str)> =
-        std::collections::HashMap::new();
+fn retry_solved(records: &[Value], clean_finished: &HashSet<String>) -> HashSet<String> {
+    let mut parent_of: HashMap<&str, (&str, &str)> = HashMap::new();
     for r in records {
         if let Some(wid) = r["wid"].as_str() {
             let of = r["retry"]["retry_of"].as_str().unwrap_or("");
@@ -155,7 +146,7 @@ pub(super) fn retry_solved(
             }
         }
     }
-    let mut solved = std::collections::HashSet::new();
+    let mut solved = HashSet::new();
     for wid in clean_finished {
         let mut cur = wid.as_str();
         for _ in 0..16 {
@@ -172,6 +163,64 @@ pub(super) fn retry_solved(
         }
     }
     solved
+}
+
+/// Shared rule for both the hand-off and `brigadier sessions`: returns each non-active, delivered
+/// worker that ended with something left (failed check, unmerged commits, cut off, failed, limit,
+/// context full, refused — excluding failures solved by a linked clean retry) mapped to
+/// `(reason, failed_check_line)`. Workers without a check and nothing to merge are excluded.
+pub fn left_after_end(
+    parent_dir: &Path,
+    records: &[Value],
+    results: &[(String, Value)],
+    active: &HashSet<String>,
+) -> HashMap<String, (String, Option<String>)> {
+    let mut clean_finished = HashSet::new();
+    let mut left: HashMap<String, (String, Option<String>)> = HashMap::new();
+    for r in records {
+        let Some(wid) = r["wid"].as_str() else {
+            continue;
+        };
+        if active.contains(wid) || (r["review"]["switch"] == true && r["review"]["of"].is_string())
+        {
+            continue;
+        }
+        let res = newest(results, wid).map(|(_, x)| x);
+        let wdir = parent_dir.with_file_name(wid);
+        let how = res.map_or("finished", |x| ended(&wdir, x));
+        let check_line = res
+            .and_then(|x| x["text"].as_str())
+            .and_then(check_failed_line)
+            .map(str::to_string);
+        let reason = open_reason(
+            &wdir,
+            how,
+            res,
+            r["state"].as_str().unwrap_or(""),
+            check_line.is_some(),
+        );
+        if reason.is_empty() && how == "finished" && res.is_some() {
+            clean_finished.insert(wid.to_string());
+        } else if !reason.is_empty() {
+            left.insert(wid.to_string(), (reason, check_line));
+        }
+    }
+    let solved = retry_solved(records, &clean_finished);
+    left.retain(|wid, (reason, _)| !(solved.contains(wid) && !reason.contains("not merged")));
+    left
+}
+
+/// Same as `left_after_end`, reading `workers/` and `results/` for `parent_dir` directly.
+pub fn ended_with_left(
+    parent_dir: &Path,
+    active: &HashSet<String>,
+) -> HashMap<String, (String, Option<String>)> {
+    left_after_end(
+        parent_dir,
+        &records(parent_dir),
+        &results(parent_dir),
+        active,
+    )
 }
 
 /// How an input logged under `id` came out, by the session's fold and state; none while open. One

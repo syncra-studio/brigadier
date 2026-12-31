@@ -4,7 +4,7 @@
 use super::{CAP, LIMIT_MOST, ago, str_of};
 use brigadier_core as core;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub(super) fn sessions(
@@ -54,33 +54,46 @@ pub(super) fn sessions(
             .as_ref()
             .is_none_or(|s| r["space"] == *s || r["id"] == me)
     });
-    // How many it started, run now, are in review, wait, or finished but still open [D18].
-    let failed_checks = if mine.is_empty() {
-        HashMap::new()
-    } else {
-        crate::workers::standing::failed_checks(data, me)
-    };
+    // How many it started, run now, are in review, wait, or ended with something left [D18].
     let count = |p: &str| mine.values().filter(|w| w.starts_with(p)).count();
     let (running, review, waiting) = (count("running"), count("in review"), count("waiting"));
     let is_active_worker = |wid: &str, kind: &str| {
         matches!(kind, "working" | "needsYou" | "limit" | "paused")
             || mine.get(wid).is_some_and(|st| {
-                ["running", "queued", "in review", "waiting", "paused"]
-                    .iter()
-                    .any(|p| st.starts_with(p))
+                [
+                    "running",
+                    "queued",
+                    "in review",
+                    "reviewing",
+                    "waiting",
+                    "paused",
+                    "result pending",
+                    "result on its way",
+                    "result uncertain",
+                    "result dropped",
+                ]
+                .iter()
+                .any(|p| st.starts_with(p))
             })
     };
-    let still_open = rows
+    let active_ids: HashSet<String> = rows
         .iter()
-        .filter(|r| {
+        .filter_map(|r| {
             let wid = str_of(r, "id");
             let kind = r["worker"]["kind"].as_str().unwrap_or("");
-            mine.contains_key(wid)
-                && !is_active_worker(wid, kind)
-                && (matches!(kind, "doneNotMerged" | "failed") || failed_checks.contains_key(wid))
+            (mine.contains_key(wid) && is_active_worker(wid, kind)).then(|| wid.to_string())
         })
+        .collect();
+    let left_after = if mine.is_empty() {
+        HashMap::new()
+    } else {
+        core::handoff::ended_with_left(&core::session_dir(data, me), &active_ids)
+    };
+    let ended_left = left_after
+        .keys()
+        .filter(|wid| mine.contains_key(wid.as_str()))
         .count();
-    let counts = json!({"started": mine.len(), "running": running, "in_review": review, "waiting": waiting, "still_open": still_open});
+    let counts = json!({"started": mine.len(), "running": running, "in_review": review, "waiting": waiting, "ended_with_left": ended_left});
     let rank = |r: &Value| (r["id"] != me, !mine.contains_key(str_of(r, "id")));
     let newest = |r: &Value| std::cmp::Reverse(r["updated"].as_u64().unwrap_or(0));
     rows.sort_by_key(|r| (rank(r), newest(r)));
@@ -128,11 +141,11 @@ pub(super) fn sessions(
                     Some((_, Value::Bool(false))) => false.into(),
                     _ => Value::Null,
                 };
-                let kind = w["kind"].as_str().unwrap_or("");
-                if !is_active_worker(wid, kind)
-                    && let Some(line) = failed_checks.get(wid)
-                {
-                    s["checks"] = line.clone().into();
+                if let Some((reason, check_line)) = left_after.get(wid) {
+                    s["left"] = reason.clone().into();
+                    if let Some(line) = check_line {
+                        s["checks"] = line.clone().into();
+                    }
                 }
             }
             s
@@ -143,7 +156,10 @@ pub(super) fn sessions(
         let more = [
             (review, "in review"),
             (waiting, "waiting"),
-            (still_open, "finished, still open"),
+            (
+                ended_left,
+                "ended with something left (check whether you dealt with it since)",
+            ),
         ]
         .map(|(n, w)| (n > 0).then(|| format!(", {n} {w}")));
         head += &format!(

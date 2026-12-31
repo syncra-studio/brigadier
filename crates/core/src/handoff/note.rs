@@ -8,7 +8,7 @@ use crate::fold::Fold;
 
 /// Ceiling for the lower-priority finished-workers list; active/undelivered workers have no cap.
 const FINISHED_WORKERS: usize = 5_000;
-/// Most "Finished, but still open" workers listed in `## Running & waiting` before a count line.
+/// Most "Ended with something left" workers listed in `## Running & waiting` before a count line.
 const OPEN_FINISHED: usize = 8;
 /// The conversations the pointers name one by one.
 pub(super) const CONVERSATIONS: usize = 5;
@@ -102,14 +102,17 @@ pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past, line_cap: usize) ->
         }
     }
     if !open_fin_rows.is_empty() {
-        active += &format!("- Finished, but still open ({}):\n", open_fin_rows.len());
+        active += &format!(
+            "- Ended with something left ({}; check whether you dealt with it since):\n",
+            open_fin_rows.len()
+        );
         for r in open_fin_rows.iter().take(OPEN_FINISHED) {
             active += &format!("  {}", format_row(spec, r, line_cap));
         }
         let more_open = open_fin_rows.len().saturating_sub(OPEN_FINISHED);
         if more_open > 0 {
             active += &format!(
-                "  - ({more_open} more finished, still open; `brigadier sessions --limit 100` lists all)\n"
+                "  - ({more_open} more ended with something left; `brigadier sessions --limit 100` lists all)\n"
             );
         }
     }

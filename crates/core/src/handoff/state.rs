@@ -249,13 +249,12 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
     };
     let at = |r: Option<&Value>, k: &str| clock(r.and_then(|r| r[k].as_u64()).unwrap_or(0), p.end);
     let (mut rows, mut reviews) = (vec![], 0);
-    let mut clean_finished = std::collections::HashSet::new();
+    let mut active_ids = std::collections::HashSet::new();
     for (wid, title, s) in &mine {
         let (r, file) = (record(wid), open::newest(&results, wid));
         let res = file.map(|(_, x)| x);
         let dir = spec.dir.with_file_name(wid);
         let mut running = true;
-        let mut ended_how = "";
         let words = match s {
             Standing::Reviewing(of) => format!("review of {of}: reports to it, not you; running"),
             Standing::Working if stopped(wid) => {
@@ -307,7 +306,6 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 });
                 // How it ended, not only that it did (issue 3).
                 let how = res.map_or("finished", |x| open::ended(&dir, x));
-                ended_how = how;
                 let last = match (logged.or(took), res) {
                     (Some(ts), _) => {
                         format!("{how}, result delivered to you at {}", clock(ts, p.end))
@@ -351,15 +349,9 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
             .collect::<Vec<_>>()
             .join(" ");
         let undelivered = !running && words.contains("not delivered to you");
-        let reason = if !running && !undelivered && matches!(s, Standing::Back) {
-            let r_str = open::open_reason(&dir, ended_how, res, r["state"].as_str().unwrap_or(""));
-            if r_str.is_empty() && ended_how == "finished" {
-                clean_finished.insert(wid.clone());
-            }
-            r_str
-        } else {
-            String::new()
-        };
+        if running || undelivered || !matches!(s, Standing::Back) {
+            active_ids.insert(wid.clone());
+        }
         rows.push(Row {
             wid: wid.clone(),
             title: title.clone(),
@@ -367,13 +359,13 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
             said,
             running,
             undelivered,
-            open_reason: reason,
+            open_reason: String::new(),
         });
     }
-    let solved = open::retry_solved(&records, &clean_finished);
+    let left = open::left_after_end(&spec.dir, &records, &results, &active_ids);
     for row in &mut rows {
-        if solved.contains(&row.wid) && !row.open_reason.contains("not merged") {
-            row.open_reason.clear();
+        if let Some((reason, _)) = left.get(&row.wid) {
+            row.open_reason = reason.clone();
         }
     }
     (rows, reviews)
