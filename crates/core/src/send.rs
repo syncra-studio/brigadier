@@ -242,9 +242,17 @@ fn sent(
         let reason = if lost && !cut { "lost" } else { why };
         let built = match command {
             true => Err(io::Error::other("a command carries no hand-off")),
-            false => {
-                crate::handoff::build(spec, f, reason, &last, a.label(), &b, None, after, ahead)
-            }
+            false => crate::handoff::build_parts(
+                spec,
+                f,
+                reason,
+                &last,
+                a.label(),
+                &b,
+                None,
+                after,
+                ahead,
+            ),
         };
         match built {
             Ok(seed) => {

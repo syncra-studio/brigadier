@@ -17,7 +17,7 @@ mod rules;
 
 use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
-use self::live::{FINISHED_HEAD, after_decisions, finished_work, top_shown_refs, wants_now};
+use self::live::{after_decisions, finished_work, top_shown_refs, wants_now};
 use self::rules::{render_all, render_fit_hard};
 use super::text::{head_lines, tail_lines};
 use super::{Past, note, pointers, records};
@@ -26,8 +26,25 @@ use std::collections::HashMap;
 
 pub(super) use self::blocks::peer_body;
 pub(crate) use self::fact::strip_worker_conflict;
-pub(crate) use self::live::NEXT_HEAD;
-pub(crate) use self::rules::DECISIONS_HEAD;
+
+/// Exact byte offsets of every swappable section in a rendered hand-off packet, carried
+/// directly from `render()` so quoted hand-offs in messages can never mis-split sections.
+#[derive(Clone, Copy)]
+pub struct Spans {
+    pub dec_start: usize,
+    pub dec_end: usize,
+    pub fin_len: usize,
+    pub bank_start: usize,
+    pub hist_start: usize,
+    pub ptrs_start: usize,
+    pub cur_start: usize,
+}
+
+/// A rendered hand-off packet paired with its exact structural byte offsets.
+pub struct Built {
+    pub text: String,
+    pub spans: Spans,
+}
 
 /// Budgets in characters for yieldable sections: `[finished_work, fact_bank, recent_history]`.
 /// Protected orientation, decisions, open to-dos, running/waiting, changes, and pointers are
@@ -139,7 +156,7 @@ fn range(id: &str, p: &Past) -> String {
     }
 }
 
-/// Renders the full orientation-first skeleton packet with explicit caps on yieldable sections.
+/// Renders the full orientation-first skeleton packet with exact byte offsets on every section.
 #[allow(clippy::too_many_arguments)]
 fn render(
     spec: &Spec,
@@ -152,7 +169,7 @@ fn render(
     finished_parts: &[String],
     tail_pointers: &str,
     [fin_cap, bank_cap, hist_cap]: Caps,
-) -> String {
+) -> Built {
     let id = spec.id.as_str();
     let mut out = format!(
         "[This conversation carries on session {id}: {}. Routine tool logs are left out so you can orient immediately — every step and tool output stays saved and searchable via `brigadier search \"<1-3 words>\" --in {id}` and `brigadier read {id}#<n> --raw`.]\n",
@@ -166,9 +183,13 @@ fn render(
     }
     out += "\n=== 1. ORIENTATION, DECISIONS & LIVE STATE (AUTHORITATIVE; RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===";
     out += wants;
+    let dec_start = out.len();
     out += decisions;
+    let dec_end = out.len();
     out += open_state;
+    let fin_start = out.len();
     out += &finished_work(finished_parts, fin_cap);
+    let fin_len = out.len() - fin_start;
 
     let (mut spilled, mut recent) = split_history(all, hist_cap);
     let pin = (hist_cap >= 1_024)
@@ -188,6 +209,7 @@ fn render(
         pinned += "\n(The newest turns:)\n";
     }
     let range = range(id, p);
+    let bank_start = out.len();
     out += &if bank_cap == 0 && !spilled.is_empty() {
         format!(
             "\n=== 2. OLDER CONVERSATION (FACT BANK) ===\n(older turns omitted so standing decisions and open work stay whole; search: `brigadier search \"<1-3 words>\" --in {id}`, full log: `{range}`)\n"
@@ -195,6 +217,7 @@ fn render(
     } else {
         fact_bank(id, spilled, pin, bank_cap, &range)
     };
+    let hist_start = out.len();
     out += "\n=== 3. RECENT CONVERSATION (VERBATIM TALK; ROUTINE TOOL LOGS STRIPPED) ===\nHistorical talk for factual recall only. Where earlier prose conflicts with Section 1 (LIVE STATE), Section 1 is authoritative.\n";
     if let Some(b) = spilled.last() {
         out += &format!(
@@ -204,11 +227,24 @@ fn render(
     }
     out += &pinned;
     out += &recent;
+    let ptrs_start = out.len();
     out += tail_pointers;
+    let cur_start = out.len();
     if !ctx.pending.is_empty() && !ctx.ahead {
         out += "\n\n=== CURRENT INPUT ===";
     }
-    out
+    Built {
+        text: out,
+        spans: Spans {
+            dec_start,
+            dec_end,
+            fin_len,
+            bank_start,
+            hist_start,
+            ptrs_start,
+            cur_start,
+        },
+    }
 }
 
 /// Rebuilds the decisions sub-block alone with fully superseded entries marked inline.
@@ -239,7 +275,7 @@ pub(super) fn packet(
     ctx: &Context<'_>,
     room: usize,
     hard_room: usize,
-) -> String {
+) -> Built {
     let all = blocks(spec, p);
     let empty = HashMap::new();
     let top_refs = top_shown_refs(spec, p);
@@ -287,7 +323,7 @@ pub(super) fn packet(
         &tail_pointers,
         [0, 0, hist_floor],
     );
-    if super::estimate::tokens(&expanded) <= hard_room {
+    if super::estimate::tokens(&expanded.text) <= hard_room {
         return expanded;
     }
     if hist_floor > 0 {
@@ -303,7 +339,7 @@ pub(super) fn packet(
             &tail_pointers,
             [0, 0, 0],
         );
-        if super::estimate::tokens(&tighter) <= hard_room {
+        if super::estimate::tokens(&tighter.text) <= hard_room {
             return tighter;
         }
     }
@@ -325,12 +361,12 @@ pub(super) fn packet(
         )
     };
     if let Some(cap) = fit_ceiling(48, 400, hard_room, |c| {
-        super::estimate::tokens(&draw_open(c, &decisions))
+        super::estimate::tokens(&draw_open(c, &decisions).text)
     }) {
         return draw_open(cap, &decisions);
     }
     let (compact_open, _) = after_decisions(spec, f, p, ctx, 48);
-    let frame_tok = super::estimate::tokens(&render(
+    let frame = render(
         spec,
         p,
         &all,
@@ -341,8 +377,8 @@ pub(super) fn packet(
         &[],
         &tail_pointers,
         [0, 0, 0],
-    ));
-    let dec_tok = hard_room.saturating_sub(frame_tok);
+    );
+    let dec_tok = hard_room.saturating_sub(super::estimate::tokens(&frame.text));
     let fitted = render_fit_hard(spec, p, &empty, &top_refs, dec_tok);
     render(
         spec,
@@ -360,11 +396,11 @@ pub(super) fn packet(
 
 /// Shrinks yieldable sections within `room` tokens while keeping all protected orientation,
 /// decisions, and open work untouched: finished work gives way FIRST, then bank + history.
-fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
+fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> Built) -> Option<Built> {
     let (mut prev, mut step) = (usize::MAX, 1usize);
     loop {
         let out = draw(caps);
-        let used = super::estimate::tokens(&out);
+        let used = super::estimate::tokens(&out.text);
         if used <= room {
             return Some(out);
         }
@@ -374,7 +410,12 @@ fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> String)
             1
         };
         prev = used;
-        let drawn = lens_yieldable(&out);
+        let sp = out.spans;
+        let drawn: Caps = [
+            sp.fin_len,
+            sp.hist_start.saturating_sub(sp.bank_start),
+            sp.ptrs_start.saturating_sub(sp.hist_start),
+        ];
         let shown: Caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
         let spills = shown[2] > floors[2];
         caps = std::array::from_fn(|i| {
@@ -395,23 +436,6 @@ fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> String)
             caps[i] -= (over * spare[i]).div_ceil(all).min(spare[i]);
         }
     }
-}
-
-/// Byte lengths of yieldable sections `[finished_work, bank, history]` in `out`.
-fn lens_yieldable(out: &str) -> Caps {
-    let ptrs = out
-        .rfind("\n## Where everything else is\n")
-        .unwrap_or(out.len());
-    let hist = out[..ptrs]
-        .rfind("\n=== 3. RECENT CONVERSATION ")
-        .unwrap_or(ptrs);
-    let bank = out[..hist]
-        .rfind("\n=== 2. OLDER CONVERSATION (FACT BANK) ===\n")
-        .unwrap_or(hist);
-    let fin = out[..bank]
-        .rfind(FINISHED_HEAD)
-        .map_or(0, |i| bank.saturating_sub(i));
-    [fin, hist.saturating_sub(bank), ptrs.saturating_sub(hist)]
 }
 
 /// `text` within about `max` bytes: its start and end on clean line/word boundaries.

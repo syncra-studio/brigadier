@@ -18,8 +18,8 @@ use crate::{Spec, fold::Fold};
 use serde_json::Value;
 use std::path::Path;
 
-pub(crate) const NEXT_HEAD: &str = "\n## Next\n";
-pub(super) const FINISHED_HEAD: &str = "\n## Finished work\n";
+const NEXT_HEAD: &str = "\n## Next\n";
+const FINISHED_HEAD: &str = "\n## Finished work\n";
 
 /// Recent completed replies checked for promises even when no to-do list was written recently.
 const PROMISE_REPLIES: usize = 5;

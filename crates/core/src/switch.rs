@@ -121,7 +121,7 @@ pub fn switch(
         && (last_origin == "user" || last_origin.starts_with("peer:"));
     let same_model = !fresh && to.model.is_none_or(|m| run.model.as_deref() == Some(m));
     let (origin, text) = if fresh {
-        match crate::handoff::build(
+        match crate::handoff::build_parts(
             spec,
             f,
             why,
@@ -295,7 +295,7 @@ pub fn picked(
     };
     // The turn a held renewal serves, not its summary turn.
     let last = (crate::summary::served(f).or(f.last.clone())).unwrap_or_default();
-    let seed = crate::handoff::build(
+    let seed = crate::handoff::build_parts(
         spec,
         f,
         why,
@@ -351,7 +351,7 @@ pub fn forked(
         .map_or("the agent", |a| a.label());
     let last = (f.last.clone()).unwrap_or_else(|| json!({"ts": brigadier_frames::log::now_ms()}));
     let to = crate::rebirth::backend(spec, f);
-    let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text, alone)?;
+    let seed = crate::handoff::build_parts(spec, f, "forked", &last, from, to, None, text, alone)?;
     let account = f.accounts.get(to).map(String::as_str);
     let out = crate::handoff::helper::enhance(spec, f, a, run, account, None, seed, "forked", text);
     if out.stopped {

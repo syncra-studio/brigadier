@@ -300,6 +300,7 @@ pub(super) fn run_regime1(
     to_model: Option<&str>,
     choice: &HelperChoice,
     before_s: &str,
+    dec_span: (usize, usize),
     history_mid: &str,
     history_s: &str,
     after: &str,
@@ -362,11 +363,8 @@ pub(super) fn run_regime1(
     // a strictly newer shown message (printed with one explicit pointer line), preserving all
     // orientation and open-work blocks around `## Decisions...`.
     let mut before_owned = before_s.to_string();
-    if !idx.superseded.is_empty()
-        && let Some(dec_pos) = before_s.find(crate::handoff::skeleton::DECISIONS_HEAD)
-        && let Some(rel_next) = before_s[dec_pos..].rfind(crate::handoff::skeleton::NEXT_HEAD)
-    {
-        let next_pos = dec_pos + rel_next;
+    let (dec_pos, next_pos) = dec_span;
+    if !idx.superseded.is_empty() && dec_pos <= next_pos && next_pos <= before_s.len() {
         let pre = &before_s[..dec_pos];
         let post = &before_s[next_pos..];
         let empty = HashMap::new();

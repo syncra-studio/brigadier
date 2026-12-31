@@ -34,11 +34,6 @@ const REFRESH_SHOW_AFTER: Duration = Duration::from_millis(500);
 /// Poll interval for cooperative Stop / session-removal cancellation.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
-const BANK: &str = "\n=== 2. OLDER CONVERSATION (FACT BANK) ===\n";
-const HISTORY: &str = "\n=== 3. RECENT CONVERSATION ";
-const POINTERS: &str = "\n## Where everything else is\n";
-const CURRENT: &str = "\n\n=== CURRENT INPUT ===";
-
 /// Result of enhancing a hand-off packet.
 pub struct Outcome {
     pub packet: String,
@@ -203,26 +198,26 @@ pub fn enhance(
     run: &Run,
     account_id: Option<&str>,
     to_model: Option<&str>,
-    packet: String,
+    packet: super::skeleton::Built,
     why: &str,
     after: &str,
 ) -> Outcome {
     if !a.can_ask_once() {
         return Outcome {
-            packet,
+            packet: packet.text,
             stopped: false,
         };
     }
     let Some(set) = setting() else {
         return Outcome {
-            packet,
+            packet: packet.text,
             stopped: false,
         };
     };
     let watch = CancelWatch::start(&spec.dir, None);
     if watch.stop.load(Ordering::SeqCst) {
         return Outcome {
-            packet,
+            packet: packet.text,
             stopped: true,
         };
     }
@@ -250,13 +245,13 @@ pub fn enhance(
     );
     if watch.stop.load(Ordering::SeqCst) {
         return Outcome {
-            packet,
+            packet: packet.text,
             stopped: true,
         };
     }
     let Some(made) = made.transpose() else {
         return Outcome {
-            packet,
+            packet: packet.text,
             stopped: false,
         };
     };
@@ -264,7 +259,7 @@ pub fn enhance(
     row["fallback"] = made.is_err().into();
     let out = made.unwrap_or_else(|e| {
         row["error"] = upto(&e, 100).unwrap_or(&e).into();
-        packet
+        packet.text
     });
     if log_enabled() && spec.dir.join("session.json").is_file() {
         row["packet_tokens"] = tokens(&out).into();
@@ -358,21 +353,20 @@ fn swapped(
     run: &Run,
     account_id: Option<&str>,
     to_model: Option<&str>,
-    packet: &str,
+    packet: &super::skeleton::Built,
     after: &str,
     set: &str,
     stop: &AtomicBool,
     row: &mut Value,
 ) -> Result<Option<String>, String> {
-    let cut = (|| {
-        let p = packet.rfind(POINTERS).unwrap_or(packet.len());
-        let h = packet[..p].rfind(HISTORY)?;
-        let b = packet[..h].rfind(BANK)?;
-        Some((b, h, p))
-    })();
-    let (bank, history, ptrs) = cut.ok_or("the packet has no sections")?;
-    let (before_s, history_mid, history_s) =
-        (&packet[..bank], &packet[history..ptrs], &packet[history..]);
+    let sp = packet.spans;
+    let text = packet.text.as_str();
+    let (before_s, history_mid, history_s) = (
+        &text[..sp.bank_start],
+        &text[sp.hist_start..sp.ptrs_start],
+        &text[sp.hist_start..],
+    );
+    let cur_rel = sp.cur_start.saturating_sub(sp.hist_start);
 
     let mut helper_run = run.clone();
     if let Some(m) = to_model {
@@ -415,6 +409,7 @@ fn swapped(
             &choice,
             before_s,
             history_s,
+            cur_rel,
             after,
             &query,
             stop,
@@ -430,6 +425,7 @@ fn swapped(
         to_model,
         &choice,
         before_s,
+        (sp.dec_start, sp.dec_end),
         history_mid,
         history_s,
         after,
@@ -450,6 +446,7 @@ fn run_regime2(
     choice: &pick::HelperChoice,
     before_s: &str,
     history_s: &str,
+    cur_rel: usize,
     after: &str,
     query: &str,
     stop: &AtomicBool,
@@ -469,10 +466,7 @@ fn run_regime2(
     let rem_tok = eff_room.saturating_sub(base_tok);
     let room_bytes = keep::MAX_SEC2_BYTES.min(rem_tok.saturating_mul(3));
     let ret = preflight::retrieve(spec, a, run, choice, query, room_bytes, rem_tok, stop, row)?;
-    let (tail_before_cur, tail_cur) = match history_s.rfind(CURRENT) {
-        Some(pos) => (&history_s[..pos], &history_s[pos..]),
-        None => (history_s, ""),
-    };
+    let (tail_before_cur, tail_cur) = history_s.split_at(cur_rel.min(history_s.len()));
     let out = format!(
         "{before_s}{}{tail_before_cur}{}{tail_cur}",
         ret.section_2, ret.tail_check

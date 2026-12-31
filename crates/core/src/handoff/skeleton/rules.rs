@@ -23,8 +23,7 @@ const SHORT_REPLY: usize = 80;
 /// Tail of the preceding agent prompt quoted for a short user reply (chars).
 const REPLY_CTX: usize = 240;
 
-pub(crate) const DECISIONS_HEAD: &str =
-    "\n## Decisions, rules, card answers & kept lines in force\n";
+const DECISIONS_HEAD: &str = "\n## Decisions, rules, card answers & kept lines in force\n";
 
 const HEAD_NOTE: &str = "All user messages, lead/peer instructions, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
 Standing rules, decisions, corrections, and preferences remain in force; earlier answered one-off requests are historical context only.\n";

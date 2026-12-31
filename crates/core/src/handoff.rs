@@ -375,6 +375,23 @@ pub fn build(
     pending: &str,
     ahead: bool,
 ) -> io::Result<String> {
+    build_parts(spec, f, why, last, from, to, model, pending, ahead).map(|b| b.text)
+}
+
+/// Same as `build`, carrying exact section byte offsets so `helper::enhance` never splits on
+/// headings quoted inside user messages or briefs.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_parts(
+    spec: &Spec,
+    f: &Fold,
+    why: &str,
+    last: &Value,
+    from: &str,
+    to: &str,
+    model: Option<&str>,
+    pending: &str,
+    ahead: bool,
+) -> io::Result<skeleton::Built> {
     let p = past(spec)?;
     // A fork's to-do list is its source's, as it stood at the answer, till it writes its own.
     let theirs = (p.before.as_ref()).filter(|_| f.plan.written.is_none());
