@@ -44,15 +44,16 @@ pub(crate) fn results(dir: &Path) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// A worker's newest result and its file, not words to or from it while it runs (told, notice).
-/// Its own time: delivery rewrites a record, so its file's is no order (O50).
+/// A worker's newest finish/end result and its file, not words to or from it while it runs
+/// (`told`, `notice`, `shell`, `asks`, `board`). Its own time: delivery rewrites a record, so its
+/// file's is no order (O50).
 pub(crate) fn newest<'a>(results: &'a [(String, Value)], wid: &str) -> Option<&'a (String, Value)> {
     (results.iter())
         .filter(|(name, r)| {
             name.starts_with(&format!("{wid}."))
                 && r["how"]
                     .as_str()
-                    .is_some_and(|h| !["told", "notice", "shell"].contains(&h))
+                    .is_some_and(|h| !["told", "notice", "shell", "asks", "board"].contains(&h))
         })
         .max_by_key(|(_, r)| {
             (
