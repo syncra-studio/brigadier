@@ -1,7 +1,7 @@
 //! Agents' search over the archive's entries [D103].
 
 use super::db_err;
-use super::search::{CLOSE, OPEN, words};
+use super::search::{CLOSE, OPEN, clean_snippet, has_worker_furniture, words};
 use brigadier_core as core;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
@@ -36,6 +36,12 @@ fn build_match(q: &str, file: Option<&str>) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" AND "))
 }
 
+struct SplitResult {
+    hits: Vec<Value>,
+    talk_total: usize,
+    step_total: usize,
+}
+
 fn run_split(
     db: &Connection,
     expr: &str,
@@ -45,13 +51,30 @@ fn run_split(
     file: Option<&str>,
     only: Option<&[String]>,
     order: &str,
-) -> io::Result<(Vec<Value>, usize)> {
+) -> io::Result<SplitResult> {
     if from.is_some() {
+        let total = count_rows(db, expr, within, from, None, file, only)?;
         let hits = query(db, expr, raw_q, within, from, None, file, only, order, FOUND)?;
-        return Ok((hits, 0));
+        return Ok(SplitResult {
+            hits,
+            talk_total: total,
+            step_total: 0,
+        });
     }
-    let talk = query(db, expr, raw_q, within, None, Some(TALK_SQL), file, only, order, FOUND)?;
-    let step_total = count_rows(db, expr, within, Some(STEP_SQL), file, only)?;
+    let talk_total = count_rows(db, expr, within, None, Some(TALK_SQL), file, only)?;
+    let talk = query(
+        db,
+        expr,
+        raw_q,
+        within,
+        None,
+        Some(TALK_SQL),
+        file,
+        only,
+        order,
+        FOUND,
+    )?;
+    let step_total = count_rows(db, expr, within, None, Some(STEP_SQL), file, only)?;
     let step_lim = if talk.is_empty() {
         STEP_CAP_ALONE
     } else {
@@ -59,14 +82,28 @@ fn run_split(
     }
     .min(FOUND.saturating_sub(talk.len()));
     let steps = if step_lim > 0 && step_total > 0 {
-        query(db, expr, raw_q, within, None, Some(STEP_SQL), file, only, order, step_lim)?
+        query(
+            db,
+            expr,
+            raw_q,
+            within,
+            None,
+            Some(STEP_SQL),
+            file,
+            only,
+            order,
+            step_lim,
+        )?
     } else {
         vec![]
     };
-    let held_back = step_total.saturating_sub(steps.len());
     let mut hits = talk;
     hits.extend(steps);
-    Ok((hits, held_back))
+    Ok(SplitResult {
+        hits,
+        talk_total,
+        step_total,
+    })
 }
 
 fn find(
@@ -76,12 +113,12 @@ fn find(
     from: Option<&str>,
     file: Option<&str>,
     only: Option<&[String]>,
-) -> io::Result<(Vec<Value>, bool, usize)> {
-    let (all, held) = run_split(db, &words(q).join(" "), q, within, from, file, only, "ts DESC")?;
-    if !all.is_empty() || words(q).len() < 2 {
-        return Ok((all, false, held));
+) -> io::Result<(SplitResult, bool)> {
+    let all = run_split(db, &words(q).join(" "), q, within, from, file, only, "ts DESC")?;
+    if !all.hits.is_empty() || words(q).len() < 2 {
+        return Ok((all, false));
     }
-    let (any, held_any) = run_split(
+    let any = run_split(
         db,
         &words(q).join(" OR "),
         q,
@@ -91,7 +128,7 @@ fn find(
         only,
         "bm25(text)",
     )?;
-    Ok((any, true, held_any))
+    Ok((any, true))
 }
 
 /// `search`: talk hits first, then capped tool/output hits (all with `--from output|tool`),
@@ -141,11 +178,11 @@ pub fn found(
         file.as_deref(),
         tree.as_deref(),
     );
-    let (mut hits, closest, held_back) = match found {
+    let (mut res, closest) = match found {
         Ok(h) => h,
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
     };
-    if let Err(e) = newer_with(&db, &mut hits) {
+    if let Err(e) = newer_with(&db, &mut res.hits) {
         return json!({"ok": false, "error": e.to_string()});
     }
     let titles: std::collections::HashMap<&str, &str> = rows
@@ -162,68 +199,48 @@ pub fn found(
             .unwrap_or("Untitled")
             .to_string()
     };
-    let list: Vec<Value> = (hits.iter())
+    let list: Vec<Value> = (res.hits.iter())
         .map(|h| {
             let at = format!("{}#{}", h["id"].as_str().unwrap_or(""), h["at"].as_str().unwrap_or(""));
             json!({"ref": at, "session": h["id"], "title": title(&h["id"]), "from": h["from"], "ts": h["ts"],
                 "line": h["snippet"], "files": h["files"], "newer": h["newer"]})
         })
         .collect();
-    let held_note = (held_back > 0).then(|| {
-        let q_part = if words_q.trim().is_empty() {
-            String::new()
-        } else {
-            format!(" \"{}\"", words_q.trim().replace('"', "\\\""))
-        };
-        let in_part = within.as_deref().map_or(String::new(), |w| format!(" --in {w}"));
-        let file_part = file.as_deref().map_or(String::new(), |f| format!(" --file \"{f}\""));
-        format!(
-            "({held_back} tool/output matches held back; run `brigadier search{q_part}{in_part}{file_part} --from output` or `--from tool` to see all)\n"
-        )
-    });
-    let text = listed(&list, closest, within.is_some(), held_note.as_deref());
-    json!({"ok": true, "found": list, "closest": closest, "held_back": held_back, "text": text})
-}
-
-fn has_worker_furniture(s: &str) -> bool {
-    s.contains("If the user wrote nothing")
-        || s.contains("Measured by Brigadier:")
-        || s.contains("Ran on ")
-        || s.contains("Tick off on your to-do list")
-        || s.contains("Only you see this, never the user")
-        || s.contains(": nothing to merge")
-}
-
-/// Rebuilds a concise snippet from `clean_body` centered on the first query word when FTS5's
-/// snippet landed inside uniform worker report furniture.
-fn clean_snippet(body: &str, raw_q: &str, fallback: &str) -> Option<String> {
-    let cleaned = core::handoff::strip_worker_boilerplate(body);
-    let flat = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.is_empty() {
-        return None;
-    }
-    let lower = flat.to_lowercase();
-    let pos = raw_q
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .filter(|w| !w.is_empty())
-        .filter_map(|w| lower.find(&w))
-        .min();
-    if pos.is_none() && has_worker_furniture(fallback) {
-        return None;
-    }
-    let center = pos.unwrap_or(0);
-    let start = flat.floor_char_boundary(center.saturating_sub(60));
-    let end = flat.floor_char_boundary((start + 180).min(flat.len()));
-    let lead = if start > 0 { "…" } else { "" };
-    let tail = if end < flat.len() { "…" } else { "" };
-    Some(format!("{lead}{}{tail}", &flat[start..end]))
+    let cap = crate::agent::cap_for(data, me);
+    let q_part = if words_q.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" \"{}\"", words_q.trim().replace('"', "\\\""))
+    };
+    let in_part = within.as_deref().map_or(String::new(), |w| format!(" --in {w}"));
+    let file_part = file.as_deref().map_or(String::new(), |f| format!(" --file \"{f}\""));
+    let cmd_base = format!("brigadier search{q_part}{in_part}{file_part}");
+    let (text, talk_unshown, steps_unshown) = listed(
+        &list,
+        closest,
+        within.is_some(),
+        from.as_deref(),
+        res.talk_total,
+        res.step_total,
+        &cmd_base,
+        cap,
+    );
+    json!({
+        "ok": true,
+        "found": list,
+        "closest": closest,
+        "talk_not_shown": talk_unshown,
+        "steps_not_shown": steps_unshown,
+        "held_back": steps_unshown,
+        "text": text,
+    })
 }
 
 fn count_rows(
     db: &Connection,
     expr: &str,
     within: Option<&str>,
+    from: Option<&str>,
     src_clause: Option<&str>,
     file: Option<&str>,
     only: Option<&[String]>,
@@ -234,13 +251,14 @@ fn count_rows(
     let extra = src_clause.map_or(String::new(), |c| format!(" AND {c}"));
     let sql = format!(
         "SELECT COUNT(*) FROM text
-         WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2)
-         AND (?3 IS NULL OR id IN (SELECT value FROM json_each(?3))){extra}"
+         WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2) AND (?3 IS NULL OR src = ?3)
+         AND NOT (src = 'agent' AND trim(body) = 'NO_REPLY')
+         AND (?4 IS NULL OR id IN (SELECT value FROM json_each(?4))){extra}"
     );
     let n: i64 = db
         .query_row(
             &sql,
-            params![m, within, only.map(|o| json!(o).to_string())],
+            params![m, within, from, only.map(|o| json!(o).to_string())],
             |r| r.get(0),
         )
         .map_err(db_err)?;
@@ -302,10 +320,9 @@ fn query(
         if matches!(src, "worker" | "peer") {
             let snip = h["snippet"].as_str().unwrap_or("");
             if has_worker_furniture(snip) {
-                match clean_snippet(body, raw_q, snip) {
+                match clean_snippet(body, raw_q) {
                     Some(c) => h["snippet"] = c.into(),
-                    None if from.is_none() => continue,
-                    None => {}
+                    None => continue,
                 }
             }
         }
@@ -380,21 +397,31 @@ fn newer_with(db: &Connection, hits: &mut [Value]) -> io::Result<()> {
     Ok(())
 }
 
-/// `search`'s text for the agent: talk hits first, tool/output after and capped, held-back note at
-/// the end; omits repeated session title when `--in` scopes to one session [H-1].
-pub fn listed(list: &[Value], closest: bool, scoped: bool, held_note: Option<&str>) -> String {
+/// `search`'s text for the agent: talk hits first, tool/output/error capped after, truthful
+/// unshown counts for both talk and step/output hits, respecting the caller adapter's `cap`.
+#[allow(clippy::too_many_arguments)]
+fn listed(
+    list: &[Value],
+    closest: bool,
+    scoped: bool,
+    from: Option<&str>,
+    talk_total: usize,
+    step_total: usize,
+    cmd_base: &str,
+    cap: usize,
+) -> (String, usize, usize) {
     let head = "Nothing holds every word in one message. Closest, by any of the words, best match first:\n";
     let mut text = String::from(if closest { head } else { "" });
-    let footer_reserve = held_note.map_or(0, str::len) + 64;
-    let budget = crate::agent::CAP.saturating_sub(footer_reserve);
-    for line in (list.iter()).map(|h| {
+    let budget = cap.saturating_sub(320).max(512);
+    let (mut shown_talk, mut shown_steps) = (0usize, 0usize);
+    for h in list {
         let s = |k: &str| h[k].as_str().unwrap_or("").to_string();
-        let line = match (s("line"), s("files")) {
+        let line_body = match (s("line"), s("files")) {
             (l, f) if l.is_empty() => f,
             (l, _) => l,
         };
         let age = crate::agent::ago(h["ts"].as_u64().unwrap_or(0));
-        let (at, from, title) = (s("ref"), s("from"), s("title"));
+        let (at, src, title) = (s("ref"), s("from"), s("title"));
         let newer: Vec<String> = (h["newer"].as_array().into_iter().flatten())
             .map(|n| {
                 format!(
@@ -408,27 +435,55 @@ pub fn listed(list: &[Value], closest: bool, scoped: bool, held_note: Option<&st
             true => String::new(),
             false => format!("  newer: {}\n", newer.join(", ")),
         };
-        if scoped {
-            format!("{at} · {from} · {age}\n  {line}\n{newer}")
+        let entry = if scoped {
+            format!("{at} · {src} · {age}\n  {line_body}\n{newer}")
         } else {
-            format!("{at} · {from} · {age} · {title}\n  {line}\n{newer}")
-        }
-    }) {
+            format!("{at} · {src} · {age} · {title}\n  {line_body}\n{newer}")
+        };
         let room = budget.saturating_sub(text.len());
-        if line.len() >= room {
+        if entry.len() > room {
             let first = text.len() == if closest { head.len() } else { 0 };
             if first {
-                text.extend(line.chars().take(room / 4));
+                text.extend(entry.chars().take(room / 4));
+                if from.is_none() && matches!(src.as_str(), "tool" | "output" | "error") {
+                    shown_steps += 1;
+                } else {
+                    shown_talk += 1;
+                }
             }
             break;
         }
-        text += &line;
+        text += &entry;
+        if from.is_none() && matches!(src.as_str(), "tool" | "output" | "error") {
+            shown_steps += 1;
+        } else {
+            shown_talk += 1;
+        }
     }
     if list.is_empty() {
         text = "Nothing holds every word in one message. Try fewer words.\n".into();
     }
-    if let Some(note) = held_note {
-        text += note;
+    let talk_unshown = talk_total.saturating_sub(shown_talk);
+    let steps_unshown = step_total.saturating_sub(shown_steps);
+    let narrow = match (scoped, from.is_some()) {
+        (true, true) => "more words or --file <path>",
+        (true, false) => "--from user|agent|worker|peer, more words, or --file <path>",
+        (false, true) => "--in <id>, more words, or --file <path>",
+        (false, false) => "--in <id>, --from user|agent|worker|peer, or more words",
+    };
+    if let Some(f) = from {
+        if talk_unshown > 0 {
+            text += &format!("({talk_unshown} more {f} matches not shown; narrow with {narrow})\n");
+        }
+    } else {
+        if talk_unshown > 0 {
+            text += &format!("({talk_unshown} more talk matches not shown; narrow with {narrow})\n");
+        }
+        if steps_unshown > 0 {
+            text += &format!(
+                "({steps_unshown} tool/output/error matches not shown; run `{cmd_base} --from output`, `--from tool`, or `--from error` (up to {FOUND} each))\n"
+            );
+        }
     }
-    text
+    (text, talk_unshown, steps_unshown)
 }

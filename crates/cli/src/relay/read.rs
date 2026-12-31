@@ -35,6 +35,7 @@ pub(crate) fn archive(data: &Path, id: &str, steps: bool) -> Vec<core::archive::
 }
 
 /// `row` is the session's own index row: its agent and project head what's read.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn read(
     data: &Path,
     id: &str,
@@ -43,13 +44,14 @@ pub(crate) fn read(
     last: u64,
     user: bool,
     steps: bool,
+    cap: usize,
 ) -> Value {
     // A step's reference from a hand-off opens its whole output, from the log [D485].
     let dir = core::session_dir(data, id);
     if let Some((at, (tool, out))) = at.and_then(|at| Some((at, core::archive::output(&dir, at)?)))
     {
         let trimmed = out.trim_end();
-        let cap_lim = crate::agent::CAP.saturating_sub(512);
+        let cap_lim = cap.saturating_sub(512).max(1_024);
         let shown_out = if trimmed.len() <= cap_lim {
             trimmed.to_string()
         } else {
@@ -104,7 +106,7 @@ pub(crate) fn read(
             .iter()
             .map(|e| crate::agent::read::shown_entry(data, id, e, true))
             .collect();
-        let asked_cap = crate::agent::CAP.saturating_sub(1_024);
+        let asked_cap = cap.saturating_sub(1_024).max(1_024);
         if asked_text.len() > asked_cap {
             let cut = asked_text.floor_char_boundary(asked_cap);
             asked_text = format!(
@@ -128,7 +130,7 @@ pub(crate) fn read(
             };
             let hdr = format!("--- Context around {id}#{at} (oldest first{hint}) ---\n");
             let marker = format!("[... {id}#{at} shown above ...]\n\n");
-            let room = crate::agent::CAP.saturating_sub(text.len() + hdr.len() + marker.len() + 384);
+            let room = cap.saturating_sub(text.len() + hdr.len() + marker.len() + 384);
             if room >= 200 {
                 // Keep context closest to `#at` first, stopping each side at the first neighbour
                 // that does not fit (never skipping over a big neighbour to leave a silent hole).
@@ -220,22 +222,43 @@ pub(crate) fn read(
     opened(data, id, row, text, list, from)
 }
 
-/// Packs several `brigadier read` targets opened in order under one shared `CAP` page limit,
-/// stopping at the first target that does not fit and naming the remaining command.
+/// Packs several `brigadier read` targets opened in order under one shared `cap` page limit,
+/// printing one error line for any bad reference and continuing with the rest (failing only if
+/// none opened), and naming any overflow references with the command that opens them.
 pub(crate) fn pack_many(
     specs: &[String],
     flag_tail: &str,
+    cap: usize,
     mut open_one: impl FnMut(&str, Option<&str>) -> Result<Value, Value>,
 ) -> Result<Value, Value> {
-    let budget = crate::agent::CAP.saturating_sub(384);
+    let budget = cap.saturating_sub(384).max(1_024);
     let (mut out, mut items, mut remaining) = (String::new(), Vec::new(), Vec::new());
+    let (mut ok_count, mut first_err) = (0usize, None::<Value>);
     for (idx, raw) in specs.iter().enumerate() {
         let (tid, tat) = match raw.split_once('#') {
             Some((t, a)) => (t, Some(a)),
             None => (raw.as_str(), None),
         };
-        let one = open_one(tid, tat)?;
-        let chunk = one["text"].as_str().unwrap_or("").trim_end();
+        let (chunk_owned, item_val) = match open_one(tid, tat) {
+            Ok(one) if one["ok"] == true => {
+                ok_count += 1;
+                let c = one["text"].as_str().unwrap_or("").trim_end().to_string();
+                (c, one)
+            }
+            Ok(bad) | Err(bad) => {
+                let msg = bad["error"]
+                    .as_str()
+                    .unwrap_or("could not open reference");
+                if first_err.is_none() {
+                    first_err = Some(bad.clone());
+                }
+                (
+                    format!("[{raw}: {msg}]"),
+                    json!({"ref": raw, "ok": false, "error": msg}),
+                )
+            }
+        };
+        let chunk = chunk_owned.as_str();
         let sep = if out.is_empty() { 0 } else { 2 };
         if idx > 0 && out.len() + sep + chunk.len() > budget {
             remaining.extend(specs[idx..].iter().cloned());
@@ -251,7 +274,12 @@ pub(crate) fn pack_many(
             out += chunk;
             out.push('\n');
         }
-        items.push(one);
+        items.push(item_val);
+    }
+    if ok_count == 0 {
+        return Err(first_err.unwrap_or_else(|| {
+            crate::agent::refuse("None of the requested references could be opened.")
+        }));
     }
     if !remaining.is_empty() {
         out += &format!(

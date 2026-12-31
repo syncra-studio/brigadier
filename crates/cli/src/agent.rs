@@ -18,6 +18,7 @@ use crate::tabs::terminal;
 use crate::{models, peers, relay::mockup, workers};
 use brigadier_core::{self as core, standing::extensions};
 use call::{Call, parse};
+pub(crate) use call::{cap, cap_for, cap_to};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -292,17 +293,17 @@ pub fn run(
         {
             reply["ran"]["label"] = Value::Null;
         }
-        return finish(&call, reply);
+        return finish(data, me, &call, reply);
     }
     if call.cmd == "new" {
         let reply = new::new(data, me, call.id.unwrap_or(""), &value, &|f| call.has(f));
-        return finish(&call, reply);
+        return finish(data, me, &call, reply);
     }
     if call.cmd == "keep" {
-        return finish(&call, keep::run(data, me, call.id, &value));
+        return finish(data, me, &call, keep::run(data, me, call.id, &value));
     }
     if let Some(reply) = crate::relay::run(data, me, call.cmd, call.id, &value, &rows(), here) {
-        return finish(&call, reply);
+        return finish(data, me, &call, reply);
     }
     let takes_id = matches!(call.cmd, "read" | "send" | "wait" | "stop");
     let id = match (takes_id, call.id) {
@@ -320,6 +321,7 @@ pub fn run(
         _ => (id, None),
     };
     if !id.is_empty()
+        && !(call.cmd == "read" && !call.extra.is_empty())
         && (core::check_id(id).is_err() || !wait::listed(data, id, rows))
         && !(call.cmd == "wait" && core::check_id(id).is_ok() && wait::making(data, me, id))
     {
@@ -374,11 +376,12 @@ pub fn run(
         }
         _ => Ok(self::models(data, me)),
     };
-    finish(&call, reply.unwrap_or_else(|e| e))
+    finish(data, me, &call, reply.unwrap_or_else(|e| e))
 }
 
-/// A reply as asked: JSON without its text, unless words are all it says, or its text capped.
-fn finish(call: &Call, mut reply: Value) -> Value {
+/// A reply as asked: JSON without its text, unless words are all it says, or its text capped
+/// to the smaller of `CAP` and the caller adapter's `shell_output_bytes()` (`now` paginates itself).
+fn finish(data: &Path, me: &str, call: &Call, mut reply: Value) -> Value {
     let words = (reply.as_object()).is_some_and(|o| o.keys().all(|k| k == "ok" || k == "text"));
     if call.has("--json") {
         if let Some(o) = reply.as_object_mut().filter(|_| !words) {
@@ -386,21 +389,14 @@ fn finish(call: &Call, mut reply: Value) -> Value {
         }
     } else if reply["ok"] == true {
         let text = reply["text"].as_str().unwrap_or("");
-        reply = json!({"ok": true, "text": if call.cmd == "now" { text.to_string() } else { cap(text) }});
+        let out = if call.cmd == "now" {
+            text.to_string()
+        } else {
+            cap_to(text, cap_for(data, me))
+        };
+        reply = json!({"ok": true, "text": out});
     }
     reply
-}
-
-/// Cuts text to the cap from its start, so the newest lines stay.
-pub(crate) fn cap(text: &str) -> String {
-    if text.len() <= CAP {
-        return text.to_string();
-    }
-    let from = text.ceil_char_boundary(text.len() - CAP);
-    format!(
-        "[cut: the first {from} bytes; ask for less]\n{}",
-        &text[from..]
-    )
 }
 
 /// `ms` as its local time and its age: "21:13 (16h ago)", "29 Nov 19:47 (2d ago)".

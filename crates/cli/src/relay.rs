@@ -345,8 +345,9 @@ pub(crate) fn skill(data: &Path, me: &str, name: Option<&str>, args: &str) -> Va
         // shortcut: thousands of names still pass the cap; page the list if a library gets there.
         let yours = all.iter().take_while(|k| k["yours"] == true).count();
         let foot = format!("{FOOT}{}.", if runs { RUNS } else { "" });
+        let cap = crate::agent::cap_for(data, me);
         for described in [yours, 0] {
-            if text.len() + foot.len() > crate::agent::CAP {
+            if text.len() + foot.len() > cap {
                 let (yours, rest) = list.split_at(described);
                 let names: Vec<String> = rest.iter().map(name).collect();
                 text = format!(

@@ -2,7 +2,7 @@
 //! in pages under the reply cap, each ending with the command for the next, and any record whole to
 //! a file of the reader's own.
 
-use super::{CAP, Call, LAST_MOST, refuse};
+use super::{Call, LAST_MOST, cap_for, refuse};
 use crate::relay::{archive, opened, sender};
 use brigadier_core::{self as core, archive::Entry};
 use serde_json::{Value, json};
@@ -84,9 +84,10 @@ pub(super) fn run_all(
     call: &Call,
     rows: &[Value],
 ) -> Result<Value, Value> {
+    let cap = cap_for(data, me);
     if call.extra.is_empty() {
         let row = rows.iter().find(|r| r["id"] == id).cloned().unwrap_or_default();
-        return run(data, me, id, at, call, &row);
+        return run(data, me, id, at, call, &row, cap);
     }
     if call.value("--to").is_some() || call.has("--raw") || call.has("--note") {
         return Err(refuse("Pass one reference with --to, --raw or --note."));
@@ -108,14 +109,14 @@ pub(super) fn run_all(
             flag_tail += &format!(" {k}");
         }
     }
-    crate::relay::pack_many(&specs, &flag_tail, |tid, tat| {
+    crate::relay::pack_many(&specs, &flag_tail, cap, |tid, tat| {
         if core::check_id(tid).is_err() {
             return Err(refuse(&format!("No session {tid:?}. `brigadier sessions` lists them.")));
         }
         let Some(row) = rows.iter().find(|r| r["id"] == tid) else {
             return Err(refuse(&format!("No session {tid:?}. `brigadier sessions` lists them.")));
         };
-        run(data, me, tid, tat, call, row)
+        run(data, me, tid, tat, call, row, cap)
     })
 }
 
@@ -126,6 +127,7 @@ pub(super) fn run(
     at: Option<&str>,
     call: &Call,
     row: &Value,
+    cap: usize,
 ) -> Result<Value, Value> {
     // A worker reads only its own session tree [D65 Q6].
     if let Some(no) = crate::workers::outside(data, me, id) {
@@ -133,8 +135,8 @@ pub(super) fn run(
     }
     let (user, steps) = (call.has("--user"), call.has("--steps"));
     let reply = match (at, call.value("--to"), call.has("--raw")) {
-        (None, None, false) if call.has("--note") => note(data, me, id),
-        (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user, steps)),
+        (None, None, false) if call.has("--note") => note(data, me, id, cap),
+        (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user, steps, cap)),
         (Some(at), None, true) => Ok(raw(data, me, id, at)),
         (None, Some(_), _) => Err(refuse(
             "--to reads a range from a reference: brigadier read <id>#<from> --to <to>.",
@@ -145,7 +147,7 @@ pub(super) fn run(
         (_, Some(_), true) => Err(refuse("--raw takes one reference, not a range.")),
         (Some(_), None, false) => call
             .number("--around", 3, LAST_MOST)
-            .map(|n| crate::relay::read(data, id, row, at, n, user, steps)),
+            .map(|n| crate::relay::read(data, id, row, at, n, user, steps, cap)),
         // `--limit`, as `sessions` takes it, reads as `--last`.
         (None, None, false)
             if call.value("--last").is_some() && call.value("--limit").is_some() =>
@@ -162,7 +164,7 @@ pub(super) fn run(
                 10,
                 LAST_MOST,
             )
-            .map(|n| crate::relay::read(data, id, row, at, n, user, steps)),
+            .map(|n| crate::relay::read(data, id, row, at, n, user, steps, cap)),
     };
     // Your own worker's session says where it stands: a report in it may not have reached you [D26].
     // Last, by its last message, so the cap, which cuts from the start, keeps it.
@@ -201,6 +203,7 @@ fn range(
     to: &str,
     user: bool,
     steps: bool,
+    cap: usize,
 ) -> Value {
     // In log order: a fork's inherited lines, then its own frames; either end need not be an entry.
     let key = |r: &str| match r.strip_prefix('i') {
@@ -225,7 +228,7 @@ fn range(
         (false, false) => "",
     };
     // Room for the heading and the next page's line.
-    let page = CAP - 512;
+    let page = cap.saturating_sub(512).max(1_024);
     let (mut text, mut list, mut next) = (String::new(), vec![], None);
     let picked: Vec<&Entry> = (all.iter().filter(within))
         .filter(|e| !user || e.from == "user")
@@ -307,7 +310,7 @@ fn start(s: &str, max: usize) -> &str {
 
 /// The hand-off a renewal would send now, from the same records: every fact it carries, fresh. Over
 /// the cap, its head (where things stand) is printed and the whole goes to the reader's `tmp/`.
-fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
+fn note(data: &Path, me: &str, id: &str, cap: usize) -> Result<Value, Value> {
     let built = core::load(data, id).and_then(|spec| {
         let f = core::fold(&spec.dir, true)?.fold;
         core::handoff::renewal(
@@ -320,7 +323,7 @@ fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
     });
     let note = built.map_err(|e| refuse(&format!("{id}'s note can't be built: {e}")))?;
     // Room under the cap for the worker line `run` adds.
-    let head = super::CAP - 512;
+    let head = cap.saturating_sub(512).max(1_024);
     if note.len() <= head {
         return Ok(json!({"ok": true, "text": note, "note": note}));
     }

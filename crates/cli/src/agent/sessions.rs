@@ -1,7 +1,7 @@
 //! `brigadier sessions`: the caller's own state in one line, its workers counted and each one's
 //! outcome, then the other sessions; a reviewer is a line under its worker [B-2, D23, D29, D46, D48].
 
-use super::{CAP, LIMIT_MOST, ago, str_of};
+use super::{LIMIT_MOST, ago, cap_for, str_of};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -200,7 +200,7 @@ pub(super) fn sessions(
     own.sort();
     head += &own.concat();
     // The cap cuts from the start: rows that don't fit go, never your line and the counts.
-    let (mut room, mut text) = (CAP.saturating_sub(head.len() + 300), head);
+    let (mut room, mut text) = (cap_for(data, me).saturating_sub(head.len() + 300), head);
     let mut cut = 0;
     // A chat's space shows once there's more than one.
     let names: HashMap<&str, &str> = (saved.spaces.iter())

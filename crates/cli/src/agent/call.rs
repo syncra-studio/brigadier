@@ -39,6 +39,41 @@ impl Call<'_> {
     }
 }
 
+/// Cuts text to `limit` bytes from its start, so the newest lines stay and total fits `<= limit`.
+pub(crate) fn cap_to(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_string();
+    }
+    let body = limit.saturating_sub(64).max(256);
+    let from = text.ceil_char_boundary(text.len() - body);
+    format!(
+        "[cut: the first {from} bytes; ask for less]\n{}",
+        &text[from..]
+    )
+}
+
+/// Cuts text to the default `CAP` from its start.
+pub(crate) fn cap(text: &str) -> String {
+    cap_to(text, super::CAP)
+}
+
+/// Caller's effective output byte cap: the smaller of `CAP` (16 KiB) and the caller session's
+/// adapter shell output limit (`Adapter::shell_output_bytes()`), so Antigravity's 9,500 B ceiling
+/// holds uniformly across `read`, `search`, `pack_many`, `sessions`, and every other command.
+pub(crate) fn cap_for(data: &std::path::Path, me: &str) -> usize {
+    let adapter_cap = brigadier_core::load(data, me)
+        .ok()
+        .and_then(|spec| {
+            let b = brigadier_core::fold(&spec.dir, true)
+                .ok()
+                .map(|f| brigadier_core::rebirth::backend(&spec, &f.fold).to_string())
+                .unwrap_or(spec.backend);
+            brigadier_core::adapters::get(&b).map(|a| a.shell_output_bytes())
+        })
+        .unwrap_or(super::CAP);
+    super::CAP.min(adapter_cap)
+}
+
 /// Checks a call against the allowlist: a known command, only its own flags, at most one id.
 /// `on`: whether Routing is.
 pub(super) fn parse(args: &[String], on: bool) -> Result<Call<'_>, Value> {

@@ -96,3 +96,36 @@ fn hit(id: String, marked: &str) -> Value {
     }
     json!({"id": id, "snippet": snippet, "at": at})
 }
+
+pub(super) fn has_worker_furniture(s: &str) -> bool {
+    s.contains("If the user wrote nothing")
+        || s.contains("Measured by Brigadier:")
+        || s.contains("Ran on ")
+        || s.contains("Tick off on your to-do list")
+        || s.contains("Only you see this, never the user")
+        || s.contains(": nothing to merge")
+}
+
+/// Rebuilds a concise snippet from `body` after stripping uniform worker furniture, centered on
+/// the first query word (or from the start when no literal token matches). Never drops a hit
+/// unless the cleaned text itself is empty.
+pub(super) fn clean_snippet(body: &str, raw_q: &str) -> Option<String> {
+    let cleaned = brigadier_core::handoff::strip_worker_boilerplate(body);
+    let flat = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.is_empty() {
+        return None;
+    }
+    let lower = flat.to_lowercase();
+    let center = raw_q
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .filter(|w| !w.is_empty())
+        .filter_map(|w| lower.find(&w))
+        .min()
+        .unwrap_or(0);
+    let start = flat.floor_char_boundary(center.saturating_sub(60));
+    let end = flat.floor_char_boundary((start + 180).min(flat.len()));
+    let lead = if start > 0 { "…" } else { "" };
+    let tail = if end < flat.len() { "…" } else { "" };
+    Some(format!("{lead}{}{tail}", &flat[start..end]))
+}
