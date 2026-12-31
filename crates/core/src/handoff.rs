@@ -21,6 +21,7 @@ mod room;
 pub use now::now;
 pub use open::{Standing, ended_with_left, settled, workers};
 pub use room::remember;
+pub use skeleton::strip_worker_boilerplate;
 pub mod skeleton;
 mod skills;
 mod state;

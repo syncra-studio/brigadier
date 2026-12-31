@@ -43,7 +43,7 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
         "read" => (
             include_str!("agent/read.txt"),
             &["--last", "--limit", "--around", "--to"],
-            &["--user", "--raw", "--note"],
+            &["--user", "--raw", "--note", "--steps"],
         ),
         "send" => (
             include_str!("agent/send.txt"),

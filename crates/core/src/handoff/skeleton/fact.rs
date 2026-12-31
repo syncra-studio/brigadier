@@ -28,7 +28,7 @@ fn worker_footer(t: &str) -> bool {
 /// Strips Brigadier's uniform report furniture (conflict banners, `Ran on`, `Measured by Brigadier`,
 /// `nothing to merge`, wake footers, and footer lines) from worker reports while keeping Checks,
 /// merge state, branch, commits, Reviewed, and all worker words verbatim.
-pub(crate) fn strip_worker_boilerplate(text: &str) -> String {
+pub fn strip_worker_boilerplate(text: &str) -> String {
     let text = text.replace(crate::fold::WAKE, "");
     let mut out = Vec::new();
     let (mut in_words, mut prev_blank, mut in_conflict) = (false, true, false);

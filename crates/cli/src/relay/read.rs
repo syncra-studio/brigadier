@@ -42,16 +42,26 @@ pub(crate) fn read(
     at: Option<&str>,
     last: u64,
     user: bool,
+    steps: bool,
 ) -> Value {
     // A step's reference from a hand-off opens its whole output, from the log [D485].
     let dir = core::session_dir(data, id);
     if let Some((at, (tool, out))) = at.and_then(|at| Some((at, core::archive::output(&dir, at)?)))
     {
-        // The text is cut once, from its start, as any reply's; the JSON's copy here.
-        let text = format!("[{id}#{at} output of {tool}]\n{}\n", out.trim_end());
-        let out = crate::agent::cap(out.trim_end());
+        let trimmed = out.trim_end();
+        let cap_lim = crate::agent::CAP.saturating_sub(512);
+        let shown_out = if trimmed.len() <= cap_lim {
+            trimmed.to_string()
+        } else {
+            let cut = trimmed.floor_char_boundary(cap_lim);
+            format!(
+                "{}…\n[cut: `brigadier read {id}#{at} --raw` writes it whole]",
+                &trimmed[..cut]
+            )
+        };
+        let text = format!("[{id}#{at} output of {tool}]\n{shown_out}\n");
         let list = vec![
-            json!({"ref": format!("{id}#{at}"), "from": format!("output of {tool}"), "text": out, "files": []}),
+            json!({"ref": format!("{id}#{at}"), "from": format!("output of {tool}"), "text": shown_out, "files": []}),
         ];
         return opened(data, id, row, text, list, 0);
     }
@@ -71,27 +81,103 @@ pub(crate) fn read(
     if user {
         all.retain(|e| e.from == "user");
     }
-    // Around a reference: `last` entries on each side of it.
-    let (from, to) = match at {
-        Some(at) => {
-            let Some(i) = all.iter().position(|e| e.at == at) else {
-                return crate::agent::refuse(&format!(
-                    "{id} has no #{at}. `brigadier search` gives references."
-                ));
-            };
-            let j = all.iter().rposition(|e| e.at == at).unwrap_or(i);
-            (
-                i.saturating_sub(last as usize),
-                (j + 1 + last as usize).min(all.len()),
-            )
+    // Filter out silent `NO_REPLY` agent entries unless it is the exact reference asked for.
+    all.retain(|e| {
+        at == Some(e.at.as_str()) || !(e.from == "agent" && core::fold::no_words(&e.text))
+    });
+    if let Some(at) = at {
+        let Some(i) = all.iter().position(|e| e.at == at) else {
+            return crate::agent::refuse(&format!(
+                "{id} has no #{at}. `brigadier search` gives references."
+            ));
+        };
+        let j = all.iter().rposition(|e| e.at == at).unwrap_or(i);
+        let from = i.saturating_sub(last as usize);
+        let to = (j + 1 + last as usize).min(all.len());
+        let asked_slice = &all[i..=j];
+        let before_slice = &all[from..i];
+        let after_slice = &all[j + 1..to];
+
+        // Asked record FIRST and WHOLE (never buried behind neighbouring tool output, never cut
+        // from the start by `agent::cap`).
+        let mut asked_text: String = asked_slice
+            .iter()
+            .map(|e| crate::agent::read::shown_entry(data, id, e, true))
+            .collect();
+        let asked_cap = crate::agent::CAP.saturating_sub(1_024);
+        if asked_text.len() > asked_cap {
+            let cut = asked_text.floor_char_boundary(asked_cap);
+            asked_text = format!(
+                "{}…\n[cut: `brigadier read {id}#{at} --raw` writes it whole]\n\n",
+                &asked_text[..cut]
+            );
         }
-        None => (all.len().saturating_sub(last as usize), all.len()),
-    };
-    let shown = &all[from..to];
+
+        let mut text = asked_text;
+        let has_ctx = !before_slice.is_empty() || !after_slice.is_empty();
+        if has_ctx {
+            let any_step = !steps
+                && before_slice
+                    .iter()
+                    .chain(after_slice)
+                    .any(|e| matches!(e.from, "tool" | "error"));
+            let hint = if any_step {
+                "; --steps for full tool steps"
+            } else {
+                ""
+            };
+            let hdr = format!("--- Context around {id}#{at} (oldest first{hint}) ---\n");
+            let marker = format!("[... {id}#{at} shown above ...]\n\n");
+            let room = crate::agent::CAP.saturating_sub(text.len() + hdr.len() + marker.len() + 384);
+            if room >= 200 {
+                // Keep context closest to `#at` first, alternating before/after so neither side
+                // starves and total stays strictly under `CAP`.
+                let mut before_kept: Vec<String> = Vec::new();
+                let mut after_kept: Vec<String> = Vec::new();
+                let mut used = 0usize;
+                let max_pairs = before_slice.len().max(after_slice.len());
+                for k in 0..max_pairs {
+                    if let Some(e) = before_slice.len().checked_sub(1 + k).and_then(|x| before_slice.get(x)) {
+                        let s = crate::agent::read::shown_entry(data, id, e, steps);
+                        if used + s.len() <= room {
+                            used += s.len();
+                            before_kept.push(s);
+                        }
+                    }
+                    if let Some(e) = after_slice.get(k) {
+                        let s = crate::agent::read::shown_entry(data, id, e, steps);
+                        if used + s.len() <= room {
+                            used += s.len();
+                            after_kept.push(s);
+                        }
+                    }
+                }
+                before_kept.reverse();
+                if !before_kept.is_empty() || !after_kept.is_empty() {
+                    text += &hdr;
+                    for s in before_kept {
+                        text += &s;
+                    }
+                    text += &marker;
+                    for s in after_kept {
+                        text += &s;
+                    }
+                }
+            }
+        }
+        let shown = &all[from..to];
+        let list: Vec<Value> = (shown.iter())
+            .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": e.text, "files": crate::agent::read::files(data, id, e)}))
+            .collect();
+        return opened(data, id, row, text, list, from);
+    }
+
+    let from = all.len().saturating_sub(last as usize);
+    let shown = &all[from..];
     let mut text: String = (shown.iter())
-        .map(|e| crate::agent::read::shown(data, id, e))
+        .map(|e| crate::agent::read::shown_entry(data, id, e, steps))
         .collect();
-    if from > 0 && at.is_none() {
+    if from > 0 {
         let flag = if user { " --user" } else { "" };
         let (want, most) = (last + from as u64, crate::agent::LAST_MOST);
         let n = want.min(most);
