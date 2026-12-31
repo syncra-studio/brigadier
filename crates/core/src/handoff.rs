@@ -77,8 +77,10 @@ struct Past {
     checked: std::collections::HashSet<usize>,
     /// Steps whose side effect can't be known statically (`python3`, `node`, etc.).
     uncertain: std::collections::HashSet<usize>,
-    /// Compact `(label, omitted_part_count)` of the changing or uncertain part(s), by entry index.
-    step_summary: std::collections::HashMap<usize, (String, usize)>,
+    /// Compact `(label, omitted_part_count)` of the changing part(s) of a shell step.
+    step_changed: std::collections::HashMap<usize, (String, usize)>,
+    /// Compact `(label, omitted_part_count)` of the unknown-effect part(s) of a shell step.
+    step_uncertain: std::collections::HashMap<usize, (String, usize)>,
 }
 
 fn past(spec: &Spec) -> io::Result<Past> {
@@ -295,11 +297,17 @@ fn past(spec: &Spec) -> io::Result<Past> {
             }
             if entry.is_some() {
                 let idx = merge.unwrap_or(before);
-                let (eff, sum) = shell::classify(item);
-                if let Some(s) = sum {
-                    p.step_summary.insert(idx, s);
+                let c = shell::classify(item);
+                if let Some(s) = c.changed {
+                    p.step_changed.insert(idx, s);
                 }
-                match eff {
+                if let Some(s) = c.uncertain {
+                    p.step_uncertain.insert(idx, s);
+                    if c.effect != shell::Effect::Check {
+                        p.uncertain.insert(idx);
+                    }
+                }
+                match c.effect {
                     shell::Effect::Changed => {
                         p.changed.insert(idx);
                     }

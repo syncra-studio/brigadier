@@ -256,24 +256,30 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                 continue;
             }
             if Some(i) != last_check_idx && e.files.is_empty() {
-                let (label, more) = p
-                    .step_summary
-                    .get(&i)
-                    .cloned()
-                    .unwrap_or_else(|| (cmd_label(cwd, e), 0));
                 let extra = |n: usize, noun: &str| match n {
                     0 => String::new(),
                     1 => format!(" (+1 more {noun} part)"),
                     n => format!(" (+{n} more {noun} parts)"),
                 };
                 if p.changed.contains(&i) && p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done") {
+                    let (label, more) = p
+                        .step_changed
+                        .get(&i)
+                        .cloned()
+                        .unwrap_or_else(|| (cmd_label(cwd, e), 0));
                     let note = extra(more, "changing");
                     let line = format!(
                         "- Already ran in this unfinished turn (do not repeat): `{label}`{note} [ref: {id}#{}]\n",
                         e.at
                     );
                     g4_ran.push((format!("ran:{label}{note}"), line, e.at.clone()));
-                } else if p.uncertain.contains(&i) {
+                }
+                if p.uncertain.contains(&i) {
+                    let (label, more) = p
+                        .step_uncertain
+                        .get(&i)
+                        .cloned()
+                        .unwrap_or_else(|| (cmd_label(cwd, e), 0));
                     let note = extra(more, "unknown-effect");
                     if let Some((why_err, err_at)) = uncertain_err.get(&i) {
                         let line = format!(

@@ -348,34 +348,52 @@ fn join_parts(parts: &[String], cap: usize) -> Option<(String, usize)> {
     Some((out, parts.len() - shown))
 }
 
-/// Classifies a logged tool step into `(Effect, summary_of_matching_parts)` so multi-line or
-/// chained shell commands name the actual changing or uncertain part(s) in `## Next` rather than
-/// printing a leading read-only `cd` or `grep`.
-pub(super) fn classify(item: &serde_json::Value) -> (Effect, Option<(String, usize)>) {
+/// Result of classifying a tool step: its overall effect plus separate `(shown, omitted)` labels
+/// for changing parts and unknown-effect parts so mixed commands name both with their true words.
+pub(super) struct Classified {
+    pub effect: Effect,
+    pub changed: Option<(String, usize)>,
+    pub uncertain: Option<(String, usize)>,
+}
+
+/// Classifies a logged tool step into its overall effect plus bounded labels for its changing
+/// and unknown-effect parts.
+pub(super) fn classify(item: &serde_json::Value) -> Classified {
+    let none = |effect| Classified {
+        effect,
+        changed: None,
+        uncertain: None,
+    };
     let cmd = item["command"].as_str().unwrap_or("");
     let inp = item["input"].as_str().unwrap_or("");
     let ran = if !cmd.is_empty() { cmd } else { inp };
     match item["step"].as_str() {
         Some("edit") => {
-            let sum = (!cmd.is_empty() && cmd != inp)
-                .then(|| command_classify(cmd))
-                .and_then(|(e, s)| (e == Effect::Changed).then_some(s).flatten());
-            (Effect::Changed, sum)
+            if !cmd.is_empty() && cmd != inp {
+                let c = command_classify(cmd);
+                Classified {
+                    effect: Effect::Changed,
+                    changed: c.changed,
+                    uncertain: c.uncertain,
+                }
+            } else {
+                none(Effect::Changed)
+            }
         }
-        Some("read" | "search" | "list" | "glob" | "grep") => (Effect::Look, None),
+        Some("read" | "search" | "list" | "glob" | "grep") => none(Effect::Look),
         Some("run") => {
             if !checks(ran).is_empty() || crate::fold::runs::tests_or_builds(ran) {
-                return (Effect::Check, None);
+                return none(Effect::Check);
             }
             command_classify(ran)
         }
-        _ => (Effect::Look, None),
+        _ => none(Effect::Look),
     }
 }
 
-/// Classifies a raw shell command string across all its parts, returning its worst effect and a
-/// compact `(shown, omitted_count)` summary of the parts that triggered `Changed` or `Uncertain`.
-fn command_classify(ran: &str) -> (Effect, Option<(String, usize)>) {
+/// Classifies a raw shell command string across all its parts, returning its worst effect and
+/// separate `(shown, omitted)` summaries for its changing and unknown-effect parts.
+fn command_classify(ran: &str) -> Classified {
     let mut list = Vec::new();
     collect_parts(ran, &mut list);
     let mut worst = Effect::Look;
@@ -404,10 +422,9 @@ fn command_classify(ran: &str) -> (Effect, Option<(String, usize)>) {
             _ => {}
         }
     }
-    let summary = match worst {
-        Effect::Changed => join_parts(&changed, 140),
-        Effect::Uncertain => join_parts(&uncertain, 140),
-        _ => None,
-    };
-    (worst, summary)
+    Classified {
+        effect: worst,
+        changed: join_parts(&changed, 140),
+        uncertain: join_parts(&uncertain, 140),
+    }
 }
