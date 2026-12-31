@@ -102,7 +102,9 @@ pub(super) fn paginate(full: &str, page_bytes: usize) -> Vec<String> {
     for line in full.split_inclusive('\n') {
         if line.len() <= body_cap {
             if !cur.is_empty() && cur.len() + line.len() > body_cap {
-                if let Some(split) = clean_break(&cur, min_keep) {
+                if let Some(split) = clean_break(&cur, min_keep)
+                    && (cur.len() - split) + line.len() <= body_cap
+                {
                     let tail = cur.split_off(split);
                     raw_pages.push(std::mem::take(&mut cur));
                     cur = tail;

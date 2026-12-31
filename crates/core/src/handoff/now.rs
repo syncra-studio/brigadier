@@ -377,17 +377,15 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
         + git_block.len()
         + sec_f.len()
         + 96;
-    let try_budgets: Vec<(usize, usize, usize)> = if fixed_bytes + 500 <= page_bytes {
+    let try_budgets: Vec<(usize, usize, usize)> = if fixed_bytes + 1_200 <= page_bytes {
         let flex = page_bytes - fixed_bytes;
-        let t_hi = (flex * 3 / 5).clamp(800, 7_500);
-        let s_hi = flex.saturating_sub(t_hi).clamp(600, 6_000);
+        let t_hi = (flex * 3 / 5).clamp(1_800, 7_500);
+        let s_hi = flex.saturating_sub(t_hi).clamp(1_000, 6_000);
         vec![
             (s_hi, t_hi, talk::TALK_WORKER_CAP),
             (s_hi.min(2_400), t_hi, talk::TALK_WORKER_CAP),
-            (1_600, t_hi.min(3_200), talk::TALK_WORKER_CAP),
-            (1_000, t_hi.min(1_800), 900),
-            (550, 900, 600),
-            (300, 450, 400),
+            (1_400, t_hi.min(2_800), talk::TALK_WORKER_CAP),
+            (1_000, 1_800, 900),
         ]
     } else {
         vec![(2_800, 3_600, 1_400)]
@@ -395,6 +393,7 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
 
     let newest_at = newest.map(|m| m.at.as_str());
     let pin_newest_at = newest.filter(|_| !newest_in_decisions).map(|m| m.at.as_str());
+    let mut first_render = None;
     let mut chosen = None;
     for &(s_cap, t_cap, w_cap) in &try_budgets {
         let tr = talk::render_recent_talk(
@@ -418,13 +417,15 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
             steps::render(id, &p.steps, anchor_idx, &anchor_label, p.end, s_cap);
         let sec_e = format!("## Steps, running & git\n{steps_block}\n{running_block}\n{git_block}");
         let full = format!("{head_line}\n{sec_a}\n{sec_b}\n{sec_c}\n{sec_d}\n{sec_e}\n{sec_f}");
-        let fits = full.len() <= page_bytes;
-        chosen = Some((full, steps_json, earlier_json));
-        if fits {
+        if full.len() <= page_bytes {
+            chosen = Some((full, steps_json, earlier_json));
             break;
         }
+        if first_render.is_none() {
+            first_render = Some((full, steps_json, earlier_json));
+        }
     }
-    let (full, steps_json, earlier_json) = chosen.unwrap();
+    let (full, steps_json, earlier_json) = chosen.or(first_render).unwrap();
     let pages = talk::paginate(&full, page_bytes);
     let total_pages = pages.len();
     if page == 1 {
