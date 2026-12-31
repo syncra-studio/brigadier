@@ -103,26 +103,6 @@ function setSight(key: string, on?: boolean): void {
 /** Whether a round's cards are in view; undefined where they aren't on the page. */
 export const useSight = (session: string, board: Board | undefined, round: number) => useSyncExternalStore(subscribe, () => board && sights.get(sightOf(session, board, round)));
 
-/** The rounds' cards on the page. */
-const boxes = new Map<string, HTMLElement>();
-const subscribeScroll = (listener: () => void) => {
-  const off = subscribe(listener);
-  addEventListener("scroll", listener, { capture: true, passive: true });
-  return () => (off(), removeEventListener("scroll", listener, true));
-};
-/** Of the rounds in view in a chat, the one nearest its middle, as `<feature>:<round>`. */
-export const useNearest = (session: string) => useSyncExternalStore(subscribeScroll, () => {
-  let nearest: string | undefined, least = Infinity;
-  for (const [key, box] of boxes) {
-    const room = sights.get(key) && key.startsWith(`${session}:`) && box.closest("[data-room]")?.getBoundingClientRect();
-    if (!room) continue;
-    const { top, bottom } = box.getBoundingClientRect();
-    const off = Math.abs(top + bottom - room.top - room.bottom);
-    if (off < least) (least = off), (nearest = key.slice(session.length + 1));
-  }
-  return nearest;
-});
-
 /** How far in from the chat's edges cards count as in view, and how long most of them are to be there to be looked at. */
 const EDGE = "-60px 0px", LOOK_MS = 1500;
 
@@ -151,12 +131,11 @@ export function RoundCards({ session, board, round }: { session: string; board: 
       if (now !== most) (most = now), wait();
     }, { root: el.closest("[data-room]"), rootMargin: EDGE, threshold: [0, 0.2, 0.4, 0.6] });
     sight.observe(el);
-    boxes.set(key, el);
     addEventListener("focus", wait);
     addEventListener("blur", wait);
     return () => (clearTimeout(timer), sight.disconnect(), removeEventListener("focus", wait), removeEventListener("blur", wait));
   }, [waits, key, session, feature]);
-  useEffect(() => () => (boxes.delete(key), setSight(key)), [key]);
+  useEffect(() => () => setSight(key), [key]);
   if (designs.length === 0) return null;
   const named = designs.some(({ frame }) => frame.name);
   const { title, rest, ended, label } = roundHead(board, round);

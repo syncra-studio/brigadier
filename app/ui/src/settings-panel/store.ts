@@ -1,60 +1,95 @@
+import { useSyncExternalStore } from "react";
+
 import { showToast } from "../components/toast";
 import { errorText, store } from "../onboarding/api";
+import { closeSheets } from "../shell/close-sheets";
 import { spaceOf } from "../sidebar/active";
-import { setSpaceHere } from "../sidebar/here";
+import { setSpaceHere, spaceHere } from "../sidebar/here";
 import { cancelDraft, draftSpace } from "../sidebar/spaces";
 
 /*
- * Space and project settings, one panel beside the sidebar: a space's page, a project's over the space it was opened
- * from, or, while there's a new space (draftSpace), its own over both. The window shows the space it's about, so that
- * space's colour is the one on screen.
+ * Space and project settings, a page in the main area by its own address, as Notes and Scheduled are: `#space/<id>`, a
+ * new space's (draftSpace) too, and `#project/<id>`. The window shows the space it's about, so that space's colour is
+ * the one on screen. Leaving goes back to what the page was opened over.
  */
 
 export type View = { kind: "space" | "project"; id: string };
-type Shown = { views: View[]; /** Came back to its page, which slides in from the other side. */ back: boolean; /** The setting asked for. */ field: { name: string } | null };
 
-export const panel = store<Shown>({ views: [], back: false, field: null });
+const spaceHash = (id: string) => `#space/${encodeURIComponent(id)}`;
+/** The settings page at `hash`, or null on any other. */
+export function viewAt(hash: string): View | null {
+  const [, kind, id] = /^#(space|project)\/(.+)$/.exec(hash) ?? [];
+  return kind ? { kind: kind as View["kind"], id: decodeURIComponent(id!) } : null;
+}
+const viewNow = () => viewAt(window.location.hash);
+export const isOpen = () => viewNow() !== null;
 
-const show = (views: View[], back = false, field?: string) => panel.set({ views, back, field: field ? { name: field } : null });
-const top = () => panel.get().views.at(-1);
-export const isOpen = () => draftSpace.get() !== null || panel.get().views.length > 0;
-
-/** A space's settings, at `field`; another space's start over. */
-export function openSpace(id: string, field?: string, back = false): void {
-  if (draftSpace.get()) cancelDraft();
-  setSpaceHere(id);
-  show([{ kind: "space", id }], back, field);
+const onHash = (listener: () => void) => {
+  addEventListener("hashchange", listener);
+  return () => removeEventListener("hashchange", listener);
+};
+export function useSettingsView(): View | null {
+  return viewAt(useSyncExternalStore(onHash, () => window.location.hash));
 }
 
-/** A project's settings, at `field`, over its space's. */
-export function openProject(id: string, field?: string): void {
+/** The setting asked for as a page opened. */
+export const asked = store<{ name: string } | null>(null);
+
+// Where leaving goes: what was open before any settings, and the space's page a project's or a new space's was opened over.
+let under = "";
+let over: string | null = null;
+const hashIn = (url: string) => new URL(url).hash;
+addEventListener("hashchange", (event) => {
+  const [from, to] = [hashIn(event.oldURL), viewAt(hashIn(event.newURL))];
+  const [was, draft] = [viewAt(from), draftSpace.get()];
+  if (!was) under = from;
+  if (to) over = was?.kind === "space" && was.id !== to.id && (to.kind === "project" || to.id === draft?.id) ? from : null;
+  // A new space left by any way out was never made.
+  if (draft && to?.id !== draft.id && spaceHere() === draft.id) cancelDraft();
+});
+
+const go = (hash: string) => void (window.location.hash = hash);
+
+function open(hash: string, space: string | undefined, field: string | undefined): void {
   if (draftSpace.get()) cancelDraft();
-  const space = spaceOf(id);
   if (space) setSpaceHere(space);
-  show([...panel.get().views.filter((each) => each.id === space), { kind: "project", id }], false, field);
+  closeSheets();
+  asked.set(field ? { name: field } : null);
+  go(hash);
 }
+/** A space's settings, at `field`. */
+export const openSpace = (id: string, field?: string) => open(spaceHash(id), id, field);
+/** A project's settings, at `field`; the window goes to its space. */
+export const openProject = (id: string, field?: string) => open(`#project/${encodeURIComponent(id)}`, spaceOf(id), field);
 
 export function closePanel(): void {
   if (draftSpace.get()) cancelDraft();
-  show([]);
+  go(under);
 }
 
-/** Back, Escape: the page under this one, else closed. */
+/** Escape, Cancel: a project's page to its space's where it was opened from there, any other to what was open before. */
 export function stepBack(): void {
-  if (draftSpace.get()) return void (cancelDraft(), panel.set({ ...panel.get(), back: true, field: null }));
-  show(panel.get().views.slice(0, -1), true);
+  if (draftSpace.get()) cancelDraft();
+  go(over ?? under);
 }
 
-/** The window shows `space`: the panel on another goes to it. `home` is the space its project is in. */
+/** The window shows `space`: a page about another goes to it. `home` is the space the page's project is in. */
 export function follow(space: string, home: string | undefined): void {
-  const now = top();
-  if (now && !draftSpace.get() && (now.kind === "space" ? now.id : home) !== space) show([{ kind: "space", id: space }]);
+  const now = viewNow();
+  if (now && !draftSpace.get() && (now.kind === "space" ? now.id : home) !== space) go(spaceHash(space));
 }
 
-/** The project shown went to another space: the one under it follows. */
+/** Where a switch to `space` leads: `hash`, its last chat, or its settings while settings show, that chat then under them. */
+export function underSettings(hash: string, space: string): string {
+  if (!isOpen() || draftSpace.get()) return hash;
+  under = hash;
+  return spaceHash(space);
+}
+
+/** The project shown went to another space: the window, and the page under it, follow. */
 export function movedTo(space: string): void {
   setSpaceHere(space);
-  panel.set({ ...panel.get(), views: panel.get().views.map((each) => (each.kind === "space" ? { ...each, id: space } : each)) });
+  if (over) over = spaceHash(space);
 }
 
 type Failure = { why: string; again: () => void };
@@ -76,7 +111,7 @@ export async function attempt(owner: string, name: string, field: string, send: 
     await send();
   } catch (cause) {
     const why = errorText(cause);
-    if (top()?.id === owner) settle(key, { why, again: () => void attempt(owner, name, field, send) });
+    if (viewNow()?.id === owner) settle(key, { why, again: () => void attempt(owner, name, field, send) });
     else showToast(`Couldn't save ${name}'s settings: ${why}`, { tone: "error" });
   }
 }
