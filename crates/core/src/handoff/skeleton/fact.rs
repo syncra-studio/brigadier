@@ -7,7 +7,7 @@ use crate::archive::Entry;
 /// An archived turn's final reply, earlier reasoning, worker report head, and long-message clip
 /// ceiling, in characters.
 pub(super) const REPLY: usize = 2_000;
-const REASONING: usize = 800;
+pub(super) const REASONING: usize = 800;
 const REPORT: usize = 400;
 pub(super) const LONG_FACT: usize = 5_000;
 
@@ -248,7 +248,7 @@ pub(super) struct Style {
     pub(super) other_max: usize,
     pub(super) u_a: usize,
     pub(super) other_a: usize,
-    pub(super) reasoning: bool,
+    pub(super) reasoning_max: usize,
     pub(super) compact: bool,
 }
 
@@ -257,7 +257,7 @@ pub(super) struct Style {
 pub(super) struct Fact {
     pub(super) turn: usize,
     open: Option<FactOpen>,
-    reasoning: Option<String>,
+    thoughts: Vec<(String, String)>,
     reply: Option<(String, String)>,
 }
 
@@ -340,11 +340,38 @@ impl Fact {
                 }
             }
         });
-        let r = st
-            .reasoning
-            .then_some(self.reasoning.as_deref())
-            .flatten()
-            .map(|r| format!("Reasoning: {r}"));
+        let r = (st.reasoning_max > 0 && !self.thoughts.is_empty()).then(|| {
+            if st.reasoning_max <= REASONING {
+                let shown: Vec<String> = (self.thoughts.iter().rev().take(3).rev())
+                    .map(|(l, _)| head(l, 200))
+                    .collect();
+                format!("Reasoning: {}", head(&shown.join(" / "), st.reasoning_max))
+            } else {
+                let mut kept = Vec::new();
+                let mut used = 0usize;
+                for (l, at) in self.thoughts.iter().rev() {
+                    let piece = if at.is_empty() {
+                        l.clone()
+                    } else {
+                        format!("[#{at}] {l}")
+                    };
+                    let add = piece.chars().count() + if kept.is_empty() { 0 } else { 3 };
+                    if !kept.is_empty() && used + add > st.reasoning_max {
+                        break;
+                    }
+                    used += add;
+                    kept.push(piece);
+                }
+                kept.reverse();
+                let more = self.thoughts.len().saturating_sub(kept.len());
+                let body = kept.join(" / ");
+                if more > 0 {
+                    format!("Notes: ({more} earlier notes in T{}) / {body}", self.turn)
+                } else {
+                    format!("Notes: {body}")
+                }
+            }
+        });
         let a_lim = if self.is_user() { st.u_a } else { st.other_a };
         let eff_a = if opened.is_some() {
             a_lim
@@ -411,17 +438,15 @@ impl Facts {
             let text: Vec<&str> = chosen.iter().map(|(l, _)| l.as_str()).collect();
             (head(&text.join(" | "), REPLY), at.clone())
         });
-        let reasoning = (!thought.is_empty()).then(|| {
-            let shown: Vec<String> = (thought.iter().rev().take(3).rev())
-                .map(|(l, _)| head(l, 200))
-                .collect();
-            head(&shown.join(" / "), REASONING)
-        });
-        let any = self.opened.is_some() || reasoning.is_some() || reply.is_some();
+        let thoughts: Vec<(String, String)> = thought
+            .iter()
+            .map(|(l, at)| (head(l, 600), at.clone()))
+            .collect();
+        let any = self.opened.is_some() || !thoughts.is_empty() || reply.is_some();
         any.then_some(Fact {
             turn,
             open: self.opened,
-            reasoning,
+            thoughts,
             reply,
         })
     }

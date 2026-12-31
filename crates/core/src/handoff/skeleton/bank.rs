@@ -2,7 +2,7 @@
 
 use super::super::records::key;
 use super::blocks::TurnBlock;
-use super::fact::{Fact, LONG_FACT, REPLY, Style};
+use super::fact::{Fact, LONG_FACT, REASONING, REPLY, Style};
 use super::fit_ceiling;
 use std::collections::HashMap;
 
@@ -68,7 +68,7 @@ fn style(
     other_max: usize,
     u_a: usize,
     other_a: usize,
-    reasoning: bool,
+    reasoning_max: usize,
     compact: bool,
 ) -> Style {
     Style {
@@ -76,7 +76,7 @@ fn style(
         other_max,
         u_a,
         other_a,
-        reasoning,
+        reasoning_max,
         compact,
     }
 }
@@ -115,8 +115,24 @@ pub(super) fn fact_bank(
             .sum()
     };
     for st in [
-        style(usize::MAX, usize::MAX, usize::MAX, usize::MAX, true, false),
-        style(usize::MAX, usize::MAX, usize::MAX, usize::MAX, false, false),
+        style(
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            false,
+        ),
+        style(usize::MAX, usize::MAX, usize::MAX, usize::MAX, 4_000, false),
+        style(
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            REASONING,
+            false,
+        ),
+        style(usize::MAX, usize::MAX, usize::MAX, usize::MAX, 0, false),
     ] {
         let lines = render(st);
         if lines.iter().map(String::len).sum::<usize>() <= cap {
@@ -126,39 +142,39 @@ pub(super) fn fact_bank(
     let steps: &[Step] = &[
         // 1. Shrink replies to worker/peer wakes first while user prompts and user-turn answers stay whole.
         (A_FLOOR, REPLY, |a| {
-            style(usize::MAX, usize::MAX, usize::MAX, a, false, false)
+            style(usize::MAX, usize::MAX, usize::MAX, a, 0, false)
         }),
         // 2. Shrink worker/peer report bodies before touching the lead's answers to the user.
         (W_FLOOR, LONG_FACT, |w| {
-            style(usize::MAX, w, usize::MAX, A_FLOOR, false, false)
+            style(usize::MAX, w, usize::MAX, A_FLOOR, 0, false)
         }),
         (W_TIGHT, W_FLOOR, |w| {
-            style(usize::MAX, w, usize::MAX, A_FLOOR, false, false)
+            style(usize::MAX, w, usize::MAX, A_FLOOR, 0, false)
         }),
         (A_MIN, A_FLOOR, |a| {
-            style(usize::MAX, W_TIGHT, usize::MAX, a, false, false)
+            style(usize::MAX, W_TIGHT, usize::MAX, a, 0, false)
         }),
         (Q_FLOOR, W_TIGHT, |w| {
-            style(usize::MAX, w, usize::MAX, A_MIN, false, false)
+            style(usize::MAX, w, usize::MAX, A_MIN, 0, false)
         }),
         // 3. Only if still over cap: trim the lead's answers to the user smoothly.
         (U_A_FLOOR, REPLY, |a| {
-            style(usize::MAX, Q_FLOOR, a, A_MIN, false, false)
+            style(usize::MAX, Q_FLOOR, a, A_MIN, 0, false)
         }),
         (A_FLOOR, U_A_FLOOR, |a| {
-            style(usize::MAX, Q_FLOOR, a, A_MIN, false, false)
+            style(usize::MAX, Q_FLOOR, a, A_MIN, 0, false)
         }),
         // 4. Trim long user prompts, switch to compact format, then trim user answers further.
         (W_FLOOR, LONG_FACT, |u| {
-            style(u, Q_FLOOR, A_FLOOR, A_MIN, false, false)
+            style(u, Q_FLOOR, A_FLOOR, A_MIN, 0, false)
         }),
         (Q_FLOOR, W_FLOOR, |u| {
-            style(u, Q_FLOOR, A_FLOOR, A_MIN, false, true)
+            style(u, Q_FLOOR, A_FLOOR, A_MIN, 0, true)
         }),
         (A_MIN, A_FLOOR, |a| {
-            style(Q_FLOOR, Q_FLOOR, a, A_MIN, false, true)
+            style(Q_FLOOR, Q_FLOOR, a, A_MIN, 0, true)
         }),
-        (0, A_MIN, |a| style(Q_FLOOR, Q_FLOOR, a, A_MIN, false, true)),
+        (0, A_MIN, |a| style(Q_FLOOR, Q_FLOOR, a, A_MIN, 0, true)),
     ];
     for &(lo, hi, make) in steps {
         if let Some(v) = fit_ceiling(lo, hi, cap, |v| size(make(v))) {
@@ -170,7 +186,7 @@ pub(super) fn fact_bank(
     let u_a = [U_A_FLOOR, A_FLOOR, A_MIN]
         .into_iter()
         .find(|&a| {
-            let st = style(W_FLOOR, Q_FLOOR, a, A_MIN, false, true);
+            let st = style(W_FLOOR, Q_FLOOR, a, A_MIN, 0, true);
             items
                 .iter()
                 .filter(|(f, ..)| f.is_user())
@@ -182,7 +198,7 @@ pub(super) fn fact_bank(
         })
         .unwrap_or(0);
     let u_max = if u_a >= A_FLOOR { W_FLOOR } else { Q_FLOOR };
-    let rendered = render(style(u_max, Q_FLOOR, u_a, A_MIN, false, true));
+    let rendered = render(style(u_max, Q_FLOOR, u_a, A_MIN, 0, true));
     let total_turns: usize = items.iter().map(|(_, cnt, _, _)| *cnt).sum();
     let marker = |n: usize, first: &str, last: &str| {
         let read = if !first.is_empty() && !last.is_empty() {
