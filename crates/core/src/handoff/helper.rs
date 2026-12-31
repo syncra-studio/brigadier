@@ -202,6 +202,12 @@ pub fn enhance(
     why: &str,
     after: &str,
 ) -> Outcome {
+    if packet.spans.bank_start == packet.spans.hist_start {
+        return Outcome {
+            packet: packet.text,
+            stopped: false,
+        };
+    }
     if !a.can_ask_once() {
         return Outcome {
             packet: packet.text,

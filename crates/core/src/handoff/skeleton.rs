@@ -8,15 +8,20 @@
 //! Older and recent conversation yield first; decisions, rules, card answers, and kept lines stay
 //! whole and expand up to `hard_room` (below `rebirth::line_to`).
 
+#[allow(dead_code)] // Kept until S5/S7 comparison finishes (Point 10).
 mod bank;
 mod blocks;
 mod fact;
 mod rules;
 
+#[allow(unused_imports)] // Kept until S5/S7 comparison finishes (Point 10).
 use self::bank::fact_bank;
+#[allow(unused_imports)] // Kept until S5/S7 comparison finishes (Point 10).
 use self::blocks::{TurnBlock, blocks};
 use self::rules::{render_all, render_fit_hard};
+#[allow(unused_imports)] // Kept until S5/S7 comparison finishes (Point 10).
 use super::text::{head_lines, tail_lines};
+#[allow(unused_imports)] // Kept until S5/S7 comparison finishes (Point 10).
 use super::{Past, note, pointers, skills};
 use crate::{Spec, fold::Fold};
 use std::collections::{HashMap, HashSet};
@@ -48,7 +53,9 @@ pub struct Built {
 
 /// Budgets in characters for yieldable sections: `[fact_bank, recent_history]`.
 /// Decisions, rules, card answers, kept lines, the protocol, and pointers are never capped here.
+#[allow(dead_code)] // Kept until S5/S7 comparison finishes (Point 10).
 type Caps = [usize; 2];
+#[allow(dead_code)]
 const LEAN: Caps = [62_000, 6_000];
 
 /// Writes `renewal-<n>.md` when a drill opts in via `BRIGADIER_DUMP_RENEWAL`.
@@ -95,6 +102,7 @@ pub(super) struct Context<'a> {
 fn reason(why: &str, from: &str, ahead: bool) -> String {
     let base = match why {
         "rebirth" | "cut" => "its context was renewed".into(),
+        "compacted" => "its CLI compacted the context".into(),
         "unresumable" => {
             format!("{from} couldn't resume it on this account; this is a fresh conversation")
         }
@@ -114,7 +122,46 @@ fn reason(why: &str, from: &str, ahead: bool) -> String {
     }
 }
 
-/// One uniform continuation protocol shared across every agent, model, and fresh-start reason.
+/// Compact starting text (S1 + Point 9): a few lines directing the fresh session to run
+/// `brigadier now` first, followed by `=== CURRENT INPUT ===` when a new message is pending.
+fn compact_start(spec: &Spec, ctx: &Context<'_>) -> Built {
+    let id = spec.id.as_str();
+    let mut out = format!(
+        "[This conversation carries on session {id}: {}.]\n",
+        reason(ctx.why, ctx.from, ctx.ahead)
+    );
+    if let Some(w) = ctx.was {
+        out += &format!(
+            "\nThe session worked in {w}; you're in {}: paths under the first are now under this one.\n",
+            spec.cwd
+        );
+    }
+    out += &format!(
+        "\nBefore anything else, you MUST run `brigadier now` — it holds where this session stands right now, the user's decisions, rules, answers and kept lines, your open to-dos, recent talk, and the last steps.\n\
+         For older talk or full records, use `brigadier search \"<1-3 words>\" --in {id}` or `brigadier read {id}#<n>` (`--raw` for full output); the newest word on a thing wins.\n\
+         Lost, back after a long wait, or after your CLI compacted: run `brigadier now` again.\n\
+         Then carry on with the next step, as the same agent would have.\n"
+    );
+    let end = out.len();
+    if !ctx.pending.is_empty() && !ctx.ahead {
+        out += "\n=== CURRENT INPUT ===";
+    }
+    Built {
+        text: out,
+        spans: Spans {
+            dec_start: end,
+            dec_end: end,
+            bank_start: end,
+            hist_start: end,
+            ptrs_start: end,
+            cur_start: end,
+        },
+        s1_whole_ats: HashSet::new(),
+        recent_ats: HashSet::new(),
+    }
+}
+
+#[allow(dead_code)] // Kept until S5/S7 comparison finishes (Point 10).
 fn protocol(id: &str) -> String {
     format!(
         "\n=== PROTOCOL ===\n\
@@ -128,6 +175,7 @@ fn protocol(id: &str) -> String {
 }
 
 /// Splits turn blocks into `(spilled, kept_text, kept_unclipped)` within `cap` bytes.
+#[allow(dead_code)]
 fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String, bool) {
     if cap == 0 {
         return (all, String::new(), true);
@@ -163,6 +211,7 @@ fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String, bool) 
 }
 
 /// The full log's range, oldest first.
+#[allow(dead_code)]
 fn range(id: &str, p: &Past) -> String {
     match (p.entries.first(), p.entries.last()) {
         (Some(a), Some(b)) => format!("brigadier read {id}#{} --to {}", a.at, b.at),
@@ -171,7 +220,7 @@ fn range(id: &str, p: &Past) -> String {
 }
 
 /// Renders the full starting packet with exact byte offsets on every section.
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 fn render(
     spec: &Spec,
     p: &Past,
@@ -288,7 +337,20 @@ pub(super) fn section1(
 ///    up to `hard_room` (safely below `rebirth::line_to`).
 /// 3. Only if Section 1 alone exceeds `hard_room` are the longest entries water-filled with
 ///    explicit inline pointers (never dropping any entry).
+/// Builds the compact starting text directing the fresh conversation to run `brigadier now`.
 pub(super) fn packet(
+    spec: &Spec,
+    _f: &Fold,
+    _p: &Past,
+    ctx: &Context<'_>,
+    _room: usize,
+    _hard_room: usize,
+) -> Built {
+    compact_start(spec, ctx)
+}
+
+#[allow(dead_code)] // Kept until S5/S7 comparison finishes (Point 10).
+fn packet_legacy(
     spec: &Spec,
     _f: &Fold,
     p: &Past,
@@ -360,6 +422,7 @@ pub(super) fn packet(
 }
 
 /// Shrinks older and recent conversation within `room` tokens while keeping Section 1 whole.
+#[allow(dead_code)]
 fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> Built) -> Option<Built> {
     let (mut prev, mut step) = (usize::MAX, 1usize);
     loop {
@@ -401,6 +464,7 @@ fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> Built) 
 }
 
 /// `text` within about `max` bytes: its start and end on clean line/word boundaries.
+#[allow(dead_code)]
 fn ends(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.into();
