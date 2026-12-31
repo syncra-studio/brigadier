@@ -1,9 +1,8 @@
-import { createContext, type KeyboardEvent, type ReactNode, use, useEffect, useRef, useState } from "react";
+import { type ComponentProps, createContext, type KeyboardEvent, type ReactNode, use, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { Input } from "../components/input";
 import { ProfileDisc } from "../browser/profile-mark";
 import { useOnline } from "../daemon";
 import { Undo } from "../icons/thread";
@@ -11,12 +10,48 @@ import { Avatar } from "../landing/pr-parts";
 import { daemonSource, type FolderCheck } from "../projects/store";
 import { attempt, failures, forgive } from "./store";
 
-/** What the settings panel's pages are made of: their cards, rows and names, and what a save that failed says. */
+/** What the settings pages are made of: their columns, sheets, rows and names, and what a save that failed says. */
 
-export const CARD = "flex shrink-0 flex-col divide-y divide-divider overflow-hidden rounded-surface bg-fill-subtle";
-export const LINE = "flex min-h-10 w-full items-center gap-2 px-3 text-start text-label";
-export const PRESS = "cursor-pointer hover:bg-fill focus-visible:focus-ring";
-export const BLOCK = "flex flex-col gap-1.5 px-3 py-2.5";
+export const CARD = "settings-sheet flex shrink-0 flex-col divide-y divide-divider";
+export const LINE = "flex min-h-11 w-full items-center gap-2 ps-3.5 pe-2 text-start text-label";
+
+/** A settings page: its own part, and beside it, or under it where there's no room, what's picked for it. */
+export const Columns = ({ aside, label, children }: { aside: ReactNode; label: string; children: ReactNode }) => (
+  <div className="settings-columns flex min-h-full flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col px-6 pb-5">{children}</div>
+    <aside aria-label={label} className="studio flex shrink-0 flex-col px-6 pb-5">
+      {aside}
+    </aside>
+  </div>
+);
+
+/** Where you are, a step before it a press away. */
+export const Crumbs = ({ title = "Space settings", steps }: { title?: string; steps: { name: string; onOpen?: () => void }[] }) => (
+  <nav aria-label="Breadcrumb" className="settings-lead app-drag flex h-14 shrink-0 items-center gap-1.5 text-sm">
+    <span className="shrink-0 font-medium">{title}</span>
+    {steps.map(({ name, onOpen }, i) => (
+      <span key={i} className="flex min-w-0 items-center gap-1.5">
+        <span aria-hidden className="text-faint-foreground">
+          /
+        </span>
+        {onOpen ? (
+          <button type="button" onClick={onOpen} className="app-no-drag min-w-0 cursor-pointer truncate rounded-sm font-medium hover:underline focus-visible:focus-ring">
+            {name}
+          </button>
+        ) : (
+          <span aria-current="page" className="min-w-0 truncate text-muted-foreground">
+            {name}
+          </span>
+        )}
+      </span>
+    ))}
+  </nav>
+);
+
+/** What deletes or removes, at a page's foot. */
+export const Remove = (props: Pick<ComponentProps<typeof Button>, "disabled" | "title" | "onClick" | "children">) => (
+  <Button variant="link" size="sm" className="-ms-2 self-start text-label font-normal! text-destructive! no-underline! hover:bg-destructive-wash" {...props} />
+);
 
 /** Whose page it is: its saves and what they say are kept under its id. */
 export const Owner = createContext({ id: "", name: "" });
@@ -27,14 +62,12 @@ export function useSave(): (field: string, send: () => Promise<unknown>) => void
 }
 const useFailure = (field: string) => failures.use()[`${use(Owner).id}.${field}`];
 
-export const Title = ({ children }: { children: string }) => (
-  <div className="flex h-7 shrink-0 items-end px-1 pb-1">
-    <h3 className="text-xs font-medium text-muted-foreground">{children}</h3>
-  </div>
+export const Title = ({ title, children }: { title?: string; children: string }) => (
+  <h2 title={title} className="mb-2 shrink-0 text-xs font-medium text-muted-foreground">{children}</h2>
 );
 
 /** What a save that failed says, under what it was for. */
-export function Failed({ field, className = "px-3 pb-2.5" }: { field: string; className?: string }) {
+export function Failed({ field, className = "px-3.5 pb-2.5" }: { field: string; className?: string }) {
   const failed = useFailure(field);
   if (!failed) return null;
   return (
@@ -52,7 +85,7 @@ export function Row({ label, title, field, note, reset, onReset, children }: { l
   return (
     <div data-field={field}>
       <div className={LINE}>
-        <span className="flex min-w-0 flex-1 flex-col py-1.5">
+        <span className="flex min-w-0 flex-1 flex-col py-1">
           <span title={title} className="truncate">
             {label}
           </span>
@@ -74,18 +107,21 @@ export function Row({ label, title, field, note, reset, onReset, children }: { l
   );
 }
 
+/** A page's name, typed over in place. */
+export const NAME = "app-no-drag h-10 max-w-full min-w-24 rounded-control px-2 text-2xl font-semibold tracking-tight text-chat-title outline-none field-sizing-content placeholder:text-faint-foreground hover:bg-fill-subtle focus:bg-fill-subtle";
+
 /** A name and what's wrong with it: empty, the last one stays. */
 export function NameField({ text, label, onText, ...props }: { text: string; label: string; onText: (text: string) => void; onBlur: () => void; onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void }) {
   const empty = !text.trim();
   return (
-    <div data-field="name" className="flex min-w-0 flex-1 flex-col gap-1">
-      <Input {...props} aria-label={label} value={text} maxLength={80} spellCheck={false} aria-invalid={empty} onChange={(event) => onText(event.currentTarget.value)} />
+    <div data-field="name" className="flex min-w-0 flex-col items-start gap-0.5">
+      <input {...props} aria-label={label} value={text} maxLength={80} spellCheck={false} aria-invalid={empty} onChange={(event) => onText(event.currentTarget.value)} className={NAME} />
       {empty && (
-        <p role="alert" className="px-3.5 text-xs text-destructive">
+        <p role="alert" className="px-2 text-xs text-destructive">
           Name can't be empty.
         </p>
       )}
-      <Failed field="name" className="px-3.5" />
+      <Failed field="name" className="px-2" />
     </div>
   );
 }

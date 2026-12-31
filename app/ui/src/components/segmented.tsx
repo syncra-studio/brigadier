@@ -42,6 +42,7 @@ export function Segmented<T extends string>({
 }) {
   return (
     <SegmentedRoot
+      data-slot={fill ? "segments" : undefined}
       aria-label={label}
       value={[value]}
       disabled={disabled}

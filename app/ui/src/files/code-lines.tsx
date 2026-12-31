@@ -3,6 +3,7 @@ import { Virtualizer, type VirtualizerHandle } from "virtua";
 
 import { cx } from "../components/cx";
 import { matches as isShortcut } from "../shortcuts";
+import { useSide } from "../sidebar/look";
 import { FindLineBox, MAX_MATCHES } from "./find-line-box";
 import { HIGHLIGHT_CHARS, highlight, type Token } from "./highlight";
 
@@ -59,6 +60,7 @@ export function CodeLines({
   reveal?: number;
   active: boolean;
 }) {
+  const side = useSide();
   const lines = useMemo(() => text.replace(/\n$/, "").split("\n"), [text]);
   const [tokens, setTokens] = useState<{ text: string; tokens: Token[][] | null } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -78,13 +80,13 @@ export function CodeLines({
   useEffect(() => {
     if (text.length > HIGHLIGHT_CHARS) return;
     let live = true;
-    highlight(text.replace(/\n$/, ""), path)
+    highlight(text.replace(/\n$/, ""), path, side)
       .then((result) => live && setTokens({ text, tokens: result }))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [text, path]);
+  }, [text, path, side]);
   const lineTokens = tokens?.text === text ? tokens.tokens : null;
 
   const matches = useMemo<Match[]>(() => {

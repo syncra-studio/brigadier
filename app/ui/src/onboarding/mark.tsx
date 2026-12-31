@@ -410,7 +410,7 @@ export function IntroMark({
             <stop key={colour} offset={index / (PROJECT_SPECTRUM.length - 1)} stopColor={`var(--color-tile-${colour.toLowerCase()})`} />
           ))}
         </linearGradient>
-        <mask id={maskId} maskUnits="userSpaceOnUse" x={-16} y={-16} width={288} height={288}>
+        <mask id={maskId} className="mask-type-alpha" maskUnits="userSpaceOnUse" x={-16} y={-16} width={288} height={288}>
           {STRIPES.map((height, i) => (
             <rect
               key={`t${i}`}
