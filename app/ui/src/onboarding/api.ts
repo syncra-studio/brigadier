@@ -168,6 +168,8 @@ declare global {
       replayIntro(): void;
       /** The platform the window is drawn for: process.platform, or the dev flag's stand-in (BRIGADIER_FAKE_PLATFORM). */
       platform: string;
+      /** Whether the tabs are the square ones (shell/square-tabs.ts). */
+      square?: boolean;
       /** Moves macOS's traffic lights to x (their y stays on the tab bar's centre line), as the sidebar opens, strips or closes. */
       trafficLights(x: number): void;
       /** A tap on the trackpad (macOS; nothing elsewhere): NSHapticFeedbackPattern's generic, alignment or level change. */

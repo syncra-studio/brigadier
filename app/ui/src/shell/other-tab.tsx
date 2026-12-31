@@ -146,10 +146,10 @@ function PageItems({ owner, tab }: { owner: string; tab: Tab }) {
 
 /**
  * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle (tab-drag.tsx); Alt+←/→ moves it from the keyboard.
- * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip).
+ * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip), as it does `tucked` where a square strip has no room (square-tabs.ts).
  */
-export function OtherTab({ owner, tab, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
-  const folded = Boolean(group?.folded);
+export function OtherTab({ owner, tab, onStep, selected, separator, closing, entering, order, onClose, group, tucked }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined; tucked: boolean }) {
+  const folded = tucked || Boolean(group?.folded);
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
