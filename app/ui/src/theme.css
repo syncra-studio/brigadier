@@ -2465,7 +2465,8 @@
 }
 /* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as data-x/y. */
 @utility sidebar-held {
-  left: calc(attr(data-x type(<length>)) + var(--spacing) * 3);
+  /* Clear of the window's edge at its widest (max-w-64), so its words aren't cut. */
+  left: min(attr(data-x type(<length>)) + var(--spacing) * 3, 100vw - var(--spacing) * 66);
   top: calc(attr(data-y type(<length>)) - var(--spacing) * 8);
 }
 /* What a drag holds (sidebar/held.tsx): its layer at the pointer, data-translate, and none while that's out of the window. */

@@ -123,7 +123,7 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
         place
       )}
       {tab && over && full && (
-        <span data-x={`${tab.x}px`} data-y={`${tab.y}px`} className="sidebar-held pointer-events-none fixed z-popup flex max-w-48 items-center rounded-control bg-popover px-2 py-1 text-xs shadow-overlay">
+        <span data-x={`${tab.x}px`} data-y={`${tab.y}px`} className="sidebar-held pointer-events-none fixed z-popup flex max-w-64 items-center rounded-control bg-popover px-2 py-1 text-xs shadow-overlay">
           <span className="truncate">{SPLIT_FULL}</span>
         </span>
       )}

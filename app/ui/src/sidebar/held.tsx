@@ -154,7 +154,7 @@ export function HeldChip() {
   useDragEnd(on, () => heldLabel.set(null));
   if (!on || !placed) return null;
   return createPortal(
-    <span ref={(el) => void ((chip.current = el), put())} className="sidebar-held pointer-events-none fixed z-popup flex max-w-48 items-center rounded-control bg-popover px-2 py-1 text-xs shadow-overlay">
+    <span ref={(el) => void ((chip.current = el), put())} className="sidebar-held pointer-events-none fixed z-popup flex max-w-64 items-center rounded-control bg-popover px-2 py-1 text-xs shadow-overlay">
       <span className="truncate">{label}</span>
     </span>,
     document.body,
