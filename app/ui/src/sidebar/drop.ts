@@ -7,8 +7,13 @@ import { pin, place } from "./actions";
 import type { Entry } from "./folders";
 import { held, ROW_DRAG } from "./row";
 import { grab, land } from "./motion";
-import { editFolder, moveFolder, putInFolder } from "./spaces";
+import { editFolder, moveFolder, putInFolder, splitsNow } from "./spaces";
 import type { SessionRow } from "./words";
+import { chatInFront } from "../shell/tab-strip";
+import { reorder } from "../splits/arrange";
+import { join, rectOf, splitOf, takeOut } from "../splits/layout";
+import { heldLabel } from "./held";
+import { blocksOf, chatOf, chatsOf, isGroup, panesOf, type Split, SPLIT_MOST } from "../../../shared/splits";
 import type { Folder } from "../../../shared/spaces";
 
 /*
@@ -18,11 +23,13 @@ import type { Folder } from "../../../shared/spaces";
  * (the zones "folders" and "folders:live", its kept live ones) and what's in one (`level`) take folders too: held over a folder's middle, the folder lights and
  * takes what drops; at its top or bottom, the line goes beside it, for a chat only inside a folder. The pinned take a
  * space's projects and folders as well, and the groups below anything pinned back, unpinned, to its own place, and what's
- * in a folder out of it (its list may be closed, or gone while all it held is elsewhere).
+ * in a folder out of it (its list may be closed, or gone while all it held is elsewhere). A group (`split`) takes any
+ * chat that can stand in one while it has room, its order the layout's; let go in any other list, a chat leaves its group.
  */
 
 // A drag's place, else the last send; pinned chats by their pin, which a drag sets too.
-import { placeOf } from "../../../shared/sidebar";
+import { needsYou } from "../../../shared/rows";
+import { placeOf, SECTIONS, type SideRow } from "../../../shared/sidebar";
 export { byLastSend, byPin, placeOf } from "../../../shared/sidebar";
 
 /** What a dragged folder carries: its id, let go in a level of its own list. */
@@ -68,7 +75,42 @@ function keyAt(items: Item[], before: string | null) {
 
 /** A level of a space's list: what's in `parent`, or (null) its folders or a group's chats. */
 export type Level = { parent: Folder | null; entries: Entry[]; space: string };
-export type DropZone = (zone: string, rows: SessionRow[], pinning: boolean, takes?: (row: SessionRow) => boolean, level?: Level, pinned?: Item[]) => object;
+export type DropZone = (zone: string, rows: SessionRow[], pinning: boolean, takes?: (row: SessionRow) => boolean, level?: Level, pinned?: Item[], split?: Split) => object;
+
+/** The group a chat stands in. */
+const groupOf = (id: string) => splitsNow().find((each) => isGroup(each) && chatsOf(each).includes(id));
+
+/** Takes a chat let go elsewhere out of its group. */
+export function leaveGroup(id: string): void {
+  const group = groupOf(id);
+  if (group) takeOut(group, id, chatInFront());
+}
+
+/** Whether a group has no room for a chat and its tabs that come along. */
+function fullFor(split: Split, id: string): boolean {
+  const own = splitOf(splitsNow(), id);
+  if (own?.id === split.id) return false;
+  const parts = own ? panesOf(own.layout).filter((each) => chatOf(each) === id).length : 1;
+  return panesOf(split.layout).length + parts > SPLIT_MOST;
+}
+
+/** Puts a chat in a group `before` one of its chats (null: last): one of its own moves, any other comes in at that chat's side. */
+function putInGroup(split: Split, id: string, before: string | null): void {
+  const chats = chatsOf(split);
+  const others = chats.filter((each) => each !== id);
+  const at = before === null ? others.length : others.indexOf(before);
+  if (others.length < chats.length) {
+    const next = others.toSpliced(at, 0, id);
+    if (next.join() !== chats.join()) reorder(split, next);
+    return;
+  }
+  // Along that chat's own panes, so they stay together, else along its pane's longer side.
+  const block = blocksOf(split.layout)[Math.min(at, chats.length - 1)]!;
+  const beside = panesOf(block).at(before === null ? -1 : 0)!;
+  const { w, h } = rectOf(split.layout, beside);
+  const across = typeof block === "string" ? w >= h : block.dir === "row";
+  join(splitsNow(), split.space, id, beside, { beside, side: before === null ? (across ? "right" : "bottom") : across ? "left" : "top" });
+}
 
 // A folder's row: its top 22% puts the line above it, its bottom 21% below it (into it when open), the rest drops in (Arc's).
 const INTO = [0.22, 0.79] as const;
@@ -84,7 +126,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
     if (litFolder.get() !== (next?.into ?? null)) litFolder.set(next?.into ?? null);
   };
   useDragEnd(drop !== null, () => show(null));
-  return (zone, rows, pinning, takes, level, pinned) => {
+  return (zone, rows, pinning, takes, level, pinned, split) => {
     const items: Item[] = pinned
       ? pinned
       : level
@@ -98,8 +140,12 @@ export function useDropZones(all: SessionRow[]): DropZone {
     const taken = (event: DragEvent<HTMLElement>) => {
       const types = event.dataTransfer.types;
       if (types.includes(ROW_DRAG)) {
-        const row = all.find((each) => each.id === held.id);
-        return row && (takes ? takes(row) : rows.includes(row)) ? row.id : null;
+        const row: (SessionRow & Pick<SideRow, "stands">) | undefined = all.find((each) => each.id === held.id);
+        // A grouped chat has no list of its own while it's in there: the Inbox's section it'd be in takes it, as `lay` sorts them.
+        const mark = row?.stands === undefined ? row?.mark : row.stands;
+        const section = mark && needsYou({ mark }) ? SECTIONS.needs : mark === "working" ? SECTIONS.working : SECTIONS.quiet;
+        const its = row && zone === section && !row.pinned && !row.within;
+        return row && ((takes ? takes(row) : rows.includes(row)) || ((its || zone === "groups") && groupOf(row.id))) ? row.id : null;
       }
       if (types.includes(PROJECT_DRAG)) return (pinned && takes) || (zone === "groups" && heldProject.pinned) ? heldProject.id : null;
       if (types.includes(FOLDER_DRAG) && !heldFolder.autoSpace && ((pinned && takes) || (zone === "groups" && (heldFolder.pinned || heldFolder.parent)))) return heldFolder.id;
@@ -117,6 +163,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
         event.stopPropagation();
         // Over itself there's nowhere to go: no line, and let go it flies back.
         if (grab.el?.contains(event.target as Node)) return show(null);
+        if (split && fullFor(split, id)) return heldLabel.set("A split holds four sessions");
         const row = event.dataTransfer.types.includes(ROW_DRAG) ? all.find((each) => each.id === id) : undefined;
         // A chat goes in one of the space's folders, never between them.
         const among = row && zone.startsWith("folders");
@@ -143,7 +190,11 @@ export function useDropZones(all: SessionRow[]): DropZone {
         const y = next ? next.offsetTop : last ? last.offsetTop + last.offsetHeight : 0;
         show({ zone, before: next ? (next.dataset.rowId ?? next.dataset.folderId ?? next.dataset.groupId!) : null, y });
       },
-      onDragLeave: (event: DragEvent) => !event.currentTarget.contains(event.relatedTarget as Node) && drop?.zone === zone && show(null),
+      onDragLeave: (event: DragEvent) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+        if (split) heldLabel.set(null);
+        if (drop?.zone === zone) show(null);
+      },
       onDrop: (event: DragEvent<HTMLElement>) => {
         if (!drop || drop.zone !== zone) return;
         event.stopPropagation();
@@ -154,8 +205,10 @@ export function useDropZones(all: SessionRow[]): DropZone {
         const list = event.currentTarget;
         const key = CSS.escape(id);
         land(() => list.querySelector<HTMLElement>(`[data-row-id="${key}"], [data-folder-id="${key}"], [data-group-id="${key}"]`), event);
+        if (split) return dropped && drop.before !== id && putInGroup(split, id, drop.before);
+        if (dropped) leaveGroup(id);
         if (zone === "groups") {
-          if (dropped) void (dropped.pinned ? pin(dropped, false) : putInFolder(null, [id]));
+          if (dropped) void (dropped.pinned ? pin(dropped, false) : dropped.within && putInFolder(null, [id]));
           else if (project) void pinProject(view.projects!.find((each) => each.id === project)!, false);
           else if (heldFolder.pinned) void editFolder(id, { pinned: null });
           else void moveFolder(id, { space: heldFolder.space, project: heldFolder.project, parent: null, place: heldFolder.place });

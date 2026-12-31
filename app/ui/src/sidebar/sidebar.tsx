@@ -36,7 +36,7 @@ import { useSettingsView } from "../settings-panel/store";
 import { useWarmProjects } from "../projects/adding";
 import { spaceSlides } from "../../../shared/sidebar";
 import type { Look } from "../../../shared/spaces";
-import { panesOf } from "../../../shared/splits";
+import { chatsOf, isGroup } from "../../../shared/splits";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
@@ -154,8 +154,8 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const slides = useMemo<Space[]>(() => {
     const listed = projects.filter((project) => !leaving.has(project.id));
     const favorites = new Set(pins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : [])));
-    // A chat in a split stands in it either way.
-    const side = new Set(seen.splits.flatMap((split) => panesOf(split.layout)));
+    // A chat in a group stands in it either way.
+    const side = new Set(seen.splits.filter(isGroup).flatMap(chatsOf));
     const own = (shown ?? NO_ROWS).filter((row) => side.has(row.id) || (!favorites.has(row.id) && (!row.schedule || row.pinned || seen.within(row))));
     return spaceSlides(draft ? [...seen.list, draft] : seen.list, own, listed, { ...seen, within: (row) => (side.has(row.id) ? row.id : seen.within(row)) });
   }, [shown, projects, leaving, seen, draft, pins]);

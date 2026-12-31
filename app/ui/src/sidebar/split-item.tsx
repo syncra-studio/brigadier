@@ -1,23 +1,23 @@
-import { cloneElement, type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { RowAction } from "../components/row-action";
-import { useDaemonStatus } from "../daemon";
 import { ArrowUpRight, DotsHorizontal, Pencil, Plus } from "../icons";
-import { TabIcon, useTabName } from "../shell/other-tab";
-import { type Tab, tabsRead, useTabs } from "../shell/tab-store";
-import { bring, goTo, isFull, openSplit, rename, separate, titleOf, usePaneNow } from "../splits/layout";
+import { ArrangeItems } from "../splits/arrange";
+import { canSplit, isFull, openSplit, rename, separate, titleOf, usePaneNow } from "../splits/layout";
 import { SplitMap } from "../splits/map";
 import { AddItems } from "../splits/menu";
+import type { DropZone } from "./drop";
 import { NameField } from "./folders";
-import { chatOf, panesOf, tabOf } from "../../../shared/splits";
+import { chatOf, panesOf } from "../../../shared/splits";
+import { Rows } from "./row";
 import type { SplitEntry } from "./slide";
 import type { SessionRow } from "./words";
 
-/** A split in its space's list, a live folder's card: its map and name, which bring it back side by side, and its chats hung under them, each before its tabs that have a pane. */
-export function SplitItem({ entry: { split, rows }, active, row }: { entry: SplitEntry; active: string | null; row: (each: SessionRow, badged: boolean) => ReactElement<{ active: boolean }> }) {
+/** A split of two or more chats in its space's list, a live folder's card: its map and name, which bring it back side by side, and its chats hung under them, rows like any other, in its layout's order. */
+export function SplitItem({ entry: { split, rows }, active, row, drop }: { entry: SplitEntry; active: string | null; row: (each: SessionRow, badged: boolean) => ReactElement; drop: DropZone }) {
   const [naming, setNaming] = useState(false);
   const name = split.name ?? rows.map(titleOf).join(" + ");
   const front = usePaneNow(active ?? "");
@@ -25,6 +25,8 @@ export function SplitItem({ entry: { split, rows }, active, row }: { entry: Spli
   const map = <SplitMap layout={split.layout} on={on} className={on ? "text-foreground" : "text-muted-foreground"} />;
   const menu = (
     <>
+      <ArrangeItems split={split} />
+      <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => setNaming(true)}>
         <Pencil />
         Rename
@@ -36,9 +38,9 @@ export function SplitItem({ entry: { split, rows }, active, row }: { entry: Spli
     </>
   );
   return (
-    <li aria-label={`${name}, a split`} className="live-card flex flex-col">
-      <ContextMenu>
-        <ContextMenuTrigger render={<div data-flip={`f:${split.id}`} className="group/row relative" />}>
+    <ContextMenu>
+      <ContextMenuTrigger render={<li aria-label={`${name}, a split`} className="live-card flex flex-col" />}>
+        <div data-flip={`f:${split.id}`} className="group/row relative">
           {naming ? (
             <NameField
               name={name}
@@ -75,45 +77,12 @@ export function SplitItem({ entry: { split, rows }, active, row }: { entry: Spli
               </div>
             </>
           )}
-        </ContextMenuTrigger>
-        <ContextMenuContent>{menu}</ContextMenuContent>
-      </ContextMenu>
-      {/* A chat's own row brings its own pane, not its tab's. */}
-      <ul
-        className="split-hung flex flex-col gap-px"
-        onClickCapture={(event) => {
-          const chat = event.target instanceof Element && event.target.closest("[data-nav-row]")?.closest<HTMLElement>("[data-row-id]")?.dataset.rowId;
-          if (chat) bring(chat);
-        }}
-      >
-        {rows.flatMap((each) => [
-          cloneElement(row(each, true), { active: on === each.id }),
-          ...panesOf(split.layout).filter((id) => tabOf(id) && chatOf(id) === each.id).map((id) => <TabRow key={id} id={id} active={on === id} />),
-        ])}
-      </ul>
-    </li>
-  );
-}
-
-/** A chat's tab standing in a pane: its icon and name; a click makes it the pane in use. */
-function TabRow({ id, active }: { id: string; active: boolean }) {
-  const owner = chatOf(id);
-  const { daemon } = useDaemonStatus();
-  // A split not opened since the app started has its chats' tabs still to be read.
-  useEffect(() => {
-    if (daemon) void tabsRead(owner);
-  }, [owner, daemon]);
-  const tab = useTabs(owner).tabs.find((each) => each.id === tabOf(id));
-  return tab ? <NamedRow owner={owner} tab={tab} active={active} onClick={() => goTo(id)} /> : null;
-}
-
-function NamedRow({ owner, tab, active, onClick }: { owner: string; tab: Tab; active: boolean; onClick: () => void }) {
-  return (
-    <li className="group/row relative">
-      <NavRow aria-current={active ? "page" : undefined} onClick={onClick}>
-        <TabIcon owner={owner} tab={tab} />
-        <span className="min-w-0 flex-1 truncate">{useTabName(owner, tab)}</span>
-      </NavRow>
-    </li>
+        </div>
+        <ul {...drop(`split:${split.id}`, rows, false, canSplit, undefined, undefined, split)} className="sidebar-drop split-hung flex flex-col gap-px">
+          <Rows>{rows.map((each) => row(each, true))}</Rows>
+        </ul>
+      </ContextMenuTrigger>
+      <ContextMenuContent>{menu}</ContextMenuContent>
+    </ContextMenu>
   );
 }

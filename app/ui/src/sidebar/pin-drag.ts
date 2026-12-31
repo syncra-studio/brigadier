@@ -3,7 +3,7 @@ import type { DragEvent } from "react";
 import { PULL_PREFS } from "../../../shared/live-folders";
 import { type Pin, type Place, findPin, newPinId } from "../../../shared/pins";
 import { view } from "../daemon";
-import { FOLDER_DRAG, heldFolder } from "./drop";
+import { FOLDER_DRAG, heldFolder, leaveGroup } from "./drop";
 import { spaceHere } from "./here";
 import { materializeAutoPulls } from "./live-pulls";
 import { land } from "./motion";
@@ -66,7 +66,7 @@ export function usePinDrag(pins: Pin[]) {
     return null;
   };
 
-  return useTileDrag(
+  const drag = useTileDrag(
     pins,
     PIN_DRAG,
     (ids, brought) => {
@@ -101,4 +101,10 @@ export function usePinDrag(pins: Pin[]) {
       },
     },
   );
+  const onDrop = (event: DragEvent) => {
+    drag.zone.onDrop(event);
+    // A chat leaves its group, its tile new or there already.
+    leaveGroup(event.dataTransfer.getData(ROW_DRAG));
+  };
+  return { ...drag, zone: { ...drag.zone, onDrop } };
 }
