@@ -82,6 +82,98 @@ pub(crate) fn ended(dir: &Path, r: &Value) -> &'static str {
     }
 }
 
+/// The `Checks: FAILED...` header line of a worker result text (before `Its words:` /
+/// `Its last message:`), if any.
+pub fn check_failed_line(text: &str) -> Option<&str> {
+    let head = text
+        .split_once("Its words:\n")
+        .or_else(|| text.split_once("Its last message:\n"))
+        .map_or(text, |(h, _)| h);
+    head.lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("Checks: FAILED"))
+}
+
+/// Reasons a delivered, non-running worker is still open, built strictly from `worker.json` and
+/// its newest result record (no new records). A worker without a check and nothing to merge stays
+/// finished (returns empty string).
+pub(super) fn open_reason(
+    dir: &Path,
+    how: &str,
+    res: Option<&Value>,
+    rec_state: &str,
+) -> String {
+    let mut reasons: Vec<&str> = Vec::new();
+    match how {
+        "cut off" => reasons.push("cut off"),
+        "failed" => reasons.push("failed"),
+        "stopped at a usage limit" => reasons.push("usage limit"),
+        "stopped: its context is full" => reasons.push("context full"),
+        "refused by its provider" => reasons.push("refused"),
+        _ if res.is_none() && rec_state == "failed" => reasons.push("failed"),
+        _ => {}
+    }
+    if res
+        .and_then(|x| x["text"].as_str())
+        .and_then(check_failed_line)
+        .is_some()
+    {
+        reasons.push("check failed");
+    }
+    let link: Value = std::fs::read(dir.join("worker.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let last = &link["last"];
+    let unmerged = (last["landed"] == false && last["merged"] != true)
+        || (last["landed"].is_null()
+            && last["merged"] != true
+            && res
+                .and_then(|x| x["merge"].as_str())
+                .is_some_and(|m| m.starts_with("unmerged=")));
+    if unmerged {
+        reasons.push("not merged");
+    }
+    reasons.join(", ")
+}
+
+/// Returns the set of earlier worker IDs whose failure/cut-off was explicitly superseded by a
+/// later retry worker (linked via `retry.retry_of` or `retry.chain` in `workers/<wid>.json`) that
+/// ended cleanly and landed/merged. Never guesses from titles or prose.
+pub(super) fn retry_solved(
+    records: &[Value],
+    clean_finished: &std::collections::HashSet<String>,
+) -> std::collections::HashSet<String> {
+    let mut parent_of: std::collections::HashMap<&str, (&str, &str)> =
+        std::collections::HashMap::new();
+    for r in records {
+        if let Some(wid) = r["wid"].as_str() {
+            let of = r["retry"]["retry_of"].as_str().unwrap_or("");
+            let chain = r["retry"]["chain"].as_str().unwrap_or("");
+            if !of.is_empty() || !chain.is_empty() {
+                parent_of.insert(wid, (of, chain));
+            }
+        }
+    }
+    let mut solved = std::collections::HashSet::new();
+    for wid in clean_finished {
+        let mut cur = wid.as_str();
+        for _ in 0..16 {
+            let Some(&(of, chain)) = parent_of.get(cur) else {
+                break;
+            };
+            if !chain.is_empty() && chain != wid.as_str() {
+                solved.insert(chain.to_string());
+            }
+            if of.is_empty() || of == cur || !solved.insert(of.to_string()) {
+                break;
+            }
+            cur = of;
+        }
+    }
+    solved
+}
+
 /// How an input logged under `id` came out, by the session's fold and state; none while open. One
 /// sent again came out as its last resend did [D66].
 pub fn settled<'a>(f: &'a fold::Fold, mut id: &'a str, state: &str) -> Option<&'static str> {

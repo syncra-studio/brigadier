@@ -181,8 +181,10 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past, moved: bool) -> String {
     out
 }
 
-/// One of the session's own workers as the state says it, its result's first line when one is
-/// in: `running`, its result still to come; `undelivered`, finished but result not yet delivered.
+/// One of the session's own workers as the state says it, its result's first lines when one is
+/// in: `running`, its result still to come; `undelivered`, finished but result not yet delivered;
+/// `open_reason`, non-empty when a delivered finished worker still needs attention (check failed,
+/// not merged, cut off, failed, limit, context full, refused).
 pub(super) struct Row {
     pub wid: String,
     pub title: String,
@@ -190,6 +192,7 @@ pub(super) struct Row {
     pub said: String,
     pub running: bool,
     pub undelivered: bool,
+    pub open_reason: String,
 }
 
 /// What the worker in `dir` does now that its records don't say: none when it only runs its first
@@ -246,10 +249,13 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
     };
     let at = |r: Option<&Value>, k: &str| clock(r.and_then(|r| r[k].as_u64()).unwrap_or(0), p.end);
     let (mut rows, mut reviews) = (vec![], 0);
+    let mut clean_finished = std::collections::HashSet::new();
     for (wid, title, s) in &mine {
         let (r, file) = (record(wid), open::newest(&results, wid));
         let res = file.map(|(_, x)| x);
+        let dir = spec.dir.with_file_name(wid);
         let mut running = true;
+        let mut ended_how = "";
         let words = match s {
             Standing::Reviewing(of) => format!("review of {of}: reports to it, not you; running"),
             Standing::Working if stopped(wid) => {
@@ -258,7 +264,7 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
             }
             Standing::Working => format!(
                 "{}; its result comes to you by itself",
-                now(&spec.dir.with_file_name(wid), false).unwrap_or("running")
+                now(&dir, false).unwrap_or("running")
             ),
             Standing::Reviewed(by) if !back(by) => format!(
                 "finished; its result comes after its review {by} (since {})",
@@ -274,7 +280,7 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 continue;
             }
             Standing::Back => {
-                let again = now(&spec.dir.with_file_name(wid), true);
+                let again = now(&dir, true);
                 running = again.is_some();
                 // Delivered only when the session's log holds the result, given and not held back;
                 // or the lead's own `wait` took it, or its carrier message reached the agent: then
@@ -300,9 +306,8 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                     Some(at.as_millis() as u64)
                 });
                 // How it ended, not only that it did (issue 3).
-                let how = res.map_or("finished", |x| {
-                    open::ended(&spec.dir.with_file_name(wid), x)
-                });
+                let how = res.map_or("finished", |x| open::ended(&dir, x));
+                ended_how = how;
                 let last = match (logged.or(took), res) {
                     (Some(ts), _) => {
                         format!("{how}, result delivered to you at {}", clock(ts, p.end))
@@ -328,25 +333,48 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 }
             }
         };
-        // What it found: its last message's first line, past the report's header; never a permission ask on a running worker.
-        let said = res
+        // What it found: up to 3 lines of its last message (past header & without footer noise),
+        // so 2-line errors like `error[...] / --> file:line` keep their location; never an ask.
+        let said_raw = res
             .filter(|x| !running && x["how"] != "asks")
             .and_then(|x| x["text"].as_str())
             .unwrap_or("");
-        let said = said
+        let said_body = said_raw
             .split_once("Its words:\n")
-            .or_else(|| said.split_once("Its last message:\n"))
-            .map_or(said, |(_, m)| m);
-        let said = said.lines().map(str::trim).find(|l| !l.is_empty());
+            .or_else(|| said_raw.split_once("Its last message:\n"))
+            .map_or(said_raw, |(_, m)| m);
+        let said = super::skeleton::strip_worker_boilerplate(said_body)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" ");
         let undelivered = !running && words.contains("not delivered to you");
+        let reason = if !running && !undelivered && matches!(s, Standing::Back) {
+            let r_str = open::open_reason(&dir, ended_how, res, r["state"].as_str().unwrap_or(""));
+            if r_str.is_empty() && ended_how == "finished" {
+                clean_finished.insert(wid.clone());
+            }
+            r_str
+        } else {
+            String::new()
+        };
         rows.push(Row {
             wid: wid.clone(),
             title: title.clone(),
             words,
-            said: said.unwrap_or("").into(),
+            said,
             running,
             undelivered,
+            open_reason: reason,
         });
+    }
+    let solved = open::retry_solved(&records, &clean_finished);
+    for row in &mut rows {
+        if solved.contains(&row.wid) && !row.open_reason.contains("not merged") {
+            row.open_reason.clear();
+        }
     }
     (rows, reviews)
 }

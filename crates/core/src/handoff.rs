@@ -18,7 +18,7 @@ mod records;
 mod repos;
 mod room;
 mod shell;
-pub use open::{Standing, settled, workers};
+pub use open::{Standing, check_failed_line, settled, workers};
 pub use room::remember;
 pub mod skeleton;
 mod skills;

@@ -8,6 +8,8 @@ use crate::fold::Fold;
 
 /// Ceiling for the lower-priority finished-workers list; active/undelivered workers have no cap.
 const FINISHED_WORKERS: usize = 5_000;
+/// Most "Finished, but still open" workers listed in `## Running & waiting` before a count line.
+const OPEN_FINISHED: usize = 8;
 /// The conversations the pointers name one by one.
 pub(super) const CONVERSATIONS: usize = 5;
 /// A worker's last words on its line, in characters.
@@ -43,30 +45,45 @@ fn format_row(spec: &Spec, r: &Row, line_cap: usize) -> String {
     } else {
         r.words.clone()
     };
+    let status = if r.open_reason.is_empty() {
+        words
+    } else {
+        let rest = words
+            .strip_prefix(&r.open_reason)
+            .and_then(|s| s.strip_prefix(", "))
+            .unwrap_or(&words);
+        format!("{} ({rest})", r.open_reason)
+    };
     let wid = &r.wid;
     format!(
-        "- {wid} ({}): {words}{branch}{said}; `brigadier read {wid}`\n",
+        "- {wid} ({}): {status}{branch}{said}; `brigadier read {wid}`\n",
         short(&r.title, 30.min(line_cap.max(16)))
     )
 }
 
-/// Splits workers into `(active_or_undelivered, finished_delivered)`:
-/// - `active_or_undelivered`: EVERY running, waiting, paused, reviewed, or undelivered worker,
-///   each kept with its `wid` and `brigadier read` reference (shortening only line text under
-///   `line_cap` when ceiling overflow requires it).
-/// - `finished_delivered`: delivered finished workers (newest first) for `## Finished work`.
+/// Splits workers into `(active_or_open, finished_settled)`:
+/// - `active_or_open`: EVERY running, waiting, paused, reviewed, or undelivered worker, PLUS a
+///   short "Finished, but still open" group (newest 8 + count line) for delivered workers whose
+///   check failed, whose commits aren't merged, or that were cut off / failed.
+/// - `finished_settled`: delivered finished workers with no open work (newest first) for
+///   `## Finished work`.
 pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past, line_cap: usize) -> (String, String) {
     let (rows, reviews) = rows(spec, f, p);
     let active_rows: Vec<&Row> = rows.iter().filter(|r| r.running || r.undelivered).collect();
+    let open_fin_rows: Vec<&Row> = rows
+        .iter()
+        .rev()
+        .filter(|r| !r.running && !r.undelivered && !r.open_reason.is_empty())
+        .collect();
     let fin_rows: Vec<&Row> = rows
         .iter()
         .rev()
-        .filter(|r| !r.running && !r.undelivered)
+        .filter(|r| !r.running && !r.undelivered && r.open_reason.is_empty())
         .collect();
 
     let mut active = String::new();
     if active_rows.is_empty() {
-        if !fin_rows.is_empty() || reviews > 0 {
+        if !fin_rows.is_empty() || !open_fin_rows.is_empty() || reviews > 0 {
             active += &format!(
                 "- Active or undelivered workers: none ({} finished; `brigadier sessions --limit 100` lists all)\n",
                 fin_rows.len()
@@ -82,6 +99,18 @@ pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past, line_cap: usize) ->
         );
         for r in active_rows {
             active += &format!("  {}", format_row(spec, r, line_cap));
+        }
+    }
+    if !open_fin_rows.is_empty() {
+        active += &format!("- Finished, but still open ({}):\n", open_fin_rows.len());
+        for r in open_fin_rows.iter().take(OPEN_FINISHED) {
+            active += &format!("  {}", format_row(spec, r, line_cap));
+        }
+        let more_open = open_fin_rows.len().saturating_sub(OPEN_FINISHED);
+        if more_open > 0 {
+            active += &format!(
+                "  - ({more_open} more finished, still open; `brigadier sessions --limit 100` lists all)\n"
+            );
         }
     }
 
