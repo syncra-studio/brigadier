@@ -263,9 +263,20 @@ pub(super) fn failure(text: &str) -> String {
             || low.contains("output was truncated")
     };
     let looks_like_data = |l: &str| {
-        let jsonish =
-            l.starts_with('{') || l.starts_with('[') || l.contains("[{\"") || l.contains("\":{\"");
-        jsonish && !(l.len() <= 200 && l.to_lowercase().contains("\"error\""))
+        if l.starts_with('[') || l.contains("[{\"") || l.contains("\":{\"") {
+            return true;
+        }
+        if l.starts_with('{') {
+            let low = l.to_lowercase();
+            let err_obj = l.len() <= 200
+                && low.contains("\"error\"")
+                && !low.contains("\"error\":null")
+                && !low.contains("\"error\": null")
+                && !low.contains("\"error\":\"none\"")
+                && !low.contains("\"error\": \"none\"");
+            return !err_obj;
+        }
+        false
     };
     let prefix_low = |l: &str| head(l, 120).to_lowercase();
     let generic_summary = |low: &str| {
