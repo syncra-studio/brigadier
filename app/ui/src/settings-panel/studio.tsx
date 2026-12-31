@@ -162,6 +162,8 @@ export function Studio({ look, onLook }: { look: Look; onLook: OnLook }) {
     onAt(colours.length);
     onLook({ ...look, named: null, colours: [...colours, spot(side, (last.x + 0.14) % 1, Math.max(0.45, last.v), last.bright)] });
   };
+  // The window wears a blend at one lightness (look.ts's wear), so Brightness is the whole blend's.
+  const brighten = (to: number) => onLook({ ...look, named: null, colours: colours.map((each) => (({ x, v }) => spot(side, x, v, to))(placeOf(side, each))) });
   return (
     <section aria-label="Colour" data-field="theme" className="flex flex-col">
       <div className="flex h-14 items-center">
@@ -196,7 +198,7 @@ export function Studio({ look, onLook }: { look: Look; onLook: OnLook }) {
         )}
       </div>
       <div className="mt-3 flex flex-col">
-        <Dial label="Brightness" value={bright} low={shade(0)} mid={shade(50)} high={shade(100)} onChange={(to) => onLook(swap(look, at, spot(side, x, v, to)))} />
+        <Dial label="Brightness" value={bright} low={shade(0)} mid={shade(50)} high={shade(100)} onChange={brighten} />
         <Dial label="Sidebar tint" value={shell} low={ground(0)} mid={ground(50)} high={ground(100)} onChange={(to) => onLook({ ...look, shell: to })} />
         <Dial label="Page tint" value={page} low={hex({ l: side === "light" ? 1 : 0.21, c: 0, h: 0 })} high={paint(now)} onChange={(to) => onLook({ ...look, page: to })} />
         <Dial label="Grain" value={grain} high={paint(now)} grain onChange={(to) => onLook({ ...look, grain: to })} />

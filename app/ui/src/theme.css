@@ -3077,7 +3077,7 @@
   border-radius: var(--full-radius) 0 0 var(--full-radius);
   clip-path: inset(0 round var(--full-radius) 0 0 var(--full-radius));
 }
-/* Its breadcrumb: past the window's lights and toggle while the sidebar is folded. */
+/* Its breadcrumb: past the window's lights and titlebar-nav while the sidebar is folded, where the tabs start. */
 .settings-columns,
 .settings-columns > div,
 .settings-lead {
@@ -3085,7 +3085,7 @@
 }
 .settings-lead {
   padding-inline-start: calc(
-    (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 5) * var(--sidebar-fold)
+    (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
   );
 }
 /* A group of settings lying on the page. */
