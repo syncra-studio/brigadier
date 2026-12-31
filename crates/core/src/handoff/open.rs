@@ -272,13 +272,12 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
     (records.iter())
         .filter_map(|r| {
             let wid = r["wid"].as_str()?;
-            // Its newest record, written before its delivery, says it ended, unless it's a question
-            // it asked and waits on (O50).
-            // shortcut: a worker told again after a result reads as done; a note says it runs
-            // (`state::now`), a restart's timing doesn't.
+            // Its newest finish record says it ended; an ask or board note while running never
+            // ends it. Fall back to log entries only for legacy logs with no result files at all.
+            let prefix = format!("{wid}.");
+            let has_record = results.iter().any(|(name, _)| name.starts_with(&prefix));
             let back = newest(&ends, wid).is_some()
-                || newest(&results, wid).is_none()
-                    && entries.iter().any(|e| e.from == "worker" && e.who == wid);
+                || !has_record && entries.iter().any(|e| e.from == "worker" && e.who == wid);
             // The newest: one that failed or met its limit is followed by the next one tried.
             let by = (records.iter())
                 .filter(|x| switch(x) && x["review"]["of"] == wid)
