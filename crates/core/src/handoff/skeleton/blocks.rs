@@ -57,6 +57,8 @@ pub(super) struct TurnBlock {
     pub(super) fact: Option<Fact>,
     /// Opened by the user's own message, not a worker's report or another session's.
     pub(super) user: bool,
+    /// Frame refs (`e.at`) whose full text stands unclipped inside `text`.
+    pub(super) whole_ats: Vec<String>,
 }
 
 /// Renders the conversation as per-turn talk blocks (`User`, `Session`, `Assistant`, `Worker`),
@@ -74,8 +76,14 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             .max(1)
     };
     let (mut out, mut turn, mut on) = (vec![], 0, 0);
-    let (mut cur, mut facts, mut user) = (String::new(), Facts::default(), false);
-    let flush = |out: &mut Vec<TurnBlock>, turn, cur: &mut String, facts: Facts, user| {
+    let (mut cur, mut facts, mut user, mut whole_ats) =
+        (String::new(), Facts::default(), false, Vec::new());
+    let flush = |out: &mut Vec<TurnBlock>,
+                 turn,
+                 cur: &mut String,
+                 facts: Facts,
+                 user,
+                 whole_ats: &mut Vec<String>| {
         if !cur.is_empty() {
             let fact = facts.finish(turn);
             let text = std::mem::take(cur);
@@ -84,6 +92,7 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
                 text,
                 fact,
                 user,
+                whole_ats: std::mem::take(whole_ats),
             });
         }
     };
@@ -93,7 +102,14 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
     let newest = entries.iter().rposition(|e| opens(e)).unwrap_or(0);
     for (idx, e) in entries.iter().enumerate() {
         if opens(e) || turn == 0 {
-            flush(&mut out, turn, &mut cur, std::mem::take(&mut facts), user);
+            flush(
+                &mut out,
+                turn,
+                &mut cur,
+                std::mem::take(&mut facts),
+                user,
+                &mut whole_ats,
+            );
             turn += 1;
             user = e.from == "user";
         }
@@ -137,6 +153,9 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
                     user: true,
                     at: e.at.clone(),
                 });
+                if text.trim_end().chars().count() <= user_max {
+                    whole_ats.push(e.at.clone());
+                }
                 cur += &format!("{}\n", clip(id, e, &text, user_max));
             }
             "peer" => {
@@ -146,10 +165,16 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
                     user: false,
                     at: e.at.clone(),
                 });
+                if text.trim_end().chars().count() <= user_max {
+                    whole_ats.push(e.at.clone());
+                }
                 cur += &format!("{}\n", clip(id, e, &text, user_max));
             }
             "agent" => {
                 facts.said(e);
+                if text.trim_end().chars().count() <= agent_max {
+                    whole_ats.push(e.at.clone());
+                }
                 cur += &format!("{}\n", clip(id, e, &text, agent_max));
             }
             _ => {
@@ -171,12 +196,15 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
                         .unwrap_or(core);
                     clip(id, e, core, 400)
                 } else {
+                    if wtext.trim_end().chars().count() <= worker_max {
+                        whole_ats.push(e.at.clone());
+                    }
                     clip(id, e, &wtext, worker_max)
                 };
                 cur += &format!("{body} [ref: `brigadier read {}`]\n", e.who);
             }
         }
     }
-    flush(&mut out, turn, &mut cur, facts, user);
+    flush(&mut out, turn, &mut cur, facts, user, &mut whole_ats);
     out
 }

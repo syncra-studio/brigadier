@@ -230,17 +230,6 @@ fn named_keep(
     Ok((out, superseded))
 }
 
-pub(super) fn stands(history: &str, p: &Piece) -> bool {
-    let text = p.text.replace(crate::fold::WAKE, "");
-    let text = text.trim();
-    match p.of {
-        1 => ["\n", " [ref"]
-            .iter()
-            .any(|end| history.contains(&format!("]\n{text}{end}"))),
-        _ => history.contains(text),
-    }
-}
-
 pub(super) fn section(
     spec: &Spec,
     chosen: &BTreeSet<usize>,

@@ -22,7 +22,7 @@ use self::rules::{render_all, render_fit_hard};
 use super::text::{head_lines, tail_lines};
 use super::{Past, note, pointers, records};
 use crate::{Spec, fold::Fold};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) use self::blocks::peer_body;
 pub(crate) use self::fact::strip_worker_boilerplate;
@@ -40,10 +40,12 @@ pub struct Spans {
     pub cur_start: usize,
 }
 
-/// A rendered hand-off packet paired with its exact structural byte offsets.
+/// A rendered hand-off packet paired with its exact structural byte offsets and the set of frame
+/// refs standing whole in Section 3 (so Regime 1 dedup never matches short replies by text).
 pub struct Built {
     pub text: String,
     pub spans: Spans,
+    pub recent_ats: HashSet<String>,
 }
 
 /// Budgets in characters for yieldable sections: `[finished_work, fact_bank, recent_history]`.
@@ -114,14 +116,14 @@ fn reason(why: &str, from: &str) -> String {
     }
 }
 
-/// Splits turn blocks into `(spilled, kept_text)` within `cap` bytes, preserving whole recent turns.
-fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String) {
+/// Splits turn blocks into `(spilled, kept_text, kept_unclipped)` within `cap` bytes.
+fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String, bool) {
     if cap == 0 {
-        return (all, String::new());
+        return (all, String::new(), true);
     }
     let total: usize = all.iter().map(|b| b.text.len()).sum();
     if total <= cap {
-        return (&[], all.iter().map(|b| b.text.as_str()).collect());
+        return (&[], all.iter().map(|b| b.text.as_str()).collect(), true);
     }
     let (mut kept_len, mut cut_idx) = (0usize, all.len());
     for (i, b) in all.iter().enumerate().rev() {
@@ -132,7 +134,8 @@ fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String) {
         cut_idx = i;
     }
     let text: String = all[cut_idx..].iter().map(|b| b.text.as_str()).collect();
-    let clipped = if text.len() > cap {
+    let unclipped = text.len() <= cap;
+    let clipped = if !unclipped {
         let marker = "\n...[earlier text in this turn omitted]...\n";
         let top = head_lines(&text, (cap / 3).min(2_000));
         if !top.is_empty() && top.len() + marker.len() + 64 < cap {
@@ -145,7 +148,7 @@ fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String) {
     } else {
         text
     };
-    (&all[..cut_idx], clipped)
+    (&all[..cut_idx], clipped, unclipped)
 }
 
 /// The full log's range, oldest first.
@@ -191,22 +194,32 @@ fn render(
     out += &finished_work(finished_parts, fin_cap);
     let fin_len = out.len() - fin_start;
 
-    let (mut spilled, mut recent) = split_history(all, hist_cap);
+    let (mut spilled, mut recent, mut unclipped) = split_history(all, hist_cap);
     let pin = (hist_cap >= 1_024)
         .then(|| all.iter().rposition(|b| b.user))
         .flatten()
         .filter(|&u| u < spilled.len());
     let mut pinned = String::new();
+    let mut recent_ats = HashSet::new();
     if let Some(u) = pin {
-        let turn = ends(&all[u].text, hist_cap / 2);
-        let (sp, rest) = split_history(all, hist_cap.saturating_sub(turn.len()));
-        (spilled, recent) = (sp, rest);
+        let pin_cap = hist_cap / 2;
+        if all[u].text.len() <= pin_cap {
+            recent_ats.extend(all[u].whole_ats.iter().cloned());
+        }
+        let turn = ends(&all[u].text, pin_cap);
+        let (sp, rest, uc) = split_history(all, hist_cap.saturating_sub(turn.len()));
+        (spilled, recent, unclipped) = (sp, rest, uc);
         pinned = format!("(The user's last turn and your replies in it:)\n{turn}\n");
         if spilled.len() > u + 1 {
             let (a, b) = (all[u + 1].turn, all[spilled.len() - 1].turn);
             pinned += &format!("(Turns {a}–{b} since are in Section 2 above.)\n");
         }
         pinned += "\n(The newest turns:)\n";
+    }
+    if unclipped {
+        for b in &all[spilled.len()..] {
+            recent_ats.extend(b.whole_ats.iter().cloned());
+        }
     }
     let range = range(id, p);
     let bank_start = out.len();
@@ -244,6 +257,7 @@ fn render(
             ptrs_start,
             cur_start,
         },
+        recent_ats,
     }
 }
 

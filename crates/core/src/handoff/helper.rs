@@ -361,11 +361,7 @@ fn swapped(
 ) -> Result<Option<String>, String> {
     let sp = packet.spans;
     let text = packet.text.as_str();
-    let (before_s, history_mid, history_s) = (
-        &text[..sp.bank_start],
-        &text[sp.hist_start..sp.ptrs_start],
-        &text[sp.hist_start..],
-    );
+    let (before_s, history_s) = (&text[..sp.bank_start], &text[sp.hist_start..]);
     let cur_rel = sp.cur_start.saturating_sub(sp.hist_start);
 
     let mut helper_run = run.clone();
@@ -426,7 +422,7 @@ fn swapped(
         &choice,
         before_s,
         (sp.dec_start, sp.dec_end),
-        history_mid,
+        &packet.recent_ats,
         history_s,
         after,
         &msgs,

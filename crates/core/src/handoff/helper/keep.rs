@@ -2,7 +2,7 @@
 //! atomic persistence (`helper-kept.json` v2), deterministic safety pins (40-char commit hashes,
 //! card answers, peer/worker messages), and commentary-walk prompt pairing.
 
-use super::delta::{ask_keeps, parts_in, section, stands};
+use super::delta::{ask_keeps, parts_in, section};
 use super::pick::HelperChoice;
 use crate::adapters::Adapter;
 use crate::handoff::estimate::tokens;
@@ -10,7 +10,7 @@ use crate::handoff::records::upto;
 use crate::{Run, Spec, fold::Fold};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -137,17 +137,17 @@ pub(super) fn load_index(dir: &Path, msgs: &[Msg]) -> KeptIndex {
     let idx: KeptIndex = std::fs::read(&file)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
-        .filter(|k: &KeptIndex| k.v == 3)
+        .filter(|k: &KeptIndex| k.v == 4)
         .unwrap_or_default();
     let valid = idx.last_msg <= msgs.len()
         && (idx.last_msg == 0
             || idx.last_at.is_empty()
             || msgs[idx.last_msg - 1].at == idx.last_at);
     if valid {
-        KeptIndex { v: 3, ..idx }
+        KeptIndex { v: 4, ..idx }
     } else {
         KeptIndex {
-            v: 3,
+            v: 4,
             last_msg: 0,
             last_at: String::new(),
             kept: vec![],
@@ -304,7 +304,7 @@ pub(super) fn run_regime1(
     choice: &HelperChoice,
     before_s: &str,
     dec_span: (usize, usize),
-    history_mid: &str,
+    recent_ats: &HashSet<String>,
     history_s: &str,
     after: &str,
     msgs: &[Msg],
@@ -328,10 +328,6 @@ pub(super) fn run_regime1(
             kept_indices.push(i);
         }
     };
-    let bare_count = |text: &str| {
-        let t = text.trim();
-        !t.is_empty() && t.len() <= 8 && t.bytes().all(|b| b.is_ascii_digit())
-    };
     for &i in unindexed_fallback.iter().rev() {
         push(i);
     }
@@ -348,11 +344,10 @@ pub(super) fn run_regime1(
         }
     }
     for id in idx.kept.iter().rev() {
-        if let Some(&i) = id_map.get(id.as_str()) {
-            let p = &pieces[i];
-            if msgs[p.msg].from != "user" && !bare_count(&p.text) {
-                push(i);
-            }
+        if let Some(&i) = id_map.get(id.as_str())
+            && msgs[pieces[i].msg].from != "user"
+        {
+            push(i);
         }
     }
     row["picked"] = 0.into();
@@ -396,7 +391,7 @@ pub(super) fn run_regime1(
     let max_sec_bytes = MAX_SEC2_BYTES.min(cap.saturating_mul(4));
 
     let stands_here = |p: &Piece, allow_dup_s1: bool| {
-        stands(history_mid, p)
+        recent_ats.contains(&msgs[p.msg].at)
             || (p.of == 1 && after == p.text)
             || (!allow_dup_s1 && msgs[p.msg].from == "user" && before_s.contains(p.text.trim()))
     };
@@ -404,7 +399,7 @@ pub(super) fn run_regime1(
     // intermediate assistant commentary messages.
     let before = |i: usize| {
         let agent = |j: usize| msgs[pieces[j].msg].from == "agent";
-        let short_or_hash = has_commit_hash(&pieces[i].text) || pieces[i].text.trim().len() <= 80;
+        let short_or_hash = has_commit_hash(&pieces[i].text) || pieces[i].text.trim().len() <= 160;
         (pieces[i].nth == 1 && agent(i) && short_or_hash)
             .then(|| (0..i).rev().find(|&j| !agent(j)))
             .flatten()
@@ -429,7 +424,9 @@ pub(super) fn run_regime1(
         if !add_piece(i, &mut chosen, false) {
             continue;
         }
-        if let Some(j) = before(i) {
+        if chosen.contains(&i)
+            && let Some(j) = before(i)
+        {
             let _ = add_piece(j, &mut chosen, true);
         }
     }
