@@ -93,8 +93,9 @@ fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
 }
 
 /// `## Next` opens with the user's newest words, their files to open first [D19], then the old
-/// to-do list to bring up to date, the workers it names by their own section [D61].
-pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
+/// to-do list to bring up to date, the workers it names by their own section [D61]. `moved`: the
+/// chat came from another agent mid-work, so words a turn took are begun, not to start from.
+pub(super) fn next(spec: &Spec, f: &Fold, p: &Past, moved: bool) -> String {
     let mut out = newest(spec, p).map_or(String::new(), |(at, _, words, message, named)| {
         // A turn that took them and was done answered them: no step starts from them again.
         if let Some(last) = answered(p, &at) {
@@ -109,7 +110,11 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
         } else {
             ""
         };
-        format!("Start from the user's newest words, {words}{message}.{open}\n")
+        let lead = match moved && p.turns.iter().any(|t| t.took.contains(&at)) {
+            true => "The agent before you already began on the user's newest words,",
+            false => "Start from the user's newest words,",
+        };
+        format!("{lead} {words}{message}.{open}\n")
     });
     let steps = (f.plan.written.as_ref().and_then(Value::as_array)).map_or(&[][..], |s| s);
     let open = (steps.iter().filter(|s| s["status"] != "completed")).count();

@@ -216,7 +216,8 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
         ctx.pending,
         ctx.ahead,
     );
-    tail += &format!("\n## Next\n{}{step}\n", state::next(spec, f, p));
+    let moved = ctx.why == "switched" && ctx.last["outcome"] != "done";
+    tail += &format!("\n## Next\n{}{step}\n", state::next(spec, f, p, moved));
     tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
     // Core live state (background jobs, open cards, current agent/model) stays
     // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.

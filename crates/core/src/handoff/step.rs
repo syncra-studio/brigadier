@@ -90,8 +90,14 @@ pub(super) fn next(
             } else {
                 "Check `git status` first, then carry on"
             };
+            let said = (p.entries.iter().rev())
+                .take_while(|e| !matches!(e.from, "user" | "worker" | "peer"))
+                .find(|e| e.from == "agent")
+                .map_or(String::new(), |e| {
+                    format!(" ({id}#{}): \"{}\"", e.at, super::text::head(&e.text, 600))
+                });
             format!(
-                "The user moved this chat to you in the middle of the work. Brigadier asked the agent before you to finish its step and end its turn, and its last reply says where the work stands; nobody stopped or refused anything. {check} with the next step{asked}; don't redo what's done. If everything asked is done, say so in one line."
+                "The user moved this chat to you in the middle of the work. Brigadier asked the agent before you to finish its step and end its turn, and its last reply says where the work stands{said}; nobody stopped or refused anything. {check} with the next step{asked}; don't redo what's done. If everything asked is done, say so in one line."
             )
         }
         "lost" | "picked" | "forked" if ahead => {
