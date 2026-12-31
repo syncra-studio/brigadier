@@ -248,6 +248,48 @@ pub(super) fn inside(
         })
 }
 
+/// Whether a shell ask runs only plain `Runs::Nothing` `brigadier` commands (`guard::line::calls(..., false)`),
+/// letting `brigadier now`, `read`, `search`, `sessions`, etc. run at Ask without a prompt — never
+/// overriding a user's own OpenCode `ask`/`deny` rule or an org-required rule.
+pub(super) fn read_brigadier(
+    own: &[Value],
+    dir: &str,
+    tools: &std::collections::HashMap<String, Value>,
+    ask: &Value,
+) -> bool {
+    if ask["action"] != "shell" || ask["metadata"]["required"] == true {
+        return false;
+    }
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+    let resources = ask["resources"].as_array().map_or(&[][..], Vec::as_slice);
+    if resources.is_empty() || asks(own, dir, ask) {
+        return false;
+    }
+    let user_denies = resources.iter().any(|r| {
+        let r = r.as_str().unwrap_or("");
+        own.iter()
+            .rev()
+            .find(|x| matches(&text(x, "action"), "shell") && matches(&text(x, "resource"), r))
+            .is_some_and(|x| x["effect"] == "deny")
+    });
+    if user_denies {
+        return false;
+    }
+    let src = &ask["source"];
+    let call = format!(
+        "{}/{}/{}",
+        ask["sessionID"].as_str().unwrap_or(""),
+        src["messageID"].as_str().unwrap_or(""),
+        src["id"].as_str().unwrap_or("")
+    );
+    if let Some(cmd) = tools.get(&call).and_then(|t| t["input"]["command"].as_str()) {
+        return crate::adapters::guard::line::calls(cmd, false);
+    }
+    resources
+        .iter()
+        .all(|r| r.as_str().is_some_and(|s| crate::adapters::guard::line::calls(s, false)))
+}
+
 /// The words of a command the path rules judge. Pure daemon IPC calls (`draw`, `schedule`, `keep`,
 /// `search`) take JSON or text rather than paths; the brief or message of a plain `brigadier start`
 /// or `send` (no `cd`, no shell around it) is prose, not a path.

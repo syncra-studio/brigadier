@@ -143,7 +143,7 @@ fn step_of(words: &[String], piped: bool) -> Option<(&'static str, Option<String
         "brigadier"
             if matches!(
                 sub,
-                Some("models" | "sessions" | "read" | "notes" | "skill")
+                Some("now" | "models" | "sessions" | "read" | "notes" | "skill")
             ) =>
         {
             ("read", None)

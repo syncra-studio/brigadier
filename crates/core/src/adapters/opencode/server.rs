@@ -2,7 +2,7 @@
 //! adapter's lines on stdin (each one HTTP request to its V2 API) and prints the server's events
 //! for that session as lines, with the result of each request that names an id [D222].
 
-use super::grants::{allow, asks, grant, granted, inside};
+use super::grants::{allow, asks, grant, granted, inside, read_brigadier};
 use super::{events, http::Server};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -308,7 +308,9 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
     }
     match kind.as_str() {
         "permission.asked"
-            if granted(&st.grants, d) || inside(&st.rules, &st.own, &st.dir, &st.writes, d) =>
+            if granted(&st.grants, d)
+                || inside(&st.rules, &st.own, &st.dir, &st.writes, d)
+                || read_brigadier(&st.own, &st.dir, &st.tools, d) =>
         {
             let d = d.clone();
             drop(st);
