@@ -370,6 +370,7 @@ pub fn build(
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
     let room = room::room(spec, f, to, model, pending);
+    let hard = room::hard_room(spec, f, to, model, pending);
     let ctx = skeleton::Context {
         why,
         from,
@@ -380,5 +381,5 @@ pub fn build(
         ahead,
         was: was.as_deref(),
     };
-    Ok(skeleton::packet(spec, f, &p, &ctx, room))
+    Ok(skeleton::packet(spec, f, &p, &ctx, room, hard))
 }

@@ -13,16 +13,19 @@ mod rules;
 use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
 use self::live::live;
-use self::rules::{rules, user_range};
+use self::rules::{render_all, render_fit_hard};
 use super::Past;
 use super::text::{head_lines, tail_lines};
 use crate::{Spec, fold::Fold};
+use std::collections::HashSet;
 
-/// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
-type Caps = [usize; 4];
-const LEAN: Caps = [12_000, 62_000, 6_000, 6_000];
-/// What fitting never takes a section's cap below: the rules' and live state's core.
-const FLOORS: Caps = [2_000, 0, 0, 1_500];
+/// Section budgets in characters for non-decision sections: (fact bank, history, live).
+/// Section 1 (user rules, decisions, card answers, kept lines) is never artificially capped here.
+type Caps = [usize; 3];
+const LEAN: Caps = [62_000, 6_000, 6_000];
+/// Minimum floors for (fact bank, history, live); live keeps essential state & `## Next`.
+const LIVE_FLOOR: usize = 1_500;
+const SWITCH_HIST_FLOOR: usize = 2_000;
 
 /// Writes `renewal-<n>.md` when a drill opts in via `BRIGADIER_DUMP_RENEWAL`.
 pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
@@ -127,14 +130,15 @@ fn range(id: &str, p: &Past) -> String {
     }
 }
 
-/// Renders the full skeleton packet with explicit per-section character budgets.
+/// Renders the full skeleton packet with Section 1 fixed and explicit caps for Sections 2-4.
 fn render(
     spec: &Spec,
     f: &Fold,
     p: &Past,
     all: &[TurnBlock],
     ctx: &Context<'_>,
-    [rules_cap, bank_cap, hist_cap, live_cap]: Caps,
+    sec1: &str,
+    [bank_cap, hist_cap, live_cap]: Caps,
 ) -> String {
     let id = spec.id.as_str();
     let mut out = format!(
@@ -166,12 +170,14 @@ fn render(
         pinned += "\n(The newest turns:)\n";
     }
     let range = range(id, p);
-    let rules = rules(spec, p, rules_cap, bank_cap);
-    let bank_cap = (rules_cap + bank_cap)
-        .saturating_sub(rules.len())
-        .min(bank_cap);
-    out += &rules;
-    out += &fact_bank(id, spilled, pin, bank_cap, &range);
+    out += sec1;
+    out += &if bank_cap == 0 && !spilled.is_empty() {
+        format!(
+            "\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n(older non-decision turns omitted so standing rules & decisions stay whole; search: `brigadier search \"<words>\" --in {id}`, full log: `{range}`)\n"
+        )
+    } else {
+        fact_bank(id, spilled, pin, bank_cap, &range)
+    };
     out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
     if let Some(b) = spilled.last() {
         out += &format!(
@@ -188,33 +194,54 @@ fn render(
     out
 }
 
-/// The full renewal/switch/fork packet for a fresh conversation on a `window`-token model, strictly
-/// fitted to `room` tokens.
-pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: usize) -> String {
-    let id = spec.id.as_str();
-    let minimal = || {
-        let tail = if !ctx.pending.is_empty() && !ctx.ahead {
-            "\n\n=== CURRENT INPUT ==="
-        } else {
-            ""
-        };
-        format!(
-            "[Session {id}: {}. Context room is tight — run `brigadier read {id} --note` and `{}` for full history and rules.]{tail}",
-            reason(ctx.why, ctx.from),
-            user_range(id, p)
-        )
-    };
-    if room == 0 {
-        return minimal();
-    }
+/// The full renewal/switch/fork packet: keeps Section 1 (user rules, decisions, answers, kept
+/// lines) whole while older history, fact bank, and live state details give way first. If
+/// decisions alone pass `room`, decisions win and the start size expands up to `hard_room`.
+pub(super) fn packet(
+    spec: &Spec,
+    f: &Fold,
+    p: &Past,
+    ctx: &Context<'_>,
+    room: usize,
+    hard_room: usize,
+) -> String {
     let all = blocks(spec, p);
-    fit(room, LEAN, |caps| render(spec, f, p, &all, ctx, caps)).unwrap_or_else(minimal)
+    let empty = HashSet::new();
+    let sec1 = render_all(spec, p, &empty);
+    let hist_floor = if matches!(ctx.why, "switched" | "cut") {
+        SWITCH_HIST_FLOOR
+    } else {
+        0
+    };
+    let floors: Caps = [0, hist_floor, LIVE_FLOOR];
+    if room > 0
+        && let Some(out) = fit(room, LEAN, floors, |caps| {
+            render(spec, f, p, &all, ctx, &sec1, caps)
+        })
+    {
+        return out;
+    }
+    // Decisions alone exceeded the target start budget: decisions win and start size gives way.
+    let expanded = render(spec, f, p, &all, ctx, &sec1, [0, hist_floor, LIVE_FLOOR]);
+    if super::estimate::tokens(&expanded) <= hard_room {
+        return expanded;
+    }
+    if hist_floor > 0 {
+        let tighter = render(spec, f, p, &all, ctx, &sec1, [0, 0, LIVE_FLOOR]);
+        if super::estimate::tokens(&tighter) <= hard_room {
+            return tighter;
+        }
+    }
+    // Physical window ceiling reached: never drop any entry; water-fill longest entries with signs.
+    let frame_tok = super::estimate::tokens(&render(spec, f, p, &all, ctx, "", [0, 0, LIVE_FLOOR]));
+    let sec1_tok = hard_room.saturating_sub(frame_tok);
+    let fitted = render_fit_hard(spec, p, &empty, sec1_tok);
+    render(spec, f, p, &all, ctx, &fitted, [0, 0, LIVE_FLOOR])
 }
 
-/// What `draw` renders within `room` tokens: history and the fact bank give way first, in
-/// proportion to their caps, then live state, and standing rules last of all down to their floor;
-/// none only when even the floors don't fit.
-fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
+/// Fits Sections 2-4 within `room` tokens while keeping Section 1 untouched: fact bank and history
+/// give way first, then live state details down to `floors`.
+fn fit(room: usize, mut caps: Caps, floors: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
     let (mut prev, mut step) = (usize::MAX, 1usize);
     loop {
         let out = draw(caps);
@@ -222,32 +249,25 @@ fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<Str
         if used <= room {
             return Some(out);
         }
-        // When spilling turns from history into the bank barely drops tokens (e.g. short non-Latin
-        // turns), widen the step so fitting converges without stalling.
         step = if used + 64 >= prev {
             (step * 2).min(16)
         } else {
             1
         };
         prev = used;
-        // A cap above what its section holds frees nothing: each gives way from what it drew. The
-        // fact bank keeps room only for what it holds plus what history can still spill into it.
-        let mut drawn = lens(&out);
-        // What the rules borrowed is still the bank's.
-        drawn[1] += drawn[0].saturating_sub(caps[0]);
+        let drawn = lens_tail(&out);
         let shown: Caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
-        let spills = shown[2] > FLOORS[2];
+        let spills = shown[1] > floors[1];
         caps = std::array::from_fn(|i| {
-            if i == 1 && spills {
-                caps[i].min(shown[1] + shown[2])
+            if i == 0 && spills {
+                caps[i].min(shown[0] + shown[1])
             } else {
                 shown[i]
             }
         });
-        // About three characters a token, and a margin so it settles in a few passes.
         let over = ((used - room) * 3 + 256).saturating_mul(step);
-        let spare: [usize; 4] = std::array::from_fn(|i| shown[i].saturating_sub(FLOORS[i]));
-        let group = [&[1usize, 2][..], &[3][..], &[0][..]]
+        let spare: Caps = std::array::from_fn(|i| shown[i].saturating_sub(floors[i]));
+        let group = [&[0usize, 1][..], &[2][..]]
             .into_iter()
             .find(|g| g.iter().any(|&i| spare[i] > 0))?;
         let all: usize = group.iter().map(|&i| spare[i]).sum();
@@ -257,18 +277,18 @@ fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<Str
     }
 }
 
-/// Each numbered section's length in `out`, by its `=== n.` header.
-fn lens(out: &str) -> Caps {
-    let (mut at, mut from) = ([out.len(); 5], 0);
-    for (n, at) in at.iter_mut().take(4).enumerate() {
-        if let Some(i) = out[from..].find(&format!("\n=== {}. ", n + 1)) {
-            (*at, from) = (from + i, from + i + 1);
+/// Byte lengths of Sections 2, 3, and 4 in `out`, by their `=== n.` headers.
+fn lens_tail(out: &str) -> Caps {
+    let (mut at, mut from) = ([out.len(); 4], 0);
+    for (k, slot) in at.iter_mut().take(3).enumerate() {
+        if let Some(i) = out[from..].find(&format!("\n=== {}. ", k + 2)) {
+            (*slot, from) = (from + i, from + i + 1);
         }
     }
-    std::array::from_fn(|n| {
-        at[n + 1]
+    std::array::from_fn(|k| {
+        at[k + 1]
             .min(out.len())
-            .saturating_sub(at[n].min(at[n + 1]))
+            .saturating_sub(at[k].min(at[k + 1]))
     })
 }
 

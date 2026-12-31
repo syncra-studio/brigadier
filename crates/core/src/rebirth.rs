@@ -10,8 +10,9 @@ mod fit;
 use crate::fold::Fold;
 use crate::{Spec, adapters, as_run};
 use brigadier_frames::log::now_ms;
+use fit::lull_base;
+pub(crate) use fit::window_to;
 pub use fit::{ceiling, line, line_to, net, room_line, threshold, window};
-use fit::{lull_base, window_to};
 use serde_json::{Value, json};
 
 /// Whether agents get their CLI's to-do tool, whose list the hand-off carries [D104, D116];
