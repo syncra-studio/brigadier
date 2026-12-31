@@ -263,7 +263,7 @@ pub fn paths(data: &Path, req: &Value) -> Value {
 }
 
 // Compare disk paths to Git's names with the same separators. Keep the original word as the reply key.
-fn slashes(path: String) -> String {
+pub(crate) fn slashes(path: String) -> String {
     if cfg!(windows) {
         path.replace('\\', "/")
     } else {
