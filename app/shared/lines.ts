@@ -246,7 +246,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
   // The turn's pictures, in one row right above its reply, wherever they were made [f5].
   let pictures: Picture[] = [];
   let gathered = false;
-  // The mockup cards put up since the user last spoke, under all the agent says of them, so its words before and after a draw stay apart.
+  // The mockup cards put up since the user last spoke, under all the agent says of them, so its words before and after a draw stay apart: none till it has said it all.
   let boards: Item[] = [];
   const end = () => {
     const last = out.at(-1);
@@ -338,7 +338,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
     if (turn && (done || block)) while (next < folds.length) place(turn, done, folds[next++]!);
     else if (turn && !headed && (isLive(turn) ? !turn.quiet && turn.workStart != null && !seen.has(workKey(turn.id)) : input >= 0 && out.length === input && (turn.status !== "done" || turn.denied))) header(turn, workKey(turn.id), undefined, {});
     if (turn && block && !isLive(turn) && (turn.status !== "done" || turn.denied) && !seen.has(workKey(block.head))) top(block);
-    under();
+    (turn?.status === "running" ? end : under)();
   };
 
   for (let at = from; at < items.length; at++) {
@@ -360,8 +360,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       next = 0;
       headed = false;
       input = -1;
-      pictures = [];
-      gathered = false;
+      [pictures, boards, gathered] = [[], [], false];
       woke = opens(item) ? null : item.turnId;
     } else if (item.kind === "message" && item.role === "user" && !unsaid(item) && (boards.length || opens(item))) under();
     // With no opening message drawn (a Resume's), the header goes over its first row even when that's a steer, so the steer sits in the block [D189].

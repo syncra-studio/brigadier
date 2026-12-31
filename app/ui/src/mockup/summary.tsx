@@ -16,7 +16,6 @@ import { age } from "../pull-requests/row-menu";
 import { closeFloating } from "../shell/summary-pane";
 import { showRow } from "../thread/place";
 import { useWholeBoard } from "./board";
-import { useNearest } from "./round-cards";
 
 /** A round's cards, at row `n` of the chat. `designs`: those with a picture. `face`: the one that stands for it, the one gone on with. */
 type Place = { key: string; n: number; head: ReturnType<typeof roundHead>; at: number; drawn: boolean; phone: boolean; designs: BoardFrame[]; face?: BoardFrame };
@@ -84,7 +83,6 @@ export function MockupsCard({ owner }: { owner: string }) {
     return session?.id === owner ? session.places : undefined;
   });
   const places = useMemo(() => placesOf(board, rows), [board, rows]);
-  const here = useNearest(owner);
   const now = useNow();
   if (!places.length) return null;
   const go = ({ n }: Place) => {
@@ -102,7 +100,7 @@ export function MockupsCard({ owner }: { owner: string }) {
         <span className="flex items-center gap-1 pe-1">
           {places.slice(0, 5).map((place) => (
             <Peek key={place.key} place={place} ago={ago(place)}>
-              <button type="button" aria-label={`Go to ${place.head.label}`} aria-current={place.key === here || undefined} onClick={() => go(place)} className={cx("relative block h-4.5 w-6.5 shrink-0 cursor-pointer overflow-clip rounded-xs bg-code-card transition focus-visible:focus-ring focus-visible:outline-offset-1", place.key === here ? "ring-2 ring-foreground" : "ring-1 ring-popover-edge hover:ring-muted-foreground")}>
+              <button type="button" aria-label={`Go to ${place.head.label}`} onClick={() => go(place)} className="relative block h-4.5 w-6.5 shrink-0 cursor-pointer overflow-clip rounded-xs bg-code-card ring-1 ring-popover-edge transition hover:ring-muted-foreground focus-visible:focus-ring focus-visible:outline-offset-1">
                 <Face place={place} />
               </button>
             </Peek>
@@ -112,7 +110,7 @@ export function MockupsCard({ owner }: { owner: string }) {
     >
       <Rows items={places}>
         {(place) => (
-          <Line key={place.key} icon={<span className="relative block h-3.5 w-5 overflow-clip rounded-xs"><Face place={place} /></span>} title={place.head.label} end={ago(place)} onClick={() => go(place)} className={cx(place.key === here && "bg-fill")}>
+          <Line key={place.key} icon={<span className="relative block h-3.5 w-5 overflow-clip rounded-xs"><Face place={place} /></span>} title={place.head.label} end={ago(place)} onClick={() => go(place)}>
             {/* A long title never cuts off which round it is. */}
             <span className="flex gap-1"><span className="truncate">{place.head.title}</span>{place.head.rest && <span className="shrink-0 text-muted-foreground">{place.head.rest}</span>}</span>
           </Line>
