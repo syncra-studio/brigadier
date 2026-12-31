@@ -256,29 +256,36 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                 continue;
             }
             if Some(i) != last_check_idx && e.files.is_empty() {
-                let label = p
+                let (label, more) = p
                     .step_summary
                     .get(&i)
                     .cloned()
-                    .unwrap_or_else(|| cmd_label(cwd, e));
+                    .unwrap_or_else(|| (cmd_label(cwd, e), 0));
+                let extra = |n: usize, noun: &str| match n {
+                    0 => String::new(),
+                    1 => format!(" (+1 more {noun} part)"),
+                    n => format!(" (+{n} more {noun} parts)"),
+                };
                 if p.changed.contains(&i) && p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done") {
+                    let note = extra(more, "changing");
                     let line = format!(
-                        "- Already ran in this unfinished turn (do not repeat): `{label}` [ref: {id}#{}]\n",
+                        "- Already ran in this unfinished turn (do not repeat): `{label}`{note} [ref: {id}#{}]\n",
                         e.at
                     );
-                    g4_ran.push((format!("ran:{label}"), line, e.at.clone()));
+                    g4_ran.push((format!("ran:{label}{note}"), line, e.at.clone()));
                 } else if p.uncertain.contains(&i) {
+                    let note = extra(more, "unknown-effect");
                     if let Some((why_err, err_at)) = uncertain_err.get(&i) {
                         let line = format!(
-                            "- Ran in this unfinished turn (effect unknown; exited with {why_err} — check before repeating): `{label}` [ref: {id}#{err_at}]\n"
+                            "- Ran in this unfinished turn (effect unknown; exited with {why_err} — check before repeating): `{label}`{note} [ref: {id}#{err_at}]\n"
                         );
-                        g4_ran.push((format!("unkerr:{label}"), line, err_at.clone()));
+                        g4_ran.push((format!("unkerr:{label}{note}"), line, err_at.clone()));
                     } else if p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done") {
                         let line = format!(
-                            "- Ran in this unfinished turn (effect unknown — check whether it changed state before repeating): `{label}` [ref: {id}#{}]\n",
+                            "- Ran in this unfinished turn (effect unknown — check whether it changed state before repeating): `{label}`{note} [ref: {id}#{}]\n",
                             e.at
                         );
-                        g4_ran.push((format!("unk:{label}"), line, e.at.clone()));
+                        g4_ran.push((format!("unk:{label}{note}"), line, e.at.clone()));
                     }
                 }
             }

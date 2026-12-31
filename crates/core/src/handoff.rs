@@ -77,8 +77,8 @@ struct Past {
     checked: std::collections::HashSet<usize>,
     /// Steps whose side effect can't be known statically (`python3`, `node`, etc.).
     uncertain: std::collections::HashSet<usize>,
-    /// Compact label of the changing or uncertain part(s) of a multi-part shell step, by entry index.
-    step_summary: std::collections::HashMap<usize, String>,
+    /// Compact `(label, omitted_part_count)` of the changing or uncertain part(s), by entry index.
+    step_summary: std::collections::HashMap<usize, (String, usize)>,
 }
 
 fn past(spec: &Spec) -> io::Result<Past> {
