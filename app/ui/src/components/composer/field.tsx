@@ -236,7 +236,12 @@ export function ComposerField({
   const TextPlugin = size === "line" ? PlainTextPlugin : RichTextPlugin;
   const list = commands?.commands;
   const chips = useMemo(() => ({ onOpen, commands: new Map((list ?? []).map((command) => [command.id, command])) }), [onOpen, list]);
+  // Only words that differ: a rule's own set-up marks the field changed as it mounts, and an empty one kept then replaces the saved draft.
+  const told = useRef(JSON.stringify(initial.parts));
   const onChange = (parts: Parts) => {
+    const now = JSON.stringify(parts);
+    if (now === told.current) return;
+    told.current = now;
     const next = numbersOf(parts);
     setNumbers((now) => (sameNumbers(now, next) ? now : next));
     props.onChange?.(parts);
