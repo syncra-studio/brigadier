@@ -66,7 +66,7 @@ export function takeRun(hash: string, was: string): boolean {
 /** The older run a chat its runs share was last opened at, by its turn. */
 export const olderRun = store<{ chat: string; turn: string } | null>(null);
 
-/** New schedule, from anywhere: the one being written, or a fresh one in the project the user is in. */
+/** New schedule: the one being written, or a fresh one in the project the user is in. */
 export function newSchedule(): void {
   const owner = currentOwner();
   const written = scheduleDraft.get();

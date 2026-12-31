@@ -1,10 +1,8 @@
-import { view } from "../daemon";
-import { homeProject } from "../home/start";
 import { setNoteEmoji, setNoteTitle } from "../note/meta";
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
 import { openPage } from "../shell/page-place";
-import { CHAT, currentOwner, isHome, openTab, pageOf, pageOwner, selectTab } from "../shell/tab-store";
+import { CHAT, openTab, pageOwner, selectTab } from "../shell/tab-store";
 
 /*
  * The Notes page at `#notes`, and each note opened from it in its own tab (`note`) beside it. `#notes/<project>/<note>`
@@ -57,14 +55,7 @@ export const unkept = new Map<string, { content: { emoji: string | null; title: 
 /** The project whose notes the page shows ("" for none's), or null for every one's. */
 export const shownProject = store<string | null>(null);
 
-/** The project a new note starts in: the one Notes shows, the open chat's, else Home's picked one, else none. */
-function newNoteProject(): string {
-  const owner = currentOwner();
-  if (pageOf(owner) === "notes") return shownProject.get() ?? "";
-  return (isHome(owner) ? homeProject() : view.rows?.find((row) => row.id === owner)?.project) ?? "";
-}
-
-/** A new note in its tab beside the Notes page, its cursor ready, from anywhere; `title` and `body` are kept as it opens. */
+/** A new note in its tab beside the Notes page, in the project the page shows, its cursor ready; `title` and `body` are kept as it opens. */
 export function newNote(title = "", body = "", emoji: string | null = null): void {
   const note = newId();
   if (title || body) {
@@ -72,5 +63,5 @@ export function newNote(title = "", body = "", emoji: string | null = null): voi
     setNoteTitle(note, title);
     setNoteEmoji(note, emoji);
   }
-  openNote({ project: newNoteProject(), note });
+  openNote({ project: shownProject.get() ?? "", note });
 }

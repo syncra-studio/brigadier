@@ -10,11 +10,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useSteadyRow } from "../daemon";
 import { Dock, Folder, Globe, Phone, Plus, Unpin } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
-import { newNote } from "../notes/route";
 import { errorText, run } from "../onboarding/api";
-import { newSchedule } from "../scheduled/route";
+import { openSettings } from "../settings/shell";
 import { toggleSide, useSide } from "../shell/right-panel";
-import { closeTab, isHome, PAGES, pageOf, replaceTab, type Tab } from "../shell/tab-store";
+import { isHome, pageOf, replaceTab, type Tab } from "../shell/tab-store";
 import { webAddress } from "./address";
 import { readFavicon } from "./favicon";
 import { known, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
@@ -182,29 +181,27 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
   return { data, pinSite, unpinSite };
 }
 
-/** What else opens here, for what the session can use: Terminal and Agents in the New tab's place, Simulator and Files at the side,
- *  a note and a schedule on their own pages, which leave no New tab behind. */
+/** What else opens here, for what the session can use: Terminal and Agents in the New tab's place, Files and Simulators at the side,
+ *  or Simulators' settings while it's off or not installed. */
 export function OpenTiles({ owner, tab }: { owner: string; tab: Tab }) {
   const side = useSide(owner);
   const archived = useSteadyRow(owner)?.archived;
   const tiles = [
     { name: "Terminal", Icon: Dock, on: !archived, open: () => replaceTab(owner, tab.id, "terminal") },
-    { name: "Simulator", Icon: Phone, on: side.views.includes("device"), open: () => side.device || toggleSide(owner, "device", side) },
     { name: "Agents", Icon: TeamGlyph, on: !isHome(owner) && !pageOf(owner), open: () => replaceTab(owner, tab.id, "workers") },
     { name: "Files", Icon: Folder, on: side.views.includes("files"), open: () => side.files || toggleSide(owner, "files", side) },
-    { name: "Note", Icon: PAGES.notes.icon, ink: PAGES.notes.ink, on: true, open: () => (newNote(), closeTab(owner, tab.id)) },
-    { name: "Schedule", Icon: PAGES.scheduled.icon, ink: PAGES.scheduled.ink, on: true, open: () => (newSchedule(), closeTab(owner, tab.id)) },
+    { name: "Simulators", Icon: Phone, on: side.views.includes("files"), open: () => (side.views.includes("device") ? side.device || toggleSide(owner, "device", side) : openSettings("simulators")) },
   ].filter((tile) => tile.on);
   return (
     <section aria-label="Open here" className="grid grid-cols-2 gap-2 @new-tab:grid-cols-3">
-      {tiles.map(({ name, Icon, ink, open }) => (
+      {tiles.map(({ name, Icon, open }) => (
         <button
           key={name}
           type="button"
           onClick={open}
           className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-sm bg-fill-faint px-3 py-2 text-start transition-colors hover:bg-fill focus-visible:focus-ring"
         >
-          <Icon aria-hidden className={cx("size-icon-md shrink-0", ink)} />
+          <Icon aria-hidden className="size-icon-md shrink-0" />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground">{name}</span>
         </button>
       ))}

@@ -3,9 +3,9 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { type Row, useDaemonProjects } from "../daemon";
-import { Chat, EyeOff, PauseCircle, PlayCircle, Plus } from "../icons";
+import { Chat, EyeOff, PauseCircle, PlayCircle } from "../icons";
 import { MenuArea, MenuButton, ScheduleItems as BriefItems } from "../scheduled/menus";
-import { editInPage, newSchedule, openRun, openScheduled } from "../scheduled/route";
+import { editInPage, openRun, openScheduled } from "../scheduled/route";
 import { type Brief, useBriefs } from "../scheduled/state";
 import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
 import { PAGES } from "../shell/tab-kinds";
@@ -104,10 +104,6 @@ export function ScheduledFolder({ space }: { space: string }) {
           <DropdownMenuItem onClick={() => openScheduled()}>
             <PAGES.scheduled.icon className={PAGES.scheduled.ink} />
             {SCHEDULE_WORDS.open}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={newSchedule}>
-            <Plus />
-            {SCHEDULE_WORDS.new}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => void (own && hideLive(own, "runs", true))}>
