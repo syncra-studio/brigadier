@@ -174,30 +174,6 @@ pub fn base(dir: &Path) -> Option<String> {
     read(dir).ok().flatten().map(|owned| owned.base)
 }
 
-/// The commit a session's worktree started from; none without one or if unrecorded.
-pub fn base_commit(dir: &Path) -> Option<String> {
-    read(dir)
-        .ok()
-        .flatten()
-        .map(|owned| owned.base_commit)
-        .filter(|s| !s.is_empty())
-}
-
-/// Resolves `HEAD`'s commit OID in `dir` via `.git` directly, falling back to `git rev-parse`
-/// only when an ancestor holds `.git` (subdirectory or reftable).
-pub fn head_commit(dir: &Path) -> Option<String> {
-    if let Some(oid) = branch::head_commit(dir) {
-        return Some(oid);
-    }
-    if !dir.ancestors().any(|a| a.join(".git").exists()) {
-        return None;
-    }
-    git(dir, &["rev-parse", "--verify", "--quiet", "HEAD"])
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
-
 /// Makes the session's worktree unless it's whole: a start cut short before it was finishes it
 /// here, its unfinished create undone first. A failed create that undid itself leaves no `RECORD`;
 /// one it couldn't undo stays recorded [D35]. `carry`: the checkout's uncommitted work comes too.

@@ -46,9 +46,6 @@ pub struct Spec {
     /// Not a lead: a worker or Brigadier helper [D59, D2049, D131]. Every launch is naked [D58, D62].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub naked: bool,
-    /// `HEAD` commit in `cwd` when the session was created, if it stood in a git repository.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_commit: Option<String>,
     #[serde(skip)]
     pub dir: PathBuf,
 }

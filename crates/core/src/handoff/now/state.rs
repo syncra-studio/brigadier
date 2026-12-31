@@ -1,7 +1,7 @@
 //! Running/waiting, open to-dos, and git state renderers for `brigadier now`.
 
 use super::super::open;
-use super::super::text::{fill, git_result, head};
+use super::super::text::{clock, fill, git_result, head};
 use super::super::{Past, board, note, pointers, repos, state};
 use crate::{Spec, fold::Fold};
 use serde_json::{Value, json};
@@ -10,6 +10,14 @@ use std::path::Path;
 
 /// Maximum bytes of uncommitted git files listed before folding the rest into a count line.
 const GIT_DIRTY_CAP: usize = 2_400;
+/// Minimum recent git commits always listed.
+const GIT_COMMITS: usize = 5;
+/// Maximum recent git commits listed while not older than the session's `created`.
+const GIT_COMMITS_MAX: usize = 24;
+/// Maximum bytes of commit lines listed before pointing to `git log`.
+const GIT_COMMITS_CAP: usize = 1_300;
+/// Character cap on a single commit subject line.
+const GIT_SUBJECT_CHARS: usize = 100;
 /// Maximum session-changed files shown outside git or outside the project folder.
 const MAX_CHANGED_OUTSIDE: usize = 25;
 
@@ -381,11 +389,59 @@ pub(super) fn render_git(spec: &Spec, p: &Past, was: Option<&str>) -> (String, V
                     }
                 }
 
-                let (commits_txt, commits_j) = super::commits::render(spec, cwd);
-                out += &commits_txt;
-                if let Some(obj) = commits_j.as_object() {
-                    for (k, v) in obj {
-                        j[k] = v.clone();
+                let fetch = (GIT_COMMITS_MAX + 1).to_string();
+                match git_result(cwd, &["log", "-n", &fetch, "--format=%H%x09%ct%x09%s"]) {
+                    Ok(log) if !log.is_empty() => {
+                        let since = (spec.created > 0).then_some(spec.created / 1000);
+                        let rows: Vec<(&str, u64, String)> = log
+                            .lines()
+                            .filter_map(|l| {
+                                let (sha, rest) = l.split_once('\t')?;
+                                let (ct, subj) = rest.split_once('\t')?;
+                                Some((sha, ct.parse::<u64>().ok()?, head(subj.trim(), GIT_SUBJECT_CHARS)))
+                            })
+                            .collect();
+                        let ref_end = p.end.max(spec.created);
+                        let mut kept = Vec::new();
+                        let mut used = 0usize;
+                        out += "- Last commits:\n";
+                        for (i, &(sha, ct, ref subj)) in rows.iter().enumerate() {
+                            if i >= GIT_COMMITS_MAX
+                                || (i >= GIT_COMMITS && !since.is_some_and(|s| ct >= s))
+                            {
+                                break;
+                            }
+                            let when = clock(ct * 1000, ref_end);
+                            let line = format!("  {sha} ({when}) {subj}\n");
+                            if !kept.is_empty() && used + line.len() > GIT_COMMITS_CAP {
+                                break;
+                            }
+                            used += line.len();
+                            out += &line;
+                            kept.push((sha, ct, subj.as_str()));
+                        }
+                        let cmd = "git log --format=\"%H %cs %s\"";
+                        if rows.len() > kept.len() {
+                            let more = if rows.len() > GIT_COMMITS_MAX {
+                                "more older commits".into()
+                            } else {
+                                let n = rows.len() - kept.len();
+                                format!("{n} older {}", if n == 1 { "commit" } else { "commits" })
+                            };
+                            out += &format!("  ({more}: `{cmd}`)\n");
+                        }
+                        j["commits"] = json!(
+                            kept.iter()
+                                .map(|(h, ct, s)| json!({"id": h, "ts": ct * 1000, "subject": s}))
+                                .collect::<Vec<_>>()
+                        );
+                        j["commits_more"] = (rows.len() > kept.len()).into();
+                        j["commits_cmd"] = cmd.into();
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        out += &format!("- Last commits: could not read ({})\n", head(&e, 100));
+                        j["commits_error"] = e.into();
                     }
                 }
             }

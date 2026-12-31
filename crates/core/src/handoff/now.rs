@@ -10,7 +10,6 @@
 //! first, then older talk, then long worker reports; decisions, answers, kept lines, and open
 //! to-dos NEVER give way and flow onto `--page 2`, `--page 3`, ... whole.
 
-mod commits;
 mod results;
 mod state;
 pub(super) mod steps;
@@ -387,8 +386,8 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
         vec![
             (s_hi, t_hi, talk::TALK_WORKER_CAP, r_hi),
             (s_hi.min(2_400), t_hi, talk::TALK_WORKER_CAP, r_hi),
-            (1_400, t_hi.min(2_800), talk::TALK_WORKER_CAP, r_hi.min(2_000)),
-            (1_000, 1_800, 900, r_hi.min(1_600)),
+            (1_400, t_hi.min(2_800), talk::TALK_WORKER_CAP, r_hi.min(1_800)),
+            (1_000, 1_800, 900, r_hi.min(1_500)),
         ]
     } else {
         vec![(2_800, 3_600, 1_400, r_hi)]
@@ -410,15 +409,8 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
             t_cap,
             w_cap,
         );
-        let (res_block, res_json, res_omitted_json) = results::render(
-            spec,
-            &p,
-            &dec_whole_ats,
-            &dec_present_ats,
-            &tr.whole_ats,
-            &tr.shown_ats,
-            r_cap,
-        );
+        let (res_block, res_json, res_omitted_json) =
+            results::render(spec, &p, &tr.shown_ats, r_cap);
         let sec_a = build_sec_a(tr.newest_in_talk, tr.mid_in_talk);
         let sec_res = if res_block.is_empty() {
             String::new()
