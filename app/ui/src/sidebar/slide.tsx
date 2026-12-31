@@ -20,12 +20,12 @@ import { SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./spac
 import { SpaceContextMenu } from "./space-menu";
 import type { Spaces } from "./spaces";
 import type { SessionRow } from "./words";
-import { panesOf, type Split } from "../../../shared/splits";
+import { chatsOf, type Split } from "../../../shared/splits";
 
 /*
  * One slide of the sidebar's track, a space's: New chat; its live folders (Pull requests and those
- * kept); its splits, each with its chats, which show nowhere else in the list; Pinned, its pinned chats, whole projects
- * and folders; then the rest of its chats as its view has them: the Projects view under its Projects header, its folders,
+ * kept); Pinned, its pinned chats, whole projects and folders; its splits of two or more chats, each with its chats, which
+ * show nowhere else in the list; then the rest of its chats as its view has them: the Projects view under its Projects header, its folders,
  * Chats and each project a group; the Inbox view its folders, then by what needs you, works and is quiet (Recents).
  * Snoozed comes last, at the foot while the list is short. Each header folds
  * what's under it, per space.
@@ -36,16 +36,17 @@ export type Pinned = SharedPinned<SessionRow, Project>;
 export type SplitEntry = { split: Split; rows: SessionRow[] };
 export type Lay = SharedLay<SessionRow, Project> & { splits: SplitEntry[] };
 
-/** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts): a kept live folder's chats first, then the splits', as they're drawn. */
+/** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts): a kept live folder's chats first, then the pinned, then the splits', as they're drawn. A split with one chat listed is no group: it stays in its usual place. */
 export const lay = (each: Space, active: string | null, more: string[], seen: Spaces): Lay => {
   const splits = seen.splits.flatMap((split) => {
-    const rows = split.space === each.id ? panesOf(split.layout).flatMap((id) => each.rows.find((row) => row.id === id) ?? []) : [];
-    return rows.length > 0 ? [{ split, rows }] : [];
+    const rows = split.space === each.id ? chatsOf(split).flatMap((id) => each.rows.find((row) => row.id === id) ?? []) : [];
+    return rows.length > 1 ? [{ split, rows }] : [];
   });
   const side = new Set(splits.flatMap(({ rows }) => rows));
   const laid = layOut(side.size > 0 ? { ...each, rows: each.rows.filter((row) => !side.has(row)) } : each, active, more, seen);
   const live = new Set(visible(laid.folders.filter((entry) => entry.folder.live), active));
-  return { ...laid, splits, order: live.size + side.size > 0 ? [...live, ...side, ...laid.order.filter((row) => !live.has(row))] : laid.order };
+  const top = new Set([...live, ...laid.pinned.flatMap((item) => ("row" in item ? [item.row] : "group" in item ? item.group.shown : visible([item.folder], active)))]);
+  return { ...laid, splits, order: live.size + side.size > 0 ? [...top, ...side, ...laid.order.filter((row) => !top.has(row))] : laid.order };
 };
 
 export const Slide = memo(function Slide({
@@ -123,14 +124,14 @@ export const Slide = memo(function Slide({
             <ScheduledFolder space={each.id} />
             <SessionPullsFolder space={each.id} here={here} />
             <FolderLists name="folders:live" entries={folders.filter((entry) => entry.folder.live)} level={level} />
+            <PinnedPart here={here} pinned={pinned} {...level} />
             {splits.length > 0 && (
               <ul className="flex shrink-0 flex-col">
                 {splits.map((entry) => (
-                  <SplitItem key={entry.split.id} entry={entry} active={active} row={row} />
+                  <SplitItem key={entry.split.id} entry={entry} active={active} row={row} drop={drop} />
                 ))}
               </ul>
             )}
-            <PinnedPart here={here} pinned={pinned} {...level} />
             {projectsView && (
               <>
                 <SectionHead tall label="Projects" open={!projectsFolded} onFold={foldProjects} end={<AddProject space={each.id} />} />
