@@ -220,7 +220,7 @@ fn brigadier_effect(args: &[String]) -> Effect {
         None
         | Some(
             "read" | "search" | "status" | "models" | "sessions" | "help" | "--help" | "-h"
-            | "--version" | "-V" | "list" | "owner" | "accounts",
+            | "--version" | "-V" | "list" | "owner" | "accounts" | "instructions",
         ) => Effect::Look,
         Some("notes")
             if matches!(
