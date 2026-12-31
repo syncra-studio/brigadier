@@ -12,7 +12,7 @@ import { BoardSession } from "../mockup/board";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
 import { useSteadyRow } from "../daemon";
-import { BrowserPins, LocalServers, useBrowserNewTab } from "../browser/new-tab";
+import { BrowserPins, OpenTiles, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
@@ -31,7 +31,7 @@ for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.ac
 
 /**
  * The New tab, under the browser's toolbar, whose address field has the keyboard and suggests the recent sites: one calm
- * centred column with the pinned sites' shortcuts, then the session's live local servers [D361, D388, D508].
+ * centred column with the pinned sites' shortcuts, then the tiles for what else opens here [D361, D388].
  */
 function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const openUrl = (url: string) => replaceTab(owner, tab.id, "browser", url);
@@ -40,7 +40,7 @@ function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boole
     <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 text-label text-foreground">
       <div className="mx-auto flex w-full max-w-reading flex-col gap-8 pt-12 pb-10 @new-tab:pt-20">
         <BrowserPins data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
-        <LocalServers owner={owner} active={active} onOpen={openUrl} />
+        <OpenTiles owner={owner} tab={tab} />
       </div>
     </div>
   );
