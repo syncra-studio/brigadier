@@ -138,7 +138,7 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("notice-click", heard);
   },
   /** Several main windows (windows.ts): the chat this one shows, the chats the others show, and opening one. */
-  windowShows: (chat: string | null) => ipcRenderer.send("window-shows", chat),
+  windowShows: (chats: string[]) => ipcRenderer.send("window-shows", chats),
   onWindows: (listener: (chats: string[]) => void) => {
     const heard = (_event: unknown, chats: string[]) => listener(chats);
     ipcRenderer.on("windows", heard);

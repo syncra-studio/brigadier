@@ -126,8 +126,8 @@ impl Saved {
     }
 }
 
+/// From the archive's start, as its row shows it.
 fn is_archived(data: &Path, id: &str) -> bool {
-    crate::session::lifecycle(&crate::session_dir(data, id))
-        .0
-        .is_some()
+    let dir = crate::session_dir(data, id);
+    crate::session::archiving(&dir) || crate::session::lifecycle(&dir).0.is_some()
 }

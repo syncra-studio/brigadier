@@ -85,6 +85,16 @@ function Panes({ split, active }: { split: Split; active: string }) {
     if (pane) (at as HTMLElement).blur();
     focusComposer(active);
   }, [active]);
+  // An agent's shield lies over its page, outside the pane, and keeps the press to itself.
+  useEffect(() => {
+    const press = (event: Event) => {
+      const shield = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-agent-tab]") : null;
+      const chat = shield && tabAnywhere(shield.dataset.agentTab ?? "")?.owner;
+      if (chat) touched.current(chat);
+    };
+    addEventListener("pointerdown", press, true);
+    return () => removeEventListener("pointerdown", press, true);
+  }, []);
   // A press in a web page reaches no part of the app: only the keyboard going to it tells.
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;

@@ -4,15 +4,15 @@ import path from "node:path";
 
 /*
  * The main windows (owner, 2026-12-13): several, each with its own space and chat, and a chat open in one at a time.
- * Each page says which chat it shows; every page hears the chats the others show, so their rows wear a mark, and a pick
+ * Each page says which chats it shows; every page hears the chats the others show, so their rows wear a mark, and a pick
  * of one brings its window forward. Anything that opens a chat (a notice, the menu bar, a link) goes to its window, else
  * the front one.
  */
 
 /** The main windows, front first: the one last focused leads. */
 const mains: BrowserWindow[] = [];
-/** The chat each main window's page shows, by its page's id. */
-const shows = new Map<number, string>();
+/** The chats each main window's page shows, a split's all of them, by its page's id. */
+const shows = new Map<number, string[]>();
 const changed: (() => void)[] = [];
 /** How far a new window opens off the one it came from, down and right, as macOS steps them. */
 const STEP = 28;
@@ -25,8 +25,9 @@ export const mainCount = () => live().length;
 export const isMain = (window: BrowserWindow | null | undefined): window is BrowserWindow => !!window && live().includes(window);
 /** The first main window still open: it alone keeps the detached device windows (device-windows.ts). */
 export const oldestMain = (): BrowserWindow | null => live().sort((a, b) => a.id - b.id)[0] ?? null;
+const showing = (chat: string) => live().find((each) => shows.get(each.webContents.id)?.includes(chat));
 /** The window that shows `chat`, else the front one. */
-export const mainFor = (chat: string): BrowserWindow | null => live().find((each) => shows.get(each.webContents.id) === chat) ?? frontMain();
+export const mainFor = (chat: string): BrowserWindow | null => showing(chat) ?? frontMain();
 /** Runs `then` when a main window opens, comes to the front, retitles or closes. */
 export const onMains = (then: () => void) => void changed.push(then);
 
@@ -42,7 +43,7 @@ export function bringForward(window: BrowserWindow): void {
 function tell(): void {
   for (const window of live()) {
     const mine = window.webContents.id;
-    window.webContents.send("windows", [...shows].filter(([page, chat]) => page !== mine && chat).map(([, chat]) => chat));
+    window.webContents.send("windows", [...shows].flatMap(([page, chats]) => (page === mine ? [] : chats)));
   }
   for (const then of changed) then();
 }
@@ -137,16 +138,17 @@ export function keepPlace(window: BrowserWindow, dataDir: string): void {
  * over).
  */
 export function serveWindows(open: (route: string, near: BrowserWindow | null) => void, ready: () => boolean): void {
-  ipcMain.on("window-shows", (event, chat: string | null) => {
-    const page = event.sender.id;
-    if (chat) shows.set(page, chat);
-    else shows.delete(page);
+  ipcMain.on("window-shows", (event, chats: string[]) => {
+    shows.set(event.sender.id, chats);
     tell();
   });
   // A row's mark: the window that has the chat comes forward.
   ipcMain.on("focus-chat", (_event, chat: string) => {
-    const window = live().find((each) => shows.get(each.webContents.id) === chat);
-    if (window) bringForward(window);
+    const window = showing(chat);
+    if (!window) return;
+    bringForward(window);
+    // One of a split's is the one last used there from now on.
+    if (shows.get(window.webContents.id)!.length > 1) window.webContents.send("notice-click", chat);
   });
   // File › New Window, a chat's Open in New Window: on the asking window's space, a step off it.
   ipcMain.on("open-window", (event, { space, chat }: { space?: string; chat?: string }) => {

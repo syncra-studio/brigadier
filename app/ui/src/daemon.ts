@@ -28,7 +28,7 @@ export const termHandlers = new Set<(frame: Record<string, any>) => void>();
 export const simHandlers = new Set<(frame: Record<string, any>) => void>();
 var onGit: ((frame: Record<string, any>) => void) | undefined;
 var onBrowser: ((call: Record<string, any>) => void) | undefined;
-let browserChat = "";
+let browserChats: string[] = [];
 
 // Sessions shown before Rust has made them (a start from Home, a fork, a send as new): their own commands (tabs, draft,
 // seen, chips…) wait for the start's answer, or with `listed` for Rust's list to show the session, then go in order, so
@@ -137,10 +137,10 @@ export function setGitHandler(handler: typeof onGit): void {
 /** Where agents' browser calls go: this window runs them once the daemon is told so, on each connect [D516]. */
 export function setBrowserHandler(handler: typeof onBrowser): void {
   onBrowser = handler;
-  if (linked) send({ op: "browser", chat: browserChat });
+  if (linked) send({ op: "browser", chats: browserChats });
 }
-/** The chat this window shows: its agent's browser calls come here first, once this window runs them. */
-export const setBrowserChat = (chat: string) => void ((browserChat = chat), onBrowser && linked && send({ op: "browser", chat }));
+/** The chats this window shows: their agents' browser calls come here first, once this window runs them. */
+export const setBrowserChats = (chats: string[]) => void ((browserChats = chats), onBrowser && linked && send({ op: "browser", chats }));
 
 function subscribe(): void {
   n = undefined;
@@ -164,7 +164,7 @@ function onFrame(frame: Record<string, any>): void {
     linked = true;
     const daemon = Object.assign(next, { pid: frame.pid, version: frame.version, build: frame.build });
     subscribe();
-    if (onBrowser) send({ op: "browser", chat: browserChat });
+    if (onBrowser) send({ op: "browser", chats: browserChats });
     followOpen();
     followSide();
     endGap({ daemon, refused: undefined, stuck: undefined });

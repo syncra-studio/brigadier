@@ -403,7 +403,8 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   if (!rows || !stableTrail.current || rows.length !== stableTrail.current.length || rows.some((row, at) => row.id !== stableTrail.current![at]!.id)) {
     stableTrail.current = rows;
   }
-  useWindowShows(useChatInFront(), name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
+  const front = useChatInFront();
+  useWindowShows(split ? split.cols.flat().join(" ") : (front ?? ""), name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       {/* A split's each have their own (splits/panes.tsx). */}
