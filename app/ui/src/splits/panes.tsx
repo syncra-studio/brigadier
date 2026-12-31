@@ -1,4 +1,4 @@
-import { type KeyboardEvent, memo, type PointerEvent, use, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, memo, type PointerEvent, type SyntheticEvent, use, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { typing } from "../browser/focus-guard";
 import { cx } from "../components/cx";
@@ -10,8 +10,9 @@ import { Expand, X } from "../icons";
 import { focusComposer } from "../session/files";
 import { RowsHere, SessionThread, useRowHere } from "../session/thread";
 import { Side, useDevicesExpanded, useSide } from "../shell/right-panel";
+import { useTabName } from "../shell/other-tab";
 import { TabBar } from "../shell/tab-bar";
-import { isMoved, subscribe, TAB_KINDS, tabAnywhere, useTabs } from "../shell/tab-store";
+import { isMoved, subscribe, type Tab, TAB_KINDS, tabAnywhere, useTabs } from "../shell/tab-store";
 import { chatInFront } from "../shell/tab-strip";
 import { TabContent, useInProject } from "../shell/tab-views";
 import { Toolbar } from "../shell/toolbar";
@@ -165,6 +166,8 @@ function Panes({ split, active }: { split: Split; active: string }) {
           const lone = parts.length > 1 && !moves && alone.includes(chat);
           const over = fills?.part ? front : lone ? chat : undefined;
           const goneIs = (id: string) => out || id === moves || (over !== undefined && id !== over);
+          // Its bar's: whichever part of it was in use still is. Not from its own buttons: one taken out while another is in use leaves that one so.
+          const takeBar = (event: SyntheticEvent) => !(event.target as Element).closest(".split-tools, .split-parts") && touch(paneNow(chat));
           return (
             <div
               key={chat}
@@ -181,8 +184,9 @@ function Panes({ split, active }: { split: Split; active: string }) {
               data-new={!first.includes(chat) || undefined}
               inert={out}
               className="split-place split-block flex flex-col"
-              // Its bar's: whichever part of it was in use still is. Not from its own buttons: one taken out while another is in use leaves that one so.
-              onPointerDownCapture={(event) => !(event.target as Element).closest(".split-tools, .split-parts") && touch(paneNow(chat))}
+              onPointerDownCapture={takeBar}
+              onKeyDownCapture={takeBar}
+              onKeyUpCapture={(event: KeyboardEvent) => event.key === "Tab" && takeBar(event)}
             >
               <PaneHere value={chat}>
                 <PaneRests value={chat !== active}>
@@ -193,7 +197,7 @@ function Panes({ split, active }: { split: Split; active: string }) {
                     const gone = goneIs(id);
                     const at = id === over ? WHOLE : within(rectOf(id === moves ? split.layout : layout, id), block);
                     const take = () => touch(id);
-                    const whole = group && (parts.length === 1 || lone);
+                    const moving = !fills && (group || !lone);
                     return (
                       <section
                         key={id}
@@ -216,8 +220,8 @@ function Panes({ split, active }: { split: Split; active: string }) {
                         onPointerLeave={(event) => event.currentTarget.removeAttribute("data-near")}
                       >
                         <PaneRests value={id !== front}>
-                          {tabOf(id) ? <TabPart id={id} gone={gone} /> : <SessionThread id={id} />}
-                          {!fills && (group || !lone) && <div aria-hidden className="split-grip" onPointerDown={(event) => lift(event, { id: whole ? chat : id, whole, title: row?.title || "Untitled" })} />}
+                          {tabOf(id) ? <TabPart id={id} gone={gone} grip={moving} /> : <SessionThread id={id} />}
+                          {!tabOf(id) && moving && <Grip id={id} whole={group && (parts.length === 1 || lone)} title={row?.title || "Untitled"} />}
                         </PaneRests>
                       </section>
                     );
@@ -263,19 +267,27 @@ const Bar = memo(function Bar({ chat, row, offline, split, part, full, seen }: {
 });
 
 /** A tab joined with its chat, in its own part of the block. */
-function TabPart({ id, gone }: { id: string; gone: boolean }) {
+function TabPart({ id, gone, grip }: { id: string; gone: boolean; grip: boolean }) {
   const owner = chatOf(id);
   const tab = useTabs(owner).tabs.find((each) => each.id === tabOf(id));
   return (
-    <div data-slot="page-surface" className="relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background page-surface-clip">
-      {tab && (
-        <div role="tabpanel" aria-label={TAB_KINDS[tab.kind].name} className="absolute inset-0 flex flex-col space-tint">
-          <TabContent owner={owner} tab={tab} active={!gone} />
-        </div>
-      )}
-    </div>
+    <>
+      <div data-slot="page-surface" className="relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background page-surface-clip">
+        {tab && (
+          <div role="tabpanel" aria-label={TAB_KINDS[tab.kind].name} className="absolute inset-0 flex flex-col space-tint">
+            <TabContent owner={owner} tab={tab} active={!gone} />
+          </div>
+        )}
+      </div>
+      {tab && grip && <TabGrip id={id} tab={tab} />}
+    </>
   );
 }
+
+const TabGrip = ({ id, tab }: { id: string; tab: Tab }) => <Grip id={id} whole={false} title={useTabName(chatOf(id), tab)} />;
+
+/** What moves a part, or a session that is one part, from its top edge; the keyboard has the menus. */
+const Grip = ({ id, whole, title }: { id: string; whole: boolean; title: string }) => <div aria-hidden className="split-grip" onPointerDown={(event) => lift(event, { id, whole, title })} />;
 
 
 /** The window's toolbar over the split's end corner, for the chat last used; the strip under it leaves it its width. */
