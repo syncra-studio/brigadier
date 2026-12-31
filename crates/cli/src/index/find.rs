@@ -2,6 +2,7 @@
 
 use super::db_err;
 use super::search::{CLOSE, OPEN, words};
+use brigadier_core as core;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 use std::io;
@@ -9,17 +10,63 @@ use std::path::Path;
 
 /// At most this many entries come back from an agent's search.
 const FOUND: usize = 30;
+/// Cap on tool/output/error hits appended after talk hits when `--from` is omitted.
+const STEP_CAP_WITH_TALK: usize = 6;
+const STEP_CAP_ALONE: usize = 10;
 
-/// The archive entries holding every word, all in the same entry, newest first [D103]: from one
-/// session (`within`), one sender (`from`), and touching a file (`file`, a path's words in order),
-/// as any of these asks. Each as `{id, at, from, ts, snippet}`. With none and two words or more,
-/// the closest by any of the words, best first by bm25, and `true` [H-1, D14].
+const TALK_SQL: &str = "src IN ('user', 'answer', 'agent', 'peer', 'worker', 'brigadier')";
+const STEP_SQL: &str = "src IN ('tool', 'output', 'error')";
+
 fn open_ro(data: &Path) -> io::Result<Connection> {
     let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(db_err)?;
     let _ = db.busy_timeout(std::time::Duration::from_secs(5));
     let _ = db.execute_batch("PRAGMA temp_store=MEMORY;");
     Ok(db)
+}
+
+fn build_match(q: &str, file: Option<&str>) -> Option<String> {
+    let mut parts = vec![];
+    if !q.trim().is_empty() {
+        parts.push(format!("body : ({q})"));
+    }
+    if let Some(file) = file {
+        parts.push(format!("files : \"{}\"", file.replace('"', "\"\"")));
+    }
+    (!parts.is_empty()).then(|| parts.join(" AND "))
+}
+
+fn run_split(
+    db: &Connection,
+    expr: &str,
+    raw_q: &str,
+    within: Option<&str>,
+    from: Option<&str>,
+    file: Option<&str>,
+    only: Option<&[String]>,
+    order: &str,
+) -> io::Result<(Vec<Value>, usize)> {
+    if from.is_some() {
+        let hits = query(db, expr, raw_q, within, from, None, file, only, order, FOUND)?;
+        return Ok((hits, 0));
+    }
+    let talk = query(db, expr, raw_q, within, None, Some(TALK_SQL), file, only, order, FOUND)?;
+    let step_total = count_rows(db, expr, within, Some(STEP_SQL), file, only)?;
+    let step_lim = if talk.is_empty() {
+        STEP_CAP_ALONE
+    } else {
+        STEP_CAP_WITH_TALK
+    }
+    .min(FOUND.saturating_sub(talk.len()));
+    let steps = if step_lim > 0 && step_total > 0 {
+        query(db, expr, raw_q, within, None, Some(STEP_SQL), file, only, order, step_lim)?
+    } else {
+        vec![]
+    };
+    let held_back = step_total.saturating_sub(steps.len());
+    let mut hits = talk;
+    hits.extend(steps);
+    Ok((hits, held_back))
 }
 
 fn find(
@@ -29,33 +76,35 @@ fn find(
     from: Option<&str>,
     file: Option<&str>,
     only: Option<&[String]>,
-) -> io::Result<(Vec<Value>, bool)> {
-    let all = query(db, &words(q).join(" "), within, from, file, only, "ts DESC")?;
+) -> io::Result<(Vec<Value>, bool, usize)> {
+    let (all, held) = run_split(db, &words(q).join(" "), q, within, from, file, only, "ts DESC")?;
     if !all.is_empty() || words(q).len() < 2 {
-        return Ok((all, false));
+        return Ok((all, false, held));
     }
-    let any = query(
+    let (any, held_any) = run_split(
         db,
         &words(q).join(" OR "),
+        q,
         within,
         from,
         file,
         only,
         "bm25(text)",
     )?;
-    Ok((any, true))
+    Ok((any, true, held_any))
 }
 
-/// `search`: the archive entries holding every word, each with its session's title [D103].
+/// `search`: talk hits first, then capped tool/output hits (all with `--from output|tool`),
+/// always reporting how many tool/output hits were held back and how to view them [D103].
 pub fn found(
     data: &Path,
     me: &str,
-    words: &str,
+    words_q: &str,
     value: &dyn Fn(&str) -> Option<String>,
     rows: &[Value],
 ) -> Value {
     let (within, from, file) = (value("--in"), value("--from"), value("--file"));
-    if words.trim().is_empty() && file.is_none() {
+    if words_q.trim().is_empty() && file.is_none() {
         return json!({"ok": false, "error": "`brigadier search` needs words, in quotes, or --file."});
     }
     let senders = [
@@ -86,13 +135,13 @@ pub fn found(
     };
     let found = find(
         &db,
-        words,
+        words_q,
         within.as_deref(),
         from.as_deref(),
         file.as_deref(),
         tree.as_deref(),
     );
-    let (mut hits, closest) = match found {
+    let (mut hits, closest, held_back) = match found {
         Ok(h) => h,
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
     };
@@ -120,59 +169,162 @@ pub fn found(
                 "line": h["snippet"], "files": h["files"], "newer": h["newer"]})
         })
         .collect();
-    let text = listed(&list, closest);
-    json!({"ok": true, "found": list, "closest": closest, "text": text})
+    let held_note = (held_back > 0).then(|| {
+        let q_part = if words_q.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" \"{}\"", words_q.trim().replace('"', "\\\""))
+        };
+        let in_part = within.as_deref().map_or(String::new(), |w| format!(" --in {w}"));
+        let file_part = file.as_deref().map_or(String::new(), |f| format!(" --file \"{f}\""));
+        format!(
+            "({held_back} tool/output matches held back; run `brigadier search{q_part}{in_part}{file_part} --from output` or `--from tool` to see all)\n"
+        )
+    });
+    let text = listed(&list, closest, within.is_some(), held_note.as_deref());
+    json!({"ok": true, "found": list, "closest": closest, "held_back": held_back, "text": text})
 }
 
+fn has_worker_furniture(s: &str) -> bool {
+    s.contains("If the user wrote nothing")
+        || s.contains("Measured by Brigadier:")
+        || s.contains("Ran on ")
+        || s.contains("Tick off on your to-do list")
+        || s.contains("Only you see this, never the user")
+        || s.contains(": nothing to merge")
+}
+
+/// Rebuilds a concise snippet from `clean_body` centered on the first query word when FTS5's
+/// snippet landed inside uniform worker report furniture.
+fn clean_snippet(body: &str, raw_q: &str, fallback: &str) -> Option<String> {
+    let cleaned = core::handoff::strip_worker_boilerplate(body);
+    let flat = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.is_empty() {
+        return None;
+    }
+    let lower = flat.to_lowercase();
+    let pos = raw_q
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .filter(|w| !w.is_empty())
+        .filter_map(|w| lower.find(&w))
+        .min();
+    if pos.is_none() && has_worker_furniture(fallback) {
+        return None;
+    }
+    let center = pos.unwrap_or(0);
+    let start = flat.floor_char_boundary(center.saturating_sub(60));
+    let end = flat.floor_char_boundary((start + 180).min(flat.len()));
+    let lead = if start > 0 { "…" } else { "" };
+    let tail = if end < flat.len() { "…" } else { "" };
+    Some(format!("{lead}{}{tail}", &flat[start..end]))
+}
+
+fn count_rows(
+    db: &Connection,
+    expr: &str,
+    within: Option<&str>,
+    src_clause: Option<&str>,
+    file: Option<&str>,
+    only: Option<&[String]>,
+) -> io::Result<usize> {
+    let Some(m) = build_match(expr, file) else {
+        return Ok(0);
+    };
+    let extra = src_clause.map_or(String::new(), |c| format!(" AND {c}"));
+    let sql = format!(
+        "SELECT COUNT(*) FROM text
+         WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2)
+         AND (?3 IS NULL OR id IN (SELECT value FROM json_each(?3))){extra}"
+    );
+    let n: i64 = db
+        .query_row(
+            &sql,
+            params![m, within, only.map(|o| json!(o).to_string())],
+            |r| r.get(0),
+        )
+        .map_err(db_err)?;
+    Ok(n.max(0) as usize)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn query(
     db: &Connection,
-    q: &str,
+    expr: &str,
+    raw_q: &str,
     within: Option<&str>,
     from: Option<&str>,
+    src_clause: Option<&str>,
     file: Option<&str>,
     only: Option<&[String]>,
     order: &str,
+    limit: usize,
 ) -> io::Result<Vec<Value>> {
-    let mut parts = vec![];
-    if !q.trim().is_empty() {
-        parts.push(format!("body : ({q})"));
-    }
-    if let Some(file) = file {
-        parts.push(format!("files : \"{}\"", file.replace('"', "\"\"")));
-    }
-    if parts.is_empty() {
+    let Some(m) = build_match(expr, file) else {
         return Ok(vec![]);
-    }
+    };
+    let extra = src_clause.map_or(String::new(), |c| format!(" AND {c}"));
     let sql = format!(
         "SELECT id, at, src, ts, snippet(text, 4, char(2), char(3), '…', 16), files, body FROM text
-               WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2) AND (?3 IS NULL OR src = ?3)
-               AND (?5 IS NULL OR id IN (SELECT value FROM json_each(?5)))
-               ORDER BY {order} LIMIT ?4"
+         WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2) AND (?3 IS NULL OR src = ?3)
+         AND NOT (src = 'agent' AND trim(body) = 'NO_REPLY')
+         AND (?5 IS NULL OR id IN (SELECT value FROM json_each(?5))){extra}
+         ORDER BY {order} LIMIT ?4"
     );
     let mut stmt = db.prepare(&sql).map_err(db_err)?;
     let rows = stmt
         .query_map(
-            params![parts.join(" AND "), within, from, FOUND as i64, only.map(|o| json!(o).to_string())],
+            params![m, within, from, limit as i64, only.map(|o| json!(o).to_string())],
             |r| {
                 let marked: String = r.get(4)?;
                 let snippet: String = marked.chars().filter(|c| ![OPEN, CLOSE].contains(c)).collect();
-                Ok(json!({"id": r.get::<_, String>(0)?, "at": r.get::<_, String>(1)?, "from": r.get::<_, String>(2)?,
-                    "ts": r.get::<_, i64>(3)?, "snippet": snippet.split_whitespace().collect::<Vec<_>>().join(" "),
-                    "files": r.get::<_, String>(5)?, "body": r.get::<_, String>(6)?}))
+                let snippet = snippet.split_whitespace().collect::<Vec<_>>().join(" ");
+                Ok(json!({
+                    "id": r.get::<_, String>(0)?,
+                    "at": r.get::<_, String>(1)?,
+                    "from": r.get::<_, String>(2)?,
+                    "ts": r.get::<_, i64>(3)?,
+                    "snippet": snippet,
+                    "files": r.get::<_, String>(5)?,
+                    "body": r.get::<_, String>(6)?,
+                }))
             },
         )
         .map_err(db_err)?;
-    rows.collect::<Result<_, _>>().map_err(db_err)
+    let mut out = Vec::new();
+    for row in rows {
+        let mut h = row.map_err(db_err)?;
+        let src = h["from"].as_str().unwrap_or("");
+        let body = h["body"].as_str().unwrap_or("");
+        if src == "agent" && core::fold::no_words(body) {
+            continue;
+        }
+        if matches!(src, "worker" | "peer") {
+            let snip = h["snippet"].as_str().unwrap_or("");
+            if has_worker_furniture(snip) {
+                match clean_snippet(body, raw_q, snip) {
+                    Some(c) => h["snippet"] = c.into(),
+                    None if from.is_none() => continue,
+                    None => {}
+                }
+            }
+        }
+        out.push(h);
+    }
+    Ok(out)
 }
 
-/// Each hit naming a worker (`w` and 8 hex digits) gets, under `newer`, the newest entry from or
-/// on that worker in the same session when it's newer than the hit: a later result or Brigadier's
-/// line on it, which may supersede what the hit says.
+/// Each talk hit naming a worker (`w` and 8 hex digits) gets, under `newer`, the newest entry from
+/// or on that worker in the same session when it's newer than the hit; skipped on tool/output rows.
 fn newer_with(db: &Connection, hits: &mut [Value]) -> io::Result<()> {
-    // Extract worker ids first so we avoid preparing/running SQLite queries when none appear.
     let mut per_hit: Vec<Vec<String>> = Vec::with_capacity(hits.len());
     let mut any = false;
     for h in hits.iter() {
+        let src = h["from"].as_str().unwrap_or("");
+        if matches!(src, "tool" | "output" | "error") {
+            per_hit.push(vec![]);
+            continue;
+        }
         let body = h["body"].as_str().unwrap_or("");
         let mut wids: Vec<String> = (body.split(|c: char| !c.is_ascii_alphanumeric()))
             .filter(|w| w.len() == 9 && w.starts_with('w'))
@@ -203,7 +355,6 @@ fn newer_with(db: &Connection, hits: &mut [Value]) -> io::Result<()> {
         )
         .map_err(db_err)?;
     for (h, wids) in hits.iter_mut().zip(per_hit) {
-        // Frames of one millisecond go by the archive's order: a fork's inherited lines, then its own.
         let place = |at: &str| match at.strip_prefix('i') {
             Some(n) => (0, n.parse().unwrap_or(0u64)),
             None => (1, at.parse().unwrap_or(0)),
@@ -229,11 +380,13 @@ fn newer_with(db: &Connection, hits: &mut [Value]) -> io::Result<()> {
     Ok(())
 }
 
-/// `search`'s text for the agent: each entry's reference, sender, age and title, then its line.
-/// A closest answer has its heading, and stays under the agent's cap [H-1].
-pub fn listed(list: &[Value], closest: bool) -> String {
+/// `search`'s text for the agent: talk hits first, tool/output after and capped, held-back note at
+/// the end; omits repeated session title when `--in` scopes to one session [H-1].
+pub fn listed(list: &[Value], closest: bool, scoped: bool, held_note: Option<&str>) -> String {
     let head = "Nothing holds every word in one message. Closest, by any of the words, best match first:\n";
     let mut text = String::from(if closest { head } else { "" });
+    let footer_reserve = held_note.map_or(0, str::len) + 64;
+    let budget = crate::agent::CAP.saturating_sub(footer_reserve);
     for line in (list.iter()).map(|h| {
         let s = |k: &str| h[k].as_str().unwrap_or("").to_string();
         let line = match (s("line"), s("files")) {
@@ -255,19 +408,27 @@ pub fn listed(list: &[Value], closest: bool) -> String {
             true => String::new(),
             false => format!("  newer: {}\n", newer.join(", ")),
         };
-        format!("{at} · {from} · {age} · {title}\n  {line}\n{newer}")
+        if scoped {
+            format!("{at} · {from} · {age}\n  {line}\n{newer}")
+        } else {
+            format!("{at} · {from} · {age} · {title}\n  {line}\n{newer}")
+        }
     }) {
-        // Best first: past the agent's cap the worst go (the best is cut), never the heading [H-1].
-        let room = crate::agent::CAP.saturating_sub(text.len());
-        if closest && line.len() >= room {
-            let first = text.len() == head.len();
-            text.extend(line.chars().take(if first { room / 4 } else { 0 }));
+        let room = budget.saturating_sub(text.len());
+        if line.len() >= room {
+            let first = text.len() == if closest { head.len() } else { 0 };
+            if first {
+                text.extend(line.chars().take(room / 4));
+            }
             break;
         }
         text += &line;
     }
     if list.is_empty() {
         text = "Nothing holds every word in one message. Try fewer words.\n".into();
+    }
+    if let Some(note) = held_note {
+        text += note;
     }
     text
 }
