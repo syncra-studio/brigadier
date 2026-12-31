@@ -11,7 +11,7 @@
 //!    sent files — lower priority; yields FIRST when space tightens).
 
 use super::super::text::{fill, head, head_lines};
-use super::super::{FILES, Past, board, note, pointers, state, tool_state};
+use super::super::{FILES, Past, board, note, pointers, records, state, tool_state};
 use super::Context;
 use super::blocks::{peer_body, words};
 use crate::{Spec, fold::Fold};
@@ -28,8 +28,33 @@ const MAX_CHANGED_OUTSIDE: usize = 25;
 /// Pasted attachment ceiling when showing the opening goal.
 const PASTE_SOFT: usize = 1_200;
 
-/// 1. `## What the user wants now`: worker brief (if any), opening goal whole (when distinct from
-/// newest), and the user's newest words/answer WHOLE with files and status.
+/// Returns the exact message `at` references printed whole in `## What the user wants now` so
+/// `rules.rs` keeps a single chronological pointer line instead of repeating them verbatim.
+pub(super) fn top_shown_refs(spec: &Spec, p: &Past) -> Vec<String> {
+    let mut refs = Vec::new();
+    let brief = note::brief(spec);
+    let newest = state::newest(spec, p);
+    let is_user = |e: &&crate::archive::Entry| e.from == "user" && e.who.is_empty();
+    if let Some(g) = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none())
+    {
+        refs.push(g.at.clone());
+    }
+    if let Some(n) = newest {
+        if !refs.iter().any(|r| r == &n.at) {
+            refs.push(n.at);
+        }
+        if let Some((msg_at, _)) = n.message
+            && state::answered(p, &msg_at).is_none()
+            && !refs.iter().any(|r| r == &msg_at)
+        {
+            refs.push(msg_at);
+        }
+    }
+    refs
+}
+
+/// 1. `## What the user wants now`: worker brief (if any), opening goal whole with timestamp &
+/// status (when distinct from newest), and the user's newest words/answer WHOLE with files/status.
 pub(super) fn wants_now(spec: &Spec, p: &Past, moved: bool) -> String {
     let id = spec.id.as_str();
     let mut out = String::from("\n## What the user wants now\n");
@@ -73,7 +98,14 @@ pub(super) fn wants_now(spec: &Spec, p: &Past, moved: bool) -> String {
         } else {
             full.trim().to_string()
         };
-        out += &format!("Opening goal ({id}#{}): {shown}\n", g.at);
+        let when = match g.ts {
+            0 => String::new(),
+            ts => format!(", {}", records::when(ts)),
+        };
+        out += &format!(
+            "Opening goal ({id}#{}{when}; later decisions below win): {shown}\n",
+            g.at
+        );
     }
     if let Some(n) = newest {
         let status = if let Some(last) = state::answered(p, &n.at) {

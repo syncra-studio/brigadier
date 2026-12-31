@@ -132,39 +132,51 @@ struct Collected {
     superseded: Vec<(String, String)>,
 }
 
-fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Collected {
+fn collect(
+    spec: &Spec,
+    p: &Past,
+    superseded: &HashMap<String, String>,
+    top_refs: &[String],
+) -> Collected {
     let id = spec.id.as_str();
     let brief = note::brief(spec);
+    let shown_top = |at: &str| top_refs.iter().any(|r| r == at);
     // A `!` command's output reads as theirs too, but is no word of theirs.
     let is_user = |e: &&Entry| e.from == "user" && e.who.is_empty();
     let is_direct = |e: &&Entry| is_user(e) || e.from == "peer";
     let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none());
 
     let mut ordered: Vec<((u64, u8, u64), Item)> = Vec::new();
+    let top_note = "(shown whole in ## What the user wants now above)";
     if let Some(e) = first {
-        let said = words(&spec.dir, e);
-        let said = match e.from {
-            "peer" => peer_body(&e.who, &said),
-            _ => said,
-        };
-        let files = if e.sent.is_empty() {
-            String::new()
-        } else {
-            format!(" [files: {}]", e.sent.join(", "))
-        };
-        let typed = (!e.pasted.is_empty()).then(|| e.text.trim_end().to_string());
         let k = records::key(&e.at);
+        let (body, typed, files, kept) = if shown_top(&e.at) {
+            (top_note.into(), None, String::new(), true)
+        } else {
+            let said = words(&spec.dir, e);
+            let said = match e.from {
+                "peer" => peer_body(&e.who, &said),
+                _ => said,
+            };
+            let files = if e.sent.is_empty() {
+                String::new()
+            } else {
+                format!(" [files: {}]", e.sent.join(", "))
+            };
+            let typed = (!e.pasted.is_empty()).then(|| e.text.trim_end().to_string());
+            (said.trim_end().to_string(), typed, files, false)
+        };
         ordered.push((
             (e.ts, k.0, k.1),
             Item {
                 prefix: format!("- [{id}#{}{} goal]", e.at, when_opt(e.ts)),
                 asked: String::new(),
-                body: said.trim_end().to_string(),
+                body,
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
                 tag: format!("#{}", e.at),
-                kept: false,
+                kept,
                 core: true,
             },
         ));
@@ -249,18 +261,37 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
         });
         let kind = if is_peer { "peer" } else { "user" };
         let k = records::key(&e.at);
+        let (asked, body, typed, files, kept, core) = if shown_top(&e.at) {
+            (
+                String::new(),
+                top_note.into(),
+                None,
+                String::new(),
+                true,
+                true,
+            )
+        } else {
+            (
+                asked,
+                said.trim_end().to_string(),
+                typed,
+                files,
+                false,
+                is_latest || is_peer,
+            )
+        };
         ordered.push((
             (e.ts, k.0, k.1),
             Item {
                 prefix: format!("- [{id}#{}{} {kind}]", e.at, when_opt(e.ts)),
                 asked,
-                body: said.trim_end().to_string(),
+                body,
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
                 tag: format!("#{}", e.at),
-                kept: false,
-                core: is_latest || is_peer,
+                kept,
+                core,
             },
         ));
     }
@@ -349,8 +380,13 @@ fn render_with(
 
 /// Renders decisions verbatim for typed words, card answers, and kept lines; shrinks large pasted
 /// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out live state.
-pub(super) fn render_all(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> String {
-    let c = collect(spec, p, superseded);
+pub(super) fn render_all(
+    spec: &Spec,
+    p: &Past,
+    superseded: &HashMap<String, String>,
+    top_refs: &[String],
+) -> String {
+    let c = collect(spec, p, superseded, top_refs);
     render_with(
         &spec.id,
         &c,
@@ -369,9 +405,10 @@ pub(super) fn render_fit_hard(
     spec: &Spec,
     p: &Past,
     superseded: &HashMap<String, String>,
+    top_refs: &[String],
     max_tok: usize,
 ) -> String {
-    let c = collect(spec, p, superseded);
+    let c = collect(spec, p, superseded, top_refs);
     let id = spec.id.as_str();
     let full = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, usize::MAX, true);
     if tokens(&full) <= max_tok {

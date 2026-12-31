@@ -17,7 +17,7 @@ mod rules;
 
 use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
-use self::live::{FINISHED_HEAD, after_decisions, finished_work, wants_now};
+use self::live::{FINISHED_HEAD, after_decisions, finished_work, top_shown_refs, wants_now};
 use self::rules::{render_all, render_fit_hard};
 use super::text::{head_lines, tail_lines};
 use super::{Past, note, pointers, records};
@@ -218,9 +218,10 @@ pub(super) fn section1(
     superseded: &HashMap<String, String>,
     max_tok: Option<usize>,
 ) -> String {
+    let top_refs = top_shown_refs(spec, p);
     match max_tok {
-        Some(t) => render_fit_hard(spec, p, superseded, t),
-        None => render_all(spec, p, superseded),
+        Some(t) => render_fit_hard(spec, p, superseded, &top_refs, t),
+        None => render_all(spec, p, superseded, &top_refs),
     }
 }
 
@@ -241,8 +242,9 @@ pub(super) fn packet(
 ) -> String {
     let all = blocks(spec, p);
     let empty = HashMap::new();
+    let top_refs = top_shown_refs(spec, p);
     let wants = wants_now(spec, p, ctx.why == "switched");
-    let decisions = render_all(spec, p, &empty);
+    let decisions = render_all(spec, p, &empty, &top_refs);
     let (open_state, finished_parts) = after_decisions(spec, f, p, ctx);
     let mut tail_pointers = pointers::section(&spec.id, p, note::CONVERSATIONS);
     tail_pointers += &format!(
@@ -318,7 +320,7 @@ pub(super) fn packet(
         [0, 0, 0],
     ));
     let dec_tok = hard_room.saturating_sub(frame_tok);
-    let fitted = render_fit_hard(spec, p, &empty, dec_tok);
+    let fitted = render_fit_hard(spec, p, &empty, &top_refs, dec_tok);
     render(
         spec,
         p,
