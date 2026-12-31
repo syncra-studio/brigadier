@@ -15,7 +15,8 @@ use std::collections::{HashMap, HashSet};
 const LATEST: usize = 4;
 /// Minimum floor (chars) for emergency physical-window water-filling; never drops an entry.
 const HARD_FLOOR: usize = 64;
-/// Pasted attachment size above which huge pastes shrink before typed words in window emergencies.
+/// Pasted attachment size above which pasted text is replaced by an inline pointer right away
+/// so a large pasted log never crowds out Sections 2-3 or pushes the start budget up.
 const PASTE_SOFT: usize = 1_200;
 
 const HEAD: &str = "\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n\
@@ -261,7 +262,8 @@ fn render_with(
     out
 }
 
-/// Renders Section 1 completely verbatim: zero drops, zero truncation, any language, any length.
+/// Renders Section 1 verbatim for typed words, card answers, and kept lines; shrinks large pasted
+/// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out live state.
 pub(super) fn render_all(spec: &Spec, p: &Past, skip: &HashSet<String>) -> String {
     let c = collect(spec, p, skip);
     render_with(
@@ -271,13 +273,13 @@ pub(super) fn render_all(spec: &Spec, p: &Past, skip: &HashSet<String>) -> Strin
         usize::MAX,
         usize::MAX,
         usize::MAX,
-        false,
+        true,
     )
 }
 
-/// Emergency physical-window fit when Section 1 alone exceeds the model's real context window.
-/// Never drops any entry: shrinks large pastes first, then water-fills the longest ordinary user
-/// messages, then core items last — every cut marked with an explicit inline pointer.
+/// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
+/// water-fills the longest ordinary user messages first, then core items last — every cut marked
+/// with an explicit inline pointer.
 pub(super) fn render_fit_hard(
     spec: &Spec,
     p: &Past,
@@ -286,21 +288,9 @@ pub(super) fn render_fit_hard(
 ) -> String {
     let c = collect(spec, p, skip);
     let id = spec.id.as_str();
-    let full = render_with(
-        id,
-        &c,
-        usize::MAX,
-        usize::MAX,
-        usize::MAX,
-        usize::MAX,
-        false,
-    );
+    let full = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, usize::MAX, true);
     if tokens(&full) <= max_tok {
         return full;
-    }
-    let no_paste = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, usize::MAX, true);
-    if tokens(&no_paste) <= max_tok {
-        return no_paste;
     }
     let max_user = c
         .pins
