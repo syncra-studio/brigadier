@@ -243,7 +243,8 @@ export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { own
       const at = left ? from : list.scrollLeft;
       const [box, room] = [front.getBoundingClientRect(), list.getBoundingClientRect()];
       const edge = box.left - room.left + list.scrollLeft;
-      const goal = Math.min(Math.max(at, edge + box.width - room.width), edge);
+      const clear = parseFloat(getComputedStyle(list).scrollPaddingInlineStart) || 0;
+      const goal = Math.min(Math.max(at, edge + box.width + clear - room.width), edge - clear);
       list.scrollLeft = goal + (at - goal) * left;
       frame = left ? requestAnimationFrame(reveal) : 0;
     };
