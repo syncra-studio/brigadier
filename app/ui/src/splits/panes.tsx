@@ -126,7 +126,7 @@ function Panes({ split, active }: { split: Split; active: string }) {
   const divided = !full && !held;
   return (
     <main data-slot="tabbed-main" data-split className="split-main relative flex min-h-0 flex-1">
-      <div data-slot="split-panes" data-sizing={sizes !== null || undefined} className={cx("relative -mt-tab-bar min-w-0 flex-1", expanded && "hidden")}>
+      <div data-slot="split-panes" data-sizing={sizes !== null || undefined} className={cx("split-panes relative min-w-0 flex-1", expanded && "hidden")}>
         {ids.map((id) => {
           const gone = (full && id !== active) || id === held?.id;
           const rect = full && id === active ? { x: 0, y: 0, w: 1, h: 1 } : rectOf(gone ? split : shown, id);
@@ -233,7 +233,7 @@ function SplitTools({ owner }: { owner: string }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={box} className="absolute -end-0.5 -top-tab-bar z-10 flex h-tab-bar items-center win:pe-caption">
+    <div ref={box} className="split-toolbar absolute -end-0.5 z-10 flex h-tab-bar items-center win:pe-caption">
       <Toolbar key={owner} owner={owner} />
     </div>
   );

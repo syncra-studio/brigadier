@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { cx } from "../components/cx";
 import { view } from "../daemon";
 import { useDragEnd } from "../sidebar/drop";
 import { heldLabel } from "../sidebar/held";
@@ -82,7 +81,7 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
       }}
     >
       {at && (
-        <div data-x={at.x} data-y={at.y} data-w={at.w} data-h={at.h} className={cx("split-place split-slot pointer-events-none flex", split && "pt-tab-bar")}>
+        <div data-x={at.x} data-y={at.y} data-w={at.w} data-h={at.h} data-strip={split ? "" : undefined} className="split-place split-slot pointer-events-none flex">
           <span className="min-w-0 flex-1 truncate rounded-content-card px-4 py-3 text-label font-medium text-foreground">{area.title}</span>
         </div>
       )}

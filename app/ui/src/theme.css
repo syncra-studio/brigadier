@@ -1977,6 +1977,8 @@
   /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
      Search too, growing in with the fold (titlebar-search). */
   --toggle-room: calc(var(--spacing) * 27);
+  /* Where the cards under the titlebar row start: 4 below its tabs, which end 8 above its foot. */
+  --card-top: calc(var(--spacing-tab-bar) - var(--spacing));
   &[data-state="expanded"] {
     --sidebar-fold: 0;
   }
@@ -2042,7 +2044,7 @@
     }
   }
   [data-state="collapsed"] > & {
-    margin-top: var(--spacing-tab-bar);
+    margin-top: var(--card-top);
     &[data-open] {
       width: 21.5rem;
       margin-inline-start: calc(var(--spacing) * 2.5);
@@ -2062,7 +2064,7 @@
       --side-panel-room: 0px;
     }
     & > .side-panel {
-      margin-top: var(--spacing-tab-bar);
+      margin-top: var(--card-top);
       & > aside {
         background: var(--color-material);
         backdrop-filter: blur(var(--blur-material)) saturate(165%);
@@ -3059,7 +3061,7 @@
    Holding a session's tabs, it's their room only: the main card and the side's cards are each their own. */
 @utility content-card {
   position: relative;
-  margin: var(--spacing-tab-bar) calc(var(--spacing) * 2.5) calc(var(--spacing) * 2.5) 0;
+  margin: var(--card-top) calc(var(--spacing) * 2.5) calc(var(--spacing) * 2.5) 0;
   border-radius: var(--radius-content-card);
   background-color: var(--color-background);
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
@@ -3084,6 +3086,13 @@
       max(0px, var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 8 - var(--side-panel-room, 0px)) * var(--sidebar-fold)
   );
 }
+/* Both from the window's top, over the row. */
+.split-panes {
+  margin-top: calc(var(--card-top) * -1);
+}
+.split-toolbar {
+  top: calc(var(--card-top) * -1);
+}
 /* Its part of the room (data-x, -y, -w, -h: 0 to 1), a gap between two columns. */
 .split-place {
   --at: attr(data-x type(<number>), 0);
@@ -3107,6 +3116,9 @@
   --tabs-start: 0px;
   &[data-start] {
     --tabs-start: var(--pane-clear);
+  }
+  & > [data-slot="session-tabs"] {
+    margin-bottom: calc(var(--spacing) * -1);
   }
   &[data-tools] > [data-slot="session-tabs"] {
     padding-inline-end: calc(var(--tools) + var(--spacing) * 2);
@@ -3138,7 +3150,7 @@
 .split-divider {
   position: absolute;
   z-index: 3;
-  top: var(--spacing-tab-bar);
+  top: var(--card-top);
   bottom: 0;
   inset-inline-start: calc((100% + var(--split-gap)) * attr(data-x type(<number>), 0) - var(--split-gap));
   width: var(--split-gap);
@@ -3175,6 +3187,9 @@
   top: attr(data-top px, 0px);
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
+}
+.split-slot[data-strip] {
+  padding-top: calc(var(--spacing-tab-bar) - var(--spacing));
 }
 .split-slot > span {
   background: var(--color-fill);
