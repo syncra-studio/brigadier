@@ -634,9 +634,8 @@
   /* Clear's count opening: the quick spring (0.18/0.8) made linear() by sidebar/motion.ts's `spring`, where the
      sidebar's other springs are tuned [lead's Arc numbers]. */
   --ease-sidebar-quick: linear(0, 0.051, 0.169, 0.315, 0.461, 0.596, 0.71, 0.802, 0.873, 0.926, 0.962, 0.987, 1.002, 1.01, 1.014, 1.015, 1.014, 1.012, 1.01, 1.008, 1.006, 1.004, 1.003, 1.002, 1);
-  /* A hover, a section header; Clear's count; a foot icon's press (to 95%) and its fill; a drop line. */
+  /* A hover, a section header; a foot icon's press (to 95%) and its fill; a drop line. */
   --duration-sidebar-hover: 100ms;
-  --duration-sidebar-clear: 175ms;
   --duration-sidebar-press: 130ms;
   --duration-sidebar-strip: 160ms;
   --duration-sidebar-drop: 200ms;
@@ -1975,9 +1974,9 @@
     --glide-easing: inherit;
     --glide-duration: inherit;
   }
-  /* The titlebar's Back, Forward, toggle and usage bulb (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
+  /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
      Search and Settings too, growing in with the fold (titlebar-search). */
-  --toggle-room: calc(var(--spacing) * 35.5);
+  --toggle-room: calc(var(--spacing) * 27);
   &[data-state="expanded"] {
     --sidebar-fold: 0;
   }
@@ -2491,7 +2490,7 @@
     background-color: attr(data-fill type(<color>), var(--color-sidebar-row-hover)) !important;
   }
 }
-/* The foot's Settings and + icon buttons, and the top row's usage bulb (oRRjI, aE7YA): their size and hover; pressed, they give a little. */
+/* The foot's Settings and usage bulb buttons (oRRjI, aE7YA): their size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
   display: flex;
   flex-shrink: 0;
@@ -2530,6 +2529,20 @@
   position: absolute;
   inset-inline: calc(var(--spacing) * 2);
   bottom: 0;
+  /* Keep awake and Usage's ringed bulb (26px) and its animated usage arc. */
+  & .sidebar-status-icon {
+    width: calc(var(--spacing) * 6.5);
+    height: calc(var(--spacing) * 6.5);
+  }
+  & .sidebar-status-arc {
+    transition:
+      stroke-dasharray var(--duration-fold) var(--ease-sidebar),
+      stroke var(--duration-sidebar-strip),
+      color var(--duration-sidebar-strip);
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
 }
 /* The spaces' icons in the foot row (foot-spaces.tsx), scrolling with more than fit. */
 @utility sidebar-spaces {
@@ -2941,19 +2954,6 @@
     filter: blur(4px);
   }
 }
-/* The footer + button: fades and shrinks out while the New project page is open. */
-@utility sidebar-plus-btn {
-  transition:
-    background-color var(--duration-sidebar-strip),
-    color var(--duration-sidebar-strip),
-    opacity var(--duration-sidebar-drop),
-    scale var(--duration-sidebar-clear) var(--ease-sidebar-quick);
-  &[data-hidden] {
-    opacity: 0;
-    scale: 0.6;
-    pointer-events: none;
-  }
-}
 /* Soft edge shadow/glow that builds as you pull past the last space (sidebar/swipe.ts), at the right. */
 @utility sidebar-new-edge {
   position: absolute;
@@ -3078,7 +3078,7 @@
 }
 
 /* Sidebar toggle after the traffic lights, Back and Forward flushed to the sidebar's end (and docked beside the toggle
-   with Search and Settings after them while hidden), then the usage bulb [D34 D265 D297]. */
+   with Search and Settings after them while hidden) [D34 D265 D297]. */
 @utility titlebar-nav {
   /* Back and Forward dim further than other disabled buttons while there's nowhere to go (the old app's). */
   --opacity-disabled: var(--opacity-titlebar-nowhere);
@@ -3086,27 +3086,13 @@
   inset-inline-start: var(--spacing-toggle-start);
   width: calc(
     (var(--sidebar-open-width) - var(--spacing) * 4 - var(--spacing-toggle-start)) * (1 - var(--sidebar-fold)) +
-      (var(--spacing) * 50.5) * var(--sidebar-fold)
+      (var(--spacing) * 42) * var(--sidebar-fold)
   );
   transition:
     width var(--duration-fold) var(--ease-sidebar),
     inset-inline-start var(--duration-fold) var(--ease-sidebar);
   @media (prefers-reduced-motion: reduce) {
     transition: none;
-  }
-  /* Keep awake and Usage's ringed bulb (22px) and its animated usage arc. */
-  & .sidebar-status-icon {
-    width: calc(var(--spacing) * 5.5);
-    height: calc(var(--spacing) * 5.5);
-  }
-  & .sidebar-status-arc {
-    transition:
-      stroke-dasharray var(--duration-fold) var(--ease-sidebar),
-      stroke var(--duration-sidebar-strip),
-      color var(--duration-sidebar-strip);
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
   }
 }
 /* Swiping Back and Forward's arrow [D3110]: a round of the menus' glass, halfway down the chat's edge. It comes in from past
