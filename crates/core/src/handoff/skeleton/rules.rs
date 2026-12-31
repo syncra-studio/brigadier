@@ -24,7 +24,7 @@ const SHORT_REPLY: usize = 80;
 const REPLY_CTX: usize = 240;
 
 const HEAD: &str = "\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n\
-All user messages, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
+All user messages, lead/peer instructions, card answers, and kept lines in chronological order (oldest first; where two disagree, the newest wins). \
 Standing rules, decisions, corrections, and preferences remain in force; one-off task requests from earlier turns that were already answered are historical context only.\n";
 
 /// Last `max` chars of `s` on one line, snapped forward to a word boundary when cut.
@@ -121,6 +121,7 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
     let brief = note::brief(spec);
     // A `!` command's output reads as theirs too, but is no word of theirs.
     let is_user = |e: &&Entry| e.from == "user" && e.who.is_empty();
+    let is_direct = |e: &&Entry| is_user(e) || e.from == "peer";
     let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none());
 
     let mut ordered: Vec<((u64, u8, u64), Item)> = Vec::new();
@@ -170,18 +171,27 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
         .entries
         .iter()
         .enumerate()
-        .filter(|(_, e)| is_user(e) && first.is_none_or(|f| f.at != e.at))
+        .filter(|(_, e)| is_direct(e) && first.is_none_or(|f| f.at != e.at))
         .collect();
     let latest_from = users.len().saturating_sub(LATEST);
 
     let mut marked_sup: Vec<(String, String)> = Vec::new();
     for (i, &(orig_idx, e)) in users.iter().enumerate() {
         let is_latest = i >= latest_from;
-        if !is_latest && let Some(new_at) = superseded.get(&e.at) {
+        let is_peer = e.from == "peer";
+        if !is_latest
+            && !is_peer
+            && let Some(new_at) = superseded.get(&e.at)
+        {
             marked_sup.push((e.at.clone(), new_at.clone()));
             continue;
         }
         let said = words(&spec.dir, e);
+        let said = if is_peer {
+            peer_body(&e.who, &said)
+        } else {
+            said
+        };
         let trimmed = said.trim();
         if trimmed.is_empty() && e.sent.is_empty() {
             continue;
@@ -209,18 +219,26 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
         } else {
             format!(" [files: {}]", e.sent.join(", "))
         };
-        let typed = (!e.pasted.is_empty()).then(|| e.text.trim_end().to_string());
+        let typed = (!e.pasted.is_empty()).then(|| {
+            let t = e.text.trim_end();
+            if is_peer {
+                peer_body(&e.who, t)
+            } else {
+                t.to_string()
+            }
+        });
+        let kind = if is_peer { "peer" } else { "user" };
         let k = records::key(&e.at);
         ordered.push((
             (e.ts, k.0, k.1),
             Item {
-                prefix: format!("- [{id}#{}{} user]", e.at, when_opt(e.ts)),
+                prefix: format!("- [{id}#{}{} {kind}]", e.at, when_opt(e.ts)),
                 asked,
                 body: said.trim_end().to_string(),
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
-                core: is_latest,
+                core: is_latest || is_peer,
             },
         ));
     }
