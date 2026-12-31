@@ -2,6 +2,7 @@ import { getSharedHighlighter } from "@pierre/diffs";
 import { type DiffLineAnnotation, type FileDiffOptions, MultiFileDiff, PatchDiff, type SelectedLineRange } from "@pierre/diffs/react";
 import { type ReactNode, useMemo } from "react";
 
+import { useSide } from "../sidebar/look";
 import type { DiffViewProps } from "./diff-view";
 
 /**
@@ -12,8 +13,8 @@ import type { DiffViewProps } from "./diff-view";
 
 /** Shiki's WebAssembly highlighter, several times faster than its JavaScript one (needs 'wasm-unsafe-eval'). */
 const HIGHLIGHTER = "shiki-wasm";
-/** Its syntax colours. */
-const THEME = "pierre-dark";
+/** Its syntax colours, by the window's side. */
+const THEME = { dark: "pierre-dark", light: "pierre-light" } as const;
 
 const COMMON_LANGUAGES = ["typescript", "tsx", "javascript", "json", "rust", "python", "css", "html", "bash", "toml", "yaml"];
 
@@ -30,10 +31,10 @@ const yieldToPage = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 /** Loads the highlighter, its theme and the common grammars ahead of the first diff, a piece at a time. */
 export async function warmDiffs(): Promise<void> {
-  const shiki = await getSharedHighlighter({ themes: [THEME], langs: COMMON_LANGUAGES, preferredHighlighter: HIGHLIGHTER });
+  const shiki = await getSharedHighlighter({ themes: Object.values(THEME), langs: COMMON_LANGUAGES, preferredHighlighter: HIGHLIGHTER });
   for (const lang of ["typescript", "tsx"]) {
     for (const piece of WARM_PIECES) {
-      shiki.codeToTokens(piece, { lang, theme: THEME });
+      shiki.codeToTokens(piece, { lang, theme: THEME.dark });
       await yieldToPage();
     }
   }
@@ -73,11 +74,12 @@ export default function PierreDiff<T>({
   onSelect,
   selected,
 }: DiffViewProps<T>) {
+  const side = useSide();
   const sides = source.kind === "patch" ? source.sides : undefined;
   const options = useMemo<FileDiffOptions<T, undefined>>(
     () => ({
       theme: THEME,
-      themeType: "dark",
+      themeType: side,
       preferredHighlighter: HIGHLIGHTER,
       disableFileHeader: true,
       disableLineNumbers: !look.numbered,
@@ -97,7 +99,7 @@ export default function PierreDiff<T>({
         },
       }),
     }),
-    [look.numbered, look.split, look.wrap, look.words, look.columns, onGutterClick, onSelect, sides],
+    [side, look.numbered, look.split, look.wrap, look.words, look.columns, onGutterClick, onSelect, sides],
   );
   const shared = {
     options,

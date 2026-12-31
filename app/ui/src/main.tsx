@@ -27,7 +27,8 @@ import { FeedbackBar } from "./feedback/bar";
 import { FolderDrop } from "./shell/folder-drop";
 import { keepInSidebar, useLeaving, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
-import { SettingsPanel } from "./settings-panel/panel";
+import { SettingsPage } from "./settings-panel/page";
+import { underSettings, viewAt } from "./settings-panel/store";
 import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere, SessionThread } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
@@ -44,7 +45,7 @@ import { usePins } from "./sidebar/pin-store";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { sameSidebarRow } from "./sidebar/words";
-import { spaceGround } from "./sidebar/space-mark";
+import { lookOf, useWorn, wear } from "./sidebar/look";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { activeSpace, keepPick, projectsHere, seeActive, useActiveSpace } from "./sidebar/active";
 import type { SessionRow } from "./sidebar/words";
@@ -83,8 +84,6 @@ if (linked !== null) {
   history.replaceState(null, "", location.pathname + location.search);
   openSettingsRoute(linked);
 }
-// A project's settings were a page; they're a panel now.
-if (window.location.hash.startsWith("#project/")) window.location.hash = "";
 
 /** `#notes/<project>/<note>` and `#scheduled/<id>`: one note or schedule, opened in its page, whose own address is `#notes` or `#scheduled`. */
 function takeLibraryHash(hash: string): boolean {
@@ -216,6 +215,7 @@ function App() {
       </Shell>
     );
   }
+  if (viewAt(hash)) return <Shell hash={hash} active={null}><SettingsPage /></Shell>;
   const page = pageAt(hash);
   if (page) {
     return (
@@ -248,6 +248,8 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
   const seen = useSpaces();
   const draft = draftSpace.use();
   const { space, of: here, projects: inSpace } = useActiveSpace();
+  const worn = here ? wear(lookOf(here)) : {};
+  useWorn(worn);
   const leaving = useLeaving();
   seeActive(space, seen, projects, leaving);
   const elsewhere = useElsewhere();
@@ -264,7 +266,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
     const open = openOf(window.location.hash);
     const openRow = rowOf(open);
     if (openRow) keepLeft(seen.ofRow(openRow), { chat: openRow.id });
-    else if (open === null && !pageAt(window.location.hash) && draft?.id !== from) keepLeft(from, { chat: null });
+    else if (open === null && !pageAt(window.location.hash) && !viewAt(window.location.hash) && draft?.id !== from) keepLeft(from, { chat: null });
     const projectOf = (id: string | null) => projectsHere(to)?.some((each) => each.id === id);
     const row = rowOf(leftIn(to)?.chat ?? null) as (SessionRow & { worker?: unknown; noteChat?: boolean }) | undefined;
     const chat = row && !row.archived && !row.worker && !row.noteChat && seen.ofRow(row) === to && (!row.project || projectOf(row.project)) && !elsewhere.has(row.id) ? row.id : null;
@@ -273,7 +275,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
     setHomeDraft({ project: spaceProject(to) });
     if (!chat) keepLeft(to, { chat: null });
     setSpaceHere(to);
-    window.location.hash = chat ? `#thread/${encodeURIComponent(chat)}` : "";
+    window.location.hash = underSettings(chat ? `#thread/${encodeURIComponent(chat)}` : "", to);
   }, []);
   useEffect(() => switchesSpace(setSpace), [setSpace]);
   // Search, Add project and Open folder show a project: in its space, back in the sidebar if it was out; one just
@@ -291,7 +293,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
       }),
     [projects, seen],
   );
-  const home = active === null && !pageAt(hash);
+  const home = active === null && !pageAt(hash) && !viewAt(hash);
   // Home's draft, and ⌘K's, is one of the space's projects: another space's (a chat opened there, a project moved or
   // hidden) gives way to the one last picked here; a switch has put its own. Never before the projects come.
   const drawn = useRef<string | null>(null);
@@ -312,7 +314,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(here ? spaceGround(here) : {})}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...worn}>
         <Sidebar
           projects={projects ?? []}
           active={active}
@@ -321,8 +323,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
           offline={offline}
           onOpen={openSession}
         />
-        <SettingsPanel />
-        <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
+        <div data-full={viewAt(hash) !== null || undefined} className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <Bars hash={hash} active={active} offline={offline} space={space} kept={kept} settled={Boolean(listed && projects)} seen={seen} name={here?.name ?? ""} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour shows it. */}
@@ -379,7 +380,8 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   // Home, and the draft picked on it, is what this space shows.
   const { project } = useHomeDraft();
   const page = pageAt(hash);
-  const home = active === null && !page;
+  const settings = viewAt(hash);
+  const home = active === null && !page && !settings;
   useEffect(() => void (home && seen.list.some((each) => each.id === space) && (keepLeft(space, { chat: null }), project && keepPick(project, space))), [home, project]);
   useSeen(activeRow);
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
@@ -394,10 +396,10 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   if (!rows || !stableTrail.current || rows.length !== stableTrail.current.length || rows.some((row, at) => row.id !== stableTrail.current![at]!.id)) {
     stableTrail.current = rows;
   }
-  useWindowShows(active, name, page ? PAGES[page].name : active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(active, name, page ? PAGES[page].name : settings ? `${settings.kind === "space" ? "Space" : "Project"} settings` : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
-      <TabBar owner={active ?? ownerAt(hash)} row={active ? titled : undefined} offline={offline} />
+      {!settings && <TabBar owner={active ?? ownerAt(hash)} row={active ? titled : undefined} offline={offline} />}
       <TitlebarNav hash={hash} rows={stableTrail.current} />
     </>
   );

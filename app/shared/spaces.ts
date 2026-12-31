@@ -2,6 +2,16 @@
 // project) too. A folder groups chats inside a space. Rust keeps both in `spaces.json` and alone decides what is where;
 // every change is pushed to every window in the list frames, before its reply.
 
+/** One colour, in oklch: `l` 0 to 1, `c` 0 to 0.4, `h` 0 to 360. */
+export type Shade = { l: number; c: number; h: number };
+export type Side = "light" | "dark";
+/**
+ * The colours a space wears on the desktop: one, or up to three blended, and how strongly the sidebar, the page and the
+ * grain show them, each 0 to 100, 50 as picked. `from` is the ready colour it began as, which Reset goes back to;
+ * `named` that same one while its colour is untouched, else null.
+ */
+export type Look = { side: Side; colours: Shade[]; named: number | null; from: number; grain: number; page: number; shell: number };
+
 /** A space; the list's order is the foot's. There is always one: the first run makes Default, holding everything. */
 export type Space = {
   id: string;
@@ -19,6 +29,8 @@ export type Space = {
   hue?: number | null;
   /** How far its colour is mixed into black, 0 to 100, to a soft near-black; null: 0. */
   depth?: number | null;
+  /** Its colours as Space settings set them; null: the four above say it (made before it, or picked on the phone). */
+  look?: Look | null;
   /** The GitHub account and browser profile its projects with no pick of their own use; its loose chats' tabs open in the profile. */
   github_account?: string | null;
   browser_profile?: string | null;
