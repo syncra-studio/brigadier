@@ -122,18 +122,41 @@ pub(super) fn next(
         "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => {
             super::FOLLOWS.into()
         }
-        _ if p.turns.last().is_some_and(|t| t.end.is_empty()) => {
-            "A turn is in progress. Check the files, carry on from where it stands, and don't redo anything already done.".into()
+        _ => {
+            let open_turn = p.turns.last().is_some_and(|t| t.end.is_empty());
+            let prev_end = p
+                .turns
+                .len()
+                .checked_sub(2)
+                .map_or(0, |i| p.turns[i].end_idx)
+                .min(p.entries.len());
+            let open_worked = open_turn
+                && p.turns.last().is_some_and(|t| {
+                    !t.texts.is_empty()
+                        || p.entries[prev_end..]
+                            .iter()
+                            .any(|e| matches!(e.from, "tool" | "agent"))
+                });
+            let unworked = open_turn
+                || p.turns.last().is_some_and(|t| {
+                    t.end == "done"
+                        && p.entries[t.end_idx.min(p.entries.len())..]
+                            .iter()
+                            .any(|e| matches!(e.from, "user" | "peer" | "worker"))
+                });
+            if open_worked {
+                "A turn is in progress. Check the files, carry on from where it stands, and don't redo anything already done.".into()
+            } else if unworked {
+                "The last message wasn't worked on yet. Do it now.".into()
+            } else if last["outcome"] == "done" && has_undelivered {
+                "Your last turn was done, and an undelivered worker report is listed under Running & waiting below — read it and carry on.".into()
+            } else if last["outcome"] == "done" {
+                "Your last turn was done. Look at the live state below, then say only that you're ready for the next message.".into()
+            } else if last["began"] == true {
+                "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into()
+            } else {
+                "The last message wasn't worked on yet. Do it now.".into()
+            }
         }
-        _ if last["outcome"] == "done" && has_undelivered => {
-            "Your last turn was done, and an undelivered worker report is listed under Running & waiting below — read it and carry on.".into()
-        }
-        _ if last["outcome"] == "done" => {
-            "Your last turn was done. Look at the live state below, then say only that you're ready for the next message.".into()
-        }
-        _ if last["began"] == true => {
-            "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into()
-        }
-        _ => "The last message wasn't worked on yet. Do it now.".into(),
     }
 }
