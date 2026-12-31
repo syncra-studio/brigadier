@@ -163,7 +163,7 @@ export function ChatTab({ owner, row, active, plain, separator }: { owner: strin
 /** An app page's own first tab, never moved, as a chat's: its name, plain while it's alone, and its "…". No ×: ⌘W, Close
  *  and middle-click leave the page (page-place.ts). */
 export function PageTab({ owner, page, active, plain, separator, order }: { owner: string; page: Page; active: boolean; plain: boolean; separator: boolean; order: string[] }) {
-  const { name, icon: Icon } = PAGES[page];
+  const { name, icon: Icon, ink } = PAGES[page];
   const middleLeaves = (event: ReactMouseEvent) => {
     if (event.button !== 1) return;
     event.preventDefault();
@@ -180,7 +180,7 @@ export function PageTab({ owner, page, active, plain, separator, order }: { owne
     <ContextMenu>
       <ContextMenuTrigger render={<div data-tab-id={CHAT} data-plain={plain || undefined} data-separator={separator || undefined} data-active={active || undefined} className={cx(TAB, LOOK(active))} />}>
         <button type="button" role="tab" aria-selected={active} tabIndex={active ? 0 : -1} title={name} onMouseDown={noAutoscroll} onMouseUp={middleLeaves} onClick={() => selectTab(owner, CHAT)} className={cx(BUTTON, plain && "cursor-default!")}>
-          <Icon className="size-icon-md shrink-0" />
+          <Icon className={cx("size-icon-md shrink-0", ink)} />
           <span className={TITLE}>{name}</span>
         </button>
         <DropdownMenu modal={false}>

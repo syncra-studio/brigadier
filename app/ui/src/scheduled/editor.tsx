@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 
 import "../note/page.css";
 import { Button } from "../components/button";
+import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
@@ -12,9 +13,9 @@ import { useOnline } from "../daemon";
 import { HomeDraft } from "../home/home";
 import type { FormDraft } from "../home/view";
 import { Copy, DotsHorizontal, Play } from "../icons";
-import { Clock } from "../icons/source";
 import { Trash } from "../icons/thread";
 import { Path, PathBar } from "../shell/path-bar";
+import { PAGES } from "../shell/tab-kinds";
 import { nameOf, nextLine, projectOf, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, takes, textOf, toSend, type Unsent, withText } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { askDelete } from "./delete";
@@ -191,7 +192,7 @@ export function Editor({ saved, fresh, next, brief }: Props) {
             {EXAMPLES.map((example) => (
               <li key={example.name}>
                 <button type="button" onClick={() => (change({ start: withText(each.start, example.prompt), when: example.when! }), task.current?.focus())} className="flex w-full cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-start text-label hover:bg-fill focus-visible:focus-ring">
-                  <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+                  <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />
                   <span className="shrink-0 font-medium">{example.name}</span>
                   <span className="min-w-0 truncate text-quiet-foreground">{example.line}</span>
                 </button>

@@ -1975,7 +1975,7 @@
     --glide-duration: inherit;
   }
   /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
-     Search and Settings too, growing in with the fold (titlebar-search). */
+     Search too, growing in with the fold (titlebar-search). */
   --toggle-room: calc(var(--spacing) * 27);
   &[data-state="expanded"] {
     --sidebar-fold: 0;
@@ -1985,7 +1985,7 @@
   & > .titlebar-clear {
     --tabs-start: calc(
       max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
-        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 19) * var(--sidebar-fold) +
+        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold) +
         var(--side-panel-room, 0px) * (1 - var(--sidebar-fold))
     );
     /* The row's window drag, let go over the settings panel's header: drag regions ignore stacking and the last one wins,
@@ -2222,7 +2222,7 @@
 @utility sidebar-page {
   translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1) 0;
 }
-/* The titlebar's Search and Settings, there as the sidebar hides: each grows in and fades with the fold. */
+/* The titlebar's Search, there as the sidebar hides: it grows in and fades with the fold. */
 @utility titlebar-search {
   width: calc(var(--spacing) * 8 * var(--sidebar-fold));
   margin-inline-start: calc(-2px * (1 - var(--sidebar-fold)));
@@ -3219,7 +3219,7 @@
 }
 
 /* Sidebar toggle after the traffic lights, Back and Forward flushed to the sidebar's end (and docked beside the toggle
-   with Search and Settings after them while hidden) [D34 D265 D297]. */
+   with Search after them while hidden) [D34 D265 D297]. */
 @utility titlebar-nav {
   /* Back and Forward dim further than other disabled buttons while there's nowhere to go (the old app's). */
   --opacity-disabled: var(--opacity-titlebar-nowhere);
@@ -3227,7 +3227,7 @@
   inset-inline-start: var(--spacing-toggle-start);
   width: calc(
     (var(--sidebar-open-width) - var(--spacing) * 4 - var(--spacing-toggle-start)) * (1 - var(--sidebar-fold)) +
-      (var(--spacing) * 42) * var(--sidebar-fold)
+      (var(--spacing) * 33.5) * var(--sidebar-fold)
   );
   transition:
     width var(--duration-fold) var(--ease-sidebar),

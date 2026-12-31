@@ -1,14 +1,15 @@
 import type { ComponentType } from "react";
 
 import { Bug, Chats, ListBullets } from "../icons";
-import { StickyNote } from "../icons/tab";
+import { cx } from "../components/cx";
 import { NOTE_STARTERS, NOTE_WORDS, splitHead } from "../../../shared/notes";
+import { PAGES } from "../shell/tab-kinds";
 import { newNote } from "./route";
 
 /* The Notes page while there are no notes yet: a blank note or one laid out already. */
 
 /** NOTE_STARTERS' icons, in its order. */
-const STARTER_ICONS = [StickyNote, ListBullets, Chats, Bug];
+const STARTER_ICONS = [PAGES.notes.icon, ListBullets, Chats, Bug];
 
 function StarterCard({ icon: Icon, name, line, onClick }: { icon: ComponentType<{ className?: string }>; name: string; line: string; onClick: () => void }) {
   return (
@@ -17,7 +18,7 @@ function StarterCard({ icon: Icon, name, line, onClick }: { icon: ComponentType<
       className="flex cursor-pointer flex-col items-start gap-2 rounded-settings border border-divider bg-fill-subtle p-4 text-start hover:bg-fill focus-visible:focus-ring"
       onClick={onClick}
     >
-      <Icon aria-hidden className="size-icon-lg text-quiet-foreground" />
+      <Icon aria-hidden className={cx("size-icon-lg", Icon === PAGES.notes.icon ? PAGES.notes.ink : "text-quiet-foreground")} />
       <span className="flex flex-col gap-0.5">
         <span className="text-sm font-medium text-foreground">{name}</span>
         <span className="text-xs text-quiet-foreground">{line}</span>
