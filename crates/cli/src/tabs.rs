@@ -152,7 +152,11 @@ fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
 }
 
 fn state(tabs: &Tabs) -> Value {
-    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "reveal": tabs.reveal})
+    // When the tab `reopen` brings back closed: a page and the chat shown in it have one ⇧⌘T.
+    let closed = (tabs.closed.iter().rev())
+        .find(|c| !tabs.exists(&c.tab.id))
+        .map(|c| c.at);
+    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "reveal": tabs.reveal, "closed": closed})
 }
 
 /// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> [<title>] | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> |

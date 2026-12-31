@@ -61,6 +61,6 @@ export type Tab = { id: string; kind: TabKind; opener: string; target?: string; 
 export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind === "browser" ? tab.driver : undefined);
 /** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */
 export type TabGroup = { color: string; folded?: boolean };
-export type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
+export type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup>; /** When the tab ⇧⌘T brings back closed. */ closed?: number | null };
 /** Whether `tab` is in a group folded to its chip. */
 export const isFolded = (now: Tabs, tab: Tab | undefined): boolean => now.groups[groupOf(tab) ?? ""]?.folded === true;

@@ -43,8 +43,13 @@ export const editInPage = (id: string): void => openScheduled(id);
 
 /** A run's chat, in a tab of its own beside the page's; `older` brings one that isn't its chat's newest to view. */
 export function openRun(chat: string, older?: string): void {
+  if (older) olderRun.set({ chat, turn: older });
   // Its chat, not the tab last in front there.
-  if (older) (olderRun.set({ chat, turn: older }), selectTab(chat, CHAT));
+  selectTab(chat, CHAT);
+  showRun(chat);
+}
+/** The run at the tab in front there: search and pins pick one first. */
+function showRun(chat: string): void {
   // One window shows a chat at a time.
   if (shownElsewhere(chat) && currentOwner() !== chat) return void focusChat(chat);
   openTab(pageOwner("scheduled"), "run", chat);
@@ -55,7 +60,7 @@ export function takeRun(hash: string, was: string): boolean {
   const chat = hash.startsWith("#thread/") ? ownerAt(hash) : null;
   if (!view.rows?.some((row) => row.id === chat && row.schedule)) return false;
   history.replaceState(null, "", `${location.pathname}${location.search}${was === hash ? "" : was}`);
-  openRun(chat!);
+  showRun(chat!);
   return true;
 }
 /** The older run a chat its runs share was last opened at, by its turn. */

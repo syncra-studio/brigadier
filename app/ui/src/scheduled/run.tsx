@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { useNow } from "../accounts/api";
@@ -7,11 +7,11 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { DrawBoundary } from "../components/thread/error-state";
-import { useOnline, useRow } from "../daemon";
+import { left, openThread, useOnline, useRow, useThreadStatus } from "../daemon";
 import { Archive, ArrowRight, ChevronRightAlt, Pencil, Pin, Trash } from "../icons";
 import { ArrivingBubbles, useArriving } from "../peers/live";
 import { SessionComposer } from "../session/composer";
-import { withAnswers } from "../session/decisions";
+import { answeringSource } from "../session/decisions";
 import { ThreadDrop } from "../session/files";
 import { SentBubbles, useSending } from "../session/sent";
 import { ArchivedPage } from "../sessions/archived";
@@ -19,8 +19,7 @@ import { CHAT, closeTab, replaceTab, selectTab, type Tab, useTabs, useTabsFromRu
 import { TabbedMain } from "../shell/tab-views";
 import { useReadTo } from "../sidebar/seen";
 import { showRow } from "../thread/place";
-import { sideSource } from "../thread/side";
-import { Thread, type ThreadHandle } from "../thread/thread";
+import { type Source, Thread, type ThreadHandle } from "../thread/thread";
 import { pageAsks } from "../../../shared/app-card";
 import { briefOf, runDay, runKey, runTime, SCHEDULE_WORDS as W, timeWords, whenWords } from "../../../shared/scheduled";
 import { Failed, RunAndSwitch, useFacts } from "./coming";
@@ -48,6 +47,8 @@ export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active
   const run = shownIn(brief, id, older);
   const row = useRow(id);
   useTabsFromRust(id);
+  // The open thread while it's in front, as any chat: its cards, its tabs and its board read that one.
+  useLayoutEffect(() => void (active && openThread(id)), [id, active]);
   // Narrow, the schedule takes the chat's place.
   const [beside, setBeside] = useState(false);
   // Behind one of its tabs it stays unread, as any chat.
@@ -113,10 +114,17 @@ export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active
 function Chat({ id, active, offline, older, newest }: { id: string; active: boolean; offline: boolean; /** The run asked for, by its turn. */ older: { turn: string } | null; newest: string | undefined }) {
   const row = useRow(id);
   const thread = useRef<ThreadHandle>(null);
-  const side = useMemo(() => sideSource(id, active), [id, active]);
-  const source = useMemo(() => withAnswers(side), [side]);
+  // Behind another run it draws its kept rows, and asks nothing of that one's thread.
+  const source = useMemo<Source>(() => {
+    const get = () => {
+      const open = answeringSource.get();
+      return open?.id === id ? open : (left.get(id) ?? null);
+    };
+    return active ? { ...answeringSource, get } : { subscribe: answeringSource.subscribe, get };
+  }, [id, active]);
   const shown = useSyncExternalStore(source.subscribe, source.get);
-  const failed = useSyncExternalStore(side.subscribe, side.error);
+  const status = useThreadStatus();
+  const missing = status === `${id}\0missing`;
   const sending = useSending(id);
   const arriving = useArriving(id, source);
   const asking = pageAsks(shown);
@@ -127,7 +135,7 @@ function Chat({ id, active, offline, older, newest }: { id: string; active: bool
   useEffect(() => {
     if (!older || !shown || placed.current === older) return;
     const n = older.turn === newest ? undefined : shown.items.find((item) => item.turnId === older.turn)?.n;
-    if (older.turn !== newest && n === undefined && shown.before != null) return source.older?.();
+    if (older.turn !== newest && n === undefined && shown.before != null) return void source.older?.();
     placed.current = older;
     if (n !== undefined) showRow(id, n);
     else if (older !== first) thread.current?.toBottom();
@@ -137,20 +145,10 @@ function Chat({ id, active, offline, older, newest }: { id: string; active: bool
       <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", offline && "opacity-disabled")}>
         <DrawBoundary key={`thread:${id}`} summary="This conversation couldn’t be shown" className="mx-auto min-h-0 w-full max-w-reading flex-1 px-6 pt-8">
           <ThreadDrop owner={id}>
-            {failed ? (
-              <ErrorLine
-                size="sm"
-                error={failed === "not_found" ? W.chatGone : `Couldn't load this chat: ${failed}`}
-                className="p-6"
-                actions={
-                  failed !== "not_found" && (
-                    <Button size="sm" variant="ghost" onClick={side.retry}>
-                      {W.retry}
-                    </Button>
-                  )
-                }
-              />
-            ) : (
+            {/* A load error's notice and Retry are on the composer's rail. */}
+            {missing ? (
+              <ErrorLine size="sm" error={W.chatGone} className="p-6" />
+            ) : status === `${id}\0error` ? null : (
               <Thread
                 key={id}
                 id={id}
@@ -168,7 +166,7 @@ function Chat({ id, active, offline, older, newest }: { id: string; active: bool
             )}
           </ThreadDrop>
         </DrawBoundary>
-        {failed !== "not_found" && <SessionComposer key={id} id={id} row={row} offline={offline} source={source} isolated onSent={(cid) => thread.current?.sent(cid)} />}
+        {!missing && <SessionComposer key={id} id={id} row={row} offline={offline} source={source} isolated onSent={(cid) => thread.current?.sent(cid)} />}
       </div>
     </SessionOfThread>
   );

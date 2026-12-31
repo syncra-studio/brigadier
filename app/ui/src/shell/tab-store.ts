@@ -76,7 +76,7 @@ function land(slot: Slot, reply: Record<string, any>, mine = false): void {
     slot.rev = reply.rev;
     // Only kinds this build draws: a daemon from another build may still keep a kind this one dropped (worker tabs).
     const tabs = (reply.tabs as Tab[]).filter((tab) => tab.kind in TAB_KINDS);
-    slot.rust = { tabs, active: tabs.some((tab) => tab.id === reply.active) ? reply.active : CHAT, groups: reply.groups ?? {} };
+    slot.rust = { tabs, active: tabs.some((tab) => tab.id === reply.active) ? reply.active : CHAT, groups: reply.groups ?? {}, closed: reply.closed };
     // A file Rust brought to the front at a line (an agent's `brigadier show path:line`) scrolls there, again too.
     if (!mine && reply.reveal && reply.reveal === slot.rust.active) reveals.set(reply.reveal, revealOf(reply.reveal) + 1);
   }
@@ -389,38 +389,42 @@ export function selectTab(owner: string, id: string): void {
   act(holderOf(owner, id), { args: ["select", id], change: (now) => (has(now, id) ? { ...now, active: id } : now) });
 }
 
-/** Whose tab closed last: a page's own comes back there, though a run is in front. */
-let closedIn: string | null = null;
+/** `now` with only `tabs`: `at`, the time it's done, is its last close's if any went. */
+const cut = (now: Tabs, tabs: Tab[], at: number): Tabs => ({ ...now, tabs, closed: tabs.length < now.tabs.length ? at : now.closed });
 
 export function closeTab(owner: string, id: string): void {
-  closedIn = holderOf(owner, id);
-  act(closedIn, {
+  const time = Date.now();
+  act(holderOf(owner, id), {
     args: ["close", id],
     change: (now) => {
       const at = now.tabs.findIndex((tab) => tab.id === id);
       if (at < 0) return now;
       const gone = now.tabs[at]!;
       const tabs = now.tabs.toSpliced(at, 1);
-      if (now.active !== id) return { ...now, tabs };
-      return { ...now, tabs, active: has({ ...now, tabs }, gone.opener) ? gone.opener : ((tabs[at] ?? tabs[at - 1])?.id ?? CHAT) };
+      if (now.active !== id) return cut(now, tabs, time);
+      return { ...cut(now, tabs, time), active: has({ ...now, tabs }, gone.opener) ? gone.opener : ((tabs[at] ?? tabs[at - 1])?.id ?? CHAT) };
     },
   });
 }
 
 /** `closeOthers` among `owner`'s own tabs. */
-export const keepOnly = (owner: string, id: string): void =>
-  act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { ...now, tabs: now.tabs.filter((tab) => tab.id === id), active: id } : now) });
+export function keepOnly(owner: string, id: string): void {
+  const time = Date.now();
+  act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { ...cut(now, now.tabs.filter((tab) => tab.id === id), time), active: id } : now) });
+}
 
 /** `closeRight` among `owner`'s own tabs. */
-export const cutAfter = (owner: string, id: string): void =>
+export function cutAfter(owner: string, id: string): void {
+  const time = Date.now();
   act(owner, {
     args: ["close-right", id],
     change: (now) => {
       if (!has(now, id)) return now;
       const tabs = now.tabs.slice(0, now.tabs.findIndex((tab) => tab.id === id) + 1);
-      return { ...now, tabs, active: has({ ...now, tabs }, now.active) ? now.active : id };
+      return { ...cut(now, tabs, time), active: has({ ...now, tabs }, now.active) ? now.active : id };
     },
   });
+}
 
 export function moveTab(owner: string, id: string, place: number): void {
   const at = holderOf(owner, id);
@@ -447,11 +451,10 @@ export function moveGroup(owner: string, driver: string, place: number): void {
   });
 }
 
-/** Which tab comes back is Rust's to know, so it shows when Rust answers. */
+/** Which tab comes back is Rust's to know, so it shows when Rust answers: with a run in front, the last closed of the page's and its chat's. */
 export function reopenTab(owner: string): void {
-  const at = closedIn === owner ? owner : frontOwner(owner);
-  closedIn = null;
-  act(at, { args: ["reopen"], change: (now) => now, once: true });
+  const front = frontOwner(owner);
+  act((shownOf(owner).closed ?? 0) > (shownOf(front).closed ?? 0) ? owner : front, { args: ["reopen"], change: (now) => now, once: true });
 }
 
 /** ⌃Tab and its reverse pass over tabs folded away, as a browser's do. */
