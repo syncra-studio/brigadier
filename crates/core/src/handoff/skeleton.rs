@@ -40,11 +40,12 @@ pub struct Spans {
     pub cur_start: usize,
 }
 
-/// A rendered hand-off packet paired with its exact structural byte offsets and the set of frame
-/// refs standing whole in Section 3 (so Regime 1 dedup never matches short replies by text).
+/// A rendered hand-off packet paired with its exact structural byte offsets and the sets of frame
+/// refs standing whole in Section 1 and Section 3 (so Regime 1 dedup matches by ref, never text).
 pub struct Built {
     pub text: String,
     pub spans: Spans,
+    pub s1_whole_ats: HashSet<String>,
     pub recent_ats: HashSet<String>,
 }
 
@@ -168,6 +169,7 @@ fn render(
     ctx: &Context<'_>,
     wants: &str,
     decisions: &str,
+    s1_whole_ats: &HashSet<String>,
     open_state: &str,
     finished_parts: &[String],
     tail_pointers: &str,
@@ -257,21 +259,23 @@ fn render(
             ptrs_start,
             cur_start,
         },
+        s1_whole_ats: s1_whole_ats.clone(),
         recent_ats,
     }
 }
 
-/// Rebuilds the decisions sub-block alone with fully superseded entries marked inline.
+/// Rebuilds the decisions sub-block alone with fully superseded entries marked inline, returning
+/// `(text, s1_whole_ats)`.
 pub(super) fn section1(
     spec: &Spec,
     p: &Past,
     superseded: &HashMap<String, String>,
     max_tok: Option<usize>,
-) -> String {
-    let top_refs = top_shown_refs(spec, p);
+) -> (String, HashSet<String>) {
+    let (top_refs, top_whole) = top_shown_refs(spec, p);
     match max_tok {
-        Some(t) => render_fit_hard(spec, p, superseded, &top_refs, t),
-        None => render_all(spec, p, superseded, &top_refs),
+        Some(t) => render_fit_hard(spec, p, superseded, &top_refs, &top_whole, t),
+        None => render_all(spec, p, superseded, &top_refs, &top_whole),
     }
 }
 
@@ -292,9 +296,9 @@ pub(super) fn packet(
 ) -> Built {
     let all = blocks(spec, p);
     let empty = HashMap::new();
-    let top_refs = top_shown_refs(spec, p);
+    let (top_refs, top_whole) = top_shown_refs(spec, p);
     let wants = wants_now(spec, p, ctx.why == "switched");
-    let decisions = render_all(spec, p, &empty, &top_refs);
+    let (decisions, dec_whole) = render_all(spec, p, &empty, &top_refs, &top_whole);
     let (open_state, finished_parts) = after_decisions(spec, f, p, ctx, usize::MAX);
     let mut tail_pointers = pointers::section(&spec.id, p, note::CONVERSATIONS);
     tail_pointers += &format!(
@@ -316,6 +320,7 @@ pub(super) fn packet(
                 ctx,
                 &wants,
                 &decisions,
+                &dec_whole,
                 &open_state,
                 &finished_parts,
                 &tail_pointers,
@@ -332,6 +337,7 @@ pub(super) fn packet(
         ctx,
         &wants,
         &decisions,
+        &dec_whole,
         &open_state,
         &finished_parts,
         &tail_pointers,
@@ -348,6 +354,7 @@ pub(super) fn packet(
             ctx,
             &wants,
             &decisions,
+            &dec_whole,
             &open_state,
             &finished_parts,
             &tail_pointers,
@@ -359,7 +366,7 @@ pub(super) fn packet(
     }
     // Ceiling overflow: shorten oversized open-list lines FIRST (preserving every open item and
     // its reference) while keeping all decisions whole; only shrink decisions if still over.
-    let draw_open = |cap: usize, dec: &str| {
+    let draw_open = |cap: usize, dec: &str, whole: &HashSet<String>| {
         let (open_s, _) = after_decisions(spec, f, p, ctx, cap);
         render(
             spec,
@@ -368,6 +375,7 @@ pub(super) fn packet(
             ctx,
             &wants,
             dec,
+            whole,
             &open_s,
             &[],
             &tail_pointers,
@@ -375,11 +383,12 @@ pub(super) fn packet(
         )
     };
     if let Some(cap) = fit_ceiling(48, 400, hard_room, |c| {
-        super::estimate::tokens(&draw_open(c, &decisions).text)
+        super::estimate::tokens(&draw_open(c, &decisions, &dec_whole).text)
     }) {
-        return draw_open(cap, &decisions);
+        return draw_open(cap, &decisions, &dec_whole);
     }
     let (compact_open, _) = after_decisions(spec, f, p, ctx, 48);
+    let empty_set = HashSet::new();
     let frame = render(
         spec,
         p,
@@ -387,13 +396,15 @@ pub(super) fn packet(
         ctx,
         &wants,
         "",
+        &empty_set,
         &compact_open,
         &[],
         &tail_pointers,
         [0, 0, 0],
     );
     let dec_tok = hard_room.saturating_sub(super::estimate::tokens(&frame.text));
-    let fitted = render_fit_hard(spec, p, &empty, &top_refs, dec_tok);
+    let (fitted, fit_whole) =
+        render_fit_hard(spec, p, &empty, &top_refs, &top_whole, dec_tok);
     render(
         spec,
         p,
@@ -401,6 +412,7 @@ pub(super) fn packet(
         ctx,
         &wants,
         &fitted,
+        &fit_whole,
         &compact_open,
         &[],
         &tail_pointers,

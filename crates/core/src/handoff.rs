@@ -435,7 +435,7 @@ pub(super) fn section1(
     spec: &Spec,
     superseded: &std::collections::HashMap<String, String>,
     max_tok: Option<usize>,
-) -> io::Result<String> {
+) -> io::Result<(String, std::collections::HashSet<String>)> {
     let p = past(spec)?;
     Ok(skeleton::section1(spec, &p, superseded, max_tok))
 }

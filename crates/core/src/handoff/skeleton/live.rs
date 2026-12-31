@@ -16,6 +16,7 @@ use super::Context;
 use super::blocks::{peer_body, words};
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::path::Path;
 
 const NEXT_HEAD: &str = "\n## Next\n";
@@ -30,29 +31,58 @@ const MAX_CHANGED_OUTSIDE: usize = 25;
 /// Pasted attachment ceiling when showing the opening goal.
 const PASTE_SOFT: usize = 1_200;
 
-/// Returns the exact message `at` references printed whole in `## What the user wants now` so
-/// `rules.rs` keeps a single chronological pointer line instead of repeating them verbatim.
-pub(super) fn top_shown_refs(spec: &Spec, p: &Past) -> Vec<String> {
-    let mut refs = Vec::new();
+fn paste_trimmed(spec: &Spec, e: &crate::archive::Entry) -> bool {
+    if e.pasted.is_empty() {
+        return false;
+    }
+    let full = words(&spec.dir, e);
+    let (full, typed) = if e.from == "peer" {
+        (peer_body(&e.who, &full), peer_body(&e.who, &e.text))
+    } else {
+        (full, e.text.clone())
+    };
+    full.chars().count() > typed.chars().count() + PASTE_SOFT
+}
+
+/// Returns `(top_refs, top_whole_refs)`: frame refs printed in `## What the user wants now`, and
+/// the subset of those printed completely without paste truncation.
+pub(super) fn top_shown_refs(spec: &Spec, p: &Past) -> (Vec<String>, HashSet<String>) {
+    let (mut refs, mut whole) = (Vec::new(), HashSet::new());
     let brief = note::brief(spec);
     let newest = state::newest(spec, p);
     let is_user = |e: &&crate::archive::Entry| e.from == "user" && e.who.is_empty();
+    let is_whole = |at: &str| {
+        p.entries
+            .iter()
+            .find(|e| e.at == at)
+            .is_none_or(|e| !paste_trimmed(spec, e))
+    };
     if let Some(g) = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none())
     {
+        if is_whole(&g.at) {
+            whole.insert(g.at.clone());
+        }
         refs.push(g.at.clone());
     }
     if let Some(n) = newest {
+        if is_whole(&n.at) {
+            whole.insert(n.at.clone());
+        }
         if !refs.iter().any(|r| r == &n.at) {
             refs.push(n.at);
         }
         if let Some((msg_at, _)) = n.message
             && state::answered(p, &msg_at).is_none()
-            && !refs.iter().any(|r| r == &msg_at)
         {
-            refs.push(msg_at);
+            if is_whole(&msg_at) {
+                whole.insert(msg_at.clone());
+            }
+            if !refs.iter().any(|r| r == &msg_at) {
+                refs.push(msg_at);
+            }
         }
     }
-    refs
+    (refs, whole)
 }
 
 /// 1. `## What the user wants now`: worker brief (if any), opening goal whole with timestamp &

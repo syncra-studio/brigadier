@@ -304,6 +304,7 @@ pub(super) fn run_regime1(
     choice: &HelperChoice,
     before_s: &str,
     dec_span: (usize, usize),
+    s1_whole_ats: &HashSet<String>,
     recent_ats: &HashSet<String>,
     history_s: &str,
     after: &str,
@@ -361,20 +362,24 @@ pub(super) fn run_regime1(
     // a strictly newer shown message (printed with one explicit pointer line), preserving all
     // orientation and open-work blocks around `## Decisions...`.
     let mut before_owned = before_s.to_string();
+    let mut s1_whole = s1_whole_ats.clone();
     let (dec_pos, next_pos) = dec_span;
     if !idx.superseded.is_empty() && dec_pos <= next_pos && next_pos <= before_s.len() {
         let pre = &before_s[..dec_pos];
         let post = &before_s[next_pos..];
         let empty = HashMap::new();
-        if let Ok(full_dec) = crate::handoff::section1(spec, &empty, None)
+        if let Ok((full_dec, _)) = crate::handoff::section1(spec, &empty, None)
             && tokens(pre) + tokens(&full_dec) + tokens(post) + tokens(history_s) > hard_room
         {
             let sup_map = super::delta::verified_superseded(&idx.superseded, pieces, msgs, &id_map);
             if !sup_map.is_empty() {
                 let budget =
                     hard_room.saturating_sub(tokens(pre) + tokens(post) + tokens(history_s));
-                if let Ok(rebuilt) = crate::handoff::section1(spec, &sup_map, Some(budget)) {
+                if let Ok((rebuilt, rebuilt_whole)) =
+                    crate::handoff::section1(spec, &sup_map, Some(budget))
+                {
                     before_owned = format!("{pre}{rebuilt}{post}");
+                    s1_whole = rebuilt_whole;
                 }
             }
         }
@@ -393,7 +398,9 @@ pub(super) fn run_regime1(
     let stands_here = |p: &Piece, allow_dup_s1: bool| {
         recent_ats.contains(&msgs[p.msg].at)
             || (p.of == 1 && after == p.text)
-            || (!allow_dup_s1 && msgs[p.msg].from == "user" && before_s.contains(p.text.trim()))
+            || (!allow_dup_s1
+                && msgs[p.msg].from == "user"
+                && s1_whole.contains(&msgs[p.msg].at))
     };
     // Pair short/hash assistant replies with their preceding user prompt, walking past any
     // intermediate assistant commentary messages.

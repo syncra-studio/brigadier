@@ -422,6 +422,7 @@ fn swapped(
         &choice,
         before_s,
         (sp.dec_start, sp.dec_end),
+        &packet.s1_whole_ats,
         &packet.recent_ats,
         history_s,
         after,

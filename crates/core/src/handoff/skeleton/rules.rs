@@ -9,7 +9,7 @@ use super::super::{Past, note, records};
 use super::blocks::{peer_body, words};
 use crate::Spec;
 use crate::archive::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Newest user messages always protected from any helper skip list.
 const LATEST: usize = 4;
@@ -67,23 +67,23 @@ fn cut_signed(s: &str, max: usize, tag: &str) -> (String, bool) {
 }
 
 struct Item {
+    at: String,
     prefix: String,
     asked: String,
     body: String,
-    /// Separate typed text when the message also carried pasted files, so huge pastes shrink first.
     typed: Option<String>,
     files: String,
-    /// Full command for paste pointers, and compact `#ref` tag for inline ceiling cuts.
     pointer: String,
     tag: String,
-    /// Protected longest under ceiling pressure: kept lines and card answers.
     kept: bool,
-    /// Core items (goal, peer, newest user messages) protected above older routine messages.
     core: bool,
+    top_pointer: bool,
 }
 
 impl Item {
-    fn render(&self, q_lim: usize, body_lim: usize) -> (String, bool) {
+    /// Returns `(rendered_line, any_cut, body_cut)` where `body_cut` tracks whether the entry's
+    /// body itself was truncated (paste trim or ceiling cut).
+    fn render(&self, q_lim: usize, body_lim: usize) -> (String, bool, bool) {
         let mut any_cut = false;
         let asked = if self.asked.is_empty() {
             String::new()
@@ -92,11 +92,11 @@ impl Item {
             any_cut |= cut;
             format!(" ({q})")
         };
-        let raw = match &self.typed {
+        let (raw, paste_cut) = match &self.typed {
             Some(t) if self.body.chars().count() > t.chars().count() + PASTE_SOFT => {
                 let extra = self.body.chars().count().saturating_sub(t.chars().count());
                 let base = t.trim_end();
-                if base.is_empty() {
+                let s = if base.is_empty() {
                     format!(
                         "{} ...[pasted text truncated ({extra} chars); full: {}]",
                         snap_head(&self.body, PASTE_SOFT),
@@ -107,15 +107,17 @@ impl Item {
                         "{base} ...[pasted text truncated ({extra} chars); full: {}]",
                         self.pointer
                     )
-                }
+                };
+                (s, true)
             }
-            _ => self.body.clone(),
+            _ => (self.body.clone(), false),
         };
         let (body, cut) = cut_signed(&raw, body_lim, &self.tag);
         any_cut |= cut;
         (
             format!("{}{asked} {body}{}\n", self.prefix, self.files),
             any_cut,
+            paste_cut || cut,
         )
     }
 }
@@ -149,7 +151,8 @@ fn collect(
     let top_note = "(shown whole in ## What the user wants now above)";
     if let Some(e) = first {
         let k = records::key(&e.at);
-        let (body, typed, files, kept) = if shown_top(&e.at) {
+        let is_top = shown_top(&e.at);
+        let (body, typed, files, kept) = if is_top {
             (top_note.into(), None, String::new(), true)
         } else {
             let said = words(&spec.dir, e);
@@ -168,6 +171,7 @@ fn collect(
         ordered.push((
             (e.ts, k.0, k.1),
             Item {
+                at: e.at.clone(),
                 prefix: format!("- [{id}#{}{} goal]", e.at, when_opt(e.ts)),
                 asked: String::new(),
                 body,
@@ -177,6 +181,7 @@ fn collect(
                 tag: format!("#{}", e.at),
                 kept,
                 core: true,
+                top_pointer: is_top,
             },
         ));
     }
@@ -185,6 +190,7 @@ fn collect(
         ordered.push((
             (l.ts, 2, idx as u64),
             Item {
+                at: String::new(),
                 prefix: format!("- [kept{}]", when_opt(l.ts)),
                 asked: String::new(),
                 body: l.text.trim().to_string(),
@@ -194,6 +200,7 @@ fn collect(
                 tag: "keep".into(),
                 kept: true,
                 core: true,
+                top_pointer: false,
             },
         ));
     }
@@ -268,7 +275,8 @@ fn collect(
             "peer".into()
         };
         let k = records::key(&e.at);
-        let (asked, body, typed, files, kept, core) = if shown_top(&e.at) {
+        let is_top = shown_top(&e.at);
+        let (asked, body, typed, files, kept, core) = if is_top {
             (asked, top_note.into(), None, String::new(), true, true)
         } else {
             (
@@ -283,6 +291,7 @@ fn collect(
         ordered.push((
             (e.ts, k.0, k.1),
             Item {
+                at: e.at.clone(),
                 prefix: format!("- [{id}#{}{} {kind}]", e.at, when_opt(e.ts)),
                 asked,
                 body,
@@ -292,6 +301,7 @@ fn collect(
                 tag: format!("#{}", e.at),
                 kept,
                 core,
+                top_pointer: is_top,
             },
         ));
     }
@@ -310,6 +320,7 @@ fn collect(
         ordered.push((
             (ts, ord.0, ord.1),
             Item {
+                at: at.clone(),
                 prefix: format!("- [{id}#{at}{} answer{who}]", when_opt(ts)),
                 asked,
                 body: text.trim().to_string(),
@@ -319,6 +330,7 @@ fn collect(
                 tag: format!("#{at}"),
                 kept: true,
                 core: true,
+                top_pointer: false,
             },
         ));
     }
@@ -331,16 +343,19 @@ fn collect(
     }
 }
 
-/// Renders decisions with ceilings `[q_lim, kept_lim, core_lim, user_lim]`.
+/// Renders decisions with ceilings `[q_lim, kept_lim, core_lim, user_lim]`, returning
+/// `(text, whole_ats)` where `whole_ats` is the exact set of frame refs shown whole in Section 1.
 fn render_with(
     id: &str,
     c: &Collected,
+    top_whole: &HashSet<String>,
     [q_lim, kept_lim, core_lim, user_lim]: [usize; 4],
-) -> String {
+) -> (String, HashSet<String>) {
     let mut out = format!("{DECISIONS_HEAD}{HEAD_NOTE}");
+    let mut whole_ats = HashSet::new();
     if c.items.is_empty() && c.superseded.is_empty() {
         out += "(no user messages, card answers, or kept lines yet)\n";
-        return out;
+        return (out, whole_ats);
     }
     let mut any_cut = false;
     for p in &c.items {
@@ -351,8 +366,17 @@ fn render_with(
         } else {
             user_lim
         };
-        let (line, cut) = p.render(q_lim, lim);
+        let (line, cut, body_cut) = p.render(q_lim, lim);
         any_cut |= cut;
+        if !p.at.is_empty()
+            && if p.top_pointer {
+                top_whole.contains(&p.at)
+            } else {
+                !body_cut
+            }
+        {
+            whole_ats.insert(p.at.clone());
+        }
         out += &line;
     }
     if any_cut {
@@ -371,7 +395,7 @@ fn render_with(
             refs.join(", ")
         );
     }
-    out
+    (out, whole_ats)
 }
 
 /// Renders decisions verbatim for typed words, card answers, and kept lines; shrinks large pasted
@@ -381,9 +405,10 @@ pub(super) fn render_all(
     p: &Past,
     superseded: &HashMap<String, String>,
     top_refs: &[String],
-) -> String {
+    top_whole: &HashSet<String>,
+) -> (String, HashSet<String>) {
     let c = collect(spec, p, superseded, top_refs);
-    render_with(&spec.id, &c, [usize::MAX; 4])
+    render_with(&spec.id, &c, top_whole, [usize::MAX; 4])
 }
 
 /// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
@@ -394,14 +419,16 @@ pub(super) fn render_fit_hard(
     p: &Past,
     superseded: &HashMap<String, String>,
     top_refs: &[String],
+    top_whole: &HashSet<String>,
     max_tok: usize,
-) -> String {
+) -> (String, HashSet<String>) {
     let c = collect(spec, p, superseded, top_refs);
     let id = spec.id.as_str();
-    let full = render_with(id, &c, [usize::MAX; 4]);
-    if tokens(&full) <= max_tok {
+    let full = render_with(id, &c, top_whole, [usize::MAX; 4]);
+    if tokens(&full.0) <= max_tok {
         return full;
     }
+    let tok_of = |lims| tokens(&render_with(id, &c, top_whole, lims).0);
     let max_user = c
         .items
         .iter()
@@ -411,14 +438,10 @@ pub(super) fn render_fit_hard(
         .unwrap_or(0);
     if max_user > HARD_FLOOR
         && let Some(u) = super::fit_ceiling(HARD_FLOOR, max_user, max_tok, |u| {
-            tokens(&render_with(
-                id,
-                &c,
-                [usize::MAX, usize::MAX, usize::MAX, u],
-            ))
+            tok_of([usize::MAX, usize::MAX, usize::MAX, u])
         })
     {
-        return render_with(id, &c, [usize::MAX, usize::MAX, usize::MAX, u]);
+        return render_with(id, &c, top_whole, [usize::MAX, usize::MAX, usize::MAX, u]);
     }
     let max_q = c
         .items
@@ -428,14 +451,10 @@ pub(super) fn render_fit_hard(
         .unwrap_or(0);
     if max_q > HARD_FLOOR
         && let Some(q) = super::fit_ceiling(HARD_FLOOR, max_q, max_tok, |q| {
-            tokens(&render_with(
-                id,
-                &c,
-                [q, usize::MAX, usize::MAX, HARD_FLOOR],
-            ))
+            tok_of([q, usize::MAX, usize::MAX, HARD_FLOOR])
         })
     {
-        return render_with(id, &c, [q, usize::MAX, usize::MAX, HARD_FLOOR]);
+        return render_with(id, &c, top_whole, [q, usize::MAX, usize::MAX, HARD_FLOOR]);
     }
     let max_core = c
         .items
@@ -446,14 +465,10 @@ pub(super) fn render_fit_hard(
         .unwrap_or(0);
     if max_core > HARD_FLOOR
         && let Some(m) = super::fit_ceiling(HARD_FLOOR, max_core, max_tok, |m| {
-            tokens(&render_with(
-                id,
-                &c,
-                [HARD_FLOOR, usize::MAX, m, HARD_FLOOR],
-            ))
+            tok_of([HARD_FLOOR, usize::MAX, m, HARD_FLOOR])
         })
     {
-        return render_with(id, &c, [HARD_FLOOR, usize::MAX, m, HARD_FLOOR]);
+        return render_with(id, &c, top_whole, [HARD_FLOOR, usize::MAX, m, HARD_FLOOR]);
     }
     let max_kept = c
         .items
@@ -463,12 +478,8 @@ pub(super) fn render_fit_hard(
         .max()
         .unwrap_or(KEPT_FLOOR);
     let k = super::fit_ceiling(KEPT_FLOOR, max_kept.max(KEPT_FLOOR), max_tok, |k| {
-        tokens(&render_with(
-            id,
-            &c,
-            [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR],
-        ))
+        tok_of([HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
     })
     .unwrap_or(KEPT_FLOOR);
-    render_with(id, &c, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
+    render_with(id, &c, top_whole, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
 }
