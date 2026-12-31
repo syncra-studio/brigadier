@@ -106,7 +106,7 @@ function putInGroup(split: Split, id: string, before: string | null): void {
   }
   // Along that chat's own panes, so they stay together, else along its pane's longer side.
   const block = blocksOf(split.layout)[Math.min(at, chats.length - 1)]!;
-  const beside = panesOf(block).at(before === null ? -1 : 0)!;
+  const beside = chatOf(panesOf(block)[0]!);
   const { w, h } = rectOf(split.layout, beside);
   const across = typeof block === "string" ? w >= h : block.dir === "row";
   join(splitsNow(), split.space, id, beside, { beside, side: before === null ? (across ? "right" : "bottom") : across ? "left" : "top" });

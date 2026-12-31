@@ -9,6 +9,7 @@ import type { SessionRow } from "../sidebar/words";
 import { listedIn } from "../../../shared/rows";
 import { byLastSend } from "../../../shared/sidebar";
 import { chatsOf, isGroup, paneOf, type Split, type SplitNode } from "../../../shared/splits";
+import { ArrangeItems } from "./arrange";
 import { canSplit, fill, filled, hasRoom, join, paneNow, splitOf, takeOut, titleOf } from "./layout";
 import { SplitMap } from "./map";
 
@@ -71,7 +72,10 @@ export function TabSplitItem({ owner, tab }: { owner: string; tab: string }) {
   return (
     <>
       {mine ? (
-        <PartItems split={mine} on={used && full?.split === mine.id && full.part ? pane : undefined} onFill={(on) => fill(mine, pane, on, true)} onOut={() => takeOut(mine, pane, used ? pane : null)} />
+        <>
+          {!isGroup(mine) && <ArrangeItems split={mine} />}
+          <PartItems split={mine} on={used && full?.split === mine.id && full.part ? pane : undefined} onFill={(on) => fill(mine, pane, on, true)} onOut={() => takeOut(mine, pane, used ? pane : null)} />
+        </>
       ) : (
         <DropdownMenuItem disabled={!hasRoom(splits, pane, owner)} onClick={() => join(splits, ofRow(row), pane, owner)}>
           <SplitMap layout={BESIDE} on="b" />

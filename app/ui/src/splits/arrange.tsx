@@ -81,7 +81,7 @@ export function ArrangeItems({ split }: { split: Split }) {
   const shape = group ? outline(split.layout) : split.layout;
   const now = evened(shape);
   const arrange = (to: SplitNode, of = units) => {
-    if (filled.get() === split.id) filled.set(null);
+    if (filled.get()?.split === split.id) filled.set(null);
     resize(split, filledIn(to, of));
   };
   return (
