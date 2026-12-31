@@ -6,7 +6,7 @@ import { browserPage, useBrowserPages } from "../browser/pages";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
-import { Clock, Folder, FolderOpen, Globe, Mcp, PullRequestOpen, StickyNote, ToolsSkills } from "../icons";
+import { Folder, FolderOpen, Globe, Mcp, PullRequestOpen, ToolsSkills } from "../icons";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
@@ -168,13 +168,13 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         id: `note:${note.project}:${note.id}`,
         title: note.title || UNTITLED_NOTE,
         also: "note",
-        icon: emoji ? <span aria-hidden className="text-center leading-none">{emoji}</span> : <StickyNote />,
+        icon: emoji ? <span aria-hidden className="text-center leading-none">{emoji}</span> : <PAGES.notes.icon className={PAGES.notes.ink} />,
         place: projectOf.get(note.project)?.name ?? "Notes",
         typed: true,
         run: () => openNote({ project: note.project, note: note.id }),
       };
     }),
-    ...(schedules ?? []).filter((each) => !each.archived).map((each) => ({ id: `schedule:${each.id}`, title: each.name, also: "schedule", icon: <Clock />, place: "Scheduled", typed: true, run: () => openScheduled(each.id) })),
+    ...(schedules ?? []).filter((each) => !each.archived).map((each) => ({ id: `schedule:${each.id}`, title: each.name, also: "schedule", icon: <PAGES.scheduled.icon className={PAGES.scheduled.ink} />, place: "Scheduled", typed: true, run: () => openScheduled(each.id) })),
     { id: "extensions:skills", title: PLUGINS_ROWS.skill.label, also: "extensions", icon: skill, place: "Extensions", typed: true, run: () => (setCapsView({ show: "skill" }), openExtensions()) },
     { id: "extensions:servers", title: PLUGINS_ROWS.server.label, also: "extensions", icon: server, place: "Extensions", typed: true, run: () => (setCapsView({ show: "mcp" }), openExtensions()) },
     { id: "extensions:browse", title: "Browse extensions", also: "add install catalog", icon: <NavBadge icon={Globe} tone="bg-group-teal" />, place: "Extensions", typed: true, run: () => openExtensions("catalog") },

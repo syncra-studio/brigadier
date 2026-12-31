@@ -10,12 +10,12 @@ import { Skeleton } from "../components/skeleton";
 import { Switch } from "../components/switch";
 import { useOnline } from "../daemon";
 import { ChevronRight, ChevronRightAlt, MagnifyingGlassSearch } from "../icons";
-import { Clock } from "../icons/source";
 import { SidebarError } from "../icons/sidebar";
 import { useProjects } from "../projects/projects";
 import { RowsHere } from "../session/thread";
 import { useArchiveSplit } from "../sessions/archive";
 import { DeleteForm } from "../sessions/archived";
+import { PAGES } from "../shell/tab-kinds";
 import { useShown } from "../sidebar/actions";
 import { openChat } from "../sidebar/live-parts";
 import type { SessionRow } from "../sidebar/words";
@@ -220,7 +220,7 @@ function Starters() {
         {SCHEDULE_STARTERS.map((each) => (
           <li key={each.name}>
             <button type="button" onClick={() => start(each)} className={cx(ROW, "w-full text-start hover:bg-fill-faint focus-visible:focus-ring")}>
-              <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+              <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />
               <span className="shrink-0 font-medium">{each.name}</span>
               <span className="min-w-0 truncate text-label text-muted-foreground">{each.line}</span>
             </button>

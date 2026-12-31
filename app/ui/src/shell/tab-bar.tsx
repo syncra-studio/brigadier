@@ -9,11 +9,9 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
-import { Clock, Dock, Globe, Plus, Spinner, StickyNote, X } from "../icons";
+import { DropdownMenuItem } from "../components/menu";
+import { Plus, Spinner, X } from "../icons";
 import { useSteadyRow } from "../daemon";
-import { newNote } from "../notes/route";
-import { newSchedule } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { BlankChatTab, ChatTab, CloseAllDialog, noAutoscroll, PageTab } from "./chat-tab";
@@ -335,7 +333,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
-  const newTab = <NewTabMenu owner={front} archived={archived} onPick={thaw} />;
+  const newTab = <TooltipIconButton look="bar" tooltip="New tab" shortcut={keysOf("new-tab")[0]} className="app-no-drag session-tab-new" onClick={() => (thaw(), openTab(front, "new"))}><Plus /></TooltipIconButton>;
   const ruled = active !== CHAT && tabs[0]?.id !== active && !isHeld(carried, items[0]);
   const page = pageOf(owner);
   const chat = page ? <PageTab key={page} owner={owner} page={page} active={active === CHAT} plain={bare} separator={!bare && ruled} order={order} /> : row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} /> : <BlankChatTab owner={owner} project={project} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
@@ -395,59 +393,3 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
     </>
   );
 });
-
-/** The tab strip's `+` menu: New tab, New terminal, New note and New schedule in one step, even with the sidebar folded. */
-function NewTabMenu({ owner, archived, onPick }: { owner: string; archived: boolean; onPick: () => void }) {
-  const [open, setOpen] = useState(false);
-  const picked = useRef(false);
-  const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
-  return (
-    <DropdownMenu
-      modal={false}
-      open={open}
-      onOpenChange={(next, { reason }) => {
-        picked.current = !next && reason === "item-press";
-        setOpen(next);
-      }}
-    >
-      <Tooltip disabled={open}>
-        <TooltipTrigger
-          render={
-            <DropdownMenuTrigger
-              render={
-                <TooltipIconButton look="bar" tip={false} tooltip="New" className="app-no-drag session-tab-new" aria-label="New">
-                  <Plus />
-                </TooltipIconButton>
-              }
-            />
-          }
-        />
-        <TooltipContent side="bottom">New</TooltipContent>
-      </Tooltip>
-      <DropdownMenuContent side="bottom" align="start" className="w-52" finalFocus={() => !picked.current}>
-        <DropdownMenuItem onClick={() => (onPick(), openTab(owner, "new"))}>
-          <Globe />
-          New tab
-          {keys("new-tab")}
-        </DropdownMenuItem>
-        {!archived && (
-          <DropdownMenuItem onClick={() => (onPick(), openTab(owner, "terminal"))}>
-            <Dock />
-            New terminal
-            {keys("new-terminal")}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onClick={() => (onPick(), newNote())}>
-          <StickyNote />
-          New note
-          {keys("new-note")}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => (onPick(), newSchedule())}>
-          <Clock />
-          New schedule
-          {keys("new-schedule")}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
