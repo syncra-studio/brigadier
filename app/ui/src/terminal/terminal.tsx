@@ -9,6 +9,7 @@ import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
 import { Dock } from "../icons";
 import { own } from "../shell/tab-store";
+import { useSide } from "../sidebar/look";
 import { matches } from "../shortcuts";
 import { ask, termHandlers, useDaemonStatus, useResting } from "../daemon";
 
@@ -97,6 +98,11 @@ export function TerminalPane({ id, ended, onRestart, restarting = false, onGone,
       term.current = null;
     };
   }, [id]);
+
+  const side = useSide();
+  useEffect(() => {
+    if (term.current) term.current.xterm.options.theme = theme();
+  }, [side]);
 
   // The stream: the last terminal replayed from its start, then followed. Asked again on reconnect.
   useEffect(() => {

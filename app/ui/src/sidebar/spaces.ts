@@ -5,7 +5,8 @@ import { type Project, type Row, useDaemonProjects, useDaemonSpaces, view } from
 import { onSplits } from "../daemon-hooks";
 import { run, store } from "../onboarding/api";
 import { setSpaceHere, spaceHere } from "./here";
-import { deleteTarget, nextProjectTint, placing } from "../../../shared/sidebar";
+import { kept, nextLook } from "./look";
+import { deleteTarget, placing } from "../../../shared/sidebar";
 import { type LivePull, PULL_PREFS } from "../../../shared/live-folders";
 import { pullCommands } from "../../../shared/live-pulls";
 import { FIRST_SPACE, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
@@ -86,7 +87,7 @@ export function useSpaces(): Spaces {
   }, [spaces, folders, pullPrefs, splits, projects, pending, opened]);
 }
 
-/** A new space in the settings panel, before it's made: Create adds it with the projects picked; leaving it, it goes. */
+/** A new space on its own page, before it's made: Create adds it with the projects picked; leaving it, it goes. */
 export const draftSpace = store<Space | null>(null);
 /** The projects picked to move into it. */
 export const draftPicks = store<string[]>([]);
@@ -94,11 +95,13 @@ export const draftPicks = store<string[]>([]);
 /** New space: its page in the next free colour, showing at once with its name to type; `picks` start picked. */
 let cameFrom: string | null = null;
 export function newSpace(list: Space[], picks: string[] = []): Space {
-  const space = { id: newSpaceId(), name: "", icon: null, colour: nextProjectTint(list) };
+  const space = { id: newSpaceId(), name: "", icon: null, ...kept(nextLook(list)) };
   if (!draftSpace.get()) cameFrom = spaceHere();
   draftSpace.set(space);
   draftPicks.set(picks);
   setSpaceHere(space.id);
+  // Its page (settings-panel/store.ts), in the main area.
+  window.location.hash = `#space/${space.id}`;
   return space;
 }
 

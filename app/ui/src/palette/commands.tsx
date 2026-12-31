@@ -16,6 +16,7 @@ import { prCommands, runPrCommand } from "../panel/create-pr";
 import { openReview } from "../panel/open";
 import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
+import { viewAt } from "../settings-panel/store";
 import { isModOn, useExtensionNames } from "../settings/plugins";
 import { toggleSide, useSide } from "../shell/right-panel";
 import { toggleSummary } from "../shell/summary-pane";
@@ -48,7 +49,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const side = useSide(front ?? HOME);
   const { list: spaces } = useSpaces();
   const chat = rows.find((row) => row.id === thread && !row.archived && !row.worker);
-  const owner = hash === "#states" ? null : currentOwner();
+  const owner = hash === "#states" || viewAt(hash) ? null : currentOwner();
   const active = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === front && row.archived);
   const here = activeSpace();

@@ -13,14 +13,14 @@ export const HIGHLIGHT_CHARS = 300_000;
 const HIGHLIGHTER = "shiki-wasm";
 
 /** The lines of a file as coloured tokens, or null for a kind of file without a grammar. */
-export async function highlight(text: string, path: string): Promise<Token[][] | null> {
+export async function highlight(text: string, path: string, side: "light" | "dark"): Promise<Token[][] | null> {
   const { getFiletypeFromFileName, getSharedHighlighter } = await import("@pierre/diffs");
   const lang = getFiletypeFromFileName(path);
   if (lang === "text") return null;
-  const shiki = await getSharedHighlighter({ themes: ["pierre-dark"], langs: [lang], preferredHighlighter: HIGHLIGHTER });
+  const shiki = await getSharedHighlighter({ themes: ["pierre-dark", "pierre-light"], langs: [lang], preferredHighlighter: HIGHLIGHTER });
   return shiki
-    .codeToTokens(text, { lang, themes: { dark: "pierre-dark" }, defaultColor: false })
+    .codeToTokens(text, { lang, themes: { dark: "pierre-dark", light: "pierre-light" }, defaultColor: false })
     .tokens.map((line) =>
-      line.map((token) => ({ content: token.content, colour: token.htmlStyle?.["--shiki-dark"], italic: token.htmlStyle?.["--shiki-dark-font-style"] === "italic" })),
+      line.map((token) => ({ content: token.content, colour: token.htmlStyle?.[`--shiki-${side}`], italic: token.htmlStyle?.[`--shiki-${side}-font-style`] === "italic" })),
     );
 }

@@ -16,6 +16,15 @@ import { useSideways } from "./sideways";
 const clamp = (n: number, min = 0, max = 1) => Math.min(Math.max(n, min), max);
 // Circumference of the r=12.25 progress ring SVG circle (2π * 12.25).
 const RING_C = 77;
+/** The ground's three colours (theme.css's frame-ground), given joined by "|". */
+const groundFrame = (tint: string) => {
+  const [g1, g2, g3] = tint.split("|");
+  return { "--g1": g1!, "--g2": g2!, "--g3": g3! };
+};
+const groundRead = (el: Element) => {
+  const style = getComputedStyle(el);
+  return ["--g1", "--g2", "--g3"].map((name) => style.getPropertyValue(name)).join("|");
+};
 const BAND_REST = { opacity: 0, transform: "translate(0px, -50%)" };
 
 type SpaceGesture = {
@@ -161,14 +170,14 @@ export function useSpaceSwipe(
     if (!wrapper) return;
     wrapper.setAttribute("data-swiping", "");
     heldTint.current = tint;
-    holdAnim(groundAnim, wrapper, [{ "--tint": tint }, { "--tint": tint }]);
+    holdAnim(groundAnim, wrapper, [groundFrame(tint), groundFrame(tint)]);
   };
   const coverAt = (tint: string, opacity: number) => {
     const el = cover();
     if (!el) return;
     if (coverTo.current !== tint) {
       coverTo.current = tint;
-      holdAnim(coverTint, el, [{ "--tint": tint }, { "--tint": tint }]);
+      holdAnim(coverTint, el, [groundFrame(tint), groundFrame(tint)]);
     }
     holdAnim(coverOp, el, [{ opacity }, { opacity }]);
   };
@@ -182,11 +191,11 @@ export function useSpaceSwipe(
     const w = coverOpacity();
     if (!wrapper || w === 0) return;
     groundAnim.current?.cancel();
-    const mix = wrapper.animate([{ "--tint": heldTint.current }, { "--tint": coverTo.current }], { duration: 1, fill: "forwards" });
+    const mix = wrapper.animate([groundFrame(heldTint.current), groundFrame(coverTo.current)], { duration: 1, fill: "forwards" });
     mix.pause();
     mix.currentTime = w;
     groundAnim.current = mix;
-    heldTint.current = getComputedStyle(wrapper).getPropertyValue("--tint");
+    heldTint.current = groundRead(wrapper);
   };
   const dropTint = () => {
     for (const ref of [groundAnim, coverTint, coverOp]) {
@@ -197,7 +206,7 @@ export function useSpaceSwipe(
     const wrapper = ground();
     if (!wrapper) return;
     // The ground takes its space's own tint while transitions are off, so none eases it after.
-    getComputedStyle(wrapper).getPropertyValue("--tint");
+    groundRead(wrapper);
     wrapper.removeAttribute("data-swiping");
   };
   const scrubTint = (gesture: SpaceGesture, p: number) => {
@@ -211,9 +220,8 @@ export function useSpaceSwipe(
   const settleTintTo = (to: string, how: Spring) => {
     const el = cover();
     if (!heldTint.current || !el) return dropTint();
-    const same = (a: string, b: string) => a.trim() === b.trim();
-    const back = same(to, heldTint.current);
-    if (!back && !same(to, coverTo.current)) {
+    const back = to === heldTint.current;
+    if (!back && to !== coverTo.current) {
       rebase();
       coverAt(to, 0);
     }

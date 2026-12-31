@@ -14,6 +14,7 @@ import { visit } from "../palette/visits";
 import { showProject } from "../projects/store";
 import { scheduleDraft, type SchedulePlace, schedulePlace } from "../scheduled/route";
 import { newId } from "../session/store";
+import { isGone } from "../settings-panel/store";
 import { settingsPage } from "../settings/pages";
 import { capsView, setCapsView, sheet, type Show, useCapsView } from "../settings/plugins-nav";
 import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
@@ -264,9 +265,8 @@ function fits(tab: Tab, place: Place, tabs: readonly Tab[]): boolean {
 function reachable(place: Place): boolean {
   const owner = ownerOf(place);
   if ((place.run || place.hash.startsWith("#thread/")) && latest.rows && !latest.rows.some((row) => row.id === owner)) return false;
-  if (place.project && view.projects && !view.projects.some((project) => project.id === place.project)) return false;
-  if (place.kind === "note" && place.target && deletedNotes.has(place.target)) return false;
-  if (place.peek && !peekHost.on) return false;
+  if (isGone(place.hash) || (place.project && view.projects && !view.projects.some((project) => project.id === place.project))) return false;
+  if ((place.kind === "note" && place.target && deletedNotes.has(place.target)) || (place.peek && !peekHost.on)) return false;
   const tabs = owner === null ? null : readTabsOf(owner);
   if (!place.tab || place.tab === CHAT || !tabs) return true;
   const tab = tabs.tabs.find((each) => each.id === place.tab);

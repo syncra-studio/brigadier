@@ -168,6 +168,18 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if let Some(depth) = field(&edit, "depth")? {
                     next.depth = depth;
                 }
+                // A colour picked without a look, on the phone or by an agent, takes the look's place.
+                if let Some(look) = field(&edit, "look")? {
+                    next.look = look;
+                } else if ["colour", "intensity", "hue", "depth"]
+                    .iter()
+                    .any(|k| edit.get(k).is_some())
+                    && next.look.take().is_some()
+                    && edit.get("colour").is_some()
+                    && edit.get("hue").is_none()
+                {
+                    next.hue = None;
+                }
                 if let Some(login) = field(&edit, "github_account")? {
                     next.github_account = login;
                 }

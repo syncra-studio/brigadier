@@ -13,7 +13,7 @@ use std::{fs, io};
 mod check;
 mod pulls;
 mod splits;
-pub use check::{check_id, check_look, name};
+pub use check::{Look, Shade, Side, check_id, check_look, name};
 pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs, PullState};
 pub use splits::{Split, tabs_closed};
 
@@ -40,6 +40,10 @@ pub struct Space {
     /// How far its colour is mixed into black, 0 to 100; None: 0, as bright as the presets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<u8>,
+    /// Its colours as its settings set them; None: made before them, or its colour was picked on
+    /// the phone or by an agent, and the four above say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
     /// The GitHub account and browser profile of its projects with no pick of their own
     /// (projects/picks.rs); its loose chats' tabs open in the profile too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,6 +153,7 @@ fn main_space() -> Space {
         intensity: None,
         hue: None,
         depth: None,
+        look: None,
         github_account: None,
         browser_profile: None,
         folded: false,
