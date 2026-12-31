@@ -17,11 +17,12 @@ const WRAPPERS: &str = "timeout env nice nohup time exec sudo command";
 const WRAPPER_VALUE_FLAGS: &str = "-u -g -s -k -n --unset --signal -C -P -S";
 const GIT_LOOK_SUBS: &str = "status log show blame rev-parse rev-list ls-files ls-tree grep \
     describe merge-base cat-file shortlog show-ref for-each-ref name-rev count-objects \
-    check-ignore check-attr help";
+    check-ignore check-attr help range-diff merge-tree cherry diff-tree diff-files \
+    diff-index ls-remote";
 const LOOK_PROGS: &str = "cd echo printf true false pwd which type sleep cut tr jq diff stat \
     du df ps lsof date test [ cat head tail nl bat wc ls tree eza exa grep egrep fgrep ag ack \
     file realpath readlink dirname basename printenv uname whoami id uniq rev fold column strings \
-    hexdump xxd od shasum sha256sum md5 md5sum cksum cmp comm";
+    hexdump xxd od shasum sha256sum md5 md5sum cksum cmp comm setopt shopt";
 const MUTATE_PROGS: &str = "rm rmdir mv cp mkdir touch ln chmod chown chgrp tee truncate dd \
     install patch mktemp kill pkill killall tar unzip zip gzip gunzip rsync scp open osascript \
     npm pnpm yarn bun pip pip3 brew apt apt-get";
@@ -113,6 +114,25 @@ fn collect_parts(command: &str, out: &mut Vec<(String, Vec<String>, bool)>) {
     }
 }
 
+fn git_list_look(rest: &[String], value_flags: &str, mutate_flags: &str, extra_mutate: fn(&str) -> bool) -> Effect {
+    let list_mode = rest.iter().any(|w| matches!(w.as_str(), "-l" | "--list"));
+    let mut takes = false;
+    for w in rest {
+        let s = w.as_str();
+        if std::mem::take(&mut takes) && !s.starts_with('-') {
+            continue;
+        }
+        if listed(value_flags, s) {
+            takes = true;
+            continue;
+        }
+        if (!list_mode && !s.starts_with('-')) || listed(mutate_flags, s) || extra_mutate(s) {
+            return Effect::Changed;
+        }
+    }
+    Effect::Look
+}
+
 fn git_effect(args: &[String]) -> Effect {
     let mut i = 0;
     while let Some(w) = args.get(i).map(String::as_str) {
@@ -143,27 +163,19 @@ fn git_effect(args: &[String]) -> Effect {
             .find(|w| !w.starts_with('-'))
             .map(String::as_str)
             == Some("list")),
-        "branch" => yes(!rest.iter().any(|w| {
-            !w.starts_with('-')
-                || matches!(
-                    w.as_str(),
-                    "-d" | "-D"
-                        | "-m"
-                        | "-M"
-                        | "-c"
-                        | "-C"
-                        | "--delete"
-                        | "--move"
-                        | "--copy"
-                        | "--unset-upstream"
-                        | "--edit-description"
-                )
-                || w.starts_with("--set-upstream")
-        })),
-        "tag" => yes(!rest.iter().any(|w| {
-            !w.starts_with('-')
-                || matches!(w.as_str(), "-d" | "-a" | "-s" | "-f" | "-m" | "--delete")
-        })),
+        "branch" => git_list_look(
+            rest,
+            "--contains --no-contains --merged --no-merged --points-at --format --sort --abbrev --column --color",
+            "-d -D -m -M -c -C --delete --move --copy --unset-upstream --edit-description",
+            |s| s.starts_with("--set-upstream"),
+        ),
+        "tag" => git_list_look(
+            rest,
+            "--contains --no-contains --merged --no-merged --points-at --format --sort --column --color -n",
+            "-d -a -s -f -m -u -F --delete --annotate --sign --force --message --local-user --file",
+            |_| false,
+        ),
+        "fetch" => Effect::Uncertain,
         "remote" => yes(matches!(
             rest.first().map(String::as_str),
             None | Some("-v" | "--verbose" | "show" | "get-url")
@@ -199,7 +211,7 @@ fn brigadier_effect(args: &[String]) -> Effect {
             "read" | "search" | "status" | "models" | "sessions" | "help" | "--help" | "-h"
             | "--version" | "-V" | "list" | "owner" | "accounts",
         ) => Effect::Look,
-        Some("notes" | "skill")
+        Some("notes")
             if matches!(
                 sub,
                 None | Some("list" | "read" | "show" | "help" | "--help")
@@ -207,6 +219,10 @@ fn brigadier_effect(args: &[String]) -> Effect {
         {
             Effect::Look
         }
+        Some("skill") => match sub {
+            Some("run") => Effect::Changed,
+            _ => Effect::Look,
+        },
         Some("check") => match sub {
             Some("--list" | "--help") => Effect::Look,
             _ => Effect::Check,
