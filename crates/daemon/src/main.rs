@@ -13,7 +13,8 @@
 //! `{"id", "op": "thread", "session"}` answers `{"re", "ok", "n", "session"}`, the session's thread
 //! (`item.ts`) at N, and then pushes `{"thread", "n": N+1, "items", "turns", "work"}`, each replacing
 //! what it names by id [D40, D64, D65]. One thread per connection: a new request ends the last.
-//! With `"side": true` it's a second one beside it, a note's chat, ended the same way.
+//! With `"side": true` it's a second one beside it, a note's chat, and with a name there one more by
+//! that name, a session of a split; each is ended the same way.
 //! `{"id", "op": "peek", "session"}` answers the same snapshot and follows nothing, so a session the
 //! pointer is on opens at once while the open thread stays followed [D477].
 //! The snapshot holds only the newest whole turns, about 2k rows, and `before`: the `n` of its
@@ -353,6 +354,10 @@ fn main() -> io::Result<()> {
                     let was = ends.insert(id.to_string(), (end.clone(), running, at));
                     if at.is_some() && was.as_ref().is_none_or(|w| w.2.is_none()) {
                         brigadier::sim::archived(&data, id);
+                        // It leaves its split; at the start the first change does that.
+                        if was.is_some() {
+                            let _ = brigadier_core::spaces::settle(&data);
+                        }
                     }
                     let turn_ended = brigadier::browser::row_seen(row, was.as_ref(), &end, looked);
                     if turn_ended {
