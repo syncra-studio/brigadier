@@ -8,13 +8,12 @@ import { spaceHere } from "./here";
 import { materializeAutoPulls } from "./live-pulls";
 import { land } from "./motion";
 import { orderPins, pinPlace, unpin } from "./pin-store";
-import { held, ROW_DRAG } from "./row";
+import { held, PIN_DRAG, ROW_DRAG } from "./row";
 import { moveFolder, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 
 // The favorites grid's drags (pins.tsx's tiles): a tile moved, a chat or live folder brought in, one taken out.
 
-const PIN_DRAG = "application/x-brigadier-pin";
 // The tiles that stand for something in a space, which a drag out of the grid onto its list stops being favorites.
 const OUT = new Set<Pin["kind"]>(["session", "folder"]);
 /** The tile held while it can be dragged out: its pin's id, else "", its row in the space showing, and folder id if a live folder. */
@@ -95,6 +94,7 @@ export function usePinDrag(pins: Pin[]) {
       leaves: (pin) => OUT.has(pin.kind),
       hold: (pin) => {
         heldPin.id = pin && OUT.has(pin.kind) ? pin.id : "";
+        held.id = pin?.kind === "session" ? pin.session : "";
         heldPin.folder = pin?.kind === "folder" ? pin.folder : "";
         const row = pin?.kind === "session" ? `[data-row-id="${CSS.escape(pin.session)}"]` : pin?.kind === "folder" ? `[data-folder-id="${CSS.escape(pin.folder)}"] [data-nav-row]` : "";
         heldPin.home = row && `[data-sidebar="sidebar"] [data-space-active] ${row}`;

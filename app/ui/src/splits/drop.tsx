@@ -5,7 +5,7 @@ import { cx } from "../components/cx";
 import { view } from "../daemon";
 import { useDragEnd } from "../sidebar/drop";
 import { heldLabel } from "../sidebar/held";
-import { held, ROW_DRAG } from "../sidebar/row";
+import { held, PIN_DRAG, ROW_DRAG } from "../sidebar/row";
 import { splitsNow, useSpaces } from "../sidebar/spaces";
 import { chatOf, chatsOf, isGroup, panesOf, type Split, SPLIT_FULL } from "../../../shared/splits";
 import { aim, type Area, around, blockRect, canSplit, filled, hasRoom, land, making, rectOf, type Spot, spotAt, tabHeld, within } from "./layout";
@@ -42,7 +42,7 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
   latest.current = { id, split, ofRow };
   useEffect(() => {
     const start = (event: DragEvent) => {
-      if (!event.dataTransfer?.types.includes(ROW_DRAG)) return;
+      if (!event.dataTransfer?.types.some((type) => type === ROW_DRAG || type === PIN_DRAG)) return;
       const { id, split, ofRow } = latest.current;
       const [row, beside] = [held.id, id].map((each) => view.rows?.find((row) => row.id === each));
       if (!canSplit(row) || !canSplit(beside) || ofRow(row) !== ofRow(beside) || (row.id === id && !(split && isGroup(split)))) return;

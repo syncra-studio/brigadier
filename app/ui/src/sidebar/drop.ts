@@ -5,13 +5,13 @@ import { store } from "../onboarding/api";
 import { pinProject } from "../projects/projects";
 import { pin, place } from "./actions";
 import type { Entry } from "./folders";
-import { held, ROW_DRAG } from "./row";
+import { held, PIN_DRAG, ROW_DRAG } from "./row";
 import { grab, land } from "./motion";
 import { editFolder, moveFolder, putInFolder, splitsNow } from "./spaces";
 import type { SessionRow } from "./words";
 import { chatInFront } from "../shell/tab-strip";
 import { reorder } from "../splits/arrange";
-import { join, rectOf, splitOf, takeOut } from "../splits/layout";
+import { canSplit, join, rectOf, splitOf, takeOut } from "../splits/layout";
 import { heldLabel } from "./held";
 import { blocksOf, chatOf, chatsOf, isGroup, panesOf, type Split, SPLIT_FULL, SPLIT_MOST } from "../../../shared/splits";
 import type { Folder } from "../../../shared/spaces";
@@ -139,6 +139,8 @@ export function useDropZones(all: SessionRow[]): DropZone {
     // never fall out.
     const taken = (event: DragEvent<HTMLElement>) => {
       const types = event.dataTransfer.types;
+      // A favorite comes into a group as its chat does.
+      if (split && types.includes(PIN_DRAG)) return canSplit(view.rows?.find((each) => each.id === held.id)) ? held.id : null;
       if (types.includes(ROW_DRAG)) {
         const row: (SessionRow & Pick<SideRow, "stands">) | undefined = all.find((each) => each.id === held.id);
         // A grouped chat has no list of its own while it's in there: the Inbox's section it'd be in takes it, as `lay` sorts them.
@@ -197,6 +199,8 @@ export function useDropZones(all: SessionRow[]): DropZone {
       },
       onDrop: (event: DragEvent<HTMLElement>) => {
         if (!drop || drop.zone !== zone) return;
+        // A favorite let go in a group stops being one, as anywhere in the list (pinOut).
+        if (split && event.dataTransfer.types.includes(PIN_DRAG)) return show(null), putInGroup(split, held.id, drop.before);
         event.stopPropagation();
         show(null);
         const project = event.dataTransfer.getData(PROJECT_DRAG);

@@ -29,6 +29,8 @@ import { PAGES } from "../shell/tab-kinds";
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 /** What a dragged session row carries: its id, dropped among the pinned or in its own list to go there. */
 export const ROW_DRAG = "application/x-brigadier-session";
+/** What a dragged favorite carries: its pin's id. A chat's is `held` too. */
+export const PIN_DRAG = "application/x-brigadier-pin";
 /** The row being dragged, which a drag's own data won't tell until it drops. */
 export const held = { id: "" };
 
