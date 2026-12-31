@@ -15,6 +15,8 @@ use std::collections::HashMap;
 const LATEST: usize = 4;
 /// Minimum floor (chars) for emergency physical-window water-filling; never drops an entry.
 const HARD_FLOOR: usize = 64;
+/// Higher floor for `brigadier keep` lines & card answers so short kept invariants stay whole.
+const KEPT_FLOOR: usize = 160;
 /// Pasted attachment size above which pasted text is replaced by an inline pointer right away
 /// so a large pasted log never crowds out Sections 2-3 or pushes the start budget up.
 const PASTE_SOFT: usize = 1_200;
@@ -59,7 +61,7 @@ fn cut_signed(s: &str, max: usize, tag: &str) -> (String, bool) {
     } else {
         format!("{start} ...[+{cut}c; {tag}]")
     };
-    if candidate.len() >= s.len() {
+    if candidate.len() + 24 >= s.len() {
         return (s.to_string(), false);
     }
     (candidate, true)
@@ -460,14 +462,14 @@ pub(super) fn render_fit_hard(
         .filter(|p| p.kept)
         .map(|p| p.body.chars().count())
         .max()
-        .unwrap_or(HARD_FLOOR);
-    let k = super::fit_ceiling(HARD_FLOOR, max_kept.max(HARD_FLOOR), max_tok, |k| {
+        .unwrap_or(KEPT_FLOOR);
+    let k = super::fit_ceiling(KEPT_FLOOR, max_kept.max(KEPT_FLOOR), max_tok, |k| {
         tokens(&render_with(
             id,
             &c,
             [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR],
         ))
     })
-    .unwrap_or(HARD_FLOOR);
+    .unwrap_or(KEPT_FLOOR);
     render_with(id, &c, [HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR])
 }
