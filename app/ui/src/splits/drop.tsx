@@ -7,16 +7,18 @@ import { useDragEnd } from "../sidebar/drop";
 import { heldLabel } from "../sidebar/held";
 import { held, ROW_DRAG } from "../sidebar/row";
 import { splitsNow, useSpaces } from "../sidebar/spaces";
-import { chatOf, chatsOf, keepIn, type Split } from "../../../shared/splits";
-import { aim, canSplit, isFull, join, making, rectOf, SLOT, type Spot, spotAt, tabHeld } from "./layout";
+import { chatOf, chatsOf, keepIn, panesOf, type Split, SPLIT_MOST } from "../../../shared/splits";
+import { aim, type Area, canSplit, isFull, join, making, rectOf, SLOT, type Spot, spotAt, tabHeld } from "./layout";
 
-type Area = { id: string; title: string; space: string; left: number; top: number; width: number; height: number };
+type Over = Area & { id: string; title: string; space: string };
 const FULL = "A split holds four sessions";
 
-/** The main area as `id` is taken up, before the panes make room. */
-function areaFor(split: Split | undefined, id: string, title: string, space: string): Area | null {
-  const box = [...document.querySelectorAll(split ? "[data-slot=split-panes]" : "[data-slot=page-surface]")].map((each) => each.getBoundingClientRect()).find((each) => each.width > 0);
-  return box ? { id, title, space, left: box.left, top: box.top, width: box.width, height: box.height } : null;
+/** The main area as `id` is taken up, before the panes make room: a split's, or what one would have, from the window's top. */
+function areaFor(split: Split | undefined, id: string, title: string, space: string): Over | null {
+  const seen = (slot: string) => [...document.querySelectorAll(`[data-slot=${slot}]`)].map((each) => each.getBoundingClientRect()).filter((each) => each.width > 0);
+  const cards = seen("page-surface");
+  const box = split ? seen("split-panes")[0] : cards[0];
+  return box && cards.length ? { id, title, space, left: box.left, top: 0, width: box.width, height: box.bottom, strip: Math.min(...cards.map((each) => each.top)) } : null;
 }
 
 /**
@@ -24,7 +26,7 @@ function areaFor(split: Split | undefined, id: string, title: string, space: str
  * too, so it's outside the app. The panes there make room, and the page it will be shows in it, still empty.
  */
 export function SplitDrop({ id, split }: { id: string; split: Split | undefined }) {
-  const [area, setArea] = useState<Area | null>(null);
+  const [area, setArea] = useState<Over | null>(null);
   const to = aim.use();
   const tab = tabHeld.use();
   const { ofRow } = useSpaces();
@@ -60,22 +62,20 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
   }, [tab?.id]);
 
   // Without the one dragged, if it's here already: it moves.
-  const cols = split ? keepIn(split.cols, (each) => each !== area?.id) : [[id]];
-  const full = isFull(split) && cols.flat().length === split!.cols.flat().length;
-  const show = (area: Area, spot: Spot | null) => {
+  const layout = (split && keepIn(split.layout, (each) => each !== area?.id)) ?? id;
+  const full = isFull(split) && panesOf(layout).length >= SPLIT_MOST;
+  const show = (area: Over, spot: Spot | null) => {
     const now = aim.get()?.spot;
-    if (now?.col === spot?.col && now?.row === spot?.row) return;
+    if (now?.beside === spot?.beside && now?.side === spot?.side) return;
     aim.set(spot && { id: area.id, space: area.space, spot });
     if (spot) window.brigadier?.haptic("generic");
   };
-  const spotIn = ({ left, top, width, height }: Area, x: number, y: number) => spotAt(cols, cols.length === split?.cols.length ? split.share : 500, (x - left) / width, (y - top) / height);
   const over = Boolean(tab?.out && area && tab.x >= area.left && tab.x <= area.left + area.width && tab.y >= area.top && tab.y <= area.top + area.height);
   useLayoutEffect(() => {
-    if (tab && area) show(area, over && !full ? spotIn(area, tab.x, tab.y) : null);
+    if (tab && area) show(area, over && !full ? spotAt(layout, area, tab.x, tab.y) : null);
   }, [tab, area]);
   if (!area) return null;
-  const alone: Split = { id: "", name: null, space: area.space, cols: [[id]], share: 500, tops: [null, null] };
-  const at = to && rectOf(making(split ?? alone, area.id, to.spot), SLOT);
+  const at = to && rectOf(making(layout, area.id, to.spot), SLOT);
   return createPortal(
     <div
       className={cx("split-drop fixed z-60!", tab && "pointer-events-none")}
@@ -87,7 +87,7 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
         if (full) return heldLabel.set(FULL);
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
-        show(area, spotIn(area, event.clientX, event.clientY));
+        show(area, spotAt(layout, area, event.clientX, event.clientY));
       }}
       onDragLeave={() => (heldLabel.set(null), show(area, null))}
       onDrop={(event) => {
@@ -95,12 +95,12 @@ export function SplitDrop({ id, split }: { id: string; split: Split | undefined 
         const spot = aim.get()?.spot;
         end();
         if (!spot) return;
-        const beside = area.id === id ? cols.flat()[0]! : id;
+        const beside = area.id === id ? panesOf(layout)[0]! : id;
         join(splitsNow(), area.space, area.id, beside, spot);
       }}
     >
       {at && (
-        <div data-x={at.x} data-y={at.y} data-w={at.w} data-h={at.h} data-strip={split ? "" : undefined} className="split-place split-slot pointer-events-none flex">
+        <div data-x={at.x} data-y={at.y} data-w={at.w} data-h={at.h} className="split-place split-slot pointer-events-none flex">
           <span className="min-w-0 flex-1 truncate rounded-content-card px-4 py-3 text-label font-medium text-foreground">{area.title}</span>
         </div>
       )}

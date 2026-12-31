@@ -121,7 +121,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   const pane = use(PaneHere) !== undefined;
   const expanded = useDevicesExpanded(owner) && !pane;
   // Alone, it gives half its room to a session dragged beside it.
-  const gives = aim.use()?.spot.col;
+  const gives = aim.use()?.spot.side;
   const project = useInProject(owner);
   const front = useFrontOwner(owner);
   useSessionDevices(shown === undefined && !pane ? front : null);
@@ -205,7 +205,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   );
   const Root = shown === undefined && !pane ? "main" : "div";
   return (
-    <Root data-slot="tabbed-main" data-gives={gives === undefined || pane || shown !== undefined ? undefined : gives ? "end" : "start"} className="relative flex min-h-0 flex-1">
+    <Root data-slot="tabbed-main" data-gives={pane || shown !== undefined ? undefined : gives} className="relative flex min-h-0 flex-1">
       <ChatHost.Provider value={claim}>
         <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
           <div inert={active !== CHAT} className={cx("flex min-h-0 min-w-0 flex-1", run ? "undrawn" : "space-tint")}>

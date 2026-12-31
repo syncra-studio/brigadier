@@ -36,7 +36,7 @@ import { trackPage } from "./shell/page-place";
 import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, setMoved, useChatInFront, useTabs } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { WindowTabs } from "./shell/window-tabs";
-import { chatsOf, tabOf } from "../../shared/splits";
+import { chatsOf, panesOf, tabOf } from "../../shared/splits";
 import { splitOf, useOnScreen } from "./splits/layout";
 import { SessionArea } from "./splits/panes";
 import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
@@ -114,7 +114,7 @@ window.addEventListener(
   true,
 );
 // A tab leaves its strip as its pane comes, in one go.
-followSplits(() => setMoved(splitsNow().flatMap((split) => split.cols.flat().filter(tabOf))));
+followSplits(() => setMoved(splitsNow().flatMap((split) => panesOf(split.layout).filter(tabOf))));
 
 /** The chat open at `hash`, or null on Home. */
 const openOf = (hash: string): string | null =>
