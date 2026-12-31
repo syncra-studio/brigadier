@@ -1,5 +1,6 @@
 // Splits: two to four panes of one space together in the main area, in rows and columns inside one another. A pane is a
-// chat, by its id, or one tab of a chat that has a pane there too, `<chat>/<tab>`: out of its strip while it stands there.
+// chat, by its id, or one tab of a chat that has a pane there too, `<chat>/<tab>`: a chat's panes stand together, under
+// one tab bar.
 // Rust keeps them in `spaces.json` with the spaces (core's spaces/splits.rs) and pushes them whole, as `splits`, in the
 // list frames. A chat is in one split at most; one deleted, archived or moved to another space leaves it, its tabs with
 // it, as does a tab closed, and a split with one pane left is gone. The phone shows such chats as plain ones.
@@ -30,22 +31,30 @@ export const panesOf = (node: SplitNode): string[] => (typeof node === "string" 
 export const chatsOf = (split: Split): string[] => [...new Set(panesOf(split.layout).map(chatOf))];
 /** Whether it holds two or more chats: the sidebar's group. One chat's own tabs side by side are no group. */
 export const isGroup = (split: Split): boolean => chatsOf(split).length > 1;
-/** A layout's part for each chat, in its panes' order: a chat's own panes stand together. */
-export function blocksOf(node: SplitNode): SplitNode[] {
+/** `node` with each chat's part of it, its block, made into what `to` gives: a chat's own panes stand together. */
+export function withBlocks(node: SplitNode, to: (block: SplitNode) => SplitNode): SplitNode {
   const only = (each: SplitNode) => {
     const chats = new Set(panesOf(each).map(chatOf));
     return chats.size === 1 ? [...chats][0] : undefined;
   };
-  if (typeof node === "string" || only(node)) return [node];
-  const blocks: SplitNode[] = [];
+  if (typeof node === "string" || only(node)) return to(node);
+  const of: SplitNode[] = [];
+  const sizes: number[] = [];
   for (let at = 0; at < node.of.length; ) {
     const chat = only(node.of[at]!);
     let end = at + 1;
     while (chat && end < node.of.length && only(node.of[end]!) === chat) end++;
-    if (end - at > 1) blocks.push({ dir: node.dir, of: node.of.slice(at, end), sizes: node.sizes.slice(at, end) });
-    else blocks.push(...blocksOf(node.of[at]!));
+    const its = node.sizes.slice(at, end);
+    of.push(end - at > 1 ? to({ dir: node.dir, of: node.of.slice(at, end), sizes: its }) : withBlocks(node.of[at]!, to));
+    sizes.push(sum(its));
     at = end;
   }
+  return { dir: node.dir, of, sizes };
+}
+/** A layout's blocks, in its panes' order. */
+export function blocksOf(node: SplitNode): SplitNode[] {
+  const blocks: SplitNode[] = [];
+  withBlocks(node, (block) => (blocks.push(block), block));
   return blocks;
 }
 

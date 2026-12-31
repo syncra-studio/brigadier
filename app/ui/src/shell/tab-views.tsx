@@ -61,7 +61,7 @@ export function useInProject(owner: string): boolean {
   return pageOf(owner) ? false : owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
 }
 
-/** What tab `tab` of `owner` shows, under the strip or in its own pane of a split (splits/panes.tsx). */
+/** What tab `tab` of `owner` shows, under the strip or in its own part of a split (splits/panes.tsx). */
 export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
   const home = useHomeProject();
@@ -120,8 +120,9 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   // One of a split's: the split has the side and the devices, for the session last used (splits/panes.tsx).
   const pane = use(PaneHere) !== undefined;
   const expanded = useDevicesExpanded(owner) && !pane;
-  // Alone, it gives half its room to a session dragged beside it.
-  const gives = aim.use()?.spot.side;
+  // Alone, it gives half its room to a session dragged beside it, or one of its tabs.
+  const held = aim.use();
+  const gives = pane || shown !== undefined ? undefined : held?.spot.side;
   const project = useInProject(owner);
   const front = useFrontOwner(owner);
   useSessionDevices(shown === undefined && !pane ? front : null);
@@ -205,7 +206,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   );
   const Root = shown === undefined && !pane ? "main" : "div";
   return (
-    <Root data-slot="tabbed-main" data-gives={pane || shown !== undefined ? undefined : gives} className="relative flex min-h-0 flex-1">
+    <Root data-slot="tabbed-main" data-gives={gives} data-gives-part={(gives && !held?.whole) || undefined} className="relative flex min-h-0 flex-1">
       <ChatHost.Provider value={claim}>
         <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
           <div inert={active !== CHAT} className={cx("flex min-h-0 min-w-0 flex-1", run ? "undrawn" : "space-tint")}>
