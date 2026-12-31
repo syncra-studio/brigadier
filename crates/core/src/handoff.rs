@@ -299,6 +299,9 @@ fn past(spec: &Spec) -> io::Result<Past> {
                     }
                     shell::Effect::Uncertain => {
                         p.uncertain.insert(idx);
+                        if shell::is_look_failure(item) {
+                            p.looked.insert(idx);
+                        }
                     }
                     shell::Effect::Look => {
                         p.looked.insert(idx);

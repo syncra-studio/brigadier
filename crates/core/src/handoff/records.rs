@@ -251,8 +251,8 @@ pub(super) fn answer(o: &str) -> String {
     }
 }
 
-/// What a failed step's output says went wrong, on one line: its first line, or where that only
-/// gives an exit code or a frame around the output, the line that names the error, else the last.
+/// What a failed step's output says went wrong, on one line: finds the actual error line rather
+/// than grabbing normal stdout or JSON data lines before it.
 pub(super) fn failure(text: &str) -> String {
     let frame = |l: &str| {
         let low = l.to_lowercase();
@@ -262,10 +262,63 @@ pub(super) fn failure(text: &str) -> String {
             || low.starts_with("duration: ")
             || low.contains("output was truncated")
     };
-    let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
-    let first = lines().next().unwrap_or("");
-    let names = |l: &&str| {
-        let low = l.to_lowercase();
+    let looks_like_data = |l: &str| {
+        let jsonish =
+            l.starts_with('{') || l.starts_with('[') || l.contains("[{\"") || l.contains("\":{\"");
+        jsonish && !(l.len() <= 200 && l.to_lowercase().contains("\"error\""))
+    };
+    let prefix_low = |l: &str| head(l, 120).to_lowercase();
+    let generic_summary = |low: &str| {
+        low.starts_with("traceback (most recent call last)")
+            || low.starts_with("error: could not compile ")
+            || low.starts_with("error: aborting due to ")
+    };
+    let strong = |l: &&str| {
+        if looks_like_data(l) {
+            return false;
+        }
+        let low = prefix_low(l);
+        [
+            "error:",
+            "error[",
+            "fatal:",
+            "panicked at",
+            "panic:",
+            "syntaxerror",
+            "typeerror",
+            "valueerror",
+            "nameerror",
+            "keyerror",
+            "attributeerror",
+            "filenotfounderror",
+            "permissionerror",
+            "modulenotfounderror",
+            "importerror",
+            "runtimeerror",
+            "oserror",
+            "assertionerror",
+            "referenceerror",
+            "rangeerror",
+            "exception:",
+            "command not found",
+            "no such file",
+            "permission denied",
+            "operation not permitted",
+            "failed to ",
+            "cannot ",
+            "can't ",
+            "not recognized",
+            "stderr:",
+            "segmentation fault",
+        ]
+        .iter()
+        .any(|w| low.contains(w))
+    };
+    let weak = |l: &&str| {
+        if looks_like_data(l) {
+            return false;
+        }
+        let low = prefix_low(l);
         [
             "error",
             "fatal",
@@ -276,21 +329,38 @@ pub(super) fn failure(text: &str) -> String {
             "no such",
             "cannot",
             "can't",
+            "invalid",
+            "refused",
+            "timed out",
         ]
         .iter()
         .any(|w| low.contains(w))
     };
-    let told = || lines().skip(1).filter(|l| !frame(l));
-    match told()
-        .find(names)
-        .or_else(|| told().last())
-        .filter(|_| frame(first))
-    {
-        Some(why) => format!(
-            "{}: {}",
-            head(first, 60).trim_end_matches(['.', ':']),
-            head(why, 200)
-        ),
-        None => head(first, 200),
+    let all: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let first = all.first().copied().unwrap_or("");
+    let body: Vec<&str> = all.iter().copied().filter(|l| !frame(l)).collect();
+    let picked = body
+        .iter()
+        .rev()
+        .find(|l| strong(l) && !generic_summary(&prefix_low(l)))
+        .or_else(|| body.iter().find(|l| strong(l)))
+        .or_else(|| body.iter().rev().find(|l| weak(l)))
+        .or_else(|| body.iter().rev().find(|l| !looks_like_data(l)))
+        .copied();
+    if frame(first) {
+        match picked {
+            Some(why) => format!(
+                "{}: {}",
+                head(first, 60).trim_end_matches(['.', ':']),
+                head(why, 200)
+            ),
+            None => head(first, 200),
+        }
+    } else {
+        head(picked.unwrap_or(first), 200)
     }
 }

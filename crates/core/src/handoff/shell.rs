@@ -6,16 +6,33 @@ use brigadier_frames::commands::{basename, checks, parts, words};
 /// Static side-effect classification of a logged tool step.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Effect {
-    /// Pure read-only look: never listed as already-ran, and a failing look is no unsolved failure.
     Look,
-    /// Test, build, or `brigadier check`: tracked separately as the last check result.
     Check,
-    /// Known state-changing step (edit, file redirect, git mutation, rm/mv/cp, brigadier action):
-    /// listed as "Already ran in this unfinished turn (do not repeat)".
     Changed,
-    /// Cannot determine statically whether it only read or also changed state (e.g. `python3`,
-    /// `node`, `awk`, arbitrary scripts): listed plainly without forbidding a repeat.
     Uncertain,
+}
+
+const SHELL_KEYWORDS: &str = "do then else elif if ! while until";
+const WRAPPERS: &str = "timeout env nice nohup time exec sudo command";
+const WRAPPER_VALUE_FLAGS: &str = "-u -g -s -k -n --unset --signal -C -P -S";
+const GIT_LOOK_SUBS: &str = "status log show blame rev-parse rev-list ls-files ls-tree grep \
+    describe merge-base cat-file shortlog show-ref for-each-ref name-rev count-objects \
+    check-ignore check-attr help";
+const LOOK_PROGS: &str = "cd echo printf true false pwd which type sleep cut tr jq diff stat \
+    du df ps lsof date test [ cat head tail nl bat wc ls tree eza exa grep egrep fgrep ag ack \
+    file realpath readlink dirname basename printenv uname whoami id uniq rev fold column strings \
+    hexdump xxd od shasum sha256sum md5 md5sum cksum cmp comm";
+const MUTATE_PROGS: &str = "rm rmdir mv cp mkdir touch ln chmod chown chgrp tee truncate dd \
+    install patch mktemp kill pkill killall tar unzip zip gzip gunzip rsync scp open osascript \
+    npm pnpm yarn bun pip pip3 brew apt apt-get";
+const FIND_MUTATES: &str = "-delete -exec -execdir -ok -okdir -fls -fprint -fprint0 -fprintf";
+
+fn listed(words: &str, needle: &str) -> bool {
+    !needle.is_empty() && words.split_whitespace().any(|w| w == needle)
+}
+
+fn short_flag(w: &str, ch: char) -> bool {
+    w.starts_with('-') && !w.starts_with("--") && w.contains(ch)
 }
 
 /// Whether `raw` contains an unquoted (outside `'...'`) command substitution `$(` or `` ` ``.
@@ -24,9 +41,7 @@ fn has_subst(raw: &str) -> bool {
     let mut single = false;
     while let Some(c) = chars.next() {
         if single {
-            if c == '\'' {
-                single = false;
-            }
+            single = c != '\'';
             continue;
         }
         match c {
@@ -42,43 +57,23 @@ fn has_subst(raw: &str) -> bool {
     false
 }
 
-/// Index of the command word after leading shell keywords (`do`, `then`, `if`, `!`), env
-/// assignments (`S=...`), and standard wrappers (`env`, `timeout`, `sudo`, ...).
+/// Index of the command word after leading shell keywords, env assignments, and wrappers.
 fn command_start(w: &[String]) -> Option<usize> {
-    let mut i = 0;
     let mut takes = false;
-    while i < w.len() {
+    for (i, word) in w.iter().enumerate() {
         if std::mem::take(&mut takes) {
-            i += 1;
             continue;
         }
-        let s = w[i].as_str();
-        if matches!(
-            s,
-            "do" | "then" | "else" | "elif" | "if" | "!" | "while" | "until"
-        ) {
-            i += 1;
-            continue;
-        }
-        let b = basename(s);
-        if matches!(
-            b,
-            "timeout" | "env" | "nice" | "nohup" | "time" | "exec" | "sudo" | "command"
-        ) {
-            i += 1;
-            continue;
-        }
-        if matches!(
-            s,
-            "-u" | "-g" | "-s" | "-k" | "-n" | "--unset" | "--signal" | "-C" | "-P" | "-S"
-        ) {
+        let s = word.as_str();
+        if listed(WRAPPER_VALUE_FLAGS, s) {
             takes = true;
-            i += 1;
             continue;
         }
-        if s.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']) || s.contains('=')
+        if listed(SHELL_KEYWORDS, s)
+            || listed(WRAPPERS, basename(s))
+            || s.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
+            || s.contains('=')
         {
-            i += 1;
             continue;
         }
         return Some(i);
@@ -86,12 +81,11 @@ fn command_start(w: &[String]) -> Option<usize> {
     None
 }
 
-/// Recursively collects `(raw_part, command_words, has_writes)` across pipes, chains, `( ... )`
-/// subshells, and `sh|bash|zsh -c|-lc` scripts without losing spaces inside quoted paths.
+/// Recursively collects `(raw_part, command_words, has_writes)` across pipes, chains, subshells,
+/// and `sh|bash|zsh -c|-lc` scripts without losing spaces inside quoted paths.
 fn collect_parts(command: &str, out: &mut Vec<(String, Vec<String>, bool)>) {
     for p in parts(command) {
-        let text = p.text.trim();
-        let writes = !p.writes.is_empty();
+        let (text, writes) = (p.text.trim(), !p.writes.is_empty());
         if let Some(group) = text.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
             if writes {
                 out.push((text.into(), vec![], true));
@@ -121,20 +115,16 @@ fn collect_parts(command: &str, out: &mut Vec<(String, Vec<String>, bool)>) {
 
 fn git_effect(args: &[String]) -> Effect {
     let mut i = 0;
-    while i < args.len() {
-        let w = args[i].as_str();
+    while let Some(w) = args.get(i).map(String::as_str) {
         if matches!(w, "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace") {
             i += 2;
-            continue;
-        }
-        if matches!(w, "--help" | "-h" | "--version" | "-v") {
+        } else if matches!(w, "--help" | "-h" | "--version" | "-v") {
             return Effect::Look;
-        }
-        if w.starts_with('-') {
+        } else if w.starts_with('-') {
             i += 1;
-            continue;
+        } else {
+            break;
         }
-        break;
     }
     let Some(sub) = args.get(i).map(String::as_str) else {
         return Effect::Look;
@@ -143,28 +133,19 @@ fn git_effect(args: &[String]) -> Effect {
     if rest.iter().any(|w| matches!(w.as_str(), "--help" | "-h")) {
         return Effect::Look;
     }
+    let yes = |look: bool| if look { Effect::Look } else { Effect::Changed };
     match sub {
-        "diff" => {
-            if rest
-                .iter()
-                .any(|w| w == "--output" || w.starts_with("--output="))
-            {
-                Effect::Changed
-            } else {
-                Effect::Look
-            }
-        }
-        "worktree" => match rest
+        "diff" => yes(!rest
+            .iter()
+            .any(|w| w == "--output" || w.starts_with("--output="))),
+        "worktree" => yes(rest
             .iter()
             .find(|w| !w.starts_with('-'))
             .map(String::as_str)
-        {
-            Some("list") => Effect::Look,
-            _ => Effect::Changed,
-        },
-        "branch" => {
-            let mutates = rest.iter().any(|w| {
-                matches!(
+            == Some("list")),
+        "branch" => yes(!rest.iter().any(|w| {
+            !w.starts_with('-')
+                || matches!(
                     w.as_str(),
                     "-d" | "-D"
                         | "-m"
@@ -176,30 +157,17 @@ fn git_effect(args: &[String]) -> Effect {
                         | "--copy"
                         | "--unset-upstream"
                         | "--edit-description"
-                ) || w.starts_with("--set-upstream")
-                    || !w.starts_with('-')
-            });
-            if mutates {
-                Effect::Changed
-            } else {
-                Effect::Look
-            }
-        }
-        "tag" => {
-            let mutates = rest.iter().any(|w| {
-                matches!(w.as_str(), "-d" | "-a" | "-s" | "-f" | "-m" | "--delete")
-                    || !w.starts_with('-')
-            });
-            if mutates {
-                Effect::Changed
-            } else {
-                Effect::Look
-            }
-        }
-        "remote" => match rest.first().map(String::as_str) {
-            None | Some("-v" | "--verbose" | "show" | "get-url") => Effect::Look,
-            _ => Effect::Changed,
-        },
+                )
+                || w.starts_with("--set-upstream")
+        })),
+        "tag" => yes(!rest.iter().any(|w| {
+            !w.starts_with('-')
+                || matches!(w.as_str(), "-d" | "-a" | "-s" | "-f" | "-m" | "--delete")
+        })),
+        "remote" => yes(matches!(
+            rest.first().map(String::as_str),
+            None | Some("-v" | "--verbose" | "show" | "get-url")
+        )),
         "config" => {
             let read = rest.iter().any(|w| {
                 matches!(w.as_str(), "-l" | "--list" | "--get" | "--get-all")
@@ -216,43 +184,34 @@ fn git_effect(args: &[String]) -> Effect {
                         | "--rename-section"
                 )
             });
-            if read && !write {
-                Effect::Look
-            } else {
-                Effect::Changed
-            }
+            yes(read && !write)
         }
-        "status" | "log" | "show" | "blame" | "rev-parse" | "rev-list" | "ls-files" | "ls-tree"
-        | "grep" | "describe" | "merge-base" | "cat-file" | "shortlog" | "show-ref"
-        | "for-each-ref" | "name-rev" | "count-objects" | "check-ignore" | "check-attr"
-        | "help" => Effect::Look,
+        s if listed(GIT_LOOK_SUBS, s) => Effect::Look,
         _ => Effect::Changed,
     }
 }
 
 fn brigadier_effect(args: &[String]) -> Effect {
+    let sub = args.get(1).map(String::as_str);
     match args.first().map(String::as_str) {
         None
         | Some(
             "read" | "search" | "status" | "models" | "sessions" | "help" | "--help" | "-h"
             | "--version" | "-V" | "list" | "owner" | "accounts",
         ) => Effect::Look,
-        Some("notes") => match args.get(1).map(String::as_str) {
-            None | Some("list" | "read" | "show" | "help" | "--help") => Effect::Look,
-            _ => Effect::Changed,
-        },
-        Some("skill") => match args.get(1).map(String::as_str) {
-            None | Some("list" | "show" | "help" | "--help") => Effect::Look,
-            _ => Effect::Changed,
-        },
-        Some("check") => match args.get(1).map(String::as_str) {
+        Some("notes" | "skill")
+            if matches!(
+                sub,
+                None | Some("list" | "read" | "show" | "help" | "--help")
+            ) =>
+        {
+            Effect::Look
+        }
+        Some("check") => match sub {
             Some("--list" | "--help") => Effect::Look,
             _ => Effect::Check,
         },
-        Some("mcp") => match args.get(1).map(String::as_str) {
-            Some("tools" | "list" | "help" | "--help") => Effect::Look,
-            _ => Effect::Changed,
-        },
+        Some("mcp") if matches!(sub, Some("tools" | "list" | "help" | "--help")) => Effect::Look,
         _ => Effect::Changed,
     }
 }
@@ -282,96 +241,40 @@ fn part_effect(raw: &str, ws: &[String], writes: bool) -> Effect {
             Effect::Look
         };
     }
-    let prog = basename(first);
-    let args = &ws[1..];
+    let (prog, args) = (basename(first), &ws[1..]);
+    let yes = |look: bool| if look { Effect::Look } else { Effect::Changed };
     let base = match prog {
         "git" => git_effect(args),
         "brigadier" => brigadier_effect(args),
         "sed" => {
-            let quiet = args.iter().any(|w| {
-                w == "--quiet"
-                    || w == "--silent"
-                    || (w.starts_with('-') && !w.starts_with("--") && w.contains('n'))
-            });
-            let in_place = args.iter().any(|w| {
-                w == "-i"
-                    || w.starts_with("--in-place")
-                    || (w.starts_with('-') && !w.starts_with("--") && w.contains('i'))
-            });
-            let script_file = args.iter().any(|w| w == "-f" || w.starts_with("--file"));
+            let quiet = args
+                .iter()
+                .any(|w| w == "--quiet" || w == "--silent" || short_flag(w, 'n'));
+            let in_place = args
+                .iter()
+                .any(|w| w == "-i" || w.starts_with("--in-place") || short_flag(w, 'i'));
+            let file = args.iter().any(|w| w == "-f" || w.starts_with("--file"));
             if in_place {
                 Effect::Changed
-            } else if quiet && !script_file {
+            } else if quiet && !file {
                 Effect::Look
             } else {
                 Effect::Uncertain
             }
         }
-        "find" => {
-            if args.iter().any(|w| {
-                matches!(
-                    w.as_str(),
-                    "-delete"
-                        | "-exec"
-                        | "-execdir"
-                        | "-ok"
-                        | "-okdir"
-                        | "-fls"
-                        | "-fprint"
-                        | "-fprint0"
-                        | "-fprintf"
-                )
-            }) {
-                Effect::Changed
-            } else {
-                Effect::Look
-            }
-        }
-        "fd" => {
-            if args.iter().any(|w| {
-                w == "--exec"
-                    || w == "--exec-batch"
-                    || w.starts_with("--exec=")
-                    || w.starts_with("--exec-batch=")
-                    || (w.starts_with('-')
-                        && !w.starts_with("--")
-                        && (w.contains('x') || w.contains('X')))
-            }) {
-                Effect::Changed
-            } else {
-                Effect::Look
-            }
-        }
-        "sort" => {
-            if args.iter().any(|w| {
-                w == "--output"
-                    || w.starts_with("--output=")
-                    || (w.starts_with('-') && !w.starts_with("--") && w.contains('o'))
-            }) {
-                Effect::Changed
-            } else {
-                Effect::Look
-            }
-        }
-        "rg" => {
-            if args.iter().any(|w| w == "--pre" || w.starts_with("--pre=")) {
-                Effect::Changed
-            } else {
-                Effect::Look
-            }
-        }
-        "cd" | "echo" | "printf" | "true" | "false" | "pwd" | "which" | "type" | "sleep"
-        | "cut" | "tr" | "jq" | "diff" | "stat" | "du" | "df" | "ps" | "lsof" | "date" | "test"
-        | "[" | "cat" | "head" | "tail" | "nl" | "bat" | "wc" | "ls" | "tree" | "eza" | "exa"
-        | "grep" | "egrep" | "fgrep" | "ag" | "ack" | "file" | "realpath" | "readlink"
-        | "dirname" | "basename" | "printenv" | "uname" | "whoami" | "id" | "uniq" | "rev"
-        | "fold" | "column" | "strings" | "hexdump" | "xxd" | "od" | "shasum" | "sha256sum"
-        | "md5" | "md5sum" | "cksum" | "cmp" | "comm" | "" => Effect::Look,
-        "rm" | "rmdir" | "mv" | "cp" | "mkdir" | "touch" | "ln" | "chmod" | "chown" | "chgrp"
-        | "tee" | "truncate" | "dd" | "install" | "patch" | "mktemp" | "kill" | "pkill"
-        | "killall" | "tar" | "unzip" | "zip" | "gzip" | "gunzip" | "rsync" | "scp" | "open"
-        | "osascript" | "npm" | "pnpm" | "yarn" | "bun" | "pip" | "pip3" | "brew" | "apt"
-        | "apt-get" => Effect::Changed,
+        "find" => yes(!args.iter().any(|w| listed(FIND_MUTATES, w))),
+        "fd" => yes(!args.iter().any(|w| {
+            w == "--exec"
+                || w == "--exec-batch"
+                || w.starts_with("--exec=")
+                || w.starts_with("--exec-batch=")
+                || short_flag(w, 'x')
+                || short_flag(w, 'X')
+        })),
+        "sort" => yes(!args
+            .iter()
+            .any(|w| w == "--output" || w.starts_with("--output=") || short_flag(w, 'o'))),
+        "rg" => yes(!args.iter().any(|w| w == "--pre" || w.starts_with("--pre="))),
         "curl" => {
             let mutates = args.iter().enumerate().any(|(idx, w)| {
                 matches!(
@@ -389,6 +292,9 @@ fn part_effect(raw: &str, ws: &[String], writes: bool) -> Effect {
                 Effect::Uncertain
             }
         }
+        "" => Effect::Look,
+        p if listed(LOOK_PROGS, p) => Effect::Look,
+        p if listed(MUTATE_PROGS, p) => Effect::Changed,
         _ => Effect::Uncertain,
     };
     if subst && base == Effect::Look {
@@ -429,4 +335,149 @@ pub(super) fn command_effect(ran: &str) -> Effect {
         }
     }
     worst
+}
+
+fn has_errexit(ran: &str) -> bool {
+    let mut list = Vec::new();
+    collect_parts(ran, &mut list);
+    list.iter().any(|(_, ws, _)| {
+        ws.first().map(String::as_str) == Some("set")
+            && ws[1..].iter().enumerate().any(|(i, w)| {
+                short_flag(w, 'e')
+                    || (w == "-o" && ws.get(i + 2).map(String::as_str) == Some("errexit"))
+            })
+    })
+}
+
+/// The trailing unconditional statement after the last top-level `;` or newline (not `&&`, `||`,
+/// or `|`) outside quotes, parentheses, comments, and heredocs: what sets the shell exit status.
+fn last_unconditional(command: &str) -> Option<&str> {
+    let (bytes, len) = (command.as_bytes(), command.len());
+    let (mut i, mut depth, mut at_start) = (0, 0u32, true);
+    let (mut heredoc, mut pending, mut last_stmt): (Option<String>, Option<usize>, Option<usize>) =
+        (None, None, None);
+    let start_tok = |depth: u32, pending: &mut Option<usize>, last: &mut Option<usize>| {
+        if depth == 0
+            && let Some(p) = pending.take()
+        {
+            *last = Some(p);
+        }
+    };
+    while i < len {
+        let b = bytes[i];
+        if depth == 0 && b == b'\n' && heredoc.is_some() {
+            let end = heredoc.take().unwrap_or_default();
+            i += 1;
+            while i < len {
+                let s = i;
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                let line = command[s..i].trim();
+                i = (i + 1).min(len);
+                if line == end {
+                    break;
+                }
+            }
+            (pending, at_start) = (Some(i), true);
+            continue;
+        }
+        match b {
+            b' ' | b'\t' | b'\r' => {
+                at_start = true;
+                i += 1;
+            }
+            b'#' if depth == 0 && at_start => {
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'\'' | b'"' => {
+                start_tok(depth, &mut pending, &mut last_stmt);
+                at_start = false;
+                let q = b;
+                i += 1;
+                while i < len {
+                    if q == b'"' && bytes[i] == b'\\' && i + 1 < len {
+                        i += 2;
+                    } else if bytes[i] == q {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'\\' if i + 1 < len && bytes[i + 1] == b'\n' => i += 2,
+            b'\\' => {
+                start_tok(depth, &mut pending, &mut last_stmt);
+                at_start = false;
+                i = (i + 2).min(len);
+            }
+            b'(' => {
+                start_tok(depth, &mut pending, &mut last_stmt);
+                (depth, at_start, i) = (depth + 1, false, i + 1);
+            }
+            b')' => (depth, at_start, i) = (depth.saturating_sub(1), false, i + 1),
+            _ if depth > 0 => i += 1,
+            b'<' if i + 1 < len && bytes[i + 1] == b'<' => {
+                if i + 2 < len && bytes[i + 2] == b'<' {
+                    i += 3;
+                } else {
+                    i += 2 + usize::from(i + 2 < len && bytes[i + 2] == b'-');
+                    while i < len && matches!(bytes[i], b' ' | b'\t') {
+                        i += 1;
+                    }
+                    let s = i;
+                    while i < len
+                        && !bytes[i].is_ascii_whitespace()
+                        && !matches!(bytes[i], b'|' | b'&' | b';' | b'<' | b'>')
+                    {
+                        i += 1;
+                    }
+                    heredoc = words(&command[s..i])
+                        .into_iter()
+                        .next()
+                        .filter(|d| !d.is_empty());
+                }
+                at_start = false;
+            }
+            b';' | b'\n' => {
+                i += 1;
+                (pending, at_start) = (Some(i), true);
+            }
+            b'|' => {
+                i += 1 + usize::from(i + 1 < len && bytes[i + 1] == b'|');
+                (last_stmt, pending, at_start) = (None, None, true);
+            }
+            b'&' if i + 1 < len && bytes[i + 1] == b'&' => {
+                i += 2;
+                (last_stmt, pending, at_start) = (None, None, true);
+            }
+            _ => {
+                start_tok(depth, &mut pending, &mut last_stmt);
+                (at_start, i) = (false, i + 1);
+            }
+        }
+    }
+    last_stmt
+        .map(|s| command[s..].trim())
+        .filter(|s| !s.is_empty())
+}
+
+/// Whether a failed step's non-zero exit came strictly from a read-only look (never a check,
+/// build, edit, or state-changing step): either the whole command is a look, or (with no earlier
+/// state change and no `set -e`) the final unconditional statement setting the exit code is a look.
+pub(super) fn is_look_failure(item: &serde_json::Value) -> bool {
+    let eff = effect(item);
+    if eff == Effect::Look {
+        return true;
+    }
+    if eff != Effect::Uncertain || item["step"].as_str() != Some("run") {
+        return false;
+    }
+    let ran = [&item["command"], &item["input"]];
+    let ran = ran.iter().find_map(|v| v.as_str()).unwrap_or("");
+    !has_errexit(ran)
+        && last_unconditional(ran).is_some_and(|tail| command_effect(tail) == Effect::Look)
 }
