@@ -11,6 +11,39 @@ const REASONING: usize = 800;
 const REPORT: usize = 400;
 pub(super) const LONG_FACT: usize = 5_000;
 
+/// Strips Brigadier's synthetic worker-conflict banner and internal-only footer from archived
+/// worker reports so settled file-conflict lists don't bloat Sections 2-3.
+pub(crate) fn strip_worker_conflict(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut in_conflict = false;
+    for l in text.lines() {
+        let t = l.trim();
+        if in_conflict {
+            if l.starts_with("Worker ") || l.starts_with("The user messaged your worker ") {
+                in_conflict = false;
+            } else {
+                if t.ends_with(']') {
+                    in_conflict = false;
+                }
+                continue;
+            }
+        }
+        if t.starts_with("[Workers ")
+            && (t.contains("changed the same files") || t.contains("may conflict"))
+        {
+            if !t.ends_with(']') {
+                in_conflict = true;
+            }
+            continue;
+        }
+        if t.starts_with("Only you see this, never the user.") {
+            continue;
+        }
+        out.push(l);
+    }
+    out.join("\n").trim().to_string()
+}
+
 /// One or more worker reports delivered together: strips stale conflict banners, routine telemetry,
 /// and footer boilerplate while preserving every worker's status, checks, merge line and own words.
 pub(super) fn report(e: &Entry) -> FactOpen {

@@ -152,21 +152,27 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             }
             _ => {
                 facts.opened = Some(report(e));
+                // Strip stale file-conflict banners and internal-only footers from earlier worker turns.
+                let wtext = if idx < newest {
+                    super::fact::strip_worker_conflict(&text)
+                } else {
+                    text
+                };
                 // Older worker permission-ask boilerplate crowds out real turns: keep only the ask.
                 let tag = format!("({}) asks for permission (", e.who);
                 let ask = idx < last_idx
-                    && text
+                    && wtext
                         .lines()
                         .any(|l| l.starts_with("Worker ") && l.contains(&tag) && l.ends_with("):"));
                 let body = if ask {
-                    let core = text.split("\nJudge it yourself").next().unwrap_or(&text);
+                    let core = wtext.split("\nJudge it yourself").next().unwrap_or(&wtext);
                     let core = core
                         .split("\nAnswer: `brigadier send ")
                         .next()
                         .unwrap_or(core);
                     clip(id, e, core, 400)
                 } else {
-                    clip(id, e, &text, worker_max)
+                    clip(id, e, &wtext, worker_max)
                 };
                 cur += &format!("{body} [ref: `brigadier read {}`]\n", e.who);
             }
