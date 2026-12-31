@@ -441,6 +441,15 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
 /// A question card's request id and its words: each question with its options, as `read` shows
 /// them above the answer.
 pub(crate) fn card(item: &Value) -> Option<(String, String)> {
+    card_text(item, true)
+}
+
+/// The same with the full question and options intact, for hand-offs (never cut at `CAP`).
+pub(crate) fn card_full(item: &Value) -> Option<(String, String)> {
+    card_text(item, false)
+}
+
+fn card_text(item: &Value, cap: bool) -> Option<(String, String)> {
     let id = item["id"].as_str().filter(|_| item["kind"] == "question")?;
     let asked: Vec<String> = (item["request"]["items"].as_array().into_iter().flatten())
         .map(|q| {
@@ -456,8 +465,8 @@ pub(crate) fn card(item: &Value) -> Option<(String, String)> {
             format!("Asked: {text} Options: {}{any}", options.join(" | "))
         })
         .collect();
-    // Capped as a tool's input is, so the answer under it always fits a read's page.
-    Some((id.to_string(), capped(&asked.join("\n"))))
+    let body = asked.join("\n");
+    Some((id.to_string(), if cap { capped(&body) } else { body }))
 }
 
 /// Cards asked so far, by request id; an answer takes its card's words.

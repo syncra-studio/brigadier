@@ -71,24 +71,45 @@ pub(super) fn carry_input(
     }
 }
 
+/// Withdrawn inbox messages by command id and by log frame reference (`at`), shared across
+/// skeleton, Regime 1, and Regime 2 so deleted/edited queued messages never resurface anywhere.
+#[derive(Default)]
+pub(crate) struct Withdrawn {
+    pub(crate) cids: std::collections::HashSet<String>,
+    pub(crate) ats: std::collections::HashSet<String>,
+}
+
 /// The messages the user deleted or took back while they waited in their agent's own inbox, by
-/// command id: no request any more. Its cancel comes between the change they asked for and that
-/// change's own reply, which says it worked; one a Stop cancelled or its agent refused has no such
-/// change, or one that failed, and stays.
-pub(super) fn withdrawn(
-    dir: &std::path::Path,
-) -> std::io::Result<std::collections::HashSet<String>> {
+/// command id and frame reference: no request any more. Its cancel comes between the change they
+/// asked for and that change's own reply, which says it worked; one a Stop cancelled or its agent
+/// refused has no such change, or one that failed, and stays.
+pub(crate) fn withdrawn(dir: &std::path::Path) -> std::io::Result<Withdrawn> {
     // Each change still unanswered: its message, and whether that one's error came meanwhile.
     let mut asked = std::collections::HashMap::<String, (String, bool)>::new();
-    let mut gone = std::collections::HashSet::new();
-    crate::archive::each(dir, |item, _| {
+    let mut cid_at = std::collections::HashMap::<String, Vec<String>>::new();
+    let mut gone = Withdrawn::default();
+    crate::archive::each(dir, |item, at| {
         let s = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
-        if item["kind"] == "input" && item["control"]["kind"] == "inbox" {
-            asked.insert(s(&item["cid"]), (s(&item["control"]["of"]), false));
+        if item["kind"] == "input" {
+            if item["control"]["kind"] == "inbox" {
+                asked.insert(s(&item["cid"]), (s(&item["control"]["of"]), false));
+            } else {
+                let cid = s(&item["cid"]);
+                if !cid.is_empty() {
+                    cid_at.entry(cid).or_default().push(at);
+                }
+            }
         } else if item["kind"] == "reply" {
             let (id, failed) = (s(&item["id"]), item["error"].is_string());
             match asked.remove(&id) {
-                Some((of, true)) if !failed => drop(gone.insert(of)),
+                Some((of, true)) if !failed => {
+                    if !of.is_empty() {
+                        if let Some(ats) = cid_at.get(&of) {
+                            gone.ats.extend(ats.iter().cloned());
+                        }
+                        gone.cids.insert(of);
+                    }
+                }
                 None if failed => {
                     for (_, cancelled) in asked.values_mut().filter(|(of, _)| *of == id) {
                         *cancelled = true;
@@ -232,15 +253,46 @@ pub(super) fn changes(item: &serde_json::Value) -> bool {
     let ran = ran.iter().find_map(|v| v.as_str()).unwrap_or("");
     let looks = |part: &String| {
         let mut words = part.split_whitespace();
-        match words.next().unwrap_or("") {
+        let prog = brigadier_frames::commands::basename(words.next().unwrap_or(""));
+        match prog {
             "git" => words.find(|w| !w.starts_with('-')).is_some_and(|sub| {
                 matches!(
                     sub,
-                    "status" | "log" | "diff" | "show" | "blame" | "rev-parse" | "rev-list"
+                    "status"
+                        | "log"
+                        | "diff"
+                        | "show"
+                        | "blame"
+                        | "rev-parse"
+                        | "rev-list"
+                        | "ls-files"
+                        | "ls-tree"
+                        | "grep"
+                        | "describe"
+                        | "merge-base"
+                        | "cat-file"
+                        | "symbolic-ref"
+                        | "shortlog"
+                        | "show-ref"
                 )
             }),
-            "cd" | "echo" | "sleep" | "sort" | "uniq" | "cut" | "tr" | "jq" | "diff" | "stat"
-            | "du" | "df" | "ps" | "lsof" | "date" | "test" | "[" | "" => true,
+            "brigadier" => words.next().is_some_and(|sub| {
+                matches!(
+                    sub,
+                    "read" | "search" | "status" | "models" | "sessions" | "notes" | "skill"
+                )
+            }),
+            "sed" => !words.any(|w| {
+                w == "-i"
+                    || w.starts_with("--in-place")
+                    || (w.starts_with('-') && !w.starts_with("--") && w.contains('i'))
+            }),
+            "cd" | "echo" | "printf" | "true" | "false" | "pwd" | "which" | "type" | "sleep"
+            | "sort" | "uniq" | "cut" | "tr" | "jq" | "diff" | "stat" | "du" | "df" | "ps"
+            | "lsof" | "date" | "test" | "[" | "cat" | "head" | "tail" | "nl" | "less" | "more"
+            | "bat" | "wc" | "ls" | "tree" | "eza" | "exa" | "find" | "fd" | "rg" | "grep"
+            | "egrep" | "fgrep" | "ag" | "ack" | "file" | "realpath" | "readlink" | "dirname"
+            | "basename" | "env" | "printenv" | "uname" | "whoami" | "id" | "" => true,
             _ => false,
         }
     };
@@ -248,7 +300,10 @@ pub(super) fn changes(item: &serde_json::Value) -> bool {
         Some("edit") => true,
         Some("run") => {
             !crate::fold::runs::tests_or_builds(ran)
-                && !brigadier_frames::commands::programs(ran).iter().all(looks)
+                && (brigadier_frames::commands::parts(ran)
+                    .iter()
+                    .any(|p| !p.writes.is_empty())
+                    || !brigadier_frames::commands::programs(ran).iter().all(looks))
         }
         _ => false,
     }

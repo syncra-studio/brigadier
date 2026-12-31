@@ -99,11 +99,11 @@ fn past(spec: &Spec) -> io::Result<Past> {
     // A fork's past first, under its `i<n>` references, then its own log.
     archive::each(dir, |item, at| {
         let cid = item["cid"].as_str().unwrap_or("");
-        if item["kind"] == "input" && withdrawn.contains(cid) {
+        if item["kind"] == "input" && withdrawn.cids.contains(cid) {
             return;
         }
         let fresh = &item["switch"];
-        cards.extend(archive::card(item));
+        cards.extend(archive::card_full(item));
         if item["kind"] == "input" {
             let both =
                 [&item["backend"], &item["setup"]["model"]].map(|v| v.as_str().unwrap_or(""));
@@ -193,6 +193,7 @@ fn past(spec: &Spec) -> io::Result<Past> {
                     _ => "cut",
                 };
                 records::end(&mut p.turns, &mut running, how, &mut carried);
+                asked = false;
             }
             Some("spawned") => {
                 agent = (item["pid"].as_i64(), cid("backend"));

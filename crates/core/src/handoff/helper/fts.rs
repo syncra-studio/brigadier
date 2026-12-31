@@ -106,6 +106,9 @@ impl SessionDb {
             Some(c) => (c, true),
             None => (build_memory_db(spec)?, false),
         };
+        let withdrawn = crate::handoff::records::withdrawn(&spec.dir)
+            .map(|w| w.ats)
+            .unwrap_or_default();
         let mut rows = Vec::new();
         {
             let sql = if use_map {
@@ -128,7 +131,9 @@ impl SessionDb {
                 })
                 .map_err(|e| e.to_string())?;
             for r in iter.flatten() {
-                rows.push(r);
+                if !withdrawn.contains(&r.at) {
+                    rows.push(r);
+                }
             }
         }
         rows.sort_by_key(|r| (r.at_num, r.rowid));
