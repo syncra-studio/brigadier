@@ -36,7 +36,8 @@ export function useSettingsView(): View | null {
 /** The setting asked for as a page opened. */
 export const asked = store<{ name: string } | null>(null);
 
-// Where leaving goes: what was open before any settings, and the space's page a project's or a new space's was opened over.
+// Where leaving goes: what was open before any settings; from a page opened after a space's, that space's for a new
+// space, and its own space's for a project.
 let under = "";
 let over: string | null = null;
 const hashIn = (url: string) => new URL(url).hash;
@@ -44,7 +45,7 @@ addEventListener("hashchange", (event) => {
   const [from, to] = [hashIn(event.oldURL), viewAt(hashIn(event.newURL))];
   const [was, draft] = [viewAt(from), draftSpace.get()];
   if (!was) under = from;
-  if (to) over = was?.kind === "space" && was.id !== to.id && (to.kind === "project" || to.id === draft?.id) ? from : null;
+  if (to) over = was?.kind !== "space" || was.id === to.id ? null : to.kind === "project" ? spaceHash(spaceOf(to.id) ?? was.id) : to.id === draft?.id ? from : null;
   // A new space left by any way out was never made.
   if (draft && to?.id !== draft.id && spaceHere() === draft.id) cancelDraft();
   // Back and Forward bring only the address: the window goes to the page's space, one still there.
