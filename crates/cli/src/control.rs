@@ -364,7 +364,8 @@ pub fn interrupt_from(
     from: Option<&str>,
 ) -> io::Result<Option<Value>> {
     let dir = core::session_dir(data, id);
-    let turn = core::fold(&dir, true)?.fold.turn;
+    let core::fold::Fold { turn, child, .. } = core::fold(&dir, true)?.fold;
+    let (stopped, child) = (turn.as_ref().map(|t| t.id.clone()), child.map(|c| c.pid));
     // From its open tool, not the turn: a helper's own server can start after the turn's input.
     // shortcut: 1s early, as a tool's command can start before its line is logged; a server
     // started within 1s of the tool would count too, which no CLI here does.
@@ -388,9 +389,12 @@ pub fn interrupt_from(
     }
     let started = Instant::now();
     while started.elapsed() < STOP_WAIT {
-        match core::fold(&dir, true)?.fold.turn {
+        let now = core::fold(&dir, true)?.fold;
+        // A message begun right behind a rebirth's turn is cut on its own, if due; not so a Stop's.
+        let next = |t: &fold::Turn| by == "rebirth" && stopped.as_ref().is_some_and(|s| *s != t.id);
+        match now.turn.filter(|t| !next(t)) {
             None => {
-                if let Some(since) = tool_since {
+                if let Some(since) = tool_since.filter(|_| now.child.map(|c| c.pid) == child) {
                     end_commands(&dir, since)?;
                 }
                 return Ok(Some(
