@@ -110,10 +110,26 @@ pub(super) fn others(spec: &Spec, p: &Past, was: Option<&str>) -> String {
     // Only one with work left: nothing to say of a repo only read.
     let lines = roots.iter().filter_map(|root| {
         let dirty = git(root, &["status", "--porcelain"]).lines().count();
-        let ahead = git(root, &["rev-list", "--count", "HEAD", "--not", "--remotes"]);
+        let lr = git(root, &["rev-list", "--left-right", "--count", "@{u}...HEAD"]);
+        let (behind, ahead, has_up) = match lr.split_once('\t') {
+            Some((b, a)) => (
+                b.trim().parse::<usize>().unwrap_or(0),
+                a.trim().parse::<usize>().unwrap_or(0),
+                true,
+            ),
+            None => (0, 0, false),
+        };
         let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
-        (dirty > 0 || ahead.parse().unwrap_or(0) > 0)
-            .then(|| format!("- {root}: branch {branch}, {dirty} uncommitted, {ahead} unpushed\n"))
+        (dirty > 0 || ahead > 0 || behind > 0).then(|| {
+            let sync = match (has_up, ahead, behind) {
+                (false, _, _) => "no upstream".into(),
+                (true, 0, 0) => "up to date".into(),
+                (true, a, 0) => format!("{a} ahead"),
+                (true, 0, b) => format!("{b} behind"),
+                (true, a, b) => format!("{a} ahead, {b} behind"),
+            };
+            format!("- {root}: branch {branch}, {dirty} uncommitted, {sync}\n")
+        })
     });
     let lines: String = lines.take(REPOS).collect();
     match lines.is_empty() {
