@@ -3372,8 +3372,8 @@
     margin-bottom: calc(var(--spacing) * -1);
   }
   &[data-tools] > [data-slot="session-tabs"] {
-    /* Its "+" as far from the toolbar's line as in the lone chat's row, the toolbar 2 past the pane's end. */
-    padding-inline-end: max(0px, var(--tools) + var(--spacing) * 0.5 - var(--all) * (1 - var(--at) - var(--part)));
+    /* Its "+" as far from the toolbar's line as in the lone chat's row. */
+    padding-inline-end: max(0px, var(--tools) + var(--spacing) - var(--all) * (1 - var(--at) - var(--part)));
   }
   /* The tab in front stands clear of the fades at the strip's ends (tab-bar.tsx's reveal). */
   & .tab-scroll {

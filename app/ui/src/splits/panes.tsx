@@ -260,7 +260,7 @@ function SplitTools({ owner }: { owner: string }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={box} className="split-toolbar absolute -end-0.5 z-10 flex h-tab-bar items-center win:pe-caption">
+    <div ref={box} className="split-toolbar absolute end-0 z-10 flex h-tab-bar items-center win:pe-caption">
       <Toolbar key={owner} owner={owner} />
     </div>
   );
