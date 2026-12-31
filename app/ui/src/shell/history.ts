@@ -185,7 +185,9 @@ function record(place: Place, pending: boolean): void {
     }
   }
   gone.clear();
-  const next = [...places.slice(0, at + 1), { ...place, opens }].slice(-KEPT);
+  // A New tab that became Agents or a terminal never turns back into one: that step is now theirs.
+  const became = now?.kind === "new" && sameFrame(now, place) && !SHOWN.includes(place.kind);
+  const next = [...places.slice(0, became ? at : at + 1), { ...place, opens: opens || (became && now.opens) }].slice(-KEPT);
   commit(next, next.length - 1, next.at(-1)!);
 }
 
