@@ -44,7 +44,7 @@ function NoteTabIcon({ note }: { note: string }) {
 }
 
 /** A tab's face: its fill, rule and slides, its icon, title and ×. `menu`, its right-click menu; `classes`, another bar's look for its parts. */
-export function TabFace({ id, name, label, icon, after, selected, classes, separator, closing, fresh, onFresh, italic, folded, color, group, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; label?: string | undefined; icon: ReactNode; after?: ReactNode; selected: boolean; classes?: { tab: string; button: string; title: string; close?: string }; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; italic?: boolean; folded?: boolean; color?: string | undefined; group?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
+export function TabFace({ id, name, label, icon, after, selected, classes, separator, closing, fresh, onFresh, italic, folded, tucked, color, group, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; label?: string | undefined; icon: ReactNode; after?: ReactNode; selected: boolean; classes?: { tab: string; button: string; title: string; close?: string }; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; italic?: boolean; folded?: boolean; tucked?: boolean; color?: string | undefined; group?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
   const shell = (
     <div
       ref={sortRef}
@@ -57,6 +57,7 @@ export function TabFace({ id, name, label, icon, after, selected, classes, separ
       data-group-color={color}
       data-end={group && endOf(group)}
       data-folded={folded || undefined}
+      data-tucked={tucked || undefined}
       aria-hidden={closing || folded || undefined}
       inert={closing || folded}
       data-active={selected || undefined}
@@ -146,11 +147,11 @@ function PageItems({ owner, tab }: { owner: string; tab: Tab }) {
 
 /**
  * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle (tab-drag.tsx); Alt+←/→ moves it from the keyboard.
- * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip).
+ * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip), as it does `tucked` where a square strip has no room (square-tabs.ts).
  */
-export function OtherTab({ owner: strip, tab, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
+export function OtherTab({ owner: strip, tab, onStep, selected, separator, closing, entering, order, onClose, group, tucked }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined; tucked: boolean }) {
   const owner = holderOf(strip, tab.id);
-  const folded = Boolean(group?.folded);
+  const folded = tucked || Boolean(group?.folded);
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
@@ -198,6 +199,7 @@ export function OtherTab({ owner: strip, tab, onStep, selected, separator, closi
       onFresh={() => setFresh(false)}
       italic={tab.preview}
       folded={folded}
+      tucked={tucked}
       color={group?.color}
       group={group && groupOf(tab)}
       onSelect={() => selectTab(strip, tab.id)}

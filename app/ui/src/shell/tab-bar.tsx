@@ -22,6 +22,7 @@ import { endOf, isChip, isHeld, type Item, itemsOf, startOf, TabSlides, useTabDr
 import { closeFront } from "./page-place";
 import { useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, holderOf, isFolded, moveGroup, moveTab, openTab, pageOf, selectTab, stripOf, type Tab, type TabGroup, tabOrder, useFrontOwner, useStrip, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
+import { SQUARE, useFit } from "./square-tabs";
 import { SLIDE } from "./tab-group";
 import { tabsBlocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
@@ -40,7 +41,7 @@ type Ask = (group: { name: string; key: string }) => void;
  * click, Space or Enter folds the group to it or unfolds it; dragged, ⌘← or ⌘→, the whole group moves; right-click, the
  * group's menu: Ungroup and Close group, no name or colour, as agents own them [D793 D894 D901; mockup-rebuild D17].
  */
-function GroupChip({ owner, driver, tabs, group, closing, entering, onFold, onAsk, onMove }: { owner: string; driver: string; tabs: readonly Tab[]; group: TabGroup; closing: boolean; entering: boolean; onFold: () => void; onAsk: Ask; onMove: (forward: boolean) => void }) {
+function GroupChip({ owner, driver, tabs, group, closing, entering, tucked, onFold, onAsk, onMove }: { owner: string; driver: string; tabs: readonly Tab[]; group: TabGroup; closing: boolean; entering: boolean; tucked: boolean; onFold: () => void; onAsk: Ask; onMove: (forward: boolean) => void }) {
   const { name, state } = useTabGroup(tabs);
   const folded = Boolean(group.folded);
   // The state it last showed, which stays in its room while that shuts.
@@ -54,7 +55,7 @@ function GroupChip({ owner, driver, tabs, group, closing, entering, onFold, onAs
   const cut = () => (label.current ? label.current.scrollWidth > label.current.clientWidth : false);
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<span data-slot="tab-group-chip" data-group={driver} data-start={startOf(driver)} data-end={endOf(driver)} data-group-color={group.color} data-folded={folded || undefined} data-fresh={fresh || undefined} data-closing={closing || undefined} inert={closing} onTransitionEnd={(event) => event.target === event.currentTarget && setFresh(false)} className="tab-group-chip" />}>
+      <ContextMenuTrigger render={<span data-slot="tab-group-chip" data-group={driver} data-start={startOf(driver)} data-end={endOf(driver)} data-group-color={group.color} data-folded={folded || undefined} data-fresh={fresh || undefined} data-closing={closing || undefined} data-tucked={tucked || undefined} inert={closing || tucked} onTransitionEnd={(event) => event.target === event.currentTarget && setFresh(false)} className="tab-group-chip" />}>
         <Tooltip open={tip} onOpenChange={(open) => setTip(open && cut())}>
           <TooltipTrigger
             render={
@@ -187,7 +188,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   // By the tabs now, not those still sliding shut: the last tab closing takes the Chat tab's chip in the same frame. With
   // no other tab there's no chip: the chat's title plain, none for New chat, and "+" at the
   // row's end with the chat's buttons [D831 D196].
-  const bare = tabs.length === 0;
+  const bare = !SQUARE && tabs.length === 0;
   // What's read on opening shows at its size [D423]: nothing slides until a frame after Rust's first answer,
   // nor as one session's tabs take another's place.
   const read = useTabsRead(front);
@@ -220,6 +221,8 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   const held = sweep ?? 0;
   const closedHere = useRef(false);
   const closeHere = (id: string) => {
+    // The square ones take their new widths at once.
+    if (SQUARE) return closeTab(owner, id);
     const others = shownOrder.length - 2;
     setSweep(others < 1 ? 0 : shownOrder.at(-1) === id ? (held * (others + 1)) / (others + 2) : shownOrder.includes(id) ? held + 1 : held);
     closedHere.current = true;
@@ -292,6 +295,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
   const items = presence.items;
   const liveTabs = items.filter((item): item is Tab => !isChip(item) && live(item));
   const shownOrder = [CHAT, ...liveTabs.filter(shown).map((tab) => tab.id)];
+  const fit = useFit(list, items, now);
   // Tabs that came, went or folded but by the pointer's own close slide under a resting pointer: no × shows there, next
   // to "+" or over another tab, until it moves; nor do the places of tabs closed before them stay held.
   const shownKey = [owner, ...shownOrder].join();
@@ -348,7 +352,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-bare={bare || undefined} data-still={still.on || undefined} data-sweep={sweep !== null || undefined} data-count={shownOrder.length + held} data-groups={Math.max(1, Object.keys(now.groups).length)} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-bare={bare || undefined} data-still={still.on || undefined} data-sweep={sweep !== null || undefined} data-count={shownOrder.length + held} data-groups={Math.max(1, Object.keys(now.groups).length)} data-tight={fit.tight || undefined} data-many={fit.many || undefined} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
             <div ref={strip} data-count={shownOrder.length - 1 + held} data-held={held} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex items-center self-stretch overflow-x-auto empty:hidden" onPointerDown={onPointerDown} onDragStart={(event) => event.preventDefault()}>
@@ -361,14 +365,14 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
                   const next = items.slice(index + 1).find((each) => (isChip(each) ? each.group.folded && !presence.closing.has(each.id) : shown(each)));
                   // None beside what's held, as beside the front tab.
                   const separator = item.id !== active && !closing && Boolean(next) && next?.id !== active && isHeld(carried, item) === isHeld(carried, next);
-                  if (isChip(item)) return <GroupChip key={item.id} owner={front} driver={item.key} tabs={item.tabs} group={item.group} closing={closing} entering={entering} onFold={thaw} onAsk={setAsking} onMove={(forward) => stepGroup(item.key, forward)} />;
+                  if (isChip(item)) return <GroupChip key={item.id} owner={front} driver={item.key} tabs={item.tabs} group={item.group} closing={closing} entering={entering} tucked={fit.tucked.has(item.id)} onFold={thaw} onAsk={setAsking} onMove={(forward) => stepGroup(item.key, forward)} />;
                   const key = groupOf(item);
                   const group = key ? now.groups[key] : undefined;
-                  return <OtherTab key={item.id} owner={owner} tab={item} onStep={(forward) => step(item, forward)} selected={item.id === active} separator={separator} closing={closing} entering={entering} order={order} onClose={() => closeHere(item.id)} group={group} />;
+                  return <OtherTab key={item.id} owner={owner} tab={item} onStep={(forward) => step(item, forward)} selected={item.id === active} separator={separator} closing={closing} entering={entering} order={order} onClose={() => closeHere(item.id)} group={group} tucked={fit.tucked.has(item.id)} />;
                 })}
                 {/* Each group's outline, from its chip to its last tab, wherever they are. */}
                 {items.filter(isChip).map(({ id, key, group }) => (
-                  <span key={`${id} outline`} aria-hidden data-wash={key} data-start={startOf(key)} data-end={endOf(key)} data-group-color={group.color} className="tab-group-wash" />
+                  <span key={`${id} outline`} aria-hidden data-wash={key} data-last={fit.lastOf(key)} data-start={startOf(key)} data-end={endOf(key)} data-group-color={group.color} className="tab-group-wash" />
                 ))}
               </TabSlides>
             </div>
