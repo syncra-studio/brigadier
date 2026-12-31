@@ -6,13 +6,17 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// Maximum total steps shown on one `brigadier now` page before folding older ones into a range.
-const MAX_STEPS: usize = 40;
+const MAX_STEPS: usize = 60;
 /// Newest steps rendered with middle-cut commands and trailing output lines.
 const FULL_STEPS: usize = 4;
 /// Character cap for a full step's middle-cut command.
 const FULL_CMD_CHARS: usize = 420;
-/// Character cap for an earlier step's compact single-line summary.
+/// Character cap for an earlier non-ok step's compact single-line summary.
 const SHORT_CMD_CHARS: usize = 200;
+/// Character cap for a packed older finished-ok step label (description or command start).
+const PACK_LABEL_CHARS: usize = 75;
+/// Target line length when packing consecutive earlier finished-ok steps several to one line.
+const PACK_LINE_CHARS: usize = 240;
 /// Trailing non-empty output lines kept per finished step.
 const TAIL_LINES: usize = 4;
 /// Character cap per output line so one minified blob cannot blow the page.
@@ -318,9 +322,64 @@ fn step_json(id: &str, step: &Step) -> Value {
     })
 }
 
-/// Renders steps from `anchor_idx` onward within `budget` characters: up to `FULL_STEPS` newest
-/// steps with middle-cut commands + trailing output lines, up to `MAX_STEPS - FULL_STEPS` earlier
-/// steps as compact 1-line entries (newest kept), and a single count+range line for the rest.
+fn is_finished_ok(step: &Step) -> bool {
+    matches!(step.state, StepState::Done { ok: true, .. })
+}
+
+fn pack_item(step: &Step) -> String {
+    let body = if !step.description.is_empty() {
+        head(&step.description, PACK_LABEL_CHARS)
+    } else {
+        middle_cut_plain(&clean_one_line(&step.command), PACK_LABEL_CHARS)
+    };
+    if body.is_empty() {
+        format!("#{} {}", step.at, step.tool)
+    } else {
+        format!("#{} {body}", step.at)
+    }
+}
+
+/// Formats earlier steps (oldest first): failed, running, backgrounded, and stopped steps stay on
+/// their own line; consecutive finished `ok` steps pack several to one compact line (never judging
+/// by command kind).
+fn format_earlier_groups(steps: &[&Step], end_ts: u64) -> Vec<(usize, String)> {
+    let mut lines: Vec<(usize, String)> = Vec::new();
+    let mut i = 0usize;
+    while i < steps.len() {
+        if !is_finished_ok(steps[i]) {
+            lines.push((1, format_short(steps[i], end_ts)));
+            i += 1;
+            continue;
+        }
+        let start_t = clock(steps[i].ts, end_ts);
+        let mut end_t = start_t.clone();
+        let mut items: Vec<String> = Vec::new();
+        let mut count = 0usize;
+        let mut chars = 0usize;
+        while i < steps.len() && is_finished_ok(steps[i]) {
+            let item = pack_item(steps[i]);
+            if !items.is_empty() && chars + 2 + item.len() > PACK_LINE_CHARS {
+                break;
+            }
+            end_t = clock(steps[i].ts, end_ts);
+            chars += item.len() + if items.is_empty() { 0 } else { 2 };
+            items.push(item);
+            count += 1;
+            i += 1;
+        }
+        let span_t = if start_t == end_t {
+            start_t
+        } else {
+            format!("{start_t}–{end_t}")
+        };
+        lines.push((count, format!("- {span_t} (ok): {}\n", items.join("; "))));
+    }
+    lines
+}
+
+/// Renders steps from `anchor_idx` onward within `budget` bytes: up to `FULL_STEPS` newest steps
+/// with middle-cut commands + trailing output lines; earlier failed/running/stopped steps on their
+/// own line and earlier finished `ok` steps packed several per line; older steps folded to a range.
 pub(super) fn render(
     id: &str,
     all_steps: &[Step],
@@ -329,13 +388,14 @@ pub(super) fn render(
     end_ts: u64,
     budget: usize,
 ) -> (String, Value, Value) {
+    let reminder = "Look at the real state (files, git, running jobs or workers) before repeating any step that changes something.\n";
     let slice: Vec<&Step> = all_steps
         .iter()
         .filter(|s| s.entry_idx >= anchor_idx)
         .collect();
     if slice.is_empty() {
         return (
-            format!("Steps {anchor_label}: none.\n"),
+            format!("{reminder}Steps {anchor_label}: none.\n"),
             json!([]),
             Value::Null,
         );
@@ -349,23 +409,25 @@ pub(super) fn render(
 
     let full_blocks: Vec<String> = newest.iter().map(|s| format_full(id, s, end_ts)).collect();
     let full_len: usize = full_blocks.iter().map(String::len).sum();
-    let header = format!("Steps {anchor_label} ({total} total):\n");
+    let header = format!("{reminder}Steps {anchor_label} ({total} total):\n");
     let range_reserve = 110usize;
     let avail_for_short = budget.saturating_sub(header.len() + full_len + range_reserve);
 
+    let grouped = format_earlier_groups(older_cands, end_ts);
     let mut short_blocks: Vec<String> = Vec::new();
     let mut used_short = 0usize;
-    for s in older_cands.iter().rev() {
-        let line = format_short(s, end_ts);
+    let mut shown_older = 0usize;
+    for (cnt, line) in grouped.into_iter().rev() {
         if used_short + line.len() > avail_for_short {
             break;
         }
         used_short += line.len();
+        shown_older += cnt;
         short_blocks.push(line);
     }
     short_blocks.reverse();
 
-    let shown_count = short_blocks.len() + full_blocks.len();
+    let shown_count = shown_older + full_blocks.len();
     let omitted = total.saturating_sub(shown_count);
     let mut text = header;
     let omitted_json = if omitted > 0 {

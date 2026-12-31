@@ -10,9 +10,11 @@ const REPORT: usize = 400;
 pub(super) const LONG_FACT: usize = 5_000;
 
 /// Whether a Brigadier-written worker report header line is uniform furniture present on every
-/// report (never strips Checks, Merged, branch, commits, or Reviewed lines).
+/// report (never strips Checks, non-empty Merged, branch, commits, or Reviewed lines).
 fn routine_worker_meta(t: &str) -> bool {
-    t.starts_with("Ran on ") || t.starts_with("Measured by Brigadier:")
+    t.starts_with("Ran on ")
+        || t.starts_with("Measured by Brigadier:")
+        || (t.starts_with("Merged into ") && t.contains(": nothing to merge"))
 }
 
 fn worker_footer(t: &str) -> bool {
@@ -24,9 +26,10 @@ fn worker_footer(t: &str) -> bool {
 }
 
 /// Strips Brigadier's uniform report furniture (conflict banners, `Ran on`, `Measured by Brigadier`,
-/// and footer lines) from worker reports while keeping Checks, Merged, branch, commits, Reviewed,
-/// and all worker words verbatim.
+/// `nothing to merge`, wake footers, and footer lines) from worker reports while keeping Checks,
+/// merge state, branch, commits, Reviewed, and all worker words verbatim.
 pub(crate) fn strip_worker_boilerplate(text: &str) -> String {
+    let text = text.split(crate::fold::WAKE).next().unwrap_or(text);
     let mut out = Vec::new();
     let (mut in_words, mut prev_blank, mut in_conflict) = (false, true, false);
     for l in text.lines() {

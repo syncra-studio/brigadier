@@ -127,17 +127,36 @@ fn when_opt(ts: u64) -> String {
 }
 
 struct Collected {
-    brief: Option<String>,
+    brief: Option<(String, String)>,
     items: Vec<Item>,
     superseded: Vec<(String, String)>,
 }
 
 fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Collected {
     let id = spec.id.as_str();
-    let (brief, lead) = (note::brief(spec), note::lead(spec));
+    let (brief_raw, lead) = (note::brief(spec), note::lead(spec));
     let is_user = |e: &&Entry| e.from == "user" && e.who.is_empty();
     let is_direct = |e: &&Entry| is_user(e) || e.from == "peer";
-    let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief.is_none());
+    let first = (p.entries.iter()).find(|e| is_user(e) || e.from == "peer" && brief_raw.is_none());
+
+    // When a worker's first peer message carries its verbatim brief (plus Brigadier's fixed footer),
+    // tag the brief heading with its ref/time and skip printing the brief a second time in `items`.
+    let brief_dup_at = brief_raw.as_deref().and_then(|b| {
+        let bt = b.trim();
+        (!bt.is_empty()).then(|| {
+            p.entries.iter().find(|e| {
+                e.from == "peer" && words(&spec.dir, e).contains(bt)
+            })
+        })?
+    });
+    let brief = brief_raw.map(|b| {
+        let meta = match brief_dup_at {
+            Some(e) => format!(" ({id}#{}{})", e.at, when_opt(e.ts)),
+            None => String::new(),
+        };
+        (meta, b)
+    });
+    let dup_at = brief_dup_at.map(|e| e.at.as_str());
 
     let mut ordered: Vec<((u64, u8, u64), Item)> = Vec::new();
     if let Some(e) = first {
@@ -192,7 +211,9 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
         .entries
         .iter()
         .enumerate()
-        .filter(|(_, e)| is_direct(e) && first.is_none_or(|f| f.at != e.at))
+        .filter(|(_, e)| {
+            is_direct(e) && first.is_none_or(|f| f.at != e.at) && dup_at != Some(e.at.as_str())
+        })
         .collect();
     let latest_from = users.len().saturating_sub(LATEST);
 
@@ -320,8 +341,8 @@ fn render_with(
     [q_lim, kept_lim, core_lim, user_lim]: [usize; 4],
 ) -> (String, HashSet<String>) {
     let mut out = String::new();
-    if let Some(b) = &c.brief {
-        out += &format!("\nYour brief from your lead, verbatim:\n{b}\n");
+    if let Some((meta, b)) = &c.brief {
+        out += &format!("\nYour brief from your lead{meta}, verbatim:\n{b}\n");
     }
     out += HEAD_NOTE;
     let mut whole_ats = HashSet::new();
@@ -366,7 +387,7 @@ fn render_with(
 
 /// Renders decisions verbatim for typed words, card answers, and kept lines; shrinks large pasted
 /// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out Sections 2-3.
-pub(super) fn render_all(
+pub(in crate::handoff) fn render_all(
     spec: &Spec,
     p: &Past,
     superseded: &HashMap<String, String>,
