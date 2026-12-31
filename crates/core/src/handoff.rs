@@ -271,13 +271,15 @@ fn past(spec: &Spec) -> io::Result<Past> {
             Some("user" | "worker" | "peer") => {
                 records::took(&mut p.turns, &mut waiting, running, &at)
             }
-            // The entry itself: texts of one output chunk share a frame.
+            // The entry itself: texts of one output chunk share a frame; ignore silent NO_REPLY.
             Some("agent") => {
                 records::begin(&mut p.turns, &mut waiting, &mut running);
-                (p.turns.last_mut().into_iter()).for_each(|t| {
-                    t.texts.push(at.clone());
-                    t.answer = Some(p.entries.len());
-                })
+                if entry.as_ref().is_some_and(records::real_reply) {
+                    (p.turns.last_mut().into_iter()).for_each(|t| {
+                        t.texts.push(at.clone());
+                        t.answer = Some(p.entries.len());
+                    });
+                }
             }
             _ => {}
         }

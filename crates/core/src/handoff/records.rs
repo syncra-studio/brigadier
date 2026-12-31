@@ -8,12 +8,17 @@ use super::head;
 pub(super) struct Turn {
     pub took: Vec<String>,
     pub texts: Vec<String>,
-    /// Its last text's entry, by index.
+    /// Its last real reply's entry, by index (never blank or `NO_REPLY`).
     pub answer: Option<usize>,
     /// done, cut, stopped or failed; empty while it runs.
     pub end: &'static str,
     /// `p.entries.len()` when this turn ended.
     pub end_idx: usize,
+}
+
+/// Whether `e` is a real agent reply with words the user or lead sees (not blank or `NO_REPLY`).
+pub(super) fn real_reply(e: &crate::archive::Entry) -> bool {
+    e.from == "agent" && !crate::fold::no_words(&e.text)
 }
 
 /// A turn begins at its CLI's start, or where none runs, at its first output after the messages it

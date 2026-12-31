@@ -211,7 +211,7 @@ fn promised(id: &str, p: &Past, line_cap: usize) -> String {
     let done: Vec<&crate::archive::Entry> = (p.turns.iter().rev())
         .filter(|t| t.end == "done")
         .filter_map(|t| p.entries.get(t.answer?))
-        .filter(|e| !matches!(e.text.trim(), "" | "NO_REPLY"))
+        .filter(|e| records::real_reply(e))
         .collect();
     let mut seen = std::collections::HashSet::new();
     let mut out = String::new();

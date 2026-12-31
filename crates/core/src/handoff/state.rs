@@ -98,7 +98,7 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
                 .iter()
                 .rev()
                 .take_while(|x| !matches!(x.from, "user" | "peer"))
-                .find(|x| x.from == "agent" && !x.text.trim().is_empty())
+                .find(|x| super::records::real_reply(x))
         {
             let flat = prev.text.split_whitespace().collect::<Vec<_>>().join(" ");
             let q = if flat.chars().count() <= 240 {

@@ -94,7 +94,7 @@ pub(super) fn next(
             };
             let said = (p.entries.iter().rev())
                 .take_while(|e| !matches!(e.from, "user" | "worker" | "peer"))
-                .find(|e| e.from == "agent")
+                .find(|e| super::records::real_reply(e))
                 .map_or(String::new(), |e| {
                     let trimmed = e.text.trim();
                     let n = trimmed.chars().count();
@@ -135,7 +135,7 @@ pub(super) fn next(
                     !t.texts.is_empty()
                         || p.entries[prev_end..]
                             .iter()
-                            .any(|e| matches!(e.from, "tool" | "agent"))
+                            .any(|e| e.from == "tool" || super::records::real_reply(e))
                 });
             let unworked = open_turn
                 || p.turns.last().is_some_and(|t| {

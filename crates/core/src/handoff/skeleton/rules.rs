@@ -240,7 +240,7 @@ fn collect(
                     .iter()
                     .rev()
                     .take_while(|prev| !matches!(prev.from, "user" | "peer"))
-                    .find(|prev| prev.from == "agent" && !prev.text.trim().is_empty())
+                    .find(|prev| records::real_reply(prev))
                     .map(|prev| {
                         format!(
                             "in reply to #{}: \"{}\"",

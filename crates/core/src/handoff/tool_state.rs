@@ -5,7 +5,7 @@
 //! side effects / subagent answers already completed in an unfinished turn.
 
 use super::Past;
-use super::records::{ANSWERED, failure};
+use super::records::{ANSWERED, failure, real_reply};
 use super::text::head;
 use crate::Spec;
 use crate::archive::Entry;
@@ -86,9 +86,14 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
         || last["outcome"] != "done"
         || p.turns.last().is_some_and(|t| t.end != "done");
     let since = open_turn_start(p, unfinished);
-    let last_agent = (since..p.entries.len())
-        .rev()
-        .find(|&i| p.entries[i].from == "agent" && !p.entries[i].text.trim().is_empty());
+    // Walk past any silent NO_REPLY turns so unreported checks and unsolved failures stay visible
+    // until a real reply with words reports them.
+    let last_agent = if unfinished {
+        p.entries[..since].iter().rposition(real_reply)
+    } else {
+        p.entries.iter().rposition(real_reply)
+    };
+    let report_since = last_agent.map_or(0, |a| a + 1);
 
     let mut g1_cut: Vec<(String, String, String)> = Vec::new();
     let mut g2_fail: Vec<(String, String, String)> = Vec::new();
@@ -145,7 +150,7 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
     // 2. Unsolved failures: ONLY for checks, builds, known state changes, or raw unlinked errors
     // (never read-only looks; failed unknown-effect commands carry their error line in group 4).
     let mut last_check_idx: Option<usize> = None;
-    for (i, e) in p.entries.iter().enumerate().skip(since) {
+    for (i, e) in p.entries.iter().enumerate().skip(report_since) {
         if e.from == "tool"
             && !e.who.is_empty()
             && (p.checked.contains(&i)
@@ -158,11 +163,8 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
     let mut shown_fail_step = std::collections::HashSet::new();
     let mut uncertain_err: std::collections::HashMap<usize, (String, String)> =
         std::collections::HashMap::new();
-    for (i, e) in p.entries.iter().enumerate().skip(since) {
+    for (i, e) in p.entries.iter().enumerate().skip(report_since) {
         if e.from != "error" {
-            continue;
-        }
-        if !unfinished && last_agent.is_some_and(|a| a > i) {
             continue;
         }
         let step_idx = p.failed.get(&i).copied();
@@ -207,9 +209,8 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
         g2_fail.push((key, line, e.at.clone()));
     }
 
-    // 3. Last check result not yet reported in a completed reply.
+    // 3. Last check result not yet reported in a real reply.
     if let Some(ci) = last_check_idx
-        && (unfinished || last_agent.is_none_or(|a| ci > a))
         && !shown_fail_step.contains(&ci)
     {
         let e = &p.entries[ci];
