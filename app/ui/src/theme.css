@@ -474,8 +474,8 @@
   --spacing-sidebar-min: 20rem;
   --spacing-sidebar-max: 29.25rem;
   --spacing-sidebar-thread-min: 20rem;
-  /* The left sidebar starts at its minimum of 252, grows to 520 and folds below 102. */
-  --spacing-left-sidebar: 15.75rem;
+  /* The left sidebar starts at its minimum of 280, grows to 520 and folds below 102. */
+  --spacing-left-sidebar: 17.5rem;
   --spacing-left-sidebar-max: 32.5rem;
   --spacing-left-sidebar-fold: 6.375rem;
   --spacing-left-sidebar-snap: 0.875rem;
