@@ -243,13 +243,26 @@ import path from "node:path";
 // electron-builder's own osx-sign, reached through it: the custom sign below keeps our per-file options.
 const builderRequire = createRequire(createRequire(import.meta.url).resolve("electron-builder"));
 const libRequire = createRequire(builderRequire.resolve("app-builder-lib"));
-const { signAsync } = libRequire("@electron/osx-sign");
+const osxSign = libRequire("@electron/osx-sign");
+// Apple's timestamp service drops out for moments, and each file's signature asks it: signed again, up to 5 times.
+const timestamped = async (sign) => {
+  for (let left = 4; ; left--) {
+    try {
+      return await sign();
+    } catch (error) {
+      if (!left || !/timestamp (was expected|service)/i.test(`${error?.message} ${error?.stderr}`)) throw error;
+      console.error(`package: Apple's timestamp service didn't answer, signing again in 30 s (${left} left)`);
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
+    }
+  }
+};
+const signAsync = (options) => timestamped(() => osxSign.signAsync(options));
 // electron-builder notarizes only the app in the dmg: the dmg is notarized and stapled too, after it's signed and
 // before it's hashed for its blockmap and latest-mac.yml, as electron-builder's pkg target does [D235].
 const { DmgTarget } = libRequire("dmg-builder");
 const signDmg = DmgTarget.prototype.signDmg;
 DmgTarget.prototype.signDmg = async function (file) {
-  await signDmg.call(this, file);
+  await timestamped(() => signDmg.call(this, file));
   await this.packager.helper.notarizeIfProvided(file);
 };
 const { OS, ARCHS } = process.env;
