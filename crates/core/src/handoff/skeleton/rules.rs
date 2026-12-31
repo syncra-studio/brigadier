@@ -41,24 +41,29 @@ fn end_quote(s: &str, max: usize) -> String {
     format!("…{trimmed}")
 }
 
-/// Cuts `s` to `max` chars with an explicit inline sign pointing to the full record. Never silent.
-fn cut_signed(s: &str, max: usize, pointer: &str) -> String {
+/// Cuts `s` to `max` chars with a compact inline sign pointing to `tag`, returning `(text, cut)`.
+/// Never cuts silently and never returns a string longer than `s` itself.
+fn cut_signed(s: &str, max: usize, tag: &str) -> (String, bool) {
     let s = s.trim_end();
     let n = s.chars().count();
     if n <= max {
-        return s.to_string();
+        return (s.to_string(), false);
     }
-    let a = (max * 2 / 3).max(24);
+    let a = (max * 2 / 3).max(20);
     let b = (max / 3).min(n.saturating_sub(a + 1));
     let cut = n.saturating_sub(a + b);
     let start = head(s, a);
     let start = start.trim_end_matches('…').trim_end();
-    if b >= 16 {
+    let candidate = if b >= 14 {
         let end: String = s.chars().skip(n - b).collect();
-        format!("{start} ...[truncated {cut} chars; full: {pointer}]... {end}")
+        format!("{start} ...[+{cut}c; {tag}]... {end}")
     } else {
-        format!("{start} ...[truncated {cut} chars; full: {pointer}]")
+        format!("{start} ...[+{cut}c; {tag}]")
+    };
+    if candidate.len() >= s.len() {
+        return (s.to_string(), false);
     }
+    (candidate, true)
 }
 
 struct Item {
@@ -68,17 +73,23 @@ struct Item {
     /// Separate typed text when the message also carried pasted files, so huge pastes shrink first.
     typed: Option<String>,
     files: String,
+    /// Full command for paste pointers, and compact `#ref` tag for inline ceiling cuts.
     pointer: String,
-    /// True for kept lines, card answers, brief, goal, and the newest user messages.
+    tag: String,
+    /// Protected longest under ceiling pressure: kept lines and card answers.
+    kept: bool,
+    /// Core items (goal, peer, newest user messages) protected above older routine messages.
     core: bool,
 }
 
 impl Item {
-    fn render(&self, q_lim: usize, body_lim: usize, shrink_pastes: bool) -> String {
+    fn render(&self, q_lim: usize, body_lim: usize, shrink_pastes: bool) -> (String, bool) {
+        let mut any_cut = false;
         let asked = if self.asked.is_empty() {
             String::new()
         } else {
-            let q = cut_signed(&self.asked, q_lim, &self.pointer);
+            let (q, cut) = cut_signed(&self.asked, q_lim, &self.tag);
+            any_cut |= cut;
             format!(" ({q})")
         };
         let raw = match (&self.typed, shrink_pastes) {
@@ -100,8 +111,12 @@ impl Item {
             }
             _ => self.body.clone(),
         };
-        let body = cut_signed(&raw, body_lim, &self.pointer);
-        format!("{}{asked} {body}{}\n", self.prefix, self.files)
+        let (body, cut) = cut_signed(&raw, body_lim, &self.tag);
+        any_cut |= cut;
+        (
+            format!("{}{asked} {body}{}\n", self.prefix, self.files),
+            any_cut,
+        )
     }
 }
 
@@ -148,6 +163,8 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
+                tag: format!("#{}", e.at),
+                kept: false,
                 core: true,
             },
         ));
@@ -163,6 +180,8 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
                 typed: None,
                 files: String::new(),
                 pointer: "`brigadier keep`".into(),
+                tag: "keep".into(),
+                kept: true,
                 core: true,
             },
         ));
@@ -239,6 +258,8 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
+                tag: format!("#{}", e.at),
+                kept: false,
                 core: is_latest || is_peer,
             },
         ));
@@ -264,6 +285,8 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
                 typed: None,
                 files: String::new(),
                 pointer: format!("`brigadier read {id}#{at}`"),
+                tag: format!("#{at}"),
+                kept: true,
                 core: true,
             },
         ));
@@ -281,6 +304,7 @@ fn render_with(
     id: &str,
     c: &Collected,
     q_lim: usize,
+    kept_lim: usize,
     core_lim: usize,
     user_lim: usize,
     shrink_pastes: bool,
@@ -291,9 +315,23 @@ fn render_with(
         out += "(no user messages, card answers, or kept lines yet)\n";
         return out;
     }
+    let mut any_cut = false;
     for p in &c.items {
-        let lim = if p.core { core_lim } else { user_lim };
-        out += &p.render(q_lim, lim, shrink_pastes);
+        let lim = if p.kept {
+            kept_lim
+        } else if p.core {
+            core_lim
+        } else {
+            user_lim
+        };
+        let (line, cut) = p.render(q_lim, lim, shrink_pastes);
+        any_cut |= cut;
+        out += &line;
+    }
+    if any_cut {
+        out += &format!(
+            "- (Entries marked `[+Nc; #ref]` were shortened to stay under the context ceiling; read any whole with `brigadier read {id}#<n>` or `brigadier keep`.)\n"
+        );
     }
     if !c.superseded.is_empty() {
         let refs: Vec<String> = c
@@ -313,12 +351,20 @@ fn render_with(
 /// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out live state.
 pub(super) fn render_all(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> String {
     let c = collect(spec, p, superseded);
-    render_with(&spec.id, &c, usize::MAX, usize::MAX, usize::MAX, true)
+    render_with(
+        &spec.id,
+        &c,
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+        true,
+    )
 }
 
 /// Emergency ceiling fit when Section 1 alone exceeds `hard_room`. Never drops any entry:
-/// water-fills the longest ordinary user messages first, then core items last — every cut marked
-/// with an explicit inline pointer.
+/// water-fills ordinary user messages first, then long card questions, then non-kept core items,
+/// keeping `brigadier keep` lines and card answers whole longest.
 pub(super) fn render_fit_hard(
     spec: &Spec,
     p: &Past,
@@ -327,10 +373,11 @@ pub(super) fn render_fit_hard(
 ) -> String {
     let c = collect(spec, p, superseded);
     let id = spec.id.as_str();
-    let full = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, true);
+    let full = render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, usize::MAX, true);
     if tokens(&full) <= max_tok {
         return full;
     }
+    // 1. Water-fill non-core user messages first.
     let max_user = c
         .items
         .iter()
@@ -340,21 +387,77 @@ pub(super) fn render_fit_hard(
         .unwrap_or(0);
     if max_user > HARD_FLOOR
         && let Some(u) = super::fit_ceiling(HARD_FLOOR, max_user, max_tok, |u| {
-            tokens(&render_with(id, &c, usize::MAX, usize::MAX, u, true))
+            tokens(&render_with(
+                id,
+                &c,
+                usize::MAX,
+                usize::MAX,
+                usize::MAX,
+                u,
+                true,
+            ))
         })
     {
-        return render_with(id, &c, usize::MAX, usize::MAX, u, true);
+        return render_with(id, &c, usize::MAX, usize::MAX, usize::MAX, u, true);
     }
+    // 2. Water-fill long card question text next while keeping answers and kept lines whole.
+    let max_q = c
+        .items
+        .iter()
+        .map(|p| p.asked.chars().count())
+        .max()
+        .unwrap_or(0);
+    if max_q > HARD_FLOOR
+        && let Some(q) = super::fit_ceiling(HARD_FLOOR, max_q, max_tok, |q| {
+            tokens(&render_with(
+                id,
+                &c,
+                q,
+                usize::MAX,
+                usize::MAX,
+                HARD_FLOOR,
+                true,
+            ))
+        })
+    {
+        return render_with(id, &c, q, usize::MAX, usize::MAX, HARD_FLOOR, true);
+    }
+    // 3. Water-fill non-kept core items (goal, peer, newest user messages) before kept/answers.
     let max_core = c
         .items
         .iter()
-        .filter(|p| p.core)
-        .map(|p| p.body.chars().count().max(p.asked.chars().count()))
+        .filter(|p| p.core && !p.kept)
+        .map(|p| p.body.chars().count())
+        .max()
+        .unwrap_or(0);
+    if max_core > HARD_FLOOR
+        && let Some(m) = super::fit_ceiling(HARD_FLOOR, max_core, max_tok, |m| {
+            tokens(&render_with(
+                id,
+                &c,
+                HARD_FLOOR,
+                usize::MAX,
+                m,
+                HARD_FLOOR,
+                true,
+            ))
+        })
+    {
+        return render_with(id, &c, HARD_FLOOR, usize::MAX, m, HARD_FLOOR, true);
+    }
+    // 4. Last resort: water-fill kept lines / card answers too (never growing any short line).
+    let max_kept = c
+        .items
+        .iter()
+        .filter(|p| p.kept)
+        .map(|p| p.body.chars().count())
         .max()
         .unwrap_or(HARD_FLOOR);
-    let lim = super::fit_ceiling(HARD_FLOOR, max_core.max(HARD_FLOOR), max_tok, |m| {
-        tokens(&render_with(id, &c, m, m, HARD_FLOOR.min(m), true))
+    let k = super::fit_ceiling(HARD_FLOOR, max_kept.max(HARD_FLOOR), max_tok, |k| {
+        tokens(&render_with(
+            id, &c, HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR, true,
+        ))
     })
     .unwrap_or(HARD_FLOOR);
-    render_with(id, &c, lim, lim, HARD_FLOOR.min(lim), true)
+    render_with(id, &c, HARD_FLOOR, k, HARD_FLOOR, HARD_FLOOR, true)
 }
