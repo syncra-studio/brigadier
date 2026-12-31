@@ -2,6 +2,7 @@ import { store } from "../onboarding/api";
 import type { Row } from "../daemon";
 import { change } from "../sidebar/spaces";
 import { keepIn, newSplitId, type Split, SPLIT_MOST, splitCommands } from "../../../shared/splits";
+import { SIDEBAR_WORDS } from "../../../shared/words";
 
 /*
  * Two to four chats side by side in the main area (shared/splits.ts), each with its own tabs. The hash is the one last
@@ -27,8 +28,9 @@ export const SLOT = "";
 
 export const splitOf = (splits: readonly Split[], id: string | null): Split | undefined => splits.find((each) => each.cols.some((col) => col.includes(id!)));
 export const isFull = (split: Split | undefined): boolean => (split?.cols.flat().length ?? 0) >= SPLIT_MOST;
-/** Whether a chat can stand in one at all: not an archived one, a worker's or a note's. */
-export const canSplit = (row: Row | undefined): row is Row => Boolean(row && !row.archived && !row.worker && !row.noteChat);
+/** Whether a chat can stand in one at all: not an archived one, a worker's, a note's or one still making a schedule. */
+export const canSplit = <R extends Partial<Pick<Row, "archived" | "worker" | "noteChat" | "scheduling">>>(row: R | undefined): row is R => Boolean(row && !row.archived && !row.worker && !row.noteChat && !row.scheduling);
+export const titleOf = (row: Pick<Row, "title">): string => row.title || SIDEBAR_WORDS.untitled;
 export const goTo = (id: string) => void (window.location.hash = `#thread/${encodeURIComponent(id)}`);
 
 export const place = (cols: Cols, id: string, { col, row }: Spot): Cols => (row === null ? cols.toSpliced(col, 0, [id]) : cols.map((each, at) => (at === col ? each.toSpliced(row, 0, id) : each)));

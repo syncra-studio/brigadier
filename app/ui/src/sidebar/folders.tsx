@@ -111,7 +111,16 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
             }
           >
             {naming ? (
-              <NameField folder={folder} depth={step} />
+              <NameField
+                name={folder.name}
+                label="Name the folder"
+                icon={<FolderOpen className="text-muted-foreground" />}
+                depth={step}
+                onDone={(name) => {
+                  namingFolder.set(null);
+                  if (name && name !== folder.name) void editFolder(folder.id, { name });
+                }}
+              />
             ) : (
               <Tooltip disabled={!live?.tip || (peek && live.items.length > 0)}>
                 <TooltipTrigger
@@ -167,8 +176,8 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
   );
 }
 
-/** A folder's name in a field, selected to type over; Enter or leaving keeps it, Escape leaves it as it was. */
-function NameField({ folder, depth }: { folder: Folder; depth: number }) {
+/** A folder's or a split's name in a field, selected to type over; Enter or leaving keeps it, Escape (null) leaves it as it was. */
+export function NameField({ name, label, icon, depth = 0, onDone }: { name: string; label: string; icon: ReactNode; depth?: number; onDone: (name: string | null) => void }) {
   const field = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
   useEffect(() => {
@@ -182,17 +191,16 @@ function NameField({ folder, depth }: { folder: Folder; depth: number }) {
   const done = (name: string | null) => {
     if (finished.current) return;
     finished.current = true;
-    namingFolder.set(null);
-    if (name && name !== folder.name) void editFolder(folder.id, { name });
+    onDone(name);
   };
   return (
     <div {...stepIn(depth)} className="flex min-h-nav-row items-center gap-2 rounded-row bg-fill ps-2 pe-1.5 text-sm svg:size-icon-md svg:shrink-0">
-      <FolderOpen className="text-muted-foreground" />
+      {icon}
       <input
         ref={field}
-        defaultValue={folder.name}
+        defaultValue={name}
         spellCheck={false}
-        aria-label="Name the folder"
+        aria-label={label}
         className="h-full min-w-0 flex-1 bg-transparent outline-none"
         onKeyDown={(event) => {
           if (event.key === "Enter") done(event.currentTarget.value.trim());

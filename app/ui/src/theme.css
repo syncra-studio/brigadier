@@ -2391,6 +2391,12 @@
     color: var(--color-foreground);
   }
 }
+/* A split's chats in its card (sidebar/split-item.tsx), a step in, hung on a line that drops from its map. */
+.split-hung {
+  margin: calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 1.25) calc(var(--spacing) * 4);
+  padding-inline-start: calc(var(--spacing) * 2);
+  border-inline-start: 1px solid var(--color-sidebar-row-hover);
+}
 [data-sidebar="sidebar"] .live-card :is([data-nav-row]:hover, .group\/row:is(:hover, :has([data-popup-open])) [data-nav-row]) {
   background-color: var(--color-fill);
 }

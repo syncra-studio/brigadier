@@ -26,6 +26,7 @@ import { keysOf } from "../shortcuts";
 import { pin, snooze } from "./actions";
 import { PinMenuItem } from "./pin-menu";
 import { useBranchPreview } from "./rename-branch";
+import { SplitItems } from "../splits/menu";
 import type { Project, SessionRow } from "./words";
 import { fileManager } from "../../../shared/files";
 import { snoozeTimes } from "../../../shared/snooze";
@@ -45,6 +46,7 @@ export function RowMenuItems({ row, project, onRename }: { row: SessionRow; proj
     <>
       {window.brigadier && !row.archived && (
         <>
+          <SplitItems row={row} />
           <DropdownMenuItem onClick={() => openInNewWindow(row.id)}>
             <ExternalLink />
             Open in New Window
