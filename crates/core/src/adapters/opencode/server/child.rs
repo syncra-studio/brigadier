@@ -1,6 +1,7 @@
 //! A subagent's own session, as OpenCode's server reports it to the helper.
 
-use super::State;
+use super::super::http::Server;
+use super::{Shared, State};
 use serde_json::{Value, json};
 
 /// A background subagent's report waking its parent: the line that ends the call that ran it.
@@ -47,4 +48,44 @@ pub(super) fn step(st: &mut State, child: &str, k: &str, v: &mut Value) -> bool 
     v["data"]["input"] = t["input"].clone();
     v["data"]["parent"] = call.into();
     true
+}
+
+/// Follows which subagents run, from OpenCode's events; true for one that starts after the user's
+/// Stop, as its parent was still starting it.
+pub(super) fn late(st: &mut State, kind: &str, d: &Value) -> bool {
+    let at = |k: &str| d[k].as_str().unwrap_or("");
+    let (id, parent) = (at("sessionID"), at("parentID"));
+    if kind == "session.created" {
+        if !parent.is_empty() && (parent == st.session || st.subs.contains_key(parent)) {
+            st.subs.insert(id.into(), false);
+        }
+        return false;
+    }
+    let Some(runs) = st.subs.get_mut(id) else {
+        return false;
+    };
+    match kind {
+        "session.execution.started" => *runs = true,
+        "session.execution.succeeded"
+        | "session.execution.failed"
+        | "session.execution.interrupted" => *runs = false,
+        _ => return false,
+    }
+    *runs && st.stopped
+}
+
+/// The user's Stop, for every subagent that runs.
+pub(super) fn stop(server: &Server, state: &Shared) {
+    let subs = state.lock().unwrap().subs.clone();
+    for (id, _) in subs.iter().filter(|(_, runs)| **runs) {
+        interrupt(server, id);
+    }
+}
+
+pub(super) fn interrupt(server: &Server, id: &str) {
+    let path = format!("/api/session/{id}/interrupt");
+    let done = server.request("POST", &path, &Value::Null);
+    if !done.as_ref().is_ok_and(|(code, _)| *code < 300) {
+        eprintln!("OpenCode didn't stop subagent {id}: {done:?}");
+    }
 }

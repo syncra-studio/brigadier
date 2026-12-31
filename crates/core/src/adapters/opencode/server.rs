@@ -26,6 +26,8 @@ pub(super) struct State {
     tools: HashMap<String, Value>,
     /// Its subagents' sessions → the tool call that runs each, so their asks name it.
     children: HashMap<String, String>,
+    /// Those sessions as OpenCode started them, their own subagents' too → whether it runs now.
+    subs: HashMap<String, bool>,
     /// Requests waiting on the user that were printed: permission id → its ask; question form ids.
     pub(super) asked: HashMap<String, Value>,
     forms: HashSet<String>,
@@ -35,6 +37,8 @@ pub(super) struct State {
     seen: HashSet<String>,
     newest: String,
     busy: bool,
+    /// The user stopped the turn: a subagent it was still starting is stopped too.
+    stopped: bool,
     /// The session's permission rules as its server last took them.
     pub(super) rules: Value,
     /// Those of them the user's own settings hold.
@@ -109,6 +113,7 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     // What waits in its inbox goes back to the strip before the Stop, never run after it.
     if c["interrupt"] == true {
         inbox::withdraw(server, state);
+        state.lock().unwrap().stopped = true;
     }
     // A steer that goes with an answer joins the session that asked, a subagent's its own.
     let own = || state.lock().unwrap().session.clone();
@@ -160,6 +165,10 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         body["metadata"] = json!({"brigadier": id});
     }
     let result = server.request(method, &path, &body);
+    // OpenCode's own Stop ends this session alone, and its subagents would work on.
+    if c["interrupt"] == true {
+        child::stop(server, state);
+    }
     let error = match &result {
         Ok((code, _)) if *code < 300 => None,
         Ok((code, body)) if *code < 500 => {
@@ -293,6 +302,10 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
     let mut st = state.lock().unwrap();
     let d = &v["data"];
     let kind = v["type"].as_str().unwrap_or("").to_string();
+    if child::late(&mut st, &kind, d) {
+        drop(st);
+        return child::interrupt(server, d["sessionID"].as_str().unwrap_or(""));
+    }
     match kind.as_str() {
         "permission.asked"
             if granted(&st.grants, d) || inside(&st.rules, &st.own, &st.dir, &st.writes, d) =>
@@ -479,5 +492,6 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
 
 fn busy(st: &mut State, busy: bool, v: Value) {
     st.busy = busy;
+    st.stopped &= !busy;
     say(v);
 }
