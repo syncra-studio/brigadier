@@ -458,6 +458,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         now.rev = was.rev + 1;
         write(&path, &now)?;
         terminal::closed(data, &was, &now);
+        if was.tabs.iter().any(|t| !now.exists(&t.id)) {
+            let _ = core::spaces::tabs_closed(data, id);
+        }
     }
     Ok(state(&now))
 }

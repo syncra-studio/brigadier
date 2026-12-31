@@ -1,22 +1,27 @@
-import { type ReactElement, useState } from "react";
+import { cloneElement, type ReactElement, useEffect, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { RowAction } from "../components/row-action";
+import { useDaemonStatus } from "../daemon";
 import { ArrowUpRight, DotsHorizontal, Pencil, Plus } from "../icons";
-import { isFull, openSplit, rename, separate, titleOf } from "../splits/layout";
+import { TabIcon, useTabName } from "../shell/other-tab";
+import { type Tab, tabsRead, useTabs } from "../shell/tab-store";
+import { bring, goTo, isFull, openSplit, rename, separate, titleOf, usePaneNow } from "../splits/layout";
 import { SplitMap } from "../splits/map";
 import { AddItems } from "../splits/menu";
 import { NameField } from "./folders";
+import { chatOf, tabOf } from "../../../shared/splits";
 import type { SplitEntry } from "./slide";
 import type { SessionRow } from "./words";
 
-/** A split in its space's list, a live folder's card: its map and name, which bring it back side by side, and its chats hung under them. */
-export function SplitItem({ entry: { split, rows }, active, row }: { entry: SplitEntry; active: string | null; row: (each: SessionRow, badged: boolean) => ReactElement }) {
+/** A split in its space's list, a live folder's card: its map and name, which bring it back side by side, and its chats hung under them, each before its tabs that have a pane. */
+export function SplitItem({ entry: { split, rows }, active, row }: { entry: SplitEntry; active: string | null; row: (each: SessionRow, badged: boolean) => ReactElement<{ active: boolean }> }) {
   const [naming, setNaming] = useState(false);
   const name = split.name ?? rows.map(titleOf).join(" + ");
-  const on = rows.some((each) => each.id === active) ? active! : undefined;
+  const front = usePaneNow(active ?? "");
+  const on = rows.some((each) => each.id === active) ? front : undefined;
   const map = <SplitMap cols={split.cols} share={split.share} on={on} className={on ? "text-foreground" : "text-muted-foreground"} />;
   const menu = (
     <>
@@ -63,7 +68,7 @@ export function SplitItem({ entry: { split, rows }, active, row }: { entry: Spli
                       <Plus />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start">
-                      <AddItems space={split.space} beside={split.cols[0]![0]!} />
+                      <AddItems space={split.space} beside={chatOf(split.cols[0]![0]!)} />
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}
@@ -73,7 +78,42 @@ export function SplitItem({ entry: { split, rows }, active, row }: { entry: Spli
         </ContextMenuTrigger>
         <ContextMenuContent>{menu}</ContextMenuContent>
       </ContextMenu>
-      <ul className="split-hung flex flex-col gap-px">{rows.map((each) => row(each, true))}</ul>
+      {/* A chat's own row brings its own pane, not its tab's. */}
+      <ul
+        className="split-hung flex flex-col gap-px"
+        onClickCapture={(event) => {
+          const chat = event.target instanceof Element && event.target.closest("[data-nav-row]")?.closest<HTMLElement>("[data-row-id]")?.dataset.rowId;
+          if (chat) bring(chat);
+        }}
+      >
+        {rows.flatMap((each) => [
+          cloneElement(row(each, true), { active: on === each.id }),
+          ...split.cols.flat().filter((id) => tabOf(id) && chatOf(id) === each.id).map((id) => <TabRow key={id} id={id} active={on === id} />),
+        ])}
+      </ul>
+    </li>
+  );
+}
+
+/** A chat's tab standing in a pane: its icon and name; a click makes it the pane in use. */
+function TabRow({ id, active }: { id: string; active: boolean }) {
+  const owner = chatOf(id);
+  const { daemon } = useDaemonStatus();
+  // A split not opened since the app started has its chats' tabs still to be read.
+  useEffect(() => {
+    if (daemon) void tabsRead(owner);
+  }, [owner, daemon]);
+  const tab = useTabs(owner).tabs.find((each) => each.id === tabOf(id));
+  return tab ? <NamedRow owner={owner} tab={tab} active={active} onClick={() => goTo(id)} /> : null;
+}
+
+function NamedRow({ owner, tab, active, onClick }: { owner: string; tab: Tab; active: boolean; onClick: () => void }) {
+  return (
+    <li className="group/row relative">
+      <NavRow aria-current={active ? "page" : undefined} onClick={onClick}>
+        <TabIcon owner={owner} tab={tab} />
+        <span className="min-w-0 flex-1 truncate">{useTabName(owner, tab)}</span>
+      </NavRow>
     </li>
   );
 }

@@ -25,7 +25,7 @@ const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => (
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyRunTab = lazy(() => import("../scheduled/run").then((m) => ({ default: m.RunTab })));
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
-import { CHAT, HOME, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useFrontOwner, useTabs } from "./tab-store";
+import { CHAT, HOME, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useFrontOwner, useInStrip } from "./tab-store";
 
 // Where an older build kept each project's account.
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
@@ -61,6 +61,49 @@ export function useInProject(owner: string): boolean {
   return pageOf(owner) ? false : owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
 }
 
+/** What tab `tab` of `owner` shows, under the strip or in its own pane of a split (splits/panes.tsx). */
+export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
+  // Home's tabs read the picked project's repository until the first message makes its session [D279].
+  const home = useHomeProject();
+  const host = owner === HOME ? (home?.id ?? null) : null;
+  return (
+    <HostOf.Provider key={host} value={host}>
+      <Suspense fallback={null}>
+      {(owner === HOME || pageOf(owner)) && !host && tab.kind === "actions" ? (
+        <EmptyState variant="centered" icon={TAB_KINDS[tab.kind].icon} title={TAB_KINDS[tab.kind].name} detail="Pick a project to read its repository" className="m-auto" />
+      ) : tab.kind === "file" ? (
+        <FileTab key={tab.target} owner={owner} tab={tab} active={active} />
+      ) : tab.kind === "terminal" ? (
+        <LazyTerminalTab owner={owner} tab={tab.id} active={active} />
+      ) : tab.kind === "review" ? (
+        <LazyReviewView owner={owner} target={tab.target} tab={tab.id} kept={tab.scope} active={active} />
+      ) : tab.kind === "attachment" ? (
+        <AttachmentTab key={tab.target?.split("/")[0]} owner={owner} id={tab.target?.split("/")[0] ?? ""} label={tab.target?.split("/")[1] ?? ""} active={active} />
+      ) : tab.kind === "background" ? (
+        <BackgroundHistory owner={owner} />
+      ) : tab.kind === "actions" ? (
+        <Actions owner={owner} />
+      ) : tab.kind === "note" ? (
+        <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} active={active} />
+      ) : tab.kind === "run" ? (
+        <LazyRunTab owner={owner} tab={tab} active={active} />
+      ) : tab.kind === "browser" ? (
+        <BrowserTab owner={owner} tab={tab} active={active} />
+      ) : tab.kind === "workers" || tab.kind === "subagents" ? (
+        <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
+      ) : tab.kind === "mockups" || tab.kind === "mockup" ? (
+        <LazyMockupsTab session={owner} feature={tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined} active={active} />
+      ) : (
+        // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
+        <BrowserTab key="new" owner={owner} tab={tab} active={active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>
+          <NewTab owner={owner} tab={tab} active={active} />
+        </BrowserTab>
+      )}
+      </Suspense>
+    </HostOf.Provider>
+  );
+}
+
 /**
  * The page under the tab bar: the chat, which stays as it was (scrolled, its draft typed) under the open tabs, each
  * keeping its place too, with only the one in front showing: the main card. Beside it, the side's cards.
@@ -70,13 +113,10 @@ export const ChatHost = createContext<((surface: HTMLElement) => () => void) | n
 
 /** `shown`: a schedule's run's own, inside Scheduled's: whether it's in front, as only then its tabs draw. */
 export function TabbedMain({ owner, shown, children }: { owner: string; shown?: boolean; children: ReactNode }) {
-  const its = useTabs(owner);
+  const its = useInStrip(owner);
   const { tabs, active } = shown === false ? { tabs: [], active: "" } : its;
   // A run in front brings its own surface and side.
   const run = tabs.find((tab) => tab.id === active)?.kind === "run";
-  // Home's tabs read the picked project's repository until the first message makes its session [D279].
-  const home = useHomeProject();
-  const host = owner === HOME ? (home?.id ?? null) : null;
   // One of a split's: the split has the side and the devices, for the session last used (splits/panes.tsx).
   const pane = use(PaneHere) !== undefined;
   const expanded = useDevicesExpanded(owner) && !pane;
@@ -181,40 +221,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
               inert={tab.id !== active}
               className={cx("absolute inset-0 flex flex-col", tab.id !== active ? "undrawn" : !run && "space-tint")}
             >
-              <HostOf.Provider key={host} value={host}>
-                <Suspense fallback={null}>
-                {(owner === HOME || pageOf(owner)) && !host && tab.kind === "actions" ? (
-                  <EmptyState variant="centered" icon={TAB_KINDS[tab.kind].icon} title={TAB_KINDS[tab.kind].name} detail="Pick a project to read its repository" className="m-auto" />
-                ) : tab.kind === "file" ? (
-                  <FileTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
-                ) : tab.kind === "terminal" ? (
-                  <LazyTerminalTab owner={owner} tab={tab.id} active={tab.id === active} />
-                ) : tab.kind === "review" ? (
-                  <LazyReviewView owner={owner} target={tab.target} tab={tab.id} kept={tab.scope} active={tab.id === active} />
-                ) : tab.kind === "attachment" ? (
-                  <AttachmentTab key={tab.target?.split("/")[0]} owner={owner} id={tab.target?.split("/")[0] ?? ""} label={tab.target?.split("/")[1] ?? ""} active={tab.id === active} />
-                ) : tab.kind === "background" ? (
-                  <BackgroundHistory owner={owner} />
-                ) : tab.kind === "actions" ? (
-                  <Actions owner={owner} />
-                ) : tab.kind === "note" ? (
-                  <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} active={tab.id === active} />
-                ) : tab.kind === "run" ? (
-                  <LazyRunTab owner={owner} tab={tab} active={tab.id === active} />
-                ) : tab.kind === "browser" ? (
-                  <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
-                ) : tab.kind === "workers" || tab.kind === "subagents" ? (
-                  <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
-                ) : tab.kind === "mockups" || tab.kind === "mockup" ? (
-                  <LazyMockupsTab session={owner} feature={tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined} active={tab.id === active} />
-                ) : (
-                  // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
-                  <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>
-                    <NewTab owner={owner} tab={tab} active={tab.id === active} />
-                  </BrowserTab>
-                )}
-                </Suspense>
-              </HostOf.Provider>
+              <TabContent owner={owner} tab={tab} active={tab.id === active} />
             </div>
           ))}
         </div>

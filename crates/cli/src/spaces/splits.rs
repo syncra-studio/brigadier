@@ -1,5 +1,5 @@
-//! `split put <json>` and `split delete <id>` (app/shared/splits.ts): chats shown side by side,
-//! kept and settled by core's spaces/splits.rs. Each answers `{ok, rev}`.
+//! `split put <json>` and `split delete <id>` (app/shared/splits.ts): chats and their tabs shown
+//! side by side, kept and settled by core's spaces/splits.rs. Each answers `{ok, rev}`.
 
 use super::{chats, parse};
 use crate::arg;
@@ -12,8 +12,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let saved = match arg(args, 1)? {
         "put" => {
             let mut split: Split = parse(arg(args, 2)?, "split")?;
-            let ids: Vec<String> = split.chats().cloned().collect();
-            let chats = chats(data, &ids)?;
+            let chats = chats(data, &split.chats())?;
             spaces::change(data, |s| {
                 let mut homes = chats.iter().map(|(id, p)| s.of_chat(id, p.as_deref()));
                 let home = homes.next().unwrap_or_default().to_string();

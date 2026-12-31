@@ -4,7 +4,7 @@ import { showToast } from "../components/toast";
 import { ask, useDaemonStatus, useRow } from "../daemon";
 import { newId } from "../session/store";
 import { CHAT, groupOf, HOME, isFolded, pageOf, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
-import { frontOwner, holderOf, placeIn, stripOf } from "./tab-strip";
+import { clearPane, closeEach, frontOwner, holderOf, placeIn, shownOf, stripOf } from "./tab-strip";
 
 export * from "./tab-kinds";
 export * from "./tab-strip";
@@ -26,7 +26,7 @@ const listeners = new Set<() => void>();
 let homeKey = HOME;
 let homeAt: string | null = null;
 export const own = (owner: string) => (owner === HOME ? homeKey : owner);
-const notify = (): void => listeners.forEach((listener) => listener());
+export const notify = (): void => listeners.forEach((listener) => listener());
 export function setHomeTabs(project: string | null): void {
   homeAt = project;
   homeKey = project ? `${HOME}:${project}` : HOME;
@@ -144,7 +144,8 @@ export function useTabs(owner: string): Tabs {
   return useSyncExternalStore(owner ? subscribe : NOOP_SUB, owner ? () => shownOf(owner) : NO_TABS);
 }
 
-export const shownOf = (owner: string): Tabs => slots.get(own(owner))?.shown ?? NONE;
+/** `owner`'s tabs as Rust has them: the one in front may stand in a pane of a split (tab-strip.ts's `shownOf`). */
+export const rawOf = (owner: string): Tabs => slots.get(own(owner))?.shown ?? NONE;
 
 /** True once Rust has answered for `owner`, or its tabs came from Home's. */
 export function useTabsRead(owner: string): boolean {
@@ -393,8 +394,9 @@ export function selectTab(owner: string, id: string): void {
 const cut = (now: Tabs, tabs: Tab[], at: number): Tabs => ({ ...now, tabs, closed: tabs.length < now.tabs.length ? at : now.closed });
 
 export function closeTab(owner: string, id: string): void {
-  const time = Date.now();
-  act(holderOf(owner, id), {
+  const [time, its] = [Date.now(), holderOf(owner, id)];
+  clearPane(its, id);
+  act(its, {
     args: ["close", id],
     change: (now) => {
       const at = now.tabs.findIndex((tab) => tab.id === id);
@@ -409,12 +411,14 @@ export function closeTab(owner: string, id: string): void {
 
 /** `closeOthers` among `owner`'s own tabs. */
 export function keepOnly(owner: string, id: string): void {
+  if (closeEach(owner, id, (tabs) => tabs.filter((tab) => tab.id !== id))) return;
   const time = Date.now();
   act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { ...cut(now, now.tabs.filter((tab) => tab.id === id), time), active: id } : now) });
 }
 
 /** `closeRight` among `owner`'s own tabs. */
 export function cutAfter(owner: string, id: string): void {
+  if (closeEach(owner, id, (tabs) => tabs.slice(tabs.findIndex((tab) => tab.id === id) + 1))) return;
   const time = Date.now();
   act(owner, {
     args: ["close-right", id],
@@ -428,7 +432,7 @@ export function cutAfter(owner: string, id: string): void {
 
 export function moveTab(owner: string, id: string, place: number): void {
   const at = holderOf(owner, id);
-  const to = placeIn(at, stripOf(owner).tabs.filter((tab) => tab.id !== id), place);
+  const to = placeIn(owner, at, (tab) => tab.id === id, place);
   act(at, {
     args: ["move", id, String(to)],
     change: (now) => {
@@ -441,7 +445,7 @@ export function moveTab(owner: string, id: string, place: number): void {
 /** `driver`'s whole group to `to` among the other tabs, as its chip dragged; inside another group, past it (tabs/group.rs). */
 export function moveGroup(owner: string, driver: string, place: number): void {
   const at = frontOwner(owner);
-  const to = placeIn(at, stripOf(owner).tabs.filter((tab) => groupOf(tab) !== driver), place);
+  const to = placeIn(owner, at, (tab) => groupOf(tab) === driver, place);
   act(at, {
     args: ["move-group", driver, String(to)],
     change: (now) => {

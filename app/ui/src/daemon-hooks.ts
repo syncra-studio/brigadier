@@ -144,6 +144,8 @@ const ANY = "*";
 
 /** Calls `listener` as the pull requests folders' kept searches change; once shown again, while the window is hidden. */
 export const onPulls = (listener: Listener): (() => void) => fields.on("pulls", listener);
+/** The same as the splits Rust keeps change: with what's drawn from them, so both show in one go. */
+export const onSplits = (listener: Listener): (() => void) => fields.on("splits", listener);
 
 /** Puts `next` in the view: a field with the value it had tells nobody, and with none changed the view stays the same. */
 export function set(next: Partial<View>): void {

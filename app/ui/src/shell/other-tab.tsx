@@ -18,6 +18,7 @@ import { useBoardOf } from "../mockup/board";
 import { BoardTabMark } from "../mockup/board-card";
 import { RunTabIcon, useRunTitle } from "../scheduled/tab";
 import { PinMenuItem } from "../sidebar/pin-menu";
+import { TabSplitItem } from "../splits/menu";
 import type { Place } from "../../../shared/pins";
 import { tabName, terminalName } from "../../../shared/tabs";
 import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
@@ -144,6 +145,18 @@ function PageItems({ owner, tab }: { owner: string; tab: Tab }) {
   );
 }
 
+/** A tab's own name as its page, note, run or board gives it. */
+export function useTabName(owner: string, tab: Tab): string {
+  const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
+  const run = useRunTitle(tab.kind === "run" ? (tab.target ?? "") : "");
+  // A page is named by its title, else its site, as a browser's tab.
+  const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
+  const feature = useBoardOf(owner, (board) => (tab.kind === "mockups" && board?.title) || "", tab.kind === "mockups" && tab.target ? Number(tab.target) : undefined);
+  // Several terminals are told apart by number.
+  const { tabs } = useTabs(owner);
+  return tab.kind === "note" ? note : tab.kind === "run" ? run || tabName(tab) : tab.kind === "terminal" ? terminalName(tab.id, tabs) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
+}
+
 /**
  * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle (tab-drag.tsx); Alt+←/→ moves it from the keyboard.
  * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip).
@@ -156,19 +169,14 @@ export function OtherTab({ owner: strip, tab, onStep, selected, separator, closi
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
   const noteEmoji = useNoteEmoji(tab.kind === "note" ? (tab.target ?? "") : "");
   const knownNoteProject = useNoteProject(tab.kind === "note" ? (tab.target ?? "") : "");
-  const run = useRunTitle(tab.kind === "run" ? (tab.target ?? "") : "");
   const { rows } = useDaemon();
   const tabsProject = useTabsProject();
-  // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
   // Each Mockups tab shows one app area (feature) by `target`, named after it; no target is the front feature.
   const mockupFeature = tab.kind === "mockups" && tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined;
   const mockupUnread = useBoardOf(owner, (board) => tab.kind === "mockups" && !selected && !!board?.unseen, mockupFeature);
-  const feature = useBoardOf(owner, (board) => (tab.kind === "mockups" && board?.title) || "", mockupFeature);
   const mockupLabel = useBoardOf(owner, (board) => (tab.kind === "mockups" ? boardTabTitle(board, mockupUnread) : ""), mockupFeature);
-  // Several terminals are told apart by number.
-  const { tabs } = useTabs(owner);
-  const name = tab.kind === "note" ? note : tab.kind === "run" ? run || tabName(tab) : tab.kind === "terminal" ? terminalName(tab.id, tabs) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
+  const name = useTabName(owner, tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = knownNoteProject ?? (owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? ""));
   // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab, a page not on the web and an app page's own terminal and the like, none.
@@ -227,6 +235,7 @@ export function OtherTab({ owner: strip, tab, onStep, selected, separator, closi
           )}
           {tab.kind === "browser" && <PageItems owner={owner} tab={tab} />}
           <TabGroupItems owner={owner} tab={tab} />
+          {strip === owner && <TabSplitItem owner={owner} tab={tab.id} />}
           <TabMenuItems owner={strip} id={tab.id} order={order} onClose={onClose} />
           <DropdownMenuItem onClick={() => reopenTab(strip)}>
             <Undo />

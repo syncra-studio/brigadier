@@ -56,7 +56,9 @@ export function PageChat({ ready, ...props }: Props & { ready: boolean }) {
   }, [picks, picking, owner]);
   // In the agents' layer, which lies over the pages and takes clicks: the app itself is clipped away there (hole.ts).
   const layer = document.getElementById("brigadier-agent-layer");
-  return (open || picking) && ready && layer ? createPortal(<Floating {...props} picking={picking} onClose={close} />, layer) : null;
+  // In its own pane of a split the page has its chat beside it.
+  const chat = useContext(ChatHost);
+  return (open || picking) && chat && ready && layer ? createPortal(<Floating {...props} picking={picking} onClose={close} />, layer) : null;
 }
 
 /** Apart from the portal's owner, so its claim on the chat ends, and the chat goes home, before its place leaves the page. */

@@ -15,7 +15,7 @@ mod pulls;
 mod splits;
 pub use check::{check_id, check_look, name};
 pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs, PullState};
-pub use splits::Split;
+pub use splits::{Split, tabs_closed};
 
 const FILE: &str = "spaces.json";
 
