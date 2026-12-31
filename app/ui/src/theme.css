@@ -2510,8 +2510,8 @@
     color var(--duration-sidebar-strip),
     scale var(--duration-sidebar-press);
   & svg {
-    width: var(--spacing-icon-md);
-    height: var(--spacing-icon-md);
+    width: var(--spacing-icon-lg);
+    height: var(--spacing-icon-lg);
   }
   &[data-lit] {
     color: var(--color-foreground);
@@ -2533,10 +2533,10 @@
   position: absolute;
   inset-inline: calc(var(--spacing) * 2);
   bottom: 0;
-  /* Keep awake and Usage's ringed bulb (26px) and its animated usage arc. */
+  /* Keep awake and Usage's ringed bulb, drawn as big as the gear (its box has more room round it), and its animated usage arc. */
   & .sidebar-status-icon {
-    width: calc(var(--spacing) * 6.5);
-    height: calc(var(--spacing) * 6.5);
+    width: calc(var(--spacing) * 4.5);
+    height: calc(var(--spacing) * 4.5);
   }
   & .sidebar-status-arc {
     transition:

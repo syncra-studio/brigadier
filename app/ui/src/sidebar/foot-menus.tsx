@@ -254,6 +254,6 @@ function Arc({ at, r, used }: { at: number; r: number; used: number | null }) {
 const RingedBulb = ({ on, used }: { on: boolean; used: number | null }) => (
   <svg aria-hidden viewBox="0 0 26 26" className="sidebar-status-icon">
     <Arc at={13} r={11.5} used={used} />
-    <Bulb on={on} size={14} x={6} y={6} />
+    <Bulb on={on} size={15} x={5.5} y={5.5} />
   </svg>
 );
