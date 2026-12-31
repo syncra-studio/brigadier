@@ -38,7 +38,7 @@ pub(super) fn clip(id: &str, e: &Entry, s: &str, max: usize) -> String {
 }
 
 /// Strips Brigadier's `[From session …]` wrapper and wake instruction from a peer message.
-pub(super) fn peer_body(who: &str, text: &str) -> String {
+pub(crate) fn peer_body(who: &str, text: &str) -> String {
     let body = text
         .starts_with(crate::agent::PEER_HEAD)
         .then(|| text.split_once("]\n\n").or_else(|| text.split_once("]\n")))

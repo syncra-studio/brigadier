@@ -24,6 +24,7 @@ use super::{Past, note, pointers, records};
 use crate::{Spec, fold::Fold};
 use std::collections::HashMap;
 
+pub(super) use self::blocks::peer_body;
 pub(crate) use self::fact::strip_worker_conflict;
 pub(crate) use self::live::NEXT_HEAD;
 pub(crate) use self::rules::DECISIONS_HEAD;
