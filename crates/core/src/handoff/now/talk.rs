@@ -265,7 +265,7 @@ fn format_entry(
     whole: bool,
     worker_cap: usize,
     dec_whole_ats: &HashSet<String>,
-) -> Option<String> {
+) -> Option<(String, bool, bool)> {
     let id = spec.id.as_str();
     let when = clock(e.ts, end_ts);
     let (label, body, cap) = match e.from {
@@ -301,30 +301,39 @@ fn format_entry(
     if matches!(e.from, "user" | "peer") && dec_whole_ats.contains(&e.at) {
         let flat = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
         let preview = head(&flat, DEC_STUB_CHARS);
-        return Some(format!(
-            "[{id}#{} {label} · {when}] {preview} (full in Decisions above)\n",
-            e.at
+        return Some((
+            format!(
+                "[{id}#{} {label} · {when}] {preview} (full in Decisions above)\n",
+                e.at
+            ),
+            false,
+            false,
         ));
     }
-    let shown = if whole {
-        clip_talk(id, &e.at, trimmed, cap.max(6_000))
-    } else {
-        clip_talk(id, &e.at, trimmed, cap)
-    };
+    let eff_cap = if whole { cap.max(6_000) } else { cap };
+    let is_whole = trimmed.chars().count() <= eff_cap;
+    let shown = clip_talk(id, &e.at, trimmed, eff_cap);
     let suffix = if e.from == "worker" && !e.who.is_empty() {
         format!(" [ref: `brigadier read {}`]", e.who)
     } else {
         String::new()
     };
-    Some(format!("[{id}#{} {label} · {when}]\n{shown}{suffix}\n", e.at))
+    Some((
+        format!("[{id}#{} {label} · {when}]\n{shown}{suffix}\n", e.at),
+        is_whole,
+        true,
+    ))
 }
 
 /// Result of rendering `(d) Recent talk`: text plus truth flags for where `newest` and `mid_turn`
-/// actually landed so `(a)` never prints a false section pointer.
+/// actually landed so `(a)` never prints a false section pointer, plus sets of refs whose full or
+/// excerpted body stands in Recent talk so Results never duplicates them.
 pub(super) struct TalkRender {
     pub text: String,
     pub newest_in_talk: bool,
     pub mid_in_talk: bool,
+    pub whole_ats: HashSet<String>,
+    pub shown_ats: HashSet<String>,
 }
 
 /// Renders `(d) Recent talk (words only)` within `budget_bytes`:
@@ -360,20 +369,25 @@ pub(super) fn render_recent_talk(
             text: "Recent talk (words only): none yet.\n".into(),
             newest_in_talk: false,
             mid_in_talk: false,
+            whole_ats: HashSet::new(),
+            shown_ats: HashSet::new(),
         };
     }
 
-    let last_reply_block = last_reply_idx
-        .and_then(|ri| p.entries.get(ri))
+    let last_reply_entry = last_reply_idx.and_then(|ri| p.entries.get(ri));
+    let last_reply_block = last_reply_entry
         .and_then(|e| format_entry(spec, e, p.end, true, worker_cap, dec_whole_ats));
-    let reserve = last_reply_block.as_ref().map_or(0, |s| s.len() + 96);
+    let reserve = last_reply_block
+        .as_ref()
+        .map_or(0, |(s, _, _)| s.len() + 96);
     let tail_budget = budget_bytes.saturating_sub(reserve.min(budget_bytes / 2));
 
-    let mut kept: Vec<(usize, &Entry, String)> = Vec::new();
+    let mut kept: Vec<(usize, &Entry, String, bool, bool)> = Vec::new();
     let mut used = 0usize;
     for &(idx, e) in talk.iter().rev() {
         let is_last_rep = last_reply_idx == Some(idx);
-        let Some(block) = format_entry(spec, e, p.end, is_last_rep, worker_cap, dec_whole_ats)
+        let Some((block, is_whole, is_shown)) =
+            format_entry(spec, e, p.end, is_last_rep, worker_cap, dec_whole_ats)
         else {
             continue;
         };
@@ -381,23 +395,24 @@ pub(super) fn render_recent_talk(
             break;
         }
         used += block.len();
-        kept.push((idx, e, block));
+        kept.push((idx, e, block, is_whole, is_shown));
     }
     kept.reverse();
 
-    let first_kept_idx = kept.first().map(|(i, _, _)| *i).unwrap_or(0);
+    let first_kept_idx = kept.first().map(|(i, ..)| *i).unwrap_or(0);
     let pin_newest = pin_newest_at.and_then(|at| {
-        if kept.iter().any(|(_, e, _)| e.at == at) {
+        if kept.iter().any(|(_, e, ..)| e.at == at) {
             return None;
         }
         let &(idx, e) = talk.iter().rev().find(|(_, e)| e.at == at)?;
-        let block = format_entry(spec, e, p.end, true, worker_cap, dec_whole_ats)?;
-        Some((idx, block))
+        let (block, is_whole, is_shown) =
+            format_entry(spec, e, p.end, true, worker_cap, dec_whole_ats)?;
+        Some((idx, e, block, is_whole, is_shown))
     });
 
     let mut out = String::from("Recent talk (words only):\n");
     if let Some((_, first_e)) = talk.first()
-        && first_e.at != kept.first().map_or("", |(_, e, _)| e.at.as_str())
+        && first_e.at != kept.first().map_or("", |(_, e, ..)| e.at.as_str())
         && let Some(prev_pos) = talk
             .iter()
             .position(|(i, _)| *i == first_kept_idx)
@@ -411,35 +426,51 @@ pub(super) fn render_recent_talk(
     }
 
     // Emit pinned entries (last turn-ending reply and/or pinned newest message) in chronological order.
-    let mut pinned: Vec<(usize, &str, String)> = Vec::new();
+    let mut whole_ats = HashSet::new();
+    let mut shown_ats = HashSet::new();
+    let mut pinned: Vec<(usize, &str, &str, String, bool, bool)> = Vec::new();
     if let Some(ri) = last_reply_idx
         && ri < first_kept_idx
-        && let Some(block) = last_reply_block
+        && let (Some(e), Some((block, w, sh))) = (last_reply_entry, last_reply_block)
     {
-        pinned.push((ri, "(Last reply that ended a turn, whole:)\n", block));
+        pinned.push((ri, &e.at, "(Last reply that ended a turn, whole:)\n", block, w, sh));
     }
-    if let Some((ni, block)) = pin_newest.as_ref() {
-        pinned.push((*ni, "(Newest incoming message:)\n", block.clone()));
+    if let Some((ni, e, block, w, sh)) = pin_newest.as_ref() {
+        pinned.push((*ni, &e.at, "(Newest incoming message:)\n", block.clone(), *w, *sh));
     }
-    pinned.sort_by_key(|(i, _, _)| *i);
+    pinned.sort_by_key(|(i, ..)| *i);
     if !pinned.is_empty() {
-        for (_, heading, block) in &pinned {
+        for (_, at, heading, block, w, sh) in &pinned {
             out += heading;
             out += block;
+            if *w {
+                whole_ats.insert((*at).to_string());
+            }
+            if *sh {
+                shown_ats.insert((*at).to_string());
+            }
         }
         out += "(Newest talk since:)\n";
     }
-    for (_, _, block) in &kept {
+    for (_, e, block, w, sh) in &kept {
         out += block;
+        if *w {
+            whole_ats.insert(e.at.clone());
+        }
+        if *sh {
+            shown_ats.insert(e.at.clone());
+        }
     }
 
     let newest_in_talk = newest_at.is_some_and(|at| {
-        kept.iter().any(|(_, e, _)| e.at == at) || pin_newest.is_some()
+        kept.iter().any(|(_, e, ..)| e.at == at) || pin_newest.is_some()
     });
-    let mid_in_talk = mid_turn_idx.is_some_and(|mi| kept.iter().any(|(i, _, _)| *i == mi));
+    let mid_in_talk = mid_turn_idx.is_some_and(|mi| kept.iter().any(|(i, ..)| *i == mi));
     TalkRender {
         text: out,
         newest_in_talk,
         mid_in_talk,
+        whole_ats,
+        shown_ats,
     }
 }

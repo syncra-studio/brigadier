@@ -10,8 +10,6 @@ use std::path::Path;
 
 /// Maximum bytes of uncommitted git files listed before folding the rest into a count line.
 const GIT_DIRTY_CAP: usize = 2_400;
-/// Most recent git commits shown.
-const GIT_COMMITS: usize = 5;
 /// Maximum session-changed files shown outside git or outside the project folder.
 const MAX_CHANGED_OUTSIDE: usize = 25;
 
@@ -383,19 +381,11 @@ pub(super) fn render_git(spec: &Spec, p: &Past, was: Option<&str>) -> (String, V
                     }
                 }
 
-                let n = GIT_COMMITS.to_string();
-                match git_result(cwd, &["log", "-n", &n, "--format=%h %s"]) {
-                    Ok(log) if !log.is_empty() => {
-                        out += "- Last commits:\n";
-                        for l in log.lines() {
-                            out += &format!("  {l}\n");
-                        }
-                        j["commits"] = json!(log.lines().map(str::to_string).collect::<Vec<_>>());
-                    }
-                    Ok(_) => {}
-                    Err(e) => {
-                        out += &format!("- Last commits: could not read ({})\n", head(&e, 100));
-                        j["commits_error"] = e.into();
+                let (commits_txt, commits_j) = super::commits::render(spec, cwd);
+                out += &commits_txt;
+                if let Some(obj) = commits_j.as_object() {
+                    for (k, v) in obj {
+                        j[k] = v.clone();
                     }
                 }
             }

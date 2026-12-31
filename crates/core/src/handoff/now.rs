@@ -10,6 +10,8 @@
 //! first, then older talk, then long worker reports; decisions, answers, kept lines, and open
 //! to-dos NEVER give way and flow onto `--page 2`, `--page 3`, ... whole.
 
+mod commits;
+mod results;
 mod state;
 pub(super) mod steps;
 mod talk;
@@ -377,25 +379,26 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
         + git_block.len()
         + sec_f.len()
         + 96;
-    let try_budgets: Vec<(usize, usize, usize)> = if fixed_bytes + 1_200 <= page_bytes {
+    let r_hi = (page_bytes / 5).clamp(1_600, results::DEFAULT_BUDGET);
+    let try_budgets: Vec<(usize, usize, usize, usize)> = if fixed_bytes + 1_200 <= page_bytes {
         let flex = page_bytes - fixed_bytes;
         let t_hi = (flex * 3 / 5).clamp(1_800, 7_500);
         let s_hi = flex.saturating_sub(t_hi).clamp(1_000, 6_000);
         vec![
-            (s_hi, t_hi, talk::TALK_WORKER_CAP),
-            (s_hi.min(2_400), t_hi, talk::TALK_WORKER_CAP),
-            (1_400, t_hi.min(2_800), talk::TALK_WORKER_CAP),
-            (1_000, 1_800, 900),
+            (s_hi, t_hi, talk::TALK_WORKER_CAP, r_hi),
+            (s_hi.min(2_400), t_hi, talk::TALK_WORKER_CAP, r_hi),
+            (1_400, t_hi.min(2_800), talk::TALK_WORKER_CAP, r_hi.min(2_000)),
+            (1_000, 1_800, 900, r_hi.min(1_600)),
         ]
     } else {
-        vec![(2_800, 3_600, 1_400)]
+        vec![(2_800, 3_600, 1_400, r_hi)]
     };
 
     let newest_at = newest.map(|m| m.at.as_str());
     let pin_newest_at = newest.filter(|_| !newest_in_decisions).map(|m| m.at.as_str());
     let mut first_render = None;
     let mut chosen = None;
-    for &(s_cap, t_cap, w_cap) in &try_budgets {
+    for &(s_cap, t_cap, w_cap, r_cap) in &try_budgets {
         let tr = talk::render_recent_talk(
             spec,
             &p,
@@ -407,7 +410,21 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
             t_cap,
             w_cap,
         );
+        let (res_block, res_json, res_omitted_json) = results::render(
+            spec,
+            &p,
+            &dec_whole_ats,
+            &dec_present_ats,
+            &tr.whole_ats,
+            &tr.shown_ats,
+            r_cap,
+        );
         let sec_a = build_sec_a(tr.newest_in_talk, tr.mid_in_talk);
+        let sec_res = if res_block.is_empty() {
+            String::new()
+        } else {
+            format!("\n{res_block}")
+        };
         let sec_d = if earlier_replies.is_empty() {
             format!("## Recent talk\n{}", tr.text)
         } else {
@@ -416,16 +433,18 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
         let (steps_block, steps_json, earlier_json) =
             steps::render(id, &p.steps, anchor_idx, &anchor_label, p.end, s_cap);
         let sec_e = format!("## Steps, running & git\n{steps_block}\n{running_block}\n{git_block}");
-        let full = format!("{head_line}\n{sec_a}\n{sec_b}\n{sec_c}\n{sec_d}\n{sec_e}\n{sec_f}");
+        let full =
+            format!("{head_line}\n{sec_a}\n{sec_b}\n{sec_c}{sec_res}\n{sec_d}\n{sec_e}\n{sec_f}");
         if full.len() <= page_bytes {
-            chosen = Some((full, steps_json, earlier_json));
+            chosen = Some((full, res_json, res_omitted_json, steps_json, earlier_json));
             break;
         }
         if first_render.is_none() {
-            first_render = Some((full, steps_json, earlier_json));
+            first_render = Some((full, res_json, res_omitted_json, steps_json, earlier_json));
         }
     }
-    let (full, steps_json, earlier_json) = chosen.or(first_render).unwrap();
+    let (full, res_json, res_omitted_json, steps_json, earlier_json) =
+        chosen.or(first_render).unwrap();
     let pages = talk::paginate(&full, page_bytes);
     let total_pages = pages.len();
     if page == 1 {
@@ -452,6 +471,8 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
         "last_reply": last_reply_json,
         "mid_turn_text": mid_reply_json,
         "earlier_replies": replies_json,
+        "results": res_json,
+        "earlier_results_omitted": res_omitted_json,
         "steps": steps_json,
         "earlier_steps_omitted": earlier_json,
         "running": running_json,

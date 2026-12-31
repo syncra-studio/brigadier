@@ -240,9 +240,13 @@ pub fn create(data: &Path, spec: &Spec) -> io::Result<Spec> {
             .create(&dir)?;
         fs::set_permissions(data, fs::Permissions::from_mode(0o700))?;
     }
+    let mut spec = spec.clone();
+    if spec.start_commit.is_none() && !spec.cwd.is_empty() && Path::new(&spec.cwd).is_dir() {
+        spec.start_commit = worktrees::head_commit(Path::new(&spec.cwd));
+    }
     write_atomic(
         &dir.join("session.json"),
-        serde_json::to_string_pretty(spec)?.as_bytes(),
+        serde_json::to_string_pretty(&spec)?.as_bytes(),
     )?;
     load(data, &spec.id)
 }

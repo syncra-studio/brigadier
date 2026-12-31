@@ -55,6 +55,8 @@ struct Past {
     /// Factual top-level tool steps in chronological order (for `brigadier now`).
     steps: Vec<now::steps::Step>,
     step_by_id: std::collections::HashMap<String, usize>,
+    /// Worker titles recorded on worker-start notes, by worker id.
+    worker_titles: std::collections::HashMap<String, String>,
 }
 
 fn past(spec: &Spec) -> io::Result<Past> {
@@ -97,6 +99,15 @@ fn past(spec: &Spec) -> io::Result<Past> {
         }
         if item["kind"] == "compaction" && item["progress"] == "done" {
             (p.compactions).push((at.clone(), format!("after a compaction, on {on}")));
+        }
+        if item["kind"] == "note"
+            && item["event"] == "worker"
+            && item["phase"] == "started"
+            && let (Some(wid), Some(title)) = (item["id"].as_str(), item["title"].as_str())
+            && !wid.is_empty()
+            && !title.is_empty()
+        {
+            p.worker_titles.insert(wid.to_string(), title.to_string());
         }
         let c = &item["control"];
         if item["kind"] == "input" && (c.is_null() || c["kind"] == "interrupt") {
