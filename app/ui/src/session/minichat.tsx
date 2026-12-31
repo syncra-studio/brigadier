@@ -9,7 +9,7 @@ import { Minus, SidebarSpinner } from "../icons";
 import { ChevronUp } from "../icons/thread";
 import { keepFocus } from "../mockup/over";
 import type { Source } from "../thread/thread";
-import { answeringSource } from "./decisions";
+import { answeringOf } from "./decisions";
 import { type Over, type Size, SIZES, sizeMinichat, slideMinichat, useMinichatPlace } from "./minichat-place";
 import { useMinichatWords } from "./minichat-words";
 
@@ -57,7 +57,7 @@ type Props = {
   children?: ReactNode;
 };
 
-export function MiniChat({ over, session, source = answeringSource, active, bodyRef, tools, end, keep: kept = 0, news, empty = "Do anything", ignoreOutsideField = true, onEscape, children }: Props) {
+export function MiniChat({ over, session, source = answeringOf(session ?? ""), active, bodyRef, tools, end, keep: kept = 0, news, empty = "Do anything", ignoreOutsideField = true, onEscape, children }: Props) {
   const { at, sizes, back } = useMinichatPlace();
   const size = sizes[over];
   const down = !!back[over];

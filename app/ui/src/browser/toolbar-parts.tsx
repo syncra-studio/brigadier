@@ -11,7 +11,7 @@ import { MAC } from "../device/menus";
 import { pressOf } from "../shortcuts";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Spinner, X } from "../icons";
 import { daemonRun } from "../session/composer";
-import { answeringSource, SessionApprovals, useDecisions } from "../session/decisions";
+import { answeringOf, SessionApprovals, useDecisions } from "../session/decisions";
 import { findInPage, findLabel, takeOpened, useBrowserFind } from "./find";
 import { selectTab } from "../shell/tab-store";
 import { webAddress } from "./address";
@@ -259,7 +259,7 @@ export function AgentPill({ id, driver }: { id: string; driver: string }) {
 
 /** The approvals of steps on tab `id`, over the page the user watches: the chat's own cards, so its words, choices and answer. */
 export function TabApprovals({ owner, id }: { owner: string; id: string }) {
-  const waiting = useDecisions(owner, answeringSource);
+  const waiting = useDecisions(owner, answeringOf(owner));
   const approvals = waiting.approvals.filter((each) => each.tab && tabOf(each.tab) === id);
   if (approvals.length === 0) return null;
   return (

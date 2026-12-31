@@ -18,7 +18,7 @@ import { SessionComposer } from "./composer";
 import { SentBubbles, useSending } from "./sent";
 import { ThreadDrop } from "./files";
 import { RewindProvider } from "./rewind";
-import { answeringSource } from "./decisions";
+import { answeringOf } from "./decisions";
 import { PendingModelLine, useModelPick } from "./model";
 import { StarAsk, useStar } from "./star";
 import { PendingSideLines, useSidePending } from "./side";
@@ -48,7 +48,7 @@ export function SessionThread({ id }: { id: string }) {
   const sending = useSending(id);
   const sides = useSidePending(id);
   const full = useSettings().value?.thread_width === "full";
-  const arriving = useArriving(id, answeringSource);
+  const arriving = useArriving(id, answeringOf(id));
   const picking = useModelPick(id);
   // The agent's own retry, stall or safety hold, in its words' place (D487).
   const status = statusLineOf(row);
@@ -83,7 +83,7 @@ export function SessionThread({ id }: { id: string }) {
                     key={id}
                     id={id}
                     ref={thread}
-                    source={answeringSource}
+                    source={answeringOf(id)}
                     footer={
                       (line || sending || starting || sides || picking || arriving.length > 0 || star) && (
                         <>

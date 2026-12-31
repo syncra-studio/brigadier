@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Chip, Draft } from "../components/composer/draft";
 import type { SlashCommand } from "../components/composer/menus";
 import { StartedLine } from "../components/thread/started";
-import { holdRuns, releaseRuns, threadSource, useDaemonStatus, useRow } from "../daemon";
+import { holdRuns, releaseRuns, threadOf, useDaemonStatus, useRow, useThreadId } from "../daemon";
 import { sessionId } from "../home/start";
 import type { Item } from "../thread/item";
 import { type Pending, sideLines, sideState, type Swap } from "../../../shared/session/side";
@@ -60,7 +60,7 @@ export function usePutBack(id: string, fill: (text: string, above: boolean, draf
 /** This session's lines not yet in its open thread, so the footer shows them. */
 function useMine(source: string): Pending[] {
   const all = usePending();
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
+  const session = useSyncExternalStore(threadOf(source).subscribe, threadOf(source).get);
   const { shown, settled } = sideLines(all, source, session);
   useEffect(() => {
     for (const entry of settled) put(entry.id, null);
@@ -101,7 +101,7 @@ type Started = Extract<Item, { kind: "started" }>;
 export function SideLine({ item }: { item: Started }) {
   const { daemon } = useDaemonStatus();
   const row = useRow(item.session);
-  const source = useSyncExternalStore(threadSource.subscribe, threadSource.get)?.id;
+  const source = useThreadId();
   const local = usePending().get(item.session);
   const busy = local?.asking;
   useEffect(() => {

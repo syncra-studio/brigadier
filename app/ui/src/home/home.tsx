@@ -13,7 +13,7 @@ import { launching, pendingSetup } from "../../../shared/lines";
 import { STARTING_CONVERSATION } from "../../../shared/session/turn";
 import { SetupRow } from "../components/thread/setup";
 import { PendingHeader, WorkingLine } from "../components/thread/work";
-import { savePick, threadSource, useDaemonProjects, useOnline, usePicks, useRows } from "../daemon";
+import { savePick, threadOf, useDaemonProjects, useOnline, usePicks, useRows } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
 import { setProject, useProjects } from "../projects/projects";
 import { savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
@@ -344,7 +344,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
  */
 export function StartingBubble({ id }: { id: string }) {
   const entry = useStarting().get(id);
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
+  const session = useSyncExternalStore(threadOf(id).subscribe, threadOf(id).get);
   const inThread = Boolean(entry && session?.items.length && session.turns.some((turn) => turn.id === entry.cid));
   // In the thread, Rust's row is the message: only a logged-but-not-delivered start says more.
   if (!entry || (inThread && entry.outcome !== "logged")) return null;
@@ -419,7 +419,7 @@ export function StartingBubble({ id }: { id: string }) {
 /** A worktree being made, under the pending message until its row is in the thread, which then draws it [D77]. */
 export function StartingSetup({ id }: { id: string }) {
   const entry = useStarting().get(id);
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
+  const session = useSyncExternalStore(threadOf(id).subscribe, threadOf(id).get);
   const backend = entry?.args[entry.args.indexOf("--backend") + 1];
   const cli = useAgents().list?.find((each) => each.name === backend)?.label ?? null;
   if (!entry || entry.fork) return null;
@@ -451,7 +451,7 @@ export function StartingSetup({ id }: { id: string }) {
 /** While its start is out and nothing's gone wrong, a shimmering line under the message (D487); one with a worktree has its agent's step in its setup row instead [D77]. */
 export function StartingLine({ id }: { id: string }) {
   const entry = useStarting().get(id);
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
+  const session = useSyncExternalStore(threadOf(id).subscribe, threadOf(id).get);
   // Kept until the thread has its turn, which draws Thinking in the same frame, so nothing blank comes between.
   if (!entry || entry.fork || entry.error || entry.unknown || entry.outcome === "logged") return null;
   if (session?.id === id && session.turns.some((turn) => turn.id === entry.cid)) return null;

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
-import { type Row, threadSource, useDaemonProjects, useDaemonStatus, useRow } from "../daemon";
+import { type Row, threadOf, useDaemonProjects, useDaemonStatus, useRow } from "../daemon";
 import { useStart } from "../home/start";
 import { BackgroundCard } from "../panel/background";
 import { MockupsCard } from "../mockup/summary";
@@ -31,9 +31,8 @@ export function useCardBranch(owner: string) {
   const project = projects?.find((each) => each.id === projectId)?.name ?? null;
   // Until its new worktree's first read, the branch Rust named for it, so the card is whole as the session starts [D85].
   // Subscribe only to the branch string so streaming tokens never re-render the summary cards.
-  const named = useSyncExternalStore(threadSource.subscribe, () => {
-    const s = threadSource.get();
-    const making = s?.id === owner ? s.setup?.steps.find((step) => step.kind === "worktree" && step.state !== "failed") : undefined;
+  const named = useSyncExternalStore(threadOf(owner).subscribe, () => {
+    const making = threadOf(owner).get()?.setup?.steps.find((step) => step.kind === "worktree" && step.state !== "failed");
     return making?.kind === "worktree" ? making.branch : null;
   });
   const shown = summaryReady(data) || !named ? data : { ...data, source: { checkout: "worktree" as const, branch: named, remote: null, upstream: null, ahead: 0, behind: 0, staged: [], changes: [], merging: null, rebasing: null, sinceBase: [] } };

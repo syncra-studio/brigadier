@@ -17,7 +17,7 @@ import { type Chip, chipsWritten, dropChips, handOff, leaveChips, useChips, with
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
-import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useDecisions } from "./decisions";
+import { answerWith, answeringOf, SessionApprovals, SessionQuestions, useDecisions } from "./decisions";
 import { SessionLevel } from "./level";
 import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
@@ -63,7 +63,7 @@ let hadKeyboard = false;
  * queued message. Rust keeps the queue and sends it in order; Stop (■, Esc Esc) pauses it until Resume [D159]. `!`
  * first makes it a command, which waits its turn in the queue and runs at once between turns [D316].
  */
-export function SessionComposer({ id, row, offline, blocked, onSent, run = daemonRun, source = answeringSource, placeholder = COMPOSER_WORDS.placeholder, worker = false, isolated = false }: { id: string; row: ComposerRow | undefined; offline: boolean; /** Why sending waits (a start Rust hasn't made yet); the field stays usable. */ blocked?: string; onSent?: (id: string) => void; run?: Runner; source?: Source; placeholder?: string; /** A worker's own tab: its model shown but fixed, no permission picker, no Stop or Resume, no new session [D293]. */ worker?: boolean; /** Thread composer on an opaque ground: isolates its glass strips from the thread tail above. */ isolated?: boolean }) {
+export function SessionComposer({ id, row, offline, blocked, onSent, run = daemonRun, source = answeringOf(id), placeholder = COMPOSER_WORDS.placeholder, worker = false, isolated = false }: { id: string; row: ComposerRow | undefined; offline: boolean; /** Why sending waits (a start Rust hasn't made yet); the field stays usable. */ blocked?: string; onSent?: (id: string) => void; run?: Runner; source?: Source; placeholder?: string; /** A worker's own tab: its model shown but fixed, no permission picker, no Stop or Resume, no new session [D293]. */ worker?: boolean; /** Thread composer on an opaque ground: isolates its glass strips from the thread tail above. */ isolated?: boolean }) {
   const field = useRef<ComposerFieldHandle>(null);
   const model = useSessionModel(id, row, offline, worker);
   // An approval takes the composer's place [D199, D317].

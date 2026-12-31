@@ -6,7 +6,7 @@ import { OFFER_WORDS, useRaise } from "../../../shared/offer-state";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { threadSource } from "../daemon";
+import { threadOf } from "../daemon";
 import { daemonRun } from "../session/composer";
 import { speakWith, type Stopped } from "./app-page";
 import { DrawingFrame, Room } from "./drawing-frame";
@@ -36,7 +36,7 @@ function Page({ item, session, beside, large, onLarge, onlyInline, onOpened, onF
   useEffect(() => page.place(large), [page, large]);
   useEffect(() => page.stop, [page]);
   // Its question to the user is in the composer's place, which the large view covers.
-  const here = useSyncExternalStore(threadSource.subscribe, () => threadSource.get()?.id === session && pageAsks(threadSource.get()));
+  const here = useSyncExternalStore(threadOf(session).subscribe, () => pageAsks(threadOf(session).get()));
   const asking = here || beside;
   const shrink = useEffectEvent(() => onLarge(false));
   useEffect(() => {

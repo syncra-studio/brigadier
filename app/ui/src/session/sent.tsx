@@ -7,7 +7,7 @@ import { showToast } from "../components/toast";
 import { SentAttachments } from "../components/composer/attachments";
 import { LiveLine, UserBubble, datedAfter } from "../components/thread/message";
 import { PendingHeader } from "../components/thread/work";
-import { connection, threadSource, useRow } from "../daemon";
+import { connection, threadOf, useRow } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
 import { openAttachment } from "../shell/tab-store";
 import { sendDropped } from "../sidebar/actions";
@@ -38,7 +38,7 @@ export const useSending = (id: string) => sends(useGoingOf(id)).length > 0;
 export const useOnItsWay = (id: string) => sends(useGoingOf(id)).some((each) => each.stuck === undefined);
 
 /** The messages on their way, under the thread's last row. */
-export function SentBubbles({ id, source = threadSource, run = daemonRun, hover = false }: { id: string; source?: Source; run?: Runner; /** Actions only on hover: the worker panel's, whose rows draw none. */ hover?: boolean }) {
+export function SentBubbles({ id, source = threadOf(id), run = daemonRun, hover = false }: { id: string; source?: Source; run?: Runner; /** Actions only on hover: the worker panel's, whose rows draw none. */ hover?: boolean }) {
   const list = sends(useGoingOf(id));
   const session = useSyncExternalStore(source.subscribe, source.get);
   const done = (each: Going) => inThread(session).has(each.cid);
