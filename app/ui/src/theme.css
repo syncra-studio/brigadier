@@ -3332,7 +3332,7 @@
   /* Past the titlebar's own buttons, from where the panes start: as the lone chat's tabs (sidebar-width-source). */
   --pane-clear: calc(
     max(0px, var(--spacing-toggle-start) + var(--toggle-room) - var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
-      max(0px, var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 8 - var(--side-panel-room, 0px)) * var(--sidebar-fold)
+      max(0px, var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 8) * var(--sidebar-fold)
   );
 }
 /* Both from the window's top, over the row. */
