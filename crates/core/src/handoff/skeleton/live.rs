@@ -130,9 +130,9 @@ pub(super) fn wants_now(spec: &Spec, p: &Past, moved: bool) -> String {
 }
 
 /// Splits the agent's last to-do list into `(open_section, completed_summary)`:
-/// ALL open `[in_progress]` / `[pending]` items stay whole in `## Open to-do items`;
-/// completed items move into `## Finished work` so they yield first.
-fn todo_split(f: &Fold, p: &Past) -> (String, String) {
+/// ALL open `[in_progress]` / `[pending]` items stay listed (shortening only long line text under
+/// `line_cap` when ceiling pressure requires it); completed items move into `## Finished work`.
+fn todo_split(f: &Fold, p: &Past, line_cap: usize) -> (String, String) {
     let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
     else {
         return ("\n## Open to-do items\nNone.\n".into(), String::new());
@@ -142,13 +142,18 @@ fn todo_split(f: &Fold, p: &Past) -> (String, String) {
     let (mut open_n, mut done_n) = (0usize, 0usize);
     for s in steps {
         let st = s["status"].as_str().unwrap_or("");
-        let line = format!("- [{st}] {}\n", s["text"].as_str().unwrap_or(""));
+        let raw = s["text"].as_str().unwrap_or("");
         if st == "completed" {
             done_n += 1;
-            done_lines += &line;
+            done_lines += &format!("- [{st}] {raw}\n");
         } else {
             open_n += 1;
-            open_lines += &line;
+            let text = if line_cap < usize::MAX {
+                head(raw, line_cap)
+            } else {
+                raw.to_string()
+            };
+            open_lines += &format!("- [{st}] {text}\n");
         }
     }
     let when = pointers::written(p);
@@ -171,7 +176,7 @@ fn todo_split(f: &Fold, p: &Past) -> (String, String) {
 
 /// Unfulfilled promises from recent completed replies (last `PROMISE_REPLIES` done replies, or
 /// since the to-do list was last written), newest first; older promises fold into one count line.
-fn promised(id: &str, p: &Past) -> String {
+fn promised(id: &str, p: &Past, line_cap: usize) -> String {
     let plan_key = p.plan.as_ref().map(|(at, _)| records::key(at));
     let done: Vec<&crate::archive::Entry> = (p.turns.iter().rev())
         .filter(|t| t.end == "done")
@@ -192,7 +197,7 @@ fn promised(id: &str, p: &Past) -> String {
                 continue;
             }
             let clean = s.trim().trim_start_matches(['-', '*', '[', ']', ' ']);
-            let shown = head(clean, 200);
+            let shown = head(clean, 200.min(line_cap));
             if !seen.insert(shown.to_lowercase()) {
                 continue;
             }
@@ -306,12 +311,14 @@ fn sent(spec: &Spec, p: &Past) -> String {
 
 /// Protected top-of-packet sections AFTER `## Decisions...`:
 /// `## Next`, `## Open to-do items`, `## Running & waiting`, `## What was changed`.
-/// Also returns the prebuilt lower-priority finished items (`Vec<String>`) for `finished_work`.
+/// `open_line_cap == usize::MAX` keeps every open item whole; smaller values shorten only verbose
+/// line text while preserving every open item and its reference under ceiling pressure.
 pub(super) fn after_decisions(
     spec: &Spec,
     f: &Fold,
     p: &Past,
     ctx: &Context<'_>,
+    open_line_cap: usize,
 ) -> (String, Vec<String>) {
     let (work, others, branch) = state::work(spec, p, ctx.was);
     let moved = ctx.why == "switched";
@@ -339,12 +346,12 @@ pub(super) fn after_decisions(
     );
     out += &format!("{step}\n");
 
-    // 4. ## Open to-do items (ALL open items whole)
-    let (open_todo, done_todo) = todo_split(f, p);
+    // 4. ## Open to-do items (ALL open items listed)
+    let (open_todo, done_todo) = todo_split(f, p, open_line_cap);
     out += &open_todo;
 
     // 5. ## Running & waiting (ALL active workers, active reviews, jobs, commands, cards, promises)
-    let (active_workers, finished_workers) = note::workers_split(spec, f, p);
+    let (active_workers, finished_workers) = note::workers_split(spec, f, p, open_line_cap);
     let (active_reviews, finished_reviews) = board::reviews_split(spec, p);
     let to = (!ctx.to.is_empty()).then_some((ctx.to, ctx.model));
     let view = ctx.from == "note";
@@ -354,9 +361,16 @@ pub(super) fn after_decisions(
         out += "Active reviews:\n";
         out += &active_reviews;
     }
-    out += &state::running(spec, f, p, view);
+    let running = state::running(spec, f, p, view);
+    if open_line_cap < usize::MAX {
+        for l in running.lines() {
+            out += &format!("{}\n", head(l, open_line_cap.max(100)));
+        }
+    } else {
+        out += &running;
+    }
     out += &board::now(spec, f, to, view);
-    let promises = promised(&spec.id, p);
+    let promises = promised(&spec.id, p, open_line_cap);
     if !promises.is_empty() {
         out += "What you said you'd do (check each is done):\n";
         out += &promises;
@@ -368,6 +382,14 @@ pub(super) fn after_decisions(
     out += "\n## What was changed\n";
     if work.is_empty() && others.is_empty() && extra_files.is_empty() {
         out += "No uncommitted or session file changes recorded.\n";
+    } else if open_line_cap < usize::MAX {
+        let cap = (open_line_cap * 16).max(1_000);
+        let combined = format!("{work}{extra_files}{others}");
+        out += &fill(
+            combined.lines().map(|l| format!("{l}\n")),
+            cap,
+            "`git status`",
+        );
     } else {
         out += &work;
         out += &extra_files;

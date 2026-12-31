@@ -24,27 +24,33 @@ pub(super) fn brief(spec: &Spec) -> Option<String> {
     Some(link(spec)?["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())
 }
 
-fn format_row(spec: &Spec, r: &Row) -> String {
+fn format_row(spec: &Spec, r: &Row, line_cap: usize) -> String {
     let dir = spec.dir.with_file_name(&r.wid);
     let branch = crate::worktrees::branch(&dir).ok().flatten();
     let branch = branch.map_or(String::new(), |b| format!("; branch {b}"));
-    let said = match r.said.is_empty() {
-        true => String::new(),
-        false => format!("; it reported \"{}\"", short(&r.said, SAID)),
+    let said = if r.said.is_empty() || line_cap < 180 {
+        String::new()
+    } else {
+        format!("; it reported \"{}\"", short(&r.said, SAID.min(line_cap)))
+    };
+    let words = if line_cap < usize::MAX {
+        short(&r.words, line_cap.max(48))
+    } else {
+        r.words.clone()
     };
     let wid = &r.wid;
     format!(
-        "- {wid} ({}): {}{branch}{said}; `brigadier read {wid}`\n",
-        short(&r.title, 30),
-        r.words
+        "- {wid} ({}): {words}{branch}{said}; `brigadier read {wid}`\n",
+        short(&r.title, 30.min(line_cap.max(16)))
     )
 }
 
 /// Splits workers into `(active_or_undelivered, finished_delivered)`:
 /// - `active_or_undelivered`: EVERY running, waiting, paused, reviewed, or undelivered worker,
-///   whole with zero cap, for `## Running & waiting`.
+///   each kept with its `wid` and `brigadier read` reference (shortening only line text under
+///   `line_cap` when ceiling overflow requires it).
 /// - `finished_delivered`: delivered finished workers (newest first) for `## Finished work`.
-pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past) -> (String, String) {
+pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past, line_cap: usize) -> (String, String) {
     let (rows, reviews) = rows(spec, f, p);
     let active_rows: Vec<&Row> = rows.iter().filter(|r| r.running || r.undelivered).collect();
     let fin_rows: Vec<&Row> = rows
@@ -70,13 +76,13 @@ pub(super) fn workers_split(spec: &Spec, f: &Fold, p: &Past) -> (String, String)
             fin_rows.len()
         );
         for r in active_rows {
-            active += &format!("  {}", format_row(spec, r));
+            active += &format!("  {}", format_row(spec, r, line_cap));
         }
     }
 
     let mut finished = String::new();
     if !fin_rows.is_empty() || reviews > 0 {
-        let lines = fin_rows.iter().map(|r| format_row(spec, r));
+        let lines = fin_rows.iter().map(|r| format_row(spec, r, usize::MAX));
         finished += &format!("Finished workers ({}, newest first):\n", fin_rows.len());
         finished += &super::fill(
             lines,

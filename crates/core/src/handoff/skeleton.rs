@@ -245,7 +245,7 @@ pub(super) fn packet(
     let top_refs = top_shown_refs(spec, p);
     let wants = wants_now(spec, p, ctx.why == "switched");
     let decisions = render_all(spec, p, &empty, &top_refs);
-    let (open_state, finished_parts) = after_decisions(spec, f, p, ctx);
+    let (open_state, finished_parts) = after_decisions(spec, f, p, ctx, usize::MAX);
     let mut tail_pointers = pointers::section(&spec.id, p, note::CONVERSATIONS);
     tail_pointers += &format!(
         "(Snapshot as of {}. See ## Next near the top for where to continue.)\n",
@@ -307,6 +307,29 @@ pub(super) fn packet(
             return tighter;
         }
     }
+    // Ceiling overflow: shorten oversized open-list lines FIRST (preserving every open item and
+    // its reference) while keeping all decisions whole; only shrink decisions if still over.
+    let draw_open = |cap: usize, dec: &str| {
+        let (open_s, _) = after_decisions(spec, f, p, ctx, cap);
+        render(
+            spec,
+            p,
+            &all,
+            ctx,
+            &wants,
+            dec,
+            &open_s,
+            &[],
+            &tail_pointers,
+            [0, 0, 0],
+        )
+    };
+    if let Some(cap) = fit_ceiling(48, 400, hard_room, |c| {
+        super::estimate::tokens(&draw_open(c, &decisions))
+    }) {
+        return draw_open(cap, &decisions);
+    }
+    let (compact_open, _) = after_decisions(spec, f, p, ctx, 48);
     let frame_tok = super::estimate::tokens(&render(
         spec,
         p,
@@ -314,8 +337,8 @@ pub(super) fn packet(
         ctx,
         &wants,
         "",
-        &open_state,
-        &finished_parts,
+        &compact_open,
+        &[],
         &tail_pointers,
         [0, 0, 0],
     ));
@@ -328,8 +351,8 @@ pub(super) fn packet(
         ctx,
         &wants,
         &fitted,
-        &open_state,
-        &finished_parts,
+        &compact_open,
+        &[],
         &tail_pointers,
         [0, 0, 0],
     )
