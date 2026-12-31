@@ -256,15 +256,18 @@ pub(super) fn unresolved(spec: &Spec, p: &Past, why: &str, last: &Value) -> Stri
                 continue;
             }
             if Some(i) != last_check_idx && e.files.is_empty() {
+                let label = p
+                    .step_summary
+                    .get(&i)
+                    .cloned()
+                    .unwrap_or_else(|| cmd_label(cwd, e));
                 if p.changed.contains(&i) && p.outcomes.get(&i).is_some_and(|(h, _)| *h == "done") {
-                    let label = cmd_label(cwd, e);
                     let line = format!(
                         "- Already ran in this unfinished turn (do not repeat): `{label}` [ref: {id}#{}]\n",
                         e.at
                     );
                     g4_ran.push((format!("ran:{label}"), line, e.at.clone()));
                 } else if p.uncertain.contains(&i) {
-                    let label = cmd_label(cwd, e);
                     if let Some((why_err, err_at)) = uncertain_err.get(&i) {
                         let line = format!(
                             "- Ran in this unfinished turn (effect unknown; exited with {why_err} — check before repeating): `{label}` [ref: {id}#{err_at}]\n"

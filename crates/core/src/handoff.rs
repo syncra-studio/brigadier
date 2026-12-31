@@ -77,6 +77,8 @@ struct Past {
     checked: std::collections::HashSet<usize>,
     /// Steps whose side effect can't be known statically (`python3`, `node`, etc.).
     uncertain: std::collections::HashSet<usize>,
+    /// Compact label of the changing or uncertain part(s) of a multi-part shell step, by entry index.
+    step_summary: std::collections::HashMap<usize, String>,
 }
 
 fn past(spec: &Spec) -> io::Result<Past> {
@@ -293,7 +295,11 @@ fn past(spec: &Spec) -> io::Result<Past> {
             }
             if entry.is_some() {
                 let idx = merge.unwrap_or(before);
-                match shell::effect(item) {
+                let (eff, sum) = shell::classify(item);
+                if let Some(s) = sum {
+                    p.step_summary.insert(idx, s);
+                }
+                match eff {
                     shell::Effect::Changed => {
                         p.changed.insert(idx);
                     }

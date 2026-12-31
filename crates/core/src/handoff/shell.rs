@@ -82,14 +82,14 @@ fn command_start(w: &[String]) -> Option<usize> {
     None
 }
 
-/// Recursively collects `(raw_part, command_words, has_writes)` across pipes, chains, subshells,
+/// Recursively collects `(raw_part, command_words, writes)` across pipes, chains, subshells,
 /// and `sh|bash|zsh -c|-lc` scripts without losing spaces inside quoted paths.
-fn collect_parts(command: &str, out: &mut Vec<(String, Vec<String>, bool)>) {
+fn collect_parts(command: &str, out: &mut Vec<(String, Vec<String>, Vec<String>)>) {
     for p in parts(command) {
-        let (text, writes) = (p.text.trim(), !p.writes.is_empty());
+        let (text, writes) = (p.text.trim(), p.writes);
         if let Some(group) = text.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-            if writes {
-                out.push((text.into(), vec![], true));
+            if !writes.is_empty() {
+                out.push((String::new(), vec![], writes));
             }
             collect_parts(group, out);
             continue;
@@ -101,16 +101,27 @@ fn collect_parts(command: &str, out: &mut Vec<(String, Vec<String>, bool)>) {
                 && matches!(basename(&tail[0]), "sh" | "bash" | "zsh")
                 && matches!(tail[1].as_str(), "-c" | "-lc")
             {
-                if writes {
-                    out.push((text.into(), vec![], true));
+                if !writes.is_empty() {
+                    out.push((String::new(), vec![], writes));
                 }
                 collect_parts(&tail[2], out);
                 continue;
             }
             out.push((text.into(), tail.to_vec(), writes));
-        } else if !text.is_empty() || writes {
+        } else if !text.is_empty() || !writes.is_empty() {
             out.push((text.into(), vec![], writes));
         }
+    }
+}
+
+fn part_label(raw: &str, writes: &[String]) -> String {
+    let base = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if writes.is_empty() {
+        base
+    } else if base.is_empty() {
+        format!("> {}", writes.join(" "))
+    } else {
+        format!("{base} > {}", writes.join(" "))
     }
 }
 
@@ -320,35 +331,68 @@ fn part_effect(raw: &str, ws: &[String], writes: bool) -> Effect {
     }
 }
 
-/// Classifies a logged tool step into `Look`, `Check`, `Changed`, or `Uncertain`.
-pub(super) fn effect(item: &serde_json::Value) -> Effect {
-    let ran = [&item["command"], &item["input"]];
-    let ran = ran.iter().find_map(|v| v.as_str()).unwrap_or("");
+/// Classifies a logged tool step into `(Effect, summary_of_matching_parts)` so multi-line or
+/// chained shell commands name the actual changing or uncertain part(s) in `## Next` rather than
+/// printing a leading read-only `cd` or `grep`.
+pub(super) fn classify(item: &serde_json::Value) -> (Effect, Option<String>) {
+    let cmd = item["command"].as_str().unwrap_or("");
+    let inp = item["input"].as_str().unwrap_or("");
+    let ran = if !cmd.is_empty() { cmd } else { inp };
     match item["step"].as_str() {
-        Some("edit") => Effect::Changed,
-        Some("read" | "search" | "list" | "glob" | "grep") => Effect::Look,
+        Some("edit") => {
+            let sum = (!cmd.is_empty() && cmd != inp)
+                .then(|| command_classify(cmd))
+                .and_then(|(e, s)| (e == Effect::Changed).then_some(s).flatten());
+            (Effect::Changed, sum)
+        }
+        Some("read" | "search" | "list" | "glob" | "grep") => (Effect::Look, None),
         Some("run") => {
             if !checks(ran).is_empty() || crate::fold::runs::tests_or_builds(ran) {
-                return Effect::Check;
+                return (Effect::Check, None);
             }
-            command_effect(ran)
+            command_classify(ran)
         }
-        _ => Effect::Look,
+        _ => (Effect::Look, None),
     }
 }
 
-/// Classifies a raw shell command string across all its parts.
-pub(super) fn command_effect(ran: &str) -> Effect {
+/// Classifies a raw shell command string across all its parts, returning its worst effect and a
+/// compact summary of the parts that triggered `Changed` or `Uncertain`.
+fn command_classify(ran: &str) -> (Effect, Option<String>) {
     let mut list = Vec::new();
     collect_parts(ran, &mut list);
     let mut worst = Effect::Look;
+    let mut changed = Vec::new();
+    let mut uncertain = Vec::new();
     for (raw, ws, writes) in &list {
-        match part_effect(raw, ws, *writes) {
-            Effect::Changed => return Effect::Changed,
-            Effect::Check => worst = Effect::Check,
-            Effect::Uncertain if worst == Effect::Look => worst = Effect::Uncertain,
+        let eff = part_effect(raw, ws, !writes.is_empty());
+        match eff {
+            Effect::Changed => {
+                worst = Effect::Changed;
+                let lbl = part_label(raw, writes);
+                if !lbl.is_empty() {
+                    changed.push(lbl);
+                }
+            }
+            Effect::Check if worst != Effect::Changed => worst = Effect::Check,
+            Effect::Uncertain => {
+                if worst == Effect::Look {
+                    worst = Effect::Uncertain;
+                }
+                let lbl = part_label(raw, writes);
+                if !lbl.is_empty() {
+                    uncertain.push(lbl);
+                }
+            }
             _ => {}
         }
     }
-    worst
+    let summary = match worst {
+        Effect::Changed if !changed.is_empty() => Some(super::text::head(&changed.join("; "), 140)),
+        Effect::Uncertain if !uncertain.is_empty() => {
+            Some(super::text::head(&uncertain.join("; "), 140))
+        }
+        _ => None,
+    };
+    (worst, summary)
 }
