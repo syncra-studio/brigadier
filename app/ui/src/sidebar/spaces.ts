@@ -1,13 +1,14 @@
 import { useMemo } from "react";
 
 import { showToast } from "../components/toast";
-import { type Project, type Row, useDaemonProjects, useDaemonSpaces } from "../daemon";
+import { type Project, type Row, useDaemonProjects, useDaemonSpaces, view } from "../daemon";
 import { run, store } from "../onboarding/api";
 import { setSpaceHere, spaceHere } from "./here";
 import { deleteTarget, nextProjectTint, placing } from "../../../shared/sidebar";
 import { type LivePull, PULL_PREFS } from "../../../shared/live-folders";
 import { pullCommands } from "../../../shared/live-pulls";
 import { FIRST_SPACE, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
+import type { Split } from "../../../shared/splits";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -38,6 +39,7 @@ export const change = (args: string[], what: SpaceChange, failed: string): Promi
 const ONE: Space[] = [FIRST_SPACE];
 const NONE: Folder[] = [];
 const NO_PREFS: Record<string, PullFolderPrefs> = {};
+const NO_SPLITS: Split[] = [];
 
 /** A chat as far as where it is goes. */
 type Placed = Pick<Row, "id" | "project" | "space" | "within">;
@@ -48,6 +50,8 @@ export type Spaces = {
   folders: Folder[];
   /** The pull requests folders' filters and dismissed ones (shared/spaces.ts). */
   pullPrefs: Record<string, PullFolderPrefs>;
+  /** The chats shown side by side (shared/splits.ts). */
+  splits: Split[];
   /** Where a project shows, or a chat (its project's space, a loose chat's own). */
   ofProject: (project: Project) => string;
   ofRow: (row: Placed) => string;
@@ -55,24 +59,28 @@ export type Spaces = {
   within: (row: Placed) => string | null;
 };
 
+/** The splits as they show now, outside React. */
+export const splitsNow = (): Split[] => pendingSpaces({ spaces: view.spaces ?? ONE, folders: view.folders ?? NONE, splits: view.splits }, changes.get()).splits ?? NO_SPLITS;
+
 export function useSpaces(): Spaces {
-  const { spaces, folders, pullPrefs = NO_PREFS } = useDaemonSpaces();
+  const { spaces, folders, pullPrefs = NO_PREFS, splits = NO_SPLITS } = useDaemonSpaces();
   const projects = useDaemonProjects();
   const pending = changes.use();
   const opened = openLive.use();
   return useMemo(() => {
-    const { spaces: list, folders: held, pullPrefs: pulls = NO_PREFS, at, moved, folded, within } = pendingSpaces({ spaces: spaces?.length ? spaces : ONE, folders: folders ?? NONE, pullPrefs }, pending);
+    const { spaces: list, folders: held, pullPrefs: pulls = NO_PREFS, splits: side = NO_SPLITS, at, moved, folded, within } = pendingSpaces({ spaces: spaces?.length ? spaces : ONE, folders: folders ?? NONE, pullPrefs, splits }, pending);
     const { ofProject, ofRow } = placing(list, projects, at, moved);
     return {
       list,
       folders: held.map((each) => (each.live ? { ...each, open: opened.includes(each.id) } : each)),
       pullPrefs: pulls,
+      splits: side,
       ofProject,
       ofRow,
       folded: (project) => folded[project.id] ?? Boolean(project.folded),
       within: (row) => (row.id in within ? within[row.id]! : (row.within ?? null)),
     };
-  }, [spaces, folders, pullPrefs, projects, pending, opened]);
+  }, [spaces, folders, pullPrefs, splits, projects, pending, opened]);
 }
 
 /** A new space in the settings panel, before it's made: Create adds it with the projects picked; leaving it, it goes. */

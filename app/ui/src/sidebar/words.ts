@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 
 import type { Row } from "../daemon";
 
@@ -75,4 +75,11 @@ export function sameSidebarRow(a: SessionRow, b: SessionRow): boolean {
   let other = 0;
   for (const key of Object.keys(rhs)) if (key !== "updated" && key !== "items") other++;
   return seen === other;
+}
+
+/** `row`, the same object while it draws the same. */
+export function useSameRow(row: SessionRow | undefined): SessionRow | undefined {
+  const last = useRef(row);
+  if (!row || !last.current || !sameSidebarRow(last.current, row)) last.current = row;
+  return last.current;
 }

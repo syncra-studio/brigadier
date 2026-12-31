@@ -197,6 +197,9 @@ export function openThreads(ids: readonly string[], last: string): void {
 /** Opens a session's thread, or asks again for one that failed; the last one's rows go at once, so no other session flashes in. */
 export const openThread = (id: string): void => (opened.has(id) ? (follow(id), tell()) : openThreads([id], id));
 
+/** Whether `id` is in a split on screen without being the one last used: what the window does isn't its. */
+export const resting = (id: string): boolean => front !== id && opened.has(id);
+
 /** A new connection: each snapshot reaches the rows it still shows, so a place far up stays put [D537]. */
 export const followOpen = (): void => opened.forEach((open) => watch(open, reachOf(open.session)));
 
