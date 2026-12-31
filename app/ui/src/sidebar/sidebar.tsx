@@ -432,7 +432,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
             draft={draft?.id ?? null}
             active={active}
             onSpace={pickSpace}
-            onNewSpace={makeSpace}
             onChat={(id, to) => {
               const held = shown?.find((each) => each.id === id);
               if (!held) return undefined;
