@@ -26,7 +26,7 @@ pub(crate) fn shown_entry(data: &Path, id: &str, e: &Entry, full_steps: bool) ->
         0 => String::new(),
         ts => format!(" · {}", when(ts)),
     };
-    if !full_steps && matches!(e.from, "tool" | "error") {
+    if !full_steps && matches!(e.from, "tool" | "output" | "error") {
         let flat = e.text.split_whitespace().collect::<Vec<_>>().join(" ");
         let preview = match flat.char_indices().nth(140) {
             Some((cut, _)) => format!("{}…", &flat[..cut]),

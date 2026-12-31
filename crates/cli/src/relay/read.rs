@@ -120,7 +120,7 @@ pub(crate) fn read(
                 && before_slice
                     .iter()
                     .chain(after_slice)
-                    .any(|e| matches!(e.from, "tool" | "error"));
+                    .any(|e| matches!(e.from, "tool" | "output" | "error"));
             let hint = if any_step {
                 "; --steps for full tool steps"
             } else {
