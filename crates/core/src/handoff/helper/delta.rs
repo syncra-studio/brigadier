@@ -287,3 +287,57 @@ pub(super) fn section(
     }
     out
 }
+
+/// Resolves verified superseded user messages (`old_at -> new_at`): omits a user message ONLY when
+/// EVERY piece of it is superseded by a strictly newer user message that itself stays shown.
+pub(super) fn verified_superseded(
+    superseded: &[(String, String)],
+    pieces: &[Piece],
+    msgs: &[Msg],
+    id_map: &HashMap<&str, usize>,
+) -> HashMap<String, String> {
+    let mut by_piece: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (old_id, new_id) in superseded {
+        if let (Some(&oi), Some(&ni)) = (id_map.get(old_id.as_str()), id_map.get(new_id.as_str()))
+            && msgs[pieces[oi].msg].from == "user"
+            && msgs[pieces[ni].msg].from == "user"
+            && pieces[ni].msg > pieces[oi].msg
+        {
+            by_piece.entry(oi).or_default().push(pieces[ni].msg);
+        }
+    }
+    let mut msg_pieces: Vec<Vec<usize>> = vec![vec![]; msgs.len()];
+    for (pi, p) in pieces.iter().enumerate() {
+        msg_pieces[p.msg].push(pi);
+    }
+    let mut rep_msg: HashMap<usize, usize> = HashMap::new();
+    for mi in (0..msgs.len()).rev() {
+        if msgs[mi].from != "user" || msg_pieces[mi].is_empty() {
+            continue;
+        }
+        let mut newest_shown = None;
+        let all_covered = msg_pieces[mi].iter().all(|pi| {
+            by_piece.get(pi).is_some_and(|cands| {
+                cands.iter().any(|&nm| {
+                    let mut target = nm;
+                    while let Some(&next) = rep_msg.get(&target) {
+                        target = next;
+                    }
+                    if target > mi {
+                        newest_shown = Some(newest_shown.map_or(target, |x: usize| x.max(target)));
+                        true
+                    } else {
+                        false
+                    }
+                })
+            })
+        });
+        if all_covered && let Some(target) = newest_shown {
+            rep_msg.insert(mi, target);
+        }
+    }
+    rep_msg
+        .into_iter()
+        .map(|(old_m, new_m)| (msgs[old_m].at.clone(), msgs[new_m].at.clone()))
+        .collect()
+}

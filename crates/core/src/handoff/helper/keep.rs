@@ -352,68 +352,24 @@ pub(super) fn run_regime1(
     let room = crate::handoff::room::room(spec, f, a.name(), to_model, after);
     let hard_room = crate::handoff::room::hard_room(spec, f, a.name(), to_model, after);
 
-    // Only if Section 1 hit or exceeded `hard_room`: omit user messages ONLY when EVERY piece of
-    // that message is superseded by a strictly newer user message that is itself shown (printed
-    // with one explicit pointer line in Section 1). Never drop user messages just because a small
-    // helper omitted them — if still over `hard_room`, water-fill with explicit inline signs.
+    // Only when Section 1 whole (with pastes already shrunk) exceeds `hard_room` by size alone:
+    // replace user messages ONLY when EVERY piece is superseded by a strictly newer shown message
+    // (printed with one explicit pointer line), then water-fill with inline signs if still over.
     let mut before_owned = before_s.to_string();
-    let s1_cut =
-        before_s.contains("...[truncated ") || before_s.contains("...[pasted text truncated ");
-    if (s1_cut || tokens(&before_owned) + tokens(history_s) > hard_room)
+    if !idx.superseded.is_empty()
         && let Some(s1_pos) = before_s.find("\n=== 1. ")
     {
         let preamble = &before_s[..s1_pos];
-        let mut by_piece: HashMap<usize, Vec<usize>> = HashMap::new();
-        for (old_id, new_id) in &idx.superseded {
-            if let (Some(&oi), Some(&ni)) =
-                (id_map.get(old_id.as_str()), id_map.get(new_id.as_str()))
-                && msgs[pieces[oi].msg].from == "user"
-                && msgs[pieces[ni].msg].from == "user"
-                && pieces[ni].msg > pieces[oi].msg
-            {
-                by_piece.entry(oi).or_default().push(pieces[ni].msg);
-            }
-        }
-        let mut msg_pieces: Vec<Vec<usize>> = vec![vec![]; msgs.len()];
-        for (pi, p) in pieces.iter().enumerate() {
-            msg_pieces[p.msg].push(pi);
-        }
-        // Resolve newest-to-oldest so we only replace with a strictly newer message that stays shown.
-        let mut rep_msg: HashMap<usize, usize> = HashMap::new();
-        for mi in (0..msgs.len()).rev() {
-            if msgs[mi].from != "user" || msg_pieces[mi].is_empty() {
-                continue;
-            }
-            let mut newest_shown = None;
-            let all_covered = msg_pieces[mi].iter().all(|pi| {
-                by_piece.get(pi).is_some_and(|cands| {
-                    cands.iter().any(|&nm| {
-                        let mut target = nm;
-                        while let Some(&next) = rep_msg.get(&target) {
-                            target = next;
-                        }
-                        if target > mi {
-                            newest_shown =
-                                Some(newest_shown.map_or(target, |x: usize| x.max(target)));
-                            true
-                        } else {
-                            false
-                        }
-                    })
-                })
-            });
-            if all_covered && let Some(target) = newest_shown {
-                rep_msg.insert(mi, target);
-            }
-        }
-        let sup_map: HashMap<String, String> = rep_msg
-            .into_iter()
-            .map(|(old_m, new_m)| (msgs[old_m].at.clone(), msgs[new_m].at.clone()))
-            .collect();
-        if !sup_map.is_empty() {
-            let budget = hard_room.saturating_sub(tokens(preamble) + tokens(history_s));
-            if let Ok(rebuilt) = crate::handoff::section1(spec, &sup_map, Some(budget)) {
-                before_owned = format!("{preamble}{rebuilt}");
+        let empty = HashMap::new();
+        if let Ok(full_s1) = crate::handoff::section1(spec, &empty, None)
+            && tokens(preamble) + tokens(&full_s1) + tokens(history_s) > hard_room
+        {
+            let sup_map = super::delta::verified_superseded(&idx.superseded, pieces, msgs, &id_map);
+            if !sup_map.is_empty() {
+                let budget = hard_room.saturating_sub(tokens(preamble) + tokens(history_s));
+                if let Ok(rebuilt) = crate::handoff::section1(spec, &sup_map, Some(budget)) {
+                    before_owned = format!("{preamble}{rebuilt}");
+                }
             }
         }
     }
