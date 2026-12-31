@@ -6,10 +6,12 @@ import { peek } from "../browser/peek";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch, Minus, SettingsCog, Sidebar, SidebarFloatingLeft, X } from "../icons";
 import { openSearch } from "../palette/palette";
+import { openSettings } from "../settings/shell";
 import { isOpen, panel, stepBack } from "../settings-panel/store";
 import { keysOf, matches } from "../shortcuts";
+import { StatusButton } from "../sidebar/foot-menus";
 import { draftSpace } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { trailBlocked } from "./close-sheets";
@@ -74,7 +76,7 @@ const LIGHTS_X = 16;
 
 /**
  * Back and Forward right after the traffic lights by their buttons, keys, mouse buttons and menu items, then the sidebar
- * toggle, on every page with the sidebar shown or hidden, and Search after them while it's hidden; the pair walks the
+ * toggle, on every page with the sidebar shown or hidden, and Search and Settings after them while it's hidden; the pair walks the
  * one trail of all the app shows (history.ts) [D926 D265 D297]. The toggle shows or hides the sidebar [D67].
  */
 export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] | undefined }) {
@@ -219,7 +221,7 @@ export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: str
       clearTimeout(rest);
     };
   }, []);
-  // The toggle, then Back and Forward (our arrows [D217], uB9LC), Settings too [D254 D265]; hidden, Search in the strip's look [D297].
+  // The toggle, then Back and Forward (our arrows [D217], uB9LC), Settings too [D254 D265]; hidden, Search and Settings in the strip's look [D297]; last, always, the usage bulb.
   return (
     <>
       {/* Outside #root, which is cut away over a tab's page (browser/hole.ts), and over a page's sheet. */}
@@ -247,6 +249,12 @@ export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: str
               <MagnifyingGlassSearch />
             </TooltipIconButton>
           </span>
+          <span inert={open} className="titlebar-search app-no-drag flex shrink-0">
+            <TooltipIconButton look="strip" tooltip="Settings" shortcut={keysOf("settings")[0]} onClick={() => openSettings("general")}>
+              <SettingsCog />
+            </TooltipIconButton>
+          </span>
+          <StatusButton />
         </TitlebarTips>
       </div>
     </>

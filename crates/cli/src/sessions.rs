@@ -109,15 +109,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let history = fold::repeats(history);
             return Ok(json!({"ok": true, "history": history}));
         }
-        // `jobs <id> servers`: the local servers its steps printed, while a job its turns left runs, and
-        // its terminals, while their shell runs [D508, D315].
-        "jobs" if arg(args, 2)? == "servers" => {
-            let f = core::fold(&spec.dir, true)?;
-            let left = fold::live(&f.fold, fold::Owner::Alive, &spec.dir, &procs::all()).left;
-            let shells = crate::tabs::terminal::printed(data, id);
-            let servers = servers::of(&spec.dir, !left.is_empty(), shells);
-            return Ok(json!({"ok": true, "servers": servers}));
-        }
         // `jobs <id> stop <pid> <start_us> [--copy <data>]`: one process tree its turns left running, or a
         // test copy's every one [D105].
         "jobs" => {

@@ -260,12 +260,13 @@ export function openTab(owner: string, kind: TabKind, target?: string, id = `t-$
  *  another note picked in its list, or a new schedule's, for the one it made, or a file's, for the one before it); one
  *  already open comes to the front instead; a browser with the page typed in it, or back to a New tab. */
 export function replaceTab(owner: string, id: string, kind: TabKind, target?: string): void {
+  const made = kind === "terminal" ? Date.now() : undefined;
   act(owner, {
     args: ["replace", id, kind, ...(target === undefined ? [] : [target])],
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, kind === "browser" ? undefined : target));
       if (same) return { ...now, active: same.id };
-      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "browser" && kind === "new") || (tab.kind === kind && ["note", "file", "run"].includes(kind)))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, target, line: undefined } : tab)), active: id } : now;
+      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "browser" && kind === "new") || (tab.kind === kind && ["note", "file", "run"].includes(kind)))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, target, line: undefined, made } : tab)), active: id } : now;
     },
   });
 }

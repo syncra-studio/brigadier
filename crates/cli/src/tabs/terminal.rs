@@ -212,17 +212,6 @@ fn held(data: &Path) -> (HashSet<String>, HashSet<String>) {
     (held, retired)
 }
 
-/// What each of `owner`'s terminals printed lately, while its shell runs: for Local servers [repo D508].
-pub(crate) fn printed(data: &Path, owner: &str) -> Vec<String> {
-    // Its `!` commands too: a dev server run with `!` [D316].
-    let mut ids = terminals(data, owner);
-    ids.extend(agent::commands(data, owner));
-    let ids = ids.into_iter().map(|t| format!("{TERM}{t}"));
-    ids.filter(|id| live(data, id))
-        .map(|id| String::from_utf8_lossy(&tail(&core::session_dir(data, &id), 256 << 10)).into())
-        .collect()
-}
-
 /// Whether a shell of `owner`'s may run now: a terminal tab's, or a `!` command's. A host that
 /// doesn't answer may still run its shell.
 pub(crate) fn running(data: &Path, owner: &str) -> bool {

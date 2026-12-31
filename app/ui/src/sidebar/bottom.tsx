@@ -1,16 +1,17 @@
 import { useRef, useState } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { Kbd } from "../components/kbd";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
 import { newChat } from "../home/start";
-import { ChatCompose, ExternalLink, FolderOpen, Plus, StickyNote } from "../icons";
+import { ChatCompose, ExternalLink, FolderOpen, Plus, SettingsCog, StickyNote } from "../icons";
 import { SquarePlus } from "../icons/note";
 import { Clock } from "../icons/source";
 import { newSchedule } from "../scheduled/route";
 import { openAddProject } from "../projects/store";
 import { newNote } from "../notes/route";
+import { openSettings } from "../settings/shell";
 import { keysOf } from "../shortcuts";
-import { StatusButton } from "./foot-menus";
 import { UpdatePill } from "./update-pill";
 import { useUpdates } from "./updates";
 import { NewFolderItem } from "./folders";
@@ -21,7 +22,7 @@ import { newFolder } from "./spaces";
 import type { Space as UserSpace } from "../../../shared/spaces";
 
 /*
- * The sidebar's foot, one stationary row floating over the list's bottom: Keep awake and Usage on the left, the spaces
+ * The sidebar's foot, one stationary row floating over the list's bottom: Settings on the left, the spaces
  * as centred icons, then + with what it makes. While there's an update, one pill floats above the row without
  * shifting it.
  */
@@ -115,7 +116,15 @@ export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace
   return (
     <div data-float={waiting || undefined} className="sidebar-foot flex h-13.5 items-center pb-1">
       <UpdatePill updates={updates} />
-      <StatusButton />
+      <Tooltip>
+        <TooltipTrigger render={<button type="button" aria-label="Settings" className="sidebar-foot-button" onClick={() => openSettings("general")} />}>
+          <SettingsCog />
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start">
+          Settings
+          <Kbd>{keysOf("settings")[0]}</Kbd>
+        </TooltipContent>
+      </Tooltip>
       <FootSpaces {...props} />
       <PlusMenu space={space} hidden={fresh} onNewSpace={onNewSpace} />
     </div>
