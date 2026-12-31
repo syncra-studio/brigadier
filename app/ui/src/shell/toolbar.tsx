@@ -8,9 +8,7 @@ import { useRow } from "../daemon";
 import { useViews } from "../device/views";
 import { justStarted } from "../home/start";
 import { FolderOpen, Phone, Tasks } from "../icons";
-import { Settings } from "../icons/sidebar";
 import type { PanelView } from "../panel/memory";
-import { openSettings } from "../settings/shell";
 import { keysOf } from "../shortcuts";
 import { toggleSide, useSide } from "./right-panel";
 import { useCardToggle, useHasSummary } from "./summary-pane";
@@ -55,7 +53,7 @@ function SummaryButton({ owner }: { owner: string }) {
  * New chat before its first message, nor an archived one), then the files in a project, a line after the phone when
  * more follows. The summary shows in the chat's own pane (summary-pane.tsx); the device and the files take turns at the
  * side (right-panel.tsx toggleSide). The chat's "…" is on its tab (chat-tab.tsx) [D200]. What the first message brings
- * fades in; a session that has them shows them at once. Last, always, the gear: Settings, as ⌘, opens it.
+ * fades in; a session that has them shows them at once.
  */
 export function Toolbar({ owner }: { owner: string }) {
   const [fresh] = useState(() => justStarted(owner));
@@ -93,9 +91,6 @@ export function Toolbar({ owner }: { owner: string }) {
           })}
         </div>
       )}
-      <TooltipIconButton look="bar" tooltip="Settings" shortcut={keysOf("settings")[0]} className="app-no-drag" onClick={() => openSettings("general")}>
-        <Settings />
-      </TooltipIconButton>
     </TitlebarTips>
   );
 }

@@ -10,6 +10,7 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch
 import { openSearch } from "../palette/palette";
 import { isOpen, panel, stepBack } from "../settings-panel/store";
 import { keysOf, matches } from "../shortcuts";
+import { StatusButton } from "../sidebar/foot-menus";
 import { draftSpace } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { trailBlocked } from "./close-sheets";
@@ -219,7 +220,7 @@ export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: str
       clearTimeout(rest);
     };
   }, []);
-  // The toggle, then Back and Forward (our arrows [D217], uB9LC), Settings too [D254 D265]; hidden, Search in the strip's look [D297].
+  // The toggle, then Back and Forward (our arrows [D217], uB9LC), Settings too [D254 D265]; hidden, Search in the strip's look [D297]; last, always, the usage bulb.
   return (
     <>
       {/* Outside #root, which is cut away over a tab's page (browser/hole.ts), and over a page's sheet. */}
@@ -247,6 +248,7 @@ export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: str
               <MagnifyingGlassSearch />
             </TooltipIconButton>
           </span>
+          <StatusButton />
         </TitlebarTips>
       </div>
     </>

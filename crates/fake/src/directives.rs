@@ -188,7 +188,7 @@ impl Agent {
                     .spawn();
                 emit(json!({"t": "tool_done", "id": id, "ok": started.is_ok()}));
             }
-            // `server:PORT`: a dev server left running on PORT, its address in the step's output (the New tab's Local servers) [D508].
+            // `server:PORT`: a dev server left running on PORT, its address in the step's output.
             "server" => {
                 self.tools += 1;
                 let id = format!("tl{}-{}", self.tools, now());

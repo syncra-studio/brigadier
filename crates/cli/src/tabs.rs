@@ -343,6 +343,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     || (now.tabs[at].kind == kind
                         && matches!(kind.as_str(), "note" | "schedule" | "run" | FILE)))
             {
+                now.tabs[at].made = (kind == TERMINAL).then(brigadier_frames::log::now_ms);
                 now.tabs[at].kind = kind;
                 now.tabs[at].target = target;
                 now.tabs[at].title = None;
