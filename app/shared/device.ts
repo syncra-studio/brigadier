@@ -366,10 +366,10 @@ export const DEVICE_WORDS = {
 
 export const SIMULATOR_WORDS = {
   title: "Simulators",
-  description: "iOS Simulators and Android emulators in a chat's Device tab, for you and its agents.",
+  description: "iOS Simulators and Android emulators in a chat's Simulators tab, for you and its agents.",
   gets: "What you get",
   getsRows: [
-    ["iPhone and iPad simulators", "Start one and watch it in the chat's Device tab"],
+    ["iPhone and iPad simulators", "Start one and watch it in the chat's Simulators tab"],
     ["Android emulators", "Add the Android SDK here once it's installed"],
     ["Agents can drive them", "Tap, type, change conditions and read logs"],
   ] as const,

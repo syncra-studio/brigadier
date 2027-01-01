@@ -3044,6 +3044,17 @@
     }
   }
 }
+/* The app's settings: their nav beside the page, or over it in a narrow window. */
+.settings-split {
+  @container (width >= 40rem) {
+    flex-direction: row;
+    > nav {
+      width: calc(var(--spacing) * 62);
+      max-height: none;
+      border-inline-end-width: 1px;
+    }
+  }
+}
 /* A space's projects, what each uses beside it: two columns, one with a single thing to pick, none with neither. */
 .projects-grid {
   display: grid;
@@ -3203,7 +3214,11 @@
     border-color: #ffffff;
     background-color: #ffffff;
   }
-  & .settings-sheet {
+  & .settings-split [data-slot="settings-card"] {
+    border-color: transparent;
+  }
+  & .settings-sheet,
+  & .settings-split [data-slot="settings-card"] {
     background-color: #ffffff;
     box-shadow: var(--shadow-raised);
   }

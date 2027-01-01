@@ -226,8 +226,8 @@ export function AppSettings({ route }: { route: string }) {
       <div className="settings-top shrink-0 px-4.5">
         <Crumbs title="Settings" steps={inside ? [{ name: label, onOpen: () => openSettings(id) }, { name: inside }] : [{ name: label }]} />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col @xl:flex-row">
-        <nav aria-label="Settings" className="flex max-h-2/5 shrink-0 flex-col gap-2 px-2.5 pb-2.5 @xl:max-h-none @xl:w-62 @xl:border-e @xl:border-divider">
+      <div className="settings-split flex min-h-0 flex-1 flex-col">
+        <nav aria-label="Settings" className="flex max-h-2/5 shrink-0 flex-col gap-2 border-divider px-2.5 pb-2.5">
           <SettingsNav current={route} />
         </nav>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
