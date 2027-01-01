@@ -6,6 +6,7 @@ import { onNoteChange, runNote, useNoteChanges, useNoteRefresh } from "../note/r
 import { daemonRun, failure } from "../session/composer";
 import { allTabs, closeTab, HOME, moveTab, openTab, tabsOf } from "../shell/tab-store";
 import { dropNotePin } from "../sidebar/pin-store";
+import { useProjects } from "../projects/projects";
 import { type Listed, UNTITLED_NOTE } from "../../../shared/notes";
 import { deletedNotes, unkept } from "./route";
 
@@ -63,6 +64,15 @@ function fetchProject(project: string): void {
 /** Reads `projects`' lists again, after one failed. */
 export const readNotes = (projects: string[]) => projects.forEach(fetchProject);
 
+/** Reads each project's list once Rust is there, so Notes opens with its rows. */
+export function useNotesFromRust(): void {
+  const { daemon } = useDaemonStatus();
+  const projects = useProjects();
+  useEffect(() => {
+    if (daemon && projects) readNotes([...projects.filter((each) => !each.pending).map((each) => each.id), NONE].filter((id) => !buckets.has(id) && !inFlight.has(id)));
+  }, [daemon, projects]);
+}
+
 /** Shows `note` in project `to` at once; the lists are read again when the move lands or not. */
 function showMoved(note: string, to: string): void {
   const row = [...buckets.values()].flatMap((each) => each.rows).find((each) => each.id === note);
@@ -75,12 +85,11 @@ function showMoved(note: string, to: string): void {
 }
 
 // For the app's lifetime, lists on screen or not: a note changed on Home is its project's, one changed in a session may
-// be any's. A list showing (or being read) is read again; one that isn't is forgotten, so it never comes back stale.
+// be any's. A list showing (or being read) is read again now; any other keeps its rows until it shows, and is read then.
 onNoteChange(({ note, project, owner, to }) => {
   if (to !== undefined) return showMoved(note, to);
   for (const each of owner === HOME ? [project ?? NONE] : new Set([...buckets.keys(), ...inFlight.keys()])) {
     if (storeListeners.size > 0 || inFlight.has(each)) fetchProject(each);
-    else buckets.delete(each);
   }
 });
 

@@ -11,8 +11,11 @@ import { TooltipProvider } from "./components/tooltip";
 import { useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThreadStatus, view } from "./daemon";
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
+import { useNotesFromRust } from "./notes/nav";
+import { NotesPage } from "./notes/page";
 import { newNote, notesPageOf, openNote, openNotes } from "./notes/route";
 import { newSchedule, openScheduled, scheduledPageOf, takeRun } from "./scheduled/route";
+import { ScheduledPage } from "./scheduled/page";
 import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
@@ -65,10 +68,8 @@ import "./theme.css";
 window.postMessage("daemon-port-ready", window.location.origin);
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-const PAGE_VIEWS = {
-  notes: lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage }))),
-  scheduled: lazy(() => import("./scheduled/page").then((m) => ({ default: m.ScheduledPage }))),
-} satisfies Record<Page, unknown>;
+// Never lazy: they open at once, the first time too.
+const PAGE_VIEWS = { notes: NotesPage, scheduled: ScheduledPage } satisfies Record<Page, unknown>;
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
@@ -135,6 +136,7 @@ function Live({ children }: { children: ReactNode }) {
   useDeviceWindows();
   // The schedules, for their page and the sidebar's Clock on the chats their runs started.
   useScheduledFromRust();
+  useNotesFromRust();
   useFreshAccounts(useDaemonUsage());
   // Notices and the Dock badge for the app's lifetime [D200, D2012].
   useNotices(useOnScreen(splitOf(splits, open), useChatInFront()));
@@ -434,9 +436,7 @@ function AppPage({ page }: { page: Page }) {
   const View = PAGE_VIEWS[page];
   return (
     <TabbedMain owner={owner}>
-      <Suspense fallback={null}>
-        <View active={active} />
-      </Suspense>
+      <View active={active} />
     </TabbedMain>
   );
 }

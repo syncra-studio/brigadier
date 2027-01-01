@@ -77,7 +77,7 @@ export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active
   return (
     <TabbedMain owner={id} shown={active}>
       <section aria-label={brief ? `${brief.name}${run ? `, ${runTime(run.at)}` : ""}` : W.runs} className="@container/run flex min-h-0 flex-1 flex-col">
-        <div className="flex min-h-0 flex-1 flex-col px-16 pt-6 motion-safe:animate-fade-in @max-settings/run:px-6 @max-settings/run:pt-3">
+        <div className="flex min-h-0 flex-1 flex-col px-16 pt-6 @max-settings/run:px-6 @max-settings/run:pt-3">
           <div className="-mx-3 flex h-8 shrink-0 items-center justify-end gap-1">
             {brief && (
               <div className="me-auto hidden min-w-0 @max-settings/run:flex">
