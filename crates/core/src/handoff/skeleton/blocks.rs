@@ -1,6 +1,52 @@
 //! Message text helpers shared by Decisions and `brigadier now`.
 
 use crate::archive::Entry;
+use serde_json::Value;
+use std::borrow::Cow;
+
+/// Strips styling-only lines from `kind == "pick"` parts on `item` for `brigadier now`, leaving
+/// plain user words, pick notes, crop paths, and non-pick parts untouched.
+pub(in crate::handoff) fn slim_picks(item: &Value) -> Cow<'_, Value> {
+    let has_pick = item["kind"] == "input"
+        && item["parts"]["parts"]
+            .as_array()
+            .is_some_and(|ps| ps.iter().any(|p| p["kind"] == "pick"));
+    if !has_pick {
+        return Cow::Borrowed(item);
+    }
+    let mut slim = item.clone();
+    if let Some(parts) = slim["parts"]["parts"].as_array_mut() {
+        for part in parts.iter_mut().filter(|p| p["kind"] == "pick") {
+            if let Some(text) = part["text"].as_str() {
+                part["text"] = slim_pick_text(text).into();
+            }
+        }
+    }
+    Cow::Owned(slim)
+}
+
+fn slim_pick_text(text: &str) -> String {
+    let is_clutter = |l: &str| {
+        l.starts_with("- DOM path: ")
+            || l.starts_with("- box: ")
+            || l.starts_with("- page theme: ")
+            || l == "- styles:"
+            || l.starts_with("- styles: ")
+            || l == "- styled by:"
+            || l.starts_with("- styled by: ")
+    };
+    let mut kept = Vec::new();
+    let mut dropping = false;
+    for line in text.lines() {
+        if line.starts_with("- ") {
+            dropping = is_clutter(line);
+        }
+        if !dropping {
+            kept.push(line);
+        }
+    }
+    kept.join("\n")
+}
 
 /// An entry's words with each text it pasted after them, so a paste-only message isn't blank.
 pub(in crate::handoff) fn words(dir: &std::path::Path, e: &Entry) -> String {
