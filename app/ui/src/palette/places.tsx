@@ -14,11 +14,11 @@ import type { Project } from "../projects/projects";
 import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
 import { runTabTitle } from "../scheduled/tab";
-import { openProject, openSpace } from "../settings-panel/store";
+import { closePanel, openProject, openSpace, viewAt } from "../settings-panel/store";
 import { SETTINGS_PAGES } from "../settings/pages";
 import { isModOn, PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
-import { modStyle, openExtensions, setCapsView } from "../settings/plugins-nav";
-import { openSettings, openSettingsRoute } from "../settings/shell";
+import { modStyle, openExtensions } from "../settings/plugins-nav";
+import { openSettings } from "../settings/shell";
 import { closeSheets } from "../shell/close-sheets";
 import { TabIcon, tabName } from "../shell/other-tab";
 export { closeSheets };
@@ -77,9 +77,13 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
 
   const openFolder = (folder: (typeof spaces.folders)[number]) => {
     // Its space, with it and the folders it's in open, as its tile opens it.
-    setSpaceHere(folder.space);
+    // Settings have their list in the sessions' place: left for that space's last chat.
+    const covered = viewAt(window.location.hash)?.kind === "settings";
+    (covered ? goSpace : setSpaceHere)(folder.space);
     for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) unfold(at, true);
-    showSidebar();
+    if (!covered) return showSidebar();
+    addEventListener("hashchange", () => requestAnimationFrame(showSidebar), { once: true });
+    closePanel();
   };
 
   // Home's tabs are kept by its project, a chat's by the chat; a pull request's review draft has no place to open.
@@ -114,7 +118,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     return { id: `pr:${url}`, title: title ? `${title} ${number}` : name, also: `${name} pull request pr`, icon: <PullRequestOpen />, place: "Pull request", typed: true, run: () => openPrInPeek(url) };
   };
 
-  const extension = (id: string, title: string, icon: ReactNode, also: string): Place => ({ id: `extension:${id}`, title, also, icon, place: "Extensions", typed: true, run: () => openSettingsRoute(`plugins/${encodeURIComponent(id)}`) });
+  const extension = (id: string, title: string, icon: ReactNode, also: string): Place => ({ id: `extension:${id}`, title, also, icon, place: "Extensions", typed: true, run: () => openExtensions(id) });
   const skill = <NavBadge icon={ToolsSkills} tone="bg-group-orange" />;
   const server = <NavBadge icon={Mcp} tone="bg-group-purple" />;
 
@@ -175,9 +179,9 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
       };
     }),
     ...(schedules ?? []).filter((each) => !each.archived).map((each) => ({ id: `schedule:${each.id}`, title: each.name, also: "schedule", icon: <PAGES.scheduled.icon className={PAGES.scheduled.ink} />, place: "Scheduled", typed: true, run: () => openScheduled(each.id) })),
-    { id: "extensions:skills", title: PLUGINS_ROWS.skill.label, also: "extensions", icon: skill, place: "Extensions", typed: true, run: () => (setCapsView({ show: "skill" }), openExtensions()) },
-    { id: "extensions:servers", title: PLUGINS_ROWS.server.label, also: "extensions", icon: server, place: "Extensions", typed: true, run: () => (setCapsView({ show: "mcp" }), openExtensions()) },
-    { id: "extensions:browse", title: "Browse extensions", also: "add install catalog", icon: <NavBadge icon={Globe} tone="bg-group-teal" />, place: "Extensions", typed: true, run: () => openExtensions("catalog") },
+    { id: "extensions:skills", title: PLUGINS_ROWS.skill.label, also: "extensions", icon: skill, place: "Extensions", typed: true, run: () => openExtensions("skills") },
+    { id: "extensions:servers", title: PLUGINS_ROWS.server.label, also: "extensions", icon: server, place: "Extensions", typed: true, run: () => openExtensions("servers") },
+    { id: "extensions:browse", title: "Browse extensions", also: "add install catalog", icon: <NavBadge icon={Globe} tone="bg-group-teal" />, place: "Extensions", typed: true, run: () => openExtensions("browse") },
     ...mods.map((mod) => extension(`mod:${mod.id}`, mod.name, <NavBadge {...modStyle(mod.id)} />, "extension")),
     ...items.map((item) => extension(item.key, item.name, item.kind === "skill" ? skill : server, item.kind === "skill" ? "skill" : "server mcp")),
     ...tabs,

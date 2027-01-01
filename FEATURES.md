@@ -376,10 +376,10 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 
 ## Extensions
 
-Add it once, every agent has it. **Extensions** opens as one sheet from a
-favorites tile or ⌘K: **Built in** (**Voice**, **Computer Use**, **Simulators**, **Mockups** and **Phone
-Connections**), **Yours** (your shared library of **Skills** and **MCPs**, grouped under All projects and
-per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
+Add it once, every agent has it. **Extensions** opens as a page from a favorites tile or ⌘K, its list in
+the sidebar: **Built in** (**Voice**, **Computer Use**, **Simulators**, **Mockups** and **Phone
+Connections**), **Yours** (your shared library of **Skills** and **MCPs**, grouped under All projects
+and per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 
 - Brigadier's own **Extensions** install on demand into Brigadier's own `mods/` folder and remove cleanly with
   zero leftover files or CLI config edits. If an agent tries Computer Use or Simulators while it's off,

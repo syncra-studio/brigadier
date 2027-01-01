@@ -1771,30 +1771,12 @@
 }
 
 /* A sheet (dialog.tsx's SHEET_FRAME): its pages on its glass, a group the rows' fill, not a card; nothing for a scroll
-   fade to fade into. Pull Requests' and Notes' cards are its rail and page, as
-   Extensions' (plugins-sheet). Always 80% of the window. */
+   fade to fade into. Always 80% of the window. */
 @utility sheet-ground {
   && {
     width: 80vw;
     max-width: none;
     height: 80vh;
-  }
-  & .page-card {
-    border-radius: 0;
-    background-color: transparent;
-  }
-  & nav.page-card {
-    width: --spacing(62);
-    /* A list beside a page takes some of a big window's extra room, so its names read whole. */
-    &:is([aria-label="Scheduled"], [aria-label="Notes"]) {
-      width: clamp(15.5rem, 14.4vw, 20rem);
-    }
-    padding: --spacing(4) --spacing(2.5) --spacing(2.5);
-    border-inline-end: 1px solid var(--color-divider);
-  }
-  /* Scheduled's page keeps Settings' width, in the middle, as every other page does. */
-  & nav[aria-label="Scheduled"] ~ main section > * {
-    padding-inline: max(1rem, (100% - var(--container-settings)) / 2);
   }
   /* The close X, centred in the strip the sheet keeps for it (SHEET_FRAME's end padding). */
   & > [data-slot="dialog-close"] {
@@ -3044,7 +3026,7 @@
     }
   }
 }
-/* The app's settings: their nav beside the page, or over it in a narrow window. */
+/* The app's settings in the first launch's sheet: their nav beside the page, or over it in a narrow window. */
 .settings-split {
   @container (width >= 40rem) {
     flex-direction: row;
@@ -5300,18 +5282,6 @@
     height: 1px;
     border: 0;
   }
-}
-
-/* The Notes page's cards on the window's ground: their list beside what's open, each rounded as
-   the main card (rUiiI, EeR6H). */
-@utility page-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: var(--radius-content-card);
-  background-color: var(--color-background);
 }
 
 /* The Pull Requests page's floating review chat [D237]: 10 in from the main area's end and foot,

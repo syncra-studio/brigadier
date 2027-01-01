@@ -65,7 +65,7 @@ pub enum Pin {
         folder: String,
         label: String,
     },
-    /// A Settings route, `plugins/<detail>` for an extension's page in the Extensions sheet.
+    /// A Settings route, `plugins/<detail>` for an extension's page.
     Settings {
         id: String,
         route: String,

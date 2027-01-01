@@ -1,32 +1,35 @@
-import { useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { EmptyState } from "../components/empty-state";
 import { NavBadge, NavList, NavRow, NavSection } from "../components/nav";
 import { useProfiles } from "../browser/profiles";
-import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
+import { ArrowLeft, MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { foundIn, SEARCH_WORDS } from "../../../shared/settings-search";
 import { openFeedback } from "../feedback/state";
 import { useAgents } from "../onboarding/api";
 import { Crumbs } from "../settings-panel/parts";
+import { stepBack } from "../settings-panel/store";
 import { closeSheets } from "../shell/close-sheets";
 import { matches } from "../shortcuts";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
-import { openExtensionsSheet } from "./plugins-nav";
+import { pluginsAt, pluginsRoute } from "./plugins-nav";
+import { AppExtensions, ExtensionsNav } from "./plugins-page";
 
 /*
  * Settings, a page in the main area as a space's settings are (settings-panel/store.ts has its address and the way out):
- * its breadcrumb on top, its nav at the left (a search over every row, then the pages in their groups), the page at the
- * right. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's.
+ * its breadcrumb on top, the page under it, and its nav (a search over every row, then the pages in their groups) in the
+ * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Extensions is one
+ * the same way, at `#settings/plugins` (plugins-page.tsx).
  */
 
 const PREFIX = "#settings/";
 export const settingsPageOf = (hash: string): string | null => (hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : hash === "#settings" ? "general" : null);
 
-// A device's own window has neither this page nor Extensions' sheet: it asks the main window for them.
+// A device's own window has none of these pages: it asks the main window for them.
 const deviceWindow = new URLSearchParams(location.search).has("device");
 
 // What opens over a page when asked: Browser's or the Vault's dialog.
@@ -35,22 +38,22 @@ const over: Record<string, (view: string) => void> = {
   vault: (view) => setVaultModal(view as VaultModal),
 };
 
-// Extensions' old Settings pages, now the sheet's.
+// Extensions' old Settings pages, now its own.
 const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" };
+/** The address `route` is at now. */
+export const settingsAt = (route: string): string => PREFIX + (MODS[route] ? pluginsRoute(MODS[route]) : route);
 
 /**
- * Settings at `route`, with `view` over it, or Extensions' sheet for `plugins`: here, or in the front main window from a
- * device's window, or with `forward`.
+ * Settings at `route`, or Extensions for `plugins`, with `view` over it: here, or in the front main window from a device's
+ * window, or with `forward`.
  */
 export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
-  if (MODS[route]) route = `plugins/${encodeURIComponent(MODS[route])}`;
   // Import is a dialog over Browser, never a place Back returns to.
   if (route === "browser/import" || route === "browserImport") [route, view] = ["browser", "import"];
   if (deviceWindow || forward) return toApp("settings", route, row ?? "", view ?? "");
-  if (route.split("/")[0] === "plugins") return openExtensionsSheet(route, view);
   closeSheets();
   if (view) over[route.split("/")[0]!]?.(view);
-  window.location.hash = PREFIX + route;
+  window.location.hash = settingsAt(route);
   if (row) reveal(row);
 }
 
@@ -104,6 +107,9 @@ function reveal(label: string): void {
 }
 
 const openResult = ({ page, row }: SettingsSearchResult) => openSettings(page.id, row?.label, row?.detail);
+
+/** What scrolls a list, in the sidebar as the sessions do. */
+export const LIST_SCROLLER = "scroll-edge-fade edge-fade-settings-nav hide-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-1 pb-3.5";
 
 /** Settings' nav: the search, then the pages; typing lists the rows found. */
 function SettingsNav({ current }: { current: string }) {
@@ -162,8 +168,7 @@ function SettingsNav({ current }: { current: string }) {
           )}
         </label>
       </div>
-      {/* The scrollbar keeps its room, as the sessions' list's. */}
-      <div className="scroll-edge-fade edge-fade-settings-nav scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-1 pb-2">
+      <div className={LIST_SCROLLER}>
         {results ? (
           results.length === 0 ? (
             <EmptyState title={SEARCH_WORDS.none} />
@@ -212,8 +217,51 @@ function SettingsNav({ current }: { current: string }) {
   );
 }
 
-/** Settings at `route`, filling the main area: in a narrow one the nav goes over the page. */
-export function AppSettings({ route }: { route: string }) {
+/** Settings' or Extensions' list, whichever `route` is in. */
+const List = ({ route }: { route: string }) => (pluginsAt(route) === null ? <SettingsNav current={route} /> : <ExtensionsNav route={route} />);
+const nameOf = (route: string) => (pluginsAt(route) === null ? "Settings" : "Extensions");
+
+/** That list in the app's sidebar, in place of the sessions, under the way out. */
+export function AppNav({ route }: { route: string }) {
+  return (
+    <nav aria-label={nameOf(route)} className="sidebar-column flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+        <NavRow className="shrink-0" onClick={stepBack}>
+          <ArrowLeft aria-hidden className="text-muted-foreground" />
+          Back
+        </NavRow>
+        <List route={route} />
+      </div>
+    </nav>
+  );
+}
+
+/** A page under its breadcrumb; `list` beside it, or over it in a narrow window, where there's no sidebar to have it. */
+export function SettingsFrame({ title, steps, list, children }: ComponentProps<typeof Crumbs> & { list?: ReactNode; children: ReactNode }) {
+  return (
+    <main aria-label={title} className="@container flex min-h-0 flex-1 flex-col">
+      <div className="settings-top shrink-0 px-4.5">
+        <Crumbs title={title} steps={steps} />
+      </div>
+      <div className="settings-split flex min-h-0 flex-1 flex-col">
+        {list && (
+          <nav aria-label={title} className="flex max-h-2/5 shrink-0 flex-col gap-2 border-divider px-2.5 pb-2.5">
+            {list}
+          </nav>
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      </div>
+    </main>
+  );
+}
+
+/** Settings or Extensions at `route`, filling the main area; `listed`: its list beside it. */
+export function AppSettings({ route, listed = false }: { route: string; listed?: boolean }) {
+  const list = listed && <List route={route} />;
+  return pluginsAt(route) === null ? <PageAt route={route} list={list} /> : <AppExtensions route={route} list={list} />;
+}
+
+function PageAt({ route, list }: { route: string; list: ReactNode }) {
   const { id, label, component: Page } = settingsPage(route);
   const detail = route.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
   const { list: agents } = useAgents();
@@ -222,18 +270,8 @@ export function AppSettings({ route }: { route: string }) {
   const inside =
     id === "providers" ? agents?.find((each) => each.name === detail)?.label : id === "browser" ? profiles.find((each) => `profile/${each.id}` === detail)?.name : undefined;
   return (
-    <main aria-label="Settings" className="@container flex min-h-0 flex-1 flex-col">
-      <div className="settings-top shrink-0 px-4.5">
-        <Crumbs title="Settings" steps={inside ? [{ name: label, onOpen: () => openSettings(id) }, { name: inside }] : [{ name: label }]} />
-      </div>
-      <div className="settings-split flex min-h-0 flex-1 flex-col">
-        <nav aria-label="Settings" className="flex max-h-2/5 shrink-0 flex-col gap-2 border-divider px-2.5 pb-2.5">
-          <SettingsNav current={route} />
-        </nav>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <Page key={route} detail={detail} />
-        </div>
-      </div>
-    </main>
+    <SettingsFrame title="Settings" steps={inside ? [{ name: label, onOpen: () => openSettings(id) }, { name: inside }] : [{ name: label }]} list={list}>
+      <Page key={route} detail={detail} />
+    </SettingsFrame>
   );
 }

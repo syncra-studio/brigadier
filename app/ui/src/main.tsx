@@ -1,6 +1,6 @@
 import { newWindow, useElsewhere, useWindowShows } from "./windows/windows";
 import { PrDialogHost } from "./panel/create-pr";
-import { Activity, type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Activity, type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import { readAccounts, useFreshAccounts } from "./accounts/api";
@@ -22,7 +22,6 @@ import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
 import { closeSearch, GlobalSearch } from "./palette/palette";
-import { ExtensionsSheet } from "./settings/plugins-sheet";
 import { AddProjectSheet } from "./projects/sheet";
 import { landing, listenToMenu } from "./projects/adding";
 import { setShowProject } from "./projects/store";
@@ -46,7 +45,8 @@ import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings, useSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { listenToSettingsKeys, openSettingsRoute, settingsPageOf } from "./settings/shell";
+import { pluginsAt } from "./settings/plugins-nav";
+import { AppNav, listenToSettingsKeys, settingsAt, settingsPageOf } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { peekRow, REST_MS } from "./sidebar/peek-row";
 import { usePins } from "./sidebar/pin-store";
@@ -84,12 +84,9 @@ const useHash = (): string => useSyncExternalStore(onHash, () => window.location
 const route = localStorage.getItem("route") ?? "";
 if (!window.location.hash && !newWindow) viewAt(route) ? history.replaceState(null, "", route) : (window.location.hash = route);
 if (/^#(accounts$|morning|pull-requests)/.test(window.location.hash)) window.location.hash = "";
-// A link to Extensions opens its sheet over New chat; the hash is dropped without a hashchange, which would close it.
+// An old Settings address becomes the one its page has now, with no hashchange.
 const linked = settingsPageOf(window.location.hash);
-if (linked !== null && !viewAt(window.location.hash)) {
-  history.replaceState(null, "", location.pathname + location.search);
-  openSettingsRoute(linked);
-}
+if (linked !== null) history.replaceState(null, "", settingsAt(linked));
 
 /** `#notes/<project>/<note>` and `#scheduled/<id>`: one note or schedule, opened in its page, whose own address is `#notes` or `#scheduled`. */
 function takeLibraryHash(hash: string): boolean {
@@ -297,7 +294,11 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
       }),
     [projects, seen],
   );
-  const home = active === null && !pageAt(hash) && !viewAt(hash);
+  const shown = viewAt(hash);
+  const home = active === null && !pageAt(hash) && !shown;
+  // Settings' and Extensions' list stands in the sidebar.
+  const settings = shown?.kind === "settings" ? shown.id : null;
+  const nav = useMemo(() => settings !== null && <AppNav route={settings} />, [settings]);
   // Home's draft, and ⌘K's, is one of the space's projects: another space's (a chat opened there, a project moved or
   // hidden) gives way to the one last picked here; a switch has put its own. Never before the projects come.
   const drawn = useRef<string | null>(null);
@@ -318,7 +319,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...worn}>
+      <SidebarProvider open={open} onOpenChange={setOpen} held={settings !== null} width={width} onWidthChange={setWidth} className="frame-ground" {...worn}>
         {/* The titlebar row of a split, whose tabs aren't on it: first, as the last of what's drawn has a drag's say. */}
         {splitOf(seen.splits, active) && <div className="app-drag titlebar-clear fixed inset-x-0 top-0 h-tab-bar" />}
         <Sidebar
@@ -328,8 +329,9 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
           onSpace={setSpace}
           offline={offline}
           onOpen={openSession}
+          nav={nav}
         />
-        <div data-full={viewAt(hash) !== null || undefined} className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
+        <div data-full={shown !== null || undefined} className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <Bars hash={hash} active={active} offline={offline} space={space} kept={kept} settled={Boolean(listed && projects)} seen={seen} name={here?.name ?? ""} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour shows it. */}
@@ -402,7 +404,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
     stableTrail.current = rows;
   }
   const front = useChatInFront();
-  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: "Settings" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: pluginsAt(settings.id) === null ? "Settings" : "Extensions" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       {/* A split's each have their own (splits/panes.tsx). */}
@@ -475,7 +477,6 @@ createRoot(document.getElementById("root")!).render(
         </DrawBoundary>
         <Splash />
         <GlobalSearch />
-        <ExtensionsSheet />
         <AddProjectSheet />
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />

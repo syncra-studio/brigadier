@@ -12,7 +12,7 @@ import { SettingsPage } from "./parts";
 import { type AddFirst, AddDialog, type Draft, InstallDialog, RemoveDialog, StartDialog } from "./plugins-dialogs";
 import type { Found } from "./plugins-browse";
 import { AddCatalog, CapsList } from "./plugins-list";
-import { setCapsView, useCapsView } from "./plugins-nav";
+import type { Show } from "./plugins-nav";
 import { DetailsPage, type Device } from "./plugins-details";
 import { IntegrationDetailsPage, type ModActions } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
@@ -77,7 +77,7 @@ type Open =
 export const markOf = (entry: Entry) => ({ kind: entry.kind, name: entry.name, detail: entry.url ?? "", logo: entry.id });
 export const inCategory = (entry: Entry, category: string) => (category === "Popular" ? Boolean(entry.popular) : entry.category === category);
 
-/** Extensions in the main window's sheet: Browse is its page, and `title` names the list. */
+/** What Extensions' page has under its breadcrumb: `detail`'s item, else Browse, else the list `show` is on, which `title` names. */
 export function ExtensionsPage({
   value,
   mods,
@@ -87,6 +87,8 @@ export function ExtensionsPage({
   marks,
   actions,
   modActions,
+  show,
+  browsing,
   detail,
   onDetail,
   remote,
@@ -101,13 +103,15 @@ export function ExtensionsPage({
   marks: Record<string, string | null>;
   actions: PluginActions;
   modActions: ModActions;
-  detail: string | null;
+  show: Show;
+  browsing: boolean;
+  detail: string;
+  /** To an item, or Browse; null: back to the list. */
   onDetail: (key: string | null) => void;
   remote: boolean;
   title?: string;
   onShown?: (shown: Plugins | null) => void;
 }) {
-  const { show, add } = useCapsView();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open | null>(null);
   const [mine, setMine] = useState<{ base: Plugins; shown: Plugins } | null>(null);
@@ -171,9 +175,9 @@ export function ExtensionsPage({
   };
 
   const entries = shown?.catalog?.entries ?? [];
-  const modId = detail?.startsWith("mod:") ? detail.slice(4) : null;
+  const modId = detail.startsWith("mod:") ? detail.slice(4) : null;
   const modDetail = modId ? (mods?.installed.find((each) => each.id === modId) ?? mods?.catalog.find((each) => each.id === modId) ?? null) : null;
-  const asked = detail?.startsWith("catalog:") ? entries.find((each) => `catalog:${each.id}` === detail) : undefined;
+  const asked = detail.startsWith("catalog:") ? entries.find((each) => `catalog:${each.id}` === detail) : undefined;
   const item = shown?.items.find((each) => each.key === (asked ? asked.installed : detail));
   const entry = asked ?? entries.find((each) => each.id === item?.catalog && each.kind === item.kind);
   const installed = (back: Plugins & { added?: string }) => {
@@ -182,8 +186,7 @@ export function ExtensionsPage({
     return added?.sign_in === "brigadier" && !added.signed_in ? added.key : null;
   };
   const close = () => setOpen(null);
-  const toAdd = () => setCapsView({ add: "catalog" });
-  const unadd = () => setCapsView({ add: null });
+  const toAdd = () => onDetail("browse");
   let page;
   const controls = (
     <>
@@ -228,7 +231,7 @@ export function ExtensionsPage({
         onView={(key, kind, at) => setOpen({ type: "view", key, kind, at, title: entry?.name ?? item?.name ?? key })}
       />
     );
-  } else if (add === "catalog" && shown) {
+  } else if (browsing && shown) {
     page = catalog;
   } else {
     page = (
@@ -283,17 +286,16 @@ export function ExtensionsPage({
           onClose={close}
         />
       )}
-      {((open?.type === "add" && shown) || ((add === "folder" || add === "server") && shown)) && (
+      {open?.type === "add" && shown && (
         <AddDialog
-          key={open?.type === "add" ? "found" : add!}
           remote={remote}
-          first={open?.type === "add" ? open.first : { form: { kind: add === "folder" ? "skill" : "server", remote } }}
+          first={open.first}
           projects={shown.projects}
           pickFolder={actions.pickFolder}
           onAdd={(draft) =>
             actions.add(draft).then(
               (back) => {
-                if (open?.type === "add") open.added?.();
+                open.added?.();
                 return installed(back);
               },
               (cause: unknown) => {
@@ -303,7 +305,7 @@ export function ExtensionsPage({
             )
           }
           actions={actions}
-          onClose={() => (close(), add !== "catalog" && unadd())}
+          onClose={close}
         />
       )}
       {open?.type === "catalog" && shown && (
@@ -374,7 +376,7 @@ export function useExtensionNames(): { mods: ModItem[]; items: Item[] } {
   return { mods: [...new Map(mods.map((each) => [each.id, each])).values()], items: last?.items ?? [] };
 }
 
-/** What Extensions' page reads and does, for its sheet. */
+/** What Extensions' page reads and does. */
 export function usePlugins() {
   const online = useOnline();
   const agents = useAgents().list;
