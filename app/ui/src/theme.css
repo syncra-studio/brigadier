@@ -3387,6 +3387,18 @@
     }
   }
 }
+/* Room for the outline of the part in use: around what it shows, as a live web page lies beneath the app and would hide it. */
+.split-pane {
+  padding: calc(var(--spacing) * 0.5);
+}
+.split-panes:has(.split-pane[data-rest]:not([data-gone])) .split-pane:not([data-rest], [data-gone])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: calc(var(--spacing) * 0.5) solid var(--color-faint-foreground);
+  border-radius: calc(var(--radius-content-card) + var(--spacing) * 0.5);
+  pointer-events: none;
+}
 /* At a part's top edge while the pointer is near it: dragged, it moves that part, or its session (splits/move.ts). */
 .split-grip {
   position: absolute;
