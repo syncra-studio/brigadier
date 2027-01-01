@@ -53,21 +53,20 @@ function ScheduleItems({ brief }: { brief: Brief }) {
   );
 }
 
-export const stopRun = (chat: string) => void daemonRun(["stop", chat]).catch((cause) => showToast(errorText(cause), { tone: "error" }));
+const stopRun = (chat: string) => void daemonRun(["stop", chat]).catch((cause) => showToast(errorText(cause), { tone: "error" }));
 
 /** A run's own. `shared`: its chat is every run's, so what's done to the chat is said to be. */
-function RunItems({ brief, ran, open }: { brief: Brief; ran: Ran; /** Shown already, in the tab it's listed in. */ open: boolean }) {
+function RunItems({ brief, ran, open }: { brief: Brief; ran: Ran; /** Its chat is the one in front. */ open: boolean }) {
   const { each, busy } = brief;
   const { run, row, end } = ran;
   const online = useOnline();
   const going = end === "working" || end === "needs";
-  const newest = brief.ran.find((one) => one.run.session === run.session) === ran;
   return (
     <>
       {row && (
         <>
           {!open && (
-            <DropdownMenuItem onClick={() => openRun(row.id, newest ? undefined : run.turn)}>
+            <DropdownMenuItem onClick={() => openRun(row.id)}>
               <Plus />
               {W.runNew}
             </DropdownMenuItem>
@@ -111,9 +110,9 @@ function RunItems({ brief, ran, open }: { brief: Brief; ran: Ran; /** Shown alre
   );
 }
 
-export function archiveRun(row: NonNullable<Ran["row"]>): void {
+function archiveRun(row: NonNullable<Ran["row"]>): void {
   archive(row);
-  showToast("Archived run", { actions: [{ label: "Undo", run: () => restore(row) }] });
+  showToast("Chat archived", { actions: [{ label: "Undo", run: () => restore(row) }] });
 }
 
 /** Its whole answer, read from its chat: Rust keeps only the start of a long one. */
@@ -122,7 +121,7 @@ function copyAnswer(chat: string, { turn, said = "" }: Ran["run"]): void {
     const items: { kind: string; role?: string; turnId?: string; text?: string }[] = (reply.ok && reply.session?.items) || [];
     const text = items.findLast((item) => item.kind === "message" && item.role === "assistant" && item.text && (!turn || item.turnId === turn))?.text ?? (said.length < 400 ? said : "");
     if (text) void copyWithToast(text, "the answer");
-    else showToast(said ? "Open the run to copy its answer" : "This run gave no answer", { tone: "error" });
+    else showToast(said ? "Open the chat to copy its answer" : "This chat gave no answer", { tone: "error" });
   });
 }
 

@@ -33,9 +33,9 @@ function Ask({ schedule, run }: Asking) {
       <ConfirmDialog
         open
         onOpenChange={close}
-        title={run.end === "missed" ? "Delete the missed run?" : "Delete the failed run?"}
+        title={run.end === "missed" ? "Delete this missed time?" : "Delete this failed time?"}
         description={`${runDay(run.at)} ${timeWords(run.at)}. The schedule stays.`}
-        confirm="Delete run"
+        confirm="Delete"
         destructive
         onConfirm={() => (close(), forgetRuns(schedule, [run.run.due]))}
       />
@@ -43,7 +43,7 @@ function Ask({ schedule, run }: Asking) {
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent showCloseButton={false}>
-        <DeleteForm rows={[run.row]} about={`${brief.ran.filter((one) => one.row?.id === run.row!.id).length > 1 ? "Every run in this chat goes, with its files." : "Its chat and files go."} The schedule stays.`} onClose={close} />
+        <DeleteForm rows={[run.row]} about={`${brief.ran.filter((one) => one.row?.id === run.row!.id).length > 1 ? "Everything in this chat goes, with its files." : "Its chat and files go."} The schedule stays.`} onClose={close} />
       </DialogContent>
     </Dialog>
   );
@@ -74,7 +74,7 @@ export function DeleteSchedule({ name, ran, held, onClose, onDelete }: Props) {
       onOpenChange={onClose}
       frame={LONG_CONFIRM}
       title={`Delete ${name}?`}
-      description={`The schedule won't run again.${stops ? " The run going on now stops." : ""}`}
+      description={`The schedule won't run again.${stops ? " The chat working now stops." : ""}`}
       confirm={goes.length ? `Delete and free ${size}` : "Delete"}
       destructive
       onConfirm={confirm}

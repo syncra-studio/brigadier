@@ -19,8 +19,8 @@ export const SCHEDULE_WORDS = {
   more: "More",
   editItem: "Edit",
   delete: "Delete",
-  runs: "Runs",
-  noRuns: "No runs yet",
+  runs: "Chats",
+  noRuns: "No chats yet",
   chatGone: "Its chat was deleted",
   name: "Name",
   often: "How often",
@@ -32,7 +32,7 @@ export const SCHEDULE_WORDS = {
   day: "Day",
   limit: "Time limit",
   noLimit: "No limit",
-  limitLine: "A run still working then is stopped.",
+  limitLine: "A chat still working then is stopped.",
   limitOf: (minutes: number) => (minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${minutes / 60} hours`),
   pause: "Pause",
   resume: "Resume",
@@ -42,18 +42,18 @@ export const SCHEDULE_WORDS = {
   worksIn: "Works in",
   copyOf: (branch: string) => `A new copy of ${branch}`,
   noCheckout: "No checkout",
-  noCheckoutTip: "An empty folder each run, with no copy of the project.",
+  noCheckoutTip: "An empty folder each time, with no copy of the project.",
   noCheckoutSame: "An empty folder its chat keeps, with no copy of the project.",
-  eachRun: "Each run",
-  cleared: "Files a run leaves are cleared once its work is merged or saved.",
+  eachRun: "Runs in",
+  cleared: "Files a chat leaves are cleared once its work is merged or saved.",
   noAnswer: "If I don't answer",
   newChat: "A new chat each time",
   sameChat: "One chat that goes on",
   permissions: "Permissions",
   /** The form's line on Ask. */
-  asks: "On Ask, a run stops at its first edit or command and waits for you.",
+  asks: "On Ask, a chat stops at its first edit or command and waits for you.",
   /** The raised hand on a schedule. */
-  waits: "A run is waiting for you",
+  waits: "A chat is waiting for you",
   waiting: "Waiting for you",
   /** The chats that set a schedule up, first on the page till it's saved. */
   settingUp: "Setting up",
@@ -70,10 +70,10 @@ export const SCHEDULE_WORDS = {
   noNext: "No next run",
   runNew: "Open in new tab",
   runAgain: "Run again",
-  stopRun: "Stop this run",
+  stopRun: "Stop this chat",
   copyAnswer: "Copy the answer",
   openChat: "Open chat",
-  alwaysCopy: "A schedule works in a new copy each run.",
+  alwaysCopy: "A schedule works in a new copy each time.",
   failed: (error: string) => `Couldn't change the schedule: ${error}`,
   loadFailed: "Couldn't load the schedules.",
   pickMinute: "Pick a minute from 0 to 59.",
@@ -176,7 +176,7 @@ export const barLine = (schedule: Schedule, now = Date.now()) =>
 export function runWords(run: ScheduleRun): string | null {
   const late = run.ran ? clock(new Date(run.ran)) : null;
   if (run.error) return run.error;
-  if (run.note === "working") return "Skipped, the last run was still working";
+  if (run.note === "working") return "Skipped, the last chat was still working";
   if (run.note === "asleep") return late ? `Ran late at ${late}, the computer was asleep` : "Missed, the computer was asleep";
   if (run.note === "closed") return late ? `Ran late at ${late}, Brigadier was closed` : "Missed, Brigadier was closed";
   return null;

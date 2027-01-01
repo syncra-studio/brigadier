@@ -35,7 +35,7 @@ function ScheduleItems({ schedule, latest }: { schedule: Schedule; latest?: Row 
       {latest && (
         <DropdownMenuItem onClick={() => openChat(latest.id)}>
           <Chat />
-          Open latest run
+          Open latest chat
         </DropdownMenuItem>
       )}
       <DropdownMenuItem onClick={() => runSchedule(schedule.id)}>
@@ -67,7 +67,7 @@ export function useKeptRuns(folder: Folder, rows: SessionRow[], row: (each: Sess
   });
   const items = [...lines, ...rows.map((each) => ({ at: placeOf(each), node: row(each, folder.project === null, depth) }))].sort((a, b) => b.at - a.at).map((each) => each.node);
   const latest = rows.toSorted((a, b) => b.sent - a.sent)[0] as Row | undefined;
-  return { count: rows.length, tip: schedule && nextWords(schedule), items, menu: schedule && <ScheduleItems schedule={schedule} latest={latest} />, mark: null, gone: "The schedule stays, and its runs go up a level." };
+  return { count: rows.length, tip: schedule && nextWords(schedule), items, menu: schedule && <ScheduleItems schedule={schedule} latest={latest} />, mark: null, gone: "The schedule stays, and its chats go up a level." };
 }
 
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));

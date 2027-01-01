@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
@@ -12,8 +12,8 @@ import type { Schedule } from "../../../shared/schedules";
 import { editInPage, openScheduled } from "./route";
 import { dismissFailed, runSchedule, setScheduleOn, useScheduled } from "./store";
 
-/** The slim bar over a schedule's chat: when it runs, Run now, Pause or Resume, Edit. */
-function ScheduleBar({ schedule }: { schedule: Schedule }) {
+/** The slim bar over a schedule's chat: when it runs, Run now, Pause or Resume, Edit, and what its tab adds at the end. */
+function ScheduleBar({ schedule, children }: { schedule: Schedule; children: ReactNode }) {
   const now = useNow();
   const online = useOnline();
   const { saving, failed } = useScheduled();
@@ -24,7 +24,7 @@ function ScheduleBar({ schedule }: { schedule: Schedule }) {
       showToast(W.failed(failed), { tone: "error" });
       dismissFailed();
     } else if (busy === "run") {
-      showToast("Run started", { tone: "success" });
+      showToast("Chat started", { tone: "success" });
     }
     setBusy(null);
   }, [busy, saving, failed]);
@@ -62,14 +62,15 @@ function ScheduleBar({ schedule }: { schedule: Schedule }) {
           {W.editItem}
         </Button>
       </span>
+      {children}
     </div>
   );
 }
 
 /** Over a run's chat: its schedule's bar, while the schedule is there. */
-export function RunBar({ id }: { id: string }) {
+export function RunBar({ id, children }: { id: string; children?: ReactNode }) {
   const schedule = useScheduled().schedules?.find((each) => each.id === id);
-  return schedule ? <ScheduleBar schedule={schedule} /> : null;
+  return schedule ? <ScheduleBar schedule={schedule}>{children}</ScheduleBar> : null;
 }
 
 /** Over the chat that sets a schedule up: where it's kept, which no space lists. */
