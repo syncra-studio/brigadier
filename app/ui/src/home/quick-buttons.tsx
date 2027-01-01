@@ -1,17 +1,18 @@
 import { Button } from "../components/button";
 import { showToast } from "../components/toast";
+import { openDevices } from "../device/views";
 import { Globe, Phone } from "../icons";
 import { openSettings } from "../settings/shell";
-import { toggleSide, useSide } from "../shell/right-panel";
+import { useOpens } from "../shell/project-tabs";
 import { HOME, openTab, useTabsProject } from "../shell/tab-store";
 
 /** New chat's other starts, quiet under its composer. */
 export function QuickButtons() {
-  const side = useSide(HOME);
+  const opens = useOpens(HOME);
   const project = useTabsProject();
   const simulator = () => {
-    if (side.views.includes("device")) return side.device || toggleSide(HOME, "device", side);
-    // The panel is a project's, and the extension's: what's missing is said or opened, never a dead click.
+    if (opens.device) return openDevices(HOME);
+    // The tab is a project's, and the extension's: what's missing is said or opened, never a dead click.
     if (!project) return showToast("Pick a project to open its simulators.");
     openSettings("simulators");
   };

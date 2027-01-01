@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useSyncExternalStore } from "react";
 
 import { store } from "../onboarding/api";
 import type { Row } from "../daemon";
@@ -17,6 +17,8 @@ import { SIDEBAR_WORDS } from "../../../shared/words";
 
 /** The split whose session last used fills the main area, or of it only the `part` in use, the others hidden behind it. */
 export const filled = store<{ split: string; part: boolean } | null>(null);
+/** Whether the chat around this is one of those hidden. */
+export const Covered = createContext(false);
 /** What's dragged, by its pane's id: a `whole` session with its joined tabs, or one part of its own session's block. */
 type Moving = { id: string; whole: boolean };
 /** Where what's dragged over the main area would land, `beside` a pane already there. */

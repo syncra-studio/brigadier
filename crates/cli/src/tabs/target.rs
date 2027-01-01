@@ -28,7 +28,7 @@ pub(crate) fn relative(data: &Path, id: &str, target: String) -> io::Result<Stri
     }
 }
 
-/// A file, attachment, note, browser and run tab need their target, a Review, Device or Schedule tab may have one (its file, its device, the schedule it made), every other kind refuses one. A
+/// A file, attachment, note, browser and run tab need their target, a Review or Schedule tab may have one (its file, the schedule it made), every other kind refuses one. A
 /// file's is its file, relative and staying in the session's checkout [D1032].
 pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
     let ok = match (kind, target) {
@@ -49,10 +49,6 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
         // One Mockups tab per feature id; none keeps legacy single-tab boards opening.
         ("mockups", Some(id)) => id.parse::<u32>().is_ok(),
         ("mockups", None) => true,
-        // A simulator's UDID or an emulator's AVD name; none, before D77, the session's own device.
-        ("device", Some(id)) => {
-            !id.is_empty() && id.len() <= 256 && !id.contains(|c: char| c.is_control() || c == '/')
-        }
         // A web page only: no file: or other scheme opens in the browser [D506].
         ("browser", Some(url)) => {
             url.len() <= URL_MAX

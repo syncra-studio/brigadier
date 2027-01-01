@@ -10,7 +10,6 @@ import { type Pending, sideLines, sideState, type Swap } from "../../../shared/s
 import type { Runner } from "../../../shared/session/run";
 import { daemonRun } from "./composer";
 import { newId } from "./store";
-import { dropPanel } from "../panel/memory";
 import { dropTabs } from "../shell/tab-store";
 import { NEW_SESSION_WORDS } from "../../../shared/session/composer";
 import { startedStatus, startError } from "../../../shared/words";
@@ -39,7 +38,7 @@ const sideRun: Runner = (args) =>
   daemonRun(args).then((reply) => {
     const id = args[0] === "side" ? args[2] : undefined;
     if (id && reply.ok) releaseRuns(id);
-    else if (id && reply.session === id) (releaseRuns(id, true), dropTabs(id), dropPanel(id));
+    else if (id && reply.session === id) (releaseRuns(id, true), dropTabs(id));
     return reply;
   });
 

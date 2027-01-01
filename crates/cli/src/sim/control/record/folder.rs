@@ -1,5 +1,5 @@
 //! Where the owner's captures go: a chat's own `simulator` folder, deleted with it, when taken in
-//! its Devices panel; else the captures cache, swept after a day. Nothing lands on the Desktop
+//! its Simulators tab; else the captures cache, swept after a day. Nothing lands on the Desktop
 //! till the owner saves it there (app/main/captures.ts).
 
 use super::super::super::{helper, simctl};

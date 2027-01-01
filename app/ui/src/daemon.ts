@@ -114,8 +114,8 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
   // can wait on the agent long after it's made.
   const now = ["start", "recover", "delete"].includes(String(args?.[0])) || (args?.[0] === "stop" && rows.has(String(named)));
   const waiting = op === "run" && !now ? unmadeRuns.get(String(named)) : undefined;
-  const panelOrTabWrite = (args?.[0] === "panel" || args?.[0] === "tabs") && args.length > 2;
-  if (waiting && (!waiting.draftReady || panelOrTabWrite)) {
+  const tabWrite = args?.[0] === "tabs" && args.length > 2;
+  if (waiting && (!waiting.draftReady || tabWrite)) {
     waiting.held.push({ request, onReply });
     return 0;
   }

@@ -3,14 +3,12 @@ import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore
 import type { Listed } from "../../../shared/device";
 import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemonStatus } from "../daemon";
-import { panelNow, setPanelDevice } from "../panel/memory";
-import { own } from "../shell/tab-store";
+import { openTab, own, replaceTab, syncTabs, tabsOf, tabsRead } from "../shell/tab-store";
 
 /*
- * Where device views live, per session: the Devices panel's tabs and the one in front, expanded or not,
- * each picture in picture's corner and width, and each detached window's bounds. Rust keeps each session's
+ * Where device views live, per session: the Simulators tab's devices and the one in front, each picture in picture's corner and width, and each detached window's bounds. Rust keeps each session's
  * layout (crates/cli/src/sim/views.rs) and broadcasts every change; changes show here at once.
- * A device is in one place per session: the panel, a PiP, or a detached window.
+ * A device is in one place per session: the Simulators tab (`panel`), a PiP, or a detached window.
  */
 
 export type Corner = "tl" | "tr" | "bl" | "br";
@@ -20,32 +18,35 @@ export type DeviceWindow = Bounds & { device: string };
 export type Where = "panel" | "pip" | "window";
 /** Rust's word on which devices have their one live view in another chat, and where. */
 export type Away = Record<string, { chat: string; in: Where }>;
-export type Views = { tabs: string[]; active: string | null; expanded: boolean; pips: Pip[]; windows: DeviceWindow[]; away: Away };
+export type Views = { tabs: string[]; active: string | null; pips: Pip[]; windows: DeviceWindow[]; away: Away };
 
 const PIP_WIDTH = 180;
-const EMPTY: Views = { tabs: [], active: null, expanded: false, pips: [], windows: [], away: {} };
+const EMPTY: Views = { tabs: [], active: null, pips: [], windows: [], away: {} };
 
 type Slot = { rev: number; views: Views; loaded: boolean };
 const bySession = new Map<string, Slot>();
-const slotOf = (id: string): Slot => bySession.get(id) ?? { rev: -1, views: EMPTY, loaded: false };
+const UNREAD: Slot = { rev: -1, views: EMPTY, loaded: false };
+const slotOf = (id: string): Slot => bySession.get(id) ?? UNREAD;
 
-// The session shown (chat id or `@home` draft key); detached windows read `?session=`.
+// The session last used (chat id or `@home` draft key); detached windows read `?session=`.
 let session = new URLSearchParams(location.search).get("session") ?? "";
 let main = false;
-let shows = "";
+// Every session on the main window's screen, more than one in a split.
+let shows: readonly string[] = [];
+// Those of them whose Simulators tab is in sight.
+const sees = new Set<string>();
 
-const asked = () => ({
-  op: "sim_views",
-  session,
-  ...(main && { main: shows !== "", shows, home: true, visible: document.visibilityState === "visible" }),
-});
+const askFor = (at: string) =>
+  ask({ op: "sim_views", session: at, ...(main && { shows, sees: [...sees], home: true, visible: document.visibilityState === "visible" }) }, (reply) => land(reply, false, true));
+/** Asks for the layout of every session on screen, the one last used last. */
+const askAll = () => [...shows.filter((each) => each !== session), session].forEach(askFor);
 
 const listeners = new Set<() => void>();
 const notify = () => {
   for (const listener of listeners) listener();
 };
 
-// Detached devices returned to a session's panel open it when that session shows.
+// Devices returned to a session's Simulators tab bring it to the front when that session shows.
 const returns = new Map<string, Set<string>>();
 function revealReturned(owner: string, device: string) {
   const devices = returns.get(owner) ?? new Set<string>();
@@ -86,52 +87,50 @@ export function windowHeard(device: string, owner: string, bounds?: Bounds & { m
   ask({ op: "sim_views", session: owner, window: device, ...(bounds && { bounds }) }, (reply) => {
     if (reply.ok) return;
     if (reply.error) showToast(String(reply.error), { tone: "error" });
-    ask(asked(), (now) => land(now, false, true));
+    askFor(owner);
   });
 }
 
 function land(reply: Record<string, any>, opensPanel = false, again = false) {
   heardWindows(reply);
   if (opensPanel && reply.show?.in === "window" && typeof reply.show.device === "string") window.brigadier?.focusDeviceWindow(reply.show.device);
-  if (opensPanel && reply.show?.in === "panel" && reply.show.chat) setPanelDevice(reply.show.chat, true);
-  if (opensPanel && reply.show?.in === "closed" && reply.show.chat) setPanelDevice(reply.show.chat, false);
+  // The tab an agent opened for it is known first, or the live card would take the device out as a PiP.
+  if (opensPanel && reply.show?.in === "panel" && reply.show.chat) return void tabsRead(reply.show.chat, true).then(() => land(reply));
+  if (opensPanel && reply.show?.in === "closed" && reply.show.chat) syncTabs(reply.show.chat);
   const owner = typeof reply.session === "string" ? reply.session : session;
   const cur = slotOf(owner);
   if (typeof reply.rev !== "number" || reply.rev < cur.rev || (reply.rev === cur.rev && !again)) return;
   const next: Views = {
     tabs: reply.tabs ?? [],
     active: reply.active ?? null,
-    expanded: Boolean(reply.expanded),
     pips: reply.pips ?? [],
     windows: reply.windows ?? [],
     away: reply.away ?? {},
   };
-  const back =
-    opensPanel &&
-    reply.active &&
-    cur.views.windows.some((each) => each.device === reply.active) &&
-    !next.windows.some((each) => each.device === reply.active);
-  if (back) revealReturned(owner, reply.active);
+  const out = (views: Views) => [...views.windows, ...views.pips].some((each) => each.device === reply.active);
+  if (opensPanel && !reply.show && reply.active && out(cur.views) && !out(next)) revealReturned(owner, reply.active);
+  if (shows.includes(owner)) {
+    const returned = returns.get(owner);
+    returns.delete(owner);
+    if (returned && next.tabs.some((device) => returned.has(device))) openTab(owner, "device");
+  }
   bySession.set(owner, { rev: reply.rev, views: next, loaded: true });
   if (typeof reply.show?.device === "string") {
     shownTimes.set(reply.show.device, (shownTimes.get(reply.show.device) ?? 0) + 1);
   }
-  if (owner === session) notify();
+  notify();
 }
 
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
-let snapshot = { views: EMPTY, loaded: false, session };
-const read = () => {
-  const cur = slotOf(session);
-  if (snapshot.views === cur.views && snapshot.loaded === cur.loaded && snapshot.session === session) return snapshot;
-  return (snapshot = { views: cur.views, loaded: cur.loaded, session });
-};
 
 /** A session's device views now, outside React: what the focus tells its agent. */
 export const viewsOf = (owner: string): Views => slotOf(own(owner)).views;
 
-export function useViews(): { views: Views; loaded: boolean; session: string } {
-  return useSyncExternalStore(subscribe, read);
+/** `owner`'s device views, or those of the session last used. */
+export function useViews(owner?: string): { views: Views; loaded: boolean; session: string } {
+  const at = useSyncExternalStore(subscribe, () => (owner === undefined ? session : own(owner)));
+  const { views, loaded } = useSyncExternalStore(subscribe, () => slotOf(at));
+  return { views, loaded, session: at };
 }
 
 /** How many times an agent has shown `device` here: a card's cue to read it again. */
@@ -150,17 +149,14 @@ export function useViewsFromRust(opensPanel = false): void {
   }, [opensPanel]);
   useEffect(() => {
     main ||= opensPanel;
-    if (daemon) ask(asked(), (reply) => land(reply, false, true));
+    if (daemon) askAll();
   }, [daemon, opensPanel]);
   useEffect(() => {
     if (!opensPanel || !daemon) return;
-    const told = () => ask(asked(), (reply) => land(reply, false, true));
-    document.addEventListener("visibilitychange", told);
-    return () => document.removeEventListener("visibilitychange", told);
+    document.addEventListener("visibilitychange", askAll);
+    return () => document.removeEventListener("visibilitychange", askAll);
   }, [daemon, opensPanel]);
 }
-
-export const viewsSession = () => session;
 
 type ListedDevices = Listed[] | { error: string };
 let lastList: ListedDevices | undefined;
@@ -188,35 +184,50 @@ export function setViewsSession(next: string) {
   if (next === session) return;
   session = next;
   notify();
-  ask(asked(), (reply) => land(reply, false, true));
+  askFor(next);
 }
 
-/** Keeps the main window's active session synced with Rust's per-session device views. */
-export function useSessionDevices(owner: string | null) {
+/** Keeps the session last used, `owner`, and `all` those on screen synced with Rust's per-session device views. */
+export function useSessionDevices(owner: string | null, all: readonly string[] = owner === null ? [] : [owner]) {
   const key = owner === null ? null : own(owner);
-  const { views: now, loaded, session: at } = useViews();
+  const keys = all.map(own).join("\n");
   useLayoutEffect(() => {
     if (key !== null) setViewsSession(key);
   }, [key]);
   useEffect(() => {
-    if (key === null) return;
-    if (shows !== key) {
-      shows = key;
-      if (main) ask(asked(), (reply) => land(reply, false, true));
-    }
+    if (!keys) return;
+    const mine = (shows = keys.split("\n"));
+    if (main) askAll();
     return () => {
-      if (shows !== key) return;
-      shows = "";
-      if (main) ask(asked(), (reply) => land(reply, false, true));
+      if (shows !== mine) return;
+      shows = [];
+      if (main) askAll();
     };
-  }, [key]);
+  }, [keys]);
+}
+
+/** Tells Rust `owner`'s Simulators tab is in sight while `active`: of two sessions with one device, the one seen has it live. */
+export function useTabInSight(owner: string, active: boolean) {
+  const key = own(owner);
   useEffect(() => {
-    if (!loaded || key === null || at !== key) return;
-    const returned = returns.get(at);
-    if (!returned) return;
-    returns.delete(at);
-    if (now.tabs.some((device) => returned.has(device))) setPanelDevice(key, true);
-  }, [loaded, at, key, now.tabs]);
+    if (!active) return;
+    // Once for a tab drawn anew in another place, as it's in sight again by then.
+    const tell = () => queueMicrotask(() => main && askAll());
+    sees.add(key);
+    tell();
+    return () => {
+      sees.delete(key);
+      tell();
+    };
+  }, [key, active]);
+}
+
+/** The user opens `owner`'s Simulators tab, in New tab `from`'s place if it's from one: the device in front there is theirs. */
+export function openDevices(owner: string, from?: string): void {
+  const front = viewsOf(owner).active;
+  if (front) keepUp(front, own(owner));
+  if (from) replaceTab(owner, from, "device");
+  else openTab(owner, "device");
 }
 
 /** Carries Home draft's open device views into the session created from it. */
@@ -225,11 +236,10 @@ export function carryViews(from: string, to: string) {
   if (!cur || (cur.views.tabs.length === 0 && cur.views.pips.length === 0 && cur.views.windows.length === 0)) return;
   bySession.set(to, { rev: 1, views: cur.views, loaded: true });
   bySession.set(from, { rev: cur.rev + 1, views: EMPTY, loaded: true });
-  if (session === from || session === to) notify();
+  notify();
 }
 
-function change(next: (now: Views) => Views) {
-  const mine = session;
+function change(mine: string, next: (now: Views) => Views) {
   const cur = slotOf(mine);
   const updated = next(cur.views);
   bySession.set(mine, { rev: cur.rev, views: updated, loaded: true });
@@ -237,9 +247,9 @@ function change(next: (now: Views) => Views) {
   ask({ op: "sim_views", session: mine, set: updated, base: cur.rev }, (reply) => {
     if (reply.ok) return land(reply);
     land(reply, false, true);
-    if (reply.stale && mine === session) return change(next);
+    if (reply.stale) return change(mine, next);
     if (reply.error) showToast(String(reply.error), { tone: "error" });
-    if (mine === session) ask(asked(), (now) => land(now, false, true));
+    askFor(mine);
   });
 }
 
@@ -259,34 +269,35 @@ export const whereIs = (now: Views, device: string): Where | null =>
   now.windows.some((each) => each.device === device) ? "window" : now.pips.some((each) => each.device === device) ? "pip" : now.tabs.includes(device) ? "panel" : null;
 
 /** The user opened or moved `device`'s view: it stays up as theirs, not shut down with an agent's work (Rust's warm.rs). */
-export const keepUp = (device: string) => ask({ op: "sim_views", session, theirs: device });
+export const keepUp = (device: string, at = session) => ask({ op: "sim_views", session: at, theirs: device });
 
-export function toPanel(device: string) {
-  keepUp(device);
-  change((now) => {
+// Each change is to the layout of session `at`, a tab's or card's own; none, the one last used.
+
+/** `device` comes into the Simulators tab, and that to the front. */
+export function toPanel(device: string, at = session) {
+  keepUp(device, at);
+  change(at, (now) => {
     const rest = without(now, device);
     return { ...rest, tabs: [...rest.tabs, device], active: device };
   });
-  if (shows) setPanelDevice(shows, true);
+  if (main && at) openTab(at, "device");
 }
 
 /** This chat's view of `device` becomes its one live view; the other chat's says so. */
-export function bringBack(device: string) {
-  keepUp(device);
-  ask({ op: "sim_views", session, claim: device }, (reply) => land(reply, false, true));
+export function bringBack(device: string, at = session) {
+  keepUp(device, at);
+  ask({ op: "sim_views", session: at, claim: device }, (reply) => land(reply, false, true));
 }
 
-export const closeTab = (device: string) => change((now) => without(now, device));
-export const setExpanded = (expanded: boolean) => change((now) => ({ ...now, expanded }));
+export const closeTab = (device: string, at = session) => change(at, (now) => without(now, device));
 
-export function toPip(device: string, corner: Corner = "tr") {
-  // Out of a shut panel it comes by itself (live-card.tsx), not by the user.
-  const panel = panelNow(session);
-  if (whereIs(slotOf(session).views, device) !== "panel" || (panel.open && panel.device)) keepUp(device);
-  change((now) => ({ ...without(now, device), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
+export function toPip(device: string, at = session, corner: Corner = "tr") {
+  // With no Simulators tab it comes by itself (live-card.tsx), not by the user.
+  if (whereIs(slotOf(at).views, device) !== "panel" || tabsOf(at).tabs.some((tab) => tab.kind === "device")) keepUp(device, at);
+  change(at, (now) => ({ ...without(now, device), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
 }
 export const placePip = (device: string, corner: Corner, width: number, at: { x: number; y: number }) =>
-  change((now) => ({
+  change(session, (now) => ({
     ...now,
     pips: now.pips.map((each) =>
       each.device === device ? { ...each, corner, width: Math.round(width), x: Math.round(at.x), y: Math.round(at.y) } : each,
@@ -294,7 +305,7 @@ export const placePip = (device: string, corner: Corner, width: number, at: { x:
   }));
 
 export const sizePip = (device: string, width: number) =>
-  change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, width: Math.round(width) } : each)) }));
+  change(session, (now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, width: Math.round(width) } : each)) }));
 
 export function pipFits(from: Element | null, box?: { w: number; h: number }) {
   // A PiP is a window of its own: it fits the screen.
@@ -302,9 +313,9 @@ export function pipFits(from: Element | null, box?: { w: number; h: number }) {
   return Boolean(room && box && box.w <= room.width - 24 && box.h + 36 <= room.height - 24);
 }
 
-export function toWindow(device: string, bounds: Bounds) {
-  keepUp(device);
-  change((now) => ({ ...without(now, device), windows: [...now.windows.filter((each) => each.device !== device), { device, ...bounds }] }));
+export function toWindow(device: string, bounds: Bounds, at = session) {
+  keepUp(device, at);
+  change(at, (now) => ({ ...without(now, device), windows: [...now.windows.filter((each) => each.device !== device), { device, ...bounds }] }));
 }
 
 // Active turn drivers (`holders`), by session and device the chat it only looks on (`looks`), and device names (`names`).
@@ -428,9 +439,9 @@ export const around = (at: { x: number; y: number }, width = 380, height = 820):
   h: height,
 });
 
-export function swap(from: string, to: string) {
-  keepUp(to);
-  change((now) => {
+export function swap(from: string, to: string, at = session) {
+  keepUp(to, at);
+  change(at, (now) => {
     const rest = without(now, to);
     if (!whereIs(rest, from)) return { ...rest, tabs: [...rest.tabs, to], active: to };
     const is = (each: { device: string }) => each.device === from;

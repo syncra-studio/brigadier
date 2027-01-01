@@ -3,13 +3,12 @@ import { type ReactNode, useContext, useEffect, useState, useSyncExternalStore }
 import { SessionOfThread } from "../../accounts/limit";
 import { useBrowserPage } from "../../browser/pages";
 import { useDaemonStatus, useRow, useRowState } from "../../daemon";
-import { toPip, useDeviceList, useViews, whereIs } from "../../device/views";
+import { openDevices, toPip, useDeviceList, useViews, whereIs } from "../../device/views";
 import { ArrowUpRight, ChevronRightAlt, Cursor, Globe, Phone, Spinner } from "../../icons";
 import { PictureInPicture } from "../../icons/note";
-import { usePanelMemory } from "../../panel/memory";
 import { daemonRun } from "../../session/composer";
 import { ToolFixLine } from "../../session/tool-fix";
-import { allTabs, own, selectTab, useTabs } from "../../shell/tab-store";
+import { allTabs, own, selectTab, useTabs, useTabsRead } from "../../shell/tab-store";
 import type { Item, Turn } from "../../thread/item";
 import { useKept } from "../../thread/kept";
 import { isLive, running } from "../../thread/lines";
@@ -195,15 +194,17 @@ function useDeviceWork(session: string, steps: ToolStep[], live: boolean): Shows
   const said = deviceOf(steps);
   const device = said ? devices.find((each) => each.name === said || each.id === said) : devices.find((each) => each.holder === session);
   const name = device?.name ?? said;
-  const { views, loaded, session: viewed } = useViews();
-  const panel = usePanelMemory(session);
+  const { views, loaded } = useViews(session);
+  const used = useViews().session === own(session);
+  const read = useTabsRead(session);
+  const tab = useTabs(session).tabs.some((each) => each.kind === "device");
   const at = device ? whereIs(views, device.id) : null;
-  const mine = live && loaded && viewed === own(session) && device?.booted === true && !views.away[device.id];
-  // The Devices panel is shut: the device it holds comes out as the pip, so its work still shows.
-  const id = mine && at === "panel" && panel.known && !(panel.open && panel.device) ? device.id : undefined;
+  const mine = live && loaded && device?.booted === true && !views.away[device.id];
+  // With no Simulators tab its device comes out as the pip, so its work still shows.
+  const id = mine && used && at === "panel" && read && !tab ? device.id : undefined;
   useEffect(() => {
-    if (id) toPip(id);
-  }, [id]);
+    if (id) toPip(id, session);
+  }, [id, session]);
   return {
     icon: <Phone />,
     uses: WORDS.using(name, "sim"),
@@ -211,14 +212,19 @@ function useDeviceWork(session: string, steps: ToolStep[], live: boolean): Shows
     of: null,
     note: mine ? (
       at === null ? (
-        <Button variant="outline" size="xs" onClick={() => toPip(device.id)}>
+        <Button variant="outline" size="xs" onClick={() => toPip(device.id, session)}>
           <PictureInPicture />
           {WORDS.showPip}
+        </Button>
+      ) : at === "panel" ? (
+        <Button variant="outline" size="xs" onClick={() => openDevices(session)}>
+          <Phone />
+          {WORDS.inPanel}
         </Button>
       ) : (
         <span className={cx(QUIET, "mt-0")}>
           {at === "pip" ? <PictureInPicture /> : <Phone />}
-          {at === "pip" ? WORDS.inPip : at === "panel" ? WORDS.inPanel : WORDS.inWindow}
+          {at === "pip" ? WORDS.inPip : WORDS.inWindow}
         </span>
       )
     ) : undefined,

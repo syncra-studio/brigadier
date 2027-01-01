@@ -238,7 +238,7 @@ export type Item = Base &
         /** When it started and ended (ms); null while it runs. */
         startedAt?: number;
         endedAt?: number | null;
-        /** Its own steps, as tool rows without output, for the side panel; absent where its CLI doesn't stream them [D115]. */
+        /** Its own steps, as tool rows without output, for its tab; absent where its CLI doesn't stream them [D115]. */
         log?: Item[];
         /** Its final answer, once done. */
         answer?: string | null;

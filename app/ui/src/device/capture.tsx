@@ -13,9 +13,9 @@ import { HOME_DRAFT } from "../session/draft";
  * Device Hub's "Saved" banner: a screenshot or recording just saved, in its chat's folder or the captures cache (Rust's
  * record/folder.rs), shows centred at the foot of the device view for 3 s, kept while the pointer is on it or its menu
  * is open. It grows in sharp from a blur and shrinks back out. Its thumbnail, its title and "Show in Finder", one-click
- * Copy, Send to chat (in a chat's panel) and Save to Desktop, and a round arrow that reveals the file and closes it.
+ * Copy, Send to chat (in a chat's view) and Save to Desktop, and a round arrow that reveals the file and closes it.
  * A drag takes the file out; a right-click opens the Mac's own menu (captures.ts) with Device Hub's items, plus Send to
- * Chat in a chat's panel. A newer capture takes its place. A capture that failed gets the Mac's alert instead.
+ * Chat in a chat's view. A newer capture takes its place. A capture that failed gets the Mac's alert instead.
  */
 
 /** A capture saved from a device, at `path`; `seconds` is a recording's length. */

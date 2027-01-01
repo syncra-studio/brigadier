@@ -26,7 +26,7 @@ const COMMAND_ALT: Record<string, string> = {
   w: "close-others",
   arrowleft: "previous-tab", arrowright: "next-tab",
   arrowup: "previous-session", arrowdown: "next-session",
-  a: "next-waiting", b: "right-panel", p: "pin", r: "rename",
+  a: "next-waiting", p: "pin", r: "rename",
   ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [String(index + 1), `profile-${index + 1}`])),
 };
 

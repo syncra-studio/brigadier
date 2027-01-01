@@ -10,7 +10,7 @@ import { useSessionDevices } from "../device/views";
 import { Expand, X } from "../icons";
 import { focusComposer } from "../session/files";
 import { RowsHere, SessionThread, useRowHere } from "../session/thread";
-import { Side, useDevicesExpanded, useSide } from "../shell/right-panel";
+import { ProjectWatch } from "../shell/project-tabs";
 import { useTabName } from "../shell/other-tab";
 import { TabBar } from "../shell/tab-bar";
 import { isMoved, subscribe, type Tab, TAB_KINDS, tabAnywhere, useTabs } from "../shell/tab-store";
@@ -22,7 +22,7 @@ import { useSpaces } from "../sidebar/spaces";
 import { type SessionRow, useSameRow } from "../sidebar/words";
 import { chatOf, chatsOf, isGroup, paneOf, panesOf, type Split, type SplitNode, tabOf } from "../../../shared/splits";
 import { SplitDrop } from "./drop";
-import { aim, blockRect, drawn, fill, filled, type Gap, goTo, isAlone, making, paneNow, type Rect, rectOf, resize, sized, splitOf, takeOut, usePaneNow, used, within } from "./layout";
+import { aim, blockRect, Covered, drawn, fill, filled, type Gap, goTo, isAlone, making, paneNow, type Rect, rectOf, resize, sized, splitOf, takeOut, usePaneNow, used, within } from "./layout";
 import { SplitMap } from "./map";
 import { lift } from "./move";
 
@@ -39,6 +39,8 @@ export function SessionArea({ id }: { id: string }) {
   const split = splitOf(splits, id);
   const front = usePaneNow(id);
   const chats = split ? chatsOf(split).sort() : [id];
+  const full = filled.use();
+  const fills = split && full?.split === split.id ? full : null;
   const touch = useRef<(id: string) => void>(() => {});
   const [boxes] = useState<Boxes>(() => {
     const all = new Map<string, HTMLElement>();
@@ -73,7 +75,9 @@ export function SessionArea({ id }: { id: string }) {
                 onPointerMove={(event) => near(event.currentTarget, event.clientY)}
                 onPointerLeave={(event) => near(event.currentTarget)}
               >
-                <SessionThread id={chat} />
+                <Covered value={fills !== null && chat !== (fills.part ? front : id)}>
+                  <SessionThread id={chat} />
+                </Covered>
               </div>
             </PaneRests>
           </PaneHere>,
@@ -125,7 +129,7 @@ function paneWith(id: string | undefined): string | undefined {
 
 /**
  * A split's sessions together, each a block: its one tab bar over its parts, the chat and the tabs joined with it. The chat
- * last used (`active`, the hash's) is what the window's own parts act on: its side stands here once, for it.
+ * last used (`active`, the hash's) is what the window's own parts act on.
  * `front` is the pane in use, that chat's or its tab's. A press or a key in another makes that one it.
  */
 function Panes({ split, active, touched }: { split: Split; active: string; touched: RefObject<(id: string) => void> }) {
@@ -152,7 +156,7 @@ function Panes({ split, active, touched }: { split: Split; active: string; touch
   useLayoutEffect(() => used(split, front), [front, split.id]);
   useLayoutEffect(() => () => openThreads([latest.current.active], latest.current.active), []);
   useEffect(() => () => void (touched.current === touch && (touched.current = () => {})));
-  useSessionDevices(active);
+  useSessionDevices(active, chats);
 
   // Set as the user's own press or key makes a pane the one in use: the keyboard is where they put it.
   const byHand = useRef(false);
@@ -206,8 +210,6 @@ function Panes({ split, active, touched }: { split: Split; active: string; touch
     };
   }, []);
 
-  const side = useSide(active);
-  const expanded = useDevicesExpanded(active);
   const project = useInProject(active);
   const { gaps } = drawn(shown);
   const group = isGroup(split);
@@ -225,7 +227,7 @@ function Panes({ split, active, touched }: { split: Split; active: string; touch
   );
   return (
     <main data-slot="tabbed-main" data-split className="split-main relative flex min-h-0 flex-1">
-      <div data-slot="split-panes" data-sizing={sizing !== null || undefined} className={cx("split-panes relative min-w-0 flex-1", expanded && "hidden")}>
+      <div data-slot="split-panes" data-sizing={sizing !== null || undefined} className="split-panes relative min-w-0 flex-1">
         {chats.map((chat) => {
           const row = rows?.find((each) => each.id === chat);
           const parts = ids.filter((id) => chatOf(id) === chat);
@@ -250,7 +252,6 @@ function Panes({ split, active, touched }: { split: Split; active: string; touch
               data-w={rect.w}
               data-h={rect.h}
               data-top={rect.y === 0 || undefined}
-              data-caption={(rect.y === 0 && !(side.shown && !side.narrow)) || undefined}
               data-rest={chat !== active || undefined}
               data-gone={out || undefined}
               data-new={!first.includes(chat) || undefined}
@@ -306,7 +307,7 @@ function Panes({ split, active, touched }: { split: Split; active: string; touch
         })}
         {!held && !fills && gaps.filter((gap) => !gap.chat).map((gap) => divider(gap))}
       </div>
-      <Side owner={active} project={project} />
+      <ProjectWatch owner={active} project={project} />
     </main>
   );
 }

@@ -12,9 +12,9 @@ use std::path::Path;
 use crate::{
     accounts, arg, attach, attach_file, browser, chips, command, commands, computer, control,
     draft, draw, feedback, fork, git, has, host, index, labels, mark, mcp, message, models, mods,
-    offer, out, overnight, owner_of, panel, peers, pins, plugins, queued, quit, recover, relay,
-    rename, rewind, routing, schedules, seen, sessions, settings, setup, side, sim, spaces, star,
-    start, start_chat, status, stop, storage, tabs, transcript, unknown, up, usage, voice, workers,
+    offer, out, overnight, owner_of, peers, pins, plugins, queued, quit, recover, relay, rename,
+    rewind, routing, schedules, seen, sessions, settings, setup, side, sim, spaces, star, start,
+    start_chat, status, stop, storage, tabs, transcript, unknown, up, usage, voice, workers,
 };
 
 /// Which words of a command are session ids, checked before any path is built from one [D706].
@@ -134,7 +134,6 @@ static TABLE: &[Row] = &[
     new("index",      Zero,   Never,  Other,  false, false,     |d, a| index::rebuild(d, has(a, "--cold"))),
     new("git",        Zero,   Never,  Other,  false, false,     git::run),
     new("source",     Zero,   Yes,    Other,  false, false,     git::source),
-    new("panel",      Zero,   Yes,    Urgent, false, false,     panel::run),
     new("host",       First,  Yes,    Other,  false, false,     host::run),
     new("agents",     Zero,   Yes,    Other,  false, false,     setup::run),
     new("setup",      Zero,   Yes,    Other,  false, false,     setup::run),

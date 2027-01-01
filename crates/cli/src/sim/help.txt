@@ -16,7 +16,7 @@ Devices:
   brigadier sim create ios|android [--model "<name>"] [--os "<version>"] [--name "<name>"] [--choices]   only when the owner asks for a new device; --choices lists each OS and its models; by default the newest iPhone or a Pixel 10, named as its model
   brigadier sim delete --device <name|udid>   from disk; refused while another session has it
   brigadier sim erase [--device <name|udid>]  wipe its content and settings; it's left shut down
-  brigadier sim show [--in panel|pip|window] [--corner tl|tr|bl|br]   bring its view in sight where the owner has it; --in only when the user asked for that place
+  brigadier sim show [--in tab|pip|window] [--corner tl|tr|bl|br]   bring its view in sight where the owner has it; --in only when the user asked for that place
   brigadier sim hide                          close its view; it stays attached and running
   brigadier sim release                       let go of it: its view closes, it keeps running, no longer this chat's
 

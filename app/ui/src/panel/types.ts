@@ -1,7 +1,7 @@
 import type { FileStatus } from "./status";
 
 /*
- * What the right panel draws, in the shape Rust will send it [D65, D71]: structure only, the UI writes the words.
+ * What the git views draw, in the shape Rust will send it [D65, D71]: structure only, the UI writes the words.
  * Until the wiring steps (2.15 on) these come from fake.ts.
  */
 

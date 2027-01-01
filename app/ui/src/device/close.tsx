@@ -12,8 +12,8 @@ export function shutDown(device: string, session?: string) {
   ask({ op: "sim_control", device, session, control: "shutdown" }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" }));
 }
 
-/** The picker's Close for `device`, in `session`'s panel. */
+/** The picker's Close for `device`, in `session`'s Simulators tab. */
 export function closeDevice(device: string, session?: string) {
-  closeTab(device);
+  closeTab(device, session);
   if (getSettings()?.sim_close === "shutdown") shutDown(device, session);
 }

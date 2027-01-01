@@ -216,13 +216,6 @@ pub fn lines(f: &Value) -> Vec<String> {
     if f["device"].is_string() {
         out.push(format!("- Device view: {}", s(&f["device"])));
     }
-    if f["panel"]["open"] == true {
-        out.push(
-            format!("- Right panel open: {}", s(&f["panel"]["card"]))
-                .trim_end()
-                .into(),
-        );
-    }
     out
 }
 
@@ -231,7 +224,7 @@ fn epoch(f: &Fold) -> String {
     format!("{}.{}.{}", f.generation, f.compactions, f.rewinds.len())
 }
 
-/// The devices the user sees: the right panel's, each picture in picture and detached window, as
+/// The devices the user sees: the Simulators tab's, each picture in picture and detached window, as
 /// the app keeps its simulator views; none while Simulators is off.
 fn device(spec: &Spec, focus: &mut Value) {
     let data = crate::data_of(spec);
@@ -249,7 +242,7 @@ fn device(spec: &Spec, focus: &mut Value) {
     let mut shown = vec![];
     if let Some(d) = mine["active"]
         .as_str()
-        .filter(|_| focus["panel"]["card"] == "device")
+        .filter(|_| focus["tab"]["kind"] == "device")
     {
         shown.push(d.to_string());
     }
@@ -339,9 +332,9 @@ pub fn tail(
     if !phone {
         device(spec, &mut focus);
     }
-    // Only what helps: not the chat itself, the tab count or the panel, nor what changes by itself as
+    // Only what helps: not the chat itself or the tab count, nor what changes by itself as
     // a page loads or a file scrolls. `brigadier context` has it all.
-    for k in ["screen", "tab", "tabs", "panel"] {
+    for k in ["screen", "tab", "tabs"] {
         focus[k] = Value::Null;
     }
     for (view, k) in [("file", "scrollLine"), ("browser", "loading")] {

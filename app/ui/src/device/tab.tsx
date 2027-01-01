@@ -22,7 +22,7 @@ import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Control, type Device, type DeviceButton, type DeviceState, type LogLine, type Platform, type Toggles, percent } from "../../../shared/device";
 
-/** Where a device view sits: the Devices panel, a picture in picture, or a detached window. */
+/** Where a device view sits: the Simulators tab (`panel`), a picture in picture, or a detached window. */
 export type Place = "panel" | "pip" | "window";
 /** "fit" fills the card; "pixel" shows one device pixel per screen pixel; a number is the size against Point accurate (1: one CSS pixel per device point). */
 export type Zoom = "fit" | "pixel" | number;
@@ -55,9 +55,8 @@ export type DeviceActions = {
   zoom?: (to: Zoom | "in" | "out") => void;
   /** In a PiP, whether Point or Pixel accurate's size fits the chat's area. */
   fits?: (to: 1 | "pixel") => boolean;
-  /** Panel ↔ PiP ↔ window ↔ back; from a main-area tab, into the panel. */
+  /** Tab ↔ PiP ↔ window ↔ back. */
   move?: (to: Where) => void;
-  expand?: () => void;
   close?: () => void;
   continue?: () => void;
   /** The driver's tag's Take over: the owner has the device, as at a first touch. */
@@ -113,7 +112,7 @@ export function DeviceTab({
   driving?: Driving;
   /** The chat this view is in: Send to chat on a capture attaches there. */
   owner?: string;
-  /** The chat whose panel this is, sent with its changes: Rust refuses them while another chat's agent works on it. */
+  /** The chat whose view this is, sent with its changes: Rust refuses them while another chat's agent works on it. */
   chat?: string;
   apps: { id: string; name: string }[];
   app?: string;
@@ -266,7 +265,7 @@ export function DeviceTab({
   return (
     <MenuDevice value={{ device: device.id, chat }}>
       <div ref={own} data-pane="device" data-place={place} onKeyDown={keys} {...drop.handlers} className="@container flex min-h-0 flex-1 flex-col">
-        {/* Its title row: the window's own buttons alone, and where it's dragged by (D67); the bar sits under it, as in the panel. */}
+        {/* Its title row: the window's own buttons alone, and where it's dragged by (D67); the bar sits under it, as in the tab. */}
         {place === "window" && <div className="app-drag h-control-lg shrink-0" />}
         <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
           <div data-slot="device-screen" className={cx("relative flex min-h-0 min-w-0 flex-1 flex-col items-center gap-2 p-3 pb-3.5", place === "window" && "pt-0")}>

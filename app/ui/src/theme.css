@@ -9,9 +9,9 @@
 
   /* The page, in hex as main reads this line for the window [D1]. */
   --color-background: #181818;
-  /* The window around the sidebar and panels, as the card. */
+  /* The window around the sidebar and the content card, as a card. */
   --color-chrome: var(--color-card);
-  /* The right panel's fill, as the chrome: opaque. */
+  /* A card's fill, as the chrome: opaque. */
   --color-card: #262626;
   /* The window's ground under the sidebar and the content card with no space's colour (frame-ground). */
   --color-ground: #131314;
@@ -467,10 +467,7 @@
   --spacing-nav-search: 2.25rem;
   /* The room a Settings row keeps for its control. */
   --spacing-settings-control: min(10rem, 40cqw);
-  /* The right panels: their default width and range, 320 the least [D41]; the content's least room beside them and the sidebar. */
-  --spacing-sidebar: 24rem;
-  --spacing-sidebar-min: 20rem;
-  --spacing-sidebar-max: 29.25rem;
+  /* The content's least room beside the sidebar. */
   --spacing-sidebar-thread-min: 20rem;
   /* The left sidebar starts at its minimum of 280, grows to 520 and folds below 102. */
   --spacing-left-sidebar: 17.5rem;
@@ -478,14 +475,14 @@
   --spacing-left-sidebar-fold: 6.375rem;
   --spacing-left-sidebar-snap: 0.875rem;
   /* The strip, the folded sidebar: a 52 rail of 36 buttons 8 in [D11 D226]. */
-  /* The panel's grab area, over the gap and its card's edge. */
+  /* The note chat's grab area. */
   --spacing-resize-handle: 1rem;
   /* A window narrower than this folds the sidebar by itself. */
   --spacing-narrow-window: 60rem;
   /* The page surface's gap to the window's sides. */
   --spacing-surface-inset: 0.25rem;
   /* The window's inset [D55]: the sidebar card's gap to the window's start (the surface's 4px and the panel's own 4px),
-     kept by the right panel and the summary card at the window's end, and by every card and the composer at its bottom. */
+     kept by the summary card at the window's end, and by every card and the composer at its bottom. */
   --spacing-window-inset: calc(var(--spacing-surface-inset) + var(--spacing));
   /* A scroll view's faded bottom edge. */
   --spacing-fade-bottom: 2rem;
@@ -551,7 +548,7 @@
   /* A menu's corners, 16 [D73]. */
   --radius-menu: 1rem;
   --radius-overlay: 1.25rem;
-  /* The floating sidebar, strip and right panel cards (the new design's 18). */
+  /* A design's card beside its picture (the new design's 18). */
   --radius-panel: 1.125rem;
   /* A menu row's highlight follows the menu's corners: the menu's radius less its padding. */
   --radius-menu-item: calc(var(--radius-menu) - var(--spacing));
@@ -611,7 +608,7 @@
 
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
   --ease-popup: ease;
-  /* The sidebar and the right panels opening and closing, and what moves with them (the thread's column, the summary
+  /* The sidebar opening and closing, and what moves with them (the thread's column, the summary
      card): one smooth ease out, the old spring without its bounce [D49]. */
   --ease-sidebar: linear(0, 0.07, 0.218, 0.383, 0.537, 0.666, 0.768, 0.844, 0.899, 0.937, 0.962, 0.979, 0.989, 0.995, 0.999, 1 75%, 1);
   --default-transition-duration: 150ms;
@@ -1239,7 +1236,7 @@
 [data-dnd-dragging] * {
   pointer-events: none !important;
 }
-/* A closed Devices panel stays mounted (D97); a spinner in it would redraw the page every frame unseen (D127). */
+/* A Simulators tab behind another stays mounted (D97); a spinner in it would redraw the page every frame unseen (D127). */
 [data-slot="devices-panel"][data-resting] * {
   animation: none !important;
 }
@@ -2077,16 +2074,6 @@
   inherits: false;
   initial-value: 0;
 }
-/* The curve and time of the spring moving the fold (components/sidebar.tsx), for the side easing beside it: like it, reaching
-   only the parts that read them. */
-@property --glide-easing {
-  syntax: "*";
-  inherits: false;
-}
-@property --glide-duration {
-  syntax: "*";
-  inherits: false;
-}
 /* The ground's colours, start to end (frame-ground), eased as a space opens. */
 @property --g1 {
   syntax: "<color>";
@@ -2113,16 +2100,9 @@
   /* 1 hidden, 0 shown; a spring moves it between (components/sidebar.tsx). */
   --sidebar-fold: 1;
   & > *,
-  & > * > :is(.sidebar-room, main, .titlebar-search, [data-slot="session-slot"]),
-  & .sidebar-room > *,
-  /* A session's box and what holds it there (splits/panes.tsx), down to its side. */
-  & [data-slot="session-slot"] > div,
-  & [data-slot="session-slot"] > div > div,
-  & [data-slot="session-slot"] > div > div > [data-slot="tabbed-main"],
-  & [data-slot="tabbed-main"] > .right-panel-width-source {
+  & > * > :is(.sidebar-room, main, .titlebar-search),
+  & .sidebar-room > * {
     --sidebar-fold: inherit;
-    --glide-easing: inherit;
-    --glide-duration: inherit;
   }
   /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
      Search too, growing in with the fold (titlebar-search). */
@@ -2235,17 +2215,12 @@
   opacity: var(--sidebar-fold);
   overflow: clip;
 }
-/* The fold and either pane's drag move the tabs and nav. Only check the two pane edges here, and only set a value on
+/* The fold and the sidebar's drag move the tabs and nav. Only check its edge here, and only set a value on
    the wrapper: a descendant :has(), or a child after it, restyles the window on changes deep inside a chat. */
 [data-paging] :is(.sidebar-room, .titlebar-clear, .titlebar-nav) {
   transition: none;
 }
-[data-slot="sidebar-wrapper"]:has(
-  > [data-slot="sidebar-panel"] > [data-resizing],
-  > .content-card > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing],
-  > .content-card > [data-slot="session-slot"] > div > div > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing],
-  > .content-card > [data-slot="tabbed-main"] > div > [role="tabpanel"] > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing]
-) {
+[data-slot="sidebar-wrapper"]:has(> [data-slot="sidebar-panel"] > [data-resizing]) {
   --edge-held: 1;
 }
 @container style(--edge-held: 1) {
@@ -3012,41 +2987,8 @@
 @utility usage-ring-track {
   stroke: var(--color-fill-active);
 }
-/* The side's width: where it was dragged (data-width on it) or the default, kept in its range and leaving the main
-   card its least room beside the left sidebar, as the old workspace-pane-width. */
-@utility right-panel-width-source {
-  --right-panel-width: attr(data-width px, var(--spacing-sidebar));
-  /* The sidebar's room where its fold is going, not where it is, so the side's slide has one end to ease to. */
-  --sidebar-to: 0px;
-  [data-slot="sidebar-wrapper"][data-state="expanded"] & {
-    --sidebar-to: var(--sidebar-open-width);
-  }
-  --right-panel-shown: clamp(
-    var(--spacing-sidebar-min),
-    var(--right-panel-width, var(--spacing-sidebar)),
-    max(
-      var(--spacing-sidebar-min),
-      min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-to))
-    )
-  );
-}
-@utility right-panel-width {
-  width: var(--right-panel-shown);
-}
-/* The side beside the main card: cut past its gap, so the gap and the side's round corners are there from the slide's
-   first frame, not only once it has opened. */
-@utility side-gap-clip {
-  clip-path: inset(0 0 0 calc(var(--spacing) * 2.5) round var(--radius-content-card));
-}
-/* The side making or giving room as the sidebar folds moves on the fold's own spring (components/sidebar.tsx). */
-[data-paging] .right-panel-width-source > .sidebar-motion:not([data-resizing]) {
-  --glide-easing: inherit;
-  --glide-duration: inherit;
-  transition-timing-function: var(--glide-easing);
-  transition-duration: var(--glide-duration);
-}
 /* The content card [oRRjI]: below the titlebar row, beside the sidebar, 10 in from the window's end and foot, rounded.
-   Holding a session's tabs, it's their room only: the main card and the side's cards are each their own. */
+   Holding a session's tabs, it's their room only: the main card is its own. */
 @utility content-card {
   position: relative;
   margin: var(--card-top) calc(var(--spacing) * 2.5) calc(var(--spacing) * 2.5) 0;
@@ -3366,7 +3308,7 @@
     margin-bottom: calc(var(--spacing) * -1);
     container: split-bar / inline-size;
   }
-  &[data-caption] > [data-slot="session-tabs"] {
+  &[data-top] > [data-slot="session-tabs"] {
     @variant win {
       padding-inline-end: max(0px, var(--spacing-caption) - var(--all) * (1 - var(--at) - var(--part)));
     }
@@ -3526,9 +3468,6 @@
   &::before {
     order: 1;
     margin-inline: calc(var(--spacing) * 2.5) 0;
-  }
-  & > [data-slot="side"] {
-    order: 1;
   }
 }
 
@@ -4346,7 +4285,7 @@
   }
 }
 
-/* A side column easing between its widths; still while it is dragged. */
+/* The sidebar's column easing between its widths; still while it is dragged. */
 @utility sidebar-motion {
   transition-property: width;
   transition-duration: var(--duration-fold);

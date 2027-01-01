@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 
-import { Compare, Dock, Document, FileDocument, Globe, Grid, ImageSquare, PlayCircle, StickyNote } from "../icons";
+import { Compare, Dock, Document, FileDocument, Folder, Globe, Grid, ImageSquare, Phone, PlayCircle, StickyNote } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock } from "../landing/icons";
 import { TAB_NAMES } from "../../../shared/tabs";
@@ -48,6 +48,8 @@ export const TAB_KINDS = {
   // One Agents tab for both: `workers` on a worker or none, `subagents` on a CLI's own subagent [D80].
   workers: { name: TAB_NAMES.workers, icon: TeamGlyph },
   subagents: { name: TAB_NAMES.subagents, icon: TeamGlyph },
+  files: { name: TAB_NAMES.files, icon: Folder },
+  device: { name: TAB_NAMES.device, icon: Phone },
   // A schedule's run beside its schedule, by its chat's id.
   run: { name: TAB_NAMES.run, icon: PAGES.scheduled.icon },
 } satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;

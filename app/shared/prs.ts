@@ -1,4 +1,4 @@
-// A session's pull requests, as the desktop's panel and the phone both name them [D143, D160, D168, D202].
+// A session's pull requests, as the desktop and the phone both name them [D143, D160, D168, D202].
 import { macWord } from "./files";
 import type { PrItem, PrReviewer, PrThread, PullRequest } from "./pull-requests";
 import { failure } from "./session/run";

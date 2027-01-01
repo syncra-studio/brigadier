@@ -5,6 +5,7 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { useSessionDevices } from "../device/views";
 import { FileViewer } from "../files/viewer";
+import { FilesView } from "../files/views";
 import { useHomeProject, useStart } from "../home/start";
 import { Actions } from "../landing/actions";
 import { HostOf } from "../landing/host";
@@ -18,7 +19,7 @@ import { aim, blockRect, making } from "../splits/layout";
 import { chatOf } from "../../../shared/splits";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
-import { Side, useDevicesExpanded } from "./right-panel";
+import { DevicesTab, ProjectWatch } from "./project-tabs";
 import { SummarySlot } from "./summary-card";
 
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
@@ -26,7 +27,7 @@ const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => (
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyRunTab = lazy(() => import("../scheduled/run").then((m) => ({ default: m.RunTab })));
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
-import { CHAT, HOME, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useFrontOwner, useInStrip } from "./tab-store";
+import { CHAT, HOME, openFile, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useFrontOwner, useInStrip, useTabs } from "./tab-store";
 
 // Where an older build kept each project's account.
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
@@ -54,6 +55,28 @@ function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: bool
   return <FileViewer owner={owner} chat={owner} mention={path} path={path} {...useFileRead(owner, path, active)} line={tab.line ?? null} reveal={revealOf(tab.id)} active={active} />;
 }
 
+/** The checkout's files: the one whose tab is in front lights up; a click opens one in the preview tab, a double click keeps it. */
+function FilesTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
+  const its = useTabs(owner);
+  const front = its.tabs.find((tab) => tab.id === its.active && tab.kind === "file")?.target ?? null;
+  if (!useInProject(owner)) return <EmptyState variant="centered" icon={TAB_KINDS.files.icon} title={TAB_KINDS.files.name} detail="This chat has no project" className="m-auto" />;
+  const open = (path: string, keep: boolean) => {
+    openFile(owner, path, { preview: !keep });
+    if (keep) return;
+    // The preview comes over the tree at once, so a double click's second press lands on it.
+    const second = (event: MouseEvent) => {
+      if (event.detail !== 2) return;
+      event.preventDefault();
+      openFile(owner, path, { preview: false });
+    };
+    addEventListener("mousedown", second, { capture: true, once: true });
+  };
+  return <FilesView owner={owner} tab={tab.id} active={active} shown={front} onOpen={open} />;
+}
+
+/** What a tab of a project's says on Home with none picked. */
+const PICK: { [kind in Tab["kind"]]?: string } = { actions: "Pick a project to read its repository", files: "Pick a project to see its files", device: "Pick a project to open its simulators" };
+
 /** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet); a page never. */
 export function useInProject(owner: string): boolean {
   const home = useHomeProject();
@@ -66,7 +89,7 @@ export function useInProject(owner: string): boolean {
 type Places = { reveal: number; at: Map<string, { top: number; left: number }> };
 const places = new Map<string, Places>();
 /** The tabs scrolled as plain pages. The others keep their own place: a web page's, a terminal's, a chat's. */
-const PLAIN = new Set<Tab["kind"]>(["file", "review", "attachment", "note", "background", "actions"]);
+const PLAIN = new Set<Tab["kind"]>(["file", "review", "attachment", "note", "background", "actions", "files"]);
 /** What it shows may still be read: it's put back in its place for this long, unless the user acts in it first. */
 const PLACE_MS = 3000;
 
@@ -124,8 +147,8 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
   return (
     <HostOf.Provider key={host} value={host}>
       <Suspense fallback={null}>
-      {(owner === HOME || pageOf(owner)) && !host && tab.kind === "actions" ? (
-        <EmptyState variant="centered" icon={TAB_KINDS[tab.kind].icon} title={TAB_KINDS[tab.kind].name} detail="Pick a project to read its repository" className="m-auto" />
+      {(owner === HOME || pageOf(owner)) && !host && PICK[tab.kind] ? (
+        <EmptyState variant="centered" icon={TAB_KINDS[tab.kind].icon} title={TAB_KINDS[tab.kind].name} detail={PICK[tab.kind]} className="m-auto" />
       ) : tab.kind === "file" ? (
         <FileTab key={tab.target} owner={owner} tab={tab} active={active} />
       ) : tab.kind === "terminal" ? (
@@ -138,6 +161,10 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
         <BackgroundHistory owner={owner} />
       ) : tab.kind === "actions" ? (
         <Actions owner={owner} />
+      ) : tab.kind === "files" ? (
+        <FilesTab owner={owner} tab={tab} active={active} />
+      ) : tab.kind === "device" ? (
+        <DevicesTab owner={owner} active={active} />
       ) : tab.kind === "note" ? (
         <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} active={active} />
       ) : tab.kind === "run" ? (
@@ -162,7 +189,7 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
 
 /**
  * The page under the tab bar: the chat, which stays as it was (scrolled, its draft typed) under the open tabs, each
- * keeping its place too, with only the one in front showing: the main card. Beside it, the side's cards.
+ * keeping its place too, with only the one in front showing.
  */
 /** Claims the session's mounted chat body into a floating host (the Mockups minichat, or the one over a web page) and returns a release callback. */
 export const ChatHost = createContext<((surface: HTMLElement) => () => void) | null>(null);
@@ -182,11 +209,10 @@ export function moveInto(target: Element, box: HTMLElement): void {
 export function TabbedMain({ owner, shown, children }: { owner: string; shown?: boolean; children: ReactNode }) {
   const its = useInStrip(owner);
   const { tabs, active } = shown === false ? { tabs: [], active: "" } : its;
-  // A run in front brings its own surface and side.
+  // A run in front brings its own surface.
   const run = tabs.find((tab) => tab.id === active)?.kind === "run";
-  // One of a split's: the split has the side and the devices, for the session last used (splits/panes.tsx).
+  // One of a split's: the split has the devices, for the session last used (splits/panes.tsx).
   const pane = use(PaneHere) !== undefined;
-  const expanded = useDevicesExpanded(owner) && !pane;
   // Alone, it gives half its room to a session dragged beside it, or one of its tabs.
   const held = aim.use();
   const gives = pane || shown !== undefined ? undefined : held?.spot.side;
@@ -268,7 +294,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
     // One element either way, so a session that joins or leaves a split keeps all it holds.
     <div role={shown === undefined && !pane ? "main" : undefined} data-slot="tabbed-main" data-gives={gives} data-gives-room={land && (gives === "left" || gives === "right" ? land.w : land.h)} data-gives-part={(gives && !held?.whole) || undefined} className="relative flex min-h-0 flex-1">
       <ChatHost.Provider value={claim}>
-        <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip", expanded && "hidden")}>
+        <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip")}>
           <div inert={active !== CHAT} className={cx("flex min-h-0 min-w-0 flex-1", run ? "undrawn" : "space-tint")}>
             <SummarySlot owner={owner}>
               <div ref={toHome} className="contents" />
@@ -287,7 +313,7 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
           ))}
         </div>
       </ChatHost.Provider>
-      {!run && !pane && shown !== false && <Side owner={owner} project={project} />}
+      {!run && !pane && shown !== false && <ProjectWatch owner={owner} project={project} />}
       {/* Last, so its place above is on the page before it mounts: what it measures then is real, not zero. */}
       {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}
     </div>
