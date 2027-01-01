@@ -2,7 +2,7 @@
 
 use super::db_err;
 use brigadier_core::{fork, session_dir, sessions};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
@@ -13,6 +13,14 @@ const HITS: usize = 50;
 pub(crate) const OPEN: char = '\u{2}';
 pub(crate) const CLOSE: char = '\u{3}';
 
+pub(super) fn open_ro(data: &Path) -> io::Result<Connection> {
+    let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(db_err)?;
+    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
+    let _ = db.execute_batch("PRAGMA temp_store=MEMORY;");
+    Ok(db)
+}
+
 /// Sessions whose text holds every word, each as a whole word or a word start [D72]: archived ones last, then the
 /// best match first [D197]. Each comes with its best message's snippet on one line, and where the words are in it
 /// as UTF-16 offsets, the way the UI counts [D196]. `live`: archived ones left out, so they take no live one's
@@ -22,10 +30,7 @@ pub fn search(data: &Path, q: &str, live: bool) -> io::Result<Vec<Value>> {
     if terms.is_empty() {
         return Ok(vec![]);
     }
-    let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(db_err)?;
-    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
-    let _ = db.execute_batch("PRAGMA temp_store=MEMORY;");
+    let db = open_ro(data)?;
     // A fork's past is its source's to find, but for an older version's fork, whose rows show it.
     let mut copied = sessions(data);
     copied.retain(|id| fork::copied(&session_dir(data, id)));
@@ -128,4 +133,70 @@ pub(super) fn clean_snippet(body: &str, raw_q: &str) -> Option<String> {
     let lead = if start > 0 { "…" } else { "" };
     let tail = if end < flat.len() { "…" } else { "" };
     Some(format!("{lead}{}{tail}", &flat[start..end]))
+}
+
+/// Each talk hit naming a worker (`w` and 8 hex digits) gets, under `newer`, the newest entry from
+/// or on that worker in the same session when it's newer than the hit; skipped on tool/output rows.
+pub(super) fn newer_with(db: &Connection, hits: &mut [Value]) -> io::Result<()> {
+    let mut per_hit: Vec<Vec<String>> = Vec::with_capacity(hits.len());
+    let mut any = false;
+    for h in hits.iter() {
+        let src = h["from"].as_str().unwrap_or("");
+        if matches!(src, "tool" | "output" | "error") {
+            per_hit.push(vec![]);
+            continue;
+        }
+        let body = h["body"].as_str().unwrap_or("");
+        let mut wids: Vec<String> = (body.split(|c: char| !c.is_ascii_alphanumeric()))
+            .filter(|w| w.len() == 9 && w.starts_with('w'))
+            .filter(|w| {
+                w[1..]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+            .map(String::from)
+            .collect();
+        wids.sort();
+        wids.dedup();
+        any |= !wids.is_empty();
+        per_hit.push(wids);
+    }
+    if !any {
+        for h in hits.iter_mut() {
+            h["newer"] = json!([]);
+            h.as_object_mut().map(|o| o.remove("body"));
+        }
+        return Ok(());
+    }
+    let mut q = db
+        .prepare(
+            "SELECT at, ts FROM text WHERE text MATCH ?1 AND id = ?2
+             AND src IN ('worker', 'brigadier') AND body LIKE ?3
+             ORDER BY ts DESC, at NOT LIKE 'i%' DESC, CAST(ltrim(at, 'i') AS INTEGER) DESC LIMIT 1",
+        )
+        .map_err(db_err)?;
+    for (h, wids) in hits.iter_mut().zip(per_hit) {
+        let place = |at: &str| match at.strip_prefix('i') {
+            Some(n) => (0, n.parse().unwrap_or(0u64)),
+            None => (1, at.parse().unwrap_or(0)),
+        };
+        let (id, ts) = (h["id"].clone(), h["ts"].as_i64().unwrap_or(0));
+        let at = place(h["at"].as_str().unwrap_or(""));
+        let mut newer = vec![];
+        for wid in wids {
+            let row = q.query_row(
+                params![format!("body : \"{wid}\""), id.as_str(), format!("{wid} %")],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            );
+            match row {
+                Ok((n, t)) if (t, place(&n)) > (ts, at) => newer
+                    .push(json!({"on": wid, "ref": format!("{}#{n}", id.as_str().unwrap_or(""))})),
+                Ok(_) | Err(rusqlite::Error::QueryReturnedNoRows) => {}
+                Err(e) => return Err(db_err(e)),
+            }
+        }
+        h["newer"] = json!(newer);
+        h.as_object_mut().map(|o| o.remove("body"));
+    }
+    Ok(())
 }
