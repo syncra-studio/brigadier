@@ -1,6 +1,7 @@
 import { showToast } from "../components/toast";
 import { view } from "../daemon";
 import { justStarted, setHomeDraft } from "../home/start";
+import { isGone, under, viewAt } from "../settings-panel/store";
 import type { SessionRow } from "../sidebar/words";
 import { shownElsewhere } from "../windows/windows";
 import { closeSheets } from "./close-sheets";
@@ -26,6 +27,9 @@ let from = kept();
 
 /** The app went from `was` to `now` (main.tsx's hash listener). */
 export function trackPage(was: string, now: string): void {
+  // Settings open over a page, which keeps where it came from.
+  if (viewAt(now)) return;
+  if (viewAt(was)) was = under;
   if (!pageAt(was)) from = [];
   const page = pageAt(now);
   const at = from.findIndex((each) => each.page === page);
@@ -49,8 +53,9 @@ export function pageInFront(): Page | null {
   return page && tabsOf(pageOwner(page)).active === CHAT && !document.querySelector("[data-sheet]:not([data-page])") ? page : null;
 }
 
-/** Whether the place at `hash` is still there: New chat and pages always, a chat till it's deleted or another window has it. */
-function isThere(hash: string): boolean {
+/** Whether the place at `hash` is still there: New chat and pages always, settings with what they're about, a chat till it's deleted or another window has it. */
+export function isThere(hash: string): boolean {
+  if (viewAt(hash)) return !isGone(hash);
   if (!hash.startsWith("#thread/")) return hash === "" || pageAt(hash) !== null;
   const id = decodeURIComponent(hash.slice("#thread/".length));
   return !shownElsewhere(id) && (justStarted(id) || (view.rows?.some((row) => row.id === id) ?? true));

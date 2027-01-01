@@ -109,7 +109,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // After a restart the draft is Rust's alone: it comes back unless something was typed first. One given back while
   // the session was closed brings its tiles.
   useEffect(() => {
-    if (initial?.attachmentIds.some((tile) => !files.tileIds.includes(tile))) files.restore(initial.attachmentIds);
+    // As kept now, not as first opened: shown again after settings, one taken out since stays out.
+    const tiles = draftOf(id)?.attachmentIds;
+    if (tiles?.some((tile) => !files.tileIds.includes(tile))) files.restore(tiles);
     void loadDraft(run, id)
       .then((saved) => {
         const now = field.current;

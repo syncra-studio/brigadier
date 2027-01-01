@@ -14,10 +14,9 @@ import { visit } from "../palette/visits";
 import { showProject } from "../projects/store";
 import { scheduleDraft, type SchedulePlace, schedulePlace } from "../scheduled/route";
 import { newId } from "../session/store";
-import { isGone } from "../settings-panel/store";
+import { isGone, viewAt } from "../settings-panel/store";
 import { settingsPage } from "../settings/pages";
 import { capsView, setCapsView, sheet, type Show, useCapsView } from "../settings/plugins-nav";
-import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
 import type { SessionRow } from "../sidebar/words";
 import { isPrUrl } from "../../../shared/prs";
 import { trailBlocked } from "./close-sheets";
@@ -25,7 +24,7 @@ import { CHAT, closeTab, frontOwner, isHome, isSame, openFile, openTab, ownerAt,
 
 /*
  * The trail Back and Forward walk, one for the whole app [D170 replaced]: every page, chat, tab, page in a browser tab,
- * file in a preview tab, Peek, and Settings' or Extensions' page as they were visited, in order. A new place clears what's
+ * file in a preview tab, Peek, and Extensions' page as they were visited, in order. A new place clears what's
  * ahead. A page in front steps in its own history while that has any, and the trail follows it. Back past the step that
  * opened a tab closes it, and Forward opens it again. A place gone since (a chat deleted, a tab the user closed, a note
  * deleted) is passed over, so no press is dead.
@@ -48,7 +47,6 @@ type Place = {
   /** What Scheduled has open; only a run opened or left is a step of its own. */
   schedule?: SchedulePlace;
   peek?: { from: Peek; url: string };
-  settings?: string;
   caps?: { detail: string | null; show: Show; browse: boolean };
   opens?: boolean;
 };
@@ -60,7 +58,7 @@ const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place
 const ownerOf = (place: Place): string | null => place.run ?? (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : pageAt(place.hash) ? ownerAt(place.hash) : null);
 const shows = ({ kind, target }: Place) => (SHOWN.includes(kind) ? `${kind} ${target ?? ""}` : "");
 const itemOf = ({ schedule }: Place) => schedule?.item ?? "";
-const over = ({ peek, settings, caps }: Place) => JSON.stringify([peek?.from.at, settings, caps]);
+const over = ({ peek, caps }: Place) => JSON.stringify([peek?.from.at, caps]);
 // A tab not known yet is the same as any: the place is the page until its tabs are read.
 const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && itemOf(a) === itemOf(b) && over(a) === over(b) && a.peek?.url === b.peek?.url && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && shows(a) === shows(b)));
 /** The browser page a place shows, by its tab's id or Peek's. */
@@ -120,7 +118,6 @@ function placeNow(): { place: Place; pending: boolean } {
     if (tabs.active === CHAT && pageAt(hash) === "scheduled") place.schedule = schedulePlace.get();
     if (tab && SHOWN.includes(tab.kind)) place.target = tab.kind === "browser" ? addressOf(tab.id, tab.target) : tab.target;
   }
-  if (dialog.get().open) place.settings = dialog.get().route;
   if (sheet.get().open) place.caps = { detail: sheet.get().detail, show: capsView().show, browse: capsView().add === "catalog" };
   const on = peek.get();
   if (on && !on.closing) place.peek = { from: on, url: on.url };
@@ -209,11 +206,12 @@ function look(): void {
 let visited: string | null = null;
 /** `place` by the id ⌘K's result for it has; null for one it lists none for, or whose tabs aren't read yet. */
 function keyOf(place: Place): string | null {
-  const { peek, settings, caps, hash, tab, kind } = place;
+  const { peek, caps, hash, tab, kind } = place;
   // Any page of a pull request is it.
   if (peek) return isPrUrl(peek.url) ? `pr:${peek.url.replace(/(\/(?:pull|pull-requests|merge_requests)\/\d+).*$/, "$1")}` : null;
-  if (settings !== undefined) return /^providers\/./.test(settings) ? `agent:${decodeURIComponent(settings.slice("providers/".length))}` : `settings:${settingsPage(settings).id}`;
   if (caps) return caps.detail === null ? "page:extensions" : `extension:${caps.detail}`;
+  const settings = viewAt(hash);
+  if (settings?.kind === "settings") return /^providers\/./.test(settings.id) ? `agent:${decodeURIComponent(settings.id.slice("providers/".length))}` : `settings:${settingsPage(settings.id).id}`;
   const owner = ownerOf(place);
   if (owner === null || tab === undefined) return null;
   const page = tab === CHAT ? pageAt(hash) : null;
@@ -236,7 +234,6 @@ export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
   useStrip(ownerAt(hash));
   useDaemonProjects();
   peek.use();
-  dialog.use();
   sheet.use();
   useCapsView();
   useHistory();
@@ -282,7 +279,7 @@ const targetOf = (place: Place, was: Tab) => (SHOWN.includes(place.kind) ? place
 function frontPage(): string | undefined {
   const { places, at } = trail.get();
   const now = places[at];
-  const id = now && (now.peek || (now.settings === undefined && !now.caps)) ? pageOf(now) : undefined;
+  const id = now && (now.peek || !now.caps) ? pageOf(now) : undefined;
   return id !== undefined && !browserPage(id)?.asked && guestIn(id) ? id : undefined;
 }
 /** Whether `id`'s page last said it goes on `side`, as its toolbar's arrows have it. */
@@ -337,7 +334,7 @@ function stepPage(id: string, delta: Side): boolean {
 /** To the nearest place on `side` whose page is `wanted`, no tab closed on the way; false when there's none. */
 export function stepTo(side: Side, wanted: (hash: string) => boolean): boolean {
   look();
-  const next = nextOf(side, (place) => wanted(place.hash) && !place.peek && place.settings === undefined && !place.caps);
+  const next = nextOf(side, (place) => wanted(place.hash) && !place.peek && !place.caps);
   if (next === null) return false;
   land(next, false);
   return true;
@@ -436,10 +433,8 @@ function toWeb(id: string, place: Place, forward: boolean): boolean {
   return true;
 }
 
-/** Settings and Extensions as `place` had them, or closed. */
-function laySheets({ settings, caps }: Place): void {
-  if (settings !== undefined) return openSettingsRoute(settings);
-  if (dialog.get().open) closeSettings();
+/** Extensions as `place` had it, or closed. */
+function laySheets({ caps }: Place): void {
   if (caps) {
     setCapsView({ show: caps.show, add: caps.browse ? "catalog" : null });
     sheet.set({ open: true, detail: caps.detail });

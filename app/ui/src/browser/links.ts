@@ -1,6 +1,5 @@
 import { onboarding } from "../onboarding/api";
 import { getSettings } from "../settings/api";
-import { settingsOpen } from "../settings/shell";
 import { closeSheets } from "../shell/close-sheets";
 import { chatInFront, HOME, openTab } from "../shell/tab-store";
 
@@ -24,8 +23,6 @@ export const swapped = (event: { metaKey: boolean; ctrlKey: boolean }): boolean 
  *  Onboarding has neither, so its links and sign-in pages open in the default browser. */
 function sessionInFront(): string | null {
   if (onboarding()) return null;
-  // Settings' sheet would cover the tab.
-  if (settingsOpen()) return null;
   return chatInFront() ?? HOME;
 }
 
@@ -50,7 +47,7 @@ export function openLink(url: string, { swap = false, session, among, inApp = fa
   const chosen = inApp || isPrUrl(url) ? "brigadier" : localUrl(url) ? (settings?.local_links_in ?? "brigadier") : (settings?.web_links_in ?? "brigadier");
   const target = swap ? (chosen === "brigadier" ? "system" : "brigadier") : chosen;
   const owner = session ?? sessionInFront();
-  const peeks = shifted() || (target === "brigadier" && (among !== undefined || owner === HOME || settingsOpen()));
+  const peeks = shifted() || (target === "brigadier" && (among !== undefined || owner === HOME));
   if (peeks && !onboarding() && openPeek(url, among ? HOME : (owner ?? HOME), among)) return;
   if (target !== "brigadier" || !owner) return void window.brigadier?.openLink(url);
   if (!session && owner === HOME) onHome(() => openTab(owner, "browser", url));

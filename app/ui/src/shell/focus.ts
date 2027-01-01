@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { browserPage, subscribePages } from "../browser/pages";
 import { ask } from "../daemon";
 import { onShowing } from "../mockup/bridge";
-import { settingsOpen } from "../settings/shell";
 import { activeSpace } from "../sidebar/active";
 import { viewsOf } from "../device/views";
 import { CHAT, HOME, subscribe, tabsOf } from "./tab-store";
@@ -66,7 +65,7 @@ function snapshot(owner: string): Record<string, unknown> {
   const device = (inTab && views.active) || views.pips[0]?.device || views.windows[0]?.device;
   const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? sideFocus() : tab ? undefined : cardFocus(owner);
   return {
-    screen: settingsOpen() ? "settings" : "session",
+    screen: "session",
     space: activeSpace(),
     tab: tab ? { id: tab.id, kind: tab.kind, title: page?.title ?? mockup?.title ?? "", target: tab.target ?? "" } : { id: CHAT, kind: "chat" },
     tabs: { count: tabs.length, kinds },

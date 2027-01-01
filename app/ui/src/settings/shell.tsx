@@ -1,37 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
-import { Sheet } from "../components/dialog";
 import { EmptyState } from "../components/empty-state";
 import { NavBadge, NavList, NavRow, NavSection } from "../components/nav";
+import { useProfiles } from "../browser/profiles";
 import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { foundIn, SEARCH_WORDS } from "../../../shared/settings-search";
 import { openFeedback } from "../feedback/state";
-import { store } from "../onboarding/api";
+import { useAgents } from "../onboarding/api";
+import { Crumbs } from "../settings-panel/parts";
+import { closeSheets } from "../shell/close-sheets";
 import { matches } from "../shortcuts";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
-import { openExtensionsSheet, sheet } from "./plugins-nav";
-import { Visits } from "./visits";
+import { openExtensionsSheet } from "./plugins-nav";
 
 /*
- * Settings, a large glass sheet over whatever is open, as Extensions (owner, 2026-12-15): its nav at the left (a search
- * over every row, then the pages in their groups), the page at the right. A link to a page is `#settings/<page>`,
- * `#settings/providers/<agent>` for an agent's; the app's own place under it never changes.
+ * Settings, a page in the main area as a space's settings are (settings-panel/store.ts has its address and the way out):
+ * its breadcrumb on top, its nav at the left (a search over every row, then the pages in their groups), the page at the
+ * right. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's.
  */
 
 const PREFIX = "#settings/";
 export const settingsPageOf = (hash: string): string | null => (hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : hash === "#settings" ? "general" : null);
 
-/** Settings: open, and the route after `#settings/` it shows. */
-export const dialog = store<{ open: boolean; route: string }>({ open: false, route: "general" });
-export const settingsOpen = (): boolean => dialog.get().open;
-/** Out of the way of something the app itself is to show (a chat, the tour, the feedback bar). */
-export const closeSettings = (): void => dialog.set({ ...dialog.get(), open: false });
-
-// A device's own window has neither this sheet nor Extensions': it asks the main window for them.
+// A device's own window has neither this page nor Extensions' sheet: it asks the main window for them.
 const deviceWindow = new URLSearchParams(location.search).has("device");
 
 // What opens over a page when asked: Browser's or the Vault's dialog.
@@ -44,21 +39,18 @@ const over: Record<string, (view: string) => void> = {
 const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" };
 
 /**
- * Settings at `route`, with `view` over it, or Extensions' sheet for `plugins`, one in the other's place: here, or in the
- * front main window from a device's window, or with `forward`.
+ * Settings at `route`, with `view` over it, or Extensions' sheet for `plugins`: here, or in the front main window from a
+ * device's window, or with `forward`.
  */
 export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
   if (MODS[route]) route = `plugins/${encodeURIComponent(MODS[route])}`;
   // Import is a dialog over Browser, never a place Back returns to.
   if (route === "browser/import" || route === "browserImport") [route, view] = ["browser", "import"];
   if (deviceWindow || forward) return toApp("settings", route, row ?? "", view ?? "");
-  if (route.split("/")[0] === "plugins") {
-    closeSettings();
-    return openExtensionsSheet(route, view);
-  }
-  if (sheet.get().open) sheet.set({ ...sheet.get(), open: false });
+  if (route.split("/")[0] === "plugins") return openExtensionsSheet(route, view);
+  closeSheets();
   if (view) over[route.split("/")[0]!]?.(view);
-  dialog.set({ open: true, route });
+  window.location.hash = PREFIX + route;
   if (row) reveal(row);
 }
 
@@ -113,8 +105,8 @@ function reveal(label: string): void {
 
 const openResult = ({ page, row }: SettingsSearchResult) => openSettings(page.id, row?.label, row?.detail);
 
-/** Settings' nav: its title, Back and Forward, the search, then the pages; typing lists the rows found. */
-export function SettingsNav({ current }: { current: string }) {
+/** Settings' nav: the search, then the pages; typing lists the rows found. */
+function SettingsNav({ current }: { current: string }) {
   usePinsFromRust();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -126,10 +118,6 @@ export function SettingsNav({ current }: { current: string }) {
   };
   return (
     <>
-      <div className="flex shrink-0 items-center justify-between ps-2">
-        <h2 className="text-nav-title font-semibold">Settings</h2>
-        <Visits />
-      </div>
       <div className="flex shrink-0">
         <label data-slot="settings-search" className="flex h-nav-search min-w-0 flex-1 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
           <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
@@ -224,41 +212,28 @@ export function SettingsNav({ current }: { current: string }) {
   );
 }
 
-/** The page beside the nav. */
-export function SettingsView({ page }: { page: string }) {
-  const Page = settingsPage(page).component;
-  const raw = page.split("/")[0];
-  const detail =
-    raw === "computerUse"
-      ? "mod:computer-use"
-      : raw === "simulators"
-        ? "mod:simulators"
-        : raw === "connections"
-          ? "mod:connections"
-          : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
+/** Settings at `route`, filling the main area: in a narrow one the nav goes over the page. */
+export function AppSettings({ route }: { route: string }) {
+  const { id, label, component: Page } = settingsPage(route);
+  const detail = route.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
+  const { list: agents } = useAgents();
+  const profiles = useProfiles();
+  // An agent's or a browser profile's own page, by its name.
+  const inside =
+    id === "providers" ? agents?.find((each) => each.name === detail)?.label : id === "browser" ? profiles.find((each) => `profile/${each.id}` === detail)?.name : undefined;
   return (
-    <main className="page-card flex-1">
-      <Page key={page} detail={detail} />
-    </main>
-  );
-}
-
-/** Settings' sheet, mounted once beside the app. */
-export function SettingsSheet() {
-  const { open, route } = dialog.use();
-  // Going elsewhere (the commander, a notice) leaves the sheet behind, as Extensions' does.
-  useEffect(() => {
-    addEventListener("hashchange", closeSettings);
-    return () => removeEventListener("hashchange", closeSettings);
-  }, []);
-  return (
-    <Sheet open={open} onClose={closeSettings} title="Settings">
-      <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings" className="page-card w-62 shrink-0 gap-2 px-2 pt-2 pb-3">
+    <main aria-label="Settings" className="@container flex min-h-0 flex-1 flex-col">
+      <div className="settings-top shrink-0 px-4.5">
+        <Crumbs title="Settings" steps={inside ? [{ name: label, onOpen: () => openSettings(id) }, { name: inside }] : [{ name: label }]} />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col @xl:flex-row">
+        <nav aria-label="Settings" className="flex max-h-2/5 shrink-0 flex-col gap-2 px-2.5 pb-2.5 @xl:max-h-none @xl:w-62 @xl:border-e @xl:border-divider">
           <SettingsNav current={route} />
         </nav>
-        <SettingsView page={route} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Page key={route} detail={detail} />
+        </div>
       </div>
-    </Sheet>
+    </main>
   );
 }

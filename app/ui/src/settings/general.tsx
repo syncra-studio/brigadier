@@ -16,7 +16,6 @@ import { GENERAL_WORDS, KEEP_AWAKE, sleptLine } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, loadSettings, seenSlept, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { SettingsPage, SettingsSection } from "./parts";
-import { closeSettings } from "./shell";
 
 const RECHECK_MS = 2000;
 
@@ -96,7 +95,7 @@ export function GeneralPage() {
       <SettingsSection title="Help">
         <SettingsCard>
           <SettingsRow label={GENERAL_ROWS.tour.label} description={GENERAL_ROWS.tour.description}>
-            <Button variant="soft" size="sm" onClick={() => (closeSettings(), startTour())}>
+            <Button variant="soft" size="sm" onClick={startTour}>
               Start
             </Button>
           </SettingsRow>

@@ -99,7 +99,7 @@ export function useArchived() {
     /** What a row's right-click acts on: every picked row when it is one of them. */
     targets: (row: ArchivedRow) => (isPicked(row.id) ? pick : [row]),
     /** A title's click opens it; with ⌘ it toggles the pick, with Shift it picks the range from the last one clicked, in the view's `order`. */
-    onTitle: (id: string, event: MouseEvent, order: ArchivedRow[], leave: () => void) => {
+    onTitle: (id: string, event: MouseEvent, order: ArchivedRow[]) => {
       const ids = order.map((row) => row.id);
       if (event.metaKey) {
         setPicked(isPicked(id) ? picked.filter((each) => each !== id) : [...picked, id]);
@@ -111,7 +111,6 @@ export function useArchived() {
       } else {
         setPicked([]);
         anchor.current = id;
-        leave();
         window.location.hash = `#thread/${encodeURIComponent(id)}`;
       }
     },
