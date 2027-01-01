@@ -85,6 +85,7 @@ pub fn classify(message: &str) -> Option<Event> {
             "connection closed",
             "connection failed",
             "network error",
+            "network issue",
             "econnreset",
             "econnrefused",
             "socket hang up",
