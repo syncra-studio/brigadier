@@ -133,6 +133,8 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
         if summary {
             return;
         }
+        let slim = skeleton::slim_picks(item);
+        let item = slim.as_ref();
         records::carry_input(item, &mut waiting, &mut carried);
         if item["kind"] == "input" && c.is_null() {
             let ask = (item["cid"].as_str()).is_some_and(|c| c.starts_with(crate::rebirth::ASK));

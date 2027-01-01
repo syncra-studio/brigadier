@@ -345,24 +345,34 @@ pub(super) struct TalkRender {
     pub shown_ats: HashSet<String>,
 }
 
-/// Renders `(d) Recent talk (words only)` within `budget_bytes`:
+/// Arguments controlling pins, decision deduplication, and byte caps for `render_recent_talk`.
+pub(super) struct TalkArgs<'a> {
+    pub last_reply_idx: Option<usize>,
+    pub newest_at: Option<&'a str>,
+    pub pin_newest_at: Option<&'a str>,
+    pub mid_turn_idx: Option<usize>,
+    pub dec_whole_ats: &'a HashSet<String>,
+    pub budget_bytes: usize,
+    pub worker_cap: usize,
+}
+
+/// Renders `(d) Recent talk (words only)` within `args.budget_bytes`:
 /// - Zero tool calls, zero `NO_REPLY`, zero worker furniture or wake footers.
 /// - Shows the last turn-ending reply WHOLE (pinned before recent tail if older), plus the newest
 ///   talk entries.
 /// - If `pin_newest_at` is `Some(at)` (newest incoming message is NOT already under Decisions) and
 ///   it fell out of the tail, pins it whole (or cut with its ref) in chronological place so it
 ///   never disappears from the page.
-pub(super) fn render_recent_talk(
-    spec: &Spec,
-    p: &Past,
-    last_reply_idx: Option<usize>,
-    newest_at: Option<&str>,
-    pin_newest_at: Option<&str>,
-    mid_turn_idx: Option<usize>,
-    dec_whole_ats: &HashSet<String>,
-    budget_bytes: usize,
-    worker_cap: usize,
-) -> TalkRender {
+pub(super) fn render_recent_talk(spec: &Spec, p: &Past, args: &TalkArgs<'_>) -> TalkRender {
+    let TalkArgs {
+        last_reply_idx,
+        newest_at,
+        pin_newest_at,
+        mid_turn_idx,
+        dec_whole_ats,
+        budget_bytes,
+        worker_cap,
+    } = *args;
     let id = spec.id.as_str();
     let talk: Vec<(usize, &Entry)> = p
         .entries

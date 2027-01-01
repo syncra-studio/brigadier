@@ -1,9 +1,9 @@
 //! Agents' search over the archive's entries [D103].
 
 use super::db_err;
-use super::search::{CLOSE, OPEN, clean_snippet, has_worker_furniture, words};
+use super::search::{CLOSE, OPEN, clean_snippet, has_worker_furniture, newer_with, open_ro, words};
 use brigadier_core as core;
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
@@ -17,14 +17,6 @@ const STEP_CAP_ALONE: usize = 10;
 const TALK_SQL: &str = "src IN ('user', 'answer', 'agent', 'peer', 'worker', 'brigadier')";
 const STEP_SQL: &str = "src IN ('tool', 'output', 'error')";
 
-fn open_ro(data: &Path) -> io::Result<Connection> {
-    let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(db_err)?;
-    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
-    let _ = db.execute_batch("PRAGMA temp_store=MEMORY;");
-    Ok(db)
-}
-
 fn build_match(q: &str, file: Option<&str>) -> Option<String> {
     let mut parts = vec![];
     if !q.trim().is_empty() {
@@ -34,6 +26,13 @@ fn build_match(q: &str, file: Option<&str>) -> Option<String> {
         parts.push(format!("files : \"{}\"", file.replace('"', "\"\"")));
     }
     (!parts.is_empty()).then(|| parts.join(" AND "))
+}
+
+struct Scope<'a> {
+    within: Option<&'a str>,
+    from: Option<&'a str>,
+    file: Option<&'a str>,
+    only: Option<&'a [String]>,
 }
 
 struct SplitResult {
@@ -46,37 +45,21 @@ fn run_split(
     db: &Connection,
     expr: &str,
     raw_q: &str,
-    within: Option<&str>,
-    from: Option<&str>,
-    file: Option<&str>,
-    only: Option<&[String]>,
+    scope: &Scope<'_>,
     order: &str,
 ) -> io::Result<SplitResult> {
-    if from.is_some() {
-        let total = count_rows(db, expr, within, from, None, file, only)?;
-        let hits = query(
-            db, expr, raw_q, within, from, None, file, only, order, FOUND,
-        )?;
+    if scope.from.is_some() {
+        let total = count_rows(db, expr, scope, None)?;
+        let hits = query(db, expr, raw_q, scope, None, order, FOUND)?;
         return Ok(SplitResult {
             hits,
             talk_total: total,
             step_total: 0,
         });
     }
-    let talk_total = count_rows(db, expr, within, None, Some(TALK_SQL), file, only)?;
-    let talk = query(
-        db,
-        expr,
-        raw_q,
-        within,
-        None,
-        Some(TALK_SQL),
-        file,
-        only,
-        order,
-        FOUND,
-    )?;
-    let step_total = count_rows(db, expr, within, None, Some(STEP_SQL), file, only)?;
+    let talk_total = count_rows(db, expr, scope, Some(TALK_SQL))?;
+    let talk = query(db, expr, raw_q, scope, Some(TALK_SQL), order, FOUND)?;
+    let step_total = count_rows(db, expr, scope, Some(STEP_SQL))?;
     let step_lim = if talk.is_empty() {
         STEP_CAP_ALONE
     } else {
@@ -84,18 +67,7 @@ fn run_split(
     }
     .min(FOUND.saturating_sub(talk.len()));
     let steps = if step_lim > 0 && step_total > 0 {
-        query(
-            db,
-            expr,
-            raw_q,
-            within,
-            None,
-            Some(STEP_SQL),
-            file,
-            only,
-            order,
-            step_lim,
-        )?
+        query(db, expr, raw_q, scope, Some(STEP_SQL), order, step_lim)?
     } else {
         vec![]
     };
@@ -108,37 +80,12 @@ fn run_split(
     })
 }
 
-fn find(
-    db: &Connection,
-    q: &str,
-    within: Option<&str>,
-    from: Option<&str>,
-    file: Option<&str>,
-    only: Option<&[String]>,
-) -> io::Result<(SplitResult, bool)> {
-    let all = run_split(
-        db,
-        &words(q).join(" "),
-        q,
-        within,
-        from,
-        file,
-        only,
-        "ts DESC",
-    )?;
+fn find(db: &Connection, q: &str, scope: &Scope<'_>) -> io::Result<(SplitResult, bool)> {
+    let all = run_split(db, &words(q).join(" "), q, scope, "ts DESC")?;
     if !all.hits.is_empty() || words(q).len() < 2 {
         return Ok((all, false));
     }
-    let any = run_split(
-        db,
-        &words(q).join(" OR "),
-        q,
-        within,
-        from,
-        file,
-        only,
-        "bm25(text)",
-    )?;
+    let any = run_split(db, &words(q).join(" OR "), q, scope, "bm25(text)")?;
     Ok((any, true))
 }
 
@@ -181,14 +128,13 @@ pub fn found(
         Ok(db) => db,
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
     };
-    let found = find(
-        &db,
-        words_q,
-        within.as_deref(),
-        from.as_deref(),
-        file.as_deref(),
-        tree.as_deref(),
-    );
+    let scope = Scope {
+        within: within.as_deref(),
+        from: from.as_deref(),
+        file: file.as_deref(),
+        only: tree.as_deref(),
+    };
+    let found = find(&db, words_q, &scope);
     let (mut res, closest) = match found {
         Ok(h) => h,
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
@@ -254,13 +200,10 @@ pub fn found(
 fn count_rows(
     db: &Connection,
     expr: &str,
-    within: Option<&str>,
-    from: Option<&str>,
+    scope: &Scope<'_>,
     src_clause: Option<&str>,
-    file: Option<&str>,
-    only: Option<&[String]>,
 ) -> io::Result<usize> {
-    let Some(m) = build_match(expr, file) else {
+    let Some(m) = build_match(expr, scope.file) else {
         return Ok(0);
     };
     let extra = src_clause.map_or(String::new(), |c| format!(" AND {c}"));
@@ -273,27 +216,28 @@ fn count_rows(
     let n: i64 = db
         .query_row(
             &sql,
-            params![m, within, from, only.map(|o| json!(o).to_string())],
+            params![
+                m,
+                scope.within,
+                scope.from,
+                scope.only.map(|o| json!(o).to_string())
+            ],
             |r| r.get(0),
         )
         .map_err(db_err)?;
     Ok(n.max(0) as usize)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn query(
     db: &Connection,
     expr: &str,
     raw_q: &str,
-    within: Option<&str>,
-    from: Option<&str>,
+    scope: &Scope<'_>,
     src_clause: Option<&str>,
-    file: Option<&str>,
-    only: Option<&[String]>,
     order: &str,
     limit: usize,
 ) -> io::Result<Vec<Value>> {
-    let Some(m) = build_match(expr, file) else {
+    let Some(m) = build_match(expr, scope.file) else {
         return Ok(vec![]);
     };
     let extra = src_clause.map_or(String::new(), |c| format!(" AND {c}"));
@@ -309,10 +253,10 @@ fn query(
         .query_map(
             params![
                 m,
-                within,
-                from,
+                scope.within,
+                scope.from,
                 limit as i64,
-                only.map(|o| json!(o).to_string())
+                scope.only.map(|o| json!(o).to_string())
             ],
             |r| {
                 let marked: String = r.get(4)?;
@@ -353,72 +297,6 @@ fn query(
         out.push(h);
     }
     Ok(out)
-}
-
-/// Each talk hit naming a worker (`w` and 8 hex digits) gets, under `newer`, the newest entry from
-/// or on that worker in the same session when it's newer than the hit; skipped on tool/output rows.
-fn newer_with(db: &Connection, hits: &mut [Value]) -> io::Result<()> {
-    let mut per_hit: Vec<Vec<String>> = Vec::with_capacity(hits.len());
-    let mut any = false;
-    for h in hits.iter() {
-        let src = h["from"].as_str().unwrap_or("");
-        if matches!(src, "tool" | "output" | "error") {
-            per_hit.push(vec![]);
-            continue;
-        }
-        let body = h["body"].as_str().unwrap_or("");
-        let mut wids: Vec<String> = (body.split(|c: char| !c.is_ascii_alphanumeric()))
-            .filter(|w| w.len() == 9 && w.starts_with('w'))
-            .filter(|w| {
-                w[1..]
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            })
-            .map(String::from)
-            .collect();
-        wids.sort();
-        wids.dedup();
-        any |= !wids.is_empty();
-        per_hit.push(wids);
-    }
-    if !any {
-        for h in hits.iter_mut() {
-            h["newer"] = json!([]);
-            h.as_object_mut().map(|o| o.remove("body"));
-        }
-        return Ok(());
-    }
-    let mut q = db
-        .prepare(
-            "SELECT at, ts FROM text WHERE text MATCH ?1 AND id = ?2
-             AND src IN ('worker', 'brigadier') AND body LIKE ?3
-             ORDER BY ts DESC, at NOT LIKE 'i%' DESC, CAST(ltrim(at, 'i') AS INTEGER) DESC LIMIT 1",
-        )
-        .map_err(db_err)?;
-    for (h, wids) in hits.iter_mut().zip(per_hit) {
-        let place = |at: &str| match at.strip_prefix('i') {
-            Some(n) => (0, n.parse().unwrap_or(0u64)),
-            None => (1, at.parse().unwrap_or(0)),
-        };
-        let (id, ts) = (h["id"].clone(), h["ts"].as_i64().unwrap_or(0));
-        let at = place(h["at"].as_str().unwrap_or(""));
-        let mut newer = vec![];
-        for wid in wids {
-            let row = q.query_row(
-                params![format!("body : \"{wid}\""), id.as_str(), format!("{wid} %")],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
-            );
-            match row {
-                Ok((n, t)) if (t, place(&n)) > (ts, at) => newer
-                    .push(json!({"on": wid, "ref": format!("{}#{n}", id.as_str().unwrap_or(""))})),
-                Ok(_) | Err(rusqlite::Error::QueryReturnedNoRows) => {}
-                Err(e) => return Err(db_err(e)),
-            }
-        }
-        h["newer"] = json!(newer);
-        h.as_object_mut().map(|o| o.remove("body"));
-    }
-    Ok(())
 }
 
 /// `search`'s text for the agent: talk hits first, tool/output/error capped after, truthful

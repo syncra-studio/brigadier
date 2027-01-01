@@ -9,7 +9,7 @@ mod rules;
 use super::Target;
 use crate::{Spec, fold::Fold};
 
-pub(super) use self::blocks::{peer_body, words};
+pub(super) use self::blocks::{peer_body, slim_picks, words};
 pub use self::fact::strip_worker_boilerplate;
 pub(super) use self::rules::render_all_with_refs as decisions_all;
 

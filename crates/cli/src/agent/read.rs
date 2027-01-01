@@ -148,7 +148,7 @@ pub(super) fn run(
     let (user, steps) = (call.has("--user"), call.has("--steps"));
     let reply = match (at, call.value("--to"), call.has("--raw")) {
         (None, None, false) if call.has("--note") => note(data, me, id, cap),
-        (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user, steps, cap)),
+        (Some(at), Some(to), false) => Ok(range(data, id, row, (at, to), call, cap)),
         (Some(at), None, true) => Ok(raw(data, me, id, at)),
         (None, Some(_), _) => Err(refuse(
             "--to reads a range from a reference: brigadier read <id>#<from> --to <to>.",
@@ -211,12 +211,11 @@ fn range(
     data: &Path,
     id: &str,
     row: &Value,
-    at: &str,
-    to: &str,
-    user: bool,
-    steps: bool,
+    (at, to): (&str, &str),
+    call: &Call,
     cap: usize,
 ) -> Value {
+    let (user, steps) = (call.has("--user"), call.has("--steps"));
     // In log order: a fork's inherited lines, then its own frames; either end need not be an entry.
     let key = |r: &str| match r.strip_prefix('i') {
         Some(n) => n.parse().ok().map(|n: u64| (0, n)),
