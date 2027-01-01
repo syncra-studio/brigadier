@@ -27,6 +27,7 @@ import { MenuArea, MenuButton, ScheduleItems } from "./menus";
 import { litSchedule, newSchedule, openRun, scheduleDraft, schedulePlace } from "./route";
 import { Badge, type Brief, Spin, useBriefs, useFirstRun } from "./state";
 import { archiveSchedule, dismissFailed, rereadScheduled, setScheduleOn, useScheduled } from "./store";
+import { useChats } from "./tree";
 
 type Show = "all" | "new" | "paused";
 /** The cards drawn at first, so a week away stays a page and not a hundred. */
@@ -37,6 +38,9 @@ const NAME = "w-48 shrink-0 cursor-pointer truncate rounded-control text-start f
 const FOLD = "flex cursor-pointer items-center rounded-control text-label hover:text-foreground focus-visible:focus-ring";
 
 const onNew = () => newSchedule();
+/** A row's start: its arrow, or as much room, so names line up under their project's. */
+const START = "-my-0.75 -ms-0.75 -me-1.75";
+const NO_ARROW = <span className="-me-1 w-4 shrink-0" />;
 /** The newest run whose chat is still there. */
 const lastOf = (brief: Brief) => brief.ran.find((each) => each.row);
 const titleOf = (row: SessionRow) => row.title || "New chat";
@@ -300,58 +304,69 @@ function Last({ brief, now }: { brief: Brief; now: number }) {
 const QuietRow = memo(function QuietRow({ brief, lit, now, onDetails }: { brief: Brief; /** Just made or changed. */ lit: boolean; now: number; onDetails: (id: string) => void }) {
   const { each, name } = brief;
   const last = lastOf(brief);
+  const chats = useChats(brief, now);
   return (
-    <MenuArea
-      items={<ScheduleItems brief={brief} />}
-      render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(each.id))} className={cx(ROW, "hover:bg-fill-faint has-aria-expanded:bg-fill-faint", lit && "bg-fill")} />}
-    >
-      <button type="button" title={name} className={cx(NAME, !each.on && "text-muted-foreground")}>
-        {name}
-      </button>
-      <span className="flex min-w-0 flex-1 items-center gap-2 text-label text-muted-foreground tabular-nums">
-        <Last brief={brief} now={now} />
-      </span>
-      {each.on ? (
-        <span className="shrink-0 text-label text-muted-foreground tabular-nums @max-card-one-row/brief:hidden">{each.next ? nextWords(each.next, now) : W.noNext}</span>
-      ) : (
-        <span onClick={(event) => event.stopPropagation()} className="flex">
-          <Switch aria-label={`${name} on`} checked={false} onCheckedChange={() => setScheduleOn(each.id, true)} />
+    <>
+      <MenuArea
+        items={<ScheduleItems brief={brief} />}
+        render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(each.id))} className={cx(ROW, "hover:bg-fill-faint has-data-popup-open:bg-fill-faint", lit && "bg-fill")} />}
+      >
+        {chats?.arrow(START) ?? NO_ARROW}
+        <button type="button" title={name} className={cx(NAME, !each.on && "text-muted-foreground")}>
+          {name}
+        </button>
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-label text-muted-foreground tabular-nums">
+          <Last brief={brief} now={now} />
         </span>
-      )}
-      <span className="flex shrink-0 items-center gap-1 text-faint-foreground">
-        <MenuButton name={name}>
-          <ScheduleItems brief={brief} />
-        </MenuButton>
-        <ChevronRight className="size-icon-md" />
-      </span>
-    </MenuArea>
+        {each.on ? (
+          <span className="shrink-0 text-label text-muted-foreground tabular-nums @max-card-one-row/brief:hidden">{each.next ? nextWords(each.next, now) : W.noNext}</span>
+        ) : (
+          <span onClick={(event) => event.stopPropagation()} className="flex">
+            <Switch aria-label={`${name} on`} checked={false} onCheckedChange={() => setScheduleOn(each.id, true)} />
+          </span>
+        )}
+        <span className="flex shrink-0 items-center gap-1 text-faint-foreground">
+          <MenuButton name={name}>
+            <ScheduleItems brief={brief} />
+          </MenuButton>
+          <ChevronRight className="size-icon-md" />
+        </span>
+      </MenuArea>
+      {chats?.tree && <li>{chats.tree}</li>}
+    </>
   );
 });
 
 /** One put away: it never runs, and comes back as it was. */
 function ArchivedRow({ brief, now, onDetails }: { brief: Brief; now: number; onDetails: (id: string) => void }) {
   const last = lastOf(brief);
+  const chats = useChats(brief, now);
   return (
-    <MenuArea items={<ScheduleItems brief={brief} />} render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(brief.each.id))} className={cx(ROW, "text-muted-foreground hover:bg-fill-faint has-aria-expanded:bg-fill-faint")} />}>
-      <button type="button" title={brief.name} className={NAME}>
-        {brief.name}
-      </button>
-      <span className="flex min-w-0 flex-1 items-center gap-2 text-label tabular-nums">
-        <Last brief={brief} now={now} />
-      </span>
-      <Button size="xs" variant="ghost" onClick={(event) => (event.stopPropagation(), archiveSchedule(brief.each.id, false))}>
-        Restore
-      </Button>
-      <MenuButton name={brief.name}>
-        <ScheduleItems brief={brief} />
-      </MenuButton>
-    </MenuArea>
+    <>
+      <MenuArea items={<ScheduleItems brief={brief} />} render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(brief.each.id))} className={cx(ROW, "text-muted-foreground hover:bg-fill-faint has-data-popup-open:bg-fill-faint")} />}>
+        {chats?.arrow(START) ?? NO_ARROW}
+        <button type="button" title={brief.name} className={NAME}>
+          {brief.name}
+        </button>
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-label tabular-nums">
+          <Last brief={brief} now={now} />
+        </span>
+        <Button size="xs" variant="ghost" onClick={(event) => (event.stopPropagation(), archiveSchedule(brief.each.id, false))}>
+          Restore
+        </Button>
+        <MenuButton name={brief.name}>
+          <ScheduleItems brief={brief} />
+        </MenuButton>
+      </MenuArea>
+      {chats?.tree && <li>{chats.tree}</li>}
+    </>
   );
 }
 
 /** One not saved yet: written here, or by the chat that sets it up. */
 const SetupRow = ({ name, line, onOpen, onDelete }: { name: string; line: string; onOpen: () => void; onDelete?: () => void }) => (
   <li onClick={onOpen} className={cx(ROW, "hover:bg-fill-faint")}>
+    {NO_ARROW}
     <button type="button" title={name} className={NAME}>
       {name}
     </button>

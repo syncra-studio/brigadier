@@ -4,11 +4,12 @@ import { homeProject } from "../home/start";
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
 import { openPage } from "../shell/page-place";
-import { CHAT, currentOwner, isHome, openTab, ownerAt, pageOwner, selectTab } from "../shell/tab-store";
+import { CHAT, currentOwner, isHome, openTab, ownerAt, pageOwner, replaceTab, selectTab, tabsOf } from "../shell/tab-store";
 import { view } from "../daemon";
 import { focusChat, shownElsewhere } from "../windows/windows";
 import { blankOf, flagValue } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
+import type { Brief } from "./state";
 
 const PREFIX = "#scheduled";
 
@@ -41,12 +42,22 @@ export function openScheduled(id?: string): void {
 }
 export const editInPage = (id: string): void => openScheduled(id);
 
-/** A run's chat, in a tab of its own beside the page's; `older` brings one that isn't its chat's newest to view. */
-export function openRun(chat: string, older?: string): void {
-  if (older) olderRun.set({ chat, turn: older });
+/** A run's chat, in a tab of its own beside the page's. */
+export function openRun(chat: string): void {
   // Its chat, not the tab last in front there.
   selectTab(chat, CHAT);
   showRun(chat);
+}
+/** Another of a schedule's chats, in the tab one of them has, else in its own. */
+export function openBeside({ ran }: Brief, chat: string): void {
+  const owner = pageOwner("scheduled");
+  const { tabs, active } = tabsOf(owner);
+  const its = tabs.filter((tab) => tab.kind === "run" && ran.some((each) => each.run.session === tab.target));
+  const tab = its.find((each) => each.id === active) ?? its[0];
+  if (!tab || (shownElsewhere(chat) && currentOwner() !== chat)) return openRun(chat);
+  selectTab(chat, CHAT);
+  replaceTab(owner, tab.id, "run", chat);
+  openPage("scheduled");
 }
 /** The run at the tab in front there: search and pins pick one first. */
 function showRun(chat: string): void {
@@ -63,8 +74,6 @@ export function takeRun(hash: string, was: string): boolean {
   showRun(chat!);
   return true;
 }
-/** The older run a chat its runs share was last opened at, by its turn. */
-export const olderRun = store<{ chat: string; turn: string } | null>(null);
 
 /** New schedule: the one being written, or a fresh one in the project the user is in. */
 export function newSchedule(): void {
