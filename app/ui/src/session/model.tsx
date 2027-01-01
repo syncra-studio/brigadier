@@ -203,7 +203,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const switchable = real !== null && logins.length > 1 && !locked;
   const usageFor = (provider: string): PickerUsage => {
     if (provider === row?.backend) {
-      return { account: login, accounts: switchable ? { value: login, onPick: (account) => account !== undefined && pickLogin(provider, account), disabled } : undefined };
+      return { account: login, accounts: switchable ? { value: login, onPick: (account) => account !== undefined && account !== login && pickLogin(provider, account), disabled } : undefined };
     }
     const other = allAccounts?.find((each) => each.name === provider && each.accounts);
     const otherLogins = other ? accountChoices(other) : [];
@@ -216,8 +216,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
         disabled,
         onPick: (account) => {
           if (account === undefined) return;
+          // Also the one shown already: until picked it's only where new work would start, which Rust may refuse.
           browse(provider, account);
-          if (real?.provider === provider) pickLogin(provider, account);
+          if (real?.provider === provider && account !== active) pickLogin(provider, account);
         },
       },
     };

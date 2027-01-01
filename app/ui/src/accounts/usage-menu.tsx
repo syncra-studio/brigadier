@@ -121,7 +121,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
   const tip = cant ?? (top ? USAGE_WORDS.ringTip(top.used, top.name) : USAGE_WORDS.ringAccounts);
   const pick = (id: string | undefined) => {
     setOpen(false);
-    if (id !== list?.value) list?.onPick(id);
+    list?.onPick(id);
   };
   const limitsLine = (each: readonly Limit[]) => each.map((limit) => `${limit.name} ${limit.used}%`).join(" · ");
   const mode = atLimit(accounts.switchAgents, accounts.switchAccounts);
