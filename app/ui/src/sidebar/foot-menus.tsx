@@ -3,7 +3,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { setAtLimit, useAccounts, useNow } from "../accounts/api";
 import { activeLimits, resetsWords } from "../accounts/usage";
 import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
-import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useRows } from "../daemon";
@@ -14,7 +13,7 @@ import { keptAwakeTip, type Settings } from "../../../shared/settings";
 import { ink, lower, MinimalSubmenus, tightestOf } from "./status-menu";
 
 /*
- * The sidebar foot's combined Keep awake and Usage trigger (a ringed bulb) and its minimal submenu menu.
+ * The sidebar foot's combined Keep awake and Usage trigger (a bulb) and its minimal submenu menu.
  */
 
 export type UsageAccount = {
@@ -104,7 +103,7 @@ function useUsage(): UsageState {
     const used = inUse.top < 0 ? null : Math.min(100, inUse.top);
     return { agent, label: own[0]!.label, mark: own[0]!.mark, rows: own, picked, inUse, used };
   });
-  // The accounts in use only: one at its limit that nothing runs on never colours the ring.
+  // The accounts in use only: one at its limit that nothing runs on never colours the bulb.
   const top = agents.reduce<UsageAccount | null>((most, { inUse }) => (most && most.top >= inUse.top ? most : inUse), null);
   return { rows, agents, top: top && top.top >= 0 ? top : null, loading: !accounts, error, now };
 }
@@ -175,7 +174,7 @@ function useFallback(): FallbackState {
   };
 }
 
-/** Combined Keep awake and Usage trigger: ringed bulb with minimal submenu menu. */
+/** Combined Keep awake and Usage trigger: a bulb with minimal submenu menu. */
 export function StatusButton() {
   const [open, setOpen] = useState(false);
   const usage = useUsage();
@@ -196,7 +195,7 @@ export function StatusButton() {
               <DropdownMenuTrigger
                 render={
                   <button type="button" aria-label={lines.join(". ")} data-status="" data-lit={awake.on || undefined} className="sidebar-foot-button">
-                    <RingedBulb on={awake.on} used={used} />
+                    <Bulb on={awake.on} used={used} />
                   </button>
                 }
               />
@@ -233,27 +232,10 @@ const GLASS = "M12 3c3.585 0 6.5 2.923 6.5 6.538A6.542 6.542 0 0 1 15.575 15h-7.
 const BULB =
   "M12 3c3.585 0 6.5 2.923 6.5 6.538A6.542 6.542 0 0 1 15.575 15h-7.15A6.542 6.542 0 0 1 5.5 9.538C5.5 5.923 8.415 3 12 3Zm2.865 14v1h-5.73v-1h5.73Zm-1.133 3a2 2 0 0 1-3.464 0h3.464Zm-5.606 0a4.002 4.002 0 0 0 7.748 0 1 1 0 0 0 .991-1v-2.46A8.54 8.54 0 0 0 20.5 9.539C20.5 4.828 16.7 1 12 1S3.5 4.828 3.5 9.538a8.54 8.54 0 0 0 3.635 7.003V19a1 1 0 0 0 .991 1Z";
 
-const Bulb = ({ on, size, x = 0, y = 0 }: { on: boolean; size: number; x?: number; y?: number }) => (
-  <g transform={`translate(${x} ${y}) scale(${size / 24})`} fill="currentColor">
+/** As big as the Settings gear beside it, in the tightest limit's colour once that is nearly used up. */
+const Bulb = ({ on, used }: { on: boolean; used: number | null }) => (
+  <svg aria-hidden viewBox="0 0 24 24" fill="currentColor" className={ink(used)}>
     {on && <path d={GLASS} />}
     <path d={BULB} />
-  </g>
-);
-
-function Arc({ at, r, used }: { at: number; r: number; used: number | null }) {
-  const round = 2 * Math.PI * r;
-  const filled = (Math.max(0, Math.min(100, used ?? 0)) / 100) * round;
-  return (
-    <>
-      <circle cx={at} cy={at} r={r} fill="none" strokeWidth="2" className="usage-ring-track" />
-      {used ? <circle cx={at} cy={at} r={r} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${filled.toFixed(2)} ${round.toFixed(2)}`} transform={`rotate(-90 ${at} ${at})`} className={cx("sidebar-status-arc", ink(used))} /> : null}
-    </>
-  );
-}
-
-const RingedBulb = ({ on, used }: { on: boolean; used: number | null }) => (
-  <svg aria-hidden viewBox="0 0 26 26" className="sidebar-status-icon">
-    <Arc at={13} r={11.5} used={used} />
-    <Bulb on={on} size={15} x={5.5} y={5.5} />
   </svg>
 );

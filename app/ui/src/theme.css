@@ -2539,20 +2539,6 @@
   position: absolute;
   inset-inline: calc(var(--spacing) * 2);
   bottom: 0;
-  /* Keep awake and Usage's ringed bulb, drawn as big as the gear (its box has more room round it), and its animated usage arc. */
-  & .sidebar-status-icon {
-    width: calc(var(--spacing) * 4.5);
-    height: calc(var(--spacing) * 4.5);
-  }
-  & .sidebar-status-arc {
-    transition:
-      stroke-dasharray var(--duration-fold) var(--ease-sidebar),
-      stroke var(--duration-sidebar-strip),
-      color var(--duration-sidebar-strip);
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
-  }
 }
 /* The spaces' icons in the foot row (foot-spaces.tsx), scrolling with more than fit. */
 @utility sidebar-spaces {
