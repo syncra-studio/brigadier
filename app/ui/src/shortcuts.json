@@ -46,8 +46,7 @@
   { "id": "switch-profile", "keys": ["CmdOrCtrl+Alt+1–9"], "name": "Switch browser profile", "line": "Put the tab in front and new tabs on profile 1 to 9" },
   { "id": "terminal", "keys": ["CmdOrCtrl+J", "Ctrl+`"], "name": "Go to terminal", "line": "Show the terminal opened last; with none yet, start one" },
   { "id": "new-terminal", "keys": ["Ctrl+Shift+`"], "name": "New terminal", "line": "Start another terminal in a new tab and type in it" },
-  { "id": "right-panel", "keys": ["CmdOrCtrl+Alt+B"], "name": "Toggle side", "line": "Show or hide the side: the summary, files or the device" },
-  { "id": "show-files", "keys": ["CmdOrCtrl+Shift+E"], "name": "Files", "line": "Show or hide the chat's files at the side" },
+  { "id": "show-files", "keys": ["CmdOrCtrl+Shift+E"], "name": "Files", "line": "Show the chat's files, in a tab" },
 
   { "id": "send", "keys": ["Enter"], "name": "Send", "line": "Send the message", "where": "In the composer" },
   { "id": "new-line", "keys": ["Shift+Enter"], "name": "New line", "line": "Start a new line in the message" },

@@ -54,7 +54,7 @@ fn kept(data: &Path, me: &str, d: &Device) -> String {
     }
 }
 
-/// `release`, the panel's close: its view closes and the device keeps running, no longer this
+/// `release`, the device's own close: its view closes and the device keeps running, no longer this
 /// chat's, unless another session drives it now.
 pub(super) fn release(data: &Path, chat: &str, me: &str, d: &Device) -> Result<String, String> {
     use crate::sim::holder;
@@ -151,24 +151,23 @@ fn where_words(at: &str) -> &'static str {
     match at {
         "pip" => "a picture in picture",
         "window" => "its own window",
-        _ => "the Devices panel",
+        _ => "the Simulators tab",
     }
 }
 
-/// `chat`'s Devices panel opens if `spot` puts `udid` there.
-fn open_panel(data: &Path, chat: &str, udid: &str, spot: &Spot) -> Result<(), String> {
+/// `chat`'s Simulators tab opens, behind the one in front, if `spot` puts `udid` there.
+fn open_tab(data: &Path, chat: &str, udid: &str, spot: &Spot) -> Result<(), String> {
     if views::in_panel(data, chat, udid, spot) {
-        let args = ["panel", chat, "view", "device"].map(String::from);
-        crate::panel::run(data, &args).map_err(|e| e.to_string())?;
+        crate::tabs::open_agents(data, chat).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-/// Adds a newly booted device to this session's Devices panel (or keeps it where it already is):
+/// Adds a newly booted device to this session's Simulators tab (or keeps it where it already is):
 /// whether it opened a view for it.
 pub(in crate::sim) fn on_boot(data: &Path, chat: &str, udid: &str) -> bool {
     crate::sim::holder::followed(chat, udid);
-    let _ = open_panel(data, chat, udid, &Spot::Stay);
+    let _ = open_tab(data, chat, udid, &Spot::Stay);
     views::place(data, chat, udid, Spot::Stay).is_ok_and(|placed| placed.was.is_none())
 }
 
@@ -190,10 +189,10 @@ pub(in crate::sim) fn run(
     let into = match w.get("--in") {
         None if corner.is_some() => "pip",
         None => "",
-        Some(at @ ("panel" | "pip" | "window")) => at,
+        Some(at @ ("tab" | "pip" | "window")) => at,
         Some(other) => {
             return Err(format!(
-                "Not shown: --in is panel, pip or window, not {other}."
+                "Not shown: --in is tab, pip or window, not {other}."
             ));
         }
     };
@@ -204,10 +203,10 @@ pub(in crate::sim) fn run(
         ("hide", _) => Spot::Hide,
         (_, "pip") => Spot::Pip(corner),
         (_, "window") => Spot::Window,
-        (_, "panel") => Spot::Panel,
+        (_, "tab") => Spot::Panel,
         _ => Spot::Stay,
     };
-    open_panel(data, chat, &d.udid, &spot)?;
+    open_tab(data, chat, &d.udid, &spot)?;
     let placed = views::place(data, chat, &d.udid, spot)?;
     let into = placed.now;
     let off = match d.booted {
@@ -236,7 +235,7 @@ pub(in crate::sim) fn run(
             corner_words(&placed.corner)
         ),
         "window" => "its own window".into(),
-        _ => "the Devices panel, in front".into(),
+        _ => "the chat's Simulators tab".into(),
     };
     let moved = match placed.was {
         Some(was) if was != into => format!(" (moved from {})", where_words(was)),
@@ -253,6 +252,7 @@ pub(in crate::sim) fn run(
         _ if placed.hidden => {
             " It can't be seen now: the Brigadier window is minimized or hidden; it's there when the owner brings it back."
         }
+        _ if into == "panel" => " That tab never comes over the one the owner has in front.",
         _ => "",
     };
     Ok(format!("Done: {} is in {at}{moved}.{seen}{off}", d.name))

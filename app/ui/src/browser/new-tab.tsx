@@ -12,7 +12,8 @@ import { Dock, Folder, Globe, Phone, Plus, Unpin } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { errorText, run } from "../onboarding/api";
 import { openSettings } from "../settings/shell";
-import { toggleSide, useSide } from "../shell/right-panel";
+import { openDevices } from "../device/views";
+import { useOpens } from "../shell/project-tabs";
 import { isHome, pageOf, replaceTab, type Tab } from "../shell/tab-store";
 import { webAddress } from "./address";
 import { readFavicon } from "./favicon";
@@ -181,16 +182,16 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
   return { data, pinSite, unpinSite };
 }
 
-/** What else opens here, for what the session can use: Terminal and Agents in the New tab's place, Files and Simulators at the side,
+/** What else opens here, for what the session can use: each in the New tab's place,
  *  or Simulators' settings while it's off or not installed. */
 export function OpenTiles({ owner, tab }: { owner: string; tab: Tab }) {
-  const side = useSide(owner);
+  const opens = useOpens(owner);
   const archived = useSteadyRow(owner)?.archived;
   const tiles = [
     { name: "Terminal", Icon: Dock, on: !archived, open: () => replaceTab(owner, tab.id, "terminal") },
     { name: "Agents", Icon: TeamGlyph, on: !isHome(owner) && !pageOf(owner), open: () => replaceTab(owner, tab.id, "workers") },
-    { name: "Files", Icon: Folder, on: side.views.includes("files"), open: () => side.files || toggleSide(owner, "files", side) },
-    { name: "Simulators", Icon: Phone, on: side.views.includes("files"), open: () => (side.views.includes("device") ? side.device || toggleSide(owner, "device", side) : openSettings("simulators")) },
+    { name: "Files", Icon: Folder, on: opens.files, open: () => replaceTab(owner, tab.id, "files") },
+    { name: "Simulators", Icon: Phone, on: opens.files, open: () => (opens.device ? openDevices(owner, tab.id) : openSettings("simulators")) },
   ].filter((tile) => tile.on);
   return (
     <section aria-label="Open here" className="grid grid-cols-2 gap-2">

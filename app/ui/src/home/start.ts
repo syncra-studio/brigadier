@@ -25,7 +25,6 @@ import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
 import { carryViews } from "../device/views";
-import { carryPanel, dropPanel } from "../panel/memory";
 import { takeWarm } from "./warm";
 
 /*
@@ -214,7 +213,6 @@ const isOpen = (id: string) => window.location.hash === `#thread/${encodeURIComp
 function gone(id: string): void {
   releaseRuns(id, true);
   dropTabs(id);
-  dropPanel(id);
 }
 
 /** A start's or recover's reply, read by its outcome (app/shared/session/uncertain.ts), never by the session merely existing. */
@@ -344,7 +342,6 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   window.location.hash = `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => void kept.then(() => runStart(entry)));
   carryViews(key, id);
-  carryPanel(key, id);
 }
 
 /** Forks session `source` at answer `at` and opens the fork at once, pending, under the title Rust gives it [D30, D1063]; the fork's id. */

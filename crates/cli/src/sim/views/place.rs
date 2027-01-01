@@ -7,12 +7,12 @@ use std::path::Path;
 
 /// Where an agent's `sim show` puts a device, or `Hide` for nowhere.
 pub(in crate::sim) enum Spot<'a> {
-    /// The Devices panel, opened in this session.
+    /// The Simulators tab, opened in this session.
     Panel,
     /// At this corner; None keeps the one it has, else the app's own default.
     Pip(Option<&'a str>),
     Window,
-    /// Where it is already, opening the Devices panel in this session if the view is there or new.
+    /// Where it is already, opening the Simulators tab in this session if the view is there or new.
     Stay,
     Hide,
 }
@@ -41,7 +41,7 @@ pub(super) fn place_of(views: &Views, device: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether `spot` puts `device` in `session`'s Devices panel: opened first, before its pages hear of
+/// Whether `spot` puts `device` in `session`'s Simulators tab: opened first, before its pages hear of
 /// the view and open it themselves, so it's kept as the agent's.
 pub(in crate::sim) fn in_panel(data: &Path, session: &str, device: &str, spot: &Spot) -> bool {
     let at = |d| (read(data).sessions.get(session)).and_then(|v| place_of(v, d));
@@ -111,9 +111,6 @@ pub(in crate::sim) fn place(
             }
         }
     };
-    if name == "pip" {
-        views.expanded = false;
-    }
     if !name.is_empty() {
         all.live.insert(device.into(), session.into());
     }
@@ -134,7 +131,7 @@ pub(in crate::sim) fn place(
     let showing = || {
         pages
             .iter()
-            .filter(|p| p.home && p.main && p.shows == session)
+            .filter(|p| p.home && p.shows.iter().any(|s| s == session))
     };
     Ok(Placed {
         was,

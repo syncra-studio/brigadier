@@ -6,27 +6,26 @@ import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { useDaemonStatus } from "../daemon";
 import { useRowsWord } from "../daemon-hooks";
-import { own } from "../shell/tab-store";
 import { ChevronDown, Phone, Spinner } from "../icons";
 import { DEVICE_WORDS as W, shortList, type Listed } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
 import { PipWidth } from "./zoom";
 import { MenusShown, useDetail } from "./menus";
-import { keepUp, placePip, setExpanded, toPanel, useDeviceList, useEveryWindow, useLooks, useViews, useViewsFromRust, windowHeard } from "./views";
+import { keepUp, placePip, toPanel, useDeviceList, useEveryWindow, useLooks, useViews, useViewsFromRust, windowHeard } from "./views";
 
 /*
- * Where device views live besides a main-area tab (simulator.md "Several device views at once"): the Devices panel, one
+ * Where device views live (simulator.md "Several device views at once"): a session's Simulators tab, one
  * device shown at a time (D64); pictures in picture, small windows above every app (D51); windows of their own (D57).
  */
 
-/** The Devices panel (D64): the device in front, its bar's picker switching it; with none, the user's devices to open. */
+/** A Simulators tab (D64): the device in front, its bar's picker switching it; with none, the user's devices to open. */
 export function DevicesPanel({ active, owner }: { active: boolean; owner: string }) {
-  const { views } = useViews();
+  const { views } = useViews(owner);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   return (
-    <div data-slot="devices-panel" data-resting={active ? undefined : ""} className="flex min-h-0 flex-1 flex-col">
+    <div data-slot="devices-panel" data-owner={owner} data-resting={active ? undefined : ""} className="flex min-h-0 flex-1 flex-col">
       {front ? (
-        // Each tab's view stays mounted and laid out, the ones behind invisible and paused on their last frame, so a switch
+        // Each device's view stays mounted and laid out, the ones behind invisible and paused on their last frame, so a switch
         // never starts one over (D101) nor redraws a resized canvas (D110).
         <div className="relative min-h-0 flex-1">
           {views.tabs.map((id) => (
@@ -34,7 +33,7 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
             // leaving its bar over the front one's (theme.css undrawn).
             <div key={id} className={cx("absolute inset-0 flex flex-col", id !== front && "invisible **:transition-none!")}>
               <MenusShown value={active && id === front}>
-                <DeviceView id={id} owner={owner} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
+                <DeviceView id={id} owner={owner} place="panel" active={active && id === front} />
               </MenusShown>
             </div>
           ))}
@@ -47,22 +46,20 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
 }
 
 /**
- * The panel with no device in it: the ones away in a window or PiP, each with Bring back, then the user's devices short
+ * The tab with no device in it: the ones away in a window or PiP, each with Bring back, then the user's devices short
  * as the picker's (`shortList`), the rest under More devices; one click opens one, starting it if it's off.
  */
 function Empty({ active, owner }: { active: boolean; owner: string }) {
-  const { views, session } = useViews();
-  // Keyed as the panel's live view keys its own (live.tsx).
-  const key = owner ? own(owner) : session;
+  const { views, session: key } = useViews(owner);
   const [listed] = useDevices(active, key);
   const looking = useLooks(key);
-  const detailOf = useDetail();
+  const detailOf = useDetail(owner);
   const all = Array.isArray(listed) ? listed : [];
   const running = (each: Listed) => Boolean(each.booted || each.booting);
   const { top, more } = shortList(all);
   const [showMore, setShowMore] = useState(false);
   const away = [...views.windows.map((each) => [each.device, "window"] as const), ...views.pips.map((each) => [each.device, "pip"] as const)];
-  const open = (each: Listed) => (running(each) || bootOnShow.add(each.id), toPanel(each.id));
+  const open = (each: Listed) => (running(each) || bootOnShow.add(each.id), toPanel(each.id, key));
   const row = (each: Listed) => {
     const { detail, warn } = detailOf({ ...each, looking: looking(each.id) });
     return (
@@ -88,7 +85,7 @@ function Empty({ active, owner }: { active: boolean; owner: string }) {
         {away.map(([id, where]) => (
           <div key={id} className="flex items-center justify-between gap-2 rounded-control bg-fill-subtle px-3 py-2 text-xs">
             <span className="min-w-0 truncate text-muted-foreground">{W.away(all.find((each) => each.id === id)?.name ?? W.unnamed, where)}</span>
-            <Button size="xs" variant="soft" onClick={() => toPanel(id)}>
+            <Button size="xs" variant="soft" onClick={() => toPanel(id, key)}>
               {W.bringBack}
             </Button>
           </div>
@@ -121,7 +118,7 @@ function Empty({ active, owner }: { active: boolean; owner: string }) {
   );
 }
 
-/** Every device on this machine, listed afresh while the panel shows. */
+/** Every device on this machine, listed afresh while the tab shows. */
 function useDevices(active: boolean, session: string) {
   const { daemon } = useDaemonStatus();
   const [listed, list] = useDeviceList(session);
@@ -158,7 +155,7 @@ export function useDeviceWindows(): void {
     const all = [...JSON.parse(pips), ...list];
     window.brigadier?.deviceWindows(all.filter((each, at) => all.findIndex((other) => other.device === each.device) === at));
   }, [every, liveSessions, pips]);
-  // A PiP moved is kept where it was left; one closed by the system goes home to the panel.
+  // A PiP moved is kept where it was left; one closed by the system goes home to the Simulators tab.
   const corners = useRef(views.pips);
   corners.current = views.pips;
   useEffect(

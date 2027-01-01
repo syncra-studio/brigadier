@@ -1,4 +1,4 @@
-// The right panel's icons, copied from @openai/apps-sdk-ui 0.2.2 (MIT, see THIRD_PARTY_NOTICES.md).
+// The git views' icons, copied from @openai/apps-sdk-ui 0.2.2 (MIT, see THIRD_PARTY_NOTICES.md).
 import { PullRequestClosed, PullRequestDraft, PullRequestMerged, PullRequestOpen } from "../landing/icons";
 
 // Shared with the landing views, which drew them first.

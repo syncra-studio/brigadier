@@ -82,7 +82,7 @@ fn most() -> usize {
 }
 
 /// An agent of `chat` boots `d`: recorded as Brigadier's, once fewer than `most` others run. Those
-/// the user started in the Devices panel count; one booted outside doesn't. `who` names a chat.
+/// the user started in the Simulators tab count; one booted outside doesn't. `who` names a chat.
 pub(super) fn claim(
     data: &Path,
     d: &Device,

@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { browserPage, subscribePages } from "../browser/pages";
 import { ask } from "../daemon";
 import { onShowing } from "../mockup/bridge";
-import { panelNow } from "../panel/memory";
 import { settingsOpen } from "../settings/shell";
 import { activeSpace } from "../sidebar/active";
 import { viewsOf } from "../device/views";
@@ -61,10 +60,10 @@ function snapshot(owner: string): Record<string, unknown> {
   const seen = page ?? (left?.kind === "browser" ? browserPage(left.id) : undefined);
   const kinds: Record<string, number> = {};
   for (const t of tabs) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
-  const panel = panelNow(owner);
   const views = viewsOf(owner);
-  // The device the user sees: the panel's in front, else one in a corner or its own window.
-  const device = (panel.open && panel.device && views.active) || views.pips[0]?.device || views.windows[0]?.device;
+  // The device the user sees: the Simulators tab's, in front or a part of its split, else one in a corner or its own window.
+  const inTab = document.querySelector(`[data-slot="devices-panel"][data-owner="${CSS.escape(owner)}"]:not([data-resting])`);
+  const device = (inTab && views.active) || views.pips[0]?.device || views.windows[0]?.device;
   const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? sideFocus() : tab ? undefined : cardFocus(owner);
   return {
     screen: settingsOpen() ? "settings" : "session",
@@ -78,7 +77,6 @@ function snapshot(owner: string): Record<string, unknown> {
     ...(mockup && { mockup }),
     ...(tab?.kind === "terminal" && { terminal: { open: true, id: tab.id } }),
     ...(device && { device }),
-    panel: { open: panel.open, card: panel.open ? (panel.device ? "device" : panel.files ? "files" : undefined) : undefined },
   };
 }
 
@@ -135,7 +133,7 @@ export function useFocus(owner: string): void {
     const events = ["scroll", "hashchange", "focus", "click"] as const;
     for (const e of events) addEventListener(e, soon, true);
     document.addEventListener("selectionchange", soon);
-    // What has no event of its own here (the panel, Settings) is looked at now and then, never while the window is
+    // What has no event of its own here (a device, Settings) is looked at now and then, never while the window is
     // hidden (not unfocused: a <webview> the user clicks into takes focus from this document), so an idle Mac in the
     // background never tells over the phone's view. A change made here is told whenever.
     const every = setInterval(() => document.visibilityState !== "hidden" && soon(), 3000);

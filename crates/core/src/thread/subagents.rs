@@ -1,4 +1,4 @@
-//! A subagent's own steps, kept on its row for the side panel: the thread shows only that it
+//! A subagent's own steps, kept on its row for its tab: the thread shows only that it
 //! started and how it ended [D78, D115]. A step carries no output, so a row
 //! sent again on each step stays small.
 

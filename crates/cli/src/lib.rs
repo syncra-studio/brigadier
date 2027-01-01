@@ -37,7 +37,6 @@ mod out;
 mod outcomes;
 pub mod overnight;
 pub mod owner;
-mod panel;
 pub mod peers;
 mod pins;
 pub use pins::check_pin_id;

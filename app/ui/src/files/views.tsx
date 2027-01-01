@@ -1,4 +1,4 @@
-// Files as the panel mounts it (panel/views.tsx), on the on-screen checkout's Rust reads [D1002]: the tree's
+// A Files tab, on the on-screen checkout's Rust reads [D1002]: the tree's
 // listing, marks and filename search, and an ignored folder's contents.
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -7,7 +7,7 @@ import { ask, useDaemonStatus } from "../daemon";
 import { useStart } from "../home/start";
 import { keep, sourceArgs, type Target, useGit } from "../panel/git";
 import { HOME } from "../shell/tab-store";
-import { FileTree, type OnOpen } from "./tree";
+import { FileTree, filters, type OnOpen } from "./tree";
 import type { ChangeMarks, FileList, FolderEntry, Listing } from "./types";
 
 /** How often the listing and opened ignored folders are read again while shown: the watch leaves ignored files out [D1002]. */
@@ -60,9 +60,11 @@ export function useFilesAhead(owner: string, skip: boolean): void {
   }, [key, daemon, starting, skip]);
 }
 
-export function FilesView({ owner, shown = null, onOpen }: { owner: string; shown?: string | null; onOpen: OnOpen }) {
+/** `active`: on screen; behind another tab it stays as it was, reading nothing. */
+export function FilesView({ owner, active, shown = null, onOpen }: { owner: string; active: boolean; shown?: string | null; onOpen: OnOpen }) {
   const { target: watched, version } = useGit(owner);
-  const { daemon } = useDaemonStatus();
+  const online = useDaemonStatus().daemon;
+  const daemon = active ? online : null;
   // Mounted on a switch, this view renders once before the watch moves to its owner: another checkout's, never read here [D1258].
   const target = filesTarget(watched, owner);
   const key = target && JSON.stringify(target);
@@ -77,7 +79,7 @@ export function FilesView({ owner, shown = null, onOpen }: { owner: string; show
     setMarks((key && kept.get(key)?.marks) || NO_MARKS);
     setLoaded({});
   }
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => filters.get(owner)?.trim() ?? "");
   const [results, setResults] = useState<string[] | null>(null);
   const asked = useRef(0);
   const [tick, setTick] = useState(0);

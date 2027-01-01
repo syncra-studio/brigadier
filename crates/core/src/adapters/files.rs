@@ -292,7 +292,7 @@ pub fn stopped(msg: &Value) -> String {
     )
 }
 
-/// A subagent's own events as steps under its call `parent`, for its side panel: only its steps,
+/// A subagent's own events as steps under its call `parent`, for its tab: only its steps,
 /// never its words or its to-dos [D115].
 pub fn under(events: &mut Vec<Event>, parent: &str) {
     events.retain_mut(|e| match e {

@@ -46,6 +46,8 @@ const TAB_INKS: Record<TabKind, string> = {
   mockups: "text-group-teal!",
   workers: "text-group-purple!",
   subagents: "text-group-purple!",
+  files: "text-group-blue!",
+  device: "text-group-indigo!",
   run: PAGES.scheduled.ink,
 };
 

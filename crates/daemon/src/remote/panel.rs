@@ -1,4 +1,4 @@
-//! The allowlist's rows for a session's pull requests and its Mockups board, as the desktop's panel sends
+//! The allowlist's rows for a session's pull requests and its Mockups board, as the desktop sends
 //! them (`app/ui/src/panel/create-pr.tsx`, `card-prs.tsx`, `mockup/live.tsx`; remote design §4.1,
 //! B8) [beat-competitors D51, phone D42, D72]. Reads name a PR by its full address, including
 //! the inbox's (`@`). Git and host writes are signed over the exact argv and logged in Activity.

@@ -261,7 +261,7 @@ fn run(
     false
 }
 
-/// Which reported paths change what the panel shows.
+/// Which reported paths change what the summary shows.
 #[derive(Default)]
 struct Filter {
     root: PathBuf,

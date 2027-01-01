@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::sync::mpsc::channel;
 
 /// A subagent's own thread: its latest words are kept, its answer once it ends; its steps go on,
-/// named by its thread, which is its row's id, for its side panel [D115].
+/// named by its thread, which is its row's id, for its tab [D115].
 pub(super) fn child(st: &mut State, method: &str, v: &mut Value) {
     let p = &v["params"];
     if method == "item/completed" && p["item"]["type"] == "agentMessage" {

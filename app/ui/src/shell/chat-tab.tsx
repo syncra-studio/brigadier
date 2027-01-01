@@ -31,8 +31,6 @@ const CLOSE_LOOK = "pointer-events-none absolute inset-y-0 my-auto flex cursor-p
 const CLOSE_SHOWS = "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100";
 const CLOSE_AT_REST = cx(CLOSE_LOOK, "end-1.5 size-4 rounded-full hover:bg-fill-hover");
 export const CLOSE = cx(CLOSE_AT_REST, CLOSE_SHOWS);
-// The same × with no place or size, for another bar to set its own (the Devices panel's, D118).
-export const CLOSE_UNPLACED = cx(CLOSE_LOOK, "rounded-sm hover:bg-fill", CLOSE_SHOWS);
 // Chat's "…" where × would be on the other side: at its end, 6 in.
 const DOTS_AT_REST = cx(CLOSE_LOOK, "end-1.5 size-4 rounded-full hover:bg-fill-hover");
 // Working or unread, the chat's spinner or dot and its "…" share the ×'s slot: the "…" on hover, keyboard focus or while its menu is open, else the spinner [D287].

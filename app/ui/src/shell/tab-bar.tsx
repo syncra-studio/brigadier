@@ -1,4 +1,3 @@
-import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { memo, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ungroup } from "../browser/give";
@@ -30,8 +29,6 @@ import { Toolbar } from "./toolbar";
 const BAR = "app-drag titlebar-clear fixed start-0 end-2.5 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
 // A split's session's: the top of its own block of the main area (splits/panes.tsx).
 const PANE_BAR = "titlebar-clear relative flex h-tab-bar shrink-0 items-center gap-2";
-// The Devices panel's tabs': a press is a click until it moves, as a drag that started on the press would take the click.
-export const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 type Ask = (group: { name: string; key: string }) => void;
 
 /**

@@ -4,6 +4,7 @@
 //! `reopen`, and answers the whole state with a `rev` that only grows, so the app can tell Rust's
 //! newer word from an older one after a lost reply [D30, D71].
 
+mod device;
 mod group;
 mod home;
 mod list;
@@ -12,6 +13,7 @@ mod read;
 pub(crate) mod target;
 pub(crate) mod terminal;
 
+pub(crate) use device::{close_agents, open_agents};
 use home::is_home;
 pub(crate) use home::is_page;
 pub use home::{back, carry};
@@ -34,8 +36,8 @@ const CHAT: &str = "chat";
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
 /// its address [D2002]; the session's Mockups board; the one Agents tab, `workers` on a worker or
-/// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one; a schedule's run, by its chat's id.
-const KINDS: [&str; 14] = [
+/// none, `subagents` on a subagent [D80]; the checkout's files; the chat's simulators; a schedule, by its id, or a new one; a schedule's run, by its chat's id.
+const KINDS: [&str; 15] = [
     "new",
     "terminal",
     "review",
@@ -47,6 +49,7 @@ const KINDS: [&str; 14] = [
     "mockups",
     "workers",
     "subagents",
+    "files",
     "device",
     "schedule",
     "run",
@@ -88,6 +91,9 @@ struct Tab {
     /// An agent works it as the user gave it: leaving or closing its page asks (agent.ts) [C41].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     given: bool,
+    /// An agent opened this Simulators tab: it closes with its last device.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    agent: bool,
     /// When a terminal was opened, in ms: the newest is the one a "go to terminal" means.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     made: Option<u64>,
@@ -161,7 +167,7 @@ fn state(tabs: &Tabs) -> Value {
 
 /// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> [<title>] | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> |
 /// keep <tab> | scope <tab> <scope> | select <tab> | close <tab> | close-others <tab> | close-right <tab> | move <tab> <to> |
-/// reopen | take <@home…> <tab>…] [--behind]`, for a session or Home; `--behind` keeps the tab in front, as a worker's `show` [D519].
+/// reopen | take <@home…> <tab>…] [--behind [--agent]]`, for a session or Home; `--behind` keeps the tab in front, as a worker's `show` [D519]; `--agent` marks one an agent opened.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if matches!(args[0].as_str(), "terminal" | "shell") {
         return terminal::run(data, args);
@@ -216,6 +222,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     // One preview at a time: a closed one comes back kept if another is open.
                     tab.preview &= !now.tabs.iter().any(|t| t.preview);
                     tab.made = (tab.kind == TERMINAL).then(brigadier_frames::log::now_ms);
+                    tab.agent = false;
                     now.active = tab.id.clone();
                     let index = index.min(now.tabs.len());
                     now.tabs.insert(index, tab);
@@ -253,6 +260,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                             opener,
                             target,
                             made,
+                            agent: crate::has(args, "--agent"),
                             ..Tab::default()
                         },
                     );

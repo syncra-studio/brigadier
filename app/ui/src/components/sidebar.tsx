@@ -76,11 +76,9 @@ export function SidebarProvider({
     // Even with nothing left to move, hold the value: the state it rests on may not have landed yet.
     const from = Number(getComputedStyle(el).getPropertyValue("--sidebar-fold"));
     const motion = spring(how);
-    // What eases beside it meanwhile (the side, right-panel.tsx) takes its curve and time.
-    const along = { "--glide-easing": motion.easing, "--glide-duration": `${motion.duration}ms` };
     folding.current?.cancel();
     el.setAttribute("data-paging", "");
-    const run = el.animate([{ "--sidebar-fold": from, ...along }, { "--sidebar-fold": to, ...along }], { ...motion, fill: "forwards" });
+    const run = el.animate([{ "--sidebar-fold": from }, { "--sidebar-fold": to }], { ...motion, fill: "forwards" });
     folding.current = run;
     run.finished.then(() => {
       if (folding.current !== run) return;
@@ -152,7 +150,6 @@ export function SidebarPanel({ className, children, ...props }: ComponentProps<"
       </div>
       {(open || resizing) && (
         <ResizeHandle
-          end
           label="Resize sidebar"
           min="--spacing-left-sidebar"
           max="--spacing-left-sidebar-max"

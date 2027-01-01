@@ -292,10 +292,10 @@ pub(super) fn take(
 /// By runner, the device it acted on last this turn.
 static LAST: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
-/// By chat, the device its Devices panel last followed its agent to.
+/// By chat, the device its Simulators tab last followed its agent to.
 static FOLLOWED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
-/// `chat`'s agent took hold of `udid`: the panel follows once, so the owner's own pick stands
+/// `chat`'s agent took hold of `udid`: the tab follows once, so the owner's own pick stands
 /// while the agent keeps that device.
 pub(super) fn follow(data: &Path, chat: &str, udid: &str) {
     let was = lock(&FOLLOWED).as_ref().and_then(|m| m.get(chat).cloned());

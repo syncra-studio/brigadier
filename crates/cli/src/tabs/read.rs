@@ -54,6 +54,10 @@ fn normalize(tabs: &mut Tabs) {
     let mut team = false;
     tabs.tabs
         .retain(|t| !list::same_kind(&t.kind, "workers") || !std::mem::replace(&mut team, true));
+    // So are saved simulator tabs, once one for each device.
+    let mut device = false;
+    tabs.tabs
+        .retain(|t| t.kind != "device" || !std::mem::replace(&mut device, true));
     tabs.closed.retain(|c| known(&c.tab));
     // A profile names the browser's storage folder (main's browser/profiles.ts): one that isn't plain is the default.
     let plain = |id: &str| {
@@ -62,6 +66,9 @@ fn normalize(tabs: &mut Tabs) {
     };
     let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
     for tab in tabs.tabs.iter_mut().chain(saved) {
+        if tab.kind == "device" {
+            tab.target = None;
+        }
         if !tab.profile.as_deref().is_none_or(plain) {
             tab.profile = None;
         }

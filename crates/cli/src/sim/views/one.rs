@@ -31,7 +31,7 @@ pub(super) fn owners(data: &Path, all: &All) -> Owners {
 fn owners_with(data: &Path, all: &All, also: &str) -> Owners {
     let pages = lock(&PAGES);
     let seen = |id: &str, d: &str| {
-        pages.iter().any(|p| p.home && p.session == id)
+        pages.iter().any(|p| p.home && p.on(id))
             || all
                 .sessions
                 .get(id)

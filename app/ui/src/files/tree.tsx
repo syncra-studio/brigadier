@@ -14,7 +14,7 @@ import { baseName, buildTree, dirName, FILES_WORDS, fileManager, type Folder, ty
 import type { ChangeMarks, FolderEntry, Listing } from "./types";
 
 /**
- * The panel's Files (⇧⌘E), ported from the old FileBrowser [D48, D1002]: a checkout's files as a tree with a search
+ * A Files tab's (⇧⌘E), ported from the old FileBrowser [D48, D1002]: a checkout's files as a tree with a search
  * field. A click opens a file in the preview tab, a double click or Enter keeps it. Changed files take their status
  * letter and colour, a folder holding changes a dot; deleted files stay, struck through; ignored entries are dimmed,
  * and an ignored folder's contents are read when it opens.
@@ -40,6 +40,8 @@ function Revealable({ path, onReveal, children }: { path: string; onReveal: (pat
 
 /** The folders open in each session's (or project folder's) tree, kept while the app runs. */
 const openFolders = new Map<string, ReadonlySet<string>>();
+/** What each tree is filtered by, kept the same. */
+export const filters = new Map<string, string>();
 
 export { baseName, dirName } from "../../../shared/files";
 
@@ -110,7 +112,7 @@ export function FileTree({
   useEffect(() => {
     if (searchRequest > 0) search.current?.focus({ preventScroll: true });
   }, [searchRequest]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => filters.get(scope) ?? "");
   const [open, setOpen] = useState<ReadonlySet<string>>(() => openFolders.get(scope) ?? new Set());
   const [active, setActive] = useState(0);
   const list = listing.state === "listed" ? listing.list : null;
@@ -132,7 +134,7 @@ export function FileTree({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-panel-header shrink-0 items-center border-b border-divider ps-3 pe-11">
+      <div className="flex h-panel-header shrink-0 items-center border-b border-divider px-3">
         {/* The Filter files pill, 28 tall [D42 D209]. */}
         <label className="flex h-control-sm min-w-0 flex-1 items-center gap-2 rounded-capsule border border-input px-3 has-focus-visible:focus-ring">
           <MagnifyingGlassSmSearch aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
@@ -146,6 +148,7 @@ export function FileTree({
             onChange={(event) => {
               const value = event.target.value;
               setQuery(value);
+              filters.set(scope, value);
               setActive(0);
               onQuery(value.trim());
             }}

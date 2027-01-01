@@ -281,13 +281,13 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - A reader on the device returns the screen in about 38 ms, about 29× faster than Android's own tool. Actions
   settle on the device's own frames, so a tap takes about a second, and each one ends Done only when its
   effect is read back: the text in the field, the content moved, the words expected on screen.
-- **Point mode** (⇧⌘P), on a live device in the Devices panel, picture in picture or a detached window:
+- **Point mode** (⇧⌘P), on a live device in the Simulators tab, picture in picture or a detached window:
   hover outlines an element; click or drag and a numbered, cropped screenshot goes into your message with
   the element's label, role and frame.
-- Each device in the panel, picture in picture over the chat, or a window of its own, in its real model's
+- Each device in the Simulators tab, picture in picture over the chat, or a window of its own, in its real model's
   body, from your own Xcode or the emulator's skin, with buttons that press. One bar over the
   device, the same in all three: pick a device, Home, Rotate, Screenshot, Record, Pick element, Controls and Logs. A
-  window can stay on top. Agents can place a view themselves, and booted devices appear in the Devices panel by themselves.
+  window can stay on top. Agents can place a view themselves, and booted devices appear in the Simulators tab by themselves.
 - A screenshot or recording shows at once, to copy, send to the chat or save. The chat keeps it.
 - Buttons and gestures (lock, volume, shake, app switcher, pinch, twist, a swipe up to go home), and
   device conditions read back from the device: Face ID or a fingerprint, location and routes, text size,

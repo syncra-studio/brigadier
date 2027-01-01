@@ -3,9 +3,10 @@
 import type { ReactNode } from "react";
 
 import { featureId, features } from "../../../shared/board";
+import { openDevices } from "../device/views";
 import { openFeedback } from "../feedback/state";
 import { spaceProject } from "../home/start";
-import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Undo, Unpin, X } from "../icons";
+import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Tasks, Undo, Unpin, X } from "../icons";
 import { Mic } from "../icons/browser";
 import { SquarePlus } from "../icons/note";
 import { useWholeBoard } from "../mockup/board";
@@ -19,10 +20,9 @@ import { openAddProject } from "../projects/store";
 import { viewAt } from "../settings-panel/store";
 import { isModOn, useExtensionNames } from "../settings/plugins";
 import { pageInFront } from "../shell/page-place";
-import { toggleSide, useSide } from "../shell/right-panel";
+import { useOpens } from "../shell/project-tabs";
 import { toggleSummary } from "../shell/summary-pane";
 import { CHAT, chatInFront, closeTab, currentOwner, HOME, openTab, PAGES, TAB_KINDS, tabsOf } from "../shell/tab-store";
-import { VIEW_ICONS, VIEW_NAMES } from "../shell/toolbar";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
 import { activeSpace } from "../sidebar/active";
@@ -39,19 +39,19 @@ const press = (id: string, title: string, icon: ReactNode, also = ""): Command =
 
 /**
  * Every command that can run now, in the order listed: the chat in front, its tabs, the window, the spaces. `project`:
- * the one in front, the chat's or Home's. TAB_KINDS and VIEW_NAMES are read here as they aren't built yet as this
+ * the one in front, the chat's or Home's. TAB_KINDS is read here as it isn't built yet as this
  * module loads (import cycle).
  */
 export function useCommands(rows: SessionRow[], project: Project | undefined): Command[] {
   const { hash } = window.location;
   const page = pageInFront();
   const thread = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
-  // A run's in Scheduled too: its tabs and side are in front, though the sidebar's keys (archive, pin) aren't its.
+  // A run's in Scheduled too: its tabs are in front, though the sidebar's keys (archive, pin) aren't its.
   const front = chatInFront();
-  const side = useSide(front ?? HOME);
   const { list: spaces } = useSpaces();
   const chat = rows.find((row) => row.id === thread && !row.archived && !row.worker);
   const owner = hash === "#states" || viewAt(hash) ? null : currentOwner();
+  const opens = useOpens(owner ?? HOME);
   const active = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === front && row.archived);
   const here = activeSpace();
@@ -62,7 +62,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const moveNote = useMoveNote();
   const boardAreas = features(useWholeBoard(front ?? ""));
   const mockupsOn = isModOn(useExtensionNames().mods, "mockups");
-  const tab = (kind: "background" | "mockups" | "review" | "workers", title: string, also: string, run: () => void, id = `open:${kind}`): Command => {
+  const tab = (kind: "background" | "device" | "mockups" | "review" | "workers", title: string, also: string, run: () => void, id = `open:${kind}`): Command => {
     const Icon = TAB_KINDS[kind].icon;
     return { id, title, also, icon: <Icon />, run };
   };
@@ -102,14 +102,9 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
           press("reopen", "Reopen closed tab", <Undo />, "undo"),
           press("next-tab", "Next tab", <ArrowRight />),
           press("previous-tab", "Previous tab", <ArrowLeft />),
-          ...(front && active === CHAT && !archived ? [{ id: "summary", title: "Toggle summary", also: "show hide plan", icon: <VIEW_ICONS.summary />, run: toggleSummary }] : []),
-          ...side.views.map((view): Command => {
-            const Icon = VIEW_ICONS[view];
-            const title = `Toggle ${VIEW_NAMES[view].toLowerCase()}`;
-            if (view === "files") return press("show-files", title, <Icon />, "show hide browse");
-            return { id: `side:${view}`, title, also: view === "device" ? "show hide simulator phone" : "show hide", icon: <Icon />, run: () => toggleSide(owner, view, side) };
-          }),
-          press("right-panel", "Toggle side panel", <Sidebar className="-scale-x-100" />, "show hide right"),
+          ...(front && active === CHAT && !archived ? [{ id: "summary", title: "Toggle summary", also: "show hide plan", icon: <Tasks />, run: toggleSummary }] : []),
+          ...(opens.files ? [press("show-files", "Files", <TAB_KINDS.files.icon />, "browse tree tab")] : []),
+          ...(opens.device ? [tab("device", "Simulators", "simulator emulator phone device tab", () => openDevices(owner))] : []),
           ...(front && active === CHAT ? [press("find", "Find in chat", <MagnifyingGlassSearch />, "search")] : []),
           ...(archived || !composing ? [] : [press("model", "Choose model", <RobotHead />, "agent provider effort"), press("dictate", "Dictate", <Mic />, "voice speak microphone")]),
         ]

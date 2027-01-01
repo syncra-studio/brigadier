@@ -345,7 +345,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
       </SidebarProvider>
       <RemoveProjectHost />
       <FeedbackBar />
-      {/* A device's ✕ asks here, from the panel or a PiP, whatever the right panel shows. */}
+      {/* A device's ✕ asks here, from its tab or a PiP, whichever tab shows. */}
       <FolderDrop />
     </div>
   );
