@@ -93,9 +93,9 @@ function FieldRow({ line, field, tools, children }: { line: boolean; field: Reac
   return (
     <div ref={row} className={line ? "composer-row" : "contents"}>
       <div className={line ? "min-w-0" : "contents"}>{field}</div>
-      <div data-slot="composer-footer" className={cx(!line && "relative flex items-center gap-1 @max-card-narrow/composer:flex-wrap")}>
-        <div className={line ? "flex items-center" : "flex min-w-0 flex-1 flex-wrap items-center gap-0.5 @max-card-narrow/composer:flex-auto"}>{tools}</div>
-        <div className={line ? "col-start-3 flex items-center gap-1" : "contents @max-card-narrow/composer:ms-auto @max-card-narrow/composer:flex @max-card-narrow/composer:max-w-full @max-card-narrow/composer:items-center @max-card-narrow/composer:gap-1"}>{children}</div>
+      <div data-slot="composer-footer" className={cx(!line && "relative flex items-center gap-1")}>
+        <div className={line ? "flex items-center" : "flex min-w-0 flex-1 flex-wrap items-center gap-0.5 @max-card-narrow/composer:max-w-full @max-card-narrow/composer:flex-none"}>{tools}</div>
+        <div className={line ? "col-start-3 flex items-center gap-1" : "contents @max-card-narrow/composer:ms-auto @max-card-narrow/composer:flex @max-card-narrow/composer:min-w-0 @max-card-narrow/composer:items-center @max-card-narrow/composer:gap-1"}>{children}</div>
       </div>
     </div>
   );
@@ -120,7 +120,7 @@ export function ComposerPill({ className, shrinks, ...props }: Omit<BaseButton.P
     <BaseButton
       type="button"
       className={cx(
-        "inline-flex h-control-xs min-w-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground",
+        "inline-flex h-control-xs min-w-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground @max-card-narrow/composer:px-1.5",
         "transition hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring motion-safe:active:scale-press-button",
         "disabled:cursor-not-allowed disabled:opacity-disabled svg:size-icon-sm svg:shrink-0",
         !shrinks && "shrink-0",
@@ -133,7 +133,7 @@ export function ComposerPill({ className, shrinks, ...props }: Omit<BaseButton.P
 
 /** The hairline between the footer's pills. */
 export function PillDivider() {
-  return <span aria-hidden className="mx-1 h-icon-md w-px shrink-0 bg-input" />;
+  return <span aria-hidden className="mx-1 h-icon-md w-px shrink-0 bg-input @max-card-narrow/composer:hidden" />;
 }
 
 /**
