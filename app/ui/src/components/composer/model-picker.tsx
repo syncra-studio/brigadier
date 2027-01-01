@@ -15,7 +15,7 @@ export { effortLabel } from "../../../../shared/session/composer";
 
 /** An agent's mark, from its adapter (trusted, built in); without one, a terminal. */
 export function ProviderMark({ mark, className }: { mark: string | null; className?: string }) {
-  if (!mark) return <Terminal aria-hidden className={className} />;
+  if (!mark) return <Terminal aria-hidden className={cx("shrink-0", className)} />;
   // A sized svg: a pill's or row's own `svg:` icon size would otherwise compete with the mark's box.
   const html = mark.replace("<svg", '<svg class="size-full"');
   return <span aria-hidden className={cx("inline-grid shrink-0 place-items-center", className)} dangerouslySetInnerHTML={{ __html: html }} />;
