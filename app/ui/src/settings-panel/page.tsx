@@ -1,19 +1,40 @@
 import { useEffect, useRef } from "react";
 
 import { useProjects } from "../projects/projects";
+import { AppSettings } from "../settings/shell";
 import { blocked, tabsBlocked } from "../shell/titlebar";
 import { useActiveSpace } from "../sidebar/active";
 import { draftSpace, useSpaces } from "../sidebar/spaces";
 import { Owner } from "./parts";
 import { ProjectPage } from "./project";
 import { NewSpace, SpacePage } from "./space";
-import { asked, closePanel, follow, forget, stepBack, useSettingsView } from "./store";
+import { asked, closePanel, follow, forget, stepBack, useSettingsView, type View } from "./store";
 
 const FOUND_MS = 1200;
 
-/** A space's or a project's settings, or a new space's, filling the main area. */
+/** The app's, a space's or a project's settings, or a new space's, filling the main area. */
 export function SettingsPage() {
   const view = useSettingsView();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || blocked()) return;
+      event.preventDefault();
+      stepBack();
+    };
+    addEventListener("keydown", onKeyDown);
+    // Close tab closes the page, not the window.
+    window.brigadier?.closesTab(true);
+    const off = window.brigadier?.onMenu((command) => command === "close-tab" && !tabsBlocked() && closePanel());
+    return () => {
+      removeEventListener("keydown", onKeyDown);
+      window.brigadier?.closesTab(false);
+      off?.();
+    };
+  }, []);
+  return view?.kind === "settings" ? <AppSettings route={view.id} /> : <OwnerSettings view={view} />;
+}
+
+function OwnerSettings({ view }: { view: View | null }) {
   const field = asked.use();
   const held = draftSpace.use();
   const { space: here } = useActiveSpace();
@@ -32,23 +53,6 @@ export function SettingsPage() {
   useEffect(() => void (gone && stepBack()), [gone]);
   const id = shown?.id;
   useEffect(() => () => void (id && forget(id)), [id]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || blocked()) return;
-      event.preventDefault();
-      stepBack();
-    };
-    addEventListener("keydown", onKeyDown);
-    // Close tab closes the page, not the window.
-    window.brigadier?.closesTab(true);
-    const off = window.brigadier?.onMenu((command) => command === "close-tab" && !tabsBlocked() && closePanel());
-    return () => {
-      removeEventListener("keydown", onKeyDown);
-      window.brigadier?.closesTab(false);
-      off?.();
-    };
-  }, []);
 
   // The setting asked for: scrolled to, lit once, and ready to type in.
   useEffect(() => {

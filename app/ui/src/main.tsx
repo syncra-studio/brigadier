@@ -46,7 +46,7 @@ import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings, useSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
+import { listenToSettingsKeys, openSettingsRoute, settingsPageOf } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { peekRow, REST_MS } from "./sidebar/peek-row";
 import { usePins } from "./sidebar/pin-store";
@@ -80,12 +80,13 @@ const onHash = (listener: () => void) => {
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
 // The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and a night's morning,
-// and pull requests.
-if (!window.location.hash && !newWindow) window.location.hash = localStorage.getItem("route") ?? "";
+// and pull requests. Settings come back with no hashchange, which would forget what they were open over.
+const route = localStorage.getItem("route") ?? "";
+if (!window.location.hash && !newWindow) viewAt(route) ? history.replaceState(null, "", route) : (window.location.hash = route);
 if (/^#(accounts$|morning|pull-requests)/.test(window.location.hash)) window.location.hash = "";
-// A link to a Settings page opens its sheet over New chat; the hash is dropped without a hashchange, which would close it.
+// A link to Extensions opens its sheet over New chat; the hash is dropped without a hashchange, which would close it.
 const linked = settingsPageOf(window.location.hash);
-if (linked !== null) {
+if (linked !== null && !viewAt(window.location.hash)) {
   history.replaceState(null, "", location.pathname + location.search);
   openSettingsRoute(linked);
 }
@@ -154,7 +155,7 @@ function App() {
   const open = use(OpenHere);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // Over any page or sheet, Settings' too, which closes; not under a dialog or a menu.
+      // Over any page or sheet, which closes; not under a dialog or a menu.
       if (blocked("[data-sheet]")) return;
       if (matches(event, "scheduled")) return (event.preventDefault(), openScheduled());
       const page = pageInFront();
@@ -412,7 +413,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
     stableTrail.current = rows;
   }
   const front = useChatInFront();
-  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? `${settings.kind === "space" ? "Space" : "Project"} settings` : active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: "Settings" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       {/* A split's each have their own (splits/panes.tsx). */}
@@ -486,7 +487,6 @@ createRoot(document.getElementById("root")!).render(
         <Splash />
         <GlobalSearch />
         <ExtensionsSheet />
-        <SettingsSheet />
         <AddProjectSheet />
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />

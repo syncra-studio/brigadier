@@ -4,7 +4,7 @@ export { issueOf, type Phase };
 import { openLink } from "../browser/links";
 import { showToast } from "../components/toast";
 import { errorText, run, store } from "../onboarding/api";
-import { closeSettings, toApp } from "../settings/shell";
+import { toApp } from "../settings/shell";
 import { pngOf } from "./markup";
 import { locationNow, snapshot, type Action, type Snapshot } from "./snapshot";
 
@@ -33,7 +33,6 @@ let opening = false;
 export async function openFeedback(error = "") {
   // The bar is the main window's: a device's window asks it.
   if (new URLSearchParams(location.search).has("device")) return toApp("feedback", error);
-  closeSettings();
   const now = feedback.get();
   if (opening || now.open) return;
   // On its way, failed or asking: it opens where it is, its screenshot and choices kept.
