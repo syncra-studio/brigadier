@@ -9,7 +9,7 @@ import { PinMenuItem } from "../sidebar/pin-menu";
 import { SearchField } from "./archived-toolbar";
 import { ExtensionsPage, matches, PLUGINS_ROWS, type Plugins, usePlugins } from "./plugins";
 import { rowsOf } from "./plugins-list";
-import { modStyle, openExtensions, pluginsAt, pluginsRoute } from "./plugins-nav";
+import { modStyle, openExtensions, pluginsAt, pluginsFrom, pluginsRoute } from "./plugins-nav";
 import { LIST_SCROLLER, SettingsFrame, settingsPageOf } from "./shell";
 
 /*
@@ -47,9 +47,12 @@ function sectionsOf({ value, mods }: Shown): { title: string; rows: Row[] }[] {
   ];
 }
 
-/** The row `at` is under: an extension's page is its own row, any other item's page sits under its list, or Browse. */
-const rowOf = (at: string): string =>
-  at.startsWith("mod:") ? at : at === "browse" || at.startsWith("catalog:") ? "browse" : at.startsWith("skill") ? "skills" : "servers";
+/** The row `route` is under: an extension's page is its own row, any other item's page sits under the list it was opened from, else its own. */
+function rowOf(route: string): string {
+  const at = pluginsAt(route)!;
+  if (at.startsWith("mod:")) return at;
+  return pluginsFrom(route) ?? (at === "browse" || at.startsWith("catalog:") ? "browse" : at.startsWith("skill") ? "skills" : "servers");
+}
 
 /** Extensions' list at `route`: the search, then the rows in their groups. */
 export function ExtensionsNav({ route }: { route: string }) {
@@ -57,7 +60,7 @@ export function ExtensionsNav({ route }: { route: string }) {
   const sections = sectionsOf(shown.use())
     .map(({ title, rows }) => ({ title, rows: rows.filter((row) => matches(query, row.name)) }))
     .filter(({ rows }) => rows.length > 0);
-  const picked = rowOf(pluginsAt(route)!);
+  const picked = rowOf(route);
   return (
     <>
       <div className="flex shrink-0">
@@ -96,24 +99,26 @@ export function ExtensionsNav({ route }: { route: string }) {
 /** Extensions at `route`, filling the main area. */
 export function AppExtensions({ route, list }: { route: string; list?: ReactNode }) {
   const at = pluginsAt(route)!;
+  const picked = rowOf(route);
   const plugins = usePlugins();
   const [edited, setEdited] = useState<Plugins | null>(null);
   const value = edited ?? plugins.value;
   const { mods } = plugins;
   useLayoutEffect(() => shown.set({ value, mods }), [value, mods]);
 
-  const row = sectionsOf({ value, mods }).flatMap((each) => each.rows).find((each) => each.id === rowOf(at));
+  const row = sectionsOf({ value, mods }).flatMap((each) => each.rows).find((each) => each.id === picked);
   const item = value?.items.find((each) => each.key === at);
   const entry = value?.catalog?.entries.find((each) => `catalog:${each.id}` === at || each.id === item?.catalog);
   const inside = entry?.name ?? item?.name;
   const open = (to: string | null) => {
     // An install or a removal that ends once the user has gone elsewhere takes them nowhere.
     if (settingsPageOf(location.hash) !== route) return;
-    openExtensions(to ?? (row && row.id !== at ? row.id : undefined));
+    if (to === null) openExtensions(picked === at ? undefined : picked);
+    else openExtensions(to, to.includes(":") && !to.startsWith("mod:") ? picked : undefined);
   };
   return (
     <SettingsFrame title="Extensions" steps={row ? (inside ? [{ name: row.name, onOpen: () => open(null) }, { name: inside }] : [{ name: row.name }]) : []} list={list}>
-      <ExtensionsPage {...plugins} show={rowOf(at) === "skills" ? "skill" : "mcp"} browsing={at === "browse"} title={row?.name} detail={at} onDetail={open} onShown={setEdited} />
+      <ExtensionsPage {...plugins} show={picked === "skills" ? "skill" : "mcp"} browsing={at === "browse"} title={row?.name} detail={at} onDetail={open} onShown={setEdited} />
     </SettingsFrame>
   );
 }

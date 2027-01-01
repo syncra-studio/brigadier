@@ -33,6 +33,8 @@ import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import { sameSidebarRow, type SessionRow } from "./words";
 import { closePanel, useSettingsView } from "../settings-panel/store";
+import { pluginsAt } from "../settings/plugins-nav";
+import { settingsPageOf } from "../settings/shell";
 import { useWarmProjects } from "../projects/adding";
 import { spaceSlides } from "../../../shared/sidebar";
 import type { Look } from "../../../shared/spaces";
@@ -309,7 +311,8 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
         "next-waiting": nextNeedingYou,
         "next-session": () => step(1),
         "previous-session": () => step(-1),
-        "show-session": nth && !blocked() && (() => (cur.onOpen(nth.id), reveal(nth.id))),
+        // Over Settings too, but not Extensions.
+        "show-session": nth && !blocked() && pluginsAt(settingsPageOf(location.hash)) === null && (() => (cur.onOpen(nth.id), reveal(nth.id))),
         "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
         "previous-space": () => stepSpace(-1),
         "next-space": () => stepSpace(1),

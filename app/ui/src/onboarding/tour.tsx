@@ -127,12 +127,12 @@ export function TourHost({ home }: { home: boolean }) {
     at.set(reduced() ? from(0) : "film");
   }, [home, profile?.onboarded, profile?.tour_seen]);
 
-  // Each start, the sidebar shown, so every stop's part is there to press.
+  // Each start, once on Home, the sidebar shown, so every stop's part is there to press: Settings show it only while up.
   useEffect(() => {
-    if (now === null) return;
+    if (now === null || !home) return;
     const { open, setOpen } = sidebarRef.current;
     if (!open) setOpen(true);
-  }, [now === null]);
+  }, [now === null, home]);
 
   // It opens on Home's own page, whatever page or tab was in front; Home's tabs can be read after it starts.
   const front = useTabs(HOME).active;
