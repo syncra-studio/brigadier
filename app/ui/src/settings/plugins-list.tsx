@@ -223,7 +223,7 @@ export function CapsList({ value, mods, show, query, installingMod, actions }: {
   const listedCount = sections.reduce((total, section) => total + section.rows.length, 0);
   const ours = installed.filter((mod) => mod.status !== "failed" && kindOk("extension") && hit(mod.name, mod.line, mod.about));
   const toInstall = offered.filter((mod) => kindOk("extension") && hit(mod.name, mod.line, mod.about));
-  const nothing = rows.length === 0 && installed.length === 0;
+  const shownCount = needItems.length + needMods.length + toInstall.length + listedCount + ours.length;
 
   return (
     <>
@@ -291,7 +291,8 @@ export function CapsList({ value, mods, show, query, installingMod, actions }: {
           </Category>
         ))
       ) : (
-        nothing &&
+        !query.trim() &&
+        shownCount === 0 &&
         show !== "extension" && (
           <SettingsCard split={false} className="items-center gap-2 px-6 py-12 text-center">
             <span className="flex size-11 items-center justify-center rounded-nav bg-fill-subtle">
@@ -317,7 +318,7 @@ export function CapsList({ value, mods, show, query, installingMod, actions }: {
           </PickGrid>
         </Category>
       )}
-      {query.trim() && needItems.length + needMods.length + toInstall.length + listedCount + ours.length === 0 && (
+      {query.trim() && shownCount === 0 && (
         <p className="py-6 text-center text-label text-quiet-foreground">Nothing you have matches “{query.trim()}”. Add searches the catalog.</p>
       )}
     </>
