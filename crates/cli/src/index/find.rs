@@ -54,7 +54,9 @@ fn run_split(
 ) -> io::Result<SplitResult> {
     if from.is_some() {
         let total = count_rows(db, expr, within, from, None, file, only)?;
-        let hits = query(db, expr, raw_q, within, from, None, file, only, order, FOUND)?;
+        let hits = query(
+            db, expr, raw_q, within, from, None, file, only, order, FOUND,
+        )?;
         return Ok(SplitResult {
             hits,
             talk_total: total,
@@ -114,7 +116,16 @@ fn find(
     file: Option<&str>,
     only: Option<&[String]>,
 ) -> io::Result<(SplitResult, bool)> {
-    let all = run_split(db, &words(q).join(" "), q, within, from, file, only, "ts DESC")?;
+    let all = run_split(
+        db,
+        &words(q).join(" "),
+        q,
+        within,
+        from,
+        file,
+        only,
+        "ts DESC",
+    )?;
     if !all.hits.is_empty() || words(q).len() < 2 {
         return Ok((all, false));
     }
@@ -212,8 +223,12 @@ pub fn found(
     } else {
         format!(" \"{}\"", words_q.trim().replace('"', "\\\""))
     };
-    let in_part = within.as_deref().map_or(String::new(), |w| format!(" --in {w}"));
-    let file_part = file.as_deref().map_or(String::new(), |f| format!(" --file \"{f}\""));
+    let in_part = within
+        .as_deref()
+        .map_or(String::new(), |w| format!(" --in {w}"));
+    let file_part = file
+        .as_deref()
+        .map_or(String::new(), |f| format!(" --file \"{f}\""));
     let cmd_base = format!("brigadier search{q_part}{in_part}{file_part}");
     let (text, talk_unshown, steps_unshown) = listed(
         &list,
@@ -292,10 +307,19 @@ fn query(
     let mut stmt = db.prepare(&sql).map_err(db_err)?;
     let rows = stmt
         .query_map(
-            params![m, within, from, limit as i64, only.map(|o| json!(o).to_string())],
+            params![
+                m,
+                within,
+                from,
+                limit as i64,
+                only.map(|o| json!(o).to_string())
+            ],
             |r| {
                 let marked: String = r.get(4)?;
-                let snippet: String = marked.chars().filter(|c| ![OPEN, CLOSE].contains(c)).collect();
+                let snippet: String = marked
+                    .chars()
+                    .filter(|c| ![OPEN, CLOSE].contains(c))
+                    .collect();
                 let snippet = snippet.split_whitespace().collect::<Vec<_>>().join(" ");
                 Ok(json!({
                     "id": r.get::<_, String>(0)?,
@@ -477,7 +501,8 @@ fn listed(
         }
     } else {
         if talk_unshown > 0 {
-            text += &format!("({talk_unshown} more talk matches not shown; narrow with {narrow})\n");
+            text +=
+                &format!("({talk_unshown} more talk matches not shown; narrow with {narrow})\n");
         }
         if steps_unshown > 0 {
             text += &format!(

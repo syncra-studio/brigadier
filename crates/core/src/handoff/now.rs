@@ -47,7 +47,12 @@ struct MsgInfo {
 }
 
 fn turn_status(id: &str, p: &Past, at: &str) -> String {
-    let Some(t) = p.turns.iter().rev().find(|t| t.took.iter().any(|x| x == at)) else {
+    let Some(t) = p
+        .turns
+        .iter()
+        .rev()
+        .find(|t| t.took.iter().any(|x| x == at))
+    else {
         return "no turn started for it yet".into();
     };
     match t.end {
@@ -100,10 +105,7 @@ fn incoming_messages(spec: &Spec, p: &Past) -> Vec<MsgInfo> {
                 },
                 strip_worker_boilerplate(&peer_body(&e.who, &full)),
             ),
-            _ => (
-                format!("worker {}", e.who),
-                strip_worker_boilerplate(&full),
-            ),
+            _ => (format!("worker {}", e.who), strip_worker_boilerplate(&full)),
         };
         out.push(MsgInfo {
             ord: key(&e.at),
@@ -139,10 +141,11 @@ fn identity_line(
     let model = target
         .and_then(|t| t.model)
         .or_else(|| {
-            f.models
-                .get(backend)
-                .map(String::as_str)
-                .or_else(|| (backend == spec.backend).then_some(spec.model.as_deref()).flatten())
+            f.models.get(backend).map(String::as_str).or_else(|| {
+                (backend == spec.backend)
+                    .then_some(spec.model.as_deref())
+                    .flatten()
+            })
         })
         .unwrap_or("");
     let effort = target
@@ -150,7 +153,11 @@ fn identity_line(
         .or_else(|| f.efforts.get(backend).map(String::as_str));
     let on = format!("{backend} {model}").trim().to_string();
     let eff = effort.map_or(String::new(), |e| format!(", effort {e}"));
-    let as_of = if p.end > 0 { clock(p.end, p.end) } else { "now".into() };
+    let as_of = if p.end > 0 {
+        clock(p.end, p.end)
+    } else {
+        "now".into()
+    };
     let line = format!("Session {} · {on}{eff} · as of {as_of}\n", spec.id);
     let j = json!({"id": spec.id, "agent": backend, "model": model, "effort": effort, "as_of_ms": p.end});
     (line, j)
@@ -162,7 +169,8 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
         return Ok(cached);
     }
     let backend = crate::rebirth::backend(spec, f);
-    let page_bytes = crate::adapters::get(backend).map_or(INLINE_PAGE_BYTES, |a| a.shell_output_bytes());
+    let page_bytes =
+        crate::adapters::get(backend).map_or(INLINE_PAGE_BYTES, |a| a.shell_output_bytes());
     let (full, mut payload) = render_full(spec, f, page_bytes, None, None)?;
     let pages = talk::paginate(&full, page_bytes);
     let total_pages = pages.len();
@@ -276,8 +284,14 @@ fn render_full(
         let total = since_others.len();
         let omit = total.saturating_sub(MAX_SINCE_MSGS);
         let shown_slice = &since_others[omit..];
-        let silent_n = shown_slice.iter().filter(|m| m.turn_status == NO_REPLY_STATUS).count();
-        let open_n = shown_slice.iter().filter(|m| m.turn_status == "turn open").count();
+        let silent_n = shown_slice
+            .iter()
+            .filter(|m| m.turn_status == NO_REPLY_STATUS)
+            .count();
+        let open_n = shown_slice
+            .iter()
+            .filter(|m| m.turn_status == "turn open")
+            .count();
         let default_status = if silent_n >= 2 && silent_n >= open_n {
             Some((NO_REPLY_STATUS, "turns ended with NO_REPLY unless noted"))
         } else if open_n >= 2 {
@@ -309,7 +323,10 @@ fn render_full(
                 Some((def, _)) if m.turn_status == def => String::new(),
                 _ => format!(" — {}", m.turn_status),
             };
-            sec_a_since += &format!("- {id}#{} ({}, {when}{status_part}): {preview}\n", m.at, m.from);
+            sec_a_since += &format!(
+                "- {id}#{} ({}, {when}{status_part}): {preview}\n",
+                m.at, m.from
+            );
             since_msgs_json.push(json!({
                 "ref": format!("{id}#{}", m.at),
                 "from": m.from,
@@ -332,11 +349,15 @@ fn render_full(
             json!({"ref": format!("{id}#{}", e.at), "ts": e.ts}),
         )
     } else {
-        ("Last reply that ended a turn: none yet.\n".into(), Value::Null)
+        (
+            "Last reply that ended a turn: none yet.\n".into(),
+            Value::Null,
+        )
     };
-    let mid_reply_json = mid_turn_idx
-        .and_then(|mi| p.entries.get(mi))
-        .map_or(Value::Null, |e| json!({"ref": format!("{id}#{}", e.at), "ts": e.ts}));
+    let mid_reply_json = mid_turn_idx.and_then(|mi| p.entries.get(mi)).map_or(
+        Value::Null,
+        |e| json!({"ref": format!("{id}#{}", e.at), "ts": e.ts}),
+    );
 
     let build_sec_a = |newest_in_talk: bool, mid_in_talk: bool| -> String {
         let mut s = String::from("## Status & messages\n");
@@ -422,7 +443,12 @@ fn render_full(
         vec![
             (s_hi, t_hi, talk::TALK_WORKER_CAP, r_hi),
             (s_hi.min(2_400), t_hi, talk::TALK_WORKER_CAP, r_hi),
-            (1_400, t_hi.min(2_800), talk::TALK_WORKER_CAP, r_hi.min(1_800)),
+            (
+                1_400,
+                t_hi.min(2_800),
+                talk::TALK_WORKER_CAP,
+                r_hi.min(1_800),
+            ),
             (1_000, 1_800, 900, r_hi.min(1_500)),
         ]
     } else {
@@ -430,7 +456,9 @@ fn render_full(
     };
 
     let newest_at = newest.map(|m| m.at.as_str());
-    let pin_newest_at = newest.filter(|_| !newest_in_decisions).map(|m| m.at.as_str());
+    let pin_newest_at = newest
+        .filter(|_| !newest_in_decisions)
+        .map(|m| m.at.as_str());
     let mut first_render = None;
     let mut chosen = None;
     for &(s_cap, t_cap, w_cap, r_cap) in &try_budgets {

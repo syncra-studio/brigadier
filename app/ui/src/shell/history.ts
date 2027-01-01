@@ -14,6 +14,7 @@ import { visit } from "../palette/visits";
 import { showProject } from "../projects/store";
 import { scheduleDraft, type SchedulePlace, schedulePlace } from "../scheduled/route";
 import { newId } from "../session/store";
+import { viewAt } from "../settings-panel/store";
 import { settingsPage } from "../settings/pages";
 import { sheet, type Show } from "../settings/plugins-nav";
 import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
@@ -259,6 +260,8 @@ function reachable(place: Place): boolean {
   const { projects } = view;
   const owner = ownerOf(place);
   if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
+  const page = viewAt(place.hash);
+  if (page && !(page.kind === "space" ? view.spaces : projects)?.some((each) => each.id === page.id)) return false;
   if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
   if (place.kind === "note" && place.target && deletedNotes.has(place.target)) return false;
   if (place.peek && !peekHost.on) return false;

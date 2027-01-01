@@ -15,6 +15,8 @@ pub(super) const HOST: &str = "github.com";
 /// Each account's list is every repository it sees, 100 a page [D680].
 /// shortcut: stops at 1,000 an account; page on demand if someone sees more.
 const PAGES: usize = 10;
+/// An ask waits on it, so it gives up soon.
+const STAR_SECS: u64 = 5;
 const QUERY: &str = "query($after: String) { viewer { login repositories(first: 100, after: $after, \
     orderBy: {field: PUSHED_AT, direction: DESC}, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], \
     ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) { nodes { nameWithOwner description \
@@ -67,6 +69,24 @@ pub fn noreply() -> Option<String> {
     let out = system::run(&mut command, GH_SECS).ok()?;
     let email = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.status.success() && !email.is_empty()).then_some(email)
+}
+
+/// Whether an account gh keeps for github.com has starred `owner/name`; false when none can say.
+pub fn starred(name: &str) -> bool {
+    let Ok(gh) = gh() else {
+        return false;
+    };
+    let logins = accounts::logins(&accounts::GH, HOST);
+    logins.iter().any(|user| {
+        let Some(token) = token(&gh, HOST, user) else {
+            return false;
+        };
+        let mut command = tool(&gh);
+        command.env("GH_TOKEN", token);
+        let path = format!("user/starred/{name}");
+        command.args(["api", "--hostname", HOST, "--silent", &path]);
+        system::run(&mut command, STAR_SECS).is_ok_and(|out| out.status.success())
+    })
 }
 
 /// The repositories every account gh keeps for github.com sees (owned, collaborating, its

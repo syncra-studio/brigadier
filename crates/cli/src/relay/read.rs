@@ -246,9 +246,7 @@ pub(crate) fn pack_many(
                 (c, one)
             }
             Ok(bad) | Err(bad) => {
-                let msg = bad["error"]
-                    .as_str()
-                    .unwrap_or("could not open reference");
+                let msg = bad["error"].as_str().unwrap_or("could not open reference");
                 if first_err.is_none() {
                     first_err = Some(bad.clone());
                 }

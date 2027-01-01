@@ -92,7 +92,11 @@ pub(crate) fn append_part(
 /// `paste_cap`: `None` omits pastes (for archive entries whose `pasted` ids are expanded by
 /// `archive::words`); `Some(max)` inlines each paste file up to `max` chars.
 /// Returns `None` when `parts` has no non-empty `"parts"` array.
-pub(crate) fn archived_parts(dir: &Path, parts: &Value, paste_cap: Option<usize>) -> Option<String> {
+pub(crate) fn archived_parts(
+    dir: &Path,
+    parts: &Value,
+    paste_cap: Option<usize>,
+) -> Option<String> {
     let arr = parts["parts"].as_array().filter(|a| !a.is_empty())?;
     let sent = super::sent(dir);
     let file = |id: &str| super::file_in(&sent, id);

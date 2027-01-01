@@ -10,7 +10,7 @@ import { COMPOSER_WORDS as W, QUEUE_WORDS, sendTo } from "../../../../shared/ses
 /** A second Esc within this long stops the run (the first one arms the button). */
 const ESC_WINDOW_MS = 2000;
 /** Menus, dialogs, the composer's own menus and the settings panel take their Esc first. */
-const TAKES_ESC = ["[role=dialog]", "[role=menu]", "[role=listbox]", "[data-slot=composer-menu]", ".side-panel[data-open]"].join(", ");
+const TAKES_ESC = ["[role=dialog]", "[role=menu]", "[role=listbox]", "[data-slot=composer-menu]"].join(", ");
 const TEXT_FIELD = "input, textarea, select, [contenteditable=true], [contenteditable='']";
 
 /**

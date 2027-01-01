@@ -40,9 +40,13 @@ pub(super) fn render_todos(f: &Fold, p: &Past) -> String {
     }
     let when = pointers::written(p);
     if open_n == 0 {
-        format!("Open to-do items (0 open, {done_n} completed; written{when}):\nAll items completed.\n")
+        format!(
+            "Open to-do items (0 open, {done_n} completed; written{when}):\nAll items completed.\n"
+        )
     } else {
-        format!("Open to-do items ({open_n} open, {done_n} completed; written{when}):\n{open_lines}")
+        format!(
+            "Open to-do items ({open_n} open, {done_n} completed; written{when}):\n{open_lines}"
+        )
     }
 }
 
@@ -99,11 +103,7 @@ fn read_queue(dir: &Path, f: &Fold) -> Result<(bool, Vec<String>, Value), String
             if f.waiting.is_empty() {
                 return Ok((false, vec![], json!([])));
             }
-            let lines: Vec<String> = f
-                .waiting
-                .iter()
-                .map(|w| head(w.text.trim(), 120))
-                .collect();
+            let lines: Vec<String> = f.waiting.iter().map(|w| head(w.text.trim(), 120)).collect();
             let j = json!(lines);
             return Ok((false, lines, j));
         }
@@ -398,7 +398,11 @@ pub(super) fn render_git(spec: &Spec, p: &Past, was: Option<&str>) -> (String, V
                             .filter_map(|l| {
                                 let (sha, rest) = l.split_once('\t')?;
                                 let (ct, subj) = rest.split_once('\t')?;
-                                Some((sha, ct.parse::<u64>().ok()?, head(subj.trim(), GIT_SUBJECT_CHARS)))
+                                Some((
+                                    sha,
+                                    ct.parse::<u64>().ok()?,
+                                    head(subj.trim(), GIT_SUBJECT_CHARS),
+                                ))
                             })
                             .collect();
                         let ref_end = p.end.max(spec.created);

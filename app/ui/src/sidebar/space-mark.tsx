@@ -22,14 +22,6 @@ export const picked = new Map<string, string>();
 /** A space's colour. */
 export const spaceTint = (space: Pick<Space, "name" | "colour">) => tintOf(space);
 
-/** What an element wearing a space's look takes (theme.css's [data-tint]): its colour or own hue, intensity and depth. */
-export const spaceGround = (space: Pick<Space, "name" | "colour" | "hue" | "intensity" | "depth">) => ({
-  "data-tint": space.hue == null ? String(spaceTint(space)) : "own",
-  "data-own": space.hue ?? undefined,
-  "data-intensity": space.intensity ?? undefined,
-  "data-depth": space.depth || undefined,
-});
-
 const BADGE = "shrink-0 overflow-hidden rounded-badge";
 
 /**

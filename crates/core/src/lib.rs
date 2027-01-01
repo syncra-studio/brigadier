@@ -265,8 +265,8 @@ pub fn load(data: &Path, id: &str) -> io::Result<Spec> {
 /// pick card is no turn's, [C78]; 3: the guard's new work, [D144]; 4: a child gone before printing
 /// fails its turn; 5: one open turn, messages waiting [D75]; 7: `heard` [N6]; 8: the first input's retry
 /// lineage; 9: the compaction cycle [D31]; 10: each end's edits, a background exit [#923]; 11: test exits [D17]; 12: cost [D74]; 13: `users`; 14: no widgets;
-/// 15: a fork never launched resumes nothing).
-pub const FOLDED: u32 = norm::VERSION | 15 << 24;
+/// 15: each end's waits; 16: a fork never launched resumes nothing).
+pub const FOLDED: u32 = norm::VERSION | 16 << 24;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Folded {

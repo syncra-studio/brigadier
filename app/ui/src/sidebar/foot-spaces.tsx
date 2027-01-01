@@ -1,6 +1,6 @@
 import { type DragEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuSeparator, ContextMenuTrigger } from "../components/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { SidebarWorking } from "../icons";
 import { heldProject, PROJECT_DRAG } from "./drop";
@@ -8,7 +8,7 @@ import { heldLabel } from "./held";
 import { held, ROW_DRAG } from "./row";
 import { nameOf, type Space, useSpaceDrag } from "./space";
 import { SpaceMark } from "./space-mark";
-import { SpaceMenuItems } from "./space-menu";
+import { AddProjectItem, SpaceMenuItems } from "./space-menu";
 import { attentionOf } from "../../../shared/rows";
 
 export type FootProps = {
@@ -151,7 +151,9 @@ export function FootSpaces({ spaces, current, draft, active, onSpace, onChat, on
           </Tooltip>
         </ContextMenuTrigger>
         {each.space && (
-          <ContextMenuContent side="top">
+          <ContextMenuContent side="top" className="w-60">
+            <AddProjectItem space={each.space.id} />
+            <ContextMenuSeparator />
             <SpaceMenuItems space={each.space} only={spaces.length === 1} />
           </ContextMenuContent>
         )}

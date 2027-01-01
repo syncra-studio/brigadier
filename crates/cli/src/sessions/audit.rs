@@ -279,7 +279,9 @@ fn audit(spec: &Spec) -> io::Result<Sections> {
             }
             _ => {}
         }
-        if let Some(e) = archive::entry(&spec.dir, item, archive::at(item)).filter(|e| e.from == "user") {
+        if let Some(e) =
+            archive::entry(&spec.dir, item, archive::at(item)).filter(|e| e.from == "user")
+        {
             let plain = e.text.to_lowercase().replace(['\'', '’'], "");
             if CORRECTIONS.split('|').any(|c| plain.contains(c)) {
                 fixes.push(format!("{} #{} {}", clock(e.ts), e.at, short(&e.text, 120)));

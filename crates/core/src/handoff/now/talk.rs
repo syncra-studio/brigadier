@@ -1,9 +1,9 @@
 //! Earlier turn-ending replies and decluttered recent talk (words only) for `brigadier now`.
 
+use super::super::Past;
 use super::super::records::real_reply;
 use super::super::skeleton::{peer_body, strip_worker_boilerplate, words};
 use super::super::text::{clock, head, snap_head, snap_tail};
-use super::super::Past;
 use crate::Spec;
 use crate::archive::Entry;
 use serde_json::{Value, json};
@@ -33,9 +33,8 @@ fn clean_break(cur: &str, min_keep: usize) -> Option<usize> {
     for line in cur.split_inclusive('\n') {
         if off >= min_keep && off < cur.len() {
             let after_blank = cur[..off].ends_with("\n\n");
-            let starts_block = line.starts_with("## ")
-                || line.starts_with("- ")
-                || line.starts_with('[');
+            let starts_block =
+                line.starts_with("## ") || line.starts_with("- ") || line.starts_with('[');
             if after_blank || starts_block {
                 best = Some(off);
             }
@@ -245,7 +244,8 @@ pub(super) fn render_earlier_replies(
     if omit > 0 {
         let first_at = &replies[0].at;
         let last_at = &replies[omit - 1].at;
-        out += &format!("({omit} earlier replies: `brigadier read {id}#{first_at} --to {last_at}`)\n");
+        out +=
+            &format!("({omit} earlier replies: `brigadier read {id}#{first_at} --to {last_at}`)\n");
     }
     let mut j = Vec::new();
     for e in &replies[omit..] {
@@ -329,7 +329,10 @@ fn format_entry(
     } else {
         String::new()
     };
-    Some(format!("[{id}#{} {label} · {when}]\n{shown}{suffix}\n", e.at))
+    Some(format!(
+        "[{id}#{} {label} · {when}]\n{shown}{suffix}\n",
+        e.at
+    ))
 }
 
 /// Result of rendering `(d) Recent talk`: text plus truth flags for where `newest` and `mid_turn`

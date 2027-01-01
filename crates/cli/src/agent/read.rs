@@ -48,7 +48,11 @@ pub(crate) fn shown_entry(data: &Path, id: &str, e: &Entry, full_steps: bool) ->
     };
     let cleaned = if matches!(e.from, "worker" | "peer") {
         let s = core::handoff::strip_worker_boilerplate(&e.text);
-        if s.is_empty() { e.text.trim_end().to_string() } else { s }
+        if s.is_empty() {
+            e.text.trim_end().to_string()
+        } else {
+            s
+        }
     } else {
         e.text.trim_end().to_string()
     };
@@ -86,7 +90,11 @@ pub(super) fn run_all(
 ) -> Result<Value, Value> {
     let cap = cap_for(data, me);
     if call.extra.is_empty() {
-        let row = rows.iter().find(|r| r["id"] == id).cloned().unwrap_or_default();
+        let row = rows
+            .iter()
+            .find(|r| r["id"] == id)
+            .cloned()
+            .unwrap_or_default();
         return run(data, me, id, at, call, &row, cap);
     }
     if call.value("--to").is_some() || call.has("--raw") || call.has("--note") {
@@ -111,10 +119,14 @@ pub(super) fn run_all(
     }
     crate::relay::pack_many(&specs, &flag_tail, cap, |tid, tat| {
         if core::check_id(tid).is_err() {
-            return Err(refuse(&format!("No session {tid:?}. `brigadier sessions` lists them.")));
+            return Err(refuse(&format!(
+                "No session {tid:?}. `brigadier sessions` lists them."
+            )));
         }
         let Some(row) = rows.iter().find(|r| r["id"] == tid) else {
-            return Err(refuse(&format!("No session {tid:?}. `brigadier sessions` lists them.")));
+            return Err(refuse(&format!(
+                "No session {tid:?}. `brigadier sessions` lists them."
+            )));
         };
         run(data, me, tid, tat, call, row, cap)
     })
@@ -240,7 +252,10 @@ fn range(
     // Whole references only: entries sharing one frame page together, or `next` would point back.
     for group in picked.chunk_by(|x, y| x.at == y.at) {
         let at = &group[0].at;
-        let mut one: String = group.iter().map(|e| shown_entry(data, id, e, steps)).collect();
+        let mut one: String = group
+            .iter()
+            .map(|e| shown_entry(data, id, e, steps))
+            .collect();
         let whole: Vec<Value> = group.iter().map(|e| msg(e, &e.text)).collect();
         let bytes: usize = whole.iter().map(|m| m.to_string().len() + 1).sum();
         if !text.is_empty() && (text.len() + one.len() > page || sent + bytes > page) {
@@ -359,8 +374,9 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
             "tool" if !s("command").is_empty() => s("command").to_string(),
             "tool" => s("input").to_string(),
             "tool_done" => s("output").to_string(),
-            "input" => core::archive::answer(&dir, item)
-                .unwrap_or_else(|| core::message::archived(&dir, s("text"), &item["parts"], Some(usize::MAX))),
+            "input" => core::archive::answer(&dir, item).unwrap_or_else(|| {
+                core::message::archived(&dir, s("text"), &item["parts"], Some(usize::MAX))
+            }),
             "text" | "draw_page" => s("text").to_string(),
             "failed" => s("message").to_string(),
             _ if item["event"] == "summary" => s("text").to_string(),

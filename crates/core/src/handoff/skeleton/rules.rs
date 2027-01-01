@@ -147,7 +147,10 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
     });
     let brief = brief_raw.as_ref().map(|b| {
         let (meta, at) = match brief_src {
-            Some(e) => (format!(" ({id}#{}{})", e.at, when_opt(e.ts)), Some(e.at.clone())),
+            Some(e) => (
+                format!(" ({id}#{}{})", e.at, when_opt(e.ts)),
+                Some(e.at.clone()),
+            ),
             None => (String::new(), None),
         };
         (meta, b.clone(), at)

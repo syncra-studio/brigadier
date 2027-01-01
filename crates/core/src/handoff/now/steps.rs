@@ -181,11 +181,19 @@ pub(in crate::handoff) fn record_done(
         st.state = StepState::Done {
             ok,
             exit: item["exit"].as_i64(),
-            cut_by: if ok { String::new() } else { cutting.to_string() },
+            cut_by: if ok {
+                String::new()
+            } else {
+                cutting.to_string()
+            },
         };
     }
     let out = item["output"].as_str().unwrap_or("");
-    let all: Vec<&str> = out.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+    let all: Vec<&str> = out
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
     st.total_output_lines = all.len();
     let keep = all.len().min(TAIL_LINES);
     let mut trunc = all.len() > keep;

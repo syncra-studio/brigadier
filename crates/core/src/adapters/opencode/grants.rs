@@ -282,12 +282,16 @@ pub(super) fn read_brigadier(
         src["messageID"].as_str().unwrap_or(""),
         src["id"].as_str().unwrap_or("")
     );
-    if let Some(cmd) = tools.get(&call).and_then(|t| t["input"]["command"].as_str()) {
+    if let Some(cmd) = tools
+        .get(&call)
+        .and_then(|t| t["input"]["command"].as_str())
+    {
         return crate::adapters::guard::line::calls(cmd, false);
     }
-    resources
-        .iter()
-        .all(|r| r.as_str().is_some_and(|s| crate::adapters::guard::line::calls(s, false)))
+    resources.iter().all(|r| {
+        r.as_str()
+            .is_some_and(|s| crate::adapters::guard::line::calls(s, false))
+    })
 }
 
 /// The words of a command the path rules judge. Pure daemon IPC calls (`draw`, `schedule`, `keep`,

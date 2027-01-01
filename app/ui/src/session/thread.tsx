@@ -20,6 +20,7 @@ import { ThreadDrop } from "./files";
 import { RewindProvider } from "./rewind";
 import { answeringSource } from "./decisions";
 import { PendingModelLine, useModelPick } from "./model";
+import { StarAsk, useStar } from "./star";
 import { PendingSideLines, useSidePending } from "./side";
 import { TabbedMain } from "../shell/tab-views";
 import { useSettings } from "../settings/api";
@@ -55,6 +56,7 @@ export function SessionThread({ id }: { id: string }) {
   const line = status && <WorkingLine state={status.live ? "live" : "stalled"}>{status.words}</WorkingLine>;
   // Started from Home and not made yet: "not found" means "not yet" [D30].
   const starting = useStart(id);
+  const star = useStar(id, row, Boolean(status) || sending || Boolean(starting) || arriving.length > 0);
   const missing = threadStatus.endsWith("\0missing") && !starting;
   const sessionCtx = useMemo(() => ({ id, offline, reset: row?.reset }), [id, offline, row?.reset]);
   return (
@@ -84,7 +86,7 @@ export function SessionThread({ id }: { id: string }) {
                     ref={thread}
                     source={answeringSource}
                     footer={
-                      (line || sending || starting || sides || picking || arriving.length > 0) && (
+                      (line || sending || starting || sides || picking || arriving.length > 0 || star) && (
                         <>
                           <StartingBubble id={id} />
                           <StartingSetup id={id} />
@@ -94,6 +96,7 @@ export function SessionThread({ id }: { id: string }) {
                           <ArrivingBubbles list={arriving} />
                           <PendingSideLines source={id} />
                           <PendingModelLine id={id} />
+                          {star && <StarAsk />}
                         </>
                       )
                     }

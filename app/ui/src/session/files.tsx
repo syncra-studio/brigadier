@@ -286,6 +286,8 @@ function insert(field: RefObject<ComposerFieldHandle | null>, chip: Chip | strin
 const attachers = new Map<string, (id: string, file: File, inText: boolean) => void>();
 const fields = new Map<string, RefObject<ComposerFieldHandle | null>>();
 export const chipInto = (owner: string, chip: Chip) => insert(fields.get(owner) ?? { current: null }, chip);
+/** Gives the keyboard to `owner`'s composer. */
+export const focusComposer = (owner: string) => fields.get(owner)?.current?.focus();
 /** Puts a chip in `owner`'s message and the keyboard after it; false when it has no composer to put it in. */
 export function askAbout(owner: string, chip: Chip): boolean {
   const field = fields.get(owner);

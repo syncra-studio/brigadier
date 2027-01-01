@@ -225,4 +225,14 @@ impl Fold {
     pub fn turns_mut(&mut self) -> impl Iterator<Item = &mut Turn> {
         self.turn.iter_mut().chain(&mut self.waiting)
     }
+
+    /// A message a running turn sent its own worker holds that turn open as its start does: it
+    /// reports back too.
+    pub(super) fn messaged(&mut self, item: &Value) {
+        let to = item["to"].as_str().filter(|_| item["worker"] == true);
+        if let (Some(to), Some(t)) = (to, self.turn.as_mut()) {
+            t.messaged.insert(to.into());
+            self.workers.insert(to.into());
+        }
+    }
 }

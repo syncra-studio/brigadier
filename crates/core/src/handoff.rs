@@ -251,13 +251,17 @@ pub struct Target<'a> {
 /// The hand-off to the same agent's fresh conversation, nothing sent after it.
 pub fn renewal(spec: &Spec, f: &Fold, why: &str, from: &str) -> io::Result<String> {
     let backend = crate::rebirth::backend(spec, f);
-    let model = f
-        .models
-        .get(backend)
-        .map(String::as_str)
-        .or_else(|| (backend == spec.backend).then_some(spec.model.as_deref()).flatten());
+    let model = f.models.get(backend).map(String::as_str).or_else(|| {
+        (backend == spec.backend)
+            .then_some(spec.model.as_deref())
+            .flatten()
+    });
     let effort = f.efforts.get(backend).map(String::as_str);
-    let to = Target { backend, model, effort };
+    let to = Target {
+        backend,
+        model,
+        effort,
+    };
     Ok(build(spec, f, to, why, from, "", false, None))
 }
 
@@ -282,9 +286,17 @@ pub fn build(
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
     match now::render_whole(spec, f, to, skip_cid) {
-        Ok(page) => {
-            skeleton::fit_page(spec, f, to, why, from, pending, ahead, was.as_deref(), &page)
-        }
+        Ok(page) => skeleton::fit_page(
+            spec,
+            f,
+            to,
+            why,
+            from,
+            pending,
+            ahead,
+            was.as_deref(),
+            &page,
+        ),
         Err(e) => {
             eprintln!(
                 "brigadier handoff: couldn't build now page for {}: {e}",

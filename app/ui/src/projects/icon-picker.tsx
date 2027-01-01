@@ -74,16 +74,16 @@ export function IconPicker({
   const tint = colour ?? hueOf(name, TAGS.length);
   return (
     <Popover open={open} onOpenChange={(next) => !disabled && setPopover(next)}>
-      <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size={big ? "icon-code" : "icon-md"} disabled={disabled} className={cx("aria-expanded:bg-fill", big && "relative", triggerClassName)} />}>
+      <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size={big ? "icon-code" : "icon-md"} disabled={disabled} className={cx("aria-expanded:bg-fill", big && "app-no-drag relative size-14! shrink-0 rounded-image!", triggerClassName)} />}>
         {previewUrl && icon?.startsWith("image:") ? (
           <img aria-hidden alt="" src={previewUrl} className="size-5 shrink-0 rounded-badge object-cover" />
         ) : (
-          <ProjectBadge id={id || undefined} name={name || "N"} icon={icon} colour={colour} size={big ? "size-8 text-xs" : "size-5 text-badge"} />
+          <ProjectBadge id={id || undefined} name={name || "N"} icon={icon} colour={colour} size={big ? "size-14 rounded-image! text-xl" : "size-5 text-badge"} />
         )}
         {/* At rest, so the tile reads as something you can change. */}
         {big && (
-          <span aria-hidden className="absolute -end-1.5 -bottom-1.5 flex size-5 items-center justify-center rounded-capsule border border-border bg-menu text-muted-foreground shadow-overlay">
-            <Pencil className="size-icon-xs" />
+          <span aria-hidden className="icon-edit absolute -end-1.5 -bottom-1.5 flex size-5.5 items-center justify-center rounded-full">
+            <Pencil className="size-3" />
           </span>
         )}
       </PopoverTrigger>

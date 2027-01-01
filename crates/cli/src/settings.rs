@@ -22,7 +22,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 39] = [
+const KEYS: [(&str, &[&str]); 40] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -112,6 +112,8 @@ const KEYS: [(&str, &[&str]); 39] = [
     ("apple_passwords_mode", &["off", "pause-to-unlock"]),
     // Opt into pre-release beta builds alongside stable updates; off until turned on.
     ("beta_updates", SWITCH_OFF),
+    // The one ask for a star on GitHub was shown: never again (`star`).
+    ("star_asked", SWITCH_OFF),
 ];
 
 const STYLES: &[&str] = &["repository", "conventional", "custom"];
@@ -432,6 +434,19 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let mut all = read(data);
     all["ok"] = true.into();
     Ok(all)
+}
+
+/// Turns switch `key` on; whether this call did it, so of two at once only one did.
+pub(crate) fn once(data: &Path, key: &str) -> io::Result<bool> {
+    let _one = one(data)?;
+    let mut saved = filled(data, saved(data)?);
+    if saved[key] == true {
+        return Ok(false);
+    }
+    saved.as_object_mut().map(|o| o.remove("awake"));
+    saved[key] = true.into();
+    save(data, saved)?;
+    Ok(true)
 }
 
 fn save(data: &Path, mut saved: Value) -> io::Result<()> {

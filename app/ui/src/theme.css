@@ -13,10 +13,8 @@
   --color-chrome: var(--color-card);
   /* The right panel's fill, as the chrome: opaque. */
   --color-card: #262626;
-  /* The window's ground under the sidebar and the content card (oRRjI, fn0j4): its foot, and the colour it is tinted
-     with while no project is open, graphite (frame-ground). */
+  /* The window's ground under the sidebar and the content card with no space's colour (frame-ground). */
   --color-ground: #131314;
-  --color-ground-graphite: #838389;
   /* Menus, popovers and tooltips: opaque [D655]; the edge, the overlay ring. */
   --color-popover: #2d2d2d;
   --color-popover-edge: rgb(255 255 255 / 12%);
@@ -774,6 +772,144 @@
   color-scheme: dark;
 }
 
+/* The page and what lies on it, in the open space's colour (sidebar/look.ts's `wear`, on the root too for what's
+   portaled): the dark look keeps each surface's own step up from the page. */
+:root[data-look] {
+  --color-background: attr(data-page type(<color>), #181818);
+}
+:root[data-look="dark"] {
+  --color-card: color-mix(in srgb, white 6%, var(--color-background));
+  --color-popover: color-mix(in srgb, white 9%, var(--color-background));
+  --color-muted: color-mix(in srgb, white 14%, var(--color-background));
+  --color-composer: color-mix(in srgb, white 12%, var(--color-background));
+  --color-bubble: color-mix(in srgb, white 10%, var(--color-background));
+  --color-code-card: color-mix(in srgb, white 8%, var(--color-background));
+  --color-code-card-edge: color-mix(in srgb, white 11.5%, var(--color-background));
+  --color-surface-under: color-mix(in srgb, black 16%, var(--color-background));
+}
+/* A light colour: the same tokens as ink on paper. */
+:root[data-look="light"] {
+  color-scheme: light;
+  --color-foreground: #161616;
+  --color-chat-title: #161616;
+  --color-chat-foreground: #161616;
+  --color-primary: #161616;
+  --color-primary-fg: #ffffff;
+  --color-muted-foreground: rgb(22 22 22 / 78%);
+  --color-faint-foreground: rgb(22 22 22 / 72%);
+  --color-toolbar-foreground: rgb(22 22 22 / 66%);
+  --color-placeholder: rgb(22 22 22 / 58%);
+  --color-row-foreground: rgb(22 22 22 / 74%);
+  --color-row-object: rgb(22 22 22 / 60%);
+  --color-row-chevron: rgb(22 22 22 / 45%);
+  --color-live-text: rgb(22 22 22 / 60%);
+  --color-live-text-quiet: rgb(22 22 22 / 58%);
+  --color-card-faint: rgb(22 22 22 / 58%);
+  --color-ground: #e9e9ec;
+  --color-card: color-mix(in srgb, white 60%, var(--color-background));
+  --color-popover: #ffffff;
+  --color-popover-edge: rgb(22 22 22 / 12%);
+  --color-summary-edge: rgb(22 22 22 / 12%);
+  --color-menu: rgb(255 255 255 / 92%);
+  --color-material: rgb(255 255 255 / 86%);
+  --color-composer: #ffffff;
+  --color-bubble: color-mix(in srgb, #161616 6%, var(--color-background));
+  --color-code-card: #ffffff;
+  --color-code-card-edge: rgb(22 22 22 / 10%);
+  --color-muted: color-mix(in srgb, #161616 10%, var(--color-background));
+  --color-surface-under: color-mix(in srgb, #161616 4%, var(--color-background));
+  --color-rail-glass: rgb(255 255 255 / 70%);
+  --color-control: rgb(22 22 22 / 5.5%);
+  --color-selection: rgb(22 22 22 / 7.8%);
+  --color-glass-stroke: rgb(22 22 22 / 9%);
+  --color-border: rgb(22 22 22 / 9%);
+  --color-divider: rgb(22 22 22 / 8%);
+  --color-input: rgb(22 22 22 / 18%);
+  --color-resize-line: rgb(22 22 22 / 18%);
+  --color-fill-faint: rgb(22 22 22 / 2.9%);
+  --color-fill-subtle: rgb(22 22 22 / 5.5%);
+  --color-fill: rgb(22 22 22 / 7.8%);
+  --color-fill-hover: rgb(22 22 22 / 11%);
+  --color-fill-active: rgb(22 22 22 / 15%);
+  --color-capture-press: rgb(22 22 22 / 13.4%);
+  --color-sidebar-tile: rgb(255 255 255 / 52%);
+  --color-sidebar-tile-hover: rgb(255 255 255 / 76%);
+  --color-sidebar-row-hover: rgb(255 255 255 / 44%);
+  --color-sidebar-row-on: rgb(255 255 255 / 76%);
+  --color-sidebar-row-on-line: rgb(255 255 255 / 90%);
+  --color-destructive: #c9302c;
+  --color-warning: #bc4300;
+  --color-success: oklch(0.5 0.13 155);
+  --color-link: #0b62c4;
+  --color-group-orange: #c76a00;
+  --color-group-green: #1c8f41;
+  --color-group-purple: #9a41d3;
+  --color-group-yellow: #e3a008;
+  --color-group-teal: #0e8ea6;
+  --color-group-mint: #0d8f88;
+  --color-group-cyan: #0a7fae;
+  --color-pr-yellow: #8f6200;
+  --color-pr-purple: #8e3fb0;
+  --color-syntax-keyword: #cf222e;
+  --color-syntax-function: #8250df;
+  --color-syntax-constant: #0550ae;
+  --color-syntax-string: #0a3069;
+  --color-syntax-builtin: #953800;
+  --color-syntax-comment: #59636e;
+  --color-syntax-tag: #116329;
+  --color-ansi-yellow: oklch(0.55 0.12 70);
+  --color-ansi-magenta: oklch(0.5 0.18 320);
+  --color-ansi-cyan: oklch(0.5 0.09 210);
+  --color-ansi-white: oklch(0.5 0.002 106);
+  --color-ansi-bright-red: oklch(0.53 0.19 25);
+  --color-ansi-bright-green: oklch(0.52 0.13 155);
+  --color-ansi-bright-yellow: oklch(0.55 0.12 80);
+  --color-ansi-bright-blue: oklch(0.5 0.16 255);
+  --color-ansi-bright-magenta: oklch(0.53 0.19 320);
+  --color-ansi-bright-cyan: oklch(0.52 0.1 205);
+  --color-file-green: #5a8f24;
+  --color-file-yellow: #94820b;
+  --color-file-orange: #c75f1c;
+  --color-file-white: #6a7075;
+  --color-glyph-1: oklch(0.54 0.18 300);
+  --color-glyph-2: oklch(0.52 0.09 190);
+  --color-glyph-3: oklch(0.55 0.19 350);
+  --color-glyph-4: oklch(0.52 0.14 145);
+  --color-glyph-5: oklch(0.56 0.12 75);
+  --color-glyph-6: oklch(0.53 0.16 250);
+  --color-glyph-7: oklch(0.56 0.18 30);
+  --color-glyph-8: oklch(0.54 0.11 115);
+  --shadow-hairline: 0 0 0 0.5px rgb(22 22 22 / 12%), 0 2px 10px rgb(22 22 22 / 5%);
+  --shadow-raised: 0 0 0 0.5px rgb(22 22 22 / 9%), 0 1px 3px rgb(22 22 22 / 4%);
+  --shadow-find: 0 0 0 0.5px rgb(22 22 22 / 12%), 0 8px 16px -4px rgb(22 22 22 / 12%);
+  --shadow-mockup-control: 0 0 0 1px rgb(22 22 22 / 9%), 0 4px 16px rgb(22 22 22 / 12%);
+  --shadow-material: 0 0 0 0.5px rgb(22 22 22 / 14%), 0 12px 32px -4px rgb(22 22 22 / 18%), 0 2px 8px rgb(22 22 22 / 8%);
+  /* Tailwind writes a shadow's value into its class, not its name. */
+  & .shadow-hairline { --tw-shadow: var(--shadow-hairline); }
+  & .shadow-raised { --tw-shadow: var(--shadow-raised); }
+  & .shadow-find { --tw-shadow: var(--shadow-find); }
+  & .shadow-mockup-control { --tw-shadow: var(--shadow-mockup-control); }
+  & .shadow-material { --tw-shadow: var(--shadow-material); }
+  /* What lies on the ground itself, the sidebar and the tab bar: white washes on the colour. */
+  & .frame-ground > :not(.content-card) {
+    --color-control: rgb(255 255 255 / 45%);
+    --color-selection: rgb(255 255 255 / 70%);
+    --color-fill-subtle: rgb(255 255 255 / 38%);
+    --color-fill: rgb(255 255 255 / 52%);
+    --color-fill-hover: rgb(255 255 255 / 70%);
+    --color-fill-active: rgb(255 255 255 / 80%);
+  }
+  /* White on red, on either side. */
+  & .bg-destructive-fill { --color-foreground: #ffffff; }
+  & :is(.sidebar-pill, .sidebar-tile) {
+    box-shadow: 0 0 0 0.5px rgb(22 22 22 / 7%), 0 1px 2px rgb(22 22 22 / 5%);
+  }
+  & [data-slot="segments"] > [data-pressed] {
+    background-color: #ffffff;
+    box-shadow: 0 0 0 0.5px rgb(22 22 22 / 8%), 0 1px 2px rgb(22 22 22 / 10%);
+  }
+}
+
 @layer base {
   /* Every view scrolls itself; the window never does. A fast fling that runs off a list's end used to rubber-band
      the page and flash its overlay scrollbar at the window's right edge [D290]. */
@@ -1501,9 +1637,9 @@
   --hole-colour: attr(data-hole-colour type(<color>), transparent);
   background: var(--hole-bands) !important;
 }
-/* A tinted card's, the tint as it is now, not as it was when the screen was cut: a space swipe moves it. */
+/* A card's, the page's colour as it is now, not as it was when the screen was cut: a space swipe moves it. */
 .space-tint[data-screen-hole] {
-  --hole-colour: var(--tint-ground);
+  --hole-colour: var(--color-background);
 }
 [data-screen-under] {
   --hole-colour: #000;
@@ -1794,8 +1930,8 @@
 
 /* The page after the last space: its tinted button and colour dots, using existing tokens. */
 @utility new-project-go {
-  background-color: color-mix(in srgb, var(--tint-lit, var(--tint)) 88%, var(--color-primary));
-  color: var(--color-tile-ink);
+  background-color: var(--color-primary);
+  color: var(--color-primary-fg);
   transition:
     filter var(--duration-sidebar-hover),
     opacity var(--duration-sidebar-drop),
@@ -1808,7 +1944,7 @@
     scale: var(--scale-press-button);
   }
   &:disabled {
-    background-color: color-mix(in srgb, var(--tint) 30%, var(--color-card));
+    background-color: var(--color-fill);
     color: var(--color-faint-foreground);
     cursor: not-allowed;
   }
@@ -2029,8 +2165,18 @@
   syntax: "*";
   inherits: false;
 }
-/* The colour the ground is tinted with (frame-ground), eased as a space opens. */
-@property --tint {
+/* The ground's colours, start to end (frame-ground), eased as a space opens. */
+@property --g1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --g2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --g3 {
   syntax: "<color>";
   inherits: true;
   initial-value: transparent;
@@ -2063,128 +2209,11 @@
   & > .titlebar-clear {
     --tabs-start: calc(
       max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
-        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold) +
-        var(--side-panel-room, 0px) * (1 - var(--sidebar-fold))
+        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
     );
-    /* The row's window drag, let go over the settings panel's header: drag regions ignore stacking and the last one wins,
-       so the header's buttons can't take theirs back themselves. */
-    &::before {
-      --room: calc(var(--side-panel-room, 0px) * (1 - var(--sidebar-fold)));
-      content: "";
-      position: absolute;
-      inset-block: 0;
-      inset-inline-start: calc(var(--tabs-start) - var(--room));
-      width: var(--room);
-      pointer-events: none;
-      -webkit-app-region: no-drag;
-    }
   }
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
-  }
-}
-/* Space and project settings (settings-panel/), a card between the sidebar and the chat's: its room opens as the
-   sidebar's does. With the sidebar hidden it's under the titlebar's buttons. */
-[data-slot="sidebar-wrapper"]:has(> .side-panel[data-open]) {
-  --side-panel-room: calc(21.5rem + var(--spacing) * 2.5);
-}
-.side-panel {
-  position: relative;
-  z-index: 10;
-  flex: none;
-  width: 0;
-  margin-block: calc(var(--spacing) * 2.5);
-  transition:
-    width var(--duration-fold) var(--ease-sidebar),
-    margin var(--duration-fold) var(--ease-sidebar);
-  &[data-open] {
-    width: var(--side-panel-room);
-  }
-  & > aside {
-    width: 21.5rem;
-    height: 100%;
-    opacity: 0;
-    translate: calc(var(--spacing) * -6) 0;
-    border-radius: var(--radius-content-card);
-    background: var(--color-fill);
-    transition:
-      opacity var(--duration-fold) var(--ease-sidebar),
-      translate var(--duration-fold) var(--ease-sidebar);
-  }
-  &[data-open] > aside {
-    opacity: 1;
-    translate: 0 0;
-    @starting-style {
-      opacity: 0;
-      translate: calc(var(--spacing) * -6) 0;
-    }
-  }
-  [data-state="collapsed"] > & {
-    margin-top: var(--spacing-tab-bar);
-    &[data-open] {
-      width: 21.5rem;
-      margin-inline-start: calc(var(--spacing) * 2.5);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    &,
-    & > aside {
-      transition: none;
-    }
-  }
-}
-/* No room for three columns: it lies over the chat's start. */
-@media (width < 70rem) {
-  [data-slot="sidebar-wrapper"][data-state="expanded"] {
-    &:has(> .side-panel) {
-      --side-panel-room: 0px;
-    }
-    & > .side-panel {
-      margin-top: var(--spacing-tab-bar);
-      & > aside {
-        background: var(--color-material);
-        backdrop-filter: blur(var(--blur-material)) saturate(165%);
-        box-shadow: var(--shadow-overlay);
-      }
-    }
-  }
-}
-@media (width < 50rem) {
-  [data-slot="sidebar-wrapper"][data-state="collapsed"] {
-    &:has(> .side-panel) {
-      --side-panel-room: 0px;
-    }
-    & > .side-panel {
-      &[data-open] {
-        width: 0;
-      }
-      & > aside {
-        background: var(--color-material);
-        backdrop-filter: blur(var(--blur-material)) saturate(165%);
-        box-shadow: var(--shadow-overlay);
-      }
-    }
-  }
-}
-.panel-page {
-  animation: panel-in 200ms var(--ease-sidebar);
-  &[data-from="back"] {
-    animation-name: panel-back;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-@keyframes panel-in {
-  from {
-    opacity: 0;
-    translate: calc(var(--spacing) * 4) 0;
-  }
-}
-@keyframes panel-back {
-  from {
-    opacity: 0;
-    translate: calc(var(--spacing) * -4) 0;
   }
 }
 /* A setting asked for by name (⌘K) says which it is. */
@@ -2199,60 +2228,54 @@
     background: var(--color-fill-active);
   }
 }
-/* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
-   (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
+/* The window's ground: the open space's colour, one from top to foot, or its blend from start to end (sidebar/look.ts's
+   `wear`); the plain ground with no space. */
 @utility frame-ground {
-  --tint: var(--color-ground-graphite);
-  /* The space's own tint even while a swipe holds --tint at the old one (sidebar/swipe.ts): what's tinted on the
-     cards (space-tint) changes with the rest of the window, not when the ground's fade ends. */
-  --tint-own: var(--color-ground-graphite);
+  --g1: attr(data-g1 type(<color>), var(--color-ground));
+  --g2: attr(data-g2 type(<color>), var(--color-ground));
+  --g3: attr(data-g3 type(<color>), var(--color-ground));
   position: relative;
   isolation: isolate;
   background-color: var(--color-ground);
-  transition: --tint var(--duration-ground) var(--ease-sidebar);
+  transition:
+    --g1 var(--duration-ground) var(--ease-sidebar),
+    --g2 var(--duration-ground) var(--ease-sidebar),
+    --g3 var(--duration-ground) var(--ease-sidebar);
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }
-  /* The gradient on a layer of its own, so a device screen's hole masks it (data-screen-hole) rather than repaint it flat.
+  /* On a layer of its own, so a device screen's hole masks it (data-screen-hole) rather than repaint it flat.
      .ground-next is the next space's, faded in over it as a swipe goes (sidebar/swipe.ts): fading a layer costs a frame
-     nothing, where easing the ground's --tint restyles the whole window every frame. */
+     nothing, where easing the ground's colours restyles the whole window every frame. */
   &::before,
+  &::after,
   & > .ground-next {
     content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    background-image: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--tint) 54%, black) 0%,
-      color-mix(in srgb, var(--tint) 22%, var(--color-ground)) 35%,
-      color-mix(in srgb, var(--tint) 5%, var(--color-ground)) 80%
-    );
+  }
+  &::before,
+  & > .ground-next {
+    background-image: linear-gradient(90deg in oklab, var(--g1), var(--g2), var(--g3));
   }
   & > .ground-next {
     opacity: 0;
   }
+  /* Its grain (data-grain, 0 to 1). */
+  &::after {
+    opacity: calc(attr(data-grain type(<number>), 0) * 0.7);
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
   &[data-screen-hole]::before,
+  &[data-screen-hole]::after,
   &[data-screen-hole] > .ground-next {
     mask: var(--hole-bands);
   }
 }
-/* A space's tint, its tile colour eased into the ground by its intensity (data-intensity, 0–100, the space's own).
-   Full is 45% of the tile: the most at which every tint keeps the text clear at the
-   window's top, where it's brightest: the text 8.6:1 or more, muted text 4.6:1, faint 4.2:1, the amber mark 3:1.
-   Its depth (data-depth, 0–100) mixes the colour into black, up to half: a deep one is a soft near-black, darker
-   and so clearer still. A hue of its own (data-tint="own", data-own 0–359) is at the tiles' calm lightness and
-   colourfulness, no brighter than the brightest: text 9.3:1, muted 4.9:1, faint 4.3:1 at every hue. */
-[data-tint] {
-  --tint-share: calc(attr(data-intensity type(<number>), 100) * 0.45%);
-  --tint-shade: color-mix(in oklab, var(--tint-hue), black calc(attr(data-depth type(<number>), 0) * 0.5%));
-  --tint-own: color-mix(in srgb, var(--tint-shade) var(--tint-share), var(--color-ground));
-  --tint: var(--tint-own);
-  /* Its colour at no depth, under what's drawn in tile ink (new-project-go). */
-  --tint-lit: color-mix(in srgb, var(--tint-hue) var(--tint-share), var(--color-ground));
-}
-[data-tint="own"] { --tint-hue: oklch(0.8 0.13 attr(data-own type(<number>), 0)); }
+/* A tile's hue, by its place (data-tint). */
 [data-tint="0"] { --tint-hue: var(--color-tile-coral); }
 [data-tint="1"] { --tint-hue: var(--color-tile-mint); }
 [data-tint="2"] { --tint-hue: var(--color-tile-sunflower); }
@@ -2263,30 +2286,7 @@
 [data-tint="7"] { --tint-hue: var(--color-tile-pink); }
 [data-tint="8"] { --tint-hue: var(--color-tile-periwinkle); }
 [data-tint="9"] { --tint-hue: var(--color-tile-rose); }
-/* A space's colour as a dot (its [data-tint] look): a deep one ringed in its colour, so it reads on the dark. */
-@utility tint-dot {
-  background-color: var(--tint-shade);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint-hue) 40%, transparent);
-}
-/* The theme's pad, Arc's: every hue across at the tiles' calm lightness (as [data-tint="own"]), deeper downwards
-   to half black, under a fine grid of dots. */
-@utility theme-pad {
-  background-image:
-    radial-gradient(circle, rgb(255 255 255 / 14%) 0.75px, transparent 1px),
-    linear-gradient(to bottom, transparent, rgb(0 0 0 / 50%)),
-    linear-gradient(to right in oklch increasing hue, oklch(0.8 0.13 0), oklch(0.8 0.13 359.9));
-  background-size: 8px 8px, 100% 100%, 100% 100%;
-}
-/* The pad's ring, on its pick: its hue across, its depth down (data-own, data-depth). */
-@utility theme-pad-ring {
-  left: calc(attr(data-own type(<number>), 0) / 359 * 100%);
-  top: calc(attr(data-depth type(<number>), 0) * 1%);
-}
-/* A slider drawn as a squiggle (Slider's `wave`): its track and what's filled, a wave across. */
-@utility slider-wave {
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='12'%3E%3Cpath d='M0 6 Q4 0 8 6 T16 6' fill='none' stroke='black' stroke-width='2.5'/%3E%3C/svg%3E") left center / 16px 100% repeat-x;
-}
-/* A swipe between spaces scrubs the tint itself (sidebar/swipe.ts). */
+/* A swipe between spaces scrubs the ground itself (sidebar/swipe.ts). */
 [data-swiping] {
   transition: none;
 }
@@ -2397,14 +2397,10 @@
     background-color: var(--color-sidebar-tile-hover);
     color: var(--color-foreground);
   }
-  /* Open, its space's tint lit ([data-tint]), else (no tint, or none at intensity 0) a selected row's fill; hovered, a
-     row's hover wash over it. */
+  /* Open: a selected row's fill; hovered, a row's hover wash over it. */
   &[aria-current="page"] {
-    background-color: var(--tint-lit, var(--color-sidebar-row-on));
+    background-color: var(--color-sidebar-row-on);
     color: var(--color-foreground);
-    [data-intensity="0"] & {
-      background-color: var(--color-sidebar-row-on);
-    }
     &:hover {
       background-image: linear-gradient(var(--color-sidebar-row-hover), var(--color-sidebar-row-hover));
     }
@@ -3120,7 +3116,7 @@
     var(--right-panel-width, var(--spacing-sidebar)),
     max(
       var(--spacing-sidebar-min),
-      min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-to) - var(--side-panel-room, 0px))
+      min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-to))
     )
   );
 }
@@ -3149,6 +3145,259 @@
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
   &:has(> [data-slot="tabbed-main"]) {
     background-color: transparent;
+  }
+}
+/* Settings' page: the whole main area, to the window's edges, square once the sidebar is folded. */
+.content-card[data-full] {
+  --full-radius: calc(var(--radius-content-card) * (1 - var(--sidebar-fold)));
+  margin: 0;
+  border-radius: var(--full-radius) 0 0 var(--full-radius);
+  clip-path: inset(0 round var(--full-radius) 0 0 var(--full-radius));
+}
+/* Its breadcrumb: past the window's lights and titlebar-nav while the sidebar is folded, where the tabs start. */
+.settings-columns,
+.settings-columns > div,
+.settings-lead {
+  --sidebar-fold: inherit;
+}
+.settings-lead {
+  padding-inline-start: calc(
+    (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
+  );
+}
+/* A group of settings lying on the page. */
+.settings-sheet {
+  border-radius: var(--radius-settings);
+  background-color: rgb(255 255 255 / 5.5%);
+}
+/* Settings with their look beside them, each side scrolling by itself, or under them in a narrow window. */
+.settings-columns {
+  @container (width >= 52rem) {
+    flex-direction: row;
+    height: 100%;
+    > * {
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      padding-inline-end: calc(var(--spacing) * 3.5);
+    }
+    > aside {
+      width: 22rem;
+    }
+  }
+  @container (width >= 66rem) {
+    > aside {
+      width: 26rem;
+    }
+  }
+}
+/* A space's projects, what each uses beside it: two columns, one with a single thing to pick, none with neither. */
+.projects-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10.5rem 9.5rem 2.25rem;
+  align-items: center;
+  column-gap: calc(var(--spacing) * 3);
+  &[data-uses="1"] {
+    grid-template-columns: minmax(0, 1fr) 10.5rem 2.25rem;
+  }
+  &[data-uses="0"] {
+    grid-template-columns: minmax(0, 1fr) 2.25rem;
+  }
+  @container (width < 34rem) {
+    &[data-uses] {
+      grid-template-columns: minmax(0, 1fr) 2.25rem;
+    }
+    & > [data-use] {
+      display: none;
+    }
+    &[data-all] {
+      display: flex;
+      flex-wrap: wrap;
+      padding-block: calc(var(--spacing) * 2.5);
+      & > :first-child {
+        flex-basis: 100%;
+      }
+      & > [data-use] {
+        display: block;
+      }
+    }
+  }
+}
+.project-row:is(:hover, :focus-visible) .project-gear {
+  color: var(--color-foreground);
+  background-color: var(--color-fill);
+}
+/* The icon at the head of a space's page, on its colour, or a project's. */
+.icon-tile {
+  border-radius: var(--radius-image);
+  background-color: attr(data-own type(<color>), transparent);
+  font-size: 1.75rem;
+  line-height: 1;
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 14%),
+    0 6px 18px rgb(0 0 0 / 22%);
+}
+.icon-edit {
+  background-color: #3a3a3a;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px var(--color-background);
+}
+/* The colour studio, the page's end side; under the rest where there's no room beside it. */
+.studio {
+  border-block-start: 0.5px solid rgb(255 255 255 / 9%);
+  background-color: rgb(255 255 255 / 2.5%);
+  @container (width >= 52rem) {
+    border-block-start-width: 0;
+    border-inline-start: 0.5px solid rgb(255 255 255 / 9%);
+  }
+}
+/* A ready colour. */
+.look-chip {
+  background-color: attr(data-paint type(<color>));
+  color: #ffffff;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 16%);
+  outline: none;
+  transition:
+    scale 160ms ease,
+    box-shadow 160ms ease;
+  &[data-side="light"] {
+    color: #161616;
+  }
+  &:hover {
+    scale: 1.03;
+  }
+  &:active {
+    scale: 0.98;
+  }
+}
+.look-dot {
+  background-color: attr(data-paint type(<color>));
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 30%);
+}
+/* The field any colour is picked on: both sides lie there, the other one see-through. */
+.look-field {
+  transition: opacity 420ms ease;
+}
+.look-field-dots {
+  background: radial-gradient(circle, rgb(255 255 255 / 22%) 0.8px, transparent 1.2px) 50% 50% / 12.27px 12px;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 12%);
+}
+/* A colour's pin: it glides to one pressed, and stays under the pointer while dragged. */
+.look-pin {
+  left: calc(attr(data-x type(<number>), 0) * 100%);
+  top: calc(attr(data-y type(<number>), 0) * 100%);
+  transition:
+    left 420ms cubic-bezier(0.3, 1.25, 0.5, 1),
+    top 420ms cubic-bezier(0.3, 1.25, 0.5, 1);
+  &[data-held] {
+    transition: none;
+  }
+}
+.look-pin-head {
+  border-color: #ffffff;
+  background-color: attr(data-paint type(<color>));
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 12%),
+    0 5px 14px rgb(0 0 0 / 22%),
+    0 1px 3px rgb(0 0 0 / 14%);
+  transition:
+    width 200ms,
+    height 200ms;
+}
+/* A slider whose track shows what its ends look like. */
+.look-dial {
+  --rail: linear-gradient(90deg in oklab, attr(data-low type(<color>)), attr(data-mid type(<color>), color-mix(in oklab, attr(data-low type(<color>)), attr(data-high type(<color>)))), attr(data-high type(<color>)));
+  --rail-ground: attr(data-high type(<color>));
+  appearance: none;
+  height: 20px;
+  background: none;
+  cursor: pointer;
+  outline: none;
+  &::-webkit-slider-runnable-track {
+    height: 10px;
+    border-radius: 5px;
+    background: var(--rail);
+    box-shadow: inset 0 0 0 0.5px rgb(128 128 128 / 45%);
+  }
+  /* The colour on its own property: a value with attr() in it may hold no url(). */
+  &[data-rail="grain"]::-webkit-slider-runnable-track {
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 .9 0 0 0 0'/%3E%3C/filter%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='white' stop-opacity='0'/%3E%3Cstop offset='1' stop-color='white'/%3E%3C/linearGradient%3E%3Cmask id='m'%3E%3Crect width='100%25' height='100%25' fill='url(%23g)'/%3E%3C/mask%3E%3Cg mask='url(%23m)'%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/g%3E%3C/svg%3E");
+    background-color: var(--rail-ground);
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    margin-top: -4px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 16%),
+      0 2px 6px rgb(0 0 0 / 22%);
+  }
+  &:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px var(--color-foreground);
+  }
+}
+/* A way the sidebar lists chats, drawn on the ground it would lie on. */
+.view-tile {
+  background-image: linear-gradient(90deg in oklab, attr(data-g1 type(<color>)), attr(data-g2 type(<color>)), attr(data-g3 type(<color>)));
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 12%);
+  outline: none;
+}
+:root[data-look="light"] {
+  & [data-slot="switch-thumb"] {
+    border-color: #ffffff;
+    background-color: #ffffff;
+  }
+  & .settings-sheet {
+    background-color: #ffffff;
+    box-shadow: var(--shadow-raised);
+  }
+  & .icon-tile {
+    box-shadow:
+      inset 0 0 0 0.5px rgb(22 22 22 / 10%),
+      0 6px 18px rgb(22 22 22 / 9%);
+  }
+  & .icon-edit {
+    background-color: #ffffff;
+    color: #161616;
+    box-shadow:
+      0 0 0 0.5px rgb(22 22 22 / 12%),
+      0 1px 3px rgb(22 22 22 / 14%);
+  }
+  & .studio {
+    border-color: rgb(22 22 22 / 10%);
+    background-color: rgb(255 255 255 / 55%);
+  }
+  & .look-chip,
+  & .look-dot {
+    box-shadow: inset 0 0 0 0.5px rgb(22 22 22 / 14%);
+  }
+  & .look-field-dots {
+    background-image: radial-gradient(circle, rgb(22 22 22 / 17%) 0.8px, transparent 1.2px);
+    box-shadow: inset 0 0 0 0.5px rgb(22 22 22 / 12%);
+  }
+  & .view-tile {
+    box-shadow: inset 0 0 0 0.5px rgb(22 22 22 / 12%);
+  }
+}
+/* The one worn, or in the keyboard's hands; fainter, the ready colour one's own began as. */
+:root .look-chip[data-from] {
+  box-shadow:
+    0 0 0 2px var(--color-background),
+    0 0 0 3px var(--color-faint-foreground);
+}
+:root :is(.look-chip, .view-tile):is([aria-checked="true"], :focus-visible) {
+  box-shadow:
+    0 0 0 2px var(--color-background),
+    0 0 0 3.5px var(--color-foreground);
+}
+@media (prefers-reduced-motion: reduce) {
+  .look-chip,
+  .look-field,
+  .look-pin,
+  .look-pin-head {
+    transition: none;
   }
 }
 
@@ -3761,15 +4010,11 @@
     transition: none;
   }
 }
-/* Home and a thread take a little of the space's colour (frame-ground's tint), as Arc's page; other pages stay neutral.
-   One even colour from top to foot, on every card (the main card, the side's), and what sits on it (the bottom fade,
-   the jump button) fills with the same, so none shows as a band. */
+/* A card's page colour, an element's own, not an image: a device screen's hole keeps it round it (device/native.ts). */
 @utility space-tint {
-  --tint-ground: color-mix(in srgb, var(--tint-own, var(--tint)) 8%, var(--color-background));
-  /* Its colour, not an image: a device screen's hole keeps an element's colour round it (device/native.ts). */
-  background-color: var(--tint-ground);
+  background-color: var(--color-background);
 }
-/* The ground under it, tinted where it is (space-tint). */
+/* The ground under it: the minichat's card, else the page. */
 @utility ground-fill {
   background-color: var(--tint-ground, var(--color-background));
 }
@@ -5632,4 +5877,129 @@
 /* The page's own scheme: the app's dark one would put a white sheet behind a page with none. */
 .design-page {
   color-scheme: light;
+}
+/* The ask for a star: the work done so far, a bar a job, the one pointed at lit (session/star.tsx). */
+.jobs {
+  container-type: inline-size;
+  padding-top: 26px;
+  & h2 {
+    margin-left: -3px;
+    font-size: 44px;
+    line-height: 48px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--color-chat-title);
+    font-variant-numeric: tabular-nums;
+  }
+  & h2 small {
+    font-size: 24px;
+    font-weight: 500;
+    letter-spacing: 0;
+    padding-left: 3px;
+  }
+  & h2 span {
+    font-size: 17px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--color-muted-foreground);
+    padding-left: 6px;
+  }
+}
+.jobs-bars {
+  display: flex;
+  height: 104px;
+  margin-top: 12px;
+  border-radius: 5px;
+  &:focus-visible {
+    outline-offset: 5px;
+  }
+  & > span {
+    flex: 1;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  & > :first-child {
+    flex: 0.64;
+    justify-content: flex-start;
+  }
+  & > :last-child {
+    flex: 0.64;
+    justify-content: flex-end;
+  }
+  & i {
+    width: 10px;
+    height: calc(attr(data-tall type(<number>), 0) * 1%);
+    min-height: 10px;
+    border-radius: 5px;
+    background: color-mix(in oklab, #a48cff 48%, var(--color-background));
+    transform-origin: 50% 100%;
+    transition: background 120ms;
+  }
+  & > [data-on] i {
+    background: #c3b2ff;
+    box-shadow: 0 0 18px rgb(164 140 255 / 45%);
+  }
+}
+.jobs-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 24px;
+  padding-top: 14px;
+  & p {
+    flex: none;
+    font-size: 16px;
+    line-height: 24px;
+    color: var(--color-chat-foreground);
+  }
+}
+/* A long name gives way, its time never. */
+.jobs-now {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+  font-size: 13px;
+  color: #b9a5ff;
+  & > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.jobs-answers {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 14px;
+  & svg {
+    color: #e5a800;
+  }
+}
+.jobs[data-yes] .jobs-answers {
+  visibility: hidden;
+}
+@container (max-width: 38rem) {
+  .jobs h2 span {
+    display: block;
+    padding-left: 3px;
+    line-height: 24px;
+  }
+  .jobs-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .jobs-bars i {
+    width: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jobs[data-yes] .jobs-bars i {
+    animation: jobs-wave 620ms ease-in-out calc(attr(data-at type(<number>), 0) * 28ms);
+  }
+}
+@keyframes jobs-wave {
+  45% {
+    transform: scaleY(1.2);
+    background: var(--color-group-yellow);
+  }
 }

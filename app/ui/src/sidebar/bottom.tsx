@@ -1,23 +1,13 @@
 import { useRef, useState } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
-import { newChat } from "../home/start";
-import { ChatCompose, ExternalLink, FolderOpen, Plus, StickyNote } from "../icons";
-import { SquarePlus } from "../icons/note";
-import { Clock } from "../icons/source";
-import { newSchedule } from "../scheduled/route";
-import { openAddProject } from "../projects/store";
-import { newNote } from "../notes/route";
-import { keysOf } from "../shortcuts";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
+import { Plus } from "../icons";
 import { StatusButton } from "./foot-menus";
 import { UpdatePill } from "./update-pill";
 import { useUpdates } from "./updates";
-import { NewFolderItem } from "./folders";
-import { spaceHere } from "./here";
-import { LiveFolderItems } from "./live";
 import { type FootProps, FootSpaces } from "./foot-spaces";
-import { newFolder } from "./spaces";
+import { NewItems } from "./space-menu";
 import type { Space as UserSpace } from "../../../shared/spaces";
 
 /*
@@ -26,12 +16,8 @@ import type { Space as UserSpace } from "../../../shared/spaces";
  * shifting it.
  */
 
-/**
- * The foot's +: what you write first (a chat, a note, a window), then what makes the sidebar (a space, a project, a
- * folder, a live one); `space`: the one showing.
- */
+/** The foot's + and what it makes; `space`: the one showing. */
 function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: boolean; onNewSpace: () => void }) {
-  const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
   // A picked item keeps the focus it moved; only a dismissed menu hands it back to the +.
   const picked = useRef(false);
   const [open, setOpen] = useState(false);
@@ -60,47 +46,10 @@ function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: bo
         side="top"
         align="end"
         alignOffset={-6}
-        className="w-56"
+        className="w-60"
         finalFocus={() => document.getElementById("space-name") ?? !picked.current}
       >
-        <DropdownMenuItem onClick={newChat}>
-          <ChatCompose />
-          New chat
-          {keys("new-session")}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => newNote()}>
-          <StickyNote />
-          New note
-          {keys("new-note")}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={newSchedule}>
-          <Clock />
-          New schedule
-          {keys("new-schedule")}
-        </DropdownMenuItem>
-        {window.brigadier && (
-          <DropdownMenuItem onClick={() => window.brigadier!.openWindow({ space: spaceHere() ?? undefined })}>
-            <ExternalLink />
-            New window
-            {keys("new-window")}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onNewSpace}>
-          <SquarePlus />
-          New space
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => openAddProject("", space?.id)}>
-          <FolderOpen />
-          Add project…
-          {keys("open-folder")}
-        </DropdownMenuItem>
-        {space && (
-          <>
-            <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
-            <LiveFolderItems space={space.id} />
-          </>
-        )}
+        <NewItems space={space} onNewSpace={onNewSpace} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
