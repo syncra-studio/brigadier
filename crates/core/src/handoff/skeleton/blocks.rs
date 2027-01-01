@@ -26,26 +26,37 @@ pub(in crate::handoff) fn slim_picks(item: &Value) -> Cow<'_, Value> {
 }
 
 fn slim_pick_text(text: &str) -> String {
-    let is_clutter = |l: &str| {
-        l.starts_with("- DOM path: ")
-            || l.starts_with("- box: ")
-            || l.starts_with("- page theme: ")
-            || l == "- styles:"
-            || l.starts_with("- styles: ")
-            || l == "- styled by:"
-            || l.starts_with("- styled by: ")
-    };
-    let mut kept = Vec::new();
-    let mut dropping = false;
-    for line in text.lines() {
-        if line.starts_with("- ") {
-            dropping = is_clutter(line);
-        }
-        if !dropping {
-            kept.push(line);
-        }
+    if !text.starts_with("The element I picked on ") {
+        return text.into();
     }
-    kept.join("\n")
+    let body = match text.rfind("\n- styles:") {
+        Some(at) => {
+            let mut tail = text[at + 1..].lines();
+            let ok = tail
+                .next()
+                .is_some_and(|l| l == "- styles:" || l.starts_with("- styles: "))
+                && tail.next().is_none_or(|l| l == "- styled by:");
+            if ok { &text[..at] } else { text }
+        }
+        None => text,
+    };
+    let body = strip_last_line(body, "- page theme: ");
+    let body = strip_last_line(body, "- box: ");
+    if let Some(sel) = body.find("\n- selector: ")
+        && let Some(dom) = body[sel + 1..].find('\n').map(|i| sel + 1 + i)
+        && body[dom..].starts_with("\n- DOM path: ")
+        && let Some(elem) = body[dom + 1..].find("\n- element: <")
+    {
+        return format!("{}{}", &body[..dom], &body[dom + 1 + elem..]);
+    }
+    body.into()
+}
+
+fn strip_last_line<'a>(s: &'a str, prefix: &str) -> &'a str {
+    match s.rsplit_once('\n') {
+        Some((head, last)) if last.starts_with(prefix) => head,
+        _ => s,
+    }
 }
 
 /// An entry's words with each text it pasted after them, so a paste-only message isn't blank.
