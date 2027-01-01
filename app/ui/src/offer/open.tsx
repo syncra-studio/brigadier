@@ -3,7 +3,7 @@ import { lazy, Suspense } from "react";
 
 import type { OfferStep } from "../../../shared/offer";
 import { openLink } from "../browser/links";
-import { openExtensionsSheet } from "../settings/plugins-nav";
+import { openExtensions } from "../settings/plugins-nav";
 
 const BrowserImport = lazy(() => import("../settings/browser-import").then((page) => ({ default: page.BrowserImportPickerDialog })));
 const Connections = lazy(() => import("../settings/connections").then((page) => ({ default: page.ConnectionsPage })));
@@ -16,7 +16,7 @@ export type OfferDialog = (typeof DIALOGS)[number];
 export function openStep({ kind, target }: NonNullable<OfferStep["open"]>, session: string): OfferDialog | null {
   if (kind === "url") openLink(target, { session: session || undefined });
   else if (kind === "system") openSystem(target);
-  else if (target.startsWith("extension:")) openExtensionsSheet(`plugins/${encodeURIComponent(`mod:${target.slice("extension:".length)}`)}`);
+  else if (target.startsWith("extension:")) openExtensions(`mod:${target.slice("extension:".length)}`);
   else return DIALOGS.find((name) => name === target) ?? null;
   return null;
 }

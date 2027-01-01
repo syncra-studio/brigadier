@@ -11,7 +11,7 @@ import { cancelDraft, draftSpace } from "../sidebar/spaces";
 
 /*
  * Space, project and the app's own settings, a page in the main area by its own address, as Notes and Scheduled are:
- * `#space/<id>`, a new space's (draftSpace) too, `#project/<id>`, and `#settings/<page>`. The window shows the space it's
+ * `#space/<id>`, a new space's (draftSpace) too, `#project/<id>`, and `#settings/<page>`, Extensions among them. The window shows the space it's
  * about, so that space's colour is the one on screen. Leaving goes back to what the page was opened over.
  */
 
@@ -19,9 +19,9 @@ import { cancelDraft, draftSpace } from "../sidebar/spaces";
 export type View = { kind: "space" | "project" | "settings"; id: string };
 
 const spaceHash = (id: string) => `#space/${encodeURIComponent(id)}`;
-/** The settings page at `hash`, or null on any other: Extensions' addresses open its sheet. */
+/** The settings page at `hash`, or null on any other. */
 export function viewAt(hash: string): View | null {
-  const [, kind, id] = /^#(space|project|settings(?!\/plugins))\/(.+)$/.exec(hash) ?? [];
+  const [, kind, id] = /^#(space|project|settings)\/(.+)$/.exec(hash) ?? [];
   return kind ? { kind: kind as View["kind"], id: kind === "settings" ? id! : decodeURIComponent(id!) } : null;
 }
 /** Whether `hash` is the settings of a space or project that's no longer there. */

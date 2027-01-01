@@ -3,7 +3,7 @@ import { memo, type MouseEvent, type ReactNode, useCallback, useEffect, useLayou
 import { cx } from "../components/cx";
 import { SidebarPanel, useSidebar } from "../components/sidebar";
 import { type Project, useLeaving } from "../projects/projects";
-import { clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
+import { clearPicked, clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { ScheduleDeleteAsk } from "../scheduled/delete";
 import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
@@ -32,7 +32,7 @@ import { glideSoon, press, SPRINGS } from "./motion";
 import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import { sameSidebarRow, type SessionRow } from "./words";
-import { useSettingsView } from "../settings-panel/store";
+import { closePanel, useSettingsView } from "../settings-panel/store";
 import { useWarmProjects } from "../projects/adding";
 import { spaceSlides } from "../../../shared/sidebar";
 import type { Look } from "../../../shared/spaces";
@@ -87,7 +87,7 @@ type SidebarProps = {
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
-  /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
+  /** Settings' or Extensions' list, shown in place of the sessions [D225]. */
   nav?: ReactNode;
 };
 
@@ -123,11 +123,11 @@ export function AppSidebar({ rows, onNewSession, ...props }: SidebarProps) {
 
 const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, onSpace, offline, onOpen, onNewSession, nav }: SidebarProps) {
   const [renaming, setRenaming] = useState<SessionRow | null>(null);
-  // The last nav stays drawn while it fades out, then goes.
-  const lastNav = useRef(nav);
-  if (nav) lastNav.current = nav;
-  const [navGone, setNavGone] = useState(!nav);
-  if (nav && navGone) setNavGone(false);
+  // The sessions stay as they were under a page's list, so nothing in them moves as they come back.
+  const covered = Boolean(nav);
+  const keptActive = useRef(active);
+  if (!covered) keptActive.current = active;
+  const lit = keptActive.current;
   const column = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -185,7 +185,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     const next = new Map<string, { each: Space; active: string | null; more: string[]; seen: Spaces; lay: Lay }>();
     const actives: (string | null)[] = [];
     const out = slides.map((each) => {
-      const slideActive = active && each.rows.some((r) => r.id === active) ? active : null;
+      const slideActive = lit && each.rows.some((r) => r.id === lit) ? lit : null;
       actives.push(slideActive);
       const hit = prev.get(each.id);
       const value = hit && hit.each === each && hit.active === slideActive && hit.more === more && hit.seen === listedSeen ? hit.lay : lay(each, slideActive, more, listedSeen);
@@ -194,7 +194,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     });
     layCache.current = next;
     return { laid: out, slideActives: actives };
-  }, [slides, active, more, listedSeen]);
+  }, [slides, lit, more, listedSeen]);
   const only = slides.length === 1;
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
@@ -250,12 +250,17 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     () => (commandHeld ? new Map(order.slice(0, 9).map((each, i) => [each.id, pressOf(`CmdOrCtrl+${i + 1}`)])) : NO_KEYCAPS),
     [commandHeld, order],
   );
-  const latestRef = useRef({ order, active, activeRow, onOpen, current, slides, pickedList });
-  latestRef.current = { order, active, activeRow, onOpen, current, slides, pickedList };
+  const latestRef = useRef({ order, active, activeRow, onOpen, current, slides, pickedList, covered });
+  latestRef.current = { order, active, activeRow, onOpen, current, slides, pickedList, covered };
   const reveal = useCallback((id: string) => requestAnimationFrame(() => viewport.current?.querySelector(`[data-space-active] [data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" })), []);
+  const litId = shown?.some((each) => each.id === lit) ? lit : null;
   useEffect(() => {
-    if (activeRow) reveal(activeRow.id);
-  }, [activeRow?.id, reveal]);
+    if (litId) reveal(litId);
+  }, [litId, reveal]);
+  // No key archives picked rows that can't be seen.
+  useEffect(() => {
+    if (covered) clearPicked();
+  }, [covered]);
   // The sidebar's keys, each checked against the rest first (shortcuts.json).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -308,7 +313,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
         "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
         "previous-space": () => stepSpace(-1),
         "next-space": () => stepSpace(1),
-        clear: () => archiveRows(cur.current.rows.filter(finished)),
+        clear: !cur.covered && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         "focus-sidebar": () => focusRows(),
         "copy-current": copyCurrent,
@@ -330,9 +335,13 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     return () => askRename.removeEventListener("ask", open);
   }, []);
 
-  // ⌘K's New folder: the sidebar shown.
+  // ⌘K's New folder: the sidebar shown, and the page whose list is in the sessions' place left first.
   useEffect(() => {
     const add = () => {
+      if (latestRef.current.covered) {
+        addEventListener("hashchange", () => requestAnimationFrame(() => askFolder.dispatchEvent(new Event("ask"))), { once: true });
+        return closePanel();
+      }
       setOpen(true);
       void newFolder({ space: activeSpace(), project: null, parent: null, place: Date.now() }, []);
     };
@@ -379,9 +388,9 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
         if (event.button === 0 && (tile || action)) press((tile ?? action)!, tile ? SPRINGS.tile : SPRINGS.action);
       }}
     >
-      {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
+      {/* The sessions and a page's list share the one panel: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
-        <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
+        <div ref={column} inert={covered} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", covered && "opacity-0")}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
             <TopPill spaces={slides} current={current} active={active} settings={settings} onSpace={pickSpace} onNewSpace={makeSpace} />
             <Pins active={active} rows={shown} row={row} />
@@ -436,15 +445,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
             onProject={moveProject}
           />
         </div>
-        {!navGone && (
-          <div
-            inert={!nav}
-            className={cx("col-start-1 row-start-1 flex min-h-0 animate-fade-in flex-col transition-opacity duration-200", !nav && "opacity-0")}
-            onTransitionEnd={(event) => event.target === event.currentTarget && !nav && setNavGone(true)}
-          >
-            {nav ?? lastNav.current}
-          </div>
-        )}
+        {nav && <div className="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col">{nav}</div>}
       </div>
       <HeldChip />
       <DeleteAsk />

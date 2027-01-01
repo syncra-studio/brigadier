@@ -2,6 +2,7 @@ import { Activity, useEffect, useRef } from "react";
 
 import { Sheet } from "../components/dialog";
 import { useProjects } from "../projects/projects";
+import { pluginsAt } from "../settings/plugins-nav";
 import { AppSettings } from "../settings/shell";
 import { blocked, tabsBlocked } from "../shell/titlebar";
 import { useActiveSpace } from "../sidebar/active";
@@ -43,13 +44,13 @@ export function SettingsPage() {
   );
 }
 
-/** The app's settings during the first launch, which has no main area yet: a sheet over its step, which stays as it was. */
+/** The app's settings during the first launch, which has no main area or sidebar yet: a sheet over its step, which stays as it was. */
 export function SetupSettings() {
   const view = useSettingsView();
   if (view?.kind !== "settings") return null;
   return (
-    <Sheet open onClose={stepBack} title="Settings">
-      <AppSettings route={view.id} />
+    <Sheet open onClose={stepBack} title={pluginsAt(view.id) === null ? "Settings" : "Extensions"}>
+      <AppSettings route={view.id} listed />
     </Sheet>
   );
 }

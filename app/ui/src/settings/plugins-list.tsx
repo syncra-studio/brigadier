@@ -17,7 +17,7 @@ import { Category, type EntryActions, type Found, opensBy, Pick, PickGrid, Searc
 import type { AddFirst } from "./plugins-dialogs";
 import { ModMark } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
-import type { Show, Way } from "./plugins-nav";
+import type { Show } from "./plugins-nav";
 
 /*
  * Extensions, as one list [D138]: what needs the user first, each with its fix where the cause is known; the
@@ -184,7 +184,7 @@ type ListActions = {
   onAdd: () => void;
 };
 
-/** The page's list under the sheet's kind and the page's search. */
+/** The page's list: what `show` is on, under the page's search. */
 export function CapsList({ value, mods, show, query, installingMod, actions }: { value: Plugins; mods: ModsPageData | null; show: Show; query: string; installingMod?: string | null; actions: ListActions }) {
   const projects = value.projects;
   const problem = (item: Item) => item.on && (item.status === "needs_sign_in" || item.status === "cant_reach");
@@ -325,7 +325,7 @@ export function CapsList({ value, mods, show, query, installingMod, actions }: {
 }
 
 /**
- * Browse, the sheet's page: the catalog by category, or a search over it, the MCP Registry and skills.sh; beside the search,
+ * Browse: the catalog by category, or a search over it, the MCP Registry and skills.sh; beside the search,
  * a skill from a folder or an MCP server of your own.
  */
 export function AddCatalog({
@@ -349,7 +349,7 @@ export function AddCatalog({
   onOpenMod: (id: string) => void;
   onInstallMod: (mod: ModItem) => void;
   installingMod?: string | null;
-  onWay: (way: Exclude<Way, "catalog">) => void;
+  onWay: (way: "folder" | "server") => void;
 }) {
   const [query, setQuery] = useState("");
   const categories = value.catalog?.categories ?? [];

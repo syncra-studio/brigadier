@@ -1,44 +1,20 @@
-import { useSyncExternalStore } from "react";
-
 import { Cursor, Phone, Plug, Plugin } from "../icons";
 import { Mic } from "../icons/browser";
 import { Grid } from "../icons/tab";
-import { store } from "../onboarding/api";
 import { openSettingsRoute } from "./shell";
 
-/* What the Extensions sheet shows and the way to add it is on, which the composer's Browse and add set too. */
+/* Extensions' addresses, and its extensions' looks. */
 
-// "mcp": the main window's sheet's MCP servers, a service's server among them.
+// "mcp": the page's MCP servers, a service's server among them.
 export type Show = "all" | "service" | "skill" | "server" | "extension" | "mcp";
-export type Way = "catalog" | "folder" | "server";
-type View = { show: Show; add: Way | null };
 
-let view: View = { show: "all", add: null };
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
-
-export const capsView = (): View => view;
-export const useCapsView = () => useSyncExternalStore(subscribe, () => view);
-export function setCapsView(change: Partial<View>): void {
-  view = { ...view, ...change };
-  for (const listener of listeners) listener();
-}
-
-/** The main window's Extensions sheet (plugins-sheet): open, and the detail of the `plugins/<detail>` route it shows. */
-export const sheet = store<{ open: boolean; detail: string | null }>({ open: false, detail: null });
-/** Opens the sheet at a `plugins` route, on Add's `way` where given; under Skills for a skill, else MCP servers unless it last
- *  showed Skills. */
-export function openExtensionsSheet(route: string, way?: string): void {
-  const detail = route.startsWith("plugins/") ? decodeURIComponent(route.slice("plugins/".length)) : null;
-  const skill = detail?.startsWith("skill:") || (!detail?.startsWith("server:") && view.show === "skill");
-  setCapsView({ add: (way as Way | undefined) ?? null, show: skill ? "skill" : "mcp" });
-  sheet.set({ open: true, detail });
-}
-
-/** Opens the Extensions sheet, on Add's `way` where given: in the main window, brought forward from a device's. */
-export function openExtensions(way?: Way): void {
-  openSettingsRoute("plugins", undefined, way);
-}
+const PLUGINS = "plugins/";
+/** What Extensions shows at Settings' `route`: a list (`skills`, `servers`, its first, or `browse`) or an item's key; null on any other page. */
+export const pluginsAt = (route: string | null): string | null =>
+  route !== null && `${route}/`.startsWith(PLUGINS) ? decodeURIComponent(route.slice(PLUGINS.length)) || "servers" : null;
+export const pluginsRoute = (at: string): string => (at === "servers" ? "plugins" : PLUGINS + encodeURIComponent(at));
+/** Opens Extensions at a list or an item's key: in the main window, brought forward from a device's. */
+export const openExtensions = (at = "servers"): void => openSettingsRoute(pluginsRoute(at));
 
 const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
   mockups: { icon: Grid, tone: "bg-group-pink" },
