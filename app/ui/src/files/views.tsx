@@ -60,8 +60,8 @@ export function useFilesAhead(owner: string, skip: boolean): void {
   }, [key, daemon, starting, skip]);
 }
 
-/** `active`: on screen; behind another tab it stays as it was, reading nothing. */
-export function FilesView({ owner, active, shown = null, onOpen }: { owner: string; active: boolean; shown?: string | null; onOpen: OnOpen }) {
+/** `active`: on screen; behind another tab it stays as it was, reading nothing. `tab`: its tab, which keeps its filter and open folders. */
+export function FilesView({ owner, tab, active, shown = null, onOpen }: { owner: string; tab: string; active: boolean; shown?: string | null; onOpen: OnOpen }) {
   const { target: watched, version } = useGit(owner);
   const online = useDaemonStatus().daemon;
   const daemon = active ? online : null;
@@ -79,7 +79,7 @@ export function FilesView({ owner, active, shown = null, onOpen }: { owner: stri
     setMarks((key && kept.get(key)?.marks) || NO_MARKS);
     setLoaded({});
   }
-  const [query, setQuery] = useState(() => filters.get(owner)?.trim() ?? "");
+  const [query, setQuery] = useState(() => filters.get(tab)?.trim() ?? "");
   const [results, setResults] = useState<string[] | null>(null);
   const asked = useRef(0);
   const [tick, setTick] = useState(0);
@@ -162,7 +162,7 @@ export function FilesView({ owner, active, shown = null, onOpen }: { owner: stri
 
   return (
     <FileTree
-      scope={owner}
+      scope={tab}
       listing={listing}
       marks={marks}
       loaded={loaded}

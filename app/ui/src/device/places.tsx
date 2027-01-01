@@ -11,7 +11,7 @@ import { DEVICE_WORDS as W, shortList, type Listed } from "../../../shared/devic
 import { bootOnShow, DeviceView } from "./live";
 import { PipWidth } from "./zoom";
 import { MenusShown, useDetail } from "./menus";
-import { keepUp, placePip, toPanel, useDeviceList, useEveryWindow, useLooks, useViews, useViewsFromRust, windowHeard } from "./views";
+import { keepUp, placePip, toPanel, useDeviceList, useEveryWindow, useLooks, useViews, useTabInSight, useViewsFromRust, windowHeard } from "./views";
 
 /*
  * Where device views live (simulator.md "Several device views at once"): a session's Simulators tab, one
@@ -21,6 +21,7 @@ import { keepUp, placePip, toPanel, useDeviceList, useEveryWindow, useLooks, use
 /** A Simulators tab (D64): the device in front, its bar's picker switching it; with none, the user's devices to open. */
 export function DevicesPanel({ active, owner }: { active: boolean; owner: string }) {
   const { views } = useViews(owner);
+  useTabInSight(owner, active);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   return (
     <div data-slot="devices-panel" data-owner={owner} data-resting={active ? undefined : ""} className="flex min-h-0 flex-1 flex-col">

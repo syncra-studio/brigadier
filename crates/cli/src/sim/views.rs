@@ -105,6 +105,8 @@ struct Page {
     session: String,
     /// The chats on the main window's screen, more than one in a split.
     shows: Vec<String>,
+    /// Those of them whose Simulators tab is in sight.
+    sees: Vec<String>,
     /// The main window, whatever page it shows, and whether it's in sight (not minimized or hidden).
     home: bool,
     visible: bool,
@@ -159,7 +161,7 @@ pub(super) fn tell_looking(device: &str) {
     });
 }
 
-/// `{"op": "sim_views", "session", "shows"?}` answers the session's layout and tells this
+/// `{"op": "sim_views", "session", "shows"?, "sees"?}` answers the session's layout and tells this
 /// page every later change; `set` replaces it if `base` matches `rev`; `window` updates bounds or
 /// returns a closed window to that session's tab if it shows none; `theirs` names a device whose
 /// view the user opened or moved.
@@ -211,15 +213,19 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     }
     let Some(set) = req.get("set") else {
         let before = one::owners(data, &read(data));
+        let list = |key: &str| {
+            (req[key].as_array().into_iter().flatten())
+                .filter_map(|s| s.as_str().map(String::from))
+                .collect()
+        };
         let mut pages = lock(&PAGES);
         pages.retain(|p| p.conn != conn);
         pages.push(Page {
             conn,
             out: out.clone(),
             session: session.into(),
-            shows: (req["shows"].as_array().into_iter().flatten())
-                .filter_map(|s| s.as_str().map(String::from))
-                .collect(),
+            shows: list("shows"),
+            sees: list("sees"),
             home: req["home"] == true,
             visible: req["visible"] != false,
         });

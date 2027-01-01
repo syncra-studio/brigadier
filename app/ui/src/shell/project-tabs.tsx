@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { use, useEffect, useSyncExternalStore } from "react";
 
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { Button } from "../components/button";
@@ -13,6 +13,7 @@ import { useArchivedGitNotice } from "../panel/notice";
 import { useProjects } from "../projects/projects";
 import { openSettings } from "../settings/shell";
 import { matches } from "../shortcuts";
+import { Covered } from "../splits/layout";
 import { HOME, openTab, TAB_KINDS, useTabs, useTabsProject } from "./tab-store";
 
 /* Files and Simulators, the tabs a project's session can open, and what the session in front keeps read for its tabs. */
@@ -47,8 +48,9 @@ export function useOpens(owner: string): { files: boolean; device: boolean } {
 /** A Simulators tab, or the way to its settings while its extension is off or not installed. */
 export function DevicesTab({ owner, active }: { owner: string; active: boolean }) {
   const on = useSimulators();
+  const covered = use(Covered);
   if (on === undefined) return null;
-  if (on) return <DevicesPanel active={active} owner={owner} />;
+  if (on) return <DevicesPanel active={active && !covered} owner={owner} />;
   return (
     <div className="m-auto flex flex-col items-center">
       <EmptyState variant="centered" icon={TAB_KINDS.device.icon} title="Simulators is off" detail="Turn it on in Settings to open devices here" />

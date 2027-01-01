@@ -56,11 +56,22 @@ function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: bool
 }
 
 /** The checkout's files: the one whose tab is in front lights up; a click opens one in the preview tab, a double click keeps it. */
-function FilesTab({ owner, active }: { owner: string; active: boolean }) {
+function FilesTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const its = useTabs(owner);
   const front = its.tabs.find((tab) => tab.id === its.active && tab.kind === "file")?.target ?? null;
   if (!useInProject(owner)) return <EmptyState variant="centered" icon={TAB_KINDS.files.icon} title={TAB_KINDS.files.name} detail="This chat has no project" className="m-auto" />;
-  return <FilesView owner={owner} active={active} shown={front} onOpen={(path, keep) => openFile(owner, path, { preview: !keep })} />;
+  const open = (path: string, keep: boolean) => {
+    openFile(owner, path, { preview: !keep });
+    if (keep) return;
+    // The preview comes over the tree at once, so a double click's second press lands on it.
+    const second = (event: MouseEvent) => {
+      if (event.detail !== 2) return;
+      event.preventDefault();
+      openFile(owner, path, { preview: false });
+    };
+    addEventListener("mousedown", second, { capture: true, once: true });
+  };
+  return <FilesView owner={owner} tab={tab.id} active={active} shown={front} onOpen={open} />;
 }
 
 /** What a tab of a project's says on Home with none picked. */
@@ -151,7 +162,7 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
       ) : tab.kind === "actions" ? (
         <Actions owner={owner} />
       ) : tab.kind === "files" ? (
-        <FilesTab owner={owner} active={active} />
+        <FilesTab owner={owner} tab={tab} active={active} />
       ) : tab.kind === "device" ? (
         <DevicesTab owner={owner} active={active} />
       ) : tab.kind === "note" ? (

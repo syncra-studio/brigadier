@@ -33,9 +33,11 @@ let session = new URLSearchParams(location.search).get("session") ?? "";
 let main = false;
 // Every session on the main window's screen, more than one in a split.
 let shows: readonly string[] = [];
+// Those of them whose Simulators tab is in sight.
+const sees = new Set<string>();
 
 const askFor = (at: string) =>
-  ask({ op: "sim_views", session: at, ...(main && { shows, home: true, visible: document.visibilityState === "visible" }) }, (reply) => land(reply, false, true));
+  ask({ op: "sim_views", session: at, ...(main && { shows, sees: [...sees], home: true, visible: document.visibilityState === "visible" }) }, (reply) => land(reply, false, true));
 /** Asks for the layout of every session on screen, the one last used last. */
 const askAll = () => [...shows.filter((each) => each !== session), session].forEach(askFor);
 
@@ -202,6 +204,22 @@ export function useSessionDevices(owner: string | null, all: readonly string[] =
       if (main) askAll();
     };
   }, [keys]);
+}
+
+/** Tells Rust `owner`'s Simulators tab is in sight while `active`: of two sessions with one device, the one seen has it live. */
+export function useTabInSight(owner: string, active: boolean) {
+  const key = own(owner);
+  useEffect(() => {
+    if (!active) return;
+    // Once for a tab drawn anew in another place, as it's in sight again by then.
+    const tell = () => queueMicrotask(() => main && askAll());
+    sees.add(key);
+    tell();
+    return () => {
+      sees.delete(key);
+      tell();
+    };
+  }, [key, active]);
 }
 
 /** The user opens `owner`'s Simulators tab, in New tab `from`'s place if it's from one: the device in front there is theirs. */

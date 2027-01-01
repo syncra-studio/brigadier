@@ -17,7 +17,7 @@ pub(in crate::sim) enum Spot<'a> {
     Hide,
 }
 
-/// What's true once a device is placed: where it was, and whether a main window shows this chat.
+/// What's true once a device is placed: where it was, and whether a main window shows it there.
 pub(in crate::sim) struct Placed {
     pub was: Option<&'static str>,
     /// Where it is now: `panel`, `pip` or `window`; "" once hidden.
@@ -128,10 +128,12 @@ pub(in crate::sim) fn place(
         close_empty(data, session);
     }
     let pages = lock(&PAGES);
+    // A split's pictures in picture are only its session's last used.
     let showing = || {
-        pages
-            .iter()
-            .filter(|p| p.home && p.shows.iter().any(|s| s == session))
+        pages.iter().filter(|p| match name {
+            "pip" => p.home && p.session == session,
+            _ => p.home && p.shows.iter().any(|s| s == session),
+        })
     };
     Ok(Placed {
         was,

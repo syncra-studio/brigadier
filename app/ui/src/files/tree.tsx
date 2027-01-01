@@ -38,7 +38,7 @@ function Revealable({ path, onReveal, children }: { path: string; onReveal: (pat
   );
 }
 
-/** The folders open in each session's (or project folder's) tree, kept while the app runs. */
+/** The folders open in each Files tab's tree, kept while the app runs, also as Home's tab goes to its session. */
 const openFolders = new Map<string, ReadonlySet<string>>();
 /** What each tree is filtered by, kept the same. */
 export const filters = new Map<string, string>();
@@ -87,7 +87,7 @@ export function FileTree({
   onReveal,
   searchRequest = 0,
 }: {
-  /** Whose files: what the open folders are remembered under. */
+  /** Its tab: what the open folders and the filter are remembered under. */
   scope: string;
   listing: Listing;
   marks: ChangeMarks;
@@ -190,7 +190,6 @@ export function FileTree({
                       title={path}
                       data-active={index === active || undefined}
                       onClick={() => onOpen(path, false)}
-                      onDoubleClick={() => onOpen(path, true)}
                       onPointerMove={() => setActive(index)}
                       className="flex h-control-md w-full cursor-pointer items-center gap-2 rounded-control px-2 text-start text-sm focus-visible:focus-ring data-active:bg-selection"
                     >
@@ -228,7 +227,6 @@ const TreeRow = memo(function TreeRow({ row, selected, onToggle, onOpen, onRevea
           type="button"
           title={mark ? `${row.path} · ${mark.label}` : row.ignored ? `${row.path} · Ignored` : row.path}
           onClick={() => (folder ? onToggle(row.path) : onOpen(row.path, false))}
-          onDoubleClick={() => !folder && onOpen(row.path, true)}
           // Each level indents by one step of the spacing scale (tree-indent, theme.css).
           data-depth={row.depth}
           className={cx(

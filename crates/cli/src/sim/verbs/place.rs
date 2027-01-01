@@ -247,7 +247,7 @@ pub(in crate::sim) fn run(
         }
         _ if into == "window" => "",
         _ if !placed.chat_open => {
-            " It can't be seen now: that chat isn't the one shown; it's there when the owner opens it."
+            " It can't be seen now: that chat isn't the one in front; it's there when the owner opens it."
         }
         _ if placed.hidden => {
             " It can't be seen now: the Brigadier window is minimized or hidden; it's there when the owner brings it back."

@@ -22,7 +22,7 @@ import { useSpaces } from "../sidebar/spaces";
 import { type SessionRow, useSameRow } from "../sidebar/words";
 import { chatOf, chatsOf, isGroup, paneOf, panesOf, type Split, type SplitNode, tabOf } from "../../../shared/splits";
 import { SplitDrop } from "./drop";
-import { aim, blockRect, drawn, fill, filled, type Gap, goTo, isAlone, making, paneNow, type Rect, rectOf, resize, sized, splitOf, takeOut, usePaneNow, used, within } from "./layout";
+import { aim, blockRect, Covered, drawn, fill, filled, type Gap, goTo, isAlone, making, paneNow, type Rect, rectOf, resize, sized, splitOf, takeOut, usePaneNow, used, within } from "./layout";
 import { SplitMap } from "./map";
 import { lift } from "./move";
 
@@ -39,6 +39,8 @@ export function SessionArea({ id }: { id: string }) {
   const split = splitOf(splits, id);
   const front = usePaneNow(id);
   const chats = split ? chatsOf(split).sort() : [id];
+  const full = filled.use();
+  const fills = split && full?.split === split.id ? full : null;
   const touch = useRef<(id: string) => void>(() => {});
   const [boxes] = useState<Boxes>(() => {
     const all = new Map<string, HTMLElement>();
@@ -73,7 +75,9 @@ export function SessionArea({ id }: { id: string }) {
                 onPointerMove={(event) => near(event.currentTarget, event.clientY)}
                 onPointerLeave={(event) => near(event.currentTarget)}
               >
-                <SessionThread id={chat} />
+                <Covered value={fills !== null && chat !== (fills.part ? front : id)}>
+                  <SessionThread id={chat} />
+                </Covered>
               </div>
             </PaneRests>
           </PaneHere>,
