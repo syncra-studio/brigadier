@@ -223,29 +223,16 @@ function App() {
   if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
   if (!profile.value.onboarded || playsIntro) return <><Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>{!playsIntro && <SetupSettings />}</>;
-  if (open !== null) {
-    return (
-      <Shell hash={hash} active={open}>
-        <SessionArea id={open} />
-      </Shell>
-    );
-  }
+  // What settings were opened over stays under them, unseen, with all that was typed and picked in it.
   const asked = viewAt(hash);
-  // The page settings were opened over stays under them, unseen, with what was typed and picked in it.
-  const page = pageAt(asked ? under : hash);
-  if (asked || page) {
-    return (
-      <Shell hash={hash} active={null}>
-        {page && <Activity key={page} mode={asked ? "hidden" : "visible"}><AppPage page={page} shown={asked ? false : undefined} /></Activity>}
-        {asked && <SettingsPage />}
-      </Shell>
-    );
-  }
+  const at = asked ? under : hash;
+  const [chat, page] = [openOf(at), pageAt(at)];
   return (
-    <Shell hash={hash} active={null}>
-      <Home>
-        <HomeDraft />
-      </Home>
+    <Shell hash={hash} active={open}>
+      <Activity mode={asked ? "hidden" : "visible"}>
+        {chat !== null ? <SessionArea id={chat} /> : page ? <AppPage key={page} page={page} /> : <Home><HomeDraft /></Home>}
+      </Activity>
+      {asked && <SettingsPage />}
     </Shell>
   );
 }
@@ -432,13 +419,13 @@ function Home({ children }: { children: ReactNode }) {
   return <TabbedMain owner={HOME}>{children}</TabbedMain>;
 }
 
-/** One of the app's own pages, the first tab of its own strip. `shown`: false under settings, where its other tabs aren't drawn. */
-function AppPage({ page, shown }: { page: Page; shown?: false }) {
+/** One of the app's own pages, the first tab of its own strip. */
+function AppPage({ page }: { page: Page }) {
   const owner = pageOwner(page);
   const active = useTabs(owner).active === CHAT;
   const View = PAGE_VIEWS[page];
   return (
-    <TabbedMain owner={owner} shown={shown}>
+    <TabbedMain owner={owner}>
       <View active={active} />
     </TabbedMain>
   );

@@ -48,7 +48,7 @@ export const asked = store<{ name: string } | null>(null);
 // space, and its own space's for a project. The app's own go back to whatever they were opened over, a space's too.
 const kept = (key: string) => sessionStorage.getItem(key) ?? localStorage.getItem(key) ?? "";
 export let under = kept("settings.under");
-let beneath = kept("settings.beneath");
+export let beneath = kept("settings.beneath");
 let over: string | null = null;
 /** This window's own while it runs, and the last one's for the next start. */
 function keep(): void {

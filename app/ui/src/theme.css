@@ -3257,7 +3257,7 @@
 
 /* Chats side by side (splits/panes.tsx): each its own tabs over its own card, or its parts' cards, the content card and the titlebar row over it
    the room they share. Nothing cuts that room, as those at the top reach over the row. */
-.content-card:has(> .split-main) {
+.content-card:not([data-full]):has(> .split-main) {
   overflow: visible;
   clip-path: none;
 }

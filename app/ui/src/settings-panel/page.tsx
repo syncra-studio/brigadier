@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { Activity, useEffect, useRef } from "react";
 
 import { Sheet } from "../components/dialog";
 import { useProjects } from "../projects/projects";
@@ -9,7 +9,7 @@ import { draftSpace, useSpaces } from "../sidebar/spaces";
 import { Owner } from "./parts";
 import { ProjectPage } from "./project";
 import { NewSpace, SpacePage } from "./space";
-import { asked, closePanel, follow, forget, stepBack, useSettingsView, type View } from "./store";
+import { asked, beneath, closePanel, follow, forget, stepBack, useSettingsView, type View, viewAt } from "./store";
 
 const FOUND_MS = 1200;
 
@@ -32,7 +32,15 @@ export function SettingsPage() {
       off?.();
     };
   }, []);
-  return view?.kind === "settings" ? <AppSettings route={view.id} /> : <OwnerSettings view={view} />;
+  // A space's or project's stay under the app's own, unseen, with what was typed in them.
+  const app = view?.kind === "settings" ? view : null;
+  const owner = app ? viewAt(beneath) : view;
+  return (
+    <>
+      {owner && <Activity mode={app ? "hidden" : "visible"}><OwnerSettings view={owner} /></Activity>}
+      {app && <AppSettings route={app.id} />}
+    </>
+  );
 }
 
 /** The app's settings during the first launch, which has no main area yet: a sheet over its step, which stays as it was. */
@@ -46,7 +54,7 @@ export function SetupSettings() {
   );
 }
 
-function OwnerSettings({ view }: { view: View | null }) {
+function OwnerSettings({ view }: { view: View }) {
   const field = asked.use();
   const held = draftSpace.use();
   const { space: here } = useActiveSpace();
@@ -54,14 +62,14 @@ function OwnerSettings({ view }: { view: View | null }) {
   const projects = useProjects();
   const box = useRef<HTMLDivElement>(null);
 
-  const draft = held && held.id === view?.id ? held : undefined;
-  const project = view?.kind === "project" ? projects?.find((each) => each.id === view.id) : undefined;
-  const space = view?.kind === "space" && !draft ? list.find((each) => each.id === view.id) : undefined;
+  const draft = held && held.id === view.id ? held : undefined;
+  const project = view.kind === "project" ? projects?.find((each) => each.id === view.id) : undefined;
+  const space = view.kind === "space" && !draft ? list.find((each) => each.id === view.id) : undefined;
   const shown = draft ?? project ?? space;
 
   useEffect(() => follow(here, project && ofProject(project)), [here]);
   // Removed since, or a new space's page that a reload lost.
-  const gone = !shown && (view?.kind === "project" ? projects !== undefined : list.length > 0);
+  const gone = !shown && (view.kind === "project" ? projects !== undefined : list.length > 0);
   useEffect(() => void (gone && stepBack()), [gone]);
   const id = shown?.id;
   useEffect(() => () => void (id && forget(id)), [id]);
