@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { Sheet } from "../components/dialog";
 import { useProjects } from "../projects/projects";
 import { AppSettings } from "../settings/shell";
 import { blocked, tabsBlocked } from "../shell/titlebar";
@@ -32,6 +33,17 @@ export function SettingsPage() {
     };
   }, []);
   return view?.kind === "settings" ? <AppSettings route={view.id} /> : <OwnerSettings view={view} />;
+}
+
+/** The app's settings during the first launch, which has no main area yet: a sheet over its step, which stays as it was. */
+export function SetupSettings() {
+  const view = useSettingsView();
+  if (view?.kind !== "settings") return null;
+  return (
+    <Sheet open onClose={stepBack} title="Settings">
+      <AppSettings route={view.id} />
+    </Sheet>
+  );
 }
 
 function OwnerSettings({ view }: { view: View | null }) {

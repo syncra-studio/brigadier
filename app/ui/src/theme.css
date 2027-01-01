@@ -2998,8 +2998,10 @@
     background-color: transparent;
   }
 }
-/* Settings' page: the whole main area, to the window's edges, square once the sidebar is folded. */
+/* Settings' page: the whole main area, to the window's edges, square once the sidebar is folded. Its own ground, over a
+   page kept under it. */
 .content-card[data-full] {
+  background-color: var(--color-background);
   --full-radius: calc(var(--radius-content-card) * (1 - var(--sidebar-fold)));
   margin: 0;
   border-radius: var(--full-radius) 0 0 var(--full-radius);

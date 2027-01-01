@@ -1,6 +1,6 @@
 import { newWindow, useElsewhere, useWindowShows } from "./windows/windows";
 import { PrDialogHost } from "./panel/create-pr";
-import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Activity, type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import { readAccounts, useFreshAccounts } from "./accounts/api";
@@ -30,8 +30,8 @@ import { FeedbackBar } from "./feedback/bar";
 import { FolderDrop } from "./shell/folder-drop";
 import { keepInSidebar, useLeaving, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
-import { SettingsPage } from "./settings-panel/page";
-import { underSettings, viewAt } from "./settings-panel/store";
+import { SettingsPage, SetupSettings } from "./settings-panel/page";
+import { under, underSettings, viewAt } from "./settings-panel/store";
 import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
@@ -222,7 +222,7 @@ function App() {
   }, [loaded]);
   if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
-  if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
+  if (!profile.value.onboarded || playsIntro) return <><Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>{!playsIntro && <SetupSettings />}</>;
   if (open !== null) {
     return (
       <Shell hash={hash} active={open}>
@@ -230,12 +230,14 @@ function App() {
       </Shell>
     );
   }
-  if (viewAt(hash)) return <Shell hash={hash} active={null}><SettingsPage /></Shell>;
-  const page = pageAt(hash);
-  if (page) {
+  const asked = viewAt(hash);
+  // The page settings were opened over stays under them, unseen, with what was typed and picked in it.
+  const page = pageAt(asked ? under : hash);
+  if (asked || page) {
     return (
       <Shell hash={hash} active={null}>
-        <AppPage key={page} page={page} />
+        {page && <Activity key={page} mode={asked ? "hidden" : "visible"}><AppPage page={page} shown={asked ? false : undefined} /></Activity>}
+        {asked && <SettingsPage />}
       </Shell>
     );
   }
@@ -430,13 +432,13 @@ function Home({ children }: { children: ReactNode }) {
   return <TabbedMain owner={HOME}>{children}</TabbedMain>;
 }
 
-/** One of the app's own pages, the first tab of its own strip. */
-function AppPage({ page }: { page: Page }) {
+/** One of the app's own pages, the first tab of its own strip. `shown`: false under settings, where its other tabs aren't drawn. */
+function AppPage({ page, shown }: { page: Page; shown?: false }) {
   const owner = pageOwner(page);
   const active = useTabs(owner).active === CHAT;
   const View = PAGE_VIEWS[page];
   return (
-    <TabbedMain owner={owner}>
+    <TabbedMain owner={owner} shown={shown}>
       <View active={active} />
     </TabbedMain>
   );
