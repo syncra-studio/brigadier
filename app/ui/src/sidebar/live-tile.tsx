@@ -202,7 +202,7 @@ function RunsFolderTile({ pin, folder, lifted, hidden, drag, rows, row }: TilePr
         </div>
         <span aria-hidden className="my-1 h-px shrink-0 bg-border" />
         <ul className="peek-rows flex min-h-0 flex-col gap-px overflow-y-auto" onClickCapture={() => setOpen(false)}>
-          {runs?.items.length ? runs.items : <QuietLine id={`empty:${folder.id}`} depth={0}>No runs yet</QuietLine>}
+          {runs?.items.length ? runs.items : <QuietLine id={`empty:${folder.id}`} depth={0}>No chats yet</QuietLine>}
         </ul>
       </PopoverContent>
     </Popover>

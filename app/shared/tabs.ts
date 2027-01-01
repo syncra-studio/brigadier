@@ -23,7 +23,7 @@ export const TAB_NAMES = {
   device: "Simulators",
   schedule: "Schedule",
   scheduled: "Scheduled",
-  run: "Run",
+  run: "Chat",
 } as const;
 
 /** A kind's name, else the kind itself. */
