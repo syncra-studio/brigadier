@@ -170,7 +170,7 @@ export function whenWords(when: When, now = Date.now()): string {
 
 /** The line of the bar over a schedule's chat: "Weekdays at 09:00 · Next run tomorrow at 09:00". */
 export const barLine = (schedule: Schedule, now = Date.now()) =>
-  [whenWords(schedule.when, now), !schedule.on || schedule.archived ? SCHEDULE_WORDS.paused : schedule.next && `Next run ${atWords(schedule.next, now)}`].filter(Boolean).join(" · ");
+  [whenWords(schedule.when, now), schedule.archived ? "Archived" : !schedule.on ? SCHEDULE_WORDS.paused : schedule.next && `Next run ${atWords(schedule.next, now)}`].filter(Boolean).join(" · ");
 
 /** A run that started no chat, or started late, in plain words. */
 export function runWords(run: ScheduleRun): string | null {
@@ -238,7 +238,7 @@ type RunRow = Pick<Row, "id" | "title" | "mark" | "running"> & Parameters<typeof
 export type Ran<R extends RunRow = RunRow> = { run: ScheduleRun; at: number; end: End; said: string; /** Its chat, while it's there. */ row?: R };
 
 /** Its turn still runs, also once it's been quiet long enough to be marked stuck. */
-const works = (row: RunRow) => row.mark === "working" || (row.mark === "amber" && Boolean(row.running));
+export const works = (row: RunRow) => row.mark === "working" || (row.mark === "amber" && Boolean(row.running));
 
 const endOf = (run: ScheduleRun, row: RunRow | undefined): End => {
   if (run.error) return "failed";

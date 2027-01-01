@@ -44,15 +44,15 @@ export function RunTab({ owner, tab, active }: { owner: string; tab: Tab; active
   const read = useTabs(id).active === CHAT;
   useReadTo(row && id, row?.finished ?? 0, active && read);
 
-  // Deleted while it's open: its schedule's newest run takes its place, else the tab goes.
+  // Deleted while it's open: its schedule's newest run takes its place, else the tab goes, as it does behind another, so none comes to the front.
   const was = useRef<string>(undefined);
   useEffect(() => {
     if (brief) was.current = brief.each.id;
     if (brief || !briefs || !was.current) return;
     const left = briefs.find((each) => each.each.id === was.current)?.ran.find((each) => each.row && !each.row.archived);
-    if (left) replaceTab(owner, tab.id, "run", left.row!.id);
+    if (left && active) replaceTab(owner, tab.id, "run", left.row!.id);
     else closeTab(owner, tab.id);
-  }, [brief, briefs, owner, tab.id]);
+  }, [brief, briefs, owner, tab.id, active]);
 
   const next = briefs?.filter((each) => each !== brief && !each.each.archived && each.news && each.news.kind !== "working").sort((a, b) => Number(b.news!.kind === "needs") - Number(a.news!.kind === "needs") || a.news!.ran.at - b.news!.ran.at)[0];
   return (

@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { cx } from "../components/cx";
 import { ChevronRightAlt, Pin } from "../icons";
 import { SidebarMark } from "../sidebar/row";
-import { briefOf, runDay, runKey, runTime, timeWords } from "../../../shared/scheduled";
+import { briefOf, runDay, runKey, runTime, timeWords, works } from "../../../shared/scheduled";
 import { MenuArea, MenuButton, RunItems } from "./menus";
 import { openBeside } from "./route";
 import { type Brief, Mark, type Ran } from "./state";
@@ -37,8 +37,11 @@ export function useChats(brief: Brief, now: number): { arrow: (className: string
 function Tree({ brief, lines, now }: { brief: Brief; lines: Ran[]; now: number }) {
   const [more, setMore] = useState(false);
   const live = lines.filter((one) => !one.row?.archived);
-  const latest = (live.some((one) => one.row) ? live : lines).slice(0, LATEST);
-  const first = lines.filter((one) => latest.includes(one) || one.row?.pinned || one.end === "working" || one.end === "needs");
+  const from = live.some((one) => one.row) ? live : lines;
+  // Counted in chats: the due times between them that started none come along.
+  const latest = from.slice(0, from.indexOf(from.filter((one) => one.row).slice(0, LATEST).at(-1)!) + 1);
+  // By the chat's own row too: one written to again after its run works or waits while the run stays over.
+  const first = lines.filter((one) => latest.includes(one) || one.end === "working" || (one.row && (one.row.pinned || one.row.mark === "needs" || works(one.row))));
   // A day with several says each one's time.
   const days = Map.groupBy(lines, (one) => runDay(one.at, now));
   return (
