@@ -213,10 +213,15 @@ fn probe_acp(
     if let Ok(Some((_, opened))) = &res
         && let Some(sid) = opened["sessionId"].as_str()
     {
-        match &spec.account {
-            Some((_, home)) => super::worker::remove(&home.join("antigravity-acp"), sid),
-            None => super::control::clean(spec, exe, dir, sid),
-        }
+        // Its own delete leaves the chat's empty folder, and never sees an added account's.
+        let app = match &spec.account {
+            Some((_, home)) => home.join("antigravity-acp"),
+            None => {
+                super::control::clean(spec, exe, dir, sid);
+                super::super::cli_home(spec, ".gemini", "antigravity-cli")
+            }
+        };
+        super::worker::remove(&app, sid);
     }
     res
 }
