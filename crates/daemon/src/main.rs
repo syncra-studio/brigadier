@@ -251,6 +251,9 @@ fn main() -> io::Result<()> {
     accounts::read_ahead(data.clone());
     git::auto_fetch(data.clone());
     brigadier::clean::startup(data.clone());
+    for a in brigadier_core::adapters::all() {
+        a.tidy(&data, &SHUTDOWN);
+    }
     brigadier_core::agent::budget::spawn_daemon(&SHUTDOWN);
     let state = Shared::default();
     let store = Arc::new(store::Store::default());

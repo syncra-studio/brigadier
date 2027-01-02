@@ -4,6 +4,7 @@
 mod control;
 mod events;
 pub mod hooks;
+mod leftovers;
 mod models;
 mod server;
 mod servers;
@@ -14,9 +15,9 @@ use super::{
     files::shell_home,
 };
 use crate::Run;
-use brigadier_frames::system::run as bounded;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 pub struct Antigravity;
 
@@ -136,8 +137,8 @@ impl Adapter for Antigravity {
         })
     }
 
-    fn warms(&self) -> bool {
-        true
+    fn tidy(&self, data: &Path, stop: &'static AtomicBool) {
+        leftovers::start(data.into(), stop);
     }
 
     fn queue_key(&self, spec: &Run) -> Option<&'static str> {
@@ -264,22 +265,9 @@ impl Adapter for Antigravity {
 
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
         worker::forget(spec, resume);
-        let Some(exe) = self.exe() else {
-            return Ok(());
-        };
-        let cwd = Path::new(&spec.cwd);
-        let fallback = std::env::temp_dir();
-        let dir = if cwd.is_dir() {
-            cwd
-        } else {
-            fallback.as_path()
-        };
-        let mut cmd = brigadier_frames::spawn::windowless(&exe);
-        cmd.args(["conversations", "clean", "-y", resume])
-            .env_clear()
-            .envs(control::usage_env(spec, &exe))
-            .current_dir(dir);
-        let _ = bounded(&mut cmd, 15);
+        if let Some(exe) = self.exe() {
+            control::clean(spec, &exe, Path::new(&spec.cwd), resume);
+        }
         Ok(())
     }
 }

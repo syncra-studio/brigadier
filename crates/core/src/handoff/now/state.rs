@@ -53,8 +53,13 @@ pub(super) fn render_todos(f: &Fold, p: &Past) -> String {
 fn extra_changed_files(spec: &Spec, p: &Past, was: Option<&str>, branch: &str) -> String {
     let id = spec.id.as_str();
     let cwd = spec.cwd.as_str();
-    let inside =
-        |f: &str| Path::new(f).starts_with(cwd) || was.is_some_and(|w| Path::new(f).starts_with(w));
+    // OpenCode names a file in the folder without the folder.
+    let inside = |f: &str| {
+        let f = Path::new(f);
+        (!f.has_root() && !f.starts_with(".."))
+            || f.starts_with(cwd)
+            || was.is_some_and(|w| f.starts_with(w))
+    };
     let rel = |f: &str| {
         [Some(cwd), was]
             .into_iter()
