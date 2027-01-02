@@ -8,7 +8,7 @@ import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { $createListItemNode, $createListNode, $isListItemNode, $isListNode, ListItemNode, ListNode } from "@lexical/list";
 import { mergeRegister } from "@lexical/utils";
 import {
-  $addUpdateTag, $createParagraphNode, $createTextNode, $getRoot, $getSelection, $hasUpdateTag,
+  $addUpdateTag, $createParagraphNode, $createTextNode, $getRoot, $getSelection, $hasUpdateTag, $setSelection,
   $isElementNode, $isLineBreakNode, $isRangeSelection, COMMAND_PRIORITY_HIGH, COMMAND_PRIORITY_NORMAL, COPY_COMMAND, CUT_COMMAND,
   INSERT_LINE_BREAK_COMMAND, INSERT_PARAGRAPH_COMMAND, KEY_ARROW_UP_COMMAND, KEY_BACKSPACE_COMMAND,
   KEY_DOWN_COMMAND, KEY_ENTER_COMMAND, KEY_ESCAPE_COMMAND, LineBreakNode, PASTE_COMMAND, TextNode,
@@ -485,6 +485,8 @@ function Keys({
       // Enter and Space on a chip's own button (its ✕, reached by Tab) press it rather than send.
       editor.registerCommand(KEY_DOWN_COMMAND, (event) => ((sent.current = 0), (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement), COMMAND_PRIORITY_NORMAL),
       editor.registerRootListener((root, old) => (old?.removeEventListener("keyup", release), root?.addEventListener("keyup", release))),
+      // Each field shown again after Settings puts its caret back, the last one keeping the keyboard: a resting part's goes as it hides.
+      editor.registerRootListener((root, old) => void (!root && old?.closest("[data-rest]") && editor.update(() => $setSelection(null)))),
       editor.registerNodeTransform(TextNode, (node) => enter(node)),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, leave, COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_DOWN_COMMAND, (event) => event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "u" && leave(event), COMMAND_PRIORITY_NORMAL),

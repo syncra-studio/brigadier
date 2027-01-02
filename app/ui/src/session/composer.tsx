@@ -11,7 +11,7 @@ import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { type CardEsc, SendButton } from "../components/composer/send-button";
-import { ask, showStop, useDaemonStatus, useSteadyRow, view } from "../daemon";
+import { ask, showStop, useDaemonStatus, useResting, useSteadyRow, view } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, dropChips, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
@@ -55,7 +55,7 @@ export const daemonRun: Runner = (args) => new Promise((resolve) => ask({ op: "r
 /** Nothing to send: a command with no words too. */
 const blank = (parts: Draft["parts"]) => isEmpty({ parts: isShell(parts) ? [plainText(parts).slice(1)] : parts, attachmentIds: [] });
 
-/** The composer being left had the keyboard: the session opened in its place takes it. */
+/** The composer being left had the keyboard: the session opened in its place takes it, in a split only the part in use. */
 let hadKeyboard = false;
 
 /**
@@ -101,7 +101,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // The board works for the session: its Stop stops the board too, on the Chat tab and in the minichat alike.
   const boardBusy = useFeaturesOf(id, (all) => !worker && boardsAtWork(all));
   useLayoutEffect(() => () => void (hadKeyboard = document.activeElement?.closest("[data-slot=composer-field]") != null), []);
+  const resting = useResting();
   useEffect(() => {
+    if (resting) return;
     if (hadKeyboard) field.current?.focus();
     hadKeyboard = false;
   }, []);
