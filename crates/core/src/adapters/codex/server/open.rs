@@ -1,6 +1,6 @@
 //! The thread's open: started or resumed with the session's setup, then its skills listed.
 
-use super::{Shared, call, reply, say};
+use super::{Shared, State, call, reply, say};
 use crate::adapters::{codex::archive, files};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -14,9 +14,11 @@ const CHANGED: &str = "Your instructions have changed. These replace the ones th
 /// didn't take [D222].
 pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
     // Nor on one without the main login's rules: one of them may forbid what it would run.
-    if let Some(e) = c["rules"].as_str() {
-        let e =
-            format!("Codex couldn't bring your main login's command rules to this account: {e}");
+    let unruled = state.lock().unwrap().unruled.take();
+    let unshared = c["rules"].as_str().map(|e| {
+        format!("Codex couldn't bring your main login's command rules to this account: {e}")
+    });
+    if let Some(e) = unshared.or(unruled) {
         reply(c["id"].as_str().unwrap_or(""), Some(e.clone()));
         return Err(e);
     }
@@ -95,6 +97,26 @@ fn back(state: &Shared, id: &str) -> bool {
     own || archive::restore(id)
         .inspect_err(|e| eprintln!("Codex didn't bring thread {id} back: {e}"))
         .is_ok()
+}
+
+/// A notice of the server's setup, no thread's: whether it's one. Of a rule file it can't read, Codex
+/// only warns, before it answers anything after `initialize`, and then follows none (codex-rs
+/// exec_policy.rs `load_exec_policy_with_warning`).
+pub(super) fn heard(state: &Shared, st: &mut State, method: &str, p: &Value) -> bool {
+    match method {
+        "skills/changed" => skills(state),
+        "configWarning" => {
+            let file = p["path"].as_str().map(Path::new);
+            if let Some(file) = file.and_then(crate::adapters::codex::rules::shared) {
+                let why = p["details"].as_str().unwrap_or("");
+                st.unruled = Some(format!(
+                    "Codex can't read {file}, so it would follow none of your command rules. Fix that file, then send again. {why}"
+                ));
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// Whether the last instructions in the thread's record at `path` are `told`. Its own compaction

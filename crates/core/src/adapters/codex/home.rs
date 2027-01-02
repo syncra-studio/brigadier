@@ -35,7 +35,8 @@ pub(super) fn own(spec: &Run, env: &mut Vec<(String, String)>) -> std::io::Resul
     let memories = crate::adapters::memory(spec).then_some("memories");
     // Its Windows sandbox's setup, which asks for an administrator (codex-rs windows-sandbox-rs).
     let sandbox = [".sandbox", ".sandbox-bin", ".sandbox-secrets"];
-    for kept in ["sessions", "archived_sessions"]
+    // `rules` too: made here instead, it would hide every rule the user adds later.
+    for kept in ["sessions", "archived_sessions", "rules"]
         .into_iter()
         .chain(memories)
         .chain(sandbox.into_iter().filter(|_| cfg!(windows)))

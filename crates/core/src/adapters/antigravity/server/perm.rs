@@ -253,13 +253,18 @@ fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
         if direct.is_some_and(|(s, t)| names(&rules(key, "mcp"), s, t).is_some()) {
             return true;
         }
-        let (mine, denies) = (rules(key, "command"), rules("deny", "command"));
+        let mine = rules(key, "command");
+        // What a deny may mean without agy reading it so asks: a regex that can't be read, and on
+        // Windows, where agy holds a rule to the whole line, the command with more words.
+        let maybe = match key {
+            "ask" => rules("deny", "command"),
+            _ => vec![],
+        };
         let found = |file: &str, words: std::vec::IntoIter<String>| {
             let words: Vec<String> = [file.to_string()].into_iter().chain(words).collect();
-            let covers = |r: &&str| rules::covers(r, &words, false);
-            // A regex that can't be read asks, a deny's too: it may mean this command.
-            let unread = || key == "ask" && mine.iter().chain(&denies).any(|r| covers(r).is_none());
-            (mine.iter().any(|r| covers(r) == Some(true)) || unread()).then(String::new)
+            let whole = cfg!(windows) && key == "deny";
+            let fits = |r: &&str| rules::covers(r, &words, whole).unwrap_or(key == "ask");
+            mine.iter().chain(&maybe).any(fits).then(String::new)
         };
         !cmd.is_empty() && guard::started(cmd, &found, 0, cfg!(windows)).is_some()
     };

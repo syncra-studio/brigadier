@@ -25,6 +25,9 @@ pub fn install(config: &Value) -> io::Result<()> {
     let home = brigadier_frames::canonical(home).unwrap_or(home.into());
     let dir = home.join("rules");
     fs::create_dir_all(&dir)?;
+    // The link may be `rules` itself, and go with its session.
+    let real = brigadier_frames::canonical(&dir).ok();
+    let dir = real.filter(|d| d.ends_with("rules")).unwrap_or(dir);
     let path = dir.join(format!("{}.rules", name(&crate::data_dir())));
     // Record the exact external path before writing, so uninstall also finds custom homes.
     let paths = crate::data_dir().join("codex-rules");
@@ -88,6 +91,23 @@ pub(super) fn share(spec: &crate::Run) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// A rule file of an account that has the main login's copies, named as the user knows it: a copy by
+/// the file it is of, which is the one to mend.
+pub(super) fn shared(file: &Path) -> Option<String> {
+    let copy = |p: &Path| Some(p.file_name()?.to_str()?.strip_prefix(MAIN)?.to_string());
+    let main = crate::adapters::own_home(".codex").join("rules");
+    let beside = || {
+        fs::read_dir(file.parent()?)
+            .ok()?
+            .flatten()
+            .find_map(|e| copy(&e.path()))
+    };
+    match copy(file) {
+        Some(name) => Some(main.join(name).display().to_string()),
+        None => beside().map(|_| file.display().to_string()),
+    }
 }
 
 /// Uninstall leaves Codex's other rules and logins alone; account removal takes its own home.

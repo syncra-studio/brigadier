@@ -184,16 +184,16 @@ pub(super) fn unlifted(v: &mut Value) {
     }
 }
 
-/// Commands no rule of the user's would mean: a regex that matches one matches about any.
-const MADE_UP: [&str; 9] = [
+/// Commands no rule of the user's would mean: a regex that matches one matches about any. None is a
+/// script, by its ending or its folder, as a rule for the user's own scripts is a narrow one.
+const MADE_UP: [&str; 8] = [
     "qz",
     "qzx",
     "vexilqua",
     "qzx vexil",
     "qzx vexil qua jyxo",
-    "Qz7-x_v.sh --vexil=qua /qua/x.y 12",
+    "Qz7-x_v.y --vexil=qua /qua/x.y 12",
     "/qzx/vexil qua",
-    "./qzx/vexil.sh qua",
     r"C:\qzx\vexil.exe qua",
 ];
 

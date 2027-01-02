@@ -24,7 +24,7 @@ mod open;
 mod steer;
 use child::{activity, child, input};
 use limits::{end_first, flush, merge, patience, tell_limits};
-use open::{open, skills};
+use open::open;
 
 /// How long the limit read may hold back a turn's end (proposed).
 const LIMIT_WAIT: Duration = Duration::from_secs(5);
@@ -82,6 +82,8 @@ struct State {
     carrying: Vec<(String, Vec<(String, Value)>)>,
     /// The last `turn/start` settings (model, effort, tier, policy, cwd), kept for missed steers.
     last_turn: Value,
+    /// Why Codex follows none of the user's command rules, if it said so (open.rs).
+    unruled: Option<String>,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -129,6 +131,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         missed: vec![],
         carrying: vec![],
         last_turn: Value::Null,
+        unruled: None,
     }));
     let st = state.clone();
     thread::spawn(move || {
@@ -317,8 +320,8 @@ fn notification(state: &Shared, v: &mut Value) {
         merge(st, &p["rateLimits"].clone());
         return tell_limits(st);
     }
-    if method == "skills/changed" {
-        return skills(state);
+    if open::heard(state, st, &method, p) {
+        return;
     }
     if method == "serverRequest/resolved" {
         let id = id_of(&st.nonce, &p["requestId"]);
