@@ -8,7 +8,7 @@ import { px } from "../components/resize-handle";
 import { tokenMs } from "../components/tooltip";
 import { useResting, useRow } from "../daemon";
 import { useSettings } from "../settings/api";
-import { CHAT, currentOwner, isHome, pageAt, tabsOf, useTabs } from "./tab-store";
+import { CHAT, currentOwner, isHome, tabsOf, useTabs } from "./tab-store";
 
 /*
  * Where the summary card sits [D132–D137]: pinned at the thread pane's top end, 8 from its edges.
@@ -217,8 +217,7 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
       paneWidth = width;
       const before = cardOf(owner);
       const sliding = fold(element);
-      // A run's page keeps its schedule there: the card floats over it, once asked for.
-      const layout = pageAt(window.location.hash) ? "float" : layoutOf(width + sliding.left, full);
+      const layout = layoutOf(width + sliding.left, full);
       const changed = element.dataset.summary !== layout;
       // On the element at once, for CSS: the column's move and the card's hiding land in this frame, not the next.
       element.dataset.summary = layout;

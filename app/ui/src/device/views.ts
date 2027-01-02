@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore
 import type { Listed } from "../../../shared/device";
 import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemonStatus } from "../daemon";
-import { openTab, own, replaceTab, syncTabs, tabsOf, tabsRead } from "../shell/tab-store";
+import { HOME, openTab, own, pageOf, replaceTab, syncTabs, tabsOf, tabsRead } from "../shell/tab-store";
 
 /*
  * Where device views live, per session: the Simulators tab's devices and the one in front, each picture in picture's corner and width, and each detached window's bounds. Rust keeps each session's
@@ -275,6 +275,11 @@ export const keepUp = (device: string, at = session) => ask({ op: "sim_views", s
 
 /** `device` comes into the Simulators tab, and that to the front. */
 export function toPanel(device: string, at = session) {
+  // A page has no tabs: it comes to New chat's.
+  if (pageOf(at)) {
+    at = own(HOME);
+    window.location.hash = "";
+  }
   keepUp(device, at);
   change(at, (now) => {
     const rest = without(now, device);

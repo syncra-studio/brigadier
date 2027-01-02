@@ -16,7 +16,6 @@ import { FileIcon } from "../icons/file-types";
 import { boardTabTitle } from "../../../shared/board";
 import { useBoardOf } from "../mockup/board";
 import { BoardTabMark } from "../mockup/board-card";
-import { RunTabIcon, useRunTitle } from "../scheduled/tab";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { TabSplitItem } from "../splits/menu";
 import type { Place } from "../../../shared/pins";
@@ -25,7 +24,7 @@ import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./c
 import { useNoteEmoji, useNoteProject, useNoteTitle } from "./note-tab";
 import { endOf } from "./tab-drag";
 import { TabGroupItems } from "./tab-group";
-import { groupOf, holderOf, HOME, justOpened, keepTab, pageOf, reopenTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabs, useTabsProject } from "./tab-store";
+import { groupOf, HOME, justOpened, keepTab, pageAt, reopenTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabs, useTabsProject } from "./tab-store";
 
 export { tabName };
 
@@ -33,7 +32,6 @@ export function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} /><TabProfileDot owner={owner} tab={tab} /></span>;
   if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={tabName(tab)} />;
   if (tab.kind === "note") return <NoteTabIcon note={tab.target ?? ""} />;
-  if (tab.kind === "run") return <RunTabIcon chat={tab.target ?? ""} />;
   const Icon = TAB_KINDS[tab.kind].icon;
   return <Icon className="size-icon-md shrink-0" />;
 }
@@ -145,24 +143,22 @@ function PageItems({ owner, tab }: { owner: string; tab: Tab }) {
   );
 }
 
-/** A tab's own name as its page, note, run or board gives it. */
+/** A tab's own name as its page, note or board gives it. */
 export function useTabName(owner: string, tab: Tab): string {
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
-  const run = useRunTitle(tab.kind === "run" ? (tab.target ?? "") : "");
   // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
   const feature = useBoardOf(owner, (board) => (tab.kind === "mockups" && board?.title) || "", tab.kind === "mockups" && tab.target ? Number(tab.target) : undefined);
   // Several terminals are told apart by number.
   const { tabs } = useTabs(owner);
-  return tab.kind === "note" ? note : tab.kind === "run" ? run || tabName(tab) : tab.kind === "terminal" ? terminalName(tab.id, tabs) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
+  return tab.kind === "note" ? note : tab.kind === "terminal" ? terminalName(tab.id, tabs) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
 }
 
 /**
  * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle (tab-drag.tsx); Alt+←/→ moves it from the keyboard.
  * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip).
  */
-export function OtherTab({ owner: strip, tab, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
-  const owner = holderOf(strip, tab.id);
+export function OtherTab({ owner, tab, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
   const folded = Boolean(group?.folded);
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
@@ -179,7 +175,7 @@ export function OtherTab({ owner: strip, tab, onStep, selected, separator, closi
   const name = useTabName(owner, tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = knownNoteProject ?? (owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? ""));
-  // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab, a page not on the web and an app page's own terminal and the like, none.
+  // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab, or a page not on the web, none.
   const place: Place | null =
     tab.kind === "browser"
       ? /^https?:\/\//i.test(browserUrl)
@@ -189,7 +185,7 @@ export function OtherTab({ owner: strip, tab, onStep, selected, separator, closi
         ? tab.target
           ? { kind: "note", project: noteProject, note: tab.target, label: note, emoji: noteEmoji ?? null }
           : null
-        : tab.kind === "new" || pageOf(owner)
+        : tab.kind === "new"
           ? null
           : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: name };
   return (
@@ -208,7 +204,7 @@ export function OtherTab({ owner: strip, tab, onStep, selected, separator, closi
       folded={folded}
       color={group?.color}
       group={group && groupOf(tab)}
-      onSelect={() => selectTab(strip, tab.id)}
+      onSelect={() => selectTab(owner, tab.id)}
       onClose={onClose}
       onDoubleClick={() => tab.preview && keepTab(owner, tab.id)}
       onKeyDown={(event) => {
@@ -235,9 +231,9 @@ export function OtherTab({ owner: strip, tab, onStep, selected, separator, closi
           )}
           {tab.kind === "browser" && <PageItems owner={owner} tab={tab} />}
           <TabGroupItems owner={owner} tab={tab} />
-          {strip === owner && <TabSplitItem owner={owner} tab={tab.id} />}
-          <TabMenuItems owner={strip} id={tab.id} order={order} onClose={onClose} />
-          <DropdownMenuItem onClick={() => reopenTab(strip)}>
+          {pageAt(window.location.hash) === null && <TabSplitItem owner={owner} tab={tab.id} />}
+          <TabMenuItems owner={owner} id={tab.id} order={order} onClose={onClose} />
+          <DropdownMenuItem onClick={() => reopenTab(owner)}>
             <Undo />
             Reopen closed tab
           </DropdownMenuItem>

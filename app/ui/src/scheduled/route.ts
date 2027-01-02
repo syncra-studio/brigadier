@@ -1,26 +1,25 @@
-/* The Scheduled page: what's open in it. */
+/* The Scheduled page: its list, and a schedule written in its place, at `#scheduled`; a schedule's chat at `#scheduled/chat/<id>`. */
 
 import { homeProject } from "../home/start";
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
+import { closeSheets } from "../shell/close-sheets";
 import { openPage } from "../shell/page-place";
-import { CHAT, currentOwner, isHome, openTab, ownerAt, pageOwner, replaceTab, selectTab, tabsOf } from "../shell/tab-store";
+import { CHAT, currentOwner, isHome, ownerAt, runAt, runHash, selectTab } from "../shell/tab-store";
 import { view } from "../daemon";
 import { focusChat, shownElsewhere } from "../windows/windows";
 import { blankOf, flagValue } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
-import type { Brief } from "./state";
 
 const PREFIX = "#scheduled";
 
-/** null off the old hash; "" for the Scheduled list; else the schedule's id. */
+/** The schedule `#scheduled/<id>` names, a link to change it; null for any other address. */
 export function scheduledPageOf(hash: string): string | null {
-  if (hash === PREFIX) return "";
-  if (!hash.startsWith(`${PREFIX}/`)) return null;
+  if (!hash.startsWith(`${PREFIX}/`) || runAt(hash) !== null) return null;
   try {
-    return decodeURIComponent(hash.slice(PREFIX.length + 1));
+    return decodeURIComponent(hash.slice(PREFIX.length + 1)) || null;
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -37,42 +36,31 @@ export const scheduleDraft = store<Schedule>(blankSchedule());
 /** Opens Scheduled on the brief, or on schedule `id` to change it. */
 export function openScheduled(id?: string): void {
   schedulePlace.set({ item: id });
-  selectTab(pageOwner("scheduled"), CHAT);
   openPage("scheduled");
 }
 export const editInPage = (id: string): void => openScheduled(id);
+/** Back to Scheduled's list, the schedule changed just now lit in it. */
+export function backToSchedules(): void {
+  const { item } = schedulePlace.get();
+  if (item && window.location.hash === PREFIX && item !== scheduleDraft.get().id) litSchedule.set(item);
+  openScheduled();
+}
 
-/** A run's chat, in a tab of its own beside the page's. */
+/** A schedule's chat, in Scheduled: its chat, not the tab last in front there. One window shows a chat at a time. */
 export function openRun(chat: string): void {
-  // Its chat, not the tab last in front there.
   selectTab(chat, CHAT);
-  showRun(chat);
-}
-/** Another of a schedule's chats, in the tab one of them has, else in its own. */
-export function openBeside({ ran }: Brief, chat: string): void {
-  const owner = pageOwner("scheduled");
-  const { tabs, active } = tabsOf(owner);
-  const its = tabs.filter((tab) => tab.kind === "run" && ran.some((each) => each.run.session === tab.target));
-  const tab = its.find((each) => each.id === active) ?? its[0];
-  if (!tab || (shownElsewhere(chat) && currentOwner() !== chat)) return openRun(chat);
-  selectTab(chat, CHAT);
-  replaceTab(owner, tab.id, "run", chat);
-  openPage("scheduled");
-}
-/** The run at the tab in front there: search and pins pick one first. */
-function showRun(chat: string): void {
-  // One window shows a chat at a time.
   if (shownElsewhere(chat) && currentOwner() !== chat) return void focusChat(chat);
-  openTab(pageOwner("scheduled"), "run", chat);
-  openPage("scheduled");
+  closeSheets();
+  window.location.hash = runHash(chat);
 }
-/** `#thread/<a schedule's run>`, from a link, search or a notice: the run opens inside Scheduled, never as a chat of its own. `was`: the hash before it. */
+/** `#thread/<a schedule's chat>`, from a link, search or a notice, becomes its address in Scheduled, with no hashchange. True: another window has it, and comes forward, this one back at `was`. */
 export function takeRun(hash: string, was: string): boolean {
   const chat = hash.startsWith("#thread/") ? ownerAt(hash) : null;
-  if (!view.rows?.some((row) => row.id === chat && row.schedule)) return false;
-  history.replaceState(null, "", `${location.pathname}${location.search}${was === hash ? "" : was}`);
-  showRun(chat!);
-  return true;
+  if (chat === null || !view.rows?.some((row) => row.id === chat && row.schedule)) return false;
+  const elsewhere = shownElsewhere(chat) && ownerAt(was) !== chat;
+  history.replaceState(null, "", `${location.pathname}${location.search}${elsewhere ? was : runHash(chat)}`);
+  if (elsewhere) focusChat(chat);
+  return elsewhere;
 }
 
 /** New schedule: the one being written, or a fresh one in the project the user is in. */

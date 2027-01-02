@@ -43,7 +43,7 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
         ("attachment", Some(target)) => target.split_once('/').is_some_and(|(id, name)| {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
-        ("note" | "workers" | "subagents" | "schedule" | "run", Some(id)) => {
+        ("note" | "workers" | "subagents" | "schedule", Some(id)) => {
             core::check_id(id).is_ok()
         }
         // One Mockups tab per feature id; none keeps legacy single-tab boards opening.
@@ -58,7 +58,7 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
                         .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
                 })
         }
-        ("file" | "attachment" | "note" | "browser" | "run", None) => false,
+        ("file" | "attachment" | "note" | "browser", None) => false,
         (_, target) => target.is_none(),
     };
     if ok {

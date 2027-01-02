@@ -68,7 +68,7 @@ export function SessionThread({ id }: { id: string }) {
           ) : (
             <SessionOfThread value={sessionCtx}>
             <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", full && "reading-full", offline && "opacity-disabled")}>
-              {row?.schedule && <RunBar id={row.schedule} />}
+              {pane !== undefined && row?.schedule && <RunBar id={row.schedule} />}
               {row?.scheduling && <SetupBar />}
               {/* A load error leaves the thread's place empty: its notice and Retry are on the composer's rail. */}
               {/* Fresh for each session [D490], keyed apart from the composer beside it: React loses one of two siblings sharing a key, and its rows stay on screen. */}

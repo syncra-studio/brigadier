@@ -68,7 +68,6 @@ export const SCHEDULE_WORDS = {
   noFresh: "No new results.",
   noPaused: "Nothing is paused.",
   noNext: "No next run",
-  runNew: "Open in new tab",
   runAgain: "Run again",
   stopRun: "Stop this chat",
   copyAnswer: "Copy the answer",

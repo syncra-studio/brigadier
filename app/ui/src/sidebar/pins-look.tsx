@@ -48,7 +48,6 @@ const TAB_INKS: Record<TabKind, string> = {
   subagents: "text-group-purple!",
   files: "text-group-blue!",
   device: "text-group-indigo!",
-  run: PAGES.scheduled.ink,
 };
 
 /** A pinned tab's picture in its colour; a file's is its type's glyph. */

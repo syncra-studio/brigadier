@@ -35,7 +35,7 @@ const LINE = "-mx-3 rounded-surface hover:bg-fill-faint";
 const Label = ({ children, className }: { children: ReactNode; className?: string }) => <h2 className={cx("flex h-8 items-center text-label text-muted-foreground", className)}>{children}</h2>;
 
 function open(row: NoteRow): void {
-  // Its tab is named at once, before it's read.
+  // It is named at once, before it's read.
   setNoteTitle(row.id, row.title);
   setNoteEmoji(row.id, splitHead(row.head).emoji);
   openNote({ project: row.project, note: row.id });
@@ -62,8 +62,11 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
   const { emoji } = splitHead(row.head);
   const name = row.title || UNTITLED_NOTE;
   const at = useRef<HTMLElement>(null);
+  // Only as it's picked, not as the list shows again with it picked.
+  const was = useRef(false);
   useEffect(() => {
-    if (picked) at.current?.scrollIntoView({ block: "nearest" });
+    if (picked && !was.current) at.current?.scrollIntoView({ block: "nearest" });
+    was.current = picked;
   }, [picked]);
   return (
     <ContextMenu>
@@ -106,8 +109,8 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
 
 const notesOf = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
 
-/** Notes, the page its tabs start from: its headline finds a note or starts one, over every project's notes. */
-export function NotesPage({ active = true }: { active?: boolean }) {
+/** The list of notes: its headline finds a note or starts one, over every project's notes. */
+export function NotesPage() {
   const { daemon } = useDaemonStatus();
   const projects = useProjects();
   const filter = shownProject.use();
@@ -123,12 +126,11 @@ export function NotesPage({ active = true }: { active?: boolean }) {
   // Enter came before the answer did: it opens what's found then.
   const [enters, setEnters] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (active) field.current?.focus({ preventScroll: true });
-  }, [active]);
+  // Each time it shows: back from a note too.
+  useEffect(() => field.current?.focus({ preventScroll: true }), []);
   const asked = words.trim();
-  const { rows, error } = useNotes(ids, "", active);
-  const answer = useNotes(ids, asked, active);
+  const { rows, error } = useNotes(ids, "", true);
+  const answer = useNotes(ids, asked, true);
   const searching = Boolean(asked) && Boolean(daemon) && answer.rows === null && !answer.error;
   // What's shown here matches at once; Rust looks through the whole of every note.
   const found = useMemo(() => (!asked ? [] : (answer.rows ?? rows?.filter((row) => `${row.title} ${row.preview}`.toLowerCase().includes(asked.toLowerCase())) ?? [])), [asked, answer.rows, rows]);

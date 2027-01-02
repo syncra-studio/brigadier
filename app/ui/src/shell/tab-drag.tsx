@@ -8,7 +8,7 @@ import { grab } from "../components/grab";
 import { aim, land, tabHeld } from "../splits/layout";
 import { rowOf } from "../splits/move";
 import { paneOf } from "../../../shared/splits";
-import { frontOwner, groupOf, holderOf, isMoved, moveGroup, moveTab, stripOf, type Tab, type TabGroup, type useTabs } from "./tab-store";
+import { groupOf, isMoved, moveGroup, moveTab, stripOf, type Tab, type TabGroup, type useTabs } from "./tab-store";
 
 /*
  * Dragging along the tab strip. What's held is drawn where it would land, in the group it would join, all along, so a
@@ -102,8 +102,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     const { groups, tabs } = looseOf(owner);
     const items = listed({ groups, tabs, active: "" });
     const tab = tabs.find((each) => each.id === now.held.id);
-    // A page's own tab is in no agent's reach: only one of the run's chat joins its agents' groups.
-    const web = tab?.kind === "browser" && holderOf(owner, tab.id) === frontOwner(owner) && /^https?:/i.test(browserPage(tab.id)?.url || tab.target || "");
+    const web = tab?.kind === "browser" && /^https?:/i.test(browserPage(tab.id)?.url || tab.target || "");
     const widths = new Map([...list.children].map((element) => [idOf(element), element.getBoundingClientRect().width]));
     const widthOf = (id: string) => widths.get(id) ?? 0;
     const block = items.filter((item) => isHeld(now.held, item));
@@ -151,13 +150,13 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     // Never over the composer of another chat of the split.
     const pane = strip.current?.closest("[data-slot=split-block]") ?? null;
     const composer = document.elementsFromPoint(x, y).map((each) => each.closest('[data-slot="composer-card"]')).find(Boolean);
-    if (tab.kind === "browser" && !tab.driver && (fields.some(isOver(x, y)) || (composer && isIts(composer, pane, owner)))) return giveTabToChat(holderOf(owner, id), id);
+    if (tab.kind === "browser" && !tab.driver && (fields.some(isOver(x, y)) || (composer && isIts(composer, pane, owner)))) return giveTabToChat(owner, id);
     // In a split, out of its own bar and nowhere it can land, over another session say, it goes back.
     if (pane && tabHeld.get()?.out) return;
     // One brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
     const regroup = into !== groupOf(tab);
-    if (regroup && into) bringTab(holderOf(owner, id), id, into);
-    if (regroup && !into) takeBackTab(holderOf(owner, id), id);
+    if (regroup && into) bringTab(owner, id, into);
+    if (regroup && !into) takeBackTab(owner, id);
     if (regroup || to !== tabs.indexOf(tab)) moveTab(owner, id, to);
   };
 

@@ -23,7 +23,6 @@ export const TAB_NAMES = {
   device: "Simulators",
   schedule: "Schedule",
   scheduled: "Scheduled",
-  run: "Chat",
 } as const;
 
 /** A kind's name, else the kind itself. */
@@ -40,7 +39,7 @@ export const prTabName = (target: string) => (target === "list" || !target ? "Pu
 export function tabName(tab: { kind: string; target?: string | null }): string {
   const target = tab.target ?? undefined;
   if (tab.kind === "attachment") return target?.split("/")[1] ?? TAB_NAMES.attachment;
-  if (target === undefined || ["review", "workers", "subagents", "note", "notes", "schedule", "scheduled", "run", "mockups"].includes(tab.kind)) return kindName(tab.kind);
+  if (target === undefined || ["review", "workers", "subagents", "note", "notes", "schedule", "scheduled", "mockups"].includes(tab.kind)) return kindName(tab.kind);
   return tab.kind === "pr" ? prTabName(target) : baseName(target);
 }
 
