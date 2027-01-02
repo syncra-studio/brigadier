@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ArrowLeft, Filter, Reload } from "../icons";
 import { StarFilled } from "../icons/composer";
-import { LiveIcon, QuietLine } from "./live-parts";
+import { LiveIcon } from "./live-parts";
 import { pullRows, PullsMenu, usePulls } from "./live-pulls";
 import { PullsFilterForm } from "./live-pulls-filter";
 import { useKeptRuns } from "./live-scheduled";
@@ -38,7 +38,7 @@ type TileProps = {
   row?: RowRenderer;
 };
 
-/** Dispatches to the Pull requests or Scheduled runs live folder tile. */
+/** Dispatches to the Pull requests or a schedule's live folder tile. */
 export function LiveFolderTile(props: TileProps) {
   if (props.folder.live.kind === "pulls") return <PullsFolderTile {...props} />;
   return <RunsFolderTile {...props} />;
@@ -143,7 +143,7 @@ function PullsFolderTile({ pin, folder, lifted, hidden, drag }: TileProps) {
   );
 }
 
-/** A Scheduled runs live folder tile: opens its runs under the tile. */
+/** A schedule's live folder tile: opens its chats under the tile. */
 function RunsFolderTile({ pin, folder, lifted, hidden, drag, rows, row }: TileProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLDivElement>(null);
@@ -202,7 +202,7 @@ function RunsFolderTile({ pin, folder, lifted, hidden, drag, rows, row }: TilePr
         </div>
         <span aria-hidden className="my-1 h-px shrink-0 bg-border" />
         <ul className="peek-rows flex min-h-0 flex-col gap-px overflow-y-auto" onClickCapture={() => setOpen(false)}>
-          {runs?.items.length ? runs.items : <QuietLine id={`empty:${folder.id}`} depth={0}>No chats yet</QuietLine>}
+          {runs?.items}
         </ul>
       </PopoverContent>
     </Popover>
