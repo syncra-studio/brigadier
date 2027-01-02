@@ -65,9 +65,18 @@ pub(super) fn check(
                 routed.is_some(),
             )?
         }
+        // The caller's own, dropped above, is still the user's pick where they asked for it.
+        None => {
+            let users = flags("--agent").is_some_and(|a| {
+                let quote = flags("--asked");
+                !own || self::agent(data, parent, &a, None, quote.as_deref(), false)
+                    .is_ok_and(|(_, users)| users)
+            });
+            (None, users)
+        }
         a => (a, !own),
     };
-    let named = model.is_some() || (agent.is_some() && users);
+    let named = model.is_some() || users;
     Ok((agent, model, routed, unasked_model, named))
 }
 
