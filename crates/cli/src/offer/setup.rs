@@ -133,14 +133,23 @@ fn switch(data: &Path, key: &Value, to: &Value) -> io::Result<Value> {
 /// Whether it's on for the card's chat.
 fn is_on(job: &Job, item: &Value) -> At {
     let spec = core::load(&job.card.data, &job.card.chat).ok();
-    yes(library::on(item, spec.as_ref().and_then(library::scope)))
+    let agent = spec.as_ref().map(core::rebirth::agent);
+    yes(library::on(
+        item,
+        library::Place {
+            project: spec.as_ref().and_then(|s| library::scope(s).project),
+            agent: agent.as_deref(),
+        },
+    ))
 }
 
 /// One that's here, turned on for every chat; how its switch was, for Undo.
 fn turn_on(data: &Path, item: &Value) -> io::Result<Value> {
-    let to = json!({"on": true, "scope": {"all": true}});
+    let to = json!({"on": true, "scope": {"all": true}, "agents": null});
     switch(data, &item["key"], &to)?;
-    Ok(json!({"key": item["key"], "was": {"on": item["on"], "scope": item["scope"]}}))
+    Ok(
+        json!({"key": item["key"], "was": {"on": item["on"], "scope": item["scope"], "agents": item["agents"]}}),
+    )
 }
 
 fn forge(data: &Path, name: &str) -> Value {

@@ -24,16 +24,15 @@ pub fn skill_off(input: &Value, dir: &Path) -> Option<String> {
         false => return None,
     };
     let data = dir.parent()?.parent()?;
-    let spec = Run::own_login(&crate::load(data, dir.file_name()?.to_str()?).ok()?);
+    let mut spec = Run::own_login(&crate::load(data, dir.file_name()?.to_str()?).ok()?);
+    spec.backend = "claude".into();
     let skill = super::commands::started(&spec, name.as_str()?)?;
     let (name, hidden) = (
         skill["name"].as_str()?,
         crate::library::hidden(data, crate::library::scope(&spec)),
     );
     let why = hidden.has(&skill).then(|| hidden.why(name))??;
-    Some(format!(
-        "The skill {name:?} is {why} in Settings › Plugins."
-    ))
+    Some(format!("The skill {name:?} is {why} in Add-ons."))
 }
 
 /// Whether PowerShell may end a quote where the shell reader doesn't: at a curly one, or at `\"`; and

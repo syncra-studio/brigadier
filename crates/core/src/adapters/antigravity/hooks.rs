@@ -146,7 +146,8 @@ fn tool(given: &Value, dir: Option<&Path>, refused: &Refused, notes: &Notes) -> 
         Path::new(given["cwd"].as_str().unwrap_or("/")).join(first(&FOLDER).unwrap_or_default());
     // It starts a skill by opening its file.
     let off = dir.and_then(|d| {
-        let spec = crate::load(d.parent()?.parent()?, d.file_name()?.to_str()?).ok()?;
+        let mut spec = crate::load(d.parent()?.parent()?, d.file_name()?.to_str()?).ok()?;
+        spec.backend = "antigravity".into();
         let hidden = crate::library::hidden(&crate::data_of(&spec), crate::library::scope(&spec));
         hidden.opened(args)
     });

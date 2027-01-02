@@ -381,7 +381,7 @@ pub fn trusted(data: &Path, spec: &Spec) -> bool {
 }
 
 /// Where a chat of `project` reads each agent's servers. A project's own files (`.mcp.json`,
-/// `.codex/config.toml`) name programs: read only once it's trusted, as Settings › Plugins reads
+/// `.codex/config.toml`) name programs: read only once it's trusted, as Add-ons reads
 /// them; else each agent's home alone.
 pub fn config_folder(data: &Path, project: Option<&str>) -> PathBuf {
     (project.and_then(|p| get(data, p).ok()))

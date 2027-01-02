@@ -41,7 +41,7 @@ The user's notes in your project, pinned first, then the newest: id, name and fi
 brigadier skill run <name> [--on <agent>] [--timeout S] [<args>…]
 
 The user's skills and the agents' own commands: Brigadier's library for this project first, then each
-agent's, each marked with the agents it runs on, less those removed or off for it in Settings › Plugins.
+agent's, each marked with the agents it runs on, less those removed or off for it in Add-ons.
 With a name, prints that skill to follow, its arguments filled in, and its folder; read its other files there yourself.
 `run` runs one on the agent that has it (--on picks one), in your folder, and waits for its result,
 up to S seconds (600 by default and at most): give your shell call that long. It runs at your level,

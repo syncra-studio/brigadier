@@ -90,7 +90,7 @@ fn ruled(data: &Path, spec: &Spec, a: &Value) -> bool {
     let ["brigadier", "mcp", "call", server, tool] = words[..] else {
         return false;
     };
-    let mut known = crate::library::on_for(data, crate::library::scope(spec));
+    let mut known = crate::library::on_for(data, crate::library::scope(spec).project);
     known.retain(|i| i["kind"] == "server");
     crate::tool_rules::Caller::of(data, spec, server, &known)
         .is_ok_and(|c| c.rule(tool, &Value::Null).is_some())

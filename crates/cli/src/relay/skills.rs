@@ -18,29 +18,27 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let spec = core::load(data, me).ok();
     // The agent running the caller, a switch it waits for not yet; none for a terminal outside
     // any session, which sees every agent's.
-    let mine = (spec.as_ref()).and_then(|s| {
-        let f = core::fold(&s.dir, true).ok()?.fold;
-        Some(if f.backend.is_empty() {
-            s.backend.clone()
-        } else {
-            f.backend
-        })
-    });
+    let mine = spec.as_ref().map(core::rebirth::agent);
     let project = spec
         .as_ref()
-        .and_then(|s| core::library::scope(s).map(String::from));
+        .and_then(|s| core::library::scope(s).project.map(String::from));
+    let at = core::library::Place {
+        project: project.as_deref(),
+        agent: mine.as_deref(),
+    };
     let cwd = (spec.as_ref()).map_or_else(PathBuf::new, |s| core::standing::rules::home(s).0);
     // An untrusted project's folder is never read [D166].
     let held = spec.as_ref().is_some_and(|s| core::projects::held(data, s));
     let folder = (!held).then_some(cwd.as_path());
     let plugins = adapters::user_hooks();
     // What a chat's text can name, from its own folder and accounts, before what each agent listed.
-    let reads = (spec.as_ref()).map_or_else(Vec::new, core::library::skills);
-    let hidden = core::library::hidden(data, project.as_deref());
+    let reads = (spec.as_ref().zip(mine.as_deref()))
+        .map_or_else(Vec::new, |(s, agent)| core::library::skills(s, agent));
+    let hidden = core::library::hidden(data, at);
     // shortcut: the test agent is no agent to run a skill on; drop this if it ever needs one.
     let agents = adapters::all().into_iter().filter(|a| a.name() != "fake");
     // A library skill runs on any of them, its file given to the child (`skill::first`).
-    let mut all: Vec<Value> = (core::library::on_for(data, project.as_deref()).into_iter())
+    let mut all: Vec<Value> = (core::library::on_for(data, at).into_iter())
         .filter(|i| i["kind"] == "skill")
         .map(|i| {
             let read = reads.iter().find(|k| k["name"] == i["name"]);

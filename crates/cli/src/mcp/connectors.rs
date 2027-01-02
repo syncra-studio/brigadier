@@ -50,14 +50,10 @@ pub(super) fn runs(data: &Path, spec: Option<&core::Spec>, on: On) -> Vec<core::
         };
     }
     let agent = crate::models::next_agent(s, &f).to_string();
-    let mut run = core::as_run(s, &f, &agent, None);
-    run.backend = agent;
-    let mut all = vec![run];
+    let mut all = vec![core::as_run(s, &f, &agent, None)];
     for a in reaching() {
         let id = crate::routing::account_for(data, s, &f, a.name());
-        let mut child = core::as_run(s, &f, a.name(), Some(&id));
-        child.backend = a.name().into();
-        all.push(child);
+        all.push(core::as_run(s, &f, a.name(), Some(&id)));
     }
     all
 }

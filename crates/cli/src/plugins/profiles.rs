@@ -1,4 +1,4 @@
-//! Native MCP connection details for Settings › Plugins: which provider profile has each server.
+//! Native MCP connection details for Add-ons: which provider profile has each server.
 
 use super::str;
 use brigadier_core::{self as core, Run, Spec, adapters, library};
@@ -71,11 +71,15 @@ pub fn servers(data: &Path, agent: &str, run: &Run, project: Option<&str>) -> Ve
     let removed = library::removed(data);
     let mut all: Vec<Value> = vec![];
     let mut own = agent.mcp_servers(run, &brigadier_core::projects::config_folder(data, project));
-    // Those Settings › Plugins holds off, everywhere or for this project, show off as the agent has them;
+    // Those Add-ons holds off, everywhere, here or for this agent, show off as the agent has them;
     // of two of one name, the one on is it.
-    let off = super::off(data, project, agent, &own);
+    let at = library::Place {
+        project,
+        agent: Some(agent.name()),
+    };
+    let off = super::off(data, at, agent, &own);
     own.sort_by_key(|s| off(s));
-    let items = (library::on_for(data, project).into_iter()).filter(|i| i["kind"] == "server");
+    let items = (library::on_for(data, at).into_iter()).filter(|i| i["kind"] == "server");
     let items = items.filter(|i| !own.iter().any(|s| same(s, i)));
     for (s, source) in (own.iter().map(|s| (s.clone(), source(s)))).chain(items.map(|i| (i, None)))
     {

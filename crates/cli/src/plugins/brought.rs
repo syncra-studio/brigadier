@@ -1,11 +1,10 @@
 //! The plugins the agents have on this computer: each one the user's to switch whole, for every
 //! agent and account, with the skills, servers and hooks inside it.
 
-use super::{profiles, scope_of, str};
+use super::{profiles, str};
 use brigadier_core::{adapters, library};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
-use std::io;
 use std::path::{Path, PathBuf};
 
 /// A plugin an agent has: the agent's label, the plugin's id there, its key, folder and manifest.
@@ -43,14 +42,14 @@ fn had(data: &Path, a: &dyn adapters::Adapter) -> Vec<Plugin> {
     all
 }
 
-/// A plugin's switch and scope: the user's word, else on everywhere.
-fn chosen(words: &BTreeMap<String, Value>, key: &str) -> Value {
-    let everywhere = || json!({"on": true, "scope": {"all": true}});
-    (library::plugin_word(words, key).cloned()).unwrap_or_else(everywhere)
+/// A plugin's switch and scope without the user's word.
+pub(super) fn everywhere() -> Value {
+    json!({"on": true, "scope": {"all": true}})
 }
 
 /// What the page shows of them, one maker's of a name once for all the agents that have it; none
-/// while the user's own plugins are off (Settings › Behavior), as no launch loads one.
+/// while the user's own plugins are off (Settings › Behavior), as no launch loads one. `word` is
+/// the user's own on it, those removed among them.
 pub(super) fn page(data: &Path) -> Vec<Value> {
     let words = library::plugins(data).unwrap_or_default();
     let mut shown: Vec<Value> = vec![];
@@ -75,9 +74,12 @@ pub(super) fn page(data: &Path) -> Vec<Value> {
         let key = format!("plugin:{key}");
         let at = shown.iter().position(|p| p["key"] == *key);
         let at = at.unwrap_or_else(|| {
-            let is = chosen(&words, &key["plugin:".len()..]);
-            shown.push(json!({"key": key, "name": name, "description": "",
-                "on": is["on"], "scope": is["scope"], "agents": [], "skills": [], "hooks": []}));
+            let word = library::plugin_word(&words, &key["plugin:".len()..]);
+            let is = word.cloned().unwrap_or_else(everywhere);
+            shown.push(
+                json!({"key": key, "name": name, "description": "", "word": word,
+                "on": is["on"], "scope": is["scope"], "agents": [], "skills": [], "hooks": []}),
+            );
             shown.len() - 1
         });
         let p = &mut shown[at];
@@ -85,7 +87,16 @@ pub(super) fn page(data: &Path) -> Vec<Value> {
             p["description"] = str(&m["description"]).into();
         }
         let maker = m["author"]["name"].as_str().or(m["author"].as_str());
-        for (field, said) in [("maker", maker), ("version", m["version"].as_str())] {
+        let (title, short) = (
+            &m["interface"]["displayName"],
+            &m["interface"]["shortDescription"],
+        );
+        for (field, said) in [
+            ("maker", maker),
+            ("version", m["version"].as_str()),
+            ("title", title.as_str()),
+            ("short", short.as_str()),
+        ] {
             if p[field].is_null() {
                 p[field] = said.into();
             }
@@ -194,50 +205,33 @@ pub(super) fn of(label: &str, source: &Value, plugins: &[Plugin]) -> Option<Stri
     Some(plugins.iter().find(here)?.key.clone())
 }
 
-/// Which of agent `a`'s `own` servers are held off for `project`: a plugin's by the user's word on
+/// Which of agent `a`'s `own` servers are held off in this place: a plugin's by the user's word on
 /// that maker's plugin, as another's may bring one of the same name; any other as the library says.
 pub(crate) fn off(
     data: &Path,
-    project: Option<&str>,
+    at: library::Place,
     a: &dyn adapters::Adapter,
     own: &[Value],
 ) -> impl Fn(&Value) -> bool + use<> {
     let (label, plugins) = (a.label(), had(data, a));
-    let words = library::plugins(data).unwrap_or_default();
-    let names = library::own_off(data, project, own);
-    let project = project.map(String::from);
+    let held: BTreeMap<String, bool> = (library::plugins(data).unwrap_or_default().into_iter())
+        .map(|(key, is)| (key, !library::on(&is, at)))
+        .collect();
+    let names = library::own_off(data, at, own);
+    // Those turned off or removed by themselves, whatever their plugin's own switch says.
+    let gone = library::removed(data);
+    let mut alone = library::saved_items(data).unwrap_or_default();
+    alone.retain(|i| {
+        i["kind"] == "server" && (i["off"] == true || gone.iter().any(|k| i["key"] == **k))
+    });
     move |s| {
         let key = of(label, &s["source"], &plugins);
         if key.is_some() && !adapters::user_hooks() {
             return true;
         }
-        match key.and_then(|key| library::plugin_word(&words, &key)) {
-            Some(is) => !library::on(is, project.as_deref()),
+        match key.and_then(|key| library::plugin_word(&held, &key)) {
+            Some(held) => *held || alone.iter().any(|i| library::same(s, i)),
             None => names.iter().any(|n| s["name"] == n.as_str()),
         }
     }
-}
-
-/// `set plugin:<key>`: one switch for all that's inside it.
-pub(super) fn set(data: &Path, key: &str, v: &Value) -> io::Result<()> {
-    let all = all(data);
-    if !all.iter().any(|p| p.key == key) {
-        return Err(super::refuse("That plugin is no longer on this computer."));
-    }
-    let mut words = library::plugins(data)?;
-    let mut is = chosen(&words, key);
-    if let Some(on) = v["on"].as_bool() {
-        is["on"] = on.into();
-    }
-    if !v["scope"].is_null() {
-        is["scope"] = scope_of(&v["scope"])?;
-    }
-    // Another maker's of its name says its own too, so a skill known by name alone goes by both.
-    let name = library::plugin_name(key);
-    for p in all.iter().filter(|p| library::plugin_name(&p.id) == name) {
-        let own = chosen(&words, &p.key);
-        words.entry(p.key.clone()).or_insert(own);
-    }
-    words.insert(key.into(), is);
-    library::save_plugins(data, &words)
 }

@@ -164,7 +164,10 @@ pub(in crate::adapters::codex) fn plugins(
     spec: &crate::Run,
 ) -> Vec<(String, PathBuf, &'static str)> {
     let home = crate::adapters::cli_home(spec, ".codex", "");
-    on(&crate::data_of(spec), &home, None)
+    let mut all = on(&crate::data_of(spec), &home, None);
+    // The Codex app's own tools, nothing the user added.
+    all.retain(|(id, ..)| crate::library::plugin_name(id) != "codex-app-tools");
+    all
 }
 
 /// Whether the skill in this file is one it ships or its admin's.
