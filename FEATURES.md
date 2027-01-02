@@ -338,7 +338,8 @@ away from what you're doing.
 - Start from six ready-made schedules, such as a morning summary or a weekly report. Work in a new copy of a
   branch each time, or in no checkout at all.
 - **Scheduled** opens as a page and lists your schedules. Each opens as a page you edit in place, saved as you type, with
-  its runs: how each ended, what it said and how long it took. A run that needs you says so in the list and in the sidebar.
+  its chats: how each ended, what it said and how long it took. A schedule with several chats unfolds to show the newest.
+  A chat that needs you says so in the list and in the sidebar.
 - Try a new one once before its first time. Give a run a time limit, and choose if it waits for your answer or decides
   by itself after a while.
 - The chat you set a schedule up in is on the **Scheduled** page, first in the list under Setting up, and never in a
@@ -425,6 +426,8 @@ search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and 
 - **A theme per space.** Each space has its own icon (an emoji, one of Brigadier's icons or your own
   image) and any colour you pick, and the colour tints the whole window as strongly as you set. Work and
   side projects look different at a glance.
+- **Splits.** Drag a session or a tab to an edge of the page to see up to four side by side, in rows and columns.
+  Each session keeps its own tabs, and the sessions of one split sit together in the sidebar.
 - **Many windows.** New window (Shift+Cmd+N) opens another window on the space you are in, and any chat
   opens in a window of its own. Every window shows a change at once.
 - **Many repos as one project.** Add a folder that holds several git repos, as it is. The agent gets a map
