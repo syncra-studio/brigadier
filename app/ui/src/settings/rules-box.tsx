@@ -41,7 +41,8 @@ export function RulesBox({ settings }: { settings: Settings }) {
   };
   return (
     <section aria-label={CONFIGURATION_WORDS.global_rules.label} className={cx("settings-half", CARD_SURFACE)}>
-      <div className="flex min-w-0 flex-col rounded-t-settings border-b border-divider bg-background p-4 has-focus-visible:focus-ring">
+      {/* A label: a click anywhere in the box is the field's. */}
+      <label className={cx("flex min-w-0 flex-col rounded-t-settings border-b border-divider bg-background p-4 has-focus-visible:focus-ring", on ? "cursor-text" : "cursor-not-allowed")}>
         <div className="flex min-h-7.5 items-center gap-2 text-label text-quiet-foreground">
           <span className="flex gap-1">
             {agents.filter((each) => each.enabled && stateOf(each) !== "install").map((each) => (
@@ -72,7 +73,7 @@ export function RulesBox({ settings }: { settings: Settings }) {
           )}
         </div>
         <ErrorLine error={error} />
-      </div>
+      </label>
       <div className="settings-rows flex flex-col *:not-first:last:flex-1">
         <SwitchRow row={withNotes("global_rules", CONFIGURATION_WORDS.global_rules, agents)} checked={on} save={rules} onChange={(next) => setSetting("global_rules", next)} />
         {(files.length > 0 || filesError) && (

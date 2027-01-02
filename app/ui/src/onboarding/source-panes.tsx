@@ -26,10 +26,11 @@ const ROW = cx(
 
 export type Rows = ReturnType<typeof useRows>;
 /**
- * The field keeps the keyboard over its list [D636]: the first row starts highlighted, ↑ and ↓ move it, Space ticks it,
- * Escape clears what's typed, then is the page's; Enter is always the button's. A click ticks without taking focus.
+ * The field keeps the keyboard over its list [D636]: the first row starts highlighted, ↑ and ↓ move it, Space ticks it
+ * (or is typed, in a path), Escape clears what's typed, then is the page's; Enter is always the button's. A click ticks
+ * without taking focus.
  */
-export function useRows(keys: readonly string[], toggle: (key: string) => void, text: string, onText: (text: string) => void) {
+export function useRows(keys: readonly string[], toggle: (key: string) => void, text: string, onText: (text: string) => void, inPath: boolean) {
   const [at, setAt] = useState(0);
   const id = useId();
   const here = Math.min(at, keys.length - 1);
@@ -43,7 +44,7 @@ export function useRows(keys: readonly string[], toggle: (key: string) => void, 
     if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown") setAt(Math.max(Math.min(here + 1, keys.length - 1), 0));
     else if (event.key === "ArrowUp") setAt(Math.max(here - 1, 0));
-    else if (event.key === " " && here >= 0) toggle(keys[here]!);
+    else if (event.key === " " && here >= 0 && !inPath) toggle(keys[here]!);
     else if (event.key === "Escape" && text) (event.stopPropagation(), type(""));
     else return;
     event.preventDefault();
@@ -157,12 +158,14 @@ export function Account({ github, any, shown, repo, rows, typed, picked, current
 }
 
 /** Folders on this computer: every project found to search, or any folder through the picker. */
-export function ThisMac({ query, onQuery, rows, paths, shown, plain, chosen, onChoose, onPick, picking, busy, takes }: {
+export function ThisMac({ query, onQuery, rows, paths, shown, none = "No folder matches.", plain, chosen, onChoose, onPick, picking, busy, takes }: {
   query: string;
   onQuery: (query: string) => void;
   rows: Rows;
   paths: readonly string[] | null;
   shown: readonly string[];
+  /** Said when none is shown: why the folder typed can't be one. */
+  none?: string;
   plain: readonly string[];
   chosen: readonly string[];
   onChoose: (path: string) => void;
@@ -183,10 +186,10 @@ export function ThisMac({ query, onQuery, rows, paths, shown, plain, chosen, onC
       <List id={rows.id} label={shown.length > 0 && "Folders"}>
         {paths === null ? (
           <Note>Looking for your projects…</Note>
-        ) : paths.length === 0 ? (
+        ) : paths.length === 0 && !query ? (
           <Note>No other projects found on {HERE}. Choose any folder with the folder button.</Note>
         ) : shown.length === 0 ? (
-          <Note>No folder matches.</Note>
+          <Note>{none}</Note>
         ) : (
           shown.map((path, index) => <FolderRow key={path} id={`${rows.id}-${index}`} path={path} on={chosen.includes(path)} here={index === rows.here} plain={plain.includes(path)} busy={busy} onToggle={onChoose} />)
         )}

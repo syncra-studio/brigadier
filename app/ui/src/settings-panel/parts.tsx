@@ -16,14 +16,19 @@ import { attempt, failures, forgive } from "./store";
 export const CARD = "settings-sheet flex shrink-0 flex-col divide-y divide-divider";
 export const LINE = "flex min-h-11 w-full items-center gap-2 ps-3.5 pe-2 text-start text-label";
 
-/** A settings page: its own part, and beside it, or under it where there's no room, what's picked for it. */
-export const Columns = ({ aside, label, children }: { aside: ReactNode; label: string; children: ReactNode }) => (
-  <div className="settings-columns flex min-h-full flex-col">
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col px-6 pb-5">{children}</div>
-    <aside aria-label={label} className="studio flex shrink-0 flex-col px-6 pb-5">
-      {aside}
-    </aside>
-  </div>
+/** A settings page under its breadcrumb, which stays as the rest scrolls: its own part, and beside it, or under it where there's no room, what's picked for it. */
+export const Columns = ({ crumbs, aside, label, children }: { crumbs: ReactNode; aside: ReactNode; label: string; children: ReactNode }) => (
+  <>
+    <div className="settings-top shrink-0 px-6">{crumbs}</div>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="settings-columns flex min-h-full flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col px-6 pb-5">{children}</div>
+        <aside aria-label={label} className="studio flex shrink-0 flex-col px-6 pb-5">
+          {aside}
+        </aside>
+      </div>
+    </div>
+  </>
 );
 
 /**

@@ -3029,8 +3029,6 @@
   clip-path: inset(0 round var(--full-radius) 0 0 var(--full-radius));
 }
 /* Its breadcrumb: past the window's lights and titlebar-nav while the sidebar is folded, where the tabs start. */
-.settings-columns,
-.settings-columns > div,
 .settings-top,
 .settings-lead {
   --sidebar-fold: inherit;

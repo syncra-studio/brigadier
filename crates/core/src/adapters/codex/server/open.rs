@@ -2,8 +2,12 @@
 
 use super::{Shared, call, reply, say};
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::thread;
+
+/// Before instructions given again to a thread that started on others.
+const CHANGED: &str = "Your instructions have changed. These replace the ones this chat started with and any given since:\n\n";
 
 /// A failed open ends the helper with the first message's refusal: no turn runs on a setup that
 /// didn't take [D222].
@@ -23,6 +27,7 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
         eprintln!("Codex's own hooks stay as its settings have them: {e}");
     }
     let memory = o["config"]["memories.generate_memories"] == true;
+    let told = o["developerInstructions"].as_str().map(String::from);
     match call(state, method, o) {
         Ok(r) => {
             let thread = r["thread"]["id"].clone();
@@ -34,6 +39,16 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
                 let set = json!({"threadId": thread, "mode": mode});
                 if let Err(e) = call(state, "thread/memoryMode/set", set) {
                     eprintln!("Codex kept this thread's memory mode: {e}");
+                }
+                // It keeps its first instructions too, in its history: changed ones are added there,
+                // so its cached prefix holds.
+                let path = r["thread"]["path"].as_str().unwrap_or("");
+                if let Some(told) = told.filter(|t| !holds(Path::new(path), t)) {
+                    let item = json!({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": format!("{CHANGED}{told}")}]});
+                    let add = json!({"threadId": thread, "items": [item]});
+                    if let Err(e) = call(state, "thread/inject_items", add) {
+                        eprintln!("Codex kept this thread's old instructions: {e}");
+                    }
                 }
             }
             // Its result names the model it runs (`ran.real`).
@@ -48,6 +63,39 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
             Err(format!("Codex refused {method}: {e}"))
         }
     }
+}
+
+/// Whether the last instructions in the thread's record at `path` are `told`. Its own compaction
+/// starts the record's history anew, with the instructions the thread had then. A record that can't
+/// be read counts as holding them: else each resume would add them again.
+fn holds(path: &Path, told: &str) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return true;
+    };
+    let mut held = false;
+    for line in BufReader::new(file).lines().map_while(Result::ok) {
+        if !line.contains("\"developer\"") && !line.contains("\"compacted\"") {
+            continue;
+        }
+        let v: Value = serde_json::from_str(&line).unwrap_or_default();
+        let p = &v["payload"];
+        let compacted = v["type"] == "compacted";
+        held &= !compacted;
+        let items = match compacted {
+            true => p["replacement_history"].as_array().map_or(&[][..], |a| a),
+            false => std::slice::from_ref(p),
+        };
+        for item in items.iter().filter(|i| i["role"] == "developer") {
+            for part in item["content"].as_array().into_iter().flatten() {
+                let text = part["text"].as_str().unwrap_or("");
+                match text.strip_prefix(CHANGED) {
+                    Some(text) => held = text == told,
+                    None => held |= text == told,
+                }
+            }
+        }
+    }
+    held
 }
 
 /// The user's own hooks in the thread `o` opens: each off by its key with "Your hooks and plugins"
