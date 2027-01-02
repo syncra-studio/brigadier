@@ -199,36 +199,53 @@ pub fn kind(url: &str, client: bool) -> Result<Option<&'static str>, String> {
     }))
 }
 
-/// Signs out: revokes at the server where it offers that, then removes only this server's grant
-/// (the Keychain item goes with its last secret).
-fn signout(data: &Path, key: &str) -> Value {
-    // Out of memory first, so a refresh or sign-in finishing meanwhile can't bring it back.
-    let g = state(data, |s| {
+/// Takes the key's grant out of memory and ends a sign-in under way, so a refresh or sign-in
+/// finishing meanwhile can't bring it back.
+fn take(data: &Path, key: &str) -> Option<Grant> {
+    state(data, |s| {
         let live = s.live.remove(key).unwrap_or_default();
         live.signing.inspect(|c| c.store(true, Ordering::SeqCst));
         s.grants.remove(key)
-    });
-    if let Some(g) = &g
-        && let Some(at) = &g.revoke
-    {
-        let (token, hint) = g
-            .refresh
-            .as_ref()
-            .map_or((&g.access, "access_token"), |r| (r, "refresh_token"));
-        let mut pairs = vec![
-            ("token", token.as_str()),
-            ("token_type_hint", hint),
-            ("client_id", g.client.id.as_str()),
-        ];
-        if let Some(s) = &g.client.secret {
-            pairs.push(("client_secret", s));
-        }
-        let _ = oauth::fetch(
-            "POST",
-            at,
-            Some("application/x-www-form-urlencoded"),
-            &oauth::form(&pairs),
-        );
+    })
+}
+
+/// Revokes a grant at its server, where it offers that.
+fn revoke(g: &Grant) {
+    let Some(at) = &g.revoke else { return };
+    let (token, hint) = g
+        .refresh
+        .as_ref()
+        .map_or((&g.access, "access_token"), |r| (r, "refresh_token"));
+    let mut pairs = vec![
+        ("token", token.as_str()),
+        ("token_type_hint", hint),
+        ("client_id", g.client.id.as_str()),
+    ];
+    if let Some(s) = &g.client.secret {
+        pairs.push(("client_secret", s));
+    }
+    let _ = oauth::fetch(
+        "POST",
+        at,
+        Some("application/x-www-form-urlencoded"),
+        &oauth::form(&pairs),
+    );
+}
+
+/// Ends the sign-in of a server another is taking the key of, which may be at another address.
+/// Its saved secrets are the caller's to clear; the server is told aside, as it may not answer.
+pub fn replaced(data: &Path, key: &str) {
+    if let Some(g) = take(data, key) {
+        thread::spawn(move || revoke(&g));
+    }
+}
+
+/// Signs out: revokes at the server where it offers that, then removes only this server's grant
+/// (the Keychain item goes with its last secret).
+fn signout(data: &Path, key: &str) -> Value {
+    let g = take(data, key);
+    if let Some(g) = &g {
+        revoke(g);
     }
     if let Err(e) = save(data, key, None) {
         if let Some(g) = g {

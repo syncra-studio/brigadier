@@ -37,7 +37,7 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let hidden = core::library::hidden(data, at);
     // shortcut: the test agent is no agent to run a skill on; drop this if it ever needs one.
     let agents = adapters::all().into_iter().filter(|a| a.name() != "fake");
-    // A library skill runs on any of them, its file given to the child (`skill::first`).
+    // A library skill runs on any the user chose for it, its file given to the child (`skill::first`).
     let mut all: Vec<Value> = (core::library::on_for(data, at).into_iter())
         .filter(|i| i["kind"] == "skill")
         .map(|i| {
@@ -47,6 +47,7 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
                 |k| k["path"].clone(),
             );
             let by: serde_json::Map<String, Value> = (agents.clone())
+                .filter(|a| core::library::on(&i, core::library::Place { agent: Some(a.name()), ..at }))
                 .map(|a| (a.name().into(), json!({"kind": "skill", "path": path})))
                 .collect();
             json!({"name": i["name"], "path": path, "on": by.keys().collect::<Vec<_>>(), "by": by, "yours": true})

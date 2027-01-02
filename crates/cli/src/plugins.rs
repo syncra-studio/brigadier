@@ -291,8 +291,9 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
     if held(data)?.iter().any(|i| i["key"] == *key) {
         return Err(refuse(&format!("The library already has {name}.")));
     }
-    // One removed before gives way to this one, with the keys it had.
+    // One removed before gives way to this one, with its sign-in and the keys it had.
     if items.iter().any(|i| i["key"] == *key) {
+        crate::signin::replaced(data, &key);
         forget(data, &key, &name)?;
         items.retain(|i| i["key"] != *key);
     }
