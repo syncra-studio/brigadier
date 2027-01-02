@@ -204,7 +204,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   // The looked-up one is taken as the folder button's is, till it's ticked.
   const ticked = at !== undefined && chosen.includes(at);
   const choose = useCallback((path: string) => (there && path === at && !ticked ? apply(there) : flip(path)), [there, ticked]);
-  const rows = useRows(mac ? shownPaths : where === "new" ? [] : shownRepos.map((each) => each.name), mac ? choose : flipRepo, mac ? query : repo, typeIn);
+  const rows = useRows(mac ? shownPaths : where === "new" ? [] : shownRepos.map((each) => each.name), mac ? choose : flipRepo, mac ? query : repo, typeIn, path !== "");
   // The sheet with nothing picked adds the highlighted row.
   const bare = onPicks && !folders.length && !targets.length && !fresh ? rows.current : undefined;
   const goingFolders = bare !== undefined && mac ? [bare] : folders;
