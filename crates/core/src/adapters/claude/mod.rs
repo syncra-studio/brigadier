@@ -271,7 +271,11 @@ impl Adapter for Claude {
         }
         // The standing text [D181], and its own messages between sessions off. Its hook echoes each
         // Bash call's input, whose folder its ask lacks, into the stream [D391].
-        argv.extend(models::bar(spec, control::standing(spec)));
+        let standing = models::bar(spec, control::standing(spec));
+        if resume.is_some_and(|id| cleanup::outdated(spec, id, &standing[1])) {
+            argv.extend(["--system-prompt-snapshot".into(), "off".into()]);
+        }
+        argv.extend(standing);
         argv.push("--include-hook-events".into());
         // A note chat reads the session's checkout beside its own folder [D282].
         if let Some(dir) = spec.opts.get("reads") {
