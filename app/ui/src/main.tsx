@@ -119,7 +119,8 @@ const OpenHere = createContext<string | null>(null);
 
 /** What follows every list update, apart from App: a tick redraws only what reads RowsHere, never the app around it. */
 function Live({ children }: { children: ReactNode }) {
-  const open = openOf(useHash());
+  const hash = useHash();
+  const open = openOf(hash);
   const rows = useStartingRows(open);
   // One open before the rows said what it is: on launch, or in a new window.
   const { splits } = useSpaces();
@@ -135,7 +136,7 @@ function Live({ children }: { children: ReactNode }) {
   useDeviceWindows();
   // The schedules, for their page and the sidebar's Clock on the chats their runs started.
   useScheduledFromRust();
-  useNotesFromRust();
+  useNotesFromRust(viewAt(hash) ? under : hash);
   useFreshAccounts(useDaemonUsage());
   // Notices and the Dock badge for the app's lifetime [D200, D2012].
   useNotices(useOnScreen(splitOf(splits, open), useChatInFront()));

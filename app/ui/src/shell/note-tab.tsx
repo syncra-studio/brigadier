@@ -16,8 +16,8 @@ import { NoteOfEditor, noteDrop } from "../note/image";
 import { EmojiButton, NoteTopBar } from "../note/top-bar";
 import { headOf, NOTE_WORDS, splitHead } from "../../../shared/notes";
 import "../note/page.css";
-import { removeNote } from "../notes/nav";
-import { openNote, openNotes, peekStartProject, setStartProject, unkept } from "../notes/route";
+import { holdEdit, removeNote } from "../notes/nav";
+import { openNote, openNotes, peekStartProject, setStartProject, unkept, writing } from "../notes/route";
 import { Path } from "./path-bar";
 import { CHAT, HOME, isHome, openTab, pageOf, selectTab } from "./tab-store";
 import { quoted } from "../../../shared/chips";
@@ -30,8 +30,6 @@ export { setNoteTitle, useKnownNoteTitle, useNoteEmoji, useNoteProject, useNoteT
 const KEEP_AFTER_MS = 500;
 // The notes read in this run: at a note's first, no undo holds an image it left out.
 const opened = new Set<string>();
-// Each note's last write, so one opened again at once reads what it left.
-const writing = new Map<string, Promise<void>>();
 
 /** A note as Rust keeps it: its `# ` line as an emoji and a title, its body, and the revision read. */
 type Content = { emoji: string | null; title: string; body: string };
@@ -189,7 +187,7 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
       // Not kept: it goes with the next edit, unless a newer one went meanwhile, or as the note opens again.
       const missed = () => {
         if (latest.current === next) pending.current ??= next;
-        unkept.set(note, { content: latest.current, base: base.current });
+        holdEdit(note, { content: latest.current, base: base.current });
       };
       return run(["write", note, headOf(next), next.body, ...(base.current === null ? [] : ["--base", base.current])])
         .then((reply) => {

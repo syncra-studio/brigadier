@@ -2,6 +2,7 @@ import { Activity, type ReactNode, Suspense, use, useEffect, useRef, useState } 
 
 import { Button } from "../components/button";
 import { useOnline } from "../daemon";
+import { useSessionDevices } from "../device/views";
 import { ArrowRight } from "../icons";
 import { NO_PROJECT } from "../note/top-bar";
 import { NotesPage } from "../notes/page";
@@ -34,6 +35,8 @@ import { blocked, tabsBlocked } from "./titlebar";
 export function AppPage({ page, at }: { page: Page; at: string }) {
   const run = runAt(at);
   useStepUp(run);
+  // The last chat's picture in picture leaves with it.
+  useSessionDevices(run === null ? pageOwner(page) : null);
   if (page === "notes") return <Notes open={notesPageOf(at) || null} />;
   return (
     <>
@@ -141,7 +144,7 @@ function Run({ id }: { id: string }) {
           title={PAGES.scheduled.name}
           icon={pageIcon("scheduled", PAGES.scheduled.ink)}
           onTitle={backToSchedules}
-          steps={brief && run && brief.ran.length > 1 ? [{ ...name, onOpen: () => editInPage(brief.each.id) }, { name: runTime(run.at) }] : [name]}
+          steps={brief && run && brief.ran.some((each) => each.row && each.row.id !== id) ? [{ ...name, onOpen: () => editInPage(brief.each.id) }, { name: runTime(run.at) }] : [name]}
           end={
             brief && (
               <ScheduleTools brief={brief} className="text-end">

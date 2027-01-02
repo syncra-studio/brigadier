@@ -48,6 +48,9 @@ export function openNote({ project, note }: OpenNote): void {
 /** An edit not kept yet, by note, and the revision it was made on (null for none): the note, opened again, goes on from it. */
 export const unkept = new Map<string, { content: { emoji: string | null; title: string; body: string }; base: string | null }>();
 
+/** Each note's last write, so one opened again at once reads what it left. */
+export const writing = new Map<string, Promise<void>>();
+
 /** The project whose notes the page shows ("" for none's), or null for every one's. */
 export const shownProject = store<string | null>(null);
 

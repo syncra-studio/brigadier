@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { paneOf } from "../../../shared/splits";
 import { leaveSplit } from "../splits/layout";
-import { CHAT, isHome, ownerAt, type Tab, type Tabs } from "./tab-kinds";
+import { CHAT, isHome, ownerAt, runAt, type Tab, type Tabs } from "./tab-kinds";
 import { closeTab, notify, rawOf, selectTab, subscribe, tabOrder } from "./tab-store";
 
 /*
@@ -39,7 +39,8 @@ export const inStrip = (owner: string): Tabs => viewOf(owner).plain;
 export const useInStrip = (owner: string): Tabs => useSyncExternalStore(subscribe, () => inStrip(owner));
 
 /** The tabs `owner`'s strip shows, those joined with the chat first. */
-export const stripOf = (owner: string): Tabs => viewOf(owner).strip;
+/** What `owner`'s bar shows: in Scheduled its chat is alone, so without those joined, which stand in its split. */
+export const stripOf = (owner: string): Tabs => (runAt(window.location.hash) === owner ? inStrip(owner) : viewOf(owner).strip);
 export const useStrip = (owner: string): Tabs => useSyncExternalStore(subscribe, () => stripOf(owner));
 
 /** Whose tabs are in front: the open chat's, a schedule's in Scheduled too, else Home's, or a page's stand-in. */
@@ -78,7 +79,7 @@ export function clearPane(its: string, id: string): void {
 
 /** With some joined, the strip's tabs `gone` close one by one, so their panes go too; false: there are none, so Rust takes them all at once. */
 export function closeEach(owner: string, id: string, gone: (tabs: Tab[]) => Tab[]): boolean {
-  const { tabs, active } = viewOf(owner).strip;
+  const { tabs, active } = stripOf(owner);
   if (tabs === rawOf(owner).tabs) return false;
   const closing = gone(tabs);
   if (closing.some((tab) => tab.id === active)) selectTab(owner, id);

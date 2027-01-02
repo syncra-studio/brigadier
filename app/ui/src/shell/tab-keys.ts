@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { allProfiles, switchProfile } from "../browser/profiles";
 import { matches } from "../shortcuts";
 import { tabsBlocked } from "./titlebar";
-import { closeOthers, inStrip, openTab, rawOf, reopenTab, selectTab, shownOf, stepTab, stripOf, type Tab } from "./tab-store";
+import { closeOthers, openTab, reopenTab, selectTab, stepTab, stripOf, type Tab } from "./tab-store";
 
 /** The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here. */
 export function useTabKeys(owner: string, archived: boolean): void {
@@ -16,7 +16,7 @@ export function useTabKeys(owner: string, archived: boolean): void {
       if (is("terminal"))
         run = () => {
           // One in its own pane of a split counts too.
-          const { tabs, active } = inStrip(owner) === shownOf(owner) ? stripOf(owner) : rawOf(owner);
+          const { tabs, active } = stripOf(owner);
           const newest = tabs.filter((tab) => tab.kind === "terminal").reduce<Tab | undefined>((last, tab) => (last && (last.made ?? 0) > (tab.made ?? 0) ? last : tab), undefined);
           if (!newest) return void (archived || openTab(owner, "terminal"));
           // In front already, only the keyboard is left to go to it.

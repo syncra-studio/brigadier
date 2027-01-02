@@ -62,8 +62,11 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
   const { emoji } = splitHead(row.head);
   const name = row.title || UNTITLED_NOTE;
   const at = useRef<HTMLElement>(null);
+  // Only as it's picked, not as the list shows again with it picked.
+  const was = useRef(false);
   useEffect(() => {
-    if (picked) at.current?.scrollIntoView({ block: "nearest" });
+    if (picked && !was.current) at.current?.scrollIntoView({ block: "nearest" });
+    was.current = picked;
   }, [picked]);
   return (
     <ContextMenu>
