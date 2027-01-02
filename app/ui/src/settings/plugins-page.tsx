@@ -254,6 +254,7 @@ function PluginsPage({ route, list, value, mods: modsPage, onMods, error, onRetr
       {asking?.type === "add" && (
         <AddDialog
           first={asking.first}
+          scope={asking.at.scope}
           projects={places.projects}
           pickFolder={actions.pickFolder}
           onAdd={(draft) => add(asking.thing.key, () => actions.add({ ...draft, agents: asking.at.agents }), true).then((waits) => (waits?.sign_in === "brigadier" ? waits.item : null))}
@@ -268,6 +269,7 @@ function PluginsPage({ route, list, value, mods: modsPage, onMods, error, onRetr
           line="Your agents get it in the projects you pick."
           projects={places.projects}
           app={asking.thing.entry!.app}
+          scope={asking.at.scope}
           install={(scope, clientId) => add(asking.thing.key, () => actions.install(asking.thing.entry!.id, scope, clientId, asking.at.agents), true).then((waits) => (waits?.sign_in === "brigadier" ? waits.item : null))}
           actions={actions}
           onClose={close}

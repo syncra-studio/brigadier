@@ -41,6 +41,8 @@ export function ItemPage({ thing, entry, places, adding, busy, devices, acts }: 
   const live = partsOf(thing);
   const gone = removed ? [] : thing.parts.filter((part) => part.removed);
   const waits = needsYou(thing);
+  // Brigadier can't sign in to it, so it has no standing here to wait on.
+  const agentsOwn = live.find((part) => part.sign_in === "cli");
   const going = live.find((part) => part.item && busy[part.item]);
   const word = going && busy[going.item!];
   const device = going && devices[going.item!];
@@ -99,8 +101,13 @@ export function ItemPage({ thing, entry, places, adding, busy, devices, acts }: 
         {removed && <p className="mt-3 text-sm text-muted-foreground">You removed it. Put it back, and it's as it was.</p>}
         {!isNew && waits && (
           <p className={cx("mt-3 text-sm", waits.status === "cant_reach" ? "text-destructive" : "text-warning")}>
-            {waits.status === "cant_reach" ? `Your agents can't reach ${hostOf(waits.detail)} right now.` : waits.sign_in === "brigadier" ? `Your agents can't use it until you sign in to ${hostOf(waits.detail)}.` : `${hostOf(waits.detail)} signs in only each agent itself. Your agent asks you the first time it uses it.`}
-            {acts.onOwnApp && waits.sign_in !== "brigadier" && (
+            {waits.status === "cant_reach" ? `Your agents can't reach ${hostOf(waits.detail)} right now.` : `Your agents can't use it until you sign in to ${hostOf(waits.detail)}.`}
+          </p>
+        )}
+        {!isNew && !removed && agentsOwn && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            {`${hostOf(agentsOwn.detail)} signs in only each agent itself. Your agent asks you the first time it uses it.`}
+            {acts.onOwnApp && (
               <Button variant="link-blue" size="inline" className="ms-1.5 text-sm!" onClick={acts.onOwnApp}>
                 {`Use my own ${thing.name} app`}
               </Button>

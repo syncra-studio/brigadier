@@ -93,6 +93,7 @@ export function AddDialog({
   actions,
   onClose,
   first,
+  scope,
 }: {
   projects: { id: string; name: string }[];
   pickFolder: () => Promise<string | null>;
@@ -100,6 +101,8 @@ export function AddDialog({
   actions: Pick<PluginActions, "signIn" | "cancel">;
   onClose: () => void;
   first?: AddFirst;
+  /** Where it's on, as picked before this opened. */
+  scope?: Scope;
 }) {
   const id = useId();
   const [form, setForm] = useState<AddForm>({ ...EMPTY, ...first?.form });
@@ -125,7 +128,8 @@ export function AddDialog({
         mark={<PluginMark item={{ kind: form.kind, name: "", ...mark }} exact large />}
         line={line}
         projects={projects}
-        install={(scope) => onAdd({ ...draft, on: true, scope })}
+        scope={scope}
+        install={(to) => onAdd({ ...draft, on: true, scope: to })}
         actions={actions}
         onClose={onClose}
       />
@@ -260,6 +264,7 @@ export function InstallDialog({
   mark,
   line,
   projects,
+  scope,
   install,
   app,
   actions,
@@ -269,6 +274,8 @@ export function InstallDialog({
   mark: ReactNode;
   line: string;
   projects: { id: string; name: string }[];
+  /** Where it's on, as picked before this opened. */
+  scope?: Scope;
   /** Installs it where picked, with `app`'s Client ID; answers the key to sign in to, or null when it needs none. */
   install: (scope: Scope, clientId: string) => Promise<string | null>;
   app?: App;
@@ -277,7 +284,7 @@ export function InstallDialog({
 }) {
   const autoInstall = projects.length === 0 && !app;
   const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(autoInstall ? "installing" : "choose");
-  const [some, setSome] = useState<string[] | null>(null);
+  const [some, setSome] = useState(scope && "projects" in scope ? scope.projects : null);
   const [clientId, setClientId] = useState("");
   const [device, setDevice] = useState<Device | null>(null);
   const [error, setError] = useState<string | null>(null);

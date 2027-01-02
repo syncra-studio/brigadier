@@ -51,6 +51,8 @@ export const needs = (panel: Panel) => Math.max(190, panel.things.length * TILE 
 
 /** Shares the panels out over as few rows as hold them, each row about as full as the next, so every row ends on the same edge. */
 export function pack(panels: Panel[], width: number): Panel[][] {
+  // Every way to share them out is too many to try past the twelve kinds, as with a panel for each of many projects.
+  if (panels.length > 12) return packInOrder(panels, width);
   const all = panels.reduce((sum, panel) => sum + needs(panel) + GAP, 0);
   for (let count = Math.ceil(all / (width + GAP)); count < panels.length; count++) {
     let best: Panel[][] | null = null;
@@ -83,4 +85,18 @@ export function pack(panels: Panel[], width: number): Panel[][] {
     if (best) return best;
   }
   return panels.map((panel) => [panel]);
+}
+
+/** Each panel in the first row with room for it. */
+function packInOrder(panels: Panel[], width: number): Panel[][] {
+  const rows: { panels: Panel[]; size: number }[] = [];
+  for (const panel of panels) {
+    const size = needs(panel) + GAP;
+    const row = rows.find((each) => each.size + size <= width + GAP);
+    if (row) {
+      row.panels.push(panel);
+      row.size += size;
+    } else rows.push({ panels: [panel], size });
+  }
+  return rows.map((row) => row.panels);
 }
