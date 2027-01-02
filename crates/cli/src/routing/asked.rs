@@ -5,12 +5,14 @@ use super::*;
 use brigadier_core::adapters::guard::asked::{self as guard, confirmed_questions, user_said};
 use brigadier_core::archive::plain;
 
-/// The effective `(agent, model, routed_job, unasked_model)` from `check`.
+/// The effective `(agent, model, routed_job, unasked_model, named)` from `check`; `named`: the
+/// model or agent is the user's own word, not the lead's.
 pub(super) type Checked = (
     Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
+    bool,
 );
 
 /// Checks an agent's own `--model` and `--agent` against what the user asked for.
@@ -48,7 +50,7 @@ pub(super) fn check(
     };
     let unasked_model = model.clone().filter(|_| routed.is_some());
     let model = model.filter(|_| routed.is_none());
-    let agent = match agent {
+    let (agent, users) = match agent {
         Some(a)
             if own
                 && model.is_none()
@@ -63,9 +65,10 @@ pub(super) fn check(
                 routed.is_some(),
             )?
         }
-        a => a,
+        a => (a, !own),
     };
-    Ok((agent, model, routed, unasked_model))
+    let named = model.is_some() || (agent.is_some() && users);
+    Ok((agent, model, routed, unasked_model, named))
 }
 
 /// Generic tier or qualifier tokens that alone never identify a specific model.
@@ -283,7 +286,7 @@ fn names_agent(text: &str, agent: &str) -> bool {
 /// sibling worker was refused by another provider, or the user asked for it via `--asked`, in words
 /// that name it while Routing is off, as nothing else says which agent they meant. When an
 /// unasked `--model` was already routed to a job, drop the unasked `--agent` too so the job runs
-/// in full Routing order.
+/// in full Routing order. With it, whether the user asked for it.
 pub(super) fn agent(
     data: &Path,
     parent: &Spec,
@@ -291,15 +294,12 @@ pub(super) fn agent(
     job: Option<&str>,
     quote: Option<&str>,
     from_model: bool,
-) -> Result<Option<String>, Value> {
+) -> Result<(Option<String>, bool), Value> {
     let refused = workers::records(data, &parent.id).iter().any(|r| {
         workers::link(data, &r.wid).is_some_and(|l| {
             l.last["how"] == "refused" && l.ran["agent"].as_str().is_some_and(|a| a != agent)
         })
     });
-    if refused {
-        return Ok(Some(agent.into()));
-    }
     let on = super::on(data);
     let quoted = quote
         .map(|q| plain(q.trim_matches(|c: char| c == '"' || c.is_whitespace())))
@@ -307,11 +307,12 @@ pub(super) fn agent(
             let n = q.split(' ').filter(|w| !w.is_empty()).count();
             (on && n >= 3) || (n >= 2 && names_agent(q, agent))
         });
-    if quoted.is_some_and(|q| user_said(&parent.dir).iter().any(|t| t.contains(&q))) {
-        return Ok(Some(agent.into()));
+    let users = quoted.is_some_and(|q| user_said(&parent.dir).iter().any(|t| t.contains(&q)));
+    if users || refused {
+        return Ok((Some(agent.into()), users));
     }
     if from_model {
-        return Ok(None);
+        return Ok((None, false));
     }
     let tried = match quote.is_some() {
         true if !on => "Those aren't words the user wrote in this session that name it. ",

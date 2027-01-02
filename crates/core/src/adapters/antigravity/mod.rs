@@ -179,7 +179,10 @@ impl Adapter for Antigravity {
     }
 
     fn retune(&self, last: &Run, next: &Run) -> Retune {
-        if last.effort != next.effort && next.effort.is_none() {
+        let unset = last.effort != next.effort && next.effort.is_none();
+        // Its compaction limit is read at start only.
+        let limit = |run: &Run| crate::rebirth::net(run, "antigravity");
+        if unset || (last.model != next.model && limit(last) != limit(next)) {
             return Retune::Restart;
         }
         Retune::InMessage

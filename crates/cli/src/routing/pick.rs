@@ -132,7 +132,7 @@ pub(crate) fn resolve(
             "The user turned Routing off, so there are no jobs: leave out --job, and the worker runs on your own model.",
         ));
     }
-    let (agent, model, routed, unasked) =
+    let (agent, model, routed, unasked, named) =
         super::asked::check(data, parent, &groups, &all, flags, (own, images), &mine)?;
     let asked = if review.is_some() {
         Some(jobs::REVIEW.into())
@@ -300,7 +300,7 @@ pub(crate) fn resolve(
                 "label": label(data, &v, a, &base), "quota": null,
                 "effort": runs_at.or(m["default_effort"].as_str().map(String::from)),
                 "effort_source": effort_source, "asked_effort": effort,
-                "capped": capped,
+                "capped": capped, "named": named,
             }),
             hold: Value::Null,
         };

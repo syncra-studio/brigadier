@@ -10,7 +10,7 @@ import { resolve } from "node:path"
 // reads one, so a brief that only names what it refuses passes, as on every agent.
 const BRIGADIER = __BRIGADIER__
 const check = (tool, input, cwd) => {
-  const r = spawnSync(BRIGADIER, ["hook", "drive"], { input: JSON.stringify({ tool_name: tool, tool_input: input, cwd }) })
+  const r = spawnSync(BRIGADIER, ["hook", "drive", "opencode"], { input: JSON.stringify({ tool_name: tool, tool_input: input, cwd }) })
   if (r.status === 0) {
     try { return { hint: JSON.parse(String(r.stdout)).hookSpecificOutput.additionalContext } } catch { return {} }
   }
@@ -40,8 +40,10 @@ export default {
       const command = typeof e.input?.command === "string" ? e.input.command : ""
       const skill = e.tool === "skill" && /computer-use/.test(String(e.input?.id))
       // An MCP tool (`<server>_<tool>`) that boots, opens or ends a device outside Brigadier; a
-      // file a worker's tool changes in a worktree not its own, an MCP server's tool too.
-      if (!command && !skill && !/sim|emulator|avd|edit|write|patch|replace|create|delete|move/i.test(e.tool)) return
+      // file a worker's tool changes in a worktree not its own, an MCP server's tool too. A subagent
+      // on a model of its own, which a rule of the user's may bar.
+      const own = (e.tool === "subagent" || e.tool === "task") && e.input?.model
+      if (!command && !skill && !own && !/sim|emulator|avd|edit|write|patch|replace|create|delete|move/i.test(e.tool)) return
       const shell = e.tool === "shell" || e.tool === "bash"
       const cwd = folder(shell ? e.input?.workdir : undefined)
       const { why, hint } = skill ? check("Skill", { skill: "computer-use" }, cwd) : check(e.tool, { ...e.input, command }, cwd)

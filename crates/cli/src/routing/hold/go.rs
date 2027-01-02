@@ -150,6 +150,7 @@ pub(super) fn go(
                         p.account.unwrap_or_default(),
                         p.ran,
                     );
+                    ran["named"] = l.ran["named"].clone();
                     room = true;
                 }
             } else if !room
