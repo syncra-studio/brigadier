@@ -1,5 +1,5 @@
-// The Add-ons page's library as Rust's `plugins` gives it, and the words both apps say of it: the desktop's
-// (settings/plugins*.tsx) and the phone's (mobile/src/settings/Plugins.tsx) [D2043, D103].
+// The Add-ons page's library as Rust's `plugins` gives it, and the words the desktop says of it
+// (settings/plugins*.tsx) [D2043, D103].
 
 /** Where an item is on: every project, or only these (by id). */
 export type Scope = { all: true } | { projects: string[] };
