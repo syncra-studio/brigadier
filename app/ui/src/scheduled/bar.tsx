@@ -12,8 +12,8 @@ import { editInPage, openScheduled } from "./route";
 import { type Brief, useBriefs } from "./state";
 import { dismissFailed, runSchedule, setScheduleOn, useScheduled } from "./store";
 
-/** The slim bar over a schedule's chat: when it runs, Run now, Pause or Resume, Edit, and what its tab adds at the end. */
-function ScheduleBar({ brief, children }: { brief: Brief; children: ReactNode }) {
+/** What a row over a schedule's chat has: when it runs, which gives way first, then Run now, Pause or Resume, Edit, and what's added. */
+export function ScheduleTools({ brief, className, children }: { brief: Brief; className?: string; children?: ReactNode }) {
   const schedule = brief.each;
   const now = useNow();
   const online = useOnline();
@@ -31,10 +31,9 @@ function ScheduleBar({ brief, children }: { brief: Brief; children: ReactNode })
   }, [busy, saving, failed]);
   const off = !online || saving;
   return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider ps-4 pe-3 text-sm">
-      <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />
-      <span className="min-w-0 truncate text-muted-foreground">{barLine(schedule, now)}</span>
-      <span className="ms-auto flex shrink-0 items-center gap-1">
+    <>
+      <span className={cx("min-w-0 flex-1 truncate text-muted-foreground", className)}>{barLine(schedule, now)}</span>
+      <span className="app-no-drag flex min-w-0 items-center gap-1">
         <Button
           variant="soft"
           size="xs"
@@ -64,16 +63,22 @@ function ScheduleBar({ brief, children }: { brief: Brief; children: ReactNode })
         <Button variant="ghost" size="xs" onClick={() => editInPage(schedule.id)}>
           {W.editItem}
         </Button>
+        {children}
       </span>
-      {children}
-    </div>
+    </>
   );
 }
 
-/** Over a run's chat: its schedule's bar, while the schedule is there. */
-export function RunBar({ id, children }: { id: string; children?: ReactNode }) {
+/** The slim bar over a schedule's chat in a split, while the schedule is there; alone, its breadcrumb row has the same (shell/app-page.tsx). */
+export function RunBar({ id }: { id: string }) {
   const brief = useBriefs()?.find(({ each }) => each.id === id);
-  return brief ? <ScheduleBar brief={brief}>{children}</ScheduleBar> : null;
+  if (!brief) return null;
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider ps-4 pe-3 text-sm">
+      <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />
+      <ScheduleTools brief={brief} />
+    </div>
+  );
 }
 
 /** Over the chat that sets a schedule up: where it's kept, which no space lists. */

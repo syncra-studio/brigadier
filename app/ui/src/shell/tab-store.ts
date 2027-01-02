@@ -3,8 +3,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { ask, useDaemonStatus, useRow } from "../daemon";
 import { newId } from "../session/store";
-import { CHAT, groupOf, HOME, isFolded, pageOf, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
-import { clearPane, closeEach, frontOwner, holderOf, isMoved, placeIn, shownOf, stripOf } from "./tab-strip";
+import { CHAT, groupOf, HOME, isFolded, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
+import { clearPane, closeEach, isMoved, placeIn, shownOf, stripOf } from "./tab-strip";
 
 export * from "./tab-kinds";
 export * from "./tab-strip";
@@ -253,7 +253,7 @@ export function openTab(owner: string, kind: TabKind, target?: string, id = `t-$
 }
 
 /** A New tab becomes what was picked on it, in place, as Rust does, so the bar doesn't swap tabs: only a New tab (or a note's, for
- *  another note picked in its list, or a new schedule's, for the one it made, or a file's, for the one before it); one
+ *  another note picked in its list, or a file's, for the one before it); one
  *  already open comes to the front instead; a browser with the page typed in it, or back to a New tab. */
 export function replaceTab(owner: string, id: string, kind: TabKind, target?: string): void {
   const made = kind === "terminal" ? Date.now() : undefined;
@@ -262,7 +262,7 @@ export function replaceTab(owner: string, id: string, kind: TabKind, target?: st
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, kind === "browser" ? undefined : target));
       if (same) return { ...now, active: same.id };
-      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "browser" && kind === "new") || (tab.kind === kind && ["note", "file", "run"].includes(kind)))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, target, line: undefined, made } : tab)), active: id } : now;
+      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "browser" && kind === "new") || (tab.kind === kind && ["note", "file"].includes(kind)))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, target, line: undefined, made } : tab)), active: id } : now;
     },
   });
 }
@@ -357,7 +357,7 @@ export function ungroupTabs(owner: string, driver: string): void {
  * gives the front to the next one not folded, right first, then left (tabs/group.rs's `fold`).
  */
 export function foldGroup(owner: string, driver: string, folded: boolean): void {
-  act(frontOwner(owner), {
+  act(owner, {
     args: ["fold", driver, folded ? "yes" : "no"],
     change: (now) => {
       const group = now.groups[driver];
@@ -383,20 +383,18 @@ export function tabAnywhere(id: string): { owner: string; tab: Tab } | null {
   return null;
 }
 
-/** Tab `id` of `owner`'s strip comes to the front; a run's own tab, its chat. */
+/** Tab `id` of `owner`'s strip comes to the front. */
 export function selectTab(owner: string, id: string): void {
-  const run = pageOf(owner) && shownOf(owner).tabs.find((tab) => tab.id === id && tab.kind === "run");
-  if (run && run.target && shownOf(run.target).active !== CHAT) selectTab(run.target, CHAT);
-  act(holderOf(owner, id), { args: ["select", id], change: (now) => (has(now, id) ? { ...now, active: id } : now) });
+  act(owner, { args: ["select", id], change: (now) => (has(now, id) ? { ...now, active: id } : now) });
 }
 
 /** `now` with only `tabs`: `at`, the time it's done, is its last close's if any went. */
 const cut = (now: Tabs, tabs: Tab[], at: number): Tabs => ({ ...now, tabs, closed: tabs.length < now.tabs.length ? at : now.closed });
 
 export function closeTab(owner: string, id: string): void {
-  const [time, its] = [Date.now(), holderOf(owner, id)];
-  clearPane(its, id);
-  act(its, {
+  const time = Date.now();
+  clearPane(owner, id);
+  act(owner, {
     args: ["close", id],
     change: (now) => {
       const at = now.tabs.findIndex((tab) => tab.id === id);
@@ -409,15 +407,13 @@ export function closeTab(owner: string, id: string): void {
   });
 }
 
-/** `closeOthers` among `owner`'s own tabs. */
-export function keepOnly(owner: string, id: string): void {
+export function closeOthers(owner: string, id: string): void {
   if (closeEach(owner, id, (tabs) => tabs.filter((tab) => tab.id !== id))) return;
   const time = Date.now();
   act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { ...cut(now, now.tabs.filter((tab) => tab.id === id), time), active: id } : now) });
 }
 
-/** `closeRight` among `owner`'s own tabs. */
-export function cutAfter(owner: string, id: string): void {
+export function closeRight(owner: string, id: string): void {
   if (closeEach(owner, id, (tabs) => tabs.slice(tabs.findIndex((tab) => tab.id === id) + 1))) return;
   const time = Date.now();
   act(owner, {
@@ -431,9 +427,8 @@ export function cutAfter(owner: string, id: string): void {
 }
 
 export function moveTab(owner: string, id: string, place: number): void {
-  const at = holderOf(owner, id);
-  const to = placeIn(owner, at, (tab) => tab.id === id, place);
-  act(at, {
+  const to = placeIn(owner, (tab) => tab.id === id, place);
+  act(owner, {
     args: ["move", id, String(to)],
     change: (now) => {
       const at = now.tabs.findIndex((tab) => tab.id === id);
@@ -444,9 +439,8 @@ export function moveTab(owner: string, id: string, place: number): void {
 
 /** `driver`'s whole group to `to` among the other tabs, as its chip dragged; inside another group, past it (tabs/group.rs). */
 export function moveGroup(owner: string, driver: string, place: number): void {
-  const at = frontOwner(owner);
-  const to = placeIn(owner, at, (tab) => groupOf(tab) === driver, place);
-  act(at, {
+  const to = placeIn(owner, (tab) => groupOf(tab) === driver, place);
+  act(owner, {
     args: ["move-group", driver, String(to)],
     change: (now) => {
       const rest = now.tabs.filter((tab) => groupOf(tab) !== driver);
@@ -455,10 +449,9 @@ export function moveGroup(owner: string, driver: string, place: number): void {
   });
 }
 
-/** Which tab comes back is Rust's to know, so it shows when Rust answers: with a run in front, the last closed of the page's and its chat's. */
+/** Which tab comes back is Rust's to know, so it shows when Rust answers. */
 export function reopenTab(owner: string): void {
-  const front = frontOwner(owner);
-  act((shownOf(owner).closed ?? 0) > (shownOf(front).closed ?? 0) ? owner : front, { args: ["reopen"], change: (now) => now, once: true });
+  act(owner, { args: ["reopen"], change: (now) => now, once: true });
 }
 
 /** ⌃Tab and its reverse pass over tabs folded away, as a browser's do. */

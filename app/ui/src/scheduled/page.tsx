@@ -1,4 +1,4 @@
-import { Fragment, memo, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Activity, Fragment, memo, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
@@ -20,6 +20,7 @@ import { useShown } from "../sidebar/actions";
 import { openChat } from "../sidebar/live-parts";
 import type { SessionRow } from "../sidebar/words";
 import { briefHeading, briefOf, lastDay, nextWords, runTitle, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, scheduleName, takes, textOf, withText } from "../../../shared/scheduled";
+import type { Schedule } from "../../../shared/schedules";
 import { Asked, Story } from "./cards";
 import { ComingUp, Details, Failed, NewButton } from "./coming";
 import { Editor } from "./editor";
@@ -45,17 +46,24 @@ const NO_ARROW = <span className="-me-1 w-4 shrink-0" />;
 const lastOf = (brief: Brief) => brief.ran.find((each) => each.row);
 const titleOf = (row: SessionRow) => row.title || "New chat";
 
-/** Scheduled: what ran, what waits for you and every schedule, with what comes next beside it; a schedule is written in its place. */
-export function ScheduledPage({ active = true }: { active?: boolean }) {
-  const online = useOnline();
+/** The schedule being written in Scheduled's place, if one is; `fresh`: a new one, not saved yet. */
+export function useWriting(): { writing: Schedule | undefined; fresh: boolean } {
+  const { item } = schedulePlace.use();
+  const draft = scheduleDraft.use();
   const { schedules } = useScheduled();
+  const fresh = item === draft.id;
+  return { writing: fresh ? draft : item === undefined ? undefined : schedules?.find((each) => each.id === item), fresh };
+}
+
+/** Scheduled: what ran, what waits for you and every schedule, with what comes next beside it; a schedule is written in its place. */
+export function ScheduledPage() {
+  const online = useOnline();
   useEffect(() => {
-    if (online && active) rereadScheduled();
-  }, [online, active]);
+    if (online) rereadScheduled();
+  }, [online]);
   const now = useNow();
   const briefs = useBriefs();
-  const place = schedulePlace.use();
-  const draft = scheduleDraft.use();
+  const { writing, fresh } = useWriting();
   const lit = litSchedule.use();
   useEffect(() => {
     if (!lit) return;
@@ -63,19 +71,26 @@ export function ScheduledPage({ active = true }: { active?: boolean }) {
     return () => clearTimeout(timer);
   }, [lit]);
   const [details, setDetails] = useState<string | null>(null);
-  const fresh = place.item === draft.id;
-  const writing = fresh ? draft : place.item === undefined ? undefined : schedules?.find((each) => each.id === place.item);
-  const first = useFirstRun(fresh && takes.when(draft.when) ? JSON.stringify(draft.when) : null);
+  const first = useFirstRun(fresh && takes.when(writing!.when) ? JSON.stringify(writing!.when) : null);
   const opened = writing ? undefined : briefs?.find((each) => each.each.id === details);
   // The brief comes back where it was left.
   const page = useRef<HTMLDivElement>(null);
   const top = useRef(0);
-  useLayoutEffect(() => void (page.current!.scrollTop = writing ? 0 : top.current), [writing?.id]);
+  const was = useRef(writing?.id);
+  useLayoutEffect(() => {
+    // Only as one opens or closes, not as the page itself comes back.
+    if (was.current === writing?.id) return;
+    was.current = writing?.id;
+    page.current!.scrollTop = writing ? 0 : top.current;
+  }, [writing?.id]);
   const live = briefs?.filter(({ each }) => !each.archived) ?? [];
   return (
     <div ref={page} onScroll={() => !writing && (top.current = page.current!.scrollTop)} className="@container/brief min-h-0 flex-1 scroll-gutter overflow-y-auto">
-      <div key={writing?.id} className={cx("flex min-h-full gap-16 px-16 pt-14 @max-settings/brief:flex-col @max-settings/brief:gap-10 @max-card-one-row/brief:px-6", fresh ? "pb-3" : "pb-16")}>
-        {writing ? <Editor key={writing.id} saved={writing} fresh={fresh} next={fresh ? first : writing.next} brief={briefs?.find((each) => each.each.id === writing.id)} /> : <List briefs={briefs} now={now} lit={lit} onDetails={setDetails} />}
+      <div className={cx("flex min-h-full gap-16 px-16 pt-14 @max-settings/brief:flex-col @max-settings/brief:gap-10 @max-card-one-row/brief:px-6", fresh ? "pb-3" : "pb-16")}>
+        <Activity mode={writing ? "hidden" : "visible"}>
+          <List briefs={briefs} now={now} lit={lit} onDetails={setDetails} />
+        </Activity>
+        {writing && <Editor key={writing.id} saved={writing} fresh={fresh} next={fresh ? first : writing.next} brief={briefs?.find((each) => each.each.id === writing.id)} />}
         {(live.length > 0 || writing) && (
           <aside className={cx("sticky top-14 w-72 shrink-0 self-start @max-settings/brief:static @max-settings/brief:w-full", opened && "@max-settings/brief:order-first", fresh && "@max-settings/brief:hidden")}>
             {opened ? <Details key={opened.each.id} brief={opened} now={now} onClose={() => setDetails(null)} /> : <ComingUp briefs={live} writing={writing ? { each: writing, at: fresh ? first : writing.on && !writing.archived ? writing.next : null } : null} lit={lit} now={now} onNew={onNew} onOpen={(id) => (schedulePlace.set({}), setDetails(id))} />}

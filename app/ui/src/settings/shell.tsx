@@ -13,6 +13,7 @@ import { stepBack } from "../settings-panel/store";
 import { closeSheets } from "../shell/close-sheets";
 import { matches } from "../shortcuts";
 import { PinMenuItem } from "../sidebar/pin-menu";
+import { PAGE_LOOKS, pageIcon } from "../sidebar/pins-look";
 import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
@@ -235,15 +236,15 @@ export function AppNav({ route }: { route: string }) {
 }
 
 /** A page under its breadcrumb; `list` beside it, or over it in a narrow window, where there's no sidebar to have it. */
-function SettingsFrame({ title, onTitle, steps, list, children }: ComponentProps<typeof Crumbs> & { list?: ReactNode; children: ReactNode }) {
+export function SettingsFrame({ list, children, ...crumbs }: ComponentProps<typeof Crumbs> & { list?: ReactNode; children: ReactNode }) {
   return (
-    <main aria-label={title} className="@container flex min-h-0 flex-1 flex-col">
+    <main aria-label={crumbs.title} className="@container flex min-h-0 flex-1 flex-col">
       <div className="settings-top shrink-0 px-4.5">
-        <Crumbs title={title} onTitle={onTitle} steps={steps} />
+        <Crumbs {...crumbs} />
       </div>
       <div className="settings-split flex min-h-0 flex-1 flex-col">
         {list && (
-          <nav aria-label={title} className="flex max-h-2/5 shrink-0 flex-col gap-2 border-divider px-2.5 pb-2.5">
+          <nav aria-label={crumbs.title} className="flex max-h-2/5 shrink-0 flex-col gap-2 border-divider px-2.5 pb-2.5">
             {list}
           </nav>
         )}
@@ -264,7 +265,7 @@ const SHOW_STEPS: Record<Show, string> = { all: "All", plugin: "Plugins only", s
 function AppPlugins({ route }: { route: string }) {
   const { show } = pluginsAt(route)!;
   return (
-    <SettingsFrame title="Plugins" onTitle={show === "all" ? undefined : () => openExtensions()} steps={[{ name: SHOW_STEPS[show] }]}>
+    <SettingsFrame title="Plugins" icon={pageIcon("extensions", PAGE_LOOKS.extensions.ink)} onTitle={show === "all" ? undefined : () => openExtensions()} steps={[{ name: SHOW_STEPS[show] }]}>
       <PluginsPage route={route} {...usePlugins()} />
     </SettingsFrame>
   );

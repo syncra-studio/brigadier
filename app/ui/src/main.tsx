@@ -12,10 +12,8 @@ import { openThreads, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRo
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
 import { useNotesFromRust } from "./notes/nav";
-import { NotesPage } from "./notes/page";
-import { newNote, notesPageOf, openNote, openNotes } from "./notes/route";
+import { newNote } from "./notes/route";
 import { newSchedule, openScheduled, scheduledPageOf, takeRun } from "./scheduled/route";
-import { ScheduledPage } from "./scheduled/page";
 import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
@@ -33,9 +31,10 @@ import { SettingsPage, SetupSettings } from "./settings-panel/page";
 import { listedAt, under, underSettings, viewAt } from "./settings-panel/store";
 import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere } from "./session/thread";
+import { AppPage } from "./shell/app-page";
 import { TabBar } from "./shell/tab-bar";
 import { pageInFront, trackPage } from "./shell/page-place";
-import { CHAT, HOME, ownerAt, type Page, pageAt, pageOwner, PAGES, setMoved, useChatInFront, useTabs } from "./shell/tab-store";
+import { HOME, isHome, ownerAt, pageAt, PAGES, runAt, setMoved, useChatInFront } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { WindowTabs } from "./shell/window-tabs";
 import { chatsOf, panesOf, tabOf } from "../../shared/splits";
@@ -67,8 +66,6 @@ import "./theme.css";
 window.postMessage("daemon-port-ready", window.location.origin);
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-// Never lazy: they open at once, the first time too.
-const PAGE_VIEWS = { notes: NotesPage, scheduled: ScheduledPage } satisfies Record<Page, unknown>;
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
 const onHash = (listener: () => void) => {
@@ -86,24 +83,24 @@ if (/^#(accounts$|morning|pull-requests)/.test(window.location.hash)) window.loc
 const linked = settingsPageOf(window.location.hash);
 if (linked !== null) history.replaceState(null, "", settingsAt(linked));
 
-/** `#notes/<project>/<note>` and `#scheduled/<id>`: one note or schedule, opened in its page, whose own address is `#notes` or `#scheduled`. */
-function takeLibraryHash(hash: string): boolean {
-  const [note, schedule] = [notesPageOf(hash), scheduledPageOf(hash)];
-  if (pageAt(hash) || (note === null && schedule === null)) return false;
+/** `#scheduled/<id>`: one schedule to change, which opens in its page's own address, `#scheduled`. */
+function takeSchedule(hash: string): boolean {
+  const schedule = scheduledPageOf(hash);
+  if (schedule === null) return false;
   history.replaceState(null, "", `${location.pathname}${location.search}${lastAppHash}`);
-  if (note) openNote(note);
-  else if (schedule) openScheduled(schedule);
-  else openNotes();
+  openScheduled(schedule);
   return true;
 }
 
 let lastAppHash = "";
-if (!takeLibraryHash(window.location.hash)) lastAppHash = window.location.hash;
+if (!takeSchedule(window.location.hash)) lastAppHash = window.location.hash;
 window.addEventListener(
   "hashchange",
   () => {
+    const asked = window.location.hash;
+    if (takeSchedule(asked) || (!splitOf(splitsNow(), openOf(asked)) && takeRun(asked, lastAppHash))) return;
+    // A schedule's chat has its address in Scheduled by now.
     const hash = window.location.hash;
-    if (takeLibraryHash(hash) || (!splitOf(splitsNow(), openOf(hash)) && takeRun(hash, lastAppHash))) return;
     trackPage(lastAppHash, hash);
     lastAppHash = hash;
     localStorage.setItem("route", hash);
@@ -128,7 +125,13 @@ function Live({ children }: { children: ReactNode }) {
   const { splits } = useSpaces();
   // One in a split is there, not in Scheduled.
   const run = open !== null && !splitOf(splits, open) && Boolean(rows?.find((row) => row.id === open)?.schedule);
-  useLayoutEffect(() => void (run && takeRun(window.location.hash, lastAppHash)), [run, open]);
+  useLayoutEffect(() => {
+    if (!run) return;
+    // Up from it is never back to this address.
+    lastAppHash = "";
+    takeRun(window.location.hash, lastAppHash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  }, [run, open]);
   useDeviceWindows();
   // The schedules, for their page and the sidebar's Clock on the chats their runs started.
   useScheduledFromRust();
@@ -219,7 +222,7 @@ function App() {
   const asked = viewAt(hash);
   const at = asked ? under : hash;
   const [chat, page] = [openOf(at), pageAt(at)];
-  const chatting = chat !== null;
+  const chatting = !isHome(ownerAt(at));
   // Leaving the chats for another page ends their watch; settings over one don't.
   useLayoutEffect(() => (chatting ? () => openThreads([]) : undefined), [chatting]);
   if (!profile.value) return null;
@@ -227,7 +230,7 @@ function App() {
   return (
     <Shell hash={hash} active={open}>
       <Activity mode={asked ? "hidden" : "visible"}>
-        {chatting ? <SessionArea id={chat} /> : page ? <AppPage key={page} page={page} /> : <Home><HomeDraft /></Home>}
+        {chat !== null ? <SessionArea id={chat} /> : page ? <AppPage key={page} page={page} at={at} /> : <Home><HomeDraft /></Home>}
       </Activity>
       {asked && <SettingsPage />}
     </Shell>
@@ -331,7 +334,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
           onOpen={openSession}
           nav={nav}
         />
-        <div data-full={shown !== null || undefined} className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
+        <div data-full={shown !== null || pageAt(hash) !== null || undefined} className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <Bars hash={hash} active={active} offline={offline} space={space} kept={kept} settled={Boolean(listed && projects)} seen={seen} name={here?.name ?? ""} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour shows it. */}
@@ -393,12 +396,15 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   useEffect(() => void (home && seen.list.some((each) => each.id === space) && (keepLeft(space, { chat: null }), project && keepPick(project, space))), [home, project]);
   const owner = active ?? ownerAt(hash);
   const split = splitOf(seen.splits, active);
-  useSeen(split ? undefined : activeRow);
+  // A schedule's chat is in Scheduled, which has its tab bar (shell/app-page.tsx).
+  const run = runAt(hash);
+  const inFront = active ?? run;
+  useSeen(split ? undefined : run ? rows?.find((row) => row.id === run) : activeRow);
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const shown = useShown(rows);
   shownRows = shown;
-  const titled = useSameRow(shown?.find((each) => each.id === active));
+  const titled = useSameRow(shown?.find((each) => each.id === inFront));
   const stableTrail = useRef(rows);
   if (!rows || !stableTrail.current || rows.length !== stableTrail.current.length || rows.some((row, at) => row.id !== stableTrail.current![at]!.id)) {
     stableTrail.current = rows;
@@ -408,8 +414,8 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   return (
     <>
       {/* A split's each have their own (splits/panes.tsx). */}
-      {!split && !settings && <TabBar owner={owner} row={active ? titled : undefined} offline={offline} />}
-      {!settings && <WindowTabs owner={owner} row={active ? titled : undefined} />}
+      {!split && !settings && !page && <TabBar owner={owner} row={titled} offline={offline} />}
+      {!settings && (!page || run) && <WindowTabs owner={owner} row={titled} />}
       <TitlebarNav hash={hash} rows={stableTrail.current} />
     </>
   );
@@ -419,18 +425,6 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
 // A removed project's draft goes with it, as the shell keeps the draft one of the space's.
 function Home({ children }: { children: ReactNode }) {
   return <TabbedMain owner={HOME}>{children}</TabbedMain>;
-}
-
-/** One of the app's own pages, the first tab of its own strip. */
-function AppPage({ page }: { page: Page }) {
-  const owner = pageOwner(page);
-  const active = useTabs(owner).active === CHAT;
-  const View = PAGE_VIEWS[page];
-  return (
-    <TabbedMain owner={owner}>
-      <View active={active} />
-    </TabbedMain>
-  );
 }
 
 // View › Add project… and File › Open Folder… (⇧⌘O) [D165].

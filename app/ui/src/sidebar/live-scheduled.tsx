@@ -9,7 +9,7 @@ import { editInPage, openRun, openScheduled } from "../scheduled/route";
 import { type Brief, useBriefs } from "../scheduled/state";
 import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
 import { PAGES } from "../shell/tab-kinds";
-import { pageOwner, useTabs } from "../shell/tab-store";
+import { runAt } from "../shell/tab-store";
 import { placeOf } from "./drop";
 import { AutoFolder, openChat, QuietLine, WaitsMark } from "./live-parts";
 import { ProjectBadge, SidebarMark } from "./row";
@@ -120,15 +120,14 @@ export function ScheduledFolder({ space }: { space: string }) {
   );
 }
 
-/** A schedule with news, as a chat's row: it opens the run's chat in a tab of Scheduled. */
+/** A schedule with news, as a chat's row: it opens the run's chat in Scheduled. */
 function NewsRow({ brief }: { brief: Brief }) {
   const { each, news, project } = brief;
   const { kind, ran } = news!;
   const chat = ran.row!.id;
   const at = useDaemonProjects()?.find((one) => one.id === project);
   const hash = useSyncExternalStore(onHash, () => window.location.hash);
-  const { tabs, active } = useTabs(pageOwner("scheduled"));
-  const front = hash === "#scheduled" && tabs.some((tab) => tab.id === active && tab.kind === "run" && tab.target === chat);
+  const front = runAt(hash) === chat;
   const title = runTitle(each, ran);
   return (
     <MenuArea items={<BriefItems brief={brief} />} render={<li data-flip={`s:${each.id}`} className="relative" />}>

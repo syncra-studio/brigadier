@@ -337,7 +337,7 @@ away from what you're doing.
 
 - Start from six ready-made schedules, such as a morning summary or a weekly report. Work in a new copy of a
   branch each time, or in no checkout at all.
-- **Scheduled** opens as a tab and lists your schedules. Each opens as a page you edit in place, saved as you type, with
+- **Scheduled** opens as a page and lists your schedules. Each opens as a page you edit in place, saved as you type, with
   its runs: how each ended, what it said and how long it took. A run that needs you says so in the list and in the sidebar.
 - Try a new one once before its first time. Give a run a time limit, and choose if it waits for your answer or decides
   by itself after a while.
@@ -403,7 +403,7 @@ search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and 
 
 - **Terminal.** Terminals as tabs in every chat (⌘J), which agents can list, read and open, so a dev
   server's output is something they can check. [Terminal](https://brigadier.sh/docs/terminal)
-- **Notes.** Markdown notes per project (or projectless notes), each a page in a tab, with per-row menus (Rename, Pin,
+- **Notes.** Markdown notes per project (or projectless notes), each its own page, with per-row menus (Rename, Pin,
   Copy as Markdown, Download, Delete), inline pasted image chips (`|chip`) and resizable block images.
   @-mention a note and the agent reads it, or open a chat beside a note and watch it edit the note live.
   A note made in a session shows at once.

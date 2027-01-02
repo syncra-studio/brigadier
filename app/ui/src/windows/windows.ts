@@ -18,7 +18,11 @@ if (newWindow && query.get("space") && sessionStorage.getItem(SPACE) === null) s
 
 /** This window's space as the shell shows it, read when asked: imported here, the space would be read before the seed above. */
 const withSpace = (then: (space: string) => void) => void import("../sidebar/active").then(({ activeSpace }) => then(activeSpace()));
-const chatOf = (hash: string) => (hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null);
+/** The chat at `hash`, a schedule's in Scheduled too (tab-kinds.ts's ownerAt, which would load too early here). */
+const chatOf = (hash: string) => {
+  const chat = /^#(?:thread|scheduled\/chat)\/(.+)$/.exec(hash)?.[1];
+  return chat ? decodeURIComponent(chat) : null;
+};
 
 let elsewhere = new Set<string>();
 /** The chats this window shows: the open one, a schedule's run in Scheduled too, or all of its split's. */

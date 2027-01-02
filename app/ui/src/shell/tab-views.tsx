@@ -24,10 +24,9 @@ import { SummarySlot } from "./summary-card";
 
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => ({ default: m.MockupsTab })));
-const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
-const LazyRunTab = lazy(() => import("../scheduled/run").then((m) => ({ default: m.RunTab })));
+export const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
-import { CHAT, HOME, openFile, pageOf, replaceTab, revealOf, type Tab, TAB_KINDS, useFrontOwner, useInStrip, useTabs } from "./tab-store";
+import { CHAT, HOME, openFile, replaceTab, revealOf, type Tab, TAB_KINDS, useInStrip, useTabs } from "./tab-store";
 
 // Where an older build kept each project's account.
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
@@ -77,12 +76,12 @@ function FilesTab({ owner, tab, active }: { owner: string; tab: Tab; active: boo
 /** What a tab of a project's says on Home with none picked. */
 const PICK: { [kind in Tab["kind"]]?: string } = { actions: "Pick a project to read its repository", files: "Pick a project to see its files", device: "Pick a project to open its simulators" };
 
-/** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet); a page never. */
+/** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet). */
 export function useInProject(owner: string): boolean {
   const home = useHomeProject();
   const row = useSteadyRow(owner);
   const start = useStart(owner);
-  return pageOf(owner) ? false : owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
+  return owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
 }
 
 /** Where each tab was left scrolled, by its scrollers' places in it, and which link had last opened it at a line. */
@@ -94,7 +93,7 @@ const PLAIN = new Set<Tab["kind"]>(["file", "review", "attachment", "note", "bac
 const PLACE_MS = 3000;
 
 /** Drawn anew, as its session comes back or it's joined with its chat, the tab around this is scrolled where it was left. */
-function KeepsPlace({ id, active }: { id: string; active: boolean }) {
+export function KeepsPlace({ id, active }: { id: string; active: boolean }) {
   const mark = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const root = mark.current!.parentElement!;
@@ -147,7 +146,7 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
   return (
     <HostOf.Provider key={host} value={host}>
       <Suspense fallback={null}>
-      {(owner === HOME || pageOf(owner)) && !host && PICK[tab.kind] ? (
+      {owner === HOME && !host && PICK[tab.kind] ? (
         <EmptyState variant="centered" icon={TAB_KINDS[tab.kind].icon} title={TAB_KINDS[tab.kind].name} detail={PICK[tab.kind]} className="m-auto" />
       ) : tab.kind === "file" ? (
         <FileTab key={tab.target} owner={owner} tab={tab} active={active} />
@@ -167,8 +166,6 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
         <DevicesTab owner={owner} active={active} />
       ) : tab.kind === "note" ? (
         <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} active={active} />
-      ) : tab.kind === "run" ? (
-        <LazyRunTab owner={owner} tab={tab} active={active} />
       ) : tab.kind === "browser" ? (
         <BrowserTab owner={owner} tab={tab} active={active} />
       ) : tab.kind === "workers" || tab.kind === "subagents" ? (
@@ -205,21 +202,16 @@ export function moveInto(target: Element, box: HTMLElement): void {
   target.append(box);
 }
 
-/** `shown`: a schedule's run's own, inside Scheduled's: whether it's in front, as only then its tabs draw. */
-export function TabbedMain({ owner, shown, children }: { owner: string; shown?: boolean; children: ReactNode }) {
-  const its = useInStrip(owner);
-  const { tabs, active } = shown === false ? { tabs: [], active: "" } : its;
-  // A run in front brings its own surface.
-  const run = tabs.find((tab) => tab.id === active)?.kind === "run";
+export function TabbedMain({ owner, children }: { owner: string; children: ReactNode }) {
+  const { tabs, active } = useInStrip(owner);
   // One of a split's: the split has the devices, for the session last used (splits/panes.tsx).
   const pane = use(PaneHere) !== undefined;
   // Alone, it gives half its room to a session dragged beside it, or one of its tabs.
   const held = aim.use();
-  const gives = pane || shown !== undefined ? undefined : held?.spot.side;
+  const gives = pane ? undefined : held?.spot.side;
   const land = gives && held?.whole ? blockRect(making(held.beside, held, held.spot), chatOf(held.id)) : undefined;
   const project = useInProject(owner);
-  const front = useFrontOwner(owner);
-  useSessionDevices(shown === undefined && !pane ? front : null);
+  useSessionDevices(pane ? null : owner);
   // One mounted chat body moved between the Chat tab and the Mockups minichat so draft, scroll and state survive.
   const [holder] = useState(() => Object.assign(document.createElement("div"), { className: "contents" }));
   const homeSlot = useRef<HTMLDivElement | null>(null);
@@ -292,10 +284,10 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
   );
   return (
     // One element either way, so a session that joins or leaves a split keeps all it holds.
-    <div role={shown === undefined && !pane ? "main" : undefined} data-slot="tabbed-main" data-gives={gives} data-gives-room={land && (gives === "left" || gives === "right" ? land.w : land.h)} data-gives-part={(gives && !held?.whole) || undefined} className="relative flex min-h-0 flex-1">
+    <div role={pane ? undefined : "main"} data-slot="tabbed-main" data-gives={gives} data-gives-room={land && (gives === "left" || gives === "right" ? land.w : land.h)} data-gives-part={(gives && !held?.whole) || undefined} className="relative flex min-h-0 flex-1">
       <ChatHost.Provider value={claim}>
-        <div data-slot={run || shown === false ? undefined : "page-surface"} className={cx("relative flex min-h-0 min-w-0 flex-1", !run && "overflow-clip rounded-content-card bg-background page-surface-clip")}>
-          <div inert={active !== CHAT} className={cx("flex min-h-0 min-w-0 flex-1", run ? "undrawn" : "space-tint")}>
+        <div data-slot="page-surface" className="relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background page-surface-clip">
+          <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 space-tint">
             <SummarySlot owner={owner}>
               <div ref={toHome} className="contents" />
             </SummarySlot>
@@ -306,14 +298,14 @@ export function TabbedMain({ owner, shown, children }: { owner: string; shown?: 
               role="tabpanel"
               aria-label={TAB_KINDS[tab.kind].name}
               inert={tab.id !== active}
-              className={cx("absolute inset-0 flex flex-col", tab.id !== active ? "undrawn" : !run && "space-tint")}
+              className={cx("absolute inset-0 flex flex-col", tab.id !== active ? "undrawn" : "space-tint")}
             >
               <TabContent owner={owner} tab={tab} active={tab.id === active} />
             </div>
           ))}
         </div>
       </ChatHost.Provider>
-      {!run && !pane && shown !== false && <ProjectWatch owner={owner} project={project} />}
+      {!pane && <ProjectWatch owner={owner} project={project} />}
       {/* Last, so its place above is on the page before it mounts: what it measures then is real, not zero. */}
       {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}
     </div>

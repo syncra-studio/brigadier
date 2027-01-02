@@ -5,7 +5,7 @@ import { ChevronRightAlt, Pin } from "../icons";
 import { SidebarMark } from "../sidebar/row";
 import { briefOf, runDay, runKey, runTime, timeWords, works } from "../../../shared/scheduled";
 import { MenuArea, MenuButton, RunItems } from "./menus";
-import { openBeside } from "./route";
+import { openRun } from "./route";
 import { type Brief, Mark, type Ran } from "./state";
 
 /** The chats a tree draws at first. */
@@ -80,7 +80,7 @@ function ChatRow({ brief, ran, day, now }: { brief: Brief; ran: Ran; day: string
   return (
     <MenuArea items={items} render={<li className="relative" />}>
       {row ? (
-        <button type="button" title={tip} onClick={() => openBeside(brief, row.id)} className={cx(look, "cursor-pointer hover:bg-fill-faint focus-visible:focus-ring")}>
+        <button type="button" title={tip} onClick={() => openRun(row.id)} className={cx(look, "cursor-pointer hover:bg-fill-faint focus-visible:focus-ring")}>
           {inside}
         </button>
       ) : (

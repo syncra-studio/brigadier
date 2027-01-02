@@ -14,7 +14,7 @@ import { HomeDraft } from "../home/home";
 import type { FormDraft } from "../home/view";
 import { Copy, DotsHorizontal, Play } from "../icons";
 import { Trash } from "../icons/thread";
-import { Path, PathBar } from "../shell/path-bar";
+import { AtPageEnd } from "../shell/path-bar";
 import { PAGES } from "../shell/tab-kinds";
 import { nameOf, nextLine, projectOf, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, takes, textOf, toSend, type Unsent, withText } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
@@ -108,67 +108,59 @@ export function Editor({ saved, fresh, next, brief }: Props) {
     return (
       <section
         aria-label={fresh ? W.new : name}
-        className="note-tab @container/schedule -mt-14 min-w-0"
+        className="note-tab @container/schedule min-w-0"
         onKeyDown={(event) => fresh && event.key === "Enter" && (event.metaKey || event.ctrlKey) && (event.preventDefault(), ready && add(true))}
       >
-        <PathBar
-          slot="schedule-top-bar"
-          className="-mx-2 mt-1"
-          end={
+        <AtPageEnd>
+          {fresh ? (
+            !empty && (
+              <div className="note-capsule">
+                <Button size="sm" variant="ghost" onClick={() => (scheduleDraft.set({ ...blankSchedule(projectOf(each)), id: each.id }), task.current?.focus())}>
+                  Discard
+                </Button>
+              </div>
+            )
+          ) : (
             <>
-              {fresh ? (
-                !empty && (
-                  <div className="note-capsule">
-                    <Button size="sm" variant="ghost" onClick={() => (scheduleDraft.set({ ...blankSchedule(projectOf(each)), id: each.id }), task.current?.focus())}>
-                      Discard
-                    </Button>
-                  </div>
-                )
-              ) : (
-                <>
-                  <span role="status" className="px-1.5 text-xs text-muted-foreground">
-                    {failed ? "" : saving && said ? "Saving…" : said}
-                  </span>
-                  {said && step && (
-                    <div className="note-capsule">
-                      <Button size="sm" variant="ghost" onClick={undo}>
-                        Undo
-                      </Button>
-                    </div>
-                  )}
-                  <div className="note-capsule">
-                    <Switch aria-label={W.on} title={live ? W.pause : W.resume} checked={live} onCheckedChange={(on) => change({ on })} className="mx-1.5" />
-                    <TooltipIconButton tooltip={W.runNow} size="icon-md" className="rounded-full" disabled={!online || brief?.busy || empty} onClick={() => runSchedule(saved.id)}>
-                      <Play />
-                    </TooltipIconButton>
-                  </div>
-                  <div className="note-capsule">
-                    <DropdownMenu modal={false}>
-                      <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.more} size="icon-md" className="rounded-full" />}>
-                        <DotsHorizontal />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="note-menu">
-                        <DropdownMenuItem className="note-menu-item" onClick={copy}>
-                          <Copy aria-hidden />
-                          Duplicate
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem className="note-menu-item" variant="destructive" onClick={() => askDelete({ schedule: saved.id })}>
-                          <Trash aria-hidden />
-                          {W.delete}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </>
+              <span role="status" className="px-1.5 text-xs text-muted-foreground">
+                {failed ? "" : saving && said ? "Saving…" : said}
+              </span>
+              {said && step && (
+                <div className="note-capsule">
+                  <Button size="sm" variant="ghost" onClick={undo}>
+                    Undo
+                  </Button>
+                </div>
               )}
-              <ProjectPick form={form} />
+              <div className="note-capsule">
+                <Switch aria-label={W.on} title={live ? W.pause : W.resume} checked={live} onCheckedChange={(on) => change({ on })} className="mx-1.5" />
+                <TooltipIconButton tooltip={W.runNow} size="icon-md" className="rounded-full" disabled={!online || brief?.busy || empty} onClick={() => runSchedule(saved.id)}>
+                  <Play />
+                </TooltipIconButton>
+              </div>
+              <div className="note-capsule">
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.more} size="icon-md" className="rounded-full" />}>
+                    <DotsHorizontal />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="note-menu">
+                    <DropdownMenuItem className="note-menu-item" onClick={copy}>
+                      <Copy aria-hidden />
+                      Duplicate
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="note-menu-item" variant="destructive" onClick={() => askDelete({ schedule: saved.id })}>
+                      <Trash aria-hidden />
+                      {W.delete}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </>
-          }
-        >
-          <Path parts={[{ label: W.title, onClick: () => leave(fresh ? null : saved.id) }, { label: each.name.trim() || nameOf(text) || W.new }]} />
-        </PathBar>
-        <div className="mt-1 mb-2 flex min-h-control-sm items-center">
+          )}
+          <ProjectPick form={form} />
+        </AtPageEnd>
+        <div className="mb-2 flex min-h-control-sm items-center">
           <input
             aria-label={W.name}
             placeholder={nameOf(text) || W.new}

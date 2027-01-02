@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { RowAction } from "../components/row-action";
 import { showToast } from "../components/toast";
 import { ask, useOnline } from "../daemon";
-import { Archive, Copy, DotsHorizontal, PauseCircle, Pencil, Pin, Play, PlayCircle, Plus, StopCircle, Trash, Unarchive, Unpin } from "../icons";
+import { Archive, Chat, Copy, DotsHorizontal, PauseCircle, Pencil, Pin, Play, PlayCircle, StopCircle, Trash, Unarchive, Unpin } from "../icons";
 import { errorText, run as daemonRun } from "../onboarding/api";
 import { archive, pin, restore } from "../sidebar/actions";
 import { SCHEDULE_WORDS as W } from "../../../shared/scheduled";
@@ -67,8 +67,8 @@ function RunItems({ brief, ran, open }: { brief: Brief; ran: Ran; /** Its chat i
         <>
           {!open && (
             <DropdownMenuItem onClick={() => openRun(row.id)}>
-              <Plus />
-              {W.runNew}
+              <Chat />
+              {W.openChat}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onClick={() => pin(row, !row.pinned)}>

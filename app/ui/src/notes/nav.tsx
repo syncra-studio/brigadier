@@ -8,7 +8,7 @@ import { allTabs, closeTab, HOME, moveTab, openTab, tabsOf } from "../shell/tab-
 import { dropNotePin } from "../sidebar/pin-store";
 import { useProjects } from "../projects/projects";
 import { type Listed, UNTITLED_NOTE } from "../../../shared/notes";
-import { deletedNotes, unkept } from "./route";
+import { deletedNotes, notesPageOf, openNote, openNotes, unkept } from "./route";
 
 /* Shared per-project notes store and query hook, kept fresh as UI edits, tab focus, or agent turns land. */
 
@@ -102,6 +102,8 @@ export function removeNote({ project, id, title }: Pick<NoteRow, "project" | "id
   const tabs = allTabs()
     .filter(({ tab }) => tab.kind === "note" && tab.target === id)
     .map(({ owner, tab }) => ({ owner, tab, at: tabsOf(owner).tabs.indexOf(tab), front: tabsOf(owner).active === tab.id }));
+  const on = notesPageOf(window.location.hash);
+  const here = on && on.note === id;
   const favor = dropNotePin(id);
   const back = () => {
     leaving.delete(id);
@@ -111,6 +113,7 @@ export function removeNote({ project, id, title }: Pick<NoteRow, "project" | "id
       openTab(owner, "note", id, tab.id, !front);
       moveTab(owner, tab.id, at);
     }
+    if (here) openNote({ project, note: id });
     notifyBuckets();
   };
   const now = () => {
@@ -121,6 +124,7 @@ export function removeNote({ project, id, title }: Pick<NoteRow, "project" | "id
   leaving.set(id, now);
   deletedNotes.add(id);
   for (const { owner, tab } of tabs) closeTab(owner, tab.id);
+  if (here) openNotes();
   notifyBuckets();
   // Gone for good once its Undo is.
   toastManager.add({ title: `Deleted “${title || UNTITLED_NOTE}”`, type: "neutral", timeout: UNDO_MS, data: { actions: [{ label: "Undo", run: back }] }, onClose: now });

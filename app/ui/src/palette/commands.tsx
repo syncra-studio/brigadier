@@ -22,7 +22,7 @@ import { isModOn, useExtensionNames } from "../settings/plugins";
 import { pageInFront } from "../shell/page-place";
 import { useOpens } from "../shell/project-tabs";
 import { toggleSummary } from "../shell/summary-pane";
-import { CHAT, chatInFront, closeTab, currentOwner, HOME, openTab, PAGES, TAB_KINDS, tabsOf } from "../shell/tab-store";
+import { CHAT, chatInFront, closeTab, currentOwner, HOME, openTab, pageAt, PAGES, TAB_KINDS, tabsOf } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
 import { activeSpace } from "../sidebar/active";
@@ -50,7 +50,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const front = chatInFront();
   const { list: spaces } = useSpaces();
   const chat = rows.find((row) => row.id === thread && !row.archived && !row.worker);
-  const owner = hash === "#states" || viewAt(hash) ? null : currentOwner();
+  const owner = hash === "#states" || viewAt(hash) || (pageAt(hash) && !front) ? null : currentOwner();
   const opens = useOpens(owner ?? HOME);
   const active = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === front && row.archived);

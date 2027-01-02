@@ -21,9 +21,9 @@ import { newSession, useHomeDraft } from "../home/start";
 import { Folder as FolderIcon, Globe } from "../icons";
 import { StarFilled } from "../icons/composer";
 import { StickyNote } from "../icons/tab";
-import { deletedNotes, openNote, openNotes } from "../notes/route";
+import { deletedNotes, notesPageOf, openNote, openNotes } from "../notes/route";
 import { useKnownNoteTitle, useNoteEmoji, useNoteProject } from "../shell/note-tab";
-import { CHAT, HOME, openFile, openTab, ownerAt, pageAt, selectTab, type TabKind, tabsRead, useStrip } from "../shell/tab-store";
+import { CHAT, HOME, openFile, openTab, ownerAt, pageAt, runAt, selectTab, type TabKind, tabsRead, useStrip } from "../shell/tab-store";
 import { modStyle, pluginsAt, pluginsRoute } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { openScheduled } from "../scheduled/route";
@@ -214,21 +214,23 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   const extension = plugins?.detail ?? null;
 
   const page = pageAt(hash);
-  const inTabsView = page !== null || hash === "" || hash.startsWith("#thread/");
+  const run = runAt(hash);
+  const inTabsView = run !== null || hash === "" || hash.startsWith("#thread/");
   const tabs = useStrip(inTabsView ? ownerAt(hash) : "");
   const frontTab = inTabsView && tabs.active !== CHAT ? tabs.tabs.find((tab) => tab.id === tabs.active) : undefined;
   const frontBrowser = frontTab?.kind === "browser" ? browserPages.get(frontTab.id) : undefined;
   const frontWebUrl = frontTab?.kind === "browser" ? (frontBrowser?.url || frontTab.target || "") : "";
   const frontProject = active ? (rows?.find((row) => row.id === active)?.project ?? "") : page ? "" : homeProject;
-  const frontNoteId = frontTab?.kind === "note" && frontTab.target && !deletedNotes.has(frontTab.target) ? frontTab.target : "";
+  const openedNote = notesPageOf(hash);
+  const frontNoteId = openedNote ? openedNote.note : frontTab?.kind === "note" && frontTab.target && !deletedNotes.has(frontTab.target) ? frontTab.target : "";
   const frontNoteProject = useNoteProject(frontNoteId);
-  const activeNote = frontNoteId ? { project: frontNoteProject ?? frontProject, note: frontNoteId } : null;
+  const activeNote = frontNoteId ? { project: frontNoteProject ?? (openedNote ? openedNote.project : frontProject), note: frontNoteId } : null;
   const activeNoteTitle = useKnownNoteTitle(activeNote?.note ?? "");
   const activeNoteEmoji = useNoteEmoji(activeNote?.note ?? "");
 
   const currentAppPage: AppPagePinId | null = plugins
     ? "extensions"
-    : frontTab
+    : frontTab || openedNote || run
       ? null
       : page;
 

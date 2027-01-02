@@ -14,7 +14,7 @@ import { errorText, run } from "../onboarding/api";
 import { openSettings } from "../settings/shell";
 import { openDevices } from "../device/views";
 import { useOpens } from "../shell/project-tabs";
-import { isHome, pageOf, replaceTab, type Tab } from "../shell/tab-store";
+import { isHome, replaceTab, type Tab } from "../shell/tab-store";
 import { webAddress } from "./address";
 import { readFavicon } from "./favicon";
 import { known, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
@@ -189,7 +189,7 @@ export function OpenTiles({ owner, tab }: { owner: string; tab: Tab }) {
   const archived = useSteadyRow(owner)?.archived;
   const tiles = [
     { name: "Terminal", Icon: Dock, on: !archived, open: () => replaceTab(owner, tab.id, "terminal") },
-    { name: "Agents", Icon: TeamGlyph, on: !isHome(owner) && !pageOf(owner), open: () => replaceTab(owner, tab.id, "workers") },
+    { name: "Agents", Icon: TeamGlyph, on: !isHome(owner), open: () => replaceTab(owner, tab.id, "workers") },
     { name: "Files", Icon: Folder, on: opens.files, open: () => replaceTab(owner, tab.id, "files") },
     { name: "Simulators", Icon: Phone, on: opens.files, open: () => (opens.device ? openDevices(owner, tab.id) : openSettings("simulators")) },
   ].filter((tile) => tile.on);
