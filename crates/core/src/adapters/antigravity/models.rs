@@ -1,15 +1,16 @@
-//! Antigravity CLI probe: short-lived `agy acp` handshake for models, thinking levels, and plan,
-//! plus `agy usage --json` for account quota buckets.
+//! Antigravity CLI probe, which opens no chat, as agy keeps each one on disk: `agy models` for
+//! sign-in, models and thinking levels, a short-lived `agy acp` for images and plan, and
+//! `agy usage --json` for account quota buckets.
 
 use super::super::{
     Check, Limit, ModelInfo, Who, canonical_effort_rank, mark_superseded, sort_efforts, version,
 };
 use crate::Run;
-use brigadier_frames::system::{iso_ms, newer, run as bounded, s};
+use brigadier_frames::system::{iso_ms, newer, run as bounded};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -66,30 +67,32 @@ pub fn check(spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
             "Antigravity CLI {ver} is older than {MIN_VERSION}. Update with `agy update`."
         ));
     }
-    let env = super::control::env(spec, exe);
+    let env = super::control::usage_env(spec, exe);
     let api_key = env
         .iter()
         .any(|(k, v)| k == "GEMINI_API_KEY" && !v.trim().is_empty());
     let want_usage = !api_key && !ver.is_empty() && !newer(USAGE_MIN_VERSION, &ver);
-    let (probed, raw_usage) = thread::scope(|s| {
-        let usage_job = want_usage.then(|| s.spawn(|| usage_raw(spec, exe, cwd)));
-        let probed = probe_acp(spec, exe, cwd, &env, 20);
+    let home = super::control::check_home(spec);
+    // agy leaves a log there each start, and this runs every minute.
+    let _ = std::fs::remove_dir_all(home.join(".gemini/antigravity-cli/log"));
+    let (listed, probed, raw_usage) = thread::scope(|s| {
+        let usage_job = want_usage.then(|| s.spawn(|| usage_raw(exe, cwd, &env)));
+        let probe_job = s.spawn(|| probe_acp(&home, exe, &env, 20));
+        let listed = list_models(exe, cwd, &env);
+        let probed =
+            (probe_job.join()).unwrap_or_else(|_| Err("Antigravity's check failed".into()));
         let raw_usage = usage_job.and_then(|j| j.join().ok().flatten());
-        (probed, raw_usage)
+        (listed, probed, raw_usage)
     });
-    let Some((init, opened)) = probed? else {
+    let Some(listed) = listed? else {
         return Ok(Check {
             version: ver,
             signed_in: Some(false),
             ..Check::default()
         });
     };
-    let images = init["agentCapabilities"]["promptCapabilities"]["image"].as_bool();
-    let models = parse_models(&opened, images);
-    let plan = opened["_meta"]["antigravity"]["tier"]["name"]
-        .as_str()
-        .filter(|t| !t.is_empty())
-        .map(String::from);
+    let (images, plan) = probed?;
+    let models = parse_models(&listed, images);
     let how = if api_key { "API key" } else { "Google account" };
     let usage = raw_usage.as_ref().and_then(|v| parse_usage(v, &models));
     Ok(Check {
@@ -106,30 +109,61 @@ pub fn check(spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
     })
 }
 
-/// Short-lived `agy acp` `initialize` + `session/new` (+ `session/close`), its empty conversation
-/// deleted after: agy keeps a closed one on disk, and this runs every minute.
-/// Returns `Ok(None)` when unauthenticated (`-32000` / sign-in required).
-fn probe_acp(
-    spec: &Run,
+/// Runs one of agy's own commands, in `cwd` where it's there.
+fn run_agy(
     exe: &Path,
     cwd: &Path,
     env: &[(String, String)],
+    args: &[&str],
     secs: u64,
-) -> Result<Option<(Value, Value)>, String> {
-    let mut args = vec!["acp".to_string()];
-    args.extend(super::control::account_flags(spec));
+) -> Result<Output, String> {
     let fallback = std::env::temp_dir();
-    let dir = if cwd.is_dir() {
-        cwd
-    } else {
-        fallback.as_path()
-    };
-    let mut command = brigadier_frames::spawn::windowless(exe);
-    command
-        .args(&args)
+    let mut cmd = brigadier_frames::spawn::windowless(exe);
+    cmd.args(args)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
-        .current_dir(dir)
+        .current_dir(if cwd.is_dir() { cwd } else { &fallback });
+    bounded(&mut cmd, secs)
+}
+
+/// The (id, name) rows of `agy models`, its default first; `Ok(None)` when signed out.
+fn list_models(
+    exe: &Path,
+    cwd: &Path,
+    env: &[(String, String)],
+) -> Result<Option<Vec<(String, String)>>, String> {
+    let out = run_agy(exe, cwd, env, &["models"], 20)?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        if auth_needed(0, &err) {
+            return Ok(None);
+        }
+        let last = err.lines().rfind(|l| !l.trim().is_empty());
+        return Err(last.unwrap_or("Antigravity didn't list its models").into());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let rows = text.lines().filter_map(|l| l.split_once('\t'));
+    let rows = rows.map(|(id, name)| (id.trim().into(), name.trim().into()));
+    Ok(Some(rows.collect()))
+}
+
+/// Whether agy takes images, and the plan, from a short-lived `agy acp` in the check's own `home`:
+/// `session/list` reads every chat there is, which in the user's own can take minutes.
+fn probe_acp(
+    home: &Path,
+    exe: &Path,
+    env: &[(String, String)],
+    secs: u64,
+) -> Result<(Option<bool>, Option<String>), String> {
+    let mut command = brigadier_frames::spawn::windowless(exe);
+    command
+        .args(["acp", "--app-data-dir", "antigravity-cli", "--gemini-dir"])
+        .arg(home.join(".gemini"))
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        // No sign-in of its own may open a browser.
+        .env("SSH_CONNECTION", "127.0.0.1 0 127.0.0.1 0")
+        .current_dir(home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -188,42 +222,16 @@ fn probe_acp(
             "clientInfo": {"name": "brigadier", "title": "Brigadier", "version": env!("CARGO_PKG_VERSION")},
             "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false}
         }),
-    );
-    let res = match init {
-        Err((code, msg)) if auth_needed(code, &msg) => Ok(None),
-        Err((_, msg)) => Err(msg),
-        Ok(init) => {
-            let opened = call(
-                "session/new",
-                json!({"cwd": dir.display().to_string(), "mcpServers": []}),
-            );
-            match opened {
-                Err((code, msg)) if auth_needed(code, &msg) => Ok(None),
-                Err((_, msg)) => Err(msg),
-                Ok(opened) => {
-                    if let Some(sid) = opened["sessionId"].as_str() {
-                        let _ = call("session/close", json!({"sessionId": sid}));
-                    }
-                    Ok(Some((init, opened)))
-                }
-            }
-        }
-    };
-    drop((stdin, child));
-    if let Ok(Some((_, opened))) = &res
-        && let Some(sid) = opened["sessionId"].as_str()
-    {
-        // Its own delete leaves the chat's empty folder, and never sees an added account's.
-        let app = match &spec.account {
-            Some((_, home)) => home.join("antigravity-acp"),
-            None => {
-                super::control::clean(spec, exe, dir, sid);
-                super::super::cli_home(spec, ".gemini", "antigravity-cli")
-            }
-        };
-        super::worker::remove(&app, sid);
-    }
-    res
+    )
+    .map_err(|(_, msg)| msg)?;
+    let images = init["agentCapabilities"]["promptCapabilities"]["image"].as_bool();
+    // `authenticate` names the plan of a login that's there, and would start a new one if it isn't.
+    let plan = call("session/list", json!({}))
+        .and_then(|_| call("authenticate", json!({"methodId": "oauth-personal"})))
+        .ok()
+        .and_then(|v| Some(v["_meta"]["antigravity"]["tier"]["name"].as_str()?.into()))
+        .filter(|t: &String| !t.is_empty());
+    Ok((images, plan))
 }
 
 /// agy's sentinel for a model it lost, never a real choice.
@@ -239,107 +247,42 @@ pub fn auth_needed(code: i64, msg: &str) -> bool {
         || lower.contains("no browser is available")
 }
 
-/// Parses ACP `session/new` `configOptions` + `models.availableModels` into Brigadier's `ModelInfo`.
-fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
-    let config = opened["configOptions"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let model_opt = config.iter().find(|o| o["id"] == "model");
-    let thought_opt = config
-        .iter()
-        .find(|o| o["category"] == "thought_level" || o["id"] == "thought_level");
-    let current_model = model_opt
-        .and_then(|o| o["currentValue"].as_str())
-        .or_else(|| opened["models"]["currentModelId"].as_str())
-        .filter(|m| !placeholder(m))
-        .unwrap_or("");
-    let current_thought = thought_opt
-        .and_then(|o| o["currentValue"].as_str())
-        .map(String::from);
-    let available: Vec<&str> = opened["models"]["availableModels"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| m["modelId"].as_str())
-        .collect();
+/// Folds the rows of `agy models` into Brigadier's `ModelInfo` as agy's own picker does: a model
+/// listed once per effort (`<id>-high`, "Name (High)") is one, unless `<id>` is a row itself.
+fn parse_models(listed: &[(String, String)], images: Option<bool>) -> Vec<ModelInfo> {
+    let current = listed.first().map_or("", |(id, _)| id.as_str());
+    let level = |id: &str, of: &str| -> Option<String> {
+        let lvl = id.strip_prefix(of)?.strip_prefix('-')?;
+        canonical_effort_rank(lvl).map(|_| lvl.into())
+    };
+    let efforts_of =
+        |of: &str| -> Vec<String> { listed.iter().filter_map(|(id, _)| level(id, of)).collect() };
     let mut entries: Vec<(String, String)> = vec![];
-    if let Some(opts) = model_opt.and_then(|o| o["options"].as_array()) {
-        for opt in opts {
-            if let Some(group) = opt["options"].as_array() {
-                for item in group {
-                    if let Some(id) = item["value"].as_str() {
-                        entries.push((id.into(), s(item, &["name"]).into()));
-                    }
-                }
-            } else if let Some(id) = opt["value"].as_str() {
-                entries.push((id.into(), s(opt, &["name"]).into()));
-            }
+    for (id, name) in listed.iter().filter(|(id, _)| !placeholder(id)) {
+        let family = (id.rsplit_once('-').map(|(f, _)| f))
+            .filter(|f| level(id, f).is_some() && efforts_of(f).len() > 1)
+            .filter(|f| !listed.iter().any(|(other, _)| other == f));
+        let (id, name) = match family {
+            Some(f) => (f, name.rsplit_once(" (").map_or(name.as_str(), |(n, _)| n)),
+            None => (id.as_str(), name.as_str()),
+        };
+        if !entries.iter().any(|(had, _)| had == id) {
+            entries.push((id.into(), name.into()));
         }
     }
-    if entries.is_empty() {
-        for m in opened["models"]["availableModels"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            if let Some(id) = m["modelId"].as_str() {
-                entries.push((id.into(), s(m, &["name"]).into()));
-            }
-        }
-    }
-    entries.retain(|(id, _)| !placeholder(id));
     let mut models: Vec<ModelInfo> = entries
         .into_iter()
         .map(|(id, name)| {
-            let prefix = format!("{id}-");
-            let mut efforts: Vec<String> = available
-                .iter()
-                .filter_map(|full| full.strip_prefix(&prefix))
-                .filter(|lvl| canonical_effort_rank(lvl).is_some())
-                .map(String::from)
-                .collect();
+            let mut efforts = efforts_of(&id);
             sort_efforts(&mut efforts);
-            let is_default = id == current_model || current_model.starts_with(&prefix);
-            let default_effort = if efforts.is_empty() || !is_default {
-                None
-            } else {
-                current_thought
-                    .clone()
-                    .filter(|t| efforts.contains(t))
-                    .or_else(|| {
-                        available
-                            .iter()
-                            .find(|&&a| a == current_model)
-                            .and_then(|a| a.strip_prefix(&prefix))
-                            .filter(|s| efforts.iter().any(|e| e == s))
-                            .map(String::from)
-                    })
-            };
-            // Its window where its list says one: under its own id, else an effort's variant of it
-            // (`<id>-high`), else the base an effort-suffixed id names.
-            let listed = opened["models"]["availableModels"]
-                .as_array()
-                .into_iter()
-                .flatten();
-            let effort = |m: &str, base: &str| {
-                (m.strip_prefix(base).and_then(|r| r.strip_prefix('-')))
-                    .is_some_and(|e| canonical_effort_rank(e).is_some())
-            };
-            let window = (listed.into_iter())
-                .filter(|m| m["contextWindow"].is_u64())
-                .filter_map(|m| Some((m["modelId"].as_str()?, m)))
-                .filter(|(m, _)| *m == id || effort(m, &id) || effort(&id, m))
-                .min_by_key(|(m, _)| *m != id)
-                .and_then(|(_, m)| m["contextWindow"].as_u64());
+            let default_effort = level(current, &id);
             ModelInfo {
                 name: if name.is_empty() { id.clone() } else { name },
-                window,
+                default: id == current || default_effort.is_some(),
                 id,
                 efforts,
                 default_effort,
                 images,
-                default: is_default,
                 ..ModelInfo::default()
             }
         })
@@ -349,19 +292,8 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
 }
 
 /// Reads raw JSON from `agy usage --json` (1.5.22+).
-fn usage_raw(spec: &Run, exe: &Path, cwd: &Path) -> Option<Value> {
-    let fallback = std::env::temp_dir();
-    let dir = if cwd.is_dir() {
-        cwd
-    } else {
-        fallback.as_path()
-    };
-    let mut cmd = brigadier_frames::spawn::windowless(exe);
-    cmd.args(["usage", "--json"])
-        .env_clear()
-        .envs(super::control::usage_env(spec, exe))
-        .current_dir(dir);
-    let out = bounded(&mut cmd, 15).ok()?;
+fn usage_raw(exe: &Path, cwd: &Path, env: &[(String, String)]) -> Option<Value> {
+    let out = run_agy(exe, cwd, env, &["usage", "--json"], 15).ok()?;
     if !out.status.success() {
         return None;
     }

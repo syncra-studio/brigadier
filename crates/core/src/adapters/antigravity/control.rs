@@ -32,34 +32,50 @@ pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
     env
 }
 
-/// Full environment for `agy usage --json` and `agy conversations clean`.
+/// Full environment for agy's own commands: `models`, `usage --json` and `conversations clean`.
 /// Isolated accounts ALWAYS point `HOME` at their own `usage-home` so an unsigned-in or linked
 /// account never silently reads the default computer login's quota.
 pub fn usage_env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
     let mut env = env(spec, exe);
     if let Some((_, home)) = &spec.account {
-        let mirror_home = home.join("usage-home");
-        let dst = mirror_home.join(".gemini/antigravity-cli/antigravity-oauth-token");
-        let token = own(home, "antigravity-oauth-token");
-        if let Some(parent) = dst.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Some(new) = token.and_then(|src| std::fs::read(src).ok()) {
-            // Whole or not at all: another `agy` may be reading it.
-            if std::fs::read(&dst).ok().as_ref() != Some(&new) {
-                let id = brigadier_frames::system::uuid();
-                let tmp = dst.with_file_name(format!(".{id}.tmp"));
-                let _ = brigadier_frames::atomic::write_atomic_private(&dst, &tmp, &new);
-            }
-        } else {
-            let _ = std::fs::remove_file(&dst);
-        }
-        let h = mirror_home.display().to_string();
+        let to = check_home(spec);
+        // How a linked profile signs in, where that isn't with Google.
+        mirror(home, &to, "settings.json");
+        let h = to.display().to_string();
         set_env(&mut env, "HOME", &h);
         #[cfg(windows)]
         set_env(&mut env, "USERPROFILE", &h);
     }
     env
+}
+
+/// A home with the account's sign-in and no chats, for the check.
+pub(super) fn check_home(spec: &Run) -> PathBuf {
+    let to = match &spec.account {
+        Some((_, home)) => home.join("usage-home"),
+        None => crate::data_dir().join("agents/antigravity-check"),
+    };
+    let from = cli_home(spec, ".gemini", "");
+    mirror(&from, &to, "antigravity-oauth-token");
+    to
+}
+
+/// Keeps agy's file `name` in the home `to` as the account's is in `from`, gone where that is.
+fn mirror(from: &Path, to: &Path, name: &str) {
+    let dst = to.join(".gemini/antigravity-cli").join(name);
+    if let Some(parent) = dst.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Some(new) = own(from, name).and_then(|src| std::fs::read(src).ok()) {
+        // Whole or not at all: another `agy` may be reading it.
+        if std::fs::read(&dst).ok().as_ref() != Some(&new) {
+            let id = brigadier_frames::system::uuid();
+            let tmp = dst.with_file_name(format!(".{id}.tmp"));
+            let _ = brigadier_frames::atomic::write_atomic_private(&dst, &tmp, &new);
+        }
+    } else {
+        let _ = std::fs::remove_file(&dst);
+    }
 }
 
 /// Deletes conversation `id` with agy's own command.
