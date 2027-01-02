@@ -9,7 +9,7 @@ import { kept, nextLook } from "./look";
 import { deleteTarget, placing } from "../../../shared/sidebar";
 import { type LivePull, PULL_PREFS } from "../../../shared/live-folders";
 import { pullCommands } from "../../../shared/live-pulls";
-import { FIRST_SPACE, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
+import { FIRST_SPACE, type Folder, type FolderSpot, type Live, liveHidden, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
 import type { Split } from "../../../shared/splits";
 
 /*
@@ -128,7 +128,7 @@ export const editSpace = (id: string, part: Partial<Space>) => change(...spaceCo
 /** Hides a live folder that shows by itself in `space`, or shows it again, open. */
 export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {
   if (!hidden) foldLive(`${kind}:${space.id}`, true);
-  return editSpace(space.id, { hidden_live: [...(space.hidden_live ?? []).filter((each) => each !== kind), ...(hidden ? [kind] : [])] });
+  return editSpace(space.id, liveHidden(space, kind, hidden));
 }
 
 /** What Space settings changed while a space's last save was on its way: shown at once, sent next as one. */

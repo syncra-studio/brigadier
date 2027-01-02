@@ -41,6 +41,17 @@ export type Space = {
   view?: "inbox" | "projects" | null;
   /** The live folders it hides of those that show by themselves. */
   hidden_live?: Live["kind"][];
+  /** Those it keeps though nothing is in them: Scheduled, made from the sidebar's menu. */
+  kept_live?: Live["kind"][];
+};
+
+/** What hides the live folder that shows by itself, or shows it again: Scheduled then stays, empty or not. */
+export const liveHidden = (space: Space, kind: Live["kind"], hidden: boolean): Partial<Space> => {
+  const others = (list: Live["kind"][] = []) => list.filter((each) => each !== kind);
+  return {
+    hidden_live: [...others(space.hidden_live), ...(hidden ? [kind] : [])],
+    kept_live: [...others(space.kept_live), ...(!hidden && kind === "runs" ? [kind] : [])],
+  };
 };
 
 /** The first run's space as Rust makes it (core's `main_space`), standing in until a computer's own are known. */

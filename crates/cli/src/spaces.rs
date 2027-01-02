@@ -178,11 +178,16 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if let Some(view) = field(&edit, "view")? {
                     next.view = view;
                 }
-                if let Some(hidden) = field::<Vec<String>>(&edit, "hidden_live")? {
-                    if let Some(kind) = hidden.iter().find(|k| *k != "pulls" && *k != "runs") {
-                        return err(format!("no live folder {kind}"));
+                for (name, list) in [
+                    ("hidden_live", &mut next.hidden_live),
+                    ("kept_live", &mut next.kept_live),
+                ] {
+                    if let Some(kinds) = field::<Vec<String>>(&edit, name)? {
+                        if let Some(kind) = kinds.iter().find(|k| *k != "pulls" && *k != "runs") {
+                            return err(format!("no live folder {kind}"));
+                        }
+                        *list = kinds;
                     }
-                    next.hidden_live = hidden;
                 }
                 spaces::check_look(&next)?;
                 old = spaces::image(space)

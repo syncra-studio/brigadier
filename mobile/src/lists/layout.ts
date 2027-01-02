@@ -199,16 +199,18 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
     const at = hidden.includes("pulls") ? [] : live.auto(autoAt(space));
     const { pulls, count, stays } = live.pulls(at);
     const runs = hidden.includes("runs") ? [] : rankRuns(rows.filter((r) => listed(r) && inHere(r)));
+    const keeps = space.kept_live?.includes("runs") && !hidden.includes("runs");
     const top = runs[0]?.stand;
     const head = (kind: "pulls" | "runs", name: string, count: number | string | null, mark: LiveMark, pullsAt?: PullsAt[]) => {
       const key = `live:${kind}:${slideKey}`;
       return { kind: "auto" as const, live: kind, key, name, count, mark, pulls: pullsAt, open: opened(key), space };
     };
     const prs = head("pulls", "Pull requests", count, troubled(pulls), at);
-    const scheduled = head("runs", SCHEDULE_WORDS.title, runs.length, top === "needs" ? "needs" : top === "running" ? "working" : null);
+    const scheduled = head("runs", SCHEDULE_WORDS.title, runs.length || null, top === "needs" ? "needs" : top === "running" ? "working" : null);
     return [
       ...(pulls.length || stays ? [prs, ...(prs.open ? pullLines(prs.key, at, 1) : [])] : []),
-      ...(runs.length ? [scheduled, ...(scheduled.open ? runs.map(({ run }) => row(run, 1, false, `run:${run.mac}:${run.id}`)) : [])] : []),
+      ...(runs.length || keeps ? [scheduled, ...(scheduled.open ? runs.map(({ run }) => row(run, 1, false, `run:${run.mac}:${run.id}`)) : [])] : []),
+      ...(!runs.length && keeps && scheduled.open ? [{ kind: "quiet" as const, key: `quiet:${scheduled.key}`, words: SCHEDULE_WORDS.calm, indent: 1 }] : []),
     ];
   };
 

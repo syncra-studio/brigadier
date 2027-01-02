@@ -420,7 +420,7 @@ search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and 
   settings, and the GitHub account and browser profile its projects use.
 - **Favorites.** Pin chats, pages and sites as tiles at the top of the sidebar. Drag them into your order.
 - **Live folders.** They sit at the top of a space, above its chats and projects, and fill themselves with the pull
-  requests you follow or a schedule's chats. A **Pull requests** folder shows by itself in each space while there are
+  requests you follow or the schedules that need you. A **Pull requests** folder shows by itself in each space while there are
   open ones, filtered to what waits on you, what you wrote or all; turn it off in **Settings › General**.
 - **A theme per space.** Each space has its own icon (an emoji, one of Brigadier's icons or your own
   image) and any colour you pick, and the colour tints the whole window as strongly as you set. Work and

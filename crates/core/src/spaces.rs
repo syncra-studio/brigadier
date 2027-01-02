@@ -59,6 +59,9 @@ pub struct Space {
     /// The live folders it hides of those that show by themselves: "pulls", "runs".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_live: Vec<String>,
+    /// Those it keeps though nothing is in them: "runs", made from the sidebar's menu.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_live: Vec<String>,
 }
 
 /// A space's chats in the sidebar: by what they need (Needs you, Working, Quiet), or by project.
@@ -157,6 +160,7 @@ fn main_space() -> Space {
         folded: false,
         view: None,
         hidden_live: Vec::new(),
+        kept_live: Vec::new(),
     }
 }
 

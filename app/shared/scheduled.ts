@@ -66,6 +66,8 @@ export const SCHEDULE_WORDS = {
   all: "All schedules",
   fresh: "New results",
   noFresh: "No new results.",
+  /** The sidebar's Scheduled folder, kept with nothing in it. */
+  calm: "Nothing needs attention",
   noPaused: "Nothing is paused.",
   noNext: "No next run",
   runAgain: "Run again",

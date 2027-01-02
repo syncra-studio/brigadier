@@ -1,6 +1,6 @@
 // Mobile Space & Folder mutations matching desktop app/ui/src/sidebar/spaces.ts.
 import { failure } from "../../../app/shared/session/run";
-import { type Live, newSpaceId, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../app/shared/spaces";
+import { type Live, liveHidden, newSpaceId, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { askText } from "../ask";
 import { forMac } from "../compose/state";
@@ -62,7 +62,7 @@ export const foldLive = (key: string, open: boolean) => openLive.set([...openLiv
 
 /** Hides a live folder that shows by itself in `space`, or shows it again. */
 export const hideLive = (space: ListedSpace, kind: Live["kind"], hidden: boolean) =>
-  editSpace(space.mac, space.id, { hidden_live: [...(space.hidden_live ?? []).filter((each) => each !== kind), ...(hidden ? [kind] : [])] });
+  editSpace(space.mac, space.id, liveHidden(space, kind, hidden));
 
 export async function orderSpaces(mac: string, ids: string[]): Promise<boolean> {
   haptic.select();

@@ -18,7 +18,7 @@ import { atWords, flagValue, runTitle, runTime, runWords, SCHEDULE_WORDS, whenWo
 import type { Schedule } from "../../../shared/schedules";
 import type { Folder } from "../../../shared/spaces";
 
-/* Scheduled, there by itself while a run has news; and a schedule's chats kept in a folder of their own, made from the sidebar's menu. */
+/* Scheduled, there by itself while a run has news; or always, once picked in the sidebar's menu; and a schedule's chats kept in a folder of their own, from when one could be made. */
 
 /** "Next run tomorrow at 09:00 · Weekdays", or "Paused · Weekdays". */
 const nextWords = (schedule: Schedule) => {
@@ -84,7 +84,7 @@ export function useInside(space: string): (brief: Brief) => boolean {
   };
 }
 
-/** The space's schedules with news: one works, waits for you, or ended and wasn't opened yet. Read, its row leaves; with none, so does the folder. */
+/** The space's schedules with news: one works, waits for you, or ended and wasn't opened yet. Read, its row leaves; with none, so does the folder, unless it was made from the sidebar's menu. */
 export function ScheduledFolder({ space }: { space: string }) {
   const briefs = useBriefs();
   const projects = useDaemonProjects();
@@ -101,9 +101,9 @@ export function ScheduledFolder({ space }: { space: string }) {
       kind="runs"
       space={space}
       title={SCHEDULE_WORDS.title}
-      shown={shown.length > 0 && !own?.hidden_live?.includes("runs")}
+      shown={(shown.length > 0 || Boolean(own?.kept_live?.includes("runs"))) && !own?.hidden_live?.includes("runs")}
       ready={Boolean(briefs && projects)}
-      count={needs ? `${needs} ${needs === 1 ? "needs" : "need"} you` : shown.length}
+      count={needs ? `${needs} ${needs === 1 ? "needs" : "need"} you` : shown.length || null}
       menu={
         <>
           <DropdownMenuItem onClick={() => openScheduled()}>
@@ -121,6 +121,7 @@ export function ScheduledFolder({ space }: { space: string }) {
       {shown.map((brief) => (
         <NewsRow key={brief.each.id} brief={brief} />
       ))}
+      {briefs && projects && !shown.length && <QuietLine id="runs:none" depth={1}>{SCHEDULE_WORDS.calm}</QuietLine>}
     </AutoFolder>
   );
 }
