@@ -7,12 +7,13 @@ import { Button } from "../components/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
+import { Input } from "../components/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { RowAction } from "../components/row-action";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { useDaemonStatus } from "../daemon";
-import { ChevronDown, DotsHorizontal, Plus } from "../icons";
+import { ChevronDown, DotsHorizontal, MagnifyingGlassSearch, Plus } from "../icons";
 import { setNoteEmoji, setNoteTitle } from "../note/meta";
 import { runNote } from "../note/run";
 import { copyNote, downloadNote, NO_PROJECT, NoteFileItems, ProjectItems } from "../note/top-bar";
@@ -109,7 +110,7 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
 
 const notesOf = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
 
-/** The list of notes: its headline finds a note or starts one, over every project's notes. */
+/** The list of notes: its search finds a note or starts one, over every project's notes. */
 export function NotesPage() {
   const { daemon } = useDaemonStatus();
   const projects = useProjects();
@@ -199,22 +200,13 @@ export function NotesPage() {
   return (
     <div className="@container/notes min-h-0 min-w-0 flex-1 scroll-gutter overflow-y-auto">
       <div className="flex min-h-full flex-col px-16 pt-14 pb-16 @max-settings/notes:px-10 @max-card-one-row/notes:px-8 @max-card-one-row/notes:pt-8">
-        <div className="flex items-start gap-16 @max-settings/notes:gap-6">
-          <div className="min-w-0 flex-1">
-            <p className="text-base text-muted-foreground">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}</p>
-            <div className="relative mt-2 text-hero font-semibold tracking-tight @max-card-one-row/notes:text-2xl">
-              {!words && (
-                <>
-                  <span aria-hidden className="absolute inset-y-1 -start-2.5 w-0.75 rounded-capsule bg-group-yellow motion-safe:animate-pulse" />
-                  <p aria-hidden className="pointer-events-none absolute inset-0 truncate">
-                    Find a note. <span className="text-muted-foreground">Or start one.</span>
-                  </p>
-                </>
-              )}
-              <input ref={field} aria-label="Find a note or start one" value={words} onChange={(event) => type(event.target.value)} onKeyDown={keys} className={cx("block w-full bg-transparent outline-none", words ? "caret-group-yellow" : "caret-transparent")} />
-            </div>
+        <p className="text-base text-muted-foreground">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}</p>
+        <div className="mt-3 flex items-center gap-3">
+          <div className="relative min-w-0 flex-1">
+            <MagnifyingGlassSearch aria-hidden className="pointer-events-none absolute inset-y-0 start-2.5 my-auto size-icon-md text-muted-foreground" />
+            <Input ref={field} type="search" aria-label={NOTE_WORDS.search} placeholder={NOTE_WORDS.search} value={words} onChange={(event) => type(event.target.value)} onKeyDown={keys} className="ps-8!" />
           </div>
-          <Button size="sm" variant="outline" onClick={start}>
+          <Button variant="outline" onClick={start}>
             <Plus />
             {NOTE_WORDS.new}
           </Button>
