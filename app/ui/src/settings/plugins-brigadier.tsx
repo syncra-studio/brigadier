@@ -149,7 +149,7 @@ export function ModPage({ mod, mods, onGone }: { mod: ModItem; mods: Mods; onGon
           ) : mod.id === "connections" ? (
             <ConnectionsPage embedded enabled={mod.on} />
           ) : null}
-          {mod.id !== "computer-use" && mod.id !== "simulators" && mod.status === "downloading" && mod.size && <ProgressLine title={`Downloading ${mod.name}`} done={mod.done ?? 0} total={mod.size} meta={`${percent(mod)}% · ${modSizeText(mod.done)} of ${modSizeText(mod.size)}`} />}
+          {mod.id !== "computer-use" && mod.id !== "simulators" && mod.status === "downloading" && !!mod.size && <ProgressLine title={`Downloading ${mod.name}`} done={mod.done ?? 0} total={mod.size} meta={`${percent(mod)}% · ${modSizeText(mod.done)} of ${modSizeText(mod.size)}`} />}
         </div>
       </div>
       <aside className="flex flex-col items-start gap-2.5 pt-1 text-sm">

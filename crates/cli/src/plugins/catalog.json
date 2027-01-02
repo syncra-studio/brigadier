@@ -3,7 +3,6 @@
     {
       "kind": "server",
       "id": "linear",
-      "shelf": "work",
       "group": "issues",
       "name": "Linear",
       "line": "Issues, projects and cycles",
@@ -17,7 +16,6 @@
     {
       "kind": "server",
       "id": "notion",
-      "shelf": "work",
       "group": "notes",
       "name": "Notion",
       "line": "Pages, docs and databases",
@@ -56,7 +54,6 @@
     {
       "kind": "server",
       "id": "granola",
-      "shelf": "work",
       "group": "notes",
       "name": "Granola",
       "line": "Notes from your meetings",
@@ -70,7 +67,6 @@
     {
       "kind": "server",
       "id": "stripe",
-      "shelf": "work",
       "group": "customers",
       "name": "Stripe",
       "line": "Payments and customers",
@@ -115,7 +111,6 @@
     {
       "kind": "server",
       "id": "todoist",
-      "shelf": "work",
       "group": "notes",
       "name": "Todoist",
       "line": "Your tasks and due dates",
@@ -129,7 +124,6 @@
     {
       "kind": "server",
       "id": "slack",
-      "shelf": "work",
       "group": "message",
       "name": "Slack",
       "line": "Read, search and write in Slack",
@@ -198,7 +192,6 @@
     {
       "kind": "server",
       "id": "airtable",
-      "shelf": "work",
       "group": "notes",
       "name": "Airtable",
       "line": "Tables your team fills in",
@@ -225,7 +218,6 @@
     {
       "kind": "server",
       "id": "clickup",
-      "shelf": "work",
       "group": "issues",
       "name": "ClickUp",
       "line": "Tasks, docs and goals",
@@ -239,7 +231,6 @@
     {
       "kind": "server",
       "id": "intercom",
-      "shelf": "work",
       "group": "customers",
       "name": "Intercom",
       "line": "What your customers ask",
@@ -253,7 +244,6 @@
     {
       "kind": "server",
       "id": "atlassian",
-      "shelf": "work",
       "group": "issues",
       "name": "Atlassian",
       "line": "Jira issues and Confluence pages",
@@ -267,7 +257,6 @@
     {
       "kind": "server",
       "id": "monday",
-      "shelf": "work",
       "group": "issues",
       "name": "monday.com",
       "line": "Boards, items and updates",
@@ -281,7 +270,6 @@
     {
       "kind": "server",
       "id": "dropbox",
-      "shelf": "work",
       "group": "notes",
       "name": "Dropbox",
       "line": "Your files, found and shared",
@@ -332,7 +320,6 @@
     {
       "kind": "server",
       "id": "plaud",
-      "shelf": "work",
       "group": "notes",
       "name": "Plaud",
       "line": "What your recordings say",
@@ -346,7 +333,6 @@
     {
       "kind": "server",
       "id": "paypal",
-      "shelf": "work",
       "group": "customers",
       "name": "PayPal",
       "line": "Invoices, orders and payments",
@@ -360,7 +346,6 @@
     {
       "kind": "server",
       "id": "consensus",
-      "shelf": "work",
       "group": "plan",
       "name": "Consensus",
       "line": "Answers from published research",
@@ -374,7 +359,6 @@
     {
       "kind": "server",
       "id": "github",
-      "shelf": "code",
       "group": "issues",
       "name": "GitHub",
       "line": "Issues and pull requests",
@@ -388,7 +372,6 @@
     {
       "kind": "server",
       "id": "sentry",
-      "shelf": "code",
       "group": "watch",
       "name": "Sentry",
       "line": "Finds what broke, and why",
@@ -402,7 +385,6 @@
     {
       "kind": "server",
       "id": "vercel",
-      "shelf": "code",
       "group": "host",
       "name": "Vercel",
       "line": "Deploys, logs and domains",
@@ -477,7 +459,6 @@
     {
       "kind": "server",
       "id": "supabase",
-      "shelf": "code",
       "group": "host",
       "name": "Supabase",
       "line": "Database and sign-in",
@@ -504,7 +485,6 @@
     {
       "kind": "skill",
       "id": "webapp-testing",
-      "shelf": "code",
       "group": "check",
       "name": "webapp-testing",
       "line": "Tries your web app itself",
@@ -517,7 +497,6 @@
     {
       "kind": "server",
       "id": "cloudflare",
-      "shelf": "code",
       "group": "host",
       "name": "Cloudflare",
       "line": "Sites, workers and storage",
@@ -580,7 +559,6 @@
     {
       "kind": "server",
       "id": "posthog",
-      "shelf": "code",
       "group": "watch",
       "name": "PostHog",
       "line": "What people do in your app",
@@ -601,7 +579,6 @@
     {
       "kind": "server",
       "id": "netlify",
-      "shelf": "code",
       "group": "host",
       "name": "Netlify",
       "line": "Publishes your site",
@@ -615,7 +592,6 @@
     {
       "kind": "server",
       "id": "datadog",
-      "shelf": "code",
       "group": "watch",
       "name": "Datadog",
       "line": "Logs, numbers and traces",
@@ -629,7 +605,6 @@
     {
       "kind": "server",
       "id": "exa",
-      "shelf": "code",
       "group": "plan",
       "name": "Exa",
       "line": "Finds things on the web",
@@ -643,7 +618,6 @@
     {
       "kind": "skill",
       "id": "react-best-practices",
-      "shelf": "code",
       "group": "build",
       "name": "react-best-practices",
       "line": "Keeps React pages fast",
@@ -656,7 +630,6 @@
     {
       "kind": "skill",
       "id": "mcp-builder",
-      "shelf": "code",
       "group": "build",
       "name": "mcp-builder",
       "line": "Builds a server of your own",
@@ -669,7 +642,6 @@
     {
       "kind": "skill",
       "id": "skill-creator",
-      "shelf": "code",
       "group": "build",
       "name": "skill-creator",
       "line": "Writes and tests a new skill",
@@ -682,7 +654,6 @@
     {
       "kind": "skill",
       "id": "systematic-debugging",
-      "shelf": "code",
       "group": "check",
       "name": "systematic-debugging",
       "line": "Finds the cause before the fix",
@@ -695,7 +666,6 @@
     {
       "kind": "skill",
       "id": "test-driven-development",
-      "shelf": "code",
       "group": "check",
       "name": "test-driven-development",
       "line": "Writes the test first",
@@ -708,7 +678,6 @@
     {
       "kind": "skill",
       "id": "brainstorming",
-      "shelf": "code",
       "group": "plan",
       "name": "brainstorming",
       "line": "Turns an idea into a design",
@@ -721,7 +690,6 @@
     {
       "kind": "server",
       "id": "figma",
-      "shelf": "design",
       "group": "design",
       "name": "Figma",
       "line": "Builds from your designs",
@@ -808,7 +776,6 @@
     {
       "kind": "server",
       "id": "canva",
-      "shelf": "design",
       "group": "design",
       "name": "Canva",
       "line": "Slides, posts and pictures",
@@ -871,7 +838,6 @@
     {
       "kind": "skill",
       "id": "frontend-design",
-      "shelf": "design",
       "group": "design",
       "name": "frontend-design",
       "line": "Pages that don't look made by AI",
@@ -884,7 +850,6 @@
     {
       "kind": "server",
       "id": "miro",
-      "shelf": "design",
       "group": "design",
       "name": "Miro",
       "line": "Boards you think on",
@@ -898,7 +863,6 @@
     {
       "kind": "skill",
       "id": "web-design-guidelines",
-      "shelf": "design",
       "group": "check",
       "name": "web-design-guidelines",
       "line": "Checks a page for mistakes",
@@ -911,7 +875,6 @@
     {
       "kind": "server",
       "id": "webflow",
-      "shelf": "design",
       "group": "host",
       "name": "Webflow",
       "line": "Your site and its content",
@@ -925,7 +888,6 @@
     {
       "kind": "server",
       "id": "wix",
-      "shelf": "design",
       "group": "host",
       "name": "Wix",
       "line": "Your site and its shop",
@@ -939,7 +901,6 @@
     {
       "kind": "server",
       "id": "higgsfield",
-      "shelf": "design",
       "group": "design",
       "name": "Higgsfield",
       "line": "Short films and pictures",
@@ -960,7 +921,6 @@
     {
       "kind": "server",
       "id": "cloudinary",
-      "shelf": "design",
       "group": "design",
       "name": "Cloudinary",
       "line": "Your pictures and videos",

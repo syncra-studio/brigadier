@@ -14,12 +14,12 @@ import type { Thing } from "./plugins-things";
  * else its kind's glyph in the composer's colour [D666], each on a neutral tile; and an agent's small tile.
  */
 
-/** An item's mark: its logo, its maker's mark for a well-known server, else its kind's glyph as the composer draws it [D666]; `large` beside its page's title. */
 // The catalog's full-colour logos, each from its service's own site [D576], by catalog id.
 const LOGOS: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob<string>("./logos/*.png", { eager: true, import: "default" })).map(([path, url]) => [path.slice(8, -4), url]),
 );
 
+/** An item's mark: its logo, its maker's mark for a well-known server, else its kind's glyph as the composer draws it [D666]; `large` beside its page's title. */
 export function PluginMark({ item, large = false, small = false, exact = false }: { item: { kind: string; name: string; detail: string; logo?: string | null; icon?: string | null }; large?: boolean; /** As a nav row's badge. */ small?: boolean; exact?: boolean }) {
   const brand = brandOf(item, exact);
   const size = large ? "size-11 rounded-nav" : small ? "size-5 rounded-sm" : "size-9 rounded-control";

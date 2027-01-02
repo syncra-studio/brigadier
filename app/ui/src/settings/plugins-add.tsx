@@ -9,11 +9,10 @@ import { FolderOpen, Globe, type IconProps, Plus, Spinner, Terminal, ToolsSkills
 import { errorText } from "../onboarding/api";
 import { type Access as At, EVERYWHERE } from "./plugins";
 import { Access, type Places } from "./plugins-access";
-import { type Draft, draftOf, VAULT } from "./plugins-dialogs";
+import { type Draft, draftOf, Field, type ValueRow, Values } from "./plugins-dialogs";
 import { keyName, readOwn } from "./plugins-things";
 
 type Way = "skill" | "command" | "address";
-type Row = { id: number; name: string; value: string };
 
 const WAYS: { way: Way; name: string; line: string; icon: ComponentType<IconProps>; mark: string; tone: string }[] = [
   { way: "skill", name: "Skill", line: "A folder with a SKILL.md in it", icon: ToolsSkills, mark: "rounded-capsule bg-group-purple text-chat-title", tone: "bg-group-purple" },
@@ -28,7 +27,7 @@ export function AddPage({ places, pickFolder, onAdd, onClose }: { places: Places
   const [folder, setFolder] = useState<string | null>(null);
   const [text, setText] = useState({ command: "", address: "" });
   const [named, setNamed] = useState<string | null>(null); // Typed by hand; else it follows the command or address.
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<ValueRow[]>([]);
   const [at, setAt] = useState(EVERYWHERE);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,48 +135,5 @@ export function AddPage({ places, pickFolder, onAdd, onClose }: { places: Places
         <Access at={at} places={places} onChange={(change) => setAt((now) => ({ ...now, ...change }))} />
       </aside>
     </form>
-  );
-}
-
-function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-3">
-      <label htmlFor={id} className="w-24 shrink-0 text-sm text-muted-foreground">
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
-
-/** A command's environment values or an address's headers, each value hidden as it's typed. */
-function Values({ label, one, rows, onChange }: { label: string; one: string; rows: Row[]; onChange: (rows: Row[]) => void }) {
-  const set = (row: Row, change: Partial<Row>) => onChange(rows.map((each) => (each.id === row.id ? { ...each, ...change } : each)));
-  return (
-    <div className="flex items-start gap-3">
-      <span className="w-24 shrink-0 pt-1.5 text-sm text-muted-foreground">{label}</span>
-      <div role="group" aria-label={label} className="flex min-w-0 flex-1 flex-col gap-2">
-        {rows.map((row) => (
-          <div key={row.id} className="flex items-center gap-2">
-            <div className="w-2/5 shrink-0">
-              <Input autoFocus spellCheck={false} aria-label={`${label} name`} value={row.name} placeholder="Name" onChange={(event) => set(row, { name: event.target.value })} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <Input type="password" aria-label={`${row.name.trim() || "New"} value`} value={row.value} placeholder="Value" onChange={(event) => set(row, { value: event.target.value })} />
-            </div>
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove ${row.name.trim() || one}`} onClick={() => onChange(rows.filter((each) => each.id !== row.id))}>
-              <X aria-hidden />
-            </Button>
-          </div>
-        ))}
-        <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
-          <Button variant="soft" size="sm" onClick={() => onChange([...rows, { id: Date.now(), name: "", value: "" }])}>
-            <Plus aria-hidden />
-            Add a {one}
-          </Button>
-          <span className="min-w-0 truncate text-xs text-faint-foreground">Kept in {VAULT}</span>
-        </div>
-      </div>
-    </div>
   );
 }

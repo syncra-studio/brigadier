@@ -16,7 +16,7 @@ pub use held::{
 };
 
 use crate::Spec;
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -85,31 +85,24 @@ pub fn saved_items(data: &Path) -> io::Result<Vec<Value>> {
 }
 
 pub fn save(data: &Path, items: &[Value]) -> io::Result<()> {
+    keep(data, "items.json", &json!({ "items": items }))
+}
+
+fn keep(data: &Path, name: &str, what: &impl Serialize) -> io::Result<()> {
     fs::create_dir_all(dir(data))?;
-    let bytes = serde_json::to_vec_pretty(&json!({ "items": items }))?;
-    crate::write_atomic(&dir(data).join("items.json"), &bytes)
+    crate::write_atomic(&dir(data).join(name), &serde_json::to_vec_pretty(what)?)
 }
 
 /// Who asks for the library: a project and one of its agents. With no agent, any that may.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Place<'a> {
     pub project: Option<&'a str>,
     pub agent: Option<&'a str>,
 }
 
-impl<'a> From<Option<&'a str>> for Place<'a> {
-    fn from(project: Option<&'a str>) -> Self {
-        Place {
-            project,
-            agent: None,
-        }
-    }
-}
-
 /// Whether an item is on for a session in this place: switched on, for all projects or chosen
 /// ones [D2046 D727], and for its agent.
-pub fn on<'a>(item: &Value, at: impl Into<Place<'a>>) -> bool {
-    let Place { project, agent } = at.into();
+pub fn on(item: &Value, Place { project, agent }: Place) -> bool {
     let has = |list: &Value, one: &str| (list.as_array().into_iter().flatten()).any(|x| x == one);
     let here = project.is_some_and(|p| has(&item["scope"]["projects"], p));
     let may = agent.is_none_or(|a| !item["agents"].is_array() || has(&item["agents"], a));
@@ -234,8 +227,7 @@ pub fn skill_dir(data: &Path, item: &Value) -> PathBuf {
 }
 
 /// The library items on in this place, a skill's folder as its `path`.
-pub fn on_for<'a>(data: &Path, at: impl Into<Place<'a>>) -> Vec<Value> {
-    let at = at.into();
+pub fn on_for(data: &Path, at: Place) -> Vec<Value> {
     let mut all: Vec<Value> = (items(data).into_iter()).filter(|i| on(i, at)).collect();
     for i in all.iter_mut().filter(|i| i["kind"] == "skill") {
         i["path"] = json!(skill_dir(data, i));

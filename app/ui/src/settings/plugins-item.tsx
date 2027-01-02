@@ -18,7 +18,7 @@ import { Access, Group, type Places } from "./plugins-access";
 import { AddonMark } from "./plugins-marks";
 import { holds, hooksOf, hostOf, isAddress, isOn, needsYou, partName, partsOf, someOn, type Thing, whenOf } from "./plugins-things";
 
-export type ItemActs = Pick<PluginActions, "show" | "reveal"> & {
+type ItemActs = Pick<PluginActions, "show" | "reveal"> & {
   onAdd: (at: At) => void;
   onSwitch: (on: boolean) => void;
   onPart: (part: Part, on: boolean) => void;

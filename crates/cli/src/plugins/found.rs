@@ -250,11 +250,6 @@ fn ours(k: &Value) -> bool {
     k["path"].is_string() && !str(&k["name"]).contains(':') && k["bundled"] != true
 }
 
-/// Whether a listed skill is the user's own of this name in the library.
-pub(super) fn is(k: &Value, name: &str) -> bool {
-    ours(k) && library::key_name(str(&k["name"])) == name
-}
-
 /// Each skill (its folder) and server (its URL or command) in the agents' own settings, once
 /// however many agents have it [D424]: those at home first, then each trusted project's own that
 /// aren't at home too, `project` its name, once under each project [D430]. `in_library` where the

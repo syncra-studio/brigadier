@@ -6,12 +6,12 @@ import type { Show } from "./plugins-nav";
 /* What the Add-ons page draws: each add-on as Rust has it, and one to add in the same shape. */
 
 type ThingKind = Exclude<Show, "all">;
-export const KIND: Record<ThingKind, string> = { plugin: "Plugin", skill: "Skill", server: "Server" };
+const KIND: Record<ThingKind, string> = { plugin: "Plugin", skill: "Skill", server: "Server" };
 
 /** An add-on; one not had yet has `isNew`, and what it's added from. */
 export type Thing = Addon & { isNew?: boolean; entry?: Entry; found?: Found; own?: Own };
 
-export const plain = (detail: string) => detail.replace(/^https?:\/\//, "").replace(/\/$/, "");
+const plain = (detail: string) => detail.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const sentence = (text: string) => text.trim().replace(/\.$/, "");
 export const isAddress = (detail: string) => /^[a-z]+:\/\//.test(detail);
 /** A server by its address's host, or the command that starts it. */
@@ -44,8 +44,6 @@ export function holds(thing: Thing): string {
 export const fits = (thing: Thing, show: Show, query: string, can = "") =>
   (show === "all" || thing.kind === show || (show === "skill" && thing.kind === "server" && partsOf(thing).some((part) => part.kind === "skill"))) &&
   matches(query, can, thing.name, thing.line, thing.about, thing.maker ?? "", ...thing.parts.flatMap((part) => [part.name, part.line, part.detail]));
-
-export const worksIn = (scope: Scope, project: string) => "all" in scope || scope.projects.includes(project);
 
 const PART: Omit<Part, "key" | "kind" | "name" | "line" | "detail"> = { on: true, removed: false, view: null, item: null, status: null, sign_in: null, signed_in: null, repo: false };
 const NEW = { maker: null, version: null, catalog: null, icon: null, group: "other" as const, on: true, scope: { all: true } as Scope, agents: null, parts: [] as Part[], hooks: [], only: null, removed: false, isNew: true };

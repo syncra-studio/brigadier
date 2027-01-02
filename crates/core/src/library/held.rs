@@ -1,7 +1,7 @@
 //! What the user holds off for a project or an agent: skills by library name, and agents' plugins,
 //! whole or a skill at a time.
 
-use super::{Place, dir, every, key_name, on, plain_str, saved};
+use super::{Place, dir, every, keep, key_name, on, plain_str, saved};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io;
@@ -19,9 +19,7 @@ pub fn saved_removed(data: &Path) -> io::Result<Vec<String>> {
 }
 
 pub fn save_removed(data: &Path, keys: &[String]) -> io::Result<()> {
-    std::fs::create_dir_all(dir(data))?;
-    let bytes = serde_json::to_vec_pretty(keys)?;
-    crate::write_atomic(&dir(data).join("removed.json"), &bytes)
+    keep(data, "removed.json", &keys)
 }
 
 /// The user's switch and scope of found items no agent has right now, by where they were found
@@ -31,9 +29,7 @@ pub fn switches(data: &Path) -> io::Result<serde_json::Map<String, Value>> {
 }
 
 pub fn save_switches(data: &Path, kept: &serde_json::Map<String, Value>) -> io::Result<()> {
-    std::fs::create_dir_all(dir(data))?;
-    let bytes = serde_json::to_vec_pretty(kept)?;
-    crate::write_atomic(&dir(data).join("switches.json"), &bytes)
+    keep(data, "switches.json", kept)
 }
 
 /// The user's one switch and scope for each plugin their agents have, by its key in every agent
@@ -45,9 +41,7 @@ pub fn plugins(data: &Path) -> io::Result<BTreeMap<String, Value>> {
 }
 
 pub fn save_plugins(data: &Path, chosen: &BTreeMap<String, Value>) -> io::Result<()> {
-    std::fs::create_dir_all(dir(data))?;
-    let bytes = serde_json::to_vec_pretty(chosen)?;
-    crate::write_atomic(&dir(data).join("plugins.json"), &bytes)
+    keep(data, "plugins.json", chosen)
 }
 
 /// A plugin's name from its id: `slack@market` and `slack@1.2` are `slack`, `@me/slack` itself.
@@ -131,8 +125,7 @@ fn off(item: &Value, at: Place) -> Option<&'static str> {
     }
 }
 
-pub fn hidden<'a>(data: &Path, at: impl Into<Place<'a>>) -> Hidden {
-    let at = at.into();
+pub fn hidden(data: &Path, at: Place) -> Hidden {
     let mut skills: BTreeMap<String, &'static str> = (removed(data).iter())
         .filter_map(|k| k.strip_prefix("skill:"))
         .map(|n| (n.to_string(), "removed"))

@@ -146,35 +146,12 @@ fn list(data: &Path) -> Value {
     let projects: Vec<Value> = (all.iter())
         .map(|p| json!({"id": p.id, "name": p.name}))
         .collect();
-    // A project's folder is read only once trusted, as the "/" menu's [D2098].
-    let folders: Vec<PathBuf> = (all.iter())
-        .filter(|p| p.trusted == Some(true))
-        .flat_map(folders_of)
-        .collect();
-    // Each agent's own copies at home, or in a project's folder [D2098].
-    let mut own: Vec<Value> = vec![];
-    for a in &agents {
-        for f in folders.iter().map(|f| Some(f.as_path())).chain([None]) {
-            let skills = a.fixed_commands(f, None).into_iter();
-            own.extend(skills.filter(|k| k["kind"] == "skill"));
-        }
-    }
     let shown: Vec<Value> = (items.iter())
         .map(|i| {
             let detail = match i["kind"] == "skill" {
                 true => json!(library::skill_dir(data, i)),
                 false => library::shown(i).into(),
             };
-            // The user's own folders of it, which Remove leaves as they are.
-            let mut own_folders: Vec<&Path> = (own.iter())
-                .filter(|k| i["kind"] == "skill" && found::is(k, str(&i["name"])))
-                .flat_map(|k| [&k["path"]].into_iter().chain(k["also"].as_array().into_iter().flatten()))
-                .filter_map(|p| Path::new(str(p)).parent())
-                .collect();
-            let added = i["added_from"].as_str().map(Path::new);
-            own_folders.extend(added.filter(|f| f.join("SKILL.md").is_file()));
-            own_folders.sort();
-            own_folders.dedup();
             let key = str(&i["key"]);
             let ours = i["sign_in"] == "brigadier";
             let on = i["on"] == true && i["off"] != true && i["removed"] != true;
@@ -185,21 +162,17 @@ fn list(data: &Path) -> Value {
             };
             let signed_in = ours.then(|| crate::signin::signed_in(data, key));
             let icon = i["icon"].as_str().and_then(|k| browse::icon_data(data, k));
-            json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": str(&i["description"]),
-                "detail": detail, "on": on, "removed": i["removed"], "scope": i["scope"], "status": status,
-                "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "plugin": i["plugin"].as_str().map(|key| format!("plugin:{key}")), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+            json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "detail": detail, "on": on, "removed": i["removed"],
+                "status": status, "sign_in": i.get("sign_in"), "signed_in": signed_in, "icon": icon, "repo": found::repo(i)})
         })
         .collect();
     let agents: Vec<Value> = (agents.iter())
         .map(|a| json!({"id": a.name(), "name": a.label()}))
         .collect();
-    let plugins = brought::page(data);
-    let addons = addons::page(&plugins, &items, &shown, &agents);
-    // The phone's two lists, and the catalog, are of what's there.
+    let addons = addons::page(&brought::page(data), &items, &shown, &agents);
+    // The list a chat picks from, and the catalog, are of what's there.
     let here = |all: Vec<Value>| -> Vec<Value> {
-        let gone = |v: &Value| v["removed"] == true || v["word"]["removed"] == true;
-        all.into_iter().filter(|v| !gone(v)).collect()
+        all.into_iter().filter(|v| v["removed"] != true).collect()
     };
     let mut catalog = catalog::page(&here(items));
     // One the user has at another address is here too.
@@ -212,7 +185,7 @@ fn list(data: &Path) -> Value {
         }
     }
     json!({"ok": true, "addons": addons, "agents": agents, "items": here(shown), "projects": projects,
-        "plugins": here(plugins), "catalog": catalog})
+        "catalog": catalog})
 }
 
 fn refuse(why: &str) -> io::Error {
@@ -319,10 +292,6 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         let text = std::fs::read_to_string(from.join("SKILL.md"))
             .map_err(|_| refuse("That folder has no SKILL.md."))?;
         item["description"] = library::described(&text).into();
-        // The user's folder it's copied from; one fetched from Browse isn't theirs.
-        if !Path::new(str(&v["folder"])).starts_with(browse::incoming(data)) {
-            item["added_from"] = v["folder"].clone();
-        }
         let to = library::dir(data).join("skills");
         std::fs::create_dir_all(&to)?;
         // An earlier add's leftover, never listed.

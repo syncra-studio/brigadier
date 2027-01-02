@@ -9,7 +9,7 @@ import type { Draft } from "./plugins-dialogs";
 import { glide } from "./plugins-glide";
 import type { ModActions } from "./plugins-integrations";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
-import type { Addon, AgentPlugin, Group, Item, Kind, Scope } from "../../../shared/plugins";
+import type { Addon, Group, Item, Kind, Scope } from "../../../shared/plugins";
 
 export type { Item, Kind, Scope } from "../../../shared/plugins";
 /** One of Browse's catalog, shipped with Brigadier [D566, D569]: a service (its server, and the skills that come with it) or a skill from a GitHub repo; `installed` the library's key for it. */
@@ -28,7 +28,7 @@ export type Entry = {
   app?: App;
   installed: string | null;
 };
-export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; plugins?: AgentPlugin[]; catalog?: { entries: Entry[] }; agents: { id: string; name: string }[]; addons: Addon[] };
+export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; catalog?: { entries: Entry[] }; agents: { id: string; name: string }[]; addons: Addon[] };
 /** Where an add-on works and who may use it: every project or agent, new ones too, or only these. */
 export type Access = { scope: Scope; agents: string[] | null };
 export const EVERYWHERE: Access = { scope: { all: true }, agents: null };
@@ -83,7 +83,7 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
-/** Whether extension `id` is installed and turned on. */
+/** Whether Brigadier's own `id` is installed and turned on. */
 export const isModOn = (mods: readonly ModItem[], id: string): boolean => mods.some((each) => each.id === id && each.installed && each.on);
 
 /** Every add-on and what Brigadier brings by name, for ⌘K: as last read, and read again as it opens. */

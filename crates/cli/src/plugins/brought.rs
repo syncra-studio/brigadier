@@ -14,7 +14,7 @@ pub(super) struct Plugin {
     key: String,
     root: PathBuf,
     manifest: &'static str,
-    /// The hook of its that runs for every agent.
+    /// The hook event Brigadier runs for every agent, not only this one.
     begins_on: Option<&'static str>,
 }
 
@@ -52,7 +52,7 @@ pub(super) fn everywhere() -> Value {
 
 /// What the page shows of them, one maker's of a name once for all the agents that have it; none
 /// while the user's own plugins are off (Settings › Behavior), as no launch loads one. `word` is
-/// the user's own on it, those removed among them.
+/// what the user chose for it, if anything; a removed one is listed too.
 pub(super) fn page(data: &Path) -> Vec<Value> {
     let words = library::plugins(data).unwrap_or_default();
     let mut shown: Vec<Value> = vec![];

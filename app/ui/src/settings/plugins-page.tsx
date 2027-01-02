@@ -256,7 +256,6 @@ function PluginsPage({ route, list, value, mods: modsPage, onMods, error, onRetr
           first={asking.first}
           scope={asking.at.scope}
           projects={places.projects}
-          pickFolder={actions.pickFolder}
           onAdd={(draft) => add(asking.thing.key, () => actions.add({ ...draft, agents: asking.at.agents }), true).then((waits) => (waits?.sign_in === "brigadier" ? waits.item : null))}
           actions={actions}
           onClose={close}

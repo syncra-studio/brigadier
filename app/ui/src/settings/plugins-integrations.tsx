@@ -9,12 +9,12 @@ export type ModActions = {
   reveal: (id: string) => Promise<unknown>;
 };
 
-export function ModMark({ mod, large = false }: { mod: Pick<ModItem, "id">; large?: boolean }) {
+export function ModMark({ mod }: { mod: Pick<ModItem, "id"> }) {
   const style = modStyle(mod.id);
   const Icon = style.icon;
   return (
-    <span data-slot="plugin-mark" className={cx("flex shrink-0 items-center justify-center text-chat-title", style.tone, large ? "size-14 rounded-settings" : "size-9 rounded-control")}>
-      <Icon aria-hidden className={large ? "size-7" : "size-4.5"} />
+    <span data-slot="plugin-mark" className={cx("flex size-14 shrink-0 items-center justify-center rounded-settings text-chat-title", style.tone)}>
+      <Icon aria-hidden className="size-7" />
     </span>
   );
 }

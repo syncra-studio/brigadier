@@ -24,7 +24,7 @@ const IS: Record<Exclude<Show, "all">, string> = {
 };
 
 /** What a tile's buttons do. */
-export type WallActs = {
+type WallActs = {
   open: (key: string) => void;
   toggle: (thing: Thing) => void;
   remove: (thing: Thing) => void;

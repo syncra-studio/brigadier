@@ -5,7 +5,7 @@ import { Grid } from "../icons/tab";
 import { store } from "../onboarding/api";
 import { openSettingsRoute } from "./shell";
 
-/* Add-ons' addresses, and its extensions' looks. */
+/* Add-ons' addresses, and the looks of Brigadier's own. */
 
 /** The one filter: everything, or one kind of it. */
 export type Show = "all" | "plugin" | "skill" | "server";
@@ -34,5 +34,5 @@ const MOD_STYLE: Record<string, { icon: typeof Shapes; tone: string }> = {
   simulators: { icon: Phone, tone: "bg-group-green" },
   connections: { icon: Plug, tone: "bg-group-teal" },
 };
-/** An extension's picture and colour, the same on its row, its page and its pinned tile. */
+/** One of Brigadier's own's picture and colour, the same on its row, its page and its pinned tile. */
 export const modStyle = (id: string) => MOD_STYLE[id] ?? { icon: Shapes, tone: "bg-group-orange" };

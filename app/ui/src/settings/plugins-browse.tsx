@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-import { Skeleton } from "../components/skeleton";
 import { errorText } from "../onboarding/api";
 import type { Kind, PluginActions } from "./plugins";
 import type { AddFirst } from "./plugins-dialogs";

@@ -97,7 +97,6 @@ const actions = {
   cancel: async () => {},
 };
 const projects = PROJECTS;
-const pickFolder = async () => "/srv/skills/release-notes";
 const Install = ({ state }: Shown) => (
   <Opens label="Install">
     {(open, setOpen) =>
@@ -120,8 +119,8 @@ const AddPlugin = ({ state }: Shown) => (
     {(open, setOpen) =>
       open && (
         <AddDialog
+          first={{ form: { name: "linear", command: "npx -y @example/linear-mcp", values: [{ id: 0, name: "LINEAR_API_KEY", value: "" }] } }}
           projects={projects}
-          pickFolder={pickFolder}
           onAdd={async () => {
             await wait();
             if (state === "fails") throw new Error("Nothing answers at that address.");

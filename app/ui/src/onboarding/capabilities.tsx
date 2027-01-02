@@ -99,7 +99,7 @@ export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boo
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <ModMark mod={mod} large />
+                    <ModMark mod={mod} />
                     {mod.status === "downloading" ? (
                       <span className="inline-flex h-5.5 items-center rounded-full bg-fill px-2.25 text-2xs font-medium text-tool-box-text">
                         Downloading {pct}%
