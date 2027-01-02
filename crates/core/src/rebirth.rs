@@ -59,27 +59,34 @@ fn at_lull(spec: &Spec, f: &Fold) -> bool {
         .any(|(_, _, s)| !matches!(s, crate::handoff::Standing::Back))
 }
 
+/// The size below which a fresh conversation saves too little: 52% of its line, at most 60k.
+fn floor(spec: &Spec, f: &Fold) -> u64 {
+    (line(spec, f) * 52 / 100).min(60_000)
+}
+
 /// True when the session has sat idle long enough for prompt cache expiry (`>= 55 min` default)
-/// with context already at or above the idle renewal floor: 52% of its line, at most 60k.
+/// with context already at or above its `floor`.
 fn idle_expired(spec: &Spec, f: &Fold) -> bool {
     if began_past(spec, f) || compacting(f) || busy(f) || crate::fold::open_card(f) {
         return false;
     }
-    let line = line(spec, f);
-    let (ms, floor) = (idle_renew_ms(), (line * 52 / 100).min(60_000));
+    let (ms, floor) = (idle_renew_ms(), floor(spec, f));
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let last_ts = f.last.as_ref().and_then(|l| l["ts"].as_u64()).unwrap_or(0);
     let idle = now_ms().saturating_sub(last_ts);
     ms > 0 && used.is_some_and(|u| u >= floor) && last_ts > 0 && idle >= ms
 }
 
-/// Whether the conversation is due a fresh one [D11, D31]: past its line, or its CLI compacted, or
-/// tried to and failed; never while a compaction runs, nor for one that began past its line.
+/// Whether the conversation is due a fresh one [D11, D31]: past its line, or its CLI compacted and
+/// it's not known to be below its `floor` since, or its CLI tried to and failed; never while a
+/// compaction runs, nor for one that began past its line.
 fn spent(spec: &Spec, f: &Fold) -> bool {
     if compacting(f) || began_past(spec, f) || crate::fold::open_card(f) {
         return false;
     }
-    f.cycle.early.is_some() || f.cycle.done > 0 || full(spec, f)
+    let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
+    let compacted = f.cycle.done > 0 && used.is_none_or(|u| u >= floor(spec, f));
+    f.cycle.early.is_some() || compacted || full(spec, f)
 }
 
 /// Whether its CLI compacts now: what's queued waits. A dead child with no open turn is no longer
@@ -89,8 +96,8 @@ pub fn compacting(f: &Fold) -> bool {
     !dead && f.cycle.running
 }
 
-/// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
-/// at a lull past the soft ceiling, or idle past the floor; never while `busy` or its `jobs` run [D10].
+/// Whether the conversation goes on in a fresh one now: `spent`, at a lull past the soft ceiling, or
+/// idle past the floor; never while `busy` or its `jobs` run [D10].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let lull = || {
@@ -228,6 +235,10 @@ pub fn handed(f: &Fold) -> bool {
     })
 }
 
+/// How long the agent picked waits for commands the one before it left running: most builds and
+/// tests end in it, a server never does.
+const LEFT_MS: u64 = 5 * 60_000;
+
 /// Whether the user may still be picking: several picks close together are one switch.
 pub fn settling(f: &Fold, due: &str) -> bool {
     let at = f.picked.as_ref().map_or(0, |p| p.at);
@@ -284,10 +295,13 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if stopped && f.switched {
         return Some("switch");
     }
-    // It said where it stands: the one picked goes on, once what it left running ended.
+    // It said where it stands: the one picked goes on, once what it left running ended. Commands
+    // still running past `LEFT_MS` are stopped by the switch; subagents are always waited for.
     if handed(f) {
+        let ended = last["ts"].as_u64().unwrap_or(0);
+        let waited = f.agents.is_empty() && now_ms().saturating_sub(ended) >= LEFT_MS;
         return match f.picked.is_some() {
-            true => (!busy(f) && !jobs(spec, f)).then_some("switch"),
+            true => (waited || !busy(f) && !jobs(spec, f)).then_some("switch"),
             false => Some("back"),
         };
     }
@@ -304,7 +318,9 @@ fn busy(f: &Fold) -> bool {
 }
 
 /// Commands its turns left running that a new child would stop with the old one: under it, or in a
-/// group its host ends. Its CLI may never have listed them, so `busy` can't see them.
+/// group its host ends. Its CLI may never have listed them, so `busy` can't see them. What
+/// `brigadier preview` runs is in neither and goes on past a renewal, so it never holds one up (on
+/// Windows it ends too if the old child has to be killed).
 fn jobs(spec: &Spec, f: &Fold) -> bool {
     if f.child.as_ref().is_none_or(|c| c.exited) {
         return false;
