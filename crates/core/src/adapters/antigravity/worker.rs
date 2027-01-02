@@ -324,10 +324,17 @@ pub(super) fn json_file(path: &Path) -> Result<Value, String> {
 /// Removes conversation `id` from the session's own agy folder, which agy's own `clean`, run on the
 /// account's, never sees.
 pub fn forget(spec: &Run, id: &str) {
-    if spec.dir.as_os_str().is_empty() || !plain(id) {
+    if !spec.dir.as_os_str().is_empty() {
+        let app = crate::os::unindexed(&spec.dir, "antigravity").join("antigravity-acp");
+        remove(&app, id);
+    }
+}
+
+/// Removes conversation `id`'s files from the agy folder `app`.
+pub(super) fn remove(app: &Path, id: &str) {
+    if !plain(id) {
         return;
     }
-    let app = crate::os::unindexed(&spec.dir, "antigravity").join("antigravity-acp");
     for file in [
         format!("conversations/{id}.db"),
         format!("conversations/{id}.db-wal"),

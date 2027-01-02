@@ -62,6 +62,18 @@ pub fn usage_env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
     env
 }
 
+/// Deletes conversation `id` with agy's own command.
+pub(super) fn clean(spec: &Run, exe: &Path, cwd: &Path, id: &str) {
+    let fallback = std::env::temp_dir();
+    let dir = if cwd.is_dir() { cwd } else { &fallback };
+    let mut cmd = brigadier_frames::spawn::windowless(exe);
+    cmd.args(["conversations", "clean", "-y", id])
+        .env_clear()
+        .envs(usage_env(spec, exe))
+        .current_dir(dir);
+    let _ = brigadier_frames::system::run(&mut cmd, 15);
+}
+
 /// The file `name` in agy's own folder of `home`: an isolated account's, else the computer's.
 pub(super) fn own(home: &Path, name: &str) -> Option<PathBuf> {
     ["antigravity-acp", "antigravity-cli"]

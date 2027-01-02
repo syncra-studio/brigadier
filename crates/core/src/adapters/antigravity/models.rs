@@ -106,7 +106,8 @@ pub fn check(spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
     })
 }
 
-/// Short-lived `agy acp` `initialize` + `session/new` (+ `session/close`).
+/// Short-lived `agy acp` `initialize` + `session/new` (+ `session/close`), its empty conversation
+/// deleted after: agy keeps a closed one on disk, and this runs every minute.
 /// Returns `Ok(None)` when unauthenticated (`-32000` / sign-in required).
 fn probe_acp(
     spec: &Run,
@@ -209,6 +210,14 @@ fn probe_acp(
         }
     };
     drop((stdin, child));
+    if let Ok(Some((_, opened))) = &res
+        && let Some(sid) = opened["sessionId"].as_str()
+    {
+        match &spec.account {
+            Some((_, home)) => super::worker::remove(&home.join("antigravity-acp"), sid),
+            None => super::control::clean(spec, exe, dir, sid),
+        }
+    }
     res
 }
 
