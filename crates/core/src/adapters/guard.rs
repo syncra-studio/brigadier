@@ -4,6 +4,7 @@
 
 pub mod asked;
 pub mod browser;
+mod credit;
 pub mod device;
 mod kills;
 pub mod line;
