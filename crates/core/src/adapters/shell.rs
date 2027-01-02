@@ -1,6 +1,6 @@
 //! Reading a shell command as a thread step, after the old app's rules [D48, D65].
 
-use brigadier_frames::commands::{basename, parts, unwrap_shell, words};
+use brigadier_frames::commands::{Part, basename, parts, unwrap_shell, words};
 
 /// The shell tools a CLI's calls, permission rules and hooks, and a skill's rules, name: one shape of
 /// input, a `command`. On Windows with no Git Bash, PowerShell is the only one.
@@ -14,7 +14,7 @@ pub const SHELL_TOOLS: [&str; 2] = ["Bash", "PowerShell"];
 pub fn shell_step(command: &str) -> (&'static str, String) {
     let command = unwrap_shell(command);
     // The thread's own `brigadier start|wait|queue|send|stop` is no row: its start, message or end has its own, as
-    // in the old thread [D47, D3044].
+    // in the old thread [D47, D3044]. One that goes on to work (`… && git merge x`) is that work's.
     let mut call = command.split_whitespace();
     if call
         .next()
@@ -22,6 +22,7 @@ pub fn shell_step(command: &str) -> (&'static str, String) {
         && call
             .next()
             .is_some_and(|sub| matches!(sub, "start" | "wait" | "queue" | "send" | "stop"))
+        && !parts(&command).iter().skip(1).any(part_works)
     {
         return ("", String::new());
     }
@@ -35,7 +36,7 @@ pub fn shell_step(command: &str) -> (&'static str, String) {
     // The first program that runs or edits says what the line does; else the first that reads, searches or lists.
     let mut first = None;
     for part in parts(&command) {
-        let words = words(&part.text);
+        let words = part_words(&part);
         let step = match step_of(program_words(&words), part.piped) {
             Some(("run", _)) => return ("run", command),
             Some(("edit", file)) => Some(("edit", file)),
@@ -64,50 +65,60 @@ pub fn shell_step(command: &str) -> (&'static str, String) {
 /// Whether a command does more than look or talk to a session: any of its programs runs or edits
 /// something, but for git's own look-ups and the `brigadier` commands that only talk or note.
 pub fn shell_works(command: &str) -> bool {
-    let looks = |words: &[String]| {
-        let mut rest = words.iter().skip(1).map(String::as_str);
-        let sub = loop {
-            match rest.next() {
-                Some("-C" | "-c") => _ = rest.next(),
-                Some(w) if w.starts_with('-') => {}
-                sub => break sub.unwrap_or(""),
-            }
-        };
-        match words.first().map(|w| basename(w)) {
-            Some("git") => matches!(
-                sub,
-                "status"
-                    | "diff"
-                    | "log"
-                    | "show"
-                    | "blame"
-                    | "rev-parse"
-                    | "rev-list"
-                    | "merge-base"
-            ),
-            // A worker it starts shows the turn by itself.
-            Some("brigadier") => matches!(
-                sub,
-                "start"
-                    | "wait"
-                    | "queue"
-                    | "send"
-                    | "stop"
-                    | "instructions"
-                    | "context"
-                    | "keep"
-                    | "suggest"
-            ),
-            _ => false,
+    crate::fold::runs::tests_or_builds(command) || parts(command).iter().any(part_works)
+}
+
+fn part_works(part: &Part) -> bool {
+    let words = part_words(part);
+    let words = program_words(&words);
+    let acts = matches!(step_of(words, part.piped), Some(("run" | "edit", _)));
+    !part.writes.is_empty() || acts && !looks(words)
+}
+
+fn looks(words: &[String]) -> bool {
+    let mut rest = words.iter().skip(1).map(String::as_str);
+    let sub = loop {
+        match rest.next() {
+            Some("-C" | "-c") => _ = rest.next(),
+            Some(w) if w.starts_with('-') => {}
+            sub => break sub.unwrap_or(""),
         }
     };
-    crate::fold::runs::tests_or_builds(command)
-        || parts(command).iter().any(|part| {
-            let words = words(&part.text);
-            let words = program_words(&words);
-            let acts = matches!(step_of(words, part.piped), Some(("run" | "edit", _)));
-            !part.writes.is_empty() || acts && !looks(words)
-        })
+    match words.first().map(|w| program(w)) {
+        Some("git") => matches!(
+            sub,
+            "status" | "diff" | "log" | "show" | "blame" | "rev-parse" | "rev-list" | "merge-base"
+        ),
+        // A worker it starts shows the turn by itself.
+        Some("brigadier") => matches!(
+            sub,
+            "start"
+                | "wait"
+                | "queue"
+                | "send"
+                | "stop"
+                | "instructions"
+                | "context"
+                | "keep"
+                | "suggest"
+        ),
+        _ => false,
+    }
+}
+
+/// A program's name, by any path to it.
+fn program(word: &str) -> &str {
+    basename(word).trim_end_matches(".exe")
+}
+
+/// A part's words. The backslashes of a Windows path to its program, unquoted, are no escapes.
+fn part_words(part: &Part) -> Vec<String> {
+    let text = part.text.trim_start();
+    let (program, rest) = text.split_at(text.find(char::is_whitespace).unwrap_or(text.len()));
+    match cfg!(windows) {
+        true => words(&(program.replace('\\', "/") + rest)),
+        false => words(text),
+    }
 }
 
 /// A program's words without what only wraps it: `FOO=1`, `sudo`, `env`, `time`, `nohup`, `timeout 30`.
@@ -138,7 +149,7 @@ fn patched(command: &str) -> Option<String> {
 /// One program's step and what it acts on (None: the whole command); None when it does nothing to
 /// speak of (`cd`, `echo`) or, `piped`, only filters what came before.
 fn step_of(words: &[String], piped: bool) -> Option<(&'static str, Option<String>)> {
-    let program = basename(words.first()?);
+    let program = program(words.first()?);
     let rest = || words.iter().skip(1).map(String::as_str);
     let args = || rest().filter(|w| !w.starts_with('-'));
     let path = rest()
