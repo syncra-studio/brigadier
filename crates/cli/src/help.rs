@@ -28,7 +28,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier rewind <id> <cid> --preview | rewind <id> <cid> --op OP [--restore | --undo]
        brigadier fork <id> --check <cid> | fork <id> --latest | fork <id> <new-id> --at <cid> [--where worktree|chat] [--fingerprint F] [--to B --model M [--effort E] [--fast]]
        brigadier stop <id> | recover <id> | archive <id>... [--check] | restore <id> | delete <id>... --check | delete <id> [--branch keep|delete] [--delete-in <repo>]... | owner <id> | up <id>... | quit
-       brigadier jobs <id> history | servers | stop <pid> <start_us> [--copy <data>]
+       brigadier jobs <id> history | stop <pid> <start_us> [--copy <data>]
        brigadier workers <id> [stop [<wid>...] | pause|resume <wid>] | peers <id> send <mid> | mockup <id> [<verb> <json>]
        brigadier level <id> [ask|auto|full] [--op OP] | overnight <id> on|off [--op OP] | queue <id> add <text> --qid Q [--at N] [--retry-of C] [--from F] [--origin O] [--parts JSON] [--to W | --shell] [--edited] [--draft JSON [--draft-rev R] [--chips <id,…>]] | move <qid> <to> | remove|edit <qid> | steer <qid> [--stops N] | restore | resume | background <command id>
        brigadier read <id> [--follow] [--hash] [--tail N] | audit <id> [--recall] [--json] [--handoff]
@@ -42,7 +42,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier computer ", computer_usage!(), "
        brigadier voice status|get|remove|transcribe <base64 clip>
        brigadier mods [list | install <id> | set <id> '<json>' | remove <id> | reveal <id>]
-       brigadier panel [width <px> | <session|@home…> [open on|off] [cards <summary,plan,files>|none] [device on|off] [view summary|plan|files|device]] | pins [add '<json>' | remove <id> | order <id>...]
+       brigadier pins [add '<json>' | remove <id> | order <id>...]
        brigadier host <id> view <n|owner/name#n> [kept] | host <id> files <n|owner/name#n> [kept] | host <id> list | host <id> search <query>... [--kept] [--after <cursor>] | host <id> runs <query>... [--kept] | host <id> run <run> [kept] | host <id> job-log <job> | host <id> rerun <run> <all|failed> | host <id> sides <n|owner/name#n> <path> | host <id> project <owner/name> | host <id> base (<id>: a session or a project)
        brigadier host <id>|@ (@: the Code Review page; ref = host/owner/name#n; (in): --text T, else stdin) view|files <ref> [kept] | search <query>... [--as <login>] (@ only) | scopes (@ only) | users <ref> <text> | stack|generated <ref> | comment <ref> (in) | comment-edit <ref> <node> (in) | comment-delete <ref> <node> | react <ref> <node> <content> on|off | edit <ref> --title T | --body (in) | reply <ref> <thread> (in) | resolve|unresolve <ref> <thread> | viewed|unviewed <ref> <path> | pending <ref> <path> <line> LEFT|RIGHT [<start>] (in) | review <ref> approve|comment|changes (in) | review-discard <ref>
        brigadier host <id>|@ reviewers <ref> add|remove|rerequest <login|org/team>... | merge <ref> squash|merge|rebase --head <sha> | automerge <ref> on <method> | off | close|reopen|draft|ready <ref> | host <session> create [--branch NEW] [--commit] [--title T] [--message M] [--draft] [--base B] [--head H] | attach|detach <ref> | compare <base> <head>

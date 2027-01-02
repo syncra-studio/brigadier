@@ -11,11 +11,11 @@ import { Plus, Spinner } from "../icons";
 import { DeviceCode } from "../onboarding/agents";
 import { errorText } from "../onboarding/api";
 import { type AddFirst, AddDialog, type Draft, draftOf, InstallDialog, StartDialog } from "./plugins-dialogs";
-import { type Item, type Kind, matches, type Plugins, type usePlugins } from "./plugins";
+import { type Item, type Kind, matches, type Plugins, usePlugins } from "./plugins";
 import { firstOf, Loading, useOpenLists } from "./plugins-browse";
-import { glide, inSight } from "./plugins-glide";
+import { inSight } from "./plugins-glide";
 import { ModRows } from "./plugins-integrations";
-import { type Show, sheet } from "./plugins-nav";
+import { type At, pluginsAt, pluginsRoute, type Show, toBrowse } from "./plugins-nav";
 import { AddOwn, ownDraft } from "./plugins-own";
 import { Mark, type Place, Row } from "./plugins-row";
 import { SearchBar } from "./plugins-search";
@@ -23,6 +23,7 @@ import { entryThing, fits, foundThing, holds, justWords, KIND, needsYou, type Ow
 import { Tray } from "./plugins-tray";
 import { ViewDialog } from "./plugins-view";
 import { useYours } from "./plugins-yours";
+import { settingsAt, settingsPageOf } from "./shell";
 import { PLUGINS_LINE, removeLine } from "../../../shared/plugins";
 
 const GRID = "grid grid-flow-row-dense grid-cols-1 gap-x-2";
@@ -39,9 +40,16 @@ type Asking =
   | { type: "reach"; thing: Thing }
   | { type: "read"; key: string; title: string; kind: Kind; at?: string };
 
-/** Plugins, one page: what the user has, and what they can add, under one search and one filter. */
-export function PluginsPage({ value, mods, onMods, error, offline, marks, actions, modActions }: ReturnType<typeof usePlugins>) {
-  const { detail, show, browse } = sheet.use();
+/** Settings' Plugins page. */
+export const PluginsSettings = ({ route }: { route: string }) => <PluginsPage route={route} {...usePlugins()} />;
+
+/** Plugins at `route`, one page: what the user has, and what they can add, under one search and one filter. */
+function PluginsPage({ route, value, mods, onMods, error, offline, marks, actions, modActions }: { route: string } & ReturnType<typeof usePlugins>) {
+  // What the address asks for; a change made here shows at once, ahead of its address.
+  const [at, setAt] = useState({ route, ...pluginsAt(route)! });
+  if (at.route !== route) setAt({ route, ...pluginsAt(route)! });
+  const { detail, show } = at;
+  const browse = toBrowse.use();
   const yours = useYours(value, actions);
   const { shown, busy, failed, setFailed } = yours;
   const [query, setQuery] = useState("");
@@ -50,7 +58,13 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
   const [asking, setAsking] = useState<Asking | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const shelf = useRef<HTMLElement>(null);
-  const patch = (change: Partial<ReturnType<typeof sheet.get>>) => sheet.set({ ...sheet.get(), ...change });
+  const go = (change: Partial<At>) => {
+    const now = pluginsAt(settingsPageOf(location.hash));
+    // An add or a removal that ends once the user has gone elsewhere takes them nowhere.
+    if (!now) return;
+    setAt((last) => ({ ...last, ...now, ...change }));
+    location.hash = settingsAt(pluginsRoute({ ...now, ...change }));
+  };
 
   const asked = query.trim();
   const labels = Object.keys(marks);
@@ -71,7 +85,7 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
   const opened = [...mine, ...fresh, ...wider, ...(pasted ? [pasted] : [])].find((each) => each.id === detail || each.items.some((item) => item.key === detail) || (each.entry && `catalog:${each.entry.id}` === detail));
   const open = opened?.id ?? detail;
   const own_ = useRef<string | null>(null);
-  const setOpen = (id: string | null) => ((own_.current = id), patch({ detail: id }));
+  const setOpen = (id: string | null) => ((own_.current = id), go({ detail: id }));
   const toggle = (id: string) => setOpen(open === id ? null : id);
 
   // Opened from elsewhere (⌘K, a pin, the composer): the row, or Browse, comes into view.
@@ -82,7 +96,7 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
     else if (detail && detail !== own_.current) page.current?.querySelector(`[data-row="${CSS.escape(open!)}"]`)?.scrollIntoView({ block: "start" });
     if (detail !== own_.current) setQuery("");
     own_.current = detail;
-    if (browse) patch({ browse: false });
+    if (browse) toBrowse.set(false);
   }, [ready, detail, browse]);
 
   const signIn = (item: Item, thing: Thing) => (item.sign_in === "brigadier" ? yours.signIn(item, () => setOpen(thing.id)) : setOpen(thing.id));
@@ -242,8 +256,8 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
   const close = () => setAsking(null);
 
   return (
-    <div ref={page} data-rows inert={offline} className={cx("@container isolate -me-11 flex min-h-0 flex-1 flex-col scroll-gutter overflow-y-auto pb-8", offline && "opacity-disabled")}>
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 sheet-inset pt-7">
+    <div ref={page} data-rows inert={offline} className={cx("@container isolate flex min-h-0 flex-1 flex-col scroll-gutter overflow-y-auto pb-8", offline && "opacity-disabled")}>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 plugins-inset pt-7">
         <div className="flex flex-col gap-1">
           <h1 className="text-page-title font-medium">Plugins</h1>
           <p className="text-sm text-quiet-foreground">{PLUGINS_LINE}</p>
@@ -258,10 +272,10 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
         query={query}
         onQuery={(next) => (setQuery(next), setOpen(null))}
         show={show}
-        onShow={(next: Show) => ((own_.current = null), patch({ show: next, detail: null }))}
+        onShow={(next: Show) => ((own_.current = null), go({ show: next, detail: null }))}
         onEnter={() => setOpen((mineShown[0] ?? pasted ?? newShown[0] ?? wider[0])?.id ?? (modsShown[0] ? `mod:${modsShown[0].id}` : null))}
       />
-      <div className="flex flex-col gap-9 sheet-inset pt-3">
+      <div className="flex flex-col gap-9 plugins-inset pt-3">
         {!shown ? (
           error ? (
             <ErrorLine error={error} className="py-6" />
@@ -290,7 +304,7 @@ export function PluginsPage({ value, mods, onMods, error, offline, marks, action
                   {rest.length > 0 && <div className={cx(GRID, rest.length > 1 && TWO, "p-2")}>{rest.map(mineRow)}</div>}
                   {!asked && mineShown.length === 0 && <p className="px-5 py-6 text-label text-quiet-foreground">You have no {show === "all" || show === "plugin" ? "plugins" : `${KIND[show].toLowerCase()}s on their own`} yet. Add one below.</p>}
                   {(show === "skill" || show === "server") && !asked && inside > 0 && (
-                    <button type="button" onClick={() => patch({ show: "plugin", detail: null })} className="w-full cursor-pointer border-t border-divider px-5 py-3 text-start text-xs text-quiet-foreground hover:text-foreground focus-visible:focus-ring">
+                    <button type="button" onClick={() => go({ show: "plugin", detail: null })} className="w-full cursor-pointer border-t border-divider px-5 py-3 text-start text-xs text-quiet-foreground hover:text-foreground focus-visible:focus-ring">
                       {inside} more {inside === 1 ? "is" : "are"} inside your plugins. <span className="text-foreground">Show plugins</span>
                     </button>
                   )}

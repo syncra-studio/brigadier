@@ -3,18 +3,17 @@ import type { DragEvent } from "react";
 import { PULL_PREFS } from "../../../shared/live-folders";
 import { type Pin, type Place, findPin, newPinId } from "../../../shared/pins";
 import { view } from "../daemon";
-import { FOLDER_DRAG, heldFolder } from "./drop";
+import { FOLDER_DRAG, heldFolder, leaveGroup } from "./drop";
 import { spaceHere } from "./here";
 import { materializeAutoPulls } from "./live-pulls";
 import { land } from "./motion";
 import { orderPins, pinPlace, unpin } from "./pin-store";
-import { held, ROW_DRAG } from "./row";
+import { held, PIN_DRAG, ROW_DRAG } from "./row";
 import { moveFolder, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 
 // The favorites grid's drags (pins.tsx's tiles): a tile moved, a chat or live folder brought in, one taken out.
 
-const PIN_DRAG = "application/x-brigadier-pin";
 // The tiles that stand for something in a space, which a drag out of the grid onto its list stops being favorites.
 const OUT = new Set<Pin["kind"]>(["session", "folder"]);
 /** The tile held while it can be dragged out: its pin's id, else "", its row in the space showing, and folder id if a live folder. */
@@ -33,8 +32,8 @@ export const pinOut = {
     const here = spaceHere();
     if (heldPin.folder && here) {
       const folder = view.folders?.find((each) => each.id === heldPin.folder);
-      if (folder?.live?.kind === "pulls" && folder.space !== here) {
-        void moveFolder(folder.id, { space: here, project: null, parent: null, place: Date.now() });
+      if (folder?.live.kind === "pulls" && folder.space !== here) {
+        void moveFolder(folder.id, { space: here, project: null, place: Date.now() });
       }
     }
     unpin(heldPin.id);
@@ -52,7 +51,7 @@ export const pinOut = {
 export function usePinDrag(pins: Pin[]) {
   const spaces = useSpaces();
 
-  // What's held, as a place a tile could stand for. Plain folders and projects never become tiles.
+  // What's held, as a place a tile could stand for. A project never becomes a tile.
   const heldPlace = (types: readonly string[]): Place | null => {
     if (types.includes(ROW_DRAG)) {
       const row = view.rows?.find((each) => each.id === held.id);
@@ -60,13 +59,13 @@ export function usePinDrag(pins: Pin[]) {
     }
     if (types.includes(FOLDER_DRAG)) {
       if (heldFolder.autoSpace) return { kind: "folder", folder: heldFolder.id, label: "Pull requests" };
-      const folder = spaces.folders.find((each) => each.id === heldFolder.id && each.live);
+      const folder = spaces.folders.find((each) => each.id === heldFolder.id);
       return folder ? { kind: "folder", folder: folder.id, label: folder.name } : null;
     }
     return null;
   };
 
-  return useTileDrag(
+  const drag = useTileDrag(
     pins,
     PIN_DRAG,
     (ids, brought) => {
@@ -95,10 +94,17 @@ export function usePinDrag(pins: Pin[]) {
       leaves: (pin) => OUT.has(pin.kind),
       hold: (pin) => {
         heldPin.id = pin && OUT.has(pin.kind) ? pin.id : "";
+        held.id = pin?.kind === "session" ? pin.session : "";
         heldPin.folder = pin?.kind === "folder" ? pin.folder : "";
         const row = pin?.kind === "session" ? `[data-row-id="${CSS.escape(pin.session)}"]` : pin?.kind === "folder" ? `[data-folder-id="${CSS.escape(pin.folder)}"] [data-nav-row]` : "";
         heldPin.home = row && `[data-sidebar="sidebar"] [data-space-active] ${row}`;
       },
     },
   );
+  const onDrop = (event: DragEvent) => {
+    drag.zone.onDrop(event);
+    // A chat leaves its group, its tile new or there already.
+    leaveGroup(event.dataTransfer.getData(ROW_DRAG));
+  };
+  return { ...drag, zone: { ...drag.zone, onDrop } };
 }

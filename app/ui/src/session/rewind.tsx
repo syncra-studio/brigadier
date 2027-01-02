@@ -4,7 +4,7 @@ import { Dialog, DialogContent } from "../components/dialog";
 import { RewindContext, RewindForm } from "../components/thread/rewind";
 import { previewOf, redoneWords, rewindBlocked, REWIND_WORDS, type RewindPreview, rewoundWords, why } from "../../../shared/session/rewind";
 import { showToast, toastManager } from "../components/toast";
-import { threadSource, useRow } from "../daemon";
+import { threadOf, useRow } from "../daemon";
 import type { Source } from "../thread/thread";
 import { type ComposerRow, daemonRun, type Runner } from "./composer";
 import { putBack } from "./side";
@@ -41,7 +41,7 @@ function RewindDialog({ asking, onKeep, onRestore, onCancel }: { asking: Asking 
 }
 
 /** The session's rewind [D384]: what its messages offer, the confirmation, and the rows dimmed until Rust's thread comes back. */
-export function RewindProvider({ id, row, offline, children, run = daemonRun, source = threadSource }: { id: string; row: ComposerRow | undefined; offline: boolean; children: ReactNode; run?: Runner; source?: Source }) {
+export function RewindProvider({ id, row, offline, children, run = daemonRun, source = threadOf(id) }: { id: string; row: ComposerRow | undefined; offline: boolean; children: ReactNode; run?: Runner; source?: Source }) {
   // Subscribe only to rewind points (and the rewound item while a rewind is running) so streaming tokens never bust LineRow memoization.
   const points = useSyncExternalStore(source.subscribe, () => source.get()?.rewind?.join(" ") ?? "");
   const [asking, setAsking] = useState<Asking | null>(null);

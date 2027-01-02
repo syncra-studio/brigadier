@@ -310,7 +310,7 @@ export function LivePullsEditor() {
 
   const create = () => {
     const label = name.trim() || "Pull requests";
-    void newFolder({ space: target.space, project: null, parent: null, place: Date.now() }, [], { name: label, live: { kind: "pulls" }, prefs: draft });
+    void newFolder({ space: target.space, project: null, place: Date.now() }, { name: label, live: { kind: "pulls" }, prefs: draft });
     close();
   };
 

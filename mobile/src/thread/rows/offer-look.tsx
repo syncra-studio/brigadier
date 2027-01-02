@@ -4,10 +4,10 @@ import { Image, type ImageSourcePropType, StyleSheet, View } from "react-native"
 import Svg, { Path } from "react-native-svg";
 import { BRAND_MARKS, brandOf } from "../../../../app/shared/brands";
 import type { Offer } from "../../../../app/shared/offer";
-import { Cursor, Globe, Grid, type IconProps, Lightbulb, Mcp, Moon, Phone, Plug, ToolsSkills } from "../../../../app/ui/src/icons";
+import { Cursor, Globe, Grid, type IconProps, Lightbulb, Mcp, Moon, Phone, Plug, StickyNote, ToolsSkills } from "../../../../app/ui/src/icons";
 import { Mic } from "../../../../app/ui/src/icons/browser";
-import { ClockFilled, PluginFilled, StickyNoteFilled } from "../../../../app/ui/src/icons/pins";
-import { PullRequestOpen } from "../../../../app/ui/src/icons/source";
+import { PluginFilled } from "../../../../app/ui/src/icons/pins";
+import { Clock, PullRequestOpen } from "../../../../app/ui/src/icons/source";
 import { Sparkle } from "../../../../app/ui/src/icons/thread";
 import { COMMAND_TONES } from "../../compose/KindIcons";
 import { fromBase64 } from "../../link";
@@ -32,8 +32,8 @@ const LOOKS: Record<string, Look> = {
   pin: BROWSER,
   peek: BROWSER,
   extension: [PluginFilled, color.groupPurple!],
-  schedule: [ClockFilled, color.groupTeal!],
-  note: [StickyNoteFilled, color.groupYellow!],
+  schedule: [Clock, color.groupTeal!],
+  note: [StickyNote, color.groupYellow!],
   folder: [PullRequestOpen, color.groupPink!],
   awake: [Lightbulb, color.groupGrey!],
   overnight: [Moon, color.groupGrey!],

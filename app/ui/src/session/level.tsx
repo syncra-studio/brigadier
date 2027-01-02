@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { type PermissionLevel, PermissionPicker } from "../components/composer/pickers";
+import { useResting } from "../daemon";
 import { errorText, run } from "../onboarding/api";
 import { levelsOf, listOf } from "./model";
 import { modelScope } from "../../../shared/session/model";
@@ -48,11 +49,13 @@ export const askLevel = new EventTarget();
 export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefined }) {
   const { pending, setPending, undo, took } = usePending<{ id: string; op: string; level: PermissionLevel }>(id, row?.level_op);
   const [asked, setAsked] = useState(0);
+  const resting = useResting();
   useEffect(() => {
+    if (resting) return;
     const ask = () => setAsked((n) => n + 1);
     askLevel.addEventListener("ask", ask);
     return () => askLevel.removeEventListener("ask", ask);
-  }, []);
+  }, [resting]);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
 

@@ -4,24 +4,27 @@ import { Grid } from "../icons/tab";
 import { store } from "../onboarding/api";
 import { openSettingsRoute } from "./shell";
 
-/* What the Plugins sheet shows: open, its filter, the row opened in it, and whether it was asked for its Browse, which
- * the composer's Browse and add does. */
+/* Plugins' addresses, and its extensions' looks. */
 
 /** The one filter: everything, or one kind of it. */
 export type Show = "all" | "plugin" | "skill" | "server";
+const SHOWS: readonly string[] = ["plugin", "skill", "server"];
+/** What Plugins shows: its filter, and the row open in it. */
+export type At = { show: Show; detail: string | null };
 
-export const sheet = store<{ open: boolean; detail: string | null; show: Show; browse: boolean }>({ open: false, detail: null, show: "all", browse: false });
-
-/** Opens the sheet at a `plugins/<detail>` route, that row open and in view; `at` "catalog" brings Browse into view. */
-export function openExtensionsSheet(route: string, at?: string, show: Show = "all"): void {
-  const detail = route.startsWith("plugins/") ? decodeURIComponent(route.slice("plugins/".length)) : null;
-  sheet.set({ open: true, detail, show, browse: at === "catalog" });
+/** What Plugins shows at Settings' `route`, `plugins/<filter>/<row>` with either left out; null on any other page. */
+export function pluginsAt(route: string | null): At | null {
+  const [page, ...rest] = (route ?? "").split("/");
+  if (page !== "plugins") return null;
+  const show = SHOWS.includes(rest[0]!) ? (rest.shift() as Show) : "all";
+  return { show, detail: rest.map(decodeURIComponent).join("/") || null };
 }
+export const pluginsRoute = ({ show = "all", detail = null }: Partial<At>): string => ["plugins", ...(show === "all" ? [] : [show]), ...(detail === null ? [] : [encodeURIComponent(detail)])].join("/");
 
-/** Opens the Plugins sheet, on Browse where asked: in the main window, brought forward from a device's. */
-export function openExtensions(at?: "catalog"): void {
-  openSettingsRoute("plugins", undefined, at);
-}
+/** Asked to show its Browse, till it has come into view. */
+export const toBrowse = store(false);
+/** Opens Plugins as `at` has it, or on Browse: in the main window, brought forward from a device's. */
+export const openExtensions = (at: Partial<At> | "browse" = {}): void => (at === "browse" ? openSettingsRoute("plugins", undefined, at) : openSettingsRoute(pluginsRoute(at)));
 
 const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
   mockups: { icon: Grid, tone: "bg-group-pink" },

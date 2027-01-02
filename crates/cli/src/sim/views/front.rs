@@ -1,10 +1,10 @@
-//! The Devices panel follows its chat's agent: the device it takes hold of comes to the front.
+//! The Simulators tab follows its chat's agent: the device it takes hold of comes to the front.
 
 use super::{FILE, keep, read};
 use crate::sim::lock;
 use std::path::Path;
 
-/// `session`'s agent took hold of `device`: it comes to the front of the panel, added if it has no
+/// `session`'s agent took hold of `device`: it comes to the front of the tab, added if it has no
 /// view in this chat, unless the owner has taken the front one over. A picture in picture or window
 /// is in sight already. Whether it's in sight now.
 pub(in crate::sim) fn front(data: &Path, session: &str, device: &str) -> bool {

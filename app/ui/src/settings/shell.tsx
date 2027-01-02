@@ -1,37 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
-import { Sheet } from "../components/dialog";
 import { EmptyState } from "../components/empty-state";
 import { NavBadge, NavList, NavRow, NavSection } from "../components/nav";
-import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
+import { useProfiles } from "../browser/profiles";
+import { ArrowLeft, MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { foundIn, SEARCH_WORDS } from "../../../shared/settings-search";
 import { openFeedback } from "../feedback/state";
-import { store } from "../onboarding/api";
+import { useAgents } from "../onboarding/api";
+import { Crumbs } from "../settings-panel/parts";
+import { stepBack } from "../settings-panel/store";
+import { closeSheets } from "../shell/close-sheets";
 import { matches } from "../shortcuts";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
-import { openExtensionsSheet, sheet } from "./plugins-nav";
-import { Visits } from "./visits";
+import { pluginsAt, pluginsRoute, type Show, toBrowse } from "./plugins-nav";
 
 /*
- * Settings, a large glass sheet over whatever is open, as Plugins (owner, 2026-12-15): its nav at the left (a search
- * over every row, then the pages in their groups), the page at the right. A link to a page is `#settings/<page>`,
- * `#settings/providers/<agent>` for an agent's; the app's own place under it never changes.
+ * Settings, a page in the main area as a space's settings are (settings-panel/store.ts has its address and the way out):
+ * its breadcrumb on top, the page under it, and its nav (a search over every row, then the pages in their groups) in the
+ * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Plugins'
+ * filters and rows have theirs under `#settings/plugins` (plugins-nav.tsx).
  */
 
 const PREFIX = "#settings/";
 export const settingsPageOf = (hash: string): string | null => (hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : hash === "#settings" ? "general" : null);
 
-/** Settings: open, and the route after `#settings/` it shows. */
-export const dialog = store<{ open: boolean; route: string }>({ open: false, route: "general" });
-export const settingsOpen = (): boolean => dialog.get().open;
-/** Out of the way of something the app itself is to show (a chat, the tour, the feedback bar). */
-export const closeSettings = (): void => dialog.set({ ...dialog.get(), open: false });
-
-// A device's own window has neither this sheet nor Plugins': it asks the main window for them.
+// A device's own window has none of these pages: it asks the main window for them.
 const deviceWindow = new URLSearchParams(location.search).has("device");
 
 // What opens over a page when asked: Browser's or the Vault's dialog.
@@ -40,25 +37,23 @@ const over: Record<string, (view: string) => void> = {
   vault: (view) => setVaultModal(view as VaultModal),
 };
 
-// Plugins' old Settings pages, now the sheet's.
+// Plugins' old Settings pages, now rows of its own.
 const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" };
+/** The address `route` is at now. */
+export const settingsAt = (route: string): string => PREFIX + (MODS[route] ? pluginsRoute({ detail: MODS[route] }) : route);
 
 /**
- * Settings at `route`, with `view` over it, or Plugins' sheet for `plugins`, one in the other's place: here, or in the
- * front main window from a device's window, or with `forward`.
+ * Settings at `route`, or Plugins for `plugins`, with `view` over it: here, or in the front main window from a device's
+ * window, or with `forward`.
  */
 export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
-  if (MODS[route]) route = `plugins/${encodeURIComponent(MODS[route])}`;
   // Import is a dialog over Browser, never a place Back returns to.
   if (route === "browser/import" || route === "browserImport") [route, view] = ["browser", "import"];
   if (deviceWindow || forward) return toApp("settings", route, row ?? "", view ?? "");
-  if (route.split("/")[0] === "plugins") {
-    closeSettings();
-    return openExtensionsSheet(route, view);
-  }
-  if (sheet.get().open) sheet.set({ ...sheet.get(), open: false });
+  closeSheets();
   if (view) over[route.split("/")[0]!]?.(view);
-  dialog.set({ open: true, route });
+  toBrowse.set(view === "browse");
+  window.location.hash = settingsAt(route);
   if (row) reveal(row);
 }
 
@@ -113,8 +108,11 @@ function reveal(label: string): void {
 
 const openResult = ({ page, row }: SettingsSearchResult) => openSettings(page.id, row?.label, row?.detail);
 
-/** Settings' nav: its title, Back and Forward, the search, then the pages; typing lists the rows found. */
-export function SettingsNav({ current }: { current: string }) {
+/** What scrolls a list, in the sidebar as the sessions do. */
+const LIST_SCROLLER = "scroll-edge-fade edge-fade-settings-nav hide-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-1 pb-3.5";
+
+/** Settings' nav: the search, then the pages; typing lists the rows found. */
+function SettingsNav({ current }: { current: string }) {
   usePinsFromRust();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -126,10 +124,6 @@ export function SettingsNav({ current }: { current: string }) {
   };
   return (
     <>
-      <div className="flex shrink-0 items-center justify-between ps-2">
-        <h2 className="text-nav-title font-semibold">Settings</h2>
-        <Visits />
-      </div>
       <div className="flex shrink-0">
         <label data-slot="settings-search" className="flex h-nav-search min-w-0 flex-1 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
           <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
@@ -174,8 +168,7 @@ export function SettingsNav({ current }: { current: string }) {
           )}
         </label>
       </div>
-      {/* The scrollbar keeps its room, as the sessions' list's. */}
-      <div className="scroll-edge-fade edge-fade-settings-nav scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-1 pb-2">
+      <div className={LIST_SCROLLER}>
         {results ? (
           results.length === 0 ? (
             <EmptyState title={SEARCH_WORDS.none} />
@@ -211,7 +204,7 @@ export function SettingsNav({ current }: { current: string }) {
                         </NavRow>
                       </ContextMenuTrigger>
                       <ContextMenuContent>
-                        <PinMenuItem place={{ kind: "settings", route: page.id, label: page.label }} />
+                        <PinMenuItem place={page.id === "plugins" ? { kind: "page", page: "extensions" } : { kind: "settings", route: page.id, label: page.label }} />
                       </ContextMenuContent>
                     </ContextMenu>
                 ))}
@@ -224,33 +217,58 @@ export function SettingsNav({ current }: { current: string }) {
   );
 }
 
-/** The page beside the nav. */
-export function SettingsView({ page }: { page: string }) {
-  const Page = settingsPage(page).component;
-  const detail = page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
+/** Settings' list in the app's sidebar, in place of the sessions, under the way out. */
+export function AppNav({ route }: { route: string }) {
   return (
-    <main className="page-card flex-1">
-      <Page key={page} detail={detail} />
+    <nav aria-label="Settings" className="sidebar-column flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+        <NavRow className="shrink-0" onClick={stepBack}>
+          <ArrowLeft aria-hidden className="text-muted-foreground" />
+          Back
+        </NavRow>
+        <SettingsNav current={route} />
+      </div>
+    </nav>
+  );
+}
+
+/** A page under its breadcrumb; `list` beside it, or over it in a narrow window, where there's no sidebar to have it. */
+export function SettingsFrame({ list, children, ...crumbs }: ComponentProps<typeof Crumbs> & { list?: ReactNode; children: ReactNode }) {
+  return (
+    <main aria-label={crumbs.title} className="@container flex min-h-0 flex-1 flex-col">
+      <div className="settings-top shrink-0 px-4.5">
+        <Crumbs {...crumbs} />
+      </div>
+      <div className="settings-split flex min-h-0 flex-1 flex-col">
+        {list && (
+          <nav aria-label={crumbs.title} className="flex max-h-2/5 shrink-0 flex-col gap-2 border-divider px-2.5 pb-2.5">
+            {list}
+          </nav>
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      </div>
     </main>
   );
 }
 
-/** Settings' sheet, mounted once beside the app. */
-export function SettingsSheet() {
-  const { open, route } = dialog.use();
-  // Going elsewhere (the commander, a notice) leaves the sheet behind, as Plugins' does.
-  useEffect(() => {
-    addEventListener("hashchange", closeSettings);
-    return () => removeEventListener("hashchange", closeSettings);
-  }, []);
+/** Plugins' filter as its breadcrumb's last step. */
+const SHOW_STEPS: Record<Show, string | undefined> = { all: undefined, plugin: "Plugins only", skill: "Skills", server: "Servers" };
+
+/** Settings at `route`, filling the main area; `listed`: its list beside it. */
+export function AppSettings({ route, listed = false }: { route: string; listed?: boolean }) {
+  const { id, label, component: Page } = settingsPage(route);
+  const detail = route.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
+  const { list: agents } = useAgents();
+  const profiles = useProfiles();
+  const plugins = pluginsAt(route);
+  // An agent's or a browser profile's own page, by its name.
+  const inside = plugins
+    ? SHOW_STEPS[plugins.show]
+    : id === "providers" ? agents?.find((each) => each.name === detail)?.label : id === "browser" ? profiles.find((each) => `profile/${each.id}` === detail)?.name : undefined;
   return (
-    <Sheet open={open} onClose={closeSettings} title="Settings">
-      <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings" className="page-card w-62 shrink-0 gap-2 px-2 pt-2 pb-3">
-          <SettingsNav current={route} />
-        </nav>
-        <SettingsView page={route} />
-      </div>
-    </Sheet>
+    <SettingsFrame title="Settings" steps={inside ? [{ name: label, onOpen: () => openSettings(id) }, { name: inside }] : [{ name: label }]} list={listed && <SettingsNav current={route} />}>
+      {/* Plugins stays as its filter and its open row change its address. */}
+      <Page key={plugins ? id : route} route={route} detail={detail} />
+    </SettingsFrame>
   );
 }

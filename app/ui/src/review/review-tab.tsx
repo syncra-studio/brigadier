@@ -21,6 +21,8 @@ import { askedScope, type DiffComment, type FileContents, type PatchContents, ty
 
 type ReviewTabProps = {
   scope: ReviewScope;
+  /** Its tab's. */
+  id?: string;
   /** None where the scope is fixed (a PR's Files changed): no scope menu then. */
   onScope?: (scope: ReviewScope) => void;
   /** The scope's file list with counts; null until it first arrives. */
@@ -60,14 +62,19 @@ const SCOPES: { value: ReviewScope; label: (base: string | null) => string }[] =
   { value: "branch", label: branchSince },
 ];
 
+/** What's folded and opened in each Review tab, by its tab: drawn anew, its diffs are as they were left. */
+const folds = new Map<string | undefined, { folded: ReadonlySet<string>; opened: ReadonlySet<string> }>();
+
 export function ReviewTab(props: ReviewTabProps) {
   const { scope, review, contents, error, loading, connected, target } = props;
   // How diffs are drawn, kept while the app runs (the old review options).
   const [wrap, setWrap] = useKept("review-wrap");
   const [split, setSplit] = useKept("review-split");
   // A large file starts folded until opened; any other only once folded.
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set(target ? [target] : []));
+  const last = folds.get(props.id);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(last?.folded ?? new Set());
+  const [opened, setOpened] = useState<ReadonlySet<string>>(last?.opened ?? new Set(target ? [target] : []));
+  useEffect(() => void folds.set(props.id, { folded, opened }), [folded, opened]);
   // The file list is the one click down to each diff (D1188, D1242).
   useEffect(() => {
     if (!target) return;

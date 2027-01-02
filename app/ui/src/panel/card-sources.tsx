@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, MenuRow } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
-import { threadSource } from "../daemon";
+import { threadOf } from "../daemon";
 import { Link, Mcp, Paperclip, Plus, ToolsSkills, X } from "../icons";
 import { Plugin } from "../icons/settings";
 import { run, store } from "../onboarding/api";
@@ -82,9 +82,9 @@ function ReplySources({ owner, sources }: { owner: string; sources: readonly Pag
  * composer) or attaches files through the composer's own attach. None when there's nothing to list.
  */
 export function SourcesCard({ owner }: { owner: string }) {
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
-  const items = session?.id === owner ? session.items : NONE;
-  const turns = session?.id === owner ? session.turns : NO_TURNS;
+  const session = useSyncExternalStore(threadOf(owner).subscribe, threadOf(owner).get);
+  const items = session?.items ?? NONE;
+  const turns = session?.turns ?? NO_TURNS;
   const { cited, others, plugins: called } = useMemo(() => sourcesOf(items, turns), [items, turns]);
   const focus = focused.use();
   const [plugins, setPlugins] = useState<PluginItem[] | "error" | null>(null);

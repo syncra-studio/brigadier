@@ -10,10 +10,10 @@ import { DialogFooter } from "../components/dialog";
 import { SettingsCard } from "../components/settings-card";
 import { useDaemon } from "../daemon";
 import { Check, X } from "../icons";
+import { closePanel, isOpen } from "../settings-panel/store";
 import { hashOf, selectTab } from "../shell/tab-store";
 import { FlowHeader } from "./browser-import-cards";
 import { KINDS } from "./browser-import-kinds";
-import { closeSettings } from "./shell";
 import { Primary } from "./vault-modals";
 
 const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
@@ -273,10 +273,11 @@ export function ProfileImportResults({
     if (!target) return;
     void pickSiteProfile(target.url, profileId);
     onDone();
-    closeSettings();
     void (async () => {
       if (target.kind === "peek") {
         const { account, space, project, projectOf } = target;
+        // Over what it was open over, not Settings.
+        if (isOpen()) closePanel();
         openPeek(target.url, target.owner, target.among, { account, space, project, projectOf, profile: profileId });
       } else {
         await reopenTabOnProfile(target.owner, target.id, profileId, target.url);

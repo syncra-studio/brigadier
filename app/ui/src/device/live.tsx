@@ -9,7 +9,6 @@ import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
-import { own } from "../shell/tab-store";
 import { edgeOf, h264Frames, placed, sizeOf, take, turnWindow, unturn, usePainter, type Picture } from "./picture";
 import { fallBack, nativeService, sized, streamed, useNativeScreen, whenReady } from "./native";
 import type { Shape } from "./frame";
@@ -29,18 +28,17 @@ import { around, bringBack, closeTab, expectRecording, heardPush, setHolder, set
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
 
-/** Devices picked or added shut down in the panel, to boot once their card shows. */
+/** Devices picked or added shut down, to boot once their card shows. */
 export const bootOnShow = new Set<string>();
 
 const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cause.message : cause), { tone: "error" });
 
 /**
- * A device, live, in a session's panel, PiP, or detached window. `active` false (hidden tab, closed panel) stops the stream.
+ * A device, live, in a session's Simulators tab, PiP, or detached window. `active` false (hidden tab) stops the stream.
  */
-export function DeviceView({ owner, id, place = "panel", active = true, onExpand }: { owner?: string; id?: string; place?: Place; active?: boolean; onExpand?: () => void }) {
+export function DeviceView({ owner, id, place = "panel", active = true }: { owner?: string; id?: string; place?: Place; active?: boolean }) {
   const { daemon, rows } = useDaemon();
-  const { views, session } = useViews();
-  const sessionKey = owner ? own(owner) : session;
+  const { views, session: sessionKey } = useViews(owner);
   const shownPage = useShown();
   const [took] = useState(() => take(id));
   const [size, setSize] = useState<{ w: number; h: number } | undefined>(took && sizeOf(took.picture));
@@ -336,7 +334,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
     });
   };
   const bootThere = (id: string) => (place === "window" ? boot(id) : void bootOnShow.add(id));
-  // Picked from the panel's "+" while shut down: it boots as it shows, as the picker's Available does.
+  // Picked from the picker while shut down: it boots as it shows, as the picker's Available does.
   useEffect(() => {
     if (device && bootOnShow.delete(device.id) && !device.booted && !device.booting) boot(device.id);
   }, [device?.id, device?.booted, device?.booting]);
@@ -347,7 +345,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
     return (
       <div className="m-auto flex flex-col items-center">
         <EmptyState variant="centered" icon={Phone} title={W.gone} detail={W.goneLine} />
-        <Button size="sm" variant="soft" onClick={() => closeTab(id)}>
+        <Button size="sm" variant="soft" onClick={() => closeTab(id, sessionKey)}>
           {W.close}
         </Button>
       </div>
@@ -374,7 +372,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
               : state;
   const action =
     shownState.kind === "elsewhere"
-      ? () => bringBack(device.id)
+      ? () => bringBack(device.id, sessionKey)
       : shownState.kind === "off" || bootFailed
       ? () => boot()
       : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
@@ -385,12 +383,12 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   };
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
   const move = (to: Where) => {
-    if (to === "panel") return toPanel(device.id);
-    if (to === "pip") return toPip(device.id);
+    if (to === "panel") return toPanel(device.id, sessionKey);
+    if (to === "pip") return toPip(device.id, sessionKey);
     if (place === "window") return;
     const box = canvas.current?.getBoundingClientRect();
     const at = box ? { x: window.screenX + box.left + box.width / 2, y: window.screenY + box.top } : { x: window.screenX + innerWidth / 2, y: window.screenY + 80 };
-    toWindow(device.id, around(at));
+    toWindow(device.id, around(at), sessionKey);
   };
 
   return (
@@ -445,7 +443,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       on={{
         device: (next) => {
           if (next === device.id) return;
-          swap(device.id, next);
+          swap(device.id, next, sessionKey);
           setState({ kind: "starting" });
           if (all.some((each) => each.id === next && !each.booted && !each.booting)) bootThere(next);
           else list();
@@ -483,9 +481,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         zoom: zoomTo,
         fits,
         move,
-        expand: onExpand,
-        // The picker's Close takes it out of the panel, running on, without asking; anywhere else, home to the panel (D77).
-        close: () => (place === "panel" ? closeDevice(device.id, sessionKey) : toPanel(device.id)),
+        // The picker's Close takes it out of the tab, running on, without asking; anywhere else, home to the tab (D77).
+        close: () => (place === "panel" ? closeDevice(device.id, sessionKey) : toPanel(device.id, sessionKey)),
         app: (id) => watch.current && ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: { name } }),
         bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),

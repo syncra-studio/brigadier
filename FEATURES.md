@@ -74,7 +74,7 @@ browser tab live and take it over, type in its terminal, comment on diff lines a
 request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 [Connections and relay](https://brigadier.sh/docs/connections)
 
-- Swipe between colour-tinted **Spaces** with your projects, chats and nested folders. Start a chat in a new worktree, your checkout (switching its branch directly from the Local
+- Swipe between colour-tinted **Spaces** with your projects and chats. Start a chat in a new worktree, your checkout (switching its branch directly from the Local
   checkout pill) or an existing one; pick models, effort, Fast mode and accounts from the native iOS
   model sheet; type with the same / and @ menus as on the computer, paste clipboard images, or dictate on-device
   with Apple Speech, and follow workers live.
@@ -281,13 +281,13 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - A reader on the device returns the screen in about 38 ms, about 29× faster than Android's own tool. Actions
   settle on the device's own frames, so a tap takes about a second, and each one ends Done only when its
   effect is read back: the text in the field, the content moved, the words expected on screen.
-- **Point mode** (⇧⌘P), on a live device in the Devices panel, picture in picture or a detached window:
+- **Point mode** (⇧⌘P), on a live device in the Simulators tab, picture in picture or a detached window:
   hover outlines an element; click or drag and a numbered, cropped screenshot goes into your message with
   the element's label, role and frame.
-- Each device in the panel, picture in picture over the chat, or a window of its own, in its real model's
+- Each device in the Simulators tab, picture in picture over the chat, or a window of its own, in its real model's
   body, from your own Xcode or the emulator's skin, with buttons that press. One bar over the
   device, the same in all three: pick a device, Home, Rotate, Screenshot, Record, Pick element, Controls and Logs. A
-  window can stay on top. Agents can place a view themselves, and booted devices appear in the Devices panel by themselves.
+  window can stay on top. Agents can place a view themselves, and booted devices appear in the Simulators tab by themselves.
 - A screenshot or recording shows at once, to copy, send to the chat or save. The chat keeps it.
 - Buttons and gestures (lock, volume, shake, app switcher, pinch, twist, a swipe up to go home), and
   device conditions read back from the device: Face ID or a fingerprint, location and routes, text size,
@@ -337,8 +337,9 @@ away from what you're doing.
 
 - Start from six ready-made schedules, such as a morning summary or a weekly report. Work in a new copy of a
   branch each time, or in no checkout at all.
-- **Scheduled** opens as a tab and lists your schedules. Each opens as a page you edit in place, saved as you type, with
-  its runs: how each ended, what it said and how long it took. A run that needs you says so in the list and in the sidebar.
+- **Scheduled** opens as a page and lists your schedules. Each opens as a page you edit in place, saved as you type, with
+  its chats: how each ended, what it said and how long it took. A schedule with several chats unfolds to show the newest.
+  A chat that needs you says so in the list and in the sidebar.
 - Try a new one once before its first time. Give a run a time limit, and choose if it waits for your answer or decides
   by itself after a while.
 - The chat you set a schedule up in is on the **Scheduled** page, first in the list under Setting up, and never in a
@@ -376,7 +377,7 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 
 ## Plugins
 
-Add it once, every agent has it. **Plugins** opens as one page from a favorites tile or ⌘K, with one
+Add it once, every agent has it. **Settings › Plugins**, also a favorites tile and in ⌘K, is one page with one
 search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and what comes with Brigadier: **Mockups**,
 **Voice**, **Computer Use**, **Simulators** and **Phone Connections**) and **Browse** (new ones to add).
 [Plugins](https://brigadier.sh/docs/plugins)
@@ -403,7 +404,7 @@ search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and 
 
 - **Terminal.** Terminals as tabs in every chat (⌘J), which agents can list, read and open, so a dev
   server's output is something they can check. [Terminal](https://brigadier.sh/docs/terminal)
-- **Notes.** Markdown notes per project (or projectless notes), each a page in a tab, with per-row menus (Rename, Pin,
+- **Notes.** Markdown notes per project (or projectless notes), each its own page, with per-row menus (Rename, Pin,
   Copy as Markdown, Download, Delete), inline pasted image chips (`|chip`) and resizable block images.
   @-mention a note and the agent reads it, or open a chat beside a note and watch it edit the note live.
   A note made in a session shows at once.
@@ -419,13 +420,14 @@ search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and 
 - **Space settings.** They open beside the sidebar from the space's name: its look, its projects and each project's
   settings, and the GitHub account and browser profile its projects use.
 - **Favorites.** Pin chats, pages and sites as tiles at the top of the sidebar. Drag them into your order.
-- **Folders.** They sit at the top of a space, above its chats and projects, and take any chat of that space; one
-  tied to a project takes only that project's chats. Folders nest, and a live folder fills itself with the pull
-  requests you follow or a schedule's runs. A **Pull requests** folder shows by itself in each space while there are
+- **Live folders.** They sit at the top of a space, above its chats and projects, and fill themselves with the pull
+  requests you follow or the schedules that need you. A **Pull requests** folder shows by itself in each space while there are
   open ones, filtered to what waits on you, what you wrote or all; turn it off in **Settings › General**.
 - **A theme per space.** Each space has its own icon (an emoji, one of Brigadier's icons or your own
   image) and any colour you pick, and the colour tints the whole window as strongly as you set. Work and
   side projects look different at a glance.
+- **Splits.** Drag a session or a tab to an edge of the page to see up to four side by side, in rows and columns.
+  Each session keeps its own tabs, and the sessions of one split sit together in the sidebar.
 - **Many windows.** New window (Shift+Cmd+N) opens another window on the space you are in, and any chat
   opens in a window of its own. Every window shows a change at once.
 - **Many repos as one project.** Add a folder that holds several git repos, as it is. The agent gets a map

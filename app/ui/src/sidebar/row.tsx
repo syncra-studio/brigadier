@@ -1,5 +1,5 @@
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import { cloneElement, memo, type MouseEvent, type ReactElement, type ReactNode, useInsertionEffect, useRef, useState } from "react";
+import { cloneElement, memo, type MouseEvent, type ReactElement, type ReactNode, useInsertionEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
@@ -24,12 +24,20 @@ import { snoozedWords } from "../../../shared/snooze";
 import { PictureInPicture } from "../icons/note";
 import { useElsewhere } from "../windows/windows";
 import { useScheduledRun } from "../scheduled/store";
+import { PAGES } from "../shell/tab-kinds";
+import { runAt } from "../shell/tab-store";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 /** What a dragged session row carries: its id, dropped among the pinned or in its own list to go there. */
 export const ROW_DRAG = "application/x-brigadier-session";
+/** What a dragged favorite carries: its pin's id. A chat's is `held` too. */
+export const PIN_DRAG = "application/x-brigadier-pin";
 /** The row being dragged, which a drag's own data won't tell until it drops. */
 export const held = { id: "" };
+
+const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
+/** Whether `chat`, a schedule's, is open in Scheduled. */
+export const useRunOpen = (chat: string): boolean => useSyncExternalStore(onHash, () => runAt(window.location.hash) === chat);
 
 /** A row's one mark, no words [D173]: spinner, what waits on you (`glyphOf`), blue dot, grey dot, or nothing. `label` names it. */
 export function RowMark({ mark, label, row }: { mark: Mark; label: string; row?: SessionRow }) {
@@ -150,7 +158,7 @@ function glyphOf(mark: Mark, row?: SessionRow) {
 }
 
 export const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
-/** A row `depth` steps into a space's list (a group's chats one, a folder's in it two): its start (theme.css), its fill still the list's width. */
+/** A row `depth` steps into a space's list (a group's chats one): its start (theme.css), its fill still the list's width. */
 export const stepIn = (depth: number) => ({ "data-step-in": depth || undefined });
 /** A row's Pin, or Unpin once pinned, over its end: a chat's, a folder's, a project's. */
 export function PinAction({ pinned, onClick }: { pinned: boolean; onClick: () => void }) {
@@ -177,7 +185,7 @@ const ROOM_FOR_THREAD = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16
 export const SessionRowItem = memo(function SessionRowItem({
   row,
   project,
-  active,
+  active: inFront,
   badged = false,
   indent = 0,
   offline = false,
@@ -192,7 +200,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   project: Project | undefined;
   active: boolean;
   badged?: boolean;
-  /** Steps in, under its group's name and its folders'. */
+  /** Steps in, under its group's name. */
   indent?: number;
   /** The daemon is gone: the mark is its last known one, dimmed. */
   offline?: boolean;
@@ -207,6 +215,8 @@ export const SessionRowItem = memo(function SessionRowItem({
   /** ⌘ held: its ⌘1–9, in the mark's slot. */
   keycap?: string | undefined;
 }) {
+  const runOpen = useRunOpen(row.id);
+  const active = inFront || runOpen;
   const mark = useMark(row, active);
   const words = useStatusWords(row);
   const scheduled = useScheduledRun(row.id);
@@ -244,7 +254,7 @@ export const SessionRowItem = memo(function SessionRowItem({
             {/* A pinned chat in its project's list, under its pin (iKtFT). */}
             {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             {/* A schedule's run: its Clock where a pinned row has its pin. */}
-            {!badged && !row.pinned && scheduled && <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
+            {!badged && !row.pinned && scheduled && <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />}
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>

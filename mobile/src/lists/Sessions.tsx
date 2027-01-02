@@ -38,7 +38,7 @@ import { ListActionBar, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { SearchTrouble, useSearch } from "./search";
 import { standingOf } from "./standing";
-import { editFolder, editSpace, folderChoices, foldLive, foldProject, hideLive, openLive, projectSpaceChoices, reaches, spaceSheetAsk } from "./spaces";
+import { editSpace, folderChoices, foldLive, foldProject, hideLive, openLive, projectSpaceChoices, reaches, spaceSheetAsk } from "./spaces";
 
 export function reconcileShowing(macs: readonly { pk: string }[]) {
   const pick = showing.get();
@@ -347,9 +347,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
             )
           ) : item.kind === "folder" ? (
             <FolderRow
-              name={item.folder.name} open={item.open} count={item.count} indent={item.indent} pinned={Boolean(item.folder.pinned)}
-              onToggle={() => (item.folder.live ? foldLive(`${item.folder.mac}:${item.folder.id}`, !item.open) : void editFolder(item.folder.mac, item.folder.id, { open: !item.open }))}
-              icon={item.folder.live ? liveIcon(item.folder.live.kind) : undefined}
+              name={item.folder.name} open={item.open} count={item.count} pinned={Boolean(item.folder.pinned)}
+              onToggle={() => foldLive(`${item.folder.mac}:${item.folder.id}`, !item.open)}
+              icon={liveIcon(item.folder.live.kind)}
               end={<LiveEnd mark={item.open ? null : item.mark} rows={item.open ? undefined : item.rows} />}
               menu={connectedSet.has(item.folder.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs, live.pulls(item.pulls).again) : []), ...folderChoices(item.folder)] : undefined}
             />
@@ -377,7 +377,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
                 named={item.named}
                 mac={macOf(item.row)}
                 labels={labelsByMac.get(item.row.mac)}
-                spaces={spaceList} folders={spaceFolders}
+                spaces={spaceList}
                 snippet={item.snippet}
                 onOpen={onOpen}
                 onFork={onFork} projectSettings={projectSettings}

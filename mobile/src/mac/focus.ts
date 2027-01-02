@@ -24,7 +24,7 @@ function snapshot(id: string): string {
   const kinds: Record<string, number> = {};
   for (const t of tabs) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
   const base = { screen: "phone", tab: { id: "chat", kind: "chat" }, tabs: { count: tabs.length, kinds } };
-  const device = devices.get()[id] || (open?.kind === "device" ? open.device : undefined);
+  const device = devices.get()[id];
   const url = open?.kind === "screen" ? (tabs.find((t) => t.id === open.tab)?.target ?? "") : "";
   const more =
     open?.kind === "screen" ? { tab: { id: open.tab, kind: "browser", title: "", target: url }, browser: { tabId: open.tab, title: "", url } }

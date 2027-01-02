@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 const root = document.documentElement;
 let running = 0;
 
-/** Names the rows seen whole, so only those glide: one cut by the sheet's edge or its search would be drawn over them. */
+/** Names the rows seen whole, so only those glide: one cut by the page's edge or its search would be drawn over them. */
 function name() {
   for (const row of document.querySelectorAll<HTMLElement>("[data-row]")) {
     const page = row.closest("[data-rows]");

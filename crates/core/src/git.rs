@@ -1,4 +1,4 @@
-//! A checkout's git state for the right panel [D30, D71]: which checkout a session or project
+//! A checkout's git state for the summary [D30, D71]: which checkout a session or project
 //! works in, its status, a lock per checkout, and paths kept inside it. Git itself does the work,
 //! as the old app's `crates/git` did.
 
@@ -295,7 +295,7 @@ pub fn inside(checkout: &Checkout, rel: &str) -> io::Result<PathBuf> {
     }
 }
 
-/// A checkout's status as the panel shows it: `head` is the branch line and the count, `files`
+/// A checkout's status as the summary shows it: `head` is the branch line and the count, `files`
 /// one entry per changed path, which is its id [D30, D65]. Rust sends structure; the UI writes the
 /// words and letters.
 #[derive(Clone, Default, PartialEq, Debug)]

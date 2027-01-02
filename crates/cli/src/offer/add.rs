@@ -39,7 +39,7 @@ pub(super) fn there(job: &Job) -> bool {
         "folder" => spaces::read(data).is_ok_and(|s| {
             s.folders
                 .iter()
-                .any(|f| f.live == Some(spaces::Live::Pulls) && f.id != format!("fld-{own}"))
+                .any(|f| f.live == spaces::Live::Pulls && f.id != format!("fld-{own}"))
         }),
         _ => false,
     }

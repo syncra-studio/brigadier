@@ -1,27 +1,22 @@
 import { Button } from "../components/button";
 import { showToast } from "../components/toast";
-import { Clock, Globe, Phone } from "../icons";
-import { StickyNote } from "../icons/tab";
-import { newNote } from "../notes/route";
-import { newSchedule } from "../scheduled/route";
+import { openDevices } from "../device/views";
+import { Globe, Phone } from "../icons";
 import { openSettings } from "../settings/shell";
-import { toggleSide, useSide } from "../shell/right-panel";
+import { useOpens } from "../shell/project-tabs";
 import { HOME, openTab, useTabsProject } from "../shell/tab-store";
-import { PAGE_LOOKS } from "../sidebar/pins-look";
 
 /** New chat's other starts, quiet under its composer. */
 export function QuickButtons() {
-  const side = useSide(HOME);
+  const opens = useOpens(HOME);
   const project = useTabsProject();
   const simulator = () => {
-    if (side.views.includes("device")) return side.device || toggleSide(HOME, "device", side);
-    // The panel is a project's, and the extension's: what's missing is said or opened, never a dead click.
+    if (opens.device) return openDevices(HOME);
+    // The tab is a project's, and the extension's: what's missing is said or opened, never a dead click.
     if (!project) return showToast("Pick a project to open its simulators.");
     openSettings("simulators");
   };
   const buttons = [
-    { name: "Note", Icon: StickyNote, ink: PAGE_LOOKS.notes.ink, run: () => newNote() },
-    { name: "Schedule", Icon: Clock, ink: PAGE_LOOKS.scheduled.ink, run: newSchedule },
     { name: "Browser", Icon: Globe, ink: "text-group-blue", run: () => openTab(HOME, "new") },
     { name: "Simulator", Icon: Phone, ink: "text-group-indigo", run: simulator },
   ];

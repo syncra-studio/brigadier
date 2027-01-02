@@ -1,17 +1,19 @@
 import { useMemo } from "react";
 
 import { showToast } from "../components/toast";
-import { type Project, type Row, useDaemonProjects, useDaemonSpaces } from "../daemon";
+import { type Project, type Row, useDaemonProjects, useDaemonSpaces, view } from "../daemon";
+import { onSplits } from "../daemon-hooks";
 import { run, store } from "../onboarding/api";
 import { setSpaceHere, spaceHere } from "./here";
 import { kept, nextLook } from "./look";
 import { deleteTarget, placing } from "../../../shared/sidebar";
 import { type LivePull, PULL_PREFS } from "../../../shared/live-folders";
 import { pullCommands } from "../../../shared/live-pulls";
-import { FIRST_SPACE, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
+import { FIRST_SPACE, type Folder, type FolderSpot, type Live, liveHidden, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
+import type { Split } from "../../../shared/splits";
 
 /*
- * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
+ * The user's spaces and live folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
  * each shows at once; a change goes when its reply comes, the list frame with it having come first. Rust alone decides
  * what is where: these only guess the same till then.
  */
@@ -39,6 +41,7 @@ export const change = (args: string[], what: SpaceChange, failed: string): Promi
 const ONE: Space[] = [FIRST_SPACE];
 const NONE: Folder[] = [];
 const NO_PREFS: Record<string, PullFolderPrefs> = {};
+const NO_SPLITS: Split[] = [];
 
 /** A chat as far as where it is goes. */
 type Placed = Pick<Row, "id" | "project" | "space" | "within">;
@@ -49,6 +52,8 @@ export type Spaces = {
   folders: Folder[];
   /** The pull requests folders' filters and dismissed ones (shared/spaces.ts). */
   pullPrefs: Record<string, PullFolderPrefs>;
+  /** The chats shown side by side (shared/splits.ts). */
+  splits: Split[];
   /** Where a project shows, or a chat (its project's space, a loose chat's own). */
   ofProject: (project: Project) => string;
   ofRow: (row: Placed) => string;
@@ -56,24 +61,30 @@ export type Spaces = {
   within: (row: Placed) => string | null;
 };
 
+/** The splits as they show now, outside React. */
+export const splitsNow = (): Split[] => pendingSpaces({ spaces: view.spaces ?? ONE, folders: view.folders ?? NONE, splits: view.splits }, changes.get()).splits ?? NO_SPLITS;
+/** Calls `listener` now and as `splitsNow` may have changed. */
+export const followSplits = (listener: () => void) => (listener(), changes.subscribe(listener), onSplits(listener));
+
 export function useSpaces(): Spaces {
-  const { spaces, folders, pullPrefs = NO_PREFS } = useDaemonSpaces();
+  const { spaces, folders, pullPrefs = NO_PREFS, splits = NO_SPLITS } = useDaemonSpaces();
   const projects = useDaemonProjects();
   const pending = changes.use();
   const opened = openLive.use();
   return useMemo(() => {
-    const { spaces: list, folders: held, pullPrefs: pulls = NO_PREFS, at, moved, folded, within } = pendingSpaces({ spaces: spaces?.length ? spaces : ONE, folders: folders ?? NONE, pullPrefs }, pending);
+    const { spaces: list, folders: held, pullPrefs: pulls = NO_PREFS, splits: side = NO_SPLITS, at, moved, folded, within } = pendingSpaces({ spaces: spaces?.length ? spaces : ONE, folders: folders ?? NONE, pullPrefs, splits }, pending);
     const { ofProject, ofRow } = placing(list, projects, at, moved);
     return {
       list,
-      folders: held.map((each) => (each.live ? { ...each, open: opened.includes(each.id) } : each)),
+      folders: held.map((each) => ({ ...each, open: opened.includes(each.id) })),
       pullPrefs: pulls,
+      splits: side,
       ofProject,
       ofRow,
       folded: (project) => folded[project.id] ?? Boolean(project.folded),
       within: (row) => (row.id in within ? within[row.id]! : (row.within ?? null)),
     };
-  }, [spaces, folders, pullPrefs, projects, pending, opened]);
+  }, [spaces, folders, pullPrefs, splits, projects, pending, opened]);
 }
 
 /** A new space on its own page, before it's made: Create adds it with the projects picked; leaving it, it goes. */
@@ -117,7 +128,7 @@ export const editSpace = (id: string, part: Partial<Space>) => change(...spaceCo
 /** Hides a live folder that shows by itself in `space`, or shows it again, open. */
 export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {
   if (!hidden) foldLive(`${kind}:${space.id}`, true);
-  return editSpace(space.id, { hidden_live: [...(space.hidden_live ?? []).filter((each) => each !== kind), ...(hidden ? [kind] : [])] });
+  return editSpace(space.id, liveHidden(space, kind, hidden));
 }
 
 /** What Space settings changed while a space's last save was on its way: shown at once, sent next as one. */
@@ -183,16 +194,14 @@ export function keepDraft(): Promise<boolean> {
   return keeping;
 }
 
-/** The folder whose name shows as a field, selected to type over: one just made, or Rename's. */
+/** The folder whose name shows as a field, selected to type over: Rename's. */
 export const namingFolder = store<string | null>(null);
 
-/** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected; a live one named already. */
-export function newFolder(spot: FolderSpot, chats: string[], made?: { id?: string; name: string; live: Live; prefs?: PullFolderPrefs }) {
-  const { prefs, id: given, ...meta } = made ?? {};
-  const folder: Folder = { id: given ?? newFolderId(), name: "Untitled", ...spot, open: true, ...meta };
-  if (made) foldLive(folder.id, true);
-  else namingFolder.set(folder.id);
-  const [args, what] = spaceCommands.addFolder(folder, chats, prefs);
+/** A new live folder at `spot`, showing at once, open. */
+export function newFolder(spot: FolderSpot, { prefs, id = newFolderId(), ...made }: { id?: string; name: string; live: Live; prefs?: PullFolderPrefs }) {
+  const folder: Folder = { id, ...spot, open: true, ...made };
+  foldLive(id, true);
+  const [args, what] = spaceCommands.addFolder(folder, prefs);
   // On a new space not kept yet, kept first: the folder is its first change.
   const kept = draftSpace.get()?.id === spot.space ? keepDraft() : Promise.resolve(true);
   return kept.then(
@@ -202,15 +211,10 @@ export function newFolder(spot: FolderSpot, chats: string[], made?: { id?: strin
   );
 }
 
-/** Opens or folds a folder: a live one in this window only, till the app restarts. */
-export const openFolder = (folder: Folder, open: boolean) => void (folder.live ? foldLive(folder.id, open) : editFolder(folder.id, { open }));
-
-export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) => change(...spaceCommands.editFolder(id, part), "Couldn't change the folder");
+export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "pinned">>) => change(...spaceCommands.editFolder(id, part), "Couldn't change the folder");
 export const moveFolder = (id: string, spot: FolderSpot) => change(...spaceCommands.moveFolder(id, spot), "Couldn't move the folder");
-/** Its chats (`chats`, those right in it) and folders go up a level. */
-export const deleteFolder = (folder: Folder, chats: string[]) => change(...spaceCommands.deleteFolder(folder, chats), "Couldn't delete the folder");
-/** Chats into a folder, or (null) out to their level's list. */
-export const putInFolder = (folder: string | null, chats: string[]) => change(...spaceCommands.putInFolder(folder, chats), "Couldn't move the chat");
+/** Its chats (`chats`) stay, in no folder. */
+export const deleteFolder = (id: string, chats: string[]) => change(...spaceCommands.deleteFolder(id, chats), "Couldn't delete the folder");
 
 /** A pull requests folder's own filter, drafts and dismissed ones: by its id, or its space's for the one that shows by itself. */
 const changePulls = (command: SpaceCommand) => change(...command, "Couldn't change the folder");

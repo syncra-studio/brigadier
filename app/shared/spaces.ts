@@ -1,6 +1,7 @@
 // Spaces and folders: a space is made by the user and holds the projects they put in it and its chats, loose ones (in no
-// project) too. A folder groups chats inside a space. Rust keeps both in `spaces.json` and alone decides what is where;
-// every change is pushed to every window in the list frames, before its reply.
+// project) too. A folder is a live one kept in a space: it fills itself. Rust keeps both in `spaces.json` and alone decides
+// what is where; every change is pushed to every window in the list frames, before its reply.
+import type { Split } from "./splits";
 
 /** One colour, in oklch: `l` 0 to 1, `c` 0 to 0.4, `h` 0 to 360. */
 export type Shade = { l: number; c: number; h: number };
@@ -40,21 +41,29 @@ export type Space = {
   view?: "inbox" | "projects" | null;
   /** The live folders it hides of those that show by themselves. */
   hidden_live?: Live["kind"][];
+  /** Those it keeps though nothing is in them: Scheduled, made from the sidebar's menu. */
+  kept_live?: Live["kind"][];
+};
+
+/** What hides the live folder that shows by itself, or shows it again: Scheduled then stays, empty or not. */
+export const liveHidden = (space: Space, kind: Live["kind"], hidden: boolean): Partial<Space> => {
+  const others = (list: Live["kind"][] = []) => list.filter((each) => each !== kind);
+  return {
+    hidden_live: [...others(space.hidden_live), ...(hidden ? [kind] : [])],
+    kept_live: [...others(space.kept_live), ...(!hidden && kind === "runs" ? [kind] : [])],
+  };
 };
 
 /** The first run's space as Rust makes it (core's `main_space`), standing in until a computer's own are known. */
 export const FIRST_SPACE: Space = { id: "main", name: "Default", icon: "emoji:🏠" };
 
 /**
- * A folder of chats. `project`: the one project whose chats it takes, null: any of its space's. `parent`: the folder it
- * is inside, null at the top of its space. `place` sorts it among the folders and chats beside it (a key as a row's
- * `placed ?? sent`); it only changes by a drag. `open` is the same in every window.
+ * A kept live folder, at the top of its space. `live`: what fills it, nothing else goes in: a schedule's chats (Rust puts
+ * each new one in), or its space's pull requests waiting on you. `project`: its schedule's, null: none. `place` sorts it
+ * among the space's folders (high first); it only changes by a drag. `pinned`: when it was pinned, its order among its
+ * space's pinned (high first); null: not pinned.
  */
-/**
- * `pinned`: when it was pinned, its order among its space's pinned (high first); null: not pinned. `live`: what fills
- * it, nothing else goes in: a schedule's runs (Rust puts each new one in), or its space's pull requests waiting on you.
- */
-export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean; pinned?: number | null; live?: Live | null };
+export type Folder = { id: string; name: string; space: string; project: string | null; place: number; open: boolean; pinned?: number | null; live: Live };
 export type Live = { kind: "runs"; schedule: string } | { kind: "pulls" };
 
 /** Which pull requests a folder of them searches for: review waiting on you or your team, yours, any you're in, every one in scope. */
@@ -79,7 +88,7 @@ export type PullFolderPrefs = {
 };
 
 /** Where a folder goes: `folder add` and `folder move` take it as JSON. */
-export type FolderSpot = Pick<Folder, "space" | "project" | "parent" | "place">;
+export type FolderSpot = Pick<Folder, "space" | "project" | "place">;
 
 /** Ids made here, so a new space or folder shows at once and settles by it. */
 const fresh = (kind: string) => `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -91,11 +100,9 @@ export const newFolderId = () => fresh("f");
 //
 // Rust's rules, the app never works these out:
 // - A project is in one space. Its chats follow it; only a loose chat moves between spaces alone.
-// - A folder takes any chat of its space, loose or in a project; one tied to a project takes that project's chats only.
-// - A chat that leaves its folder's reach (its project or itself moved to another space, or joined another project)
-//   leaves the folder. A project's folders move with it.
-// - Deleting a folder moves its chats and folders up a level. Deleting a space moves all it holds to the space before
-//   it (the first one's: to the next); the only space can't be deleted.
+// - A schedule's folder takes that schedule's chats only. A project's folders move with it.
+// - Deleting a folder leaves its chats where they'd be without it. Deleting a space moves all it holds to the space
+//   before it (the first one's: to the next); the only space can't be deleted.
 // - A chat archived or deleted, a project removed, drop out by themselves.
 
 /**
@@ -106,11 +113,9 @@ export const newFolderId = () => fresh("f");
  *   ["space", "icon", id]                     its picked image, for the phone: `{ ok, icon: { kind, data } | null }`
  *   ["space", "put", <space id>, "project" | "chat", id]     a project, or a loose chat, into a space
  *   ["space", "fold", <project id>, "on" | "off"]            a project's group, closed or open
- *   ["folder", "add", <{ id, name, live? } & FolderSpot json>, <chat id>...]     made holding those chats;
- *                                                        a runs one goes in its schedule's project, holding its runs
+ *   ["folder", "add", <{ id, name, live } & FolderSpot json>]     a runs one goes in its schedule's project, holding its chats
  *   ["folder", "edit", id, <{ name?, open? } json>]          ["folder", "move", id, <FolderSpot json>]
  *   ["folder", "delete", id]
- *   ["folder", "put", <folder id> | "--out", <chat id>...]   chats into a folder, or out to its level's list
  *   ["folder", "pulls", <folder or space id>, "filter", <PullFilter>] | [.., "drafts", "on" | "off"]
  *     | [.., "dismiss", <ref>, "--head"?, "--failed"?, "--conflicts"?, "--unresolved"?] | [.., "restore", <ref> | "all"]
  * A chat's order beside its neighbours stays `place` (sessions' own). A new loose chat says where it starts with
@@ -123,15 +128,19 @@ export type SpacesHeld = {
   folders: Folder[];
   /** By the kept folder's id, or its space's for the one that shows by itself; none kept is the default. */
   pullPrefs?: Record<string, PullFolderPrefs>;
+  /** The chats shown side by side (splits.ts); the phone leaves them. */
+  splits?: Split[];
 };
 
-/** A list frame's `spaces`, `folders` and `pull_prefs` are each whole whenever one changed, the first frame's always. */
+/** A list frame's `spaces`, `folders`, `pull_prefs` and `splits` are each whole whenever one changed, the first frame's always. */
 export function applySpacesFrame(frame: Record<string, any>, held: SpacesHeld): SpacesHeld {
-  if (!frame.spaces && !frame.folders && !frame.pull_prefs) return held;
+  if (!frame.spaces && !frame.folders && !frame.pull_prefs && !frame.splits) return held;
   return {
     spaces: (frame.spaces as Space[] | undefined) ?? held.spaces,
-    folders: (frame.folders as Folder[] | undefined) ?? held.folders,
+    // An older Mac still sends the plain folders it had; their chats show in the normal lists.
+    folders: (frame.folders as Folder[] | undefined)?.filter((each) => each.live) ?? held.folders,
     pullPrefs: (frame.pull_prefs as SpacesHeld["pullPrefs"]) ?? held.pullPrefs,
+    splits: (frame.splits as Split[] | undefined) ?? held.splits,
   };
 }
 
@@ -147,27 +156,28 @@ export type SpaceChange = {
   /** A chat's folder, by its id. */
   within?: Record<string, string | null>;
   pulls?: (all: Record<string, PullFolderPrefs>) => Record<string, PullFolderPrefs>;
+  splits?: (list: Split[]) => Split[];
 };
 /** A command as `run` takes it, and what it shows till its answer. */
 export type SpaceCommand = [args: string[], what: SpaceChange];
 
 /** `held` with the unanswered `changes` on top, in the order made: one refused goes alone, and the others stand. */
 export function pendingSpaces(held: SpacesHeld, changes: readonly SpaceChange[]) {
-  let { spaces, folders, pullPrefs } = held;
+  let { spaces, folders, pullPrefs, splits } = held;
   const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
   for (const each of changes) {
     if (each.spaces) spaces = each.spaces(spaces);
     if (each.folders) folders = each.folders(folders);
+    if (each.splits) splits = each.splits(splits ?? []);
     if (each.pulls) pullPrefs = each.pulls(pullPrefs ?? {});
     Object.assign(at, each.at);
     Object.assign(moved, each.moved);
     Object.assign(folded, each.folded);
     Object.assign(within, each.within);
   }
-  return { spaces, folders, pullPrefs, at, moved, folded, within };
+  return { spaces, folders, pullPrefs, splits, at, moved, folded, within };
 }
 
-const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));
 const folderAs = (id: string, part: Partial<Folder>): SpaceChange => ({ folders: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) });
 
 /** Each change to the spaces and folders. */
@@ -180,18 +190,13 @@ export const spaceCommands = {
   delete: (id: string, to: string): SpaceCommand => [["space", "delete", id], { spaces: (list) => list.filter((each) => each.id !== id), moved: { [id]: to } }],
   put: (kind: "project" | "chat", id: string, space: string): SpaceCommand => [["space", "put", space, kind, id], { at: { [id]: space } }],
   fold: (project: string, on: boolean): SpaceCommand => [["space", "fold", project, on ? "on" : "off"], { folded: { [project]: on } }],
-  /** Made holding `chats`; `prefs`, a pull requests one's. */
-  addFolder: ({ open: _, ...folder }: Folder, chats: string[], prefs?: Partial<PullFolderPrefs>): SpaceCommand => [
-    ["folder", "add", JSON.stringify(prefs ? { ...folder, prefs } : folder), ...chats],
-    { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, { ...folder, open: true }]), within: intoFolder(chats, folder.id) },
+  /** `prefs`, a pull requests one's. */
+  addFolder: ({ open: _, ...folder }: Folder, prefs?: Partial<PullFolderPrefs>): SpaceCommand => [
+    ["folder", "add", JSON.stringify(prefs ? { ...folder, prefs } : folder)],
+    { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, { ...folder, open: true }]) },
   ],
   editFolder: (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>): SpaceCommand => [["folder", "edit", id, JSON.stringify(part)], folderAs(id, part)],
   moveFolder: (id: string, spot: FolderSpot): SpaceCommand => [["folder", "move", id, JSON.stringify(spot)], folderAs(id, spot)],
-  /** Its chats (`chats`, those right in it) and folders go up a level. */
-  deleteFolder: (folder: Folder, chats: string[]): SpaceCommand => [
-    ["folder", "delete", folder.id],
-    { folders: (list) => list.flatMap((each) => (each.id === folder.id ? [] : each.parent === folder.id ? [{ ...each, parent: folder.parent }] : [each])), within: intoFolder(chats, folder.parent) },
-  ],
-  /** Chats into a folder, or (null) out to their level's list. */
-  putInFolder: (folder: string | null, chats: string[]): SpaceCommand => [["folder", "put", folder ?? "--out", ...chats], { within: intoFolder(chats, folder) }],
+  /** Its chats (`chats`) stay, in no folder. */
+  deleteFolder: (id: string, chats: string[]): SpaceCommand => [["folder", "delete", id], { folders: (list) => list.filter((each) => each.id !== id), within: Object.fromEntries(chats.map((chat) => [chat, null])) }],
 };

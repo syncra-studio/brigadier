@@ -8,7 +8,7 @@ import { Body } from "../components/thread/body";
 import { WorkingLine } from "../components/thread/work";
 import { SessionOfThread } from "../accounts/limit";
 import { ErrorAction } from "../components/thread/error-state";
-import { answeringSource } from "./decisions";
+import { answeringOf } from "./decisions";
 import { retry, useStart } from "../home/start";
 import { store } from "../onboarding/api";
 import { askModel, useRetiring } from "./model";
@@ -59,11 +59,11 @@ function TryAgain({ id }: { id: string }) {
  */
 function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed["why"]; cause: Failed["cause"]; state: string | undefined }) {
   const at = useContext(SessionOfThread);
-  const session = useSyncExternalStore(answeringSource.subscribe, answeringSource.get);
+  const session = useSyncExternalStore(answeringOf(at?.id ?? "").subscribe, answeringOf(at?.id ?? "").get);
   const retrying = useRetrying(at?.id);
   const onItsWay = useOnItsWay(at?.id ?? "");
   if (why === "ended-for-safety") return <ErrorAction onClick={() => (window.location.hash = "#")}>Start a new one</ErrorAction>;
-  const again = at && !at.offline && session?.id === at.id ? retryOf(session, { turnId: turn, why, cause }, state, retrying) : null;
+  const again = at && !at.offline && session ? retryOf(session, { turnId: turn, why, cause }, state, retrying) : null;
   if (at && again?.by === "reconnect") return <TryAgain key={turn} id={at.id} />;
   const choose = why === "model-unavailable" && <ErrorAction onClick={() => askModel.dispatchEvent(new Event("ask"))}>Choose another model</ErrorAction>;
   if (at && again?.by === "send") return <ErrorAction disabled={onItsWay} onClick={() => void sendMessage(daemonRun, at.id, again.message.text, turn, again.message.draft, again.message.origin)}>Try again</ErrorAction>;

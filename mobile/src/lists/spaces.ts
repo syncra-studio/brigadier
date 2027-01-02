@@ -1,6 +1,6 @@
 // Mobile Space & Folder mutations matching desktop app/ui/src/sidebar/spaces.ts.
 import { failure } from "../../../app/shared/session/run";
-import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../app/shared/spaces";
+import { type Live, liveHidden, newSpaceId, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { askText } from "../ask";
 import { forMac } from "../compose/state";
@@ -62,7 +62,7 @@ export const foldLive = (key: string, open: boolean) => openLive.set([...openLiv
 
 /** Hides a live folder that shows by itself in `space`, or shows it again. */
 export const hideLive = (space: ListedSpace, kind: Live["kind"], hidden: boolean) =>
-  editSpace(space.mac, space.id, { hidden_live: [...(space.hidden_live ?? []).filter((each) => each !== kind), ...(hidden ? [kind] : [])] });
+  editSpace(space.mac, space.id, liveHidden(space, kind, hidden));
 
 export async function orderSpaces(mac: string, ids: string[]): Promise<boolean> {
   haptic.select();
@@ -89,29 +89,19 @@ export async function putChatInSpace(mac: string, chatId: string, spaceId: strin
   return change(mac, spaceCommands.put("chat", chatId, spaceId), "Couldn't move chat");
 }
 
-export async function addFolder(mac: string, name: string, spot: FolderSpot, chats: string[] = []): Promise<boolean> {
-  haptic.light();
-  return change(mac, spaceCommands.addFolder({ id: newFolderId(), name: name.trim() || "Folder", ...spot, open: true }, chats), "Couldn't create folder");
-}
-
-export async function editFolder(mac: string, id: string, patch: { name?: string; open?: boolean; pinned?: number | null }): Promise<boolean> {
+export async function editFolder(mac: string, id: string, patch: { name?: string; pinned?: number | null }): Promise<boolean> {
   haptic.select();
   return change(mac, spaceCommands.editFolder(id, patch), "Couldn't update folder");
 }
 
-/** Its chats and folders go up a level. */
+/** Its chats stay, in no folder. */
 export async function deleteFolder(folder: ListedFolder): Promise<boolean> {
   haptic.warning();
   const chats = (computers.get()[folder.mac]?.rows ?? []).filter((row) => row.within === folder.id).map((row) => row.id);
-  return change(folder.mac, spaceCommands.deleteFolder(folder, chats), "Couldn't delete folder");
+  return change(folder.mac, spaceCommands.deleteFolder(folder.id, chats), "Couldn't delete folder");
 }
 
-export async function putChatInFolder(mac: string, chatId: string, folderId: string | null): Promise<boolean> {
-  haptic.select();
-  return change(mac, spaceCommands.putInFolder(folderId, [chatId]), "Couldn't move chat");
-}
-
-/** Space & folder choices added to a Project row's long-press menu (desktop sidebar/project-row.tsx + space-menu.tsx); its Pin is projectChoices'. */
+/** Space choices added to a project row's long-press menu (desktop sidebar/project-row.tsx + space-menu.tsx); its Pin is projectChoices'. */
 export function projectSpaceChoices(project: ListedProject, spaces: readonly ListedSpace[]): Choice[] {
   const sameMac = spaces.filter((s) => s.mac === project.mac);
   const currentId = project.space ?? sameMac[0]?.id;
@@ -121,7 +111,6 @@ export function projectSpaceChoices(project: ListedProject, spaces: readonly Lis
     { label: "New space", icon: "Plus", cut: others.length > 0, run: () => spaceSheetAsk.set({ mode: "create", mac: project.mac, initialProjects: [project.id] }) },
   ];
   return [
-    { label: "New folder", icon: "FolderPlus", run: () => void askText("New folder", "", { confirm: "Create" }).then((name) => name?.trim() && void addFolder(project.mac, name, { space: currentId ?? "main", project: project.id, parent: null, place: Date.now() })) },
     { label: "Move to space", icon: "ArrowUpRight", run: () => {}, sub: moveSub },
   ];
 }
@@ -135,8 +124,8 @@ export function folderChoices(folder: ListedFolder): Choice[] {
   ];
 }
 
-/** Loose chat & folder-move choices added to a session row's long-press menu (desktop sidebar/row.tsx). */
-export function rowSpaceChoices(row: Listed, spaces: readonly ListedSpace[], folders: readonly ListedFolder[]): Choice[] {
+/** A loose chat's choices added to its row's long-press menu (desktop sidebar/row.tsx). */
+export function rowSpaceChoices(row: Listed, spaces: readonly ListedSpace[]): Choice[] {
   const out: Choice[] = [];
   const sameMac = spaces.filter((s) => s.mac === row.mac);
   const rowSpaceId = row.space ?? sameMac[0]?.id;
@@ -150,14 +139,6 @@ export function rowSpaceChoices(row: Listed, spaces: readonly ListedSpace[], fol
         sub: others.map((s): Choice => ({ label: s.name, icon: "ArrowRight", run: () => void putChatInSpace(row.mac, row.id, s.id) })),
       });
     }
-  }
-  const eligibleFolders = folders.filter((f) => f.mac === row.mac && !f.live && (f.project ? f.project === row.project : f.space === rowSpaceId));
-  if (eligibleFolders.length || row.within) {
-    const sub: Choice[] = [
-      ...eligibleFolders.filter((f) => f.id !== row.within).map((f): Choice => ({ label: f.name, icon: "Folder", run: () => void putChatInFolder(row.mac, row.id, f.id) })),
-      ...(row.within ? [{ label: "Remove from folder", icon: "ArrowLeft", cut: eligibleFolders.length > 1, run: () => void putChatInFolder(row.mac, row.id, null) }] : []),
-    ];
-    if (sub.length) out.push({ label: "Move to folder", icon: "Folder", run: () => {}, sub });
   }
   return out;
 }

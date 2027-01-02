@@ -1,14 +1,17 @@
 import { showToast } from "../components/toast";
 import { view } from "../daemon";
 import { justStarted, setHomeDraft } from "../home/start";
+import { deletedNotes, notesPageOf, openNotes } from "../notes/route";
+import { backToSchedules, schedulePlace } from "../scheduled/route";
+import { isGone, under, viewAt } from "../settings-panel/store";
 import type { SessionRow } from "../sidebar/words";
 import { shownElsewhere } from "../windows/windows";
 import { closeSheets } from "./close-sheets";
-import { CHAT, closeTab, type Page, pageAt, pageOf, tabsOf } from "./tab-store";
+import { CHAT, closeTab, type Page, pageAt, runAt, stripOf } from "./tab-store";
 
 /*
  * Opening, closing and leaving the app's own pages (tab-kinds.ts's PAGES: Notes, Scheduled), one way for all of them.
- * A page opens at `#<page>` with its own tabs beside it; leaving it goes back to where the user was.
+ * A page's list is at `#<page>`, a note or a schedule's chat open in it under that; leaving the list goes back to where the user was.
  */
 
 /** Where the user was before each page now open, the nearest last: a page opened from another goes back to that one. */
@@ -26,6 +29,9 @@ let from = kept();
 
 /** The app went from `was` to `now` (main.tsx's hash listener). */
 export function trackPage(was: string, now: string): void {
+  // Settings open over a page, which keeps where it came from.
+  if (viewAt(now)) return;
+  if (viewAt(was)) was = under;
   if (!pageAt(was)) from = [];
   const page = pageAt(now);
   const at = from.findIndex((each) => each.page === page);
@@ -37,17 +43,34 @@ export function trackPage(was: string, now: string): void {
   for (const each of [sessionStorage, localStorage]) each.setItem(KEY, JSON.stringify(from));
 }
 
-/** Opens `page`, its own first tab or whichever of its tabs was in front. */
+/** Opens `page`'s list. */
 export function openPage(page: Page): void {
   closeSheets();
   window.location.hash = `#${page}`;
 }
 
-/** Whether the place at `hash` is still there: New chat and pages always, a chat till it's deleted or another window has it. */
-function isThere(hash: string): boolean {
-  if (!hash.startsWith("#thread/")) return hash === "" || pageAt(hash) !== null;
-  const id = decodeURIComponent(hash.slice("#thread/".length));
+/** The page whose list is in front, nothing open in it and no sheet over it: New note and New schedule are only there. */
+export function pageInFront(): Page | null {
+  const page = pageAt(window.location.hash);
+  return page && window.location.hash === `#${page}` && !document.querySelector("[data-sheet]:not([data-page])") ? page : null;
+}
+
+/** Whether the place at `hash` is still there: New chat and a page's list always, settings with what they're about, a note till it's deleted, a chat till it is or another window has it. */
+export function isThere(hash: string): boolean {
+  if (viewAt(hash)) return !isGone(hash);
+  const note = notesPageOf(hash);
+  if (note) return !deletedNotes.has(note.note);
+  const id = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : runAt(hash);
+  if (id === null) return hash === "" || pageAt(hash) !== null;
   return !shownElsewhere(id) && (justStarted(id) || (view.rows?.some((row) => row.id === id) ?? true));
+}
+
+/** One step up in the page in front: from what's open in it to its list, from the list to where the user was. */
+export function stepUp(): void {
+  const { hash } = window.location;
+  if (hash.startsWith("#notes/")) openNotes();
+  else if (hash.startsWith("#scheduled/") || (hash === "#scheduled" && schedulePlace.get().item)) backToSchedules();
+  else leavePage();
 }
 
 /** Leaves the page in front for where the user was before it, or New chat when that's gone. */
@@ -64,15 +87,10 @@ export function leave(row: SessionRow | undefined): void {
   if (row?.mark === "working" || row?.mark === "needs") showToast("Still running. Reopen it from the sidebar.");
 }
 
-/**
- * ⌘W and Close tab: the tab in front closes. With a page itself in front its tabs close one by one, the last first, then
- * the page is left; a chat is left from its own first tab.
- */
+/** ⌘W and Close tab: the tab in front closes; from a chat's own first tab the chat is left, a schedule's for Scheduled's list. */
 export function closeFront(owner: string, row: SessionRow | undefined): void {
-  const { tabs, active } = tabsOf(owner);
-  const page = pageOf(owner);
-  const id = active !== CHAT ? active : page ? tabs.at(-1)?.id : undefined;
-  if (id !== undefined) closeTab(owner, id);
-  else if (page) leavePage();
+  const { active } = stripOf(owner);
+  if (active !== CHAT) closeTab(owner, active);
+  else if (pageAt(window.location.hash)) stepUp();
   else leave(row);
 }

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 
 import { useDaemonStatus } from "../daemon";
 import { showToast, toastManager } from "../components/toast";
+import { noteProject } from "../note/meta";
 import { onNoteChange, runNote, useNoteChanges, useNoteRefresh } from "../note/run";
 import { daemonRun, failure } from "../session/composer";
 import { allTabs, closeTab, HOME, moveTab, openTab, tabsOf } from "../shell/tab-store";
 import { dropNotePin } from "../sidebar/pin-store";
-import { type Listed, UNTITLED_NOTE } from "../../../shared/notes";
-import { deletedNotes, unkept } from "./route";
+import { useProjects } from "../projects/projects";
+import { headOf, type Listed, UNTITLED_NOTE } from "../../../shared/notes";
+import { deletedNotes, notesPageOf, openNote, openNotes, peekStartProject, unkept, writing } from "./route";
 
 /* Shared per-project notes store and query hook, kept fresh as UI edits, tab focus, or agent turns land. */
 
@@ -63,6 +65,55 @@ function fetchProject(project: string): void {
 /** Reads `projects`' lists again, after one failed. */
 export const readNotes = (projects: string[]) => projects.forEach(fetchProject);
 
+/** The project `note` was last known in, or starts in. */
+const projectOf = (note: string) => noteProject(note) ?? peekStartProject(note);
+
+/** Keeps an edit Rust couldn't, for its note opened again or its next write; the lists show it. */
+export function holdEdit(note: string, edit: NonNullable<ReturnType<typeof unkept.get>>): void {
+  unkept.set(note, edit);
+  notifyBuckets();
+}
+
+/** Writes what's not kept yet of each note that's neither open in Notes at `at` nor in a tab, whose own editor does. */
+function writeLeft(at: string): void {
+  const open = notesPageOf(at);
+  for (const note of unkept.keys()) {
+    const project = projectOf(note);
+    if (project === undefined || (open && open.note === note) || deletedNotes.has(note) || allTabs().some(({ tab }) => tab.kind === "note" && tab.target === note)) continue;
+    const write = async () => {
+      const mine = unkept.get(note);
+      if (!mine) return;
+      const reply = await runNote(HOME, project || null, ["write", note, headOf(mine.content), mine.content.body, ...(mine.base === null ? [] : ["--base", mine.base])], writeLeft);
+      if (reply.ok && unkept.get(note) === mine) unkept.delete(note);
+    };
+    writing.set(note, (writing.get(note) ?? Promise.resolve()).then(write));
+  }
+}
+
+/** New notes of `projects` not kept yet: with no file, Rust's `rows` don't have them. */
+const unsaved = (projects: string[], rows: NoteRow[]): NoteRow[] =>
+  [...unkept].flatMap(([id, { content }]) => {
+    const project = projectOf(id);
+    if (project === undefined || !projects.includes(project) || rows.some((row) => row.id === id)) return [];
+    const preview = content.body.trim().split("\n", 1)[0]!;
+    const title = content.title || preview;
+    return { id, project, title, name: title, head: headOf(content), preview, at: Date.now(), pinned: false, match: null };
+  });
+
+/** Reads each project's list once Rust is there, so Notes opens with its rows; and as the user goes to `at` or Rust is back, a note left before it was kept is written all the same. */
+export function useNotesFromRust(at: string): void {
+  const { daemon } = useDaemonStatus();
+  const projects = useProjects();
+  useEffect(() => {
+    if (daemon && projects) readNotes([...projects.filter((each) => !each.pending).map((each) => each.id), NONE].filter((id) => !buckets.has(id) && !inFlight.has(id)));
+  }, [daemon, projects]);
+  useEffect(() => {
+    if (unkept.size === 0) return;
+    notifyBuckets();
+    if (daemon) writeLeft(at);
+  }, [daemon, at]);
+}
+
 /** Shows `note` in project `to` at once; the lists are read again when the move lands or not. */
 function showMoved(note: string, to: string): void {
   const row = [...buckets.values()].flatMap((each) => each.rows).find((each) => each.id === note);
@@ -75,12 +126,11 @@ function showMoved(note: string, to: string): void {
 }
 
 // For the app's lifetime, lists on screen or not: a note changed on Home is its project's, one changed in a session may
-// be any's. A list showing (or being read) is read again; one that isn't is forgotten, so it never comes back stale.
+// be any's. A list showing (or being read) is read again now; any other keeps its rows until it shows, and is read then.
 onNoteChange(({ note, project, owner, to }) => {
   if (to !== undefined) return showMoved(note, to);
   for (const each of owner === HOME ? [project ?? NONE] : new Set([...buckets.keys(), ...inFlight.keys()])) {
     if (storeListeners.size > 0 || inFlight.has(each)) fetchProject(each);
-    else buckets.delete(each);
   }
 });
 
@@ -93,6 +143,8 @@ export function removeNote({ project, id, title }: Pick<NoteRow, "project" | "id
   const tabs = allTabs()
     .filter(({ tab }) => tab.kind === "note" && tab.target === id)
     .map(({ owner, tab }) => ({ owner, tab, at: tabsOf(owner).tabs.indexOf(tab), front: tabsOf(owner).active === tab.id }));
+  const on = notesPageOf(window.location.hash);
+  const here = on && on.note === id;
   const favor = dropNotePin(id);
   const back = () => {
     leaving.delete(id);
@@ -102,6 +154,7 @@ export function removeNote({ project, id, title }: Pick<NoteRow, "project" | "id
       openTab(owner, "note", id, tab.id, !front);
       moveTab(owner, tab.id, at);
     }
+    if (here) openNote({ project, note: id });
     notifyBuckets();
   };
   const now = () => {
@@ -112,6 +165,7 @@ export function removeNote({ project, id, title }: Pick<NoteRow, "project" | "id
   leaving.set(id, now);
   deletedNotes.add(id);
   for (const { owner, tab } of tabs) closeTab(owner, tab.id);
+  if (here) openNotes();
   notifyBuckets();
   // Gone for good once its Undo is.
   toastManager.add({ title: `Deleted “${title || UNTITLED_NOTE}”`, type: "neutral", timeout: UNDO_MS, data: { actions: [{ label: "Undo", run: back }] }, onClose: now });
@@ -173,7 +227,8 @@ export function useNotes(projects: string[], query: string, active = true): { ro
     const entries = projects.map((p) => buckets.get(p));
     if (entries.some((entry) => entry === undefined)) return { rows: null, error: null };
     const error = entries.find((entry) => entry?.error)?.error ?? null;
-    const rows = entries.flatMap((entry) => entry!.rows).filter(kept).toSorted(byNewest);
+    const read = entries.flatMap((entry) => entry!.rows);
+    const rows = [...read, ...unsaved(projects, read)].filter(kept).toSorted(byNewest);
     return { rows, error };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, words, tick, search]);

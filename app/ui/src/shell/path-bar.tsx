@@ -1,9 +1,19 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, use } from "react";
+import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
 
-/** The row over a tab's page: what's given centred on the page, `start` and `end` at its sides. */
+/** The end of the breadcrumb row over one of the app's own pages (app-page.tsx), null before it's drawn; undefined off one. */
+export const PageEnd = createContext<HTMLElement | null | undefined>(undefined);
+/** `children` at the end of that row. */
+export function AtPageEnd({ children }: { children: ReactNode }) {
+  const end = use(PageEnd);
+  return end ? createPortal(children, end) : null;
+}
+
+/** The row over a tab's page: what's given centred on the page, `start` and `end` at its sides. On a page of the app's own the breadcrumb row is it. */
 export function PathBar({ start, end, slot, className, children }: { start?: ReactNode; end?: ReactNode; slot: string; className?: string; children: ReactNode }) {
+  if (use(PageEnd) !== undefined) return <AtPageEnd>{end}</AtPageEnd>;
   return (
     <div data-slot={slot} className={cx("flex h-panel-header shrink-0 items-center gap-1.5 px-2", className)}>
       {/* Both sides start from nothing and share what's left, so the middle is the page's until a side needs its room. */}

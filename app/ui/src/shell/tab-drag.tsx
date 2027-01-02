@@ -5,7 +5,10 @@ import { bringTab, giveTabToChat, takeBackTab } from "../browser/give";
 import { browserPage } from "../browser/pages";
 import { SLIDE } from "./tab-group";
 import { grab } from "../components/grab";
-import { groupOf, moveGroup, moveTab, type Tab, type TabGroup, tabsOf, type useTabs } from "./tab-store";
+import { aim, land, tabHeld } from "../splits/layout";
+import { rowOf } from "../splits/move";
+import { paneOf } from "../../../shared/splits";
+import { groupOf, isMoved, moveGroup, moveTab, stripOf, type Tab, type TabGroup, type useTabs } from "./tab-store";
 
 /*
  * Dragging along the tab strip. What's held is drawn where it would land, in the group it would join, all along, so a
@@ -67,9 +70,18 @@ function placeAt(places: Place[], from: number, x: number, width: number): numbe
   return at;
 }
 
+const isOver = (x: number, y: number) => (box: DOMRect) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 const idOf = (element: Element) => (element instanceof HTMLElement ? (element.dataset.tabId ?? (element.dataset.group === undefined ? "" : CHIP + element.dataset.group)) : "");
-type Grip = { held: Held; x: number; y: number; from: number; grab: number; since: number; last: number };
+/** Whether `composer` is `owner`'s, whose strip is in `pane` of a split: there, or over one of its pages. Out of a split, any is. */
+const isIts = (composer: Element, pane: Element | null, owner: string) => !pane || pane.contains(composer) || composer.closest<HTMLElement>("[data-slot=browser-chat]")?.dataset.owner === owner;
+/** `fields`: the composers a page can be let go over, where they were as the drag began. */
+type Grip = { held: Held; fields: DOMRect[]; x: number; y: number; from: number; grab: number; since: number; last: number };
 
+/** The strip's tabs without those joined with the chat, which stand before it (tab-bar.tsx). */
+const looseOf = (owner: string) => {
+  const now = stripOf(owner);
+  return { ...now, tabs: now.tabs.filter((tab) => !isMoved(owner, tab.id)) };
+};
 /** The strip's drag: 5 from the press, so a click stays one; Escape, or the window losing the pointer, puts it back. */
 export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null>) {
   const [held, setHeld] = useState<Held | null>(null);
@@ -87,7 +99,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
   const follow = (settling: boolean) => {
     const [list, now] = [strip.current, grip.current];
     if (!list || !now?.since) return;
-    const { groups, tabs } = tabsOf(owner);
+    const { groups, tabs } = looseOf(owner);
     const items = listed({ groups, tabs, active: "" });
     const tab = tabs.find((each) => each.id === now.held.id);
     const web = tab?.kind === "browser" && /^https?:/i.test(browserPage(tab.id)?.url || tab.target || "");
@@ -121,8 +133,8 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     flushSync(() => setHeld(now.held));
   };
 
-  const drop = ({ held: { id, at, into }, x, y }: Grip) => {
-    const { tabs, groups } = tabsOf(owner);
+  const drop = ({ held: { id, at, into }, fields, x, y }: Grip) => {
+    const { tabs, groups } = looseOf(owner);
     const rest = listed({ tabs, groups, active: "" }).filter((item) => !isHeld({ id, at }, item));
     const to = rest.slice(0, at).filter((item) => !isChip(item)).length;
     if (id.startsWith(CHIP)) {
@@ -132,8 +144,15 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     }
     const tab = tabs.find((each) => each.id === id);
     if (!tab) return;
+    // Let go over its chat's block, where it's shown to land: a part of its own there.
+    if (aim.get()?.id === paneOf(owner, id)) return land();
     // A browser tab let go over the composer goes to the session's agent, as its menu's Give does [D775].
-    if (tab.kind === "browser" && !tab.driver && document.elementsFromPoint(x, y).some((each) => each.closest('[data-slot="composer-card"]'))) return giveTabToChat(owner, id);
+    // Never over the composer of another chat of the split.
+    const pane = strip.current?.closest("[data-slot=split-block]") ?? null;
+    const composer = document.elementsFromPoint(x, y).map((each) => each.closest('[data-slot="composer-card"]')).find(Boolean);
+    if (tab.kind === "browser" && !tab.driver && (fields.some(isOver(x, y)) || (composer && isIts(composer, pane, owner)))) return giveTabToChat(owner, id);
+    // In a split, out of its own bar and nowhere it can land, over another session say, it goes back.
+    if (pane && tabHeld.get()?.out) return;
     // One brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
     const regroup = into !== groupOf(tab);
     if (regroup && into) bringTab(owner, id, into);
@@ -149,10 +168,10 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     stop.current?.();
     const { pointerId, clientX, clientY } = event;
     const id = idOf(element);
-    const items = listed(tabsOf(owner));
+    const items = listed(looseOf(owner));
     const at = items.findIndex((item) => item.id === id);
     if (at < 0) return;
-    const now: Grip = { held: { id, at, into: keyOf(items[at]) }, x: clientX, y: clientY, from: 0, grab: clientX - element.getBoundingClientRect().left, since: 0, last: 0 };
+    const now: Grip = { held: { id, at, into: keyOf(items[at]) }, fields: [], x: clientX, y: clientY, from: 0, grab: clientX - element.getBoundingClientRect().left, since: 0, last: 0 };
     grip.current = now;
     const listening = new AbortController();
     const { signal } = listening;
@@ -163,10 +182,19 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
       if (!now.since) return;
       flushSync(() => {
         if (dropped) drop(now);
+        tabHeld.set(null);
         setHeld(null);
       });
     };
     stop.current = () => end(false);
+    // Out of its strip's row, a tab can land beside its chat (splits/drop.tsx); a page not over the composer, which takes it.
+    const title = handle.getAttribute("aria-label") ?? "";
+    // Its row as the drag began: a split's panes move to make room.
+    const { top, bottom } = rowOf(list.closest("header") ?? list);
+    const carry = () => {
+      if (id.startsWith(CHIP)) return;
+      tabHeld.set({ id: paneOf(owner, id), whole: false, title, x: now.x, y: now.y, out: (now.y < top || now.y >= bottom) && !now.fields.some(isOver(now.x, now.y)) });
+    };
     const tick = (time: number) => {
       if (grip.current !== now) return;
       // At an edge of a strip that scrolls, it scrolls on, faster nearer it.
@@ -181,12 +209,17 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     addEventListener("pointermove", (move) => {
       if (move.pointerId !== pointerId) return;
       [now.x, now.y] = [move.clientX, move.clientY];
-      if (now.since || Math.hypot(now.x - clientX, now.y - clientY) < 5) return;
+      if (now.since) return carry();
+      if (Math.hypot(now.x - clientX, now.y - clientY) < 5) return;
       // The strip takes the pointer: the tabs passed don't light up, and the release is no click.
       list.setPointerCapture(pointerId);
       [now.since, now.last, now.from] = [performance.now(), performance.now(), 5 * Math.sign(now.x - clientX)];
       follow(true);
       flushSync(() => setHeld(now.held));
+      const tab = items[at];
+      const pane = list.closest("[data-slot=split-block]");
+      if (tab && !isChip(tab) && tab.kind === "browser" && !tab.driver) now.fields = [...document.querySelectorAll('[data-slot="composer-card"]')].filter((each) => isIts(each, pane, owner) && !each.closest("[inert]")).map((each) => each.getBoundingClientRect());
+      carry();
       requestAnimationFrame(tick);
     }, { signal });
     addEventListener("pointerup", (up) => up.pointerId === pointerId && end(true), { signal });

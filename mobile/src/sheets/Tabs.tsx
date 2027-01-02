@@ -29,7 +29,7 @@ import { phoneSize } from "./Terminal";
 
 const ICONS: Record<string, ComponentType<IconProps>> = {
   browser: Globe, terminal: Dock, file: Document, attachment: FileDocument, pr: PullRequestOpen, review: Compare, background: Clock,
-  note: StickyNote, actions: PlayCircle, mockup: Grid, mockups: Grid, device: Phone, workers: TeamGlyph as ComponentType<IconProps>, subagents: RobotHead,
+  note: StickyNote, actions: PlayCircle, mockup: Grid, mockups: Grid, device: Phone, files: Folder, workers: TeamGlyph as ComponentType<IconProps>, subagents: RobotHead,
 };
 
 /** Title and optional muted detail line for a session tab. */
@@ -42,7 +42,7 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
   }
   if (tab.kind === "terminal") return [terminalName(tab.id, all)];
   if (tab.kind === "file") return [tabName(tab), target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : undefined];
-  if (tab.kind === "device") return [target || TAB_NAMES.device, "Live device"];
+  if (tab.kind === "device") return [tabName(tab), "Live device"];
   return [tabName(tab)];
 }
 
@@ -52,7 +52,8 @@ export function destination(id: string, tab: SessionTab): Open | "live" | "termi
   switch (tab.kind) {
     case "browser": return "live";
     case "terminal": return "terminal";
-    case "device": return { kind: "device", device: target, tab: tab.id, fromTabs: true };
+    case "device": return { kind: "device", fromTabs: true };
+    case "files": return { kind: "files", fromTabs: true };
     case "file": return target ? { kind: "file", path: target, fromTabs: true } : null;
     case "note": return { kind: "notes", note: target, fromTabs: true };
     // On the file it opened on, in the scope last picked.

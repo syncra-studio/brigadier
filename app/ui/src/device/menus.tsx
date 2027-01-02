@@ -12,7 +12,7 @@ import { pressOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Conditions as Known, type Control, type Device, type DeviceButton, shortList } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
 import { useViews, whereIs, type Where } from "./views";
-import { PermissionsMenu } from "./permissions";
+import { MenuDevice, PermissionsMenu } from "./permissions";
 
 /* A device card's keys and menus (simulator.md "Controls"): Open in, the picker, Edit, Device and View. */
 export const MAC = window.brigadier ? window.brigadier.platform === "darwin" : /Mac/.test(navigator.platform);
@@ -52,7 +52,7 @@ export type KeyName = keyof typeof KEYS;
 
 /** Opaque with no backdrop filter, so neither the menu row nor the device's cut-out shows or blurs over a live screen. */
 export const SURFACE = "bg-popover! backdrop-filter-none!";
-/** Whether the view is the one shown: its menus close as another tab comes to the front or the panel closes. */
+/** Whether the view is the one shown: its menus close as another tab comes to the front or its own closes. */
 export const MenusShown = createContext(true);
 function DropdownMenu(props: ComponentProps<typeof Menu>) {
   const shown = useContext(MenusShown);
@@ -135,12 +135,12 @@ export function BootingRow({ device, onClick }: { device: Device; onClick: () =>
 }
 
 /**
- * What a device's row says under its name, in the picker and the empty panel alike: the chat whose agent works on it
+ * What a device's row says under its name, in the picker and the empty tab alike: the chat whose agent works on it
  * (Rust's `looking`), else where it is away (one picked comes back), else that it runs. `here`: the one shown, never away.
  */
-export function useDetail(): (each: Shown, here?: string) => { detail: string; warn: boolean } {
+export function useDetail(owner?: string): (each: Shown, here?: string) => { detail: string; warn: boolean } {
   const { rows } = useDaemon();
-  const { views } = useViews();
+  const { views } = useViews(owner);
   return (each, here) => {
     const lease = each.looking ? rows?.find((row) => row.id === each.looking)?.title || W.agent : undefined;
     const away = each.id !== here && whereIs(views, each.id);
@@ -156,7 +156,7 @@ export function Picker({ devices, device, place, on, short }: { devices: Shown[]
   const { top, more } = shortList(devices);
   const ipads = more.filter((each) => each.name.startsWith("iPad"));
   const iphones = more.filter((each) => !ipads.includes(each));
-  const detailOf = useDetail();
+  const detailOf = useDetail(useContext(MenuDevice)?.chat);
   const row = (each: Shown) => {
     if (each.booting) return <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />;
     const { detail, warn } = detailOf(each, device.id);
@@ -460,7 +460,6 @@ export function ViewMenu({ place, onTop, on, run }: Omit<MenuProps, "ios" | "fla
         {item(W.physical, () => run("physical"), SHOWN.physical)}
         {item(W.pixelAccurate, () => run("pixel"), SHOWN.pixel)}
         <DropdownMenuSeparator />
-        {place === "panel" && item(W.expand, on.expand)}
         {onTop && item(W.stayOnTop(onTop.on), () => onTop.set(!onTop.on))}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.openIn}</DropdownMenuSubTrigger>

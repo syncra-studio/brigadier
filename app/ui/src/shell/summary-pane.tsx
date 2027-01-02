@@ -6,10 +6,9 @@ import { Popover } from "@base-ui/react/popover";
 import { cx } from "../components/cx";
 import { px } from "../components/resize-handle";
 import { tokenMs } from "../components/tooltip";
-import { useRow } from "../daemon";
+import { useResting, useRow } from "../daemon";
 import { useSettings } from "../settings/api";
-import { useSide } from "./right-panel";
-import { CHAT, isHome, tabsOf, useTabs } from "./tab-store";
+import { CHAT, currentOwner, isHome, tabsOf, useTabs } from "./tab-store";
 
 /*
  * Where the summary card sits [D132–D137]: pinned at the thread pane's top end, 8 from its edges.
@@ -33,27 +32,20 @@ function layoutOf(width: number, full: boolean): Layout {
 }
 
 /**
- * The side panels easing beside the pane (sidebar-motion): how much room they'll still give it (`left`) and when their
- * easing began. A fold lays the card out for where it ends from its start, and what that moves starts with the panel,
+ * The left sidebar easing beside the pane (sidebar-motion): how much room it'll still give it (`left`) and when its
+ * easing began. A fold lays the card out for where it ends from its start, and what that moves starts with the sidebar,
  * so the column and the card move with it as one, never jump midway or trail it [D45, D49, D51].
  */
 function fold(pane: Element) {
-  let left = 0;
-  let start: CSSNumberish | null = null;
-  for (const panel of document.querySelectorAll(".sidebar-motion")) {
-    // A panel's own inner card eases inside it, clipped: only the outermost one takes the pane's room.
-    if (panel.contains(pane) || panel.parentElement?.closest(".sidebar-motion")) continue;
-    const easing = panel.getAnimations().find((each) => each instanceof CSSTransition && each.transitionProperty === "width");
-    const to = easing?.effect instanceof KeyframeEffect ? easing.effect.getKeyframes().at(-1)?.width : undefined;
-    if (typeof to !== "string") continue;
-    left += panel.getBoundingClientRect().width - Number.parseFloat(to);
-    start = easing?.startTime ?? start;
-  }
-  const sidebar = sidebarFold(pane);
-  return { left: left + sidebar.left, start: start ?? sidebar.start };
+  const sidebar = document.querySelector(".sidebar-motion");
+  const easing = sidebar?.getAnimations().find((each) => each instanceof CSSTransition && each.transitionProperty === "width");
+  const to = easing?.effect instanceof KeyframeEffect ? easing.effect.getKeyframes().at(-1)?.width : undefined;
+  const sprung = sidebarFold(pane);
+  if (!sidebar || typeof to !== "string") return sprung;
+  return { left: sidebar.getBoundingClientRect().width - Number.parseFloat(to) + sprung.left, start: easing?.startTime ?? sprung.start };
 }
 
-/** The same of the left sidebar, which folds on a spring of its own (--sidebar-fold, components/sidebar.tsx): its room and
+/** The same as it folds on its spring (--sidebar-fold, components/sidebar.tsx): its room and
  * the content card's gap where that ends, as the theme's sidebar-room and content-card have them. */
 function sidebarFold(pane: Element) {
   const ground = pane.closest('[data-slot="sidebar-wrapper"]');
@@ -68,16 +60,16 @@ function sidebarFold(pane: Element) {
 }
 
 /** Per owner: `floating`, shown over the thread where it floats. Pinned is one app-wide show or hide, on until hidden,
- * kept across restarts [D134]. */
+ * kept across restarts [D134]; in a split each session's own, which it keeps as it leaves till the next show or hide elsewhere. */
 type Card = { pinned: boolean; floating: boolean; layout: Layout | null };
 const PINNED = "summary-pinned";
 let OPENED: Card = { pinned: localStorage.getItem(PINNED) !== "false", floating: false, layout: null };
 const cards = new Map<string, Card>();
 const listeners = new Set<() => void>();
-function setPinned(pinned: boolean) {
+function setPinned(owner: string, pinned: boolean) {
   OPENED = { ...OPENED, pinned };
   localStorage.setItem(PINNED, String(pinned));
-  for (const [owner, card] of cards) cards.set(owner, { ...card, pinned });
+  for (const [id, card] of cards) if (id === owner || card.layout === null) cards.set(id, { ...card, pinned });
   for (const listener of listeners) listener();
 }
 
@@ -98,14 +90,14 @@ const toggle = (owner: string) => {
   // No card here (an archived chat), nothing to toggle.
   if (card.layout === null) return;
   if (card.layout === "float") setCard(owner, { floating: !card.floating });
-  else setPinned(!card.pinned);
+  else setPinned(owner, !card.pinned);
 };
 
 /** Shows the card whatever its layout, for what a press elsewhere has to show in it. */
 export const showSummary = (owner: string) => {
   const card = cardOf(owner);
   if (card.layout === "float") setCard(owner, { floating: true });
-  else if (card.layout !== null && !card.pinned) setPinned(true);
+  else if (card.layout !== null && !card.pinned) setPinned(owner, true);
 };
 
 /** Closes the card where it floats over the thread, for what a press in it goes to there. */
@@ -125,10 +117,8 @@ export function useCardToggle(owner: string) {
 
 /** ⌘K's and the app menu's Toggle summary [D133]: for the session in front, its chat in front too, as the toggle's. */
 export function toggleSummary() {
-  const { hash } = window.location;
-  if (!hash.startsWith("#thread/")) return;
-  const owner = decodeURIComponent(hash.slice("#thread/".length));
-  if (tabsOf(owner).active === CHAT) toggle(owner);
+  const owner = currentOwner();
+  if (!isHome(owner) && tabsOf(owner).active === CHAT) toggle(owner);
 }
 window.brigadier?.onMenu((command) => command === "toggle-summary" && toggleSummary());
 
@@ -144,7 +134,7 @@ function SummaryCard({ shown, settled = true, surface, children }: { shown: bool
         aria-label="Context"
         aria-hidden={!shown || undefined}
         className={cx(
-          // 8 from the pane's top and end, a right panel's edge too [D136].
+          // 8 from the pane's top and end [D136].
           "pointer-events-none flex max-h-full min-h-0 w-77 max-w-full flex-col gap-2 overflow-y-auto pe-2 pt-2 pb-2",
           // Hidden in a pane that floats it as soon as the pane is measured, with no render between (the old app's). Shown or
           // hidden, it slides in from the right and fades, cut at the pane's end [D137].
@@ -164,7 +154,7 @@ function SummaryCard({ shown, settled = true, surface, children }: { shown: bool
  * The card where it floats, a popover: over the thread at the pane's top end, at most as tall as the room
  * left; it fades in and out (menu-motion). Its toggle, Escape or a click outside closes it [D135].
  */
-function FloatingCard({ open, onClose, surface }: { open: boolean; onClose: () => void; surface: Ref<HTMLDivElement> }) {
+function FloatingCard({ owner, open, onClose, surface }: { owner: string; open: boolean; onClose: () => void; surface: Ref<HTMLDivElement> }) {
   // The pane's whole width, so the card follows the pane's end as the pane narrows.
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -174,7 +164,7 @@ function FloatingCard({ open, onClose, surface }: { open: boolean; onClose: () =
       {/* Focus is on the card, so its own Escape closes it; so does a click outside, but on the toggle, whose click does. */}
       <Popover.Root
         open={open}
-        onOpenChange={(next, details) => !next && !(details.event?.target instanceof Element && details.event.target.closest("[data-summary-toggle]")) && onClose()}
+        onOpenChange={(next, details) => !next && !(details.event?.target instanceof Element && details.event.target.closest(`[data-summary-toggle="${CSS.escape(owner)}"]`)) && onClose()}
       >
         <Popover.Portal>
           {/* Over the thread, under the toasts and its own menus (z-popup), which come before it in the page. Never flipped
@@ -186,7 +176,7 @@ function FloatingCard({ open, onClose, surface }: { open: boolean; onClose: () =
               // opened before it floated keeps it.
               initialFocus={() => (document.activeElement?.closest('[role="dialog"], [role="alertdialog"]') ? false : popup.current)}
               aria-label="Context"
-              // The pinned card's own room (SummaryCard's aside), so it keeps the same gap to the right panel [D59]; below, room for its shadow.
+              // The pinned card's own room (SummaryCard's aside), so it keeps the same gap to the pane's end [D59]; below, room for its shadow.
               className="pointer-events-none flex max-h-available w-77 max-w-available flex-col gap-2 overflow-y-auto pe-2 pt-2 pb-2 outline-none menu-motion"
             >
               <div ref={surface} className="contents" />
@@ -231,7 +221,7 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
       const changed = element.dataset.summary !== layout;
       // On the element at once, for CSS: the column's move and the card's hiding land in this frame, not the next.
       element.dataset.summary = layout;
-      // Seen a frame or two into a fold: the easings that starts (just made, not begun) run from the panel's start.
+      // Seen a frame or two into a fold: the easings that starts (just made, not begun) run from the sidebar's start.
       if (changed && sliding.start !== null) {
         for (const each of element.getAnimations({ subtree: true })) if (each instanceof CSSTransition && each.startTime === null) each.startTime = sliding.start;
       }
@@ -252,27 +242,26 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
   // Escape closes it where it floats; a menu or dialog with the focus takes its own Escape first. Captured, as an
   // open popup elsewhere stops the key's way up.
   const floating = state.layout === "float" && state.floating;
+  const resting = useResting();
   useEffect(() => {
-    if (!floating) return;
+    if (!floating || resting) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.activeElement?.closest('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
       setCard(owner, { floating: false });
     };
     addEventListener("keydown", onKeyDown, true);
     return () => removeEventListener("keydown", onKeyDown, true);
-  }, [floating, owner]);
+  }, [floating, resting, owner]);
 
-  // Moving on to another tab or changing what the side shows closes it where it floats, rather than leave it over
-  // them; coming back to the chat isn't moving on (the old FloatingSummary).
+  // Moving on to another tab closes it where it floats, rather than leave it over that; coming back to the chat isn't
+  // moving on (the old FloatingSummary).
   const { active } = useTabs(owner);
-  const side = useSide(owner);
-  const place = side.device ? "device" : side.files;
-  const was = useRef({ active, place });
+  const was = useRef(active);
   useEffect(() => {
-    const away = place !== was.current.place || (active !== was.current.active && active !== CHAT);
-    was.current = { active, place };
+    const away = active !== was.current && active !== CHAT;
+    was.current = active;
     if (away && cardOf(owner).floating) setCard(owner, { floating: false });
-  }, [active, place, owner]);
+  }, [active, owner]);
 
   // One card for the pane, carried between the pinned surface and the floating one, so what it holds (an open dialog,
   // a message being edited) stays as the layout changes. It goes back to the pinned surface once the floating one has
@@ -315,7 +304,7 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
       {/* Keyed by its session: what it holds carries across layouts, never to another session. */}
       {has && content && createPortal(card, holder, owner)}
       {card !== null && state.layout === "float" && (
-        <FloatingCard open={state.floating} onClose={() => setCard(owner, { floating: false })} surface={toFloat} />
+        <FloatingCard owner={owner} open={state.floating} onClose={() => setCard(owner, { floating: false })} surface={toFloat} />
       )}
       {has && state.layout !== null && (
         // Hidden where it floats (summary-floats), so the pane widening again eases it back in.

@@ -8,24 +8,23 @@ import { type Peek, peek, peekHost } from "../browser/peek";
 import { useDaemonProjects, view } from "../daemon";
 import { draftKey, homeProject, setHomeDraft, useHomeDraft } from "../home/start";
 import { noteProject, useNoteProject } from "../note/meta";
-import { deletedNotes } from "../notes/route";
+import { deletedNotes, notesPageOf } from "../notes/route";
 import { store } from "../onboarding/api";
 import { visit } from "../palette/visits";
 import { showProject } from "../projects/store";
 import { scheduleDraft, type SchedulePlace, schedulePlace } from "../scheduled/route";
 import { newId } from "../session/store";
-import { viewAt } from "../settings-panel/store";
+import { isGone, viewAt } from "../settings-panel/store";
 import { settingsPage } from "../settings/pages";
-import { sheet, type Show } from "../settings/plugins-nav";
-import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
+import { pluginsAt } from "../settings/plugins-nav";
 import type { SessionRow } from "../sidebar/words";
 import { isPrUrl } from "../../../shared/prs";
 import { trailBlocked } from "./close-sheets";
-import { CHAT, closeTab, isSame, openFile, openTab, ownerAt, pageAt, readTabsOf, replaceTab, selectTab, setTabProfile, setTabScope, setTabUrl, type Tab, tabAnywhere, type TabKind, userOpened, useTabs } from "./tab-store";
+import { CHAT, closeTab, isSame, openFile, openTab, ownerAt, pageAt, readTabsOf, replaceTab, runAt, selectTab, setTabProfile, setTabScope, setTabUrl, type Tab, tabAnywhere, type TabKind, userOpened, useStrip } from "./tab-store";
 
 /*
  * The trail Back and Forward walk, one for the whole app [D170 replaced]: every page, chat, tab, page in a browser tab,
- * file in a preview tab, Peek, and Settings' or Plugins' page as they were visited, in order. A new place clears what's
+ * file in a preview tab, and Peek as they were visited, in order. A new place clears what's
  * ahead. A page in front steps in its own history while that has any, and the trail follows it. Back past the step that
  * opened a tab closes it, and Forward opens it again. A place gone since (a chat deleted, a tab the user closed, a note
  * deleted) is passed over, so no press is dead.
@@ -44,22 +43,21 @@ type Place = {
   kind?: TabKind;
   target?: string;
   web?: Web;
-  /** What Scheduled has open; only a run opened or left is a step of its own. */
+  /** What Scheduled is writing, if its list is there. */
   schedule?: SchedulePlace;
   peek?: { from: Peek; url: string };
-  settings?: string;
-  caps?: { detail: string | null; show: Show };
   opens?: boolean;
 };
 type Side = -1 | 1;
 
 /** The kinds whose tab goes from one thing to another in place, each its own step. */
-const SHOWN: readonly (TabKind | undefined)[] = ["new", "browser", "file", "note", "run"];
+const SHOWN: readonly (TabKind | undefined)[] = ["new", "browser", "file", "note"];
 const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null }) : "");
-const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : pageAt(place.hash) ? ownerAt(place.hash) : null);
+/** Whose tabs a place has: its chat's or Home's draft's; null where there are none. */
+const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") || runAt(place.hash) !== null ? ownerAt(place.hash) : place.hash === "" ? homeKey(place) : null);
 const shows = ({ kind, target }: Place) => (SHOWN.includes(kind) ? `${kind} ${target ?? ""}` : "");
 const itemOf = ({ schedule }: Place) => schedule?.item ?? "";
-const over = ({ peek, settings, caps }: Place) => JSON.stringify([peek?.from.at, settings, caps]);
+const over = ({ peek }: Place) => peek?.from.at;
 // A tab not known yet is the same as any: the place is the page until its tabs are read.
 const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && itemOf(a) === itemOf(b) && over(a) === over(b) && a.peek?.url === b.peek?.url && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && shows(a) === shows(b)));
 /** The browser page a place shows, by its tab's id or Peek's. */
@@ -107,17 +105,15 @@ function webOf(id: string): Web | undefined {
 function placeNow(): { place: Place; pending: boolean } {
   const { hash } = latest;
   const place: Place = { hash, ...(hash === "" && { project: homeProject() }) };
+  if (hash === "#scheduled") place.schedule = schedulePlace.get();
   const owner = ownerOf(place);
   const tabs = owner === null ? null : readTabsOf(owner);
   if (tabs) {
     place.tab = tabs.active;
     const tab = tabs.tabs.find((each) => each.id === tabs.active);
     if (tab) place.kind = tab.kind;
-    if (tabs.active === CHAT && pageAt(hash) === "scheduled") place.schedule = schedulePlace.get();
     if (tab && SHOWN.includes(tab.kind)) place.target = tab.kind === "browser" ? addressOf(tab.id, tab.target) : tab.target;
   }
-  if (dialog.get().open) place.settings = dialog.get().route;
-  if (sheet.get().open) place.caps = { detail: sheet.get().detail, show: sheet.get().show };
   const on = peek.get();
   if (on && !on.closing) place.peek = { from: on, url: on.url };
   const id = pageOf(place);
@@ -182,7 +178,9 @@ function record(place: Place, pending: boolean): void {
     }
   }
   gone.clear();
-  const next = [...places.slice(0, at + 1), { ...place, opens }].slice(-KEPT);
+  // A New tab that became Agents or a terminal never turns back into one: that step is now theirs.
+  const became = now?.kind === "new" && sameFrame(now, place) && !SHOWN.includes(place.kind);
+  const next = [...places.slice(0, became ? at : at + 1), { ...place, opens: opens || (became && now.opens) }].slice(-KEPT);
   commit(next, next.length - 1, next.at(-1)!);
 }
 
@@ -203,16 +201,20 @@ function look(): void {
 let visited: string | null = null;
 /** `place` by the id ⌘K's result for it has; null for one it lists none for, or whose tabs aren't read yet. */
 function keyOf(place: Place): string | null {
-  const { peek, settings, caps, hash, tab, kind } = place;
+  const { peek, hash, tab, kind } = place;
   // Any page of a pull request is it.
   if (peek) return isPrUrl(peek.url) ? `pr:${peek.url.replace(/(\/(?:pull|pull-requests|merge_requests)\/\d+).*$/, "$1")}` : null;
-  if (settings !== undefined) return /^providers\/./.test(settings) ? `agent:${decodeURIComponent(settings.slice("providers/".length))}` : `settings:${settingsPage(settings).id}`;
-  if (caps) return caps.detail === null ? "page:extensions" : `extension:${caps.detail}`;
+  const settings = viewAt(hash);
+  const plugins = settings?.kind === "settings" ? pluginsAt(settings.id) : null;
+  if (plugins) return plugins.detail === null ? "page:extensions" : `extension:${plugins.detail}`;
+  if (settings?.kind === "settings") return /^providers\/./.test(settings.id) ? `agent:${decodeURIComponent(settings.id.slice("providers/".length))}` : `settings:${settingsPage(settings.id).id}`;
+  const note = notesPageOf(hash);
+  if (note) return noteProject(note.note) === undefined ? null : `note:${noteProject(note.note)}:${note.note}`;
   const owner = ownerOf(place);
-  if (owner === null || tab === undefined) return null;
-  const page = tab === CHAT ? pageAt(hash) : null;
+  const page = owner === null ? pageAt(hash) : null;
   if (page === "notes") return "page:notes";
   if (page) return place.schedule?.item && place.schedule.item !== scheduleDraft.get().id ? `schedule:${place.schedule.item}` : "page:scheduled";
+  if (owner === null || tab === undefined) return null;
   // By itself, not its tab, so one closed since is still listed; a note once its project is read.
   const target = kind === "note" ? readTabsOf(owner)?.tabs.find((each) => each.id === tab)?.target : undefined;
   if (kind === "note" && target) return noteProject(target) === undefined ? null : `note:${noteProject(target)}:${target}`;
@@ -227,15 +229,14 @@ export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
   latest = { hash, rows };
   useHomeDraft();
   schedulePlace.use();
-  useTabs(ownerAt(hash));
+  useStrip(ownerAt(hash));
   useDaemonProjects();
   peek.use();
-  dialog.use();
-  sheet.use();
   useHistory();
   const now = placeNow();
   const page = useBrowserPage(pageOf(now.place) ?? "");
-  const project = useNoteProject(now.place.kind === "note" ? (now.place.target ?? "") : "");
+  const note = notesPageOf(hash);
+  const project = useNoteProject(note ? note.note : now.place.kind === "note" ? (now.place.target ?? "") : "");
   const key = JSON.stringify([now, page?.ready, page?.canGoBack, page?.canGoForward, project]);
   // A move to another page closes what was over the last one in the same task: one step, not two.
   useEffect(() => {
@@ -256,15 +257,12 @@ function fits(tab: Tab, place: Place, tabs: readonly Tab[]): boolean {
 }
 
 function reachable(place: Place): boolean {
-  const { rows } = latest;
-  const { projects } = view;
   const owner = ownerOf(place);
-  if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
-  const page = viewAt(place.hash);
-  if (page && !(page.kind === "space" ? view.spaces : projects)?.some((each) => each.id === page.id)) return false;
-  if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
-  if (place.kind === "note" && place.target && deletedNotes.has(place.target)) return false;
-  if (place.peek && !peekHost.on) return false;
+  if ((place.hash.startsWith("#thread/") || runAt(place.hash) !== null) && latest.rows && !latest.rows.some((row) => row.id === owner)) return false;
+  if (isGone(place.hash) || (place.project && view.projects && !view.projects.some((project) => project.id === place.project))) return false;
+  const note = notesPageOf(place.hash);
+  if (note && deletedNotes.has(note.note)) return false;
+  if ((place.kind === "note" && place.target && deletedNotes.has(place.target)) || (place.peek && !peekHost.on)) return false;
   const tabs = owner === null ? null : readTabsOf(owner);
   if (!place.tab || place.tab === CHAT || !tabs) return true;
   const tab = tabs.tabs.find((each) => each.id === place.tab);
@@ -276,11 +274,11 @@ function reachable(place: Place): boolean {
 /** What a tab Back closed opens on again. */
 const targetOf = (place: Place, was: Tab) => (SHOWN.includes(place.kind) ? place.target : was.target);
 
-/** The page in front, by its tab's id or Peek's, where a step can go through its own history: none under a sheet, being sent elsewhere or an agent's. */
+/** The page in front, by its tab's id or Peek's, where a step can go through its own history: none being sent elsewhere or an agent's. */
 function frontPage(): string | undefined {
   const { places, at } = trail.get();
   const now = places[at];
-  const id = now && (now.peek || (now.settings === undefined && !now.caps)) ? pageOf(now) : undefined;
+  const id = now && pageOf(now);
   return id !== undefined && !browserPage(id)?.asked && guestIn(id) ? id : undefined;
 }
 /** Whether `id`'s page last said it goes on `side`, as its toolbar's arrows have it. */
@@ -335,13 +333,13 @@ function stepPage(id: string, delta: Side): boolean {
 /** To the nearest place on `side` whose page is `wanted`, no tab closed on the way; false when there's none. */
 export function stepTo(side: Side, wanted: (hash: string) => boolean): boolean {
   look();
-  const next = nextOf(side, (place) => wanted(place.hash) && !place.peek && place.settings === undefined && !place.caps);
+  const next = nextOf(side, (place) => wanted(place.hash) && !place.peek);
   if (next === null) return false;
   land(next, false);
   return true;
 }
 
-/** To the place at `index`: the tabs opened since close, then Home's draft, the tab on its page, the page, and what was over it. */
+/** To the place at `index`: the tabs opened since close, then Home's draft, or the schedule being written, the tab on its page, the page, and what was over it. */
 function land(index: number, close = true): void {
   const { places, at } = trail.get();
   const from = places[at]!;
@@ -352,15 +350,16 @@ function land(index: number, close = true): void {
   if (place.hash === "" && homeKey(place) !== draftKey()) setHomeDraft({ project: place.project ?? null });
   // Its project's Home is in that project's space.
   if (place.hash === "" && place.project) showProject(place.project, false);
+  if (place.schedule) schedulePlace.set(place.schedule);
   const owner = ownerOf(place);
   if (owner !== null && place.tab && readTabsOf(owner)) {
     place = showTab(owner, place.tab, place, from, index > at);
     trail.set({ places: trail.get().places.with(index, place), at: index });
     landing.place = place;
   }
-  const lay = () => (laySheets(place), layPeek(place));
+  const lay = () => layPeek(place);
   if (window.location.hash === place.hash) return lay();
-  // The sheets close as the page changes, so this one's open after.
+  // Peek closes as the page changes, so this one's open after.
   addEventListener("hashchange", lay, { once: true });
   window.location.hash = place.hash;
 }
@@ -378,7 +377,6 @@ function closeOpened(each: Place, to: Place): void {
 /** Tab `id` in front with what `place` had in it, opened again if Back closed it. The place it came to: a page elsewhere since stays there. */
 function showTab(owner: string, id: string, place: Place, from: Place, forward: boolean): Place {
   const was = gone.get(id);
-  if (id === CHAT && place.schedule) schedulePlace.set(place.schedule);
   if (id !== CHAT && was && !readTabsOf(owner)!.tabs.some((tab) => tab.id === id)) reopen(owner, place, was);
   else if (readTabsOf(owner)!.active !== id) selectTab(owner, id);
   const tab = readTabsOf(owner)!.tabs.find((each) => each.id === id);
@@ -395,7 +393,7 @@ function showTab(owner: string, id: string, place: Place, from: Place, forward: 
         closeBrowserPage(id);
       }
     }
-  } else if ((place.kind === "file" || place.kind === "note" || place.kind === "run") && tab.target !== place.target) replaceTab(owner, id, place.kind, place.target);
+  } else if ((place.kind === "file" || place.kind === "note") && tab.target !== place.target) replaceTab(owner, id, place.kind, place.target);
   return place;
 }
 
@@ -430,15 +428,6 @@ function toWeb(id: string, place: Place, forward: boolean): boolean {
   userUsed(id);
   loadPage(id, urlOf(place)!);
   return true;
-}
-
-/** Settings and Plugins as `place` had them, or closed. */
-function laySheets({ settings, caps }: Place): void {
-  if (settings !== undefined) return openSettingsRoute(settings);
-  if (dialog.get().open) closeSettings();
-  if (caps) {
-    sheet.set({ open: true, browse: false, ...caps });
-  } else if (sheet.get().open) sheet.set({ ...sheet.get(), open: false });
 }
 
 /** Peek as `place` had it: stepped in its page, on that link, open again, or on its way out. */

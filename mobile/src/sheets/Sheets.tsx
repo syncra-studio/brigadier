@@ -188,7 +188,7 @@ export function Sheets({ id: lead, onOpen }: { id: string; onOpen: (id: string, 
     case "screen":
       return <Live key={open.tab} id={id} tab={open.tab} onBack={backToTabs} onClose={close} />;
     case "device":
-      return <DeviceScreen id={id} initialDevice={open.device} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} onOpenChat={(chat, title) => (close(), onOpen(chat, title))} />;
+      return <DeviceScreen id={id} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} onOpenChat={(chat, title) => (close(), onOpen(chat, title))} />;
     case "shell":
       return <ShellOutput key={open.cmd} id={id} cmd={open.cmd} command={open.command} onClose={close} />;
     case "rewind":

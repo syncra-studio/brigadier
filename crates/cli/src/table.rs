@@ -12,7 +12,7 @@ use std::path::Path;
 use crate::{
     accounts, arg, attach, attach_file, browser, chips, commands, computer, control, draft, draw,
     feedback, fork, git, has, host, index, labels, mark, mcp, message, models, mods, offer, out,
-    overnight, owner_of, panel, peers, pins, plugins, queued, quit, recover, relay, rename, rewind,
+    overnight, owner_of, peers, pins, plugins, queued, quit, recover, relay, rename, rewind,
     routing, schedules, seen, sessions, settings, setup, side, sim, spaces, star, start,
     start_chat, status, stop, storage, tabs, transcript, unknown, up, usage, voice, workers,
 };
@@ -133,7 +133,6 @@ static TABLE: &[Row] = &[
     new("index",      Zero,   Never,  Other,  false, false,     |d, a| index::rebuild(d, has(a, "--cold"))),
     new("git",        Zero,   Never,  Other,  false, false,     git::run),
     new("source",     Zero,   Yes,    Other,  false, false,     git::source),
-    new("panel",      Zero,   Yes,    Urgent, false, false,     panel::run),
     new("host",       First,  Yes,    Other,  false, false,     host::run),
     new("agents",     Zero,   Yes,    Other,  false, false,     setup::run),
     new("setup",      Zero,   Yes,    Other,  false, false,     setup::run),
@@ -146,6 +145,7 @@ static TABLE: &[Row] = &[
     new("pins",       Zero,   Yes,    Other,  false, false,     pins::run),
     new("space",      Zero,   Yes,    Other,  false, true,      spaces::run),
     new("folder",     Zero,   Yes,    Other,  false, true,      spaces::run),
+    new("split",      Zero,   Yes,    Other,  false, true,      spaces::splits::run),
     new("schedule",   Zero,   Yes,    Other,  false, false,     schedules::run),
     new("models",     Zero,   Yes,    Other,  false, false,     models::run),
     new("set",        First,  Yes,    Other,  true,  false,     models::run),

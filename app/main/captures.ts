@@ -148,7 +148,7 @@ type Outcome = { send: string } | "close" | undefined;
 
 /**
  * The banner's right-click menu, the OS's own, with Device Hub's items, order and symbols; Send to Chat beside Copy,
- * Save As… and Share… when the banner is in a chat's panel. It settles when the menu closes, or once the picked item
+ * Save As… and Share… when the banner is in a chat's Simulators tab. It settles when the menu closes, or once the picked item
  * is done, so the banner stays up until then.
  */
 async function captureMenu(window: BrowserWindow, file: string, send: boolean): Promise<Outcome> {

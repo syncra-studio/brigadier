@@ -16,7 +16,7 @@ export function SourcesButton({ owner, turn, count }: { owner: string; turn: str
   if (!useHasSummary(owner)) return null;
   return (
     // The Summary's own click outside would close it again where it floats.
-    <Button data-summary-toggle variant="ghost" size="xs" title={SOURCE_WORDS.reply} onClick={() => openSources(owner, turn)}>
+    <Button data-summary-toggle={owner} variant="ghost" size="xs" title={SOURCE_WORDS.reply} onClick={() => openSources(owner, turn)}>
       <Link />
       {sourcesWords(count)}
     </Button>

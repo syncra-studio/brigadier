@@ -21,7 +21,7 @@ import { Dock } from "./Dock";
 import { LookingBar, useLooking } from "./Looking";
 import { deviceStateCopy, edgeOf, fitRect, type Layout, stateCanRetry, stateIsError, stateSpinning, unturn } from "../../../app/shared/device-screen";
 
-export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }: { id: string; initialDevice?: string; onBack?: () => void; onClose: () => void; onOpenChat: (chat: string, title: string) => void }) {
+export function DeviceScreen({ id, onBack, onClose, onOpenChat }: { id: string; onBack?: () => void; onClose: () => void; onOpenChat: (chat: string, title: string) => void }) {
   useSheetHold();
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((r) => r.id === id));
   const { link, stream } = useLiveStream();
@@ -31,8 +31,8 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const relayed = route.via === "relay";
 
   const [devices, setDevices] = useState<Listed[] | null>(null);
-  const [deviceId, setDeviceId] = useState<string>(initialDevice ?? "");
-  const [pickerOpen, setPickerOpen] = useState(!initialDevice);
+  const [deviceId, setDeviceId] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(true);
   const [watchId, setWatchId] = useState<string>("");
   const [platform, setPlatform] = useState<Platform>("ios");
   const [devState, setDevState] = useState<DeviceState>({ kind: "starting" });

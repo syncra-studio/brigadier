@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -10,11 +10,12 @@ import { useDaemon } from "../daemon";
 import { TAGS } from "../sidebar/row";
 import { Elapsed } from "./capture";
 import { SURFACE } from "./menus";
+import { useChatInFront } from "../shell/tab-store";
 import { hueOf } from "../sidebar/words";
 import { DEVICE_WORDS as W } from "../../../shared/device";
 
 /*
- * Who drives a device, on every view of it (panel, PiP, window): the agent's own cursor, named,
+ * Who drives a device, on every view of it (tab, PiP, window): the agent's own cursor, named,
  * on the screen where it last pressed, and the status pill under the phone ("Bare phone, v3"). The chat's project hue
  * colours both, as the sidebar's badge does.
  */
@@ -22,14 +23,12 @@ import { DEVICE_WORDS as W } from "../../../shared/device";
 /** The chat holding a device: its title and its project's hue; `working` while its agent works, `waiting` while the owner has the device. */
 export type Driving = { session: string; title: string; hue?: number; working: boolean; waiting: boolean; here: boolean; /** Its agent's step under way, from its to-do list. */ doing?: string };
 
-const hearHash = (listener: () => void) => (addEventListener("hashchange", listener), () => removeEventListener("hashchange", listener));
-// A device window shows no chat, whatever route its main window handed it.
-const shownChat = () => (!new URLSearchParams(location.search).has("device") && location.hash.startsWith("#thread/") ? decodeURIComponent(location.hash.slice("#thread/".length)) : "");
-
 /** `holder`'s chat as a driver, read from the session list; none while nobody holds the device. */
 export function useDriving(holder: string | null | undefined, waiting: boolean): Driving | undefined {
   const { rows, projects } = useDaemon();
-  const shown = useSyncExternalStore(hearHash, shownChat);
+  const front = useChatInFront();
+  // A device window shows no chat, whatever route its main window handed it.
+  const shown = new URLSearchParams(location.search).has("device") ? null : front;
   if (!holder) return undefined;
   const row = rows?.find((each) => each.id === holder);
   const project = row?.project ? projects?.find((each) => each.id === row.project) : undefined;

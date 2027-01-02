@@ -20,13 +20,13 @@ const COMMAND_SHIFT: Record<string, string> = {
   t: "reopen", r: "force-reload", g: "find-previous",
   "=": "zoom-in", "+": "zoom-in",
   "[": "previous", "{": "previous", "]": "next", "}": "next",
-  u: "scheduled", m: "new-note", e: "show-files", a: "archive", k: "clear", p: "command-palette", b: "focus-sidebar",
+  u: "scheduled", e: "show-files", a: "archive", k: "clear", p: "command-palette", b: "focus-sidebar",
 };
 const COMMAND_ALT: Record<string, string> = {
   w: "close-others",
   arrowleft: "previous-tab", arrowright: "next-tab",
   arrowup: "previous-session", arrowdown: "next-session",
-  a: "next-waiting", b: "right-panel", p: "pin", r: "rename",
+  a: "next-waiting", p: "pin", r: "rename",
   ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [String(index + 1), `profile-${index + 1}`])),
 };
 

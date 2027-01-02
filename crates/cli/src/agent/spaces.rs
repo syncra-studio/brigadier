@@ -15,8 +15,8 @@ mod view;
 
 pub(super) const HELP: &str = include_str!("spaces.txt");
 
-/// The value flags each verb takes; `--chat` and `--project` may repeat.
-const VALUES: [&str; 14] = [
+/// The value flags each verb takes; `--project` may repeat.
+const VALUES: [&str; 12] = [
     "--icon",
     "--colour",
     "--intensity",
@@ -24,9 +24,7 @@ const VALUES: [&str; 14] = [
     "--name",
     "--fold",
     "--space",
-    "--parent",
     "--live",
-    "--chat",
     "--open",
     "--head",
     "--failed",
@@ -220,18 +218,11 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
             new["id"] = id.clone().into();
             new["name"] = word(2, "folder")?.into();
             new["live"] = match a.one("--live") {
-                None => Value::Null,
                 Some("pulls") => json!({"kind": "pulls"}),
                 Some(l) if l.starts_with("runs:") => json!({"kind": "runs", "schedule": &l[5..]}),
-                Some(_) => return Err(refuse("--live takes pulls or runs:<schedule-id>.")),
+                _ => return Err(refuse("A folder needs --live pulls or runs:<schedule-id>.")),
             };
-            if new["live"].is_null() {
-                new.as_object_mut().map(|o| o.remove("live"));
-            }
-            let raw = new.to_string();
-            let mut w = vec!["folder", "add", &raw];
-            w.extend(a.all("--chat"));
-            call(&w);
+            call(&["folder", "add", &new.to_string()]);
             format!("Made folder {} ({id}).", str_of(&new, "name"))
         }
         (_, Some("edit")) => {
@@ -257,7 +248,7 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
         (_, Some("delete")) => {
             let id = word(2, "folder")?;
             call(&["folder", "delete", id]);
-            format!("Deleted folder {id}; its chats and folders went up a level.")
+            format!("Deleted folder {id}. Its chats stay.")
         }
         (_, Some("pulls")) => {
             let id = word(2, "space or folder")?;
@@ -269,24 +260,6 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
             }
             call(&w);
             format!("Changed the pull requests {id} lists.")
-        }
-        (_, Some(put @ ("put" | "remove"))) => {
-            let mut w = vec!["folder", "put"];
-            let from = if put == "put" { 3 } else { 2 };
-            w.push(if put == "put" {
-                word(2, "folder")?
-            } else {
-                "--out"
-            });
-            w.extend(a.words.iter().skip(from));
-            if w.len() == 3 {
-                return Err(refuse("Name the chats by id."));
-            }
-            call(&w);
-            match put {
-                "put" => format!("Put {} chat(s) in folder {}.", w.len() - 3, w[2]),
-                _ => format!("Took {} chat(s) out of their folders.", w.len() - 3),
-            }
         }
         _ => {
             return Err(a.wrong("Not a folder command."));
@@ -346,21 +319,15 @@ fn look(a: &Args, space: &mut Value) -> Result<(), Value> {
     Ok(())
 }
 
-/// Where a folder goes, at the top of its list: `--space`, else its parent's, else its
-/// project's, else `at` (a new one's caller's space).
+/// Where a folder goes, at the top of its list: `--space`, else its project's, else `at` (a new
+/// one's caller's space).
 fn spot(a: &Args, view: &View, saved: &Saved, at: Option<String>) -> Result<Value, Value> {
     let project = a.one("--project").map(|p| view.project(p)).transpose()?;
-    let parent = a.one("--parent");
-    let space = match (
-        a.one("--space"),
-        parent.and_then(|p| saved.folder(p)),
-        &project,
-    ) {
-        (Some(s), ..) => view.space(s)?,
-        (_, Some(p), _) => p.space.clone(),
-        (_, _, Some(p)) => saved.of_project(p).to_string(),
-        _ => at.ok_or_else(|| refuse("Name its --space, --project or --parent."))?,
+    let space = match (a.one("--space"), &project) {
+        (Some(s), _) => view.space(s)?,
+        (_, Some(p)) => saved.of_project(p).to_string(),
+        _ => at.ok_or_else(|| refuse("Name its --space or --project."))?,
     };
     let place = brigadier_frames::log::now_ms();
-    Ok(json!({"space": space, "project": project, "parent": parent, "place": place}))
+    Ok(json!({"space": space, "project": project, "place": place}))
 }

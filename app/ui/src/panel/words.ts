@@ -1,4 +1,4 @@
-/* The right panel's words, written from what Rust sends [D65]. */
+/* The git views' words, written from what Rust sends [D65]. */
 
 import { ago } from "../../../shared/rows";
 import { plural } from "../../../shared/words";

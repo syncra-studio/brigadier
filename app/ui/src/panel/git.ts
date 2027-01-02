@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { use, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
-import { ask, type Row, setGitHandler, useOnline, useSteadyRow } from "../daemon";
+import { ask, PaneHere, type Row, setGitHandler, useOnline, useResting, useSteadyRow } from "../daemon";
 import { useRowsWord } from "../daemon-hooks";
 import { useHomeProject, useStart } from "../home/start";
 import type { ComposerRow } from "../session/composer";
@@ -60,7 +60,8 @@ type Git = {
   retrying: boolean;
 };
 
-let git: Git = { key: null, target: null, head: null, files: new Map(), counts: new Map(), stagedCounts: new Map(), unstagedCounts: new Map(), error: null, version: 0, readAtMs: null, truth: null, restoring: false, restoreError: null, retrying: false };
+const NONE: Git = { key: null, target: null, head: null, files: new Map(), counts: new Map(), stagedCounts: new Map(), unstagedCounts: new Map(), error: null, version: 0, readAtMs: null, truth: null, restoring: false, restoreError: null, retrying: false };
+let git = NONE;
 let re = 0;
 let n = 0;
 let truthGen = 0;
@@ -224,7 +225,7 @@ setGitHandler((frame) => {
 /** The session's agent is at work: a turn open, stalled or not, or its background jobs still running [D1208, D1252]. */
 export const isWorking = (row: Row | undefined) => (row as ComposerRow | undefined)?.running === true || row?.works === true;
 
-/** A folder chat's repo the panel reads, by session: Files, Review and the watch follow it [D494]. */
+/** A folder chat's repo its tabs read, by session: Files, Review and the watch follow it [D494]. */
 const repoPicks = store<Record<string, string>>({});
 export const useRepoPick = (owner: string) => repoPicks.use()[owner] ?? null;
 export const pickRepo = (owner: string, repo: string) => repoPicks.set({ ...repoPicks.get(), [owner]: repo });
@@ -348,13 +349,38 @@ function sourceOf(now: Git): SourceState | null {
   };
 }
 
-let shown: { from: Git; source: SourceState | null } | null = null;
+const sources = new WeakMap<Git, SourceState | null>();
+// A resting chat's checkout with no read kept yet, by its key.
+const unread = new Map<string, Git>();
+
+/**
+ * The checkout around this: a split's resting chat has its own last read, not the watched one's, and so has `owner`'s
+ * till it's the watched one, as another leaves the split.
+ * shortcut: only the chat last used is watched, so the others' Review and Source wait for a click; give each pane its
+ * own watch if that shows stale too often.
+ */
+function useWatched(owner?: string): { now: Git; resting: boolean } {
+  const pane = use(PaneHere) ?? (owner && !isHome(owner) ? owner : "");
+  const resting = useResting();
+  const repo = useRepoPick(pane);
+  const now = useSyncExternalStore(subscribe, () => {
+    const target = { session: repo ? `${pane}@${repo}` : pane };
+    const key = JSON.stringify(target);
+    if (!resting) return (git.key !== key && kept.get(key)) || git;
+    const last = kept.get(key) ?? unread.get(key);
+    if (last) return last;
+    const empty = { ...NONE, key, target };
+    unread.set(key, empty);
+    return empty;
+  });
+  return { now, resting };
+}
 
 /** The on-screen checkout: its state. */
-export function useGit(): { source: SourceState | null; error: string | null; version: number; target: Target | null; readAtMs: number | null; truth: Truth | null; restoring: boolean; restoreError: string | null; retrying: boolean } {
-  const now = useSyncExternalStore(subscribe, () => git);
-  if (shown?.from !== now) shown = { from: now, source: sourceOf(now) };
-  return { source: shown.source, error: now.error, version: now.version, target: now.target, readAtMs: now.readAtMs, truth: now.truth, restoring: now.restoring, restoreError: now.restoreError, retrying: now.retrying };
+export function useGit(owner?: string): { source: SourceState | null; error: string | null; version: number; target: Target | null; readAtMs: number | null; truth: Truth | null; restoring: boolean; restoreError: string | null; retrying: boolean } {
+  const { now } = useWatched(owner);
+  if (!sources.has(now)) sources.set(now, sourceOf(now));
+  return { source: sources.get(now) ?? null, error: now.error, version: now.version, target: now.target, readAtMs: now.readAtMs, truth: now.truth, restoring: now.restoring, restoreError: now.restoreError, retrying: now.retrying };
 }
 
 // The last files read, by checkout and path (the last 8, as `kept`): one opened again shows at once, then is read
@@ -362,13 +388,13 @@ export function useGit(): { source: SourceState | null; error: string | null; ve
 const files = new Map<string, FileRead>();
 
 /** Whose files the viewer reads: a folder chat's from the chat, `<repo>/<path>`, whichever repo its watch follows [D776];
- *  with no watch (a chat with no project has no panel), `owner`'s own [D388]. */
+ *  with no watch (a chat with no project has no panel), or another's (one left the split), `owner`'s own [D388]. */
 export const readFrom = (watched: Target | null, owner?: string): Target | null =>
-  watched && "session" in watched ? { session: watched.session.split("@")[0]! } : (watched ?? (owner && !isHome(owner) ? { session: owner } : null));
+  watched && !("session" in watched) ? watched : owner && !isHome(owner) ? { session: owner } : watched && { session: watched.session.split("@")[0]! };
 
 /** A checkout file as the viewer shows it, read again on each watch read that changed something [D1002], or by `again`. */
 export function useFileRead(owner: string, path: string, active = true): { read: FileRead; again: () => void } {
-  const { target: watched, version, error } = useSyncExternalStore(subscribe, () => git);
+  const { now: { target: watched, version, error }, resting } = useWatched(owner);
   const target = readFrom(watched, owner);
   const key = target && `${JSON.stringify(target)}\0${path}`;
   const [read, setRead] = useState<FileRead>(() => (key && files.get(key)) || { state: "loading" });
@@ -385,7 +411,7 @@ export function useFileRead(owner: string, path: string, active = true): { read:
   // A folder chat's watch follows one repo, or none (it fails): its tabs look again themselves too [D776].
   // shortcut: a chat with no project (and its workers) has no watch (no panel, D1039), so its file tabs read again every
   // few seconds too; watch the folder itself if many such tabs stay open.
-  const unwatched = ignored || watched === null || ("session" in watched && (watched.session.includes("@") || error !== null));
+  const unwatched = resting || ignored || watched === null || ("session" in watched && (watched.session.includes("@") || error !== null));
   useEffect(() => {
     if (!unwatched || !active) return;
     const timer = setInterval(() => document.visibilityState === "visible" && setTick((n) => n + 1), 3000);

@@ -113,8 +113,8 @@ export const NewButton = ({ onNew, className }: { onNew: () => void; className?:
   </Button>
 );
 
-/** What a schedule's runs are made with, as rows of a list; a run's tab leaves out how often. */
-export function useFacts(each: Schedule): [string, string][] {
+/** What a schedule's chats are made with, as rows of a list. */
+function useFacts(each: Schedule): [string, string][] {
   const project = useProjects()?.find((one) => one.id === projectOf(each))?.name;
   const level = flagValue(each.start, "--level");
   const model = flagValue(each.start, "--model");
@@ -167,7 +167,7 @@ export function Details({ brief, now, onClose }: { brief: Brief; now: number; on
   );
 }
 
-export const RunAndSwitch = ({ each, disabled }: { each: Schedule; disabled: boolean }) => (
+const RunAndSwitch = ({ each, disabled }: { each: Schedule; disabled: boolean }) => (
   <div className="mt-4 flex items-center gap-2.5">
     <Button variant="outline" disabled={disabled} onClick={() => runSchedule(each.id)}>
       <Play />

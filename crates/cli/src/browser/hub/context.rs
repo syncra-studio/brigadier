@@ -12,7 +12,7 @@ const TEXT: usize = 6000;
 
 /// Whether an app window shows session `me`'s chat now: its tabs open there in front of the user.
 pub(crate) fn on_screen(me: &str) -> bool {
-    lock(&HUB.pages).iter().any(|p| p.2 == me)
+    (lock(&HUB.pages).iter()).any(|p| p.2.iter().any(|chat| chat == me))
 }
 
 /// `context`, `keep` or `run`, else None for every other verb.

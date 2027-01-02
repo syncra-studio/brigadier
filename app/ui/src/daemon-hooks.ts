@@ -144,6 +144,8 @@ const ANY = "*";
 
 /** Calls `listener` as the pull requests folders' kept searches change; once shown again, while the window is hidden. */
 export const onPulls = (listener: Listener): (() => void) => fields.on("pulls", listener);
+/** The same as the splits Rust keeps change: with what's drawn from them, so both show in one go. */
+export const onSplits = (listener: Listener): (() => void) => fields.on("splits", listener);
 
 /** Puts `next` in the view: a field with the value it had tells nobody, and with none changed the view stays the same. */
 export function set(next: Partial<View>): void {
@@ -270,7 +272,7 @@ export function putList(frame: Record<string, any>, first: boolean): void {
     routing: frame.routing,
     pulls: frame.pulls,
     ...(frame.picks && { picks: reuse(view.picks, (rustPicks = frame.picks)) }),
-    ...((frame.spaces || frame.folders || frame.pull_prefs) && applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [], pullPrefs: view.pullPrefs })),
+    ...((frame.spaces || frame.folders || frame.pull_prefs || frame.splits) && applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [], pullPrefs: view.pullPrefs, splits: view.splits })),
   });
 }
 
@@ -287,7 +289,7 @@ export const useOnline = (): Daemon | null => useKey(fields, "daemon", () => vie
 /** The connection alone: a new `daemon` on each reconnect. */
 export const useDaemonStatus = (): Pick<View, "daemon" | "refused" | "stuck"> => ({ daemon: useField("daemon"), refused: useField("refused"), stuck: useField("stuck") });
 export const useDaemonProjects = (): View["projects"] => useField("projects");
-export const useDaemonSpaces = (): Partial<SpacesHeld> => ({ spaces: useField("spaces"), folders: useField("folders"), pullPrefs: useField("pullPrefs") });
+export const useDaemonSpaces = (): Partial<SpacesHeld> => ({ spaces: useField("spaces"), folders: useField("folders"), pullPrefs: useField("pullPrefs"), splits: useField("splits") });
 export const useDaemonUsage = (): View["usage"] => useField("usage");
 /** Each new chat's last model and effort, by project id ("" no project's). */
 export const usePicks = (): View["picks"] => useField("picks");

@@ -21,10 +21,10 @@ import { newSession, useHomeDraft } from "../home/start";
 import { Folder as FolderIcon, Globe } from "../icons";
 import { StarFilled } from "../icons/composer";
 import { StickyNote } from "../icons/tab";
-import { deletedNotes, openNote, openNotes } from "../notes/route";
+import { deletedNotes, notesPageOf, openNote, openNotes } from "../notes/route";
 import { useKnownNoteTitle, useNoteEmoji, useNoteProject } from "../shell/note-tab";
-import { CHAT, HOME, openFile, openTab, ownerAt, pageAt, selectTab, type TabKind, tabsRead, useTabs } from "../shell/tab-store";
-import { modStyle, sheet } from "../settings/plugins-nav";
+import { CHAT, HOME, openFile, openTab, ownerAt, pageAt, runAt, selectTab, type TabKind, tabsRead, useStrip } from "../shell/tab-store";
+import { modStyle, pluginsAt, pluginsRoute } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { openScheduled } from "../scheduled/route";
 import { useWaitingRuns } from "../scheduled/store";
@@ -36,7 +36,7 @@ import { PAGE_LOOKS, pageIcon, SETTINGS_INKS, tabIcon } from "./pins-look";
 import { heldAs } from "./held";
 import { SPRINGS, spring } from "./motion";
 import { pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
-import { openFolder, useSpaces } from "./spaces";
+import { foldLive, useSpaces } from "./spaces";
 import { type SessionRow, useStatusWords } from "./words";
 import { useMark } from "../session/turn";
 
@@ -62,7 +62,7 @@ export function runPinCommand(id: string): boolean {
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-/** Opens an app page, from its tile or ⌘K. Notes and Scheduled each with tabs of its own; Plugins in its sheet. */
+/** Opens an app page, from its tile or ⌘K. Notes and Scheduled each with tabs of its own. */
 export function openAppPage(page: AppPagePinId): void {
   if (page === "notes") return openNotes();
   if (page === "scheduled") return openScheduled();
@@ -146,8 +146,9 @@ function PinTile({
     icon = folder?.live ? <LiveIcon live={folder.live} /> : <FolderIcon aria-hidden />;
   } else if (pin.kind === "settings") {
     fullLabel = pin.label;
-    // An extension's page wears the extension's own picture and colour, as its row in the sheet does.
-    const { icon: Icon, tone } = pin.route.startsWith("plugins/") ? modStyle(decodeURIComponent(pin.route.slice("plugins/".length)).replace(/^mod:/, "")) : settingsPage(pin.route);
+    // An extension's page wears the extension's own picture and colour, as its row in the list does.
+    const extension = pluginsAt(pin.route);
+    const { icon: Icon, tone } = extension === null ? settingsPage(pin.route) : modStyle((extension.detail ?? "").replace(/^mod:/, ""));
     icon = <Icon className={SETTINGS_INKS[tone]} />;
   } else if (pin.kind === "device") {
     fullLabel = liveDevice || pin.label;
@@ -200,7 +201,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
       : (pin.kind === "note" || pin.kind === "tab") && pin.project
         ? !every.projects || every.projects.some((project) => project.id === pin.project)
         : pin.kind === "folder"
-          ? !every.folders || spaces.folders.some((folder) => folder.id === pin.folder && folder.live)
+          ? !every.folders || spaces.folders.some((folder) => folder.id === pin.folder)
           : true,
   );
   const hash = useHash();
@@ -208,26 +209,28 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   const deviceName = useDeviceName(devices.views.active ?? undefined);
   const browserPages = useBrowserPages();
   const homeProject = useHomeDraft().project ?? "";
-  const extensions = sheet.use();
-  const extensionsOpen = extensions.open;
-  const extensionRoute = extensionsOpen && extensions.detail ? `plugins/${encodeURIComponent(extensions.detail)}` : null;
+  const settings = settingsPageOf(hash);
+  const plugins = pluginsAt(settings);
+  const extension = plugins?.detail ?? null;
 
   const page = pageAt(hash);
-  const inTabsView = page !== null || hash === "" || hash.startsWith("#thread/");
-  const tabs = useTabs(inTabsView ? ownerAt(hash) : "");
+  const run = runAt(hash);
+  const inTabsView = run !== null || hash === "" || hash.startsWith("#thread/");
+  const tabs = useStrip(inTabsView ? ownerAt(hash) : "");
   const frontTab = inTabsView && tabs.active !== CHAT ? tabs.tabs.find((tab) => tab.id === tabs.active) : undefined;
   const frontBrowser = frontTab?.kind === "browser" ? browserPages.get(frontTab.id) : undefined;
   const frontWebUrl = frontTab?.kind === "browser" ? (frontBrowser?.url || frontTab.target || "") : "";
   const frontProject = active ? (rows?.find((row) => row.id === active)?.project ?? "") : page ? "" : homeProject;
-  const frontNoteId = frontTab?.kind === "note" && frontTab.target && !deletedNotes.has(frontTab.target) ? frontTab.target : "";
+  const openedNote = notesPageOf(hash);
+  const frontNoteId = openedNote ? openedNote.note : frontTab?.kind === "note" && frontTab.target && !deletedNotes.has(frontTab.target) ? frontTab.target : "";
   const frontNoteProject = useNoteProject(frontNoteId);
-  const activeNote = frontNoteId ? { project: frontNoteProject ?? frontProject, note: frontNoteId } : null;
+  const activeNote = frontNoteId ? { project: frontNoteProject ?? (openedNote ? openedNote.project : frontProject), note: frontNoteId } : null;
   const activeNoteTitle = useKnownNoteTitle(activeNote?.note ?? "");
   const activeNoteEmoji = useNoteEmoji(activeNote?.note ?? "");
 
-  const currentAppPage: AppPagePinId | null = extensionsOpen
+  const currentAppPage: AppPagePinId | null = plugins
     ? "extensions"
-    : frontTab
+    : frontTab || openedNote || run
       ? null
       : page;
 
@@ -238,7 +241,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     if (pin.kind === "note") return activeNote !== null && activeNote.project === pin.project && activeNote.note === pin.note;
     if (pin.kind === "session") return inTabsView && active === pin.session && !frontTab;
     if (pin.kind === "tab") return frontTab !== undefined && !page && pin.owner === owner && pin.project === (active ? "" : homeProject) && (frontTab.id === pin.tab || (frontTab.kind === pin.tabKind && frontTab.target !== undefined && frontTab.target === pin.target));
-    if (pin.kind === "settings") return extensionRoute === pin.route;
+    if (pin.kind === "settings") return extension !== null && pluginsAt(pin.route)?.detail === extension;
     return false;
   };
 
@@ -264,11 +267,11 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     else if (pin.kind === "settings") openSettingsRoute(pin.route);
     else if (pin.kind === "device") (bootOnShow.add(pin.device), toPanel(pin.device));
     else {
-      // Its space, with it and the folders it's in open.
+      // Its space, with it open.
       const folder = spaces.folders.find((each) => each.id === pin.folder);
       if (!folder) return;
       setSpaceHere(folder.space);
-      for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) openFolder(at, true);
+      foldLive(folder.id, true);
     }
   };
 
@@ -301,9 +304,9 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     const label = tabName(frontTab);
     offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label));
   }
-  if (extensionRoute) {
-    const label = extensions.detail!.replace(/^[^:]*:/, "").replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
-    offers.push(offerOf({ kind: "settings", route: extensionRoute, label }, label));
+  if (extension !== null) {
+    const label = extension.replace(/^[^:]*:/, "").replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
+    offers.push(offerOf({ kind: "settings", route: pluginsRoute({ detail: extension }), label }, label));
   }
   if (inTabsView && devices.views.active && deviceName) offers.push(offerOf({ kind: "device", device: devices.views.active, label: deviceName }, deviceName));
   const frontRow = active ? rows?.find((row) => row.id === active) : undefined;
@@ -322,7 +325,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     >
       {/* One taken off the grid stays, hidden, so its drag's end still comes. */}
       {(out ? [...laid, out] : laid).map((pin) => {
-        const liveFolder = pin.kind === "folder" ? spaces.folders.find((each) => each.id === pin.folder && each.live) : undefined;
+        const liveFolder = pin.kind === "folder" ? spaces.folders.find((each) => each.id === pin.folder) : undefined;
         if (pin.kind === "folder" && liveFolder) {
           return (
             <LiveFolderTile
