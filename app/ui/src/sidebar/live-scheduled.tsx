@@ -1,4 +1,4 @@
-import { type ReactNode, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
@@ -9,10 +9,9 @@ import { editInPage, openRun, openScheduled } from "../scheduled/route";
 import { type Brief, useBriefs } from "../scheduled/state";
 import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
 import { PAGES } from "../shell/tab-kinds";
-import { runAt } from "../shell/tab-store";
 import { placeOf } from "./drop";
 import { AutoFolder, openChat, QuietLine, WaitsMark } from "./live-parts";
-import { ProjectBadge, SidebarMark } from "./row";
+import { ProjectBadge, SidebarMark, useRunOpen } from "./row";
 import { hideLive, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { atWords, flagValue, runTitle, runTime, runWords, SCHEDULE_WORDS, whenWords } from "../../../shared/scheduled";
@@ -71,7 +70,6 @@ export function useKeptRuns(folder: Folder, rows: SessionRow[], row: (each: Sess
   return { count: rows.length, tip: schedule && nextWords(schedule), items, menu: schedule && <ScheduleItems schedule={schedule} latest={latest} />, mark: null, gone: "The schedule stays, and its chats are still in it." };
 }
 
-const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const RANK = { needs: 0, working: 1, new: 2 };
 
 /** Whether a schedule is `space`'s: its project's space, else the loose one's own. */
@@ -133,8 +131,7 @@ function NewsRow({ brief }: { brief: Brief }) {
   const { kind, ran } = news!;
   const chat = ran.row!.id;
   const at = useDaemonProjects()?.find((one) => one.id === project);
-  const hash = useSyncExternalStore(onHash, () => window.location.hash);
-  const front = runAt(hash) === chat;
+  const front = useRunOpen(chat);
   const title = runTitle(each, ran);
   return (
     <MenuArea items={<BriefItems brief={brief} />} render={<li data-flip={`s:${each.id}`} className="relative" />}>

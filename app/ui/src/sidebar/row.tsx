@@ -1,5 +1,5 @@
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import { cloneElement, memo, type MouseEvent, type ReactElement, type ReactNode, useInsertionEffect, useRef, useState } from "react";
+import { cloneElement, memo, type MouseEvent, type ReactElement, type ReactNode, useInsertionEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
@@ -25,6 +25,7 @@ import { PictureInPicture } from "../icons/note";
 import { useElsewhere } from "../windows/windows";
 import { useScheduledRun } from "../scheduled/store";
 import { PAGES } from "../shell/tab-kinds";
+import { runAt } from "../shell/tab-store";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 /** What a dragged session row carries: its id, dropped among the pinned or in its own list to go there. */
@@ -33,6 +34,10 @@ export const ROW_DRAG = "application/x-brigadier-session";
 export const PIN_DRAG = "application/x-brigadier-pin";
 /** The row being dragged, which a drag's own data won't tell until it drops. */
 export const held = { id: "" };
+
+const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
+/** Whether `chat`, a schedule's, is open in Scheduled. */
+export const useRunOpen = (chat: string): boolean => useSyncExternalStore(onHash, () => runAt(window.location.hash) === chat);
 
 /** A row's one mark, no words [D173]: spinner, what waits on you (`glyphOf`), blue dot, grey dot, or nothing. `label` names it. */
 export function RowMark({ mark, label, row }: { mark: Mark; label: string; row?: SessionRow }) {
@@ -180,7 +185,7 @@ const ROOM_FOR_THREAD = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16
 export const SessionRowItem = memo(function SessionRowItem({
   row,
   project,
-  active,
+  active: inFront,
   badged = false,
   indent = 0,
   offline = false,
@@ -210,6 +215,8 @@ export const SessionRowItem = memo(function SessionRowItem({
   /** ⌘ held: its ⌘1–9, in the mark's slot. */
   keycap?: string | undefined;
 }) {
+  const runOpen = useRunOpen(row.id);
+  const active = inFront || runOpen;
   const mark = useMark(row, active);
   const words = useStatusWords(row);
   const scheduled = useScheduledRun(row.id);
