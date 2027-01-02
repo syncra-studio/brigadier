@@ -3,6 +3,7 @@ import type { ComponentType } from "react";
 import { CONFIGURATION_WORDS } from "../../../shared/settings";
 import { type SettingsRowCopy, searchPages } from "../../../shared/settings-search";
 import { PROVIDERS_ROWS, ProvidersPage } from "../accounts/providers";
+import { PluginFilled } from "../icons/pins";
 import { Archive, Bell, Branch, Globe, type IconProps, Key, KeyboardShortcut, RobotHead, SettingsCog, Shuffle, Storage } from "../icons";
 import { SettingsSlider } from "../icons/sidebar";
 import { BROWSER_ROWS, BrowserPage } from "./browser";
@@ -12,6 +13,8 @@ import { ConfigurationPage } from "./configuration";
 import { GENERAL_ROWS, GeneralPage } from "./general";
 import { GIT_ROWS, GitPage } from "./git";
 import { NOTIFICATIONS_ROWS, NotificationsPage } from "./notifications";
+import { PLUGINS_ROWS } from "../../../shared/plugins";
+import { PluginsSettings } from "./plugins-page";
 import { ROUTING_ROWS, RoutingSettings } from "./routing";
 import { SHORTCUTS_ROWS, ShortcutsPage } from "./shortcuts";
 import { STORAGE_ROWS, StoragePage } from "./storage";
@@ -34,6 +37,7 @@ export type SettingsPageId =
   | "routing"
   | "configuration"
   | "git"
+  | "plugins"
   | "computerUse"
   | "simulators"
   | "browser"
@@ -50,8 +54,8 @@ type SettingsPageEntry = {
   /** Background colour token for the sidebar's macOS-style icon badge. */
   tone: string;
   group: SettingsGroup;
-  /** `detail` is what follows the page in its route (an agent under Providers). */
-  component: ComponentType<{ detail?: string }>;
+  /** `detail` is what follows the page in its `route` (an agent under Providers). */
+  component: ComponentType<{ route: string; detail?: string }>;
   rows: readonly SettingsRowCopy[];
 };
 
@@ -65,6 +69,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "routing", label: "Routing", formerly: ["Who does what"], icon: Shuffle, tone: "bg-group-teal", group: "Agents", component: RoutingSettings, rows: Object.values(ROUTING_ROWS) },
   { id: "configuration", label: "Behavior", formerly: ["Configuration", "Rules", "Hooks", "Memory"], icon: SettingsSlider, tone: "bg-group-green", group: "Agents", component: ConfigurationPage, rows: Object.values(CONFIGURATION_WORDS) },
   { id: "git", label: "Git", formerly: ["Commits", "Pull requests", "Branches"], icon: Branch, tone: "bg-group-pink", group: "Agents", component: GitPage, rows: Object.values(GIT_ROWS) },
+  { id: "plugins", label: "Plugins", formerly: ["Extensions"], icon: PluginFilled, tone: "bg-group-purple", group: "Agents", component: PluginsSettings, rows: Object.values(PLUGINS_ROWS) },
   // Importing, a dialog over the page, reads other browsers' profiles, each system's own way (crates/browser-data).
   { id: "browser", label: "Browser", formerly: ["Import Browser Data"], icon: Globe, tone: "bg-group-blue", group: "Browser", component: BrowserPage, rows: [...Object.values(BROWSER_ROWS), ...Object.values(BROWSER_IMPORT_ROWS)] },
   // Logins and secrets agents fill by reference, never seeing them (crates/cli/src/browser/vault).

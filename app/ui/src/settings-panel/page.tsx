@@ -2,7 +2,6 @@ import { Activity, useEffect, useRef } from "react";
 
 import { Sheet } from "../components/dialog";
 import { useProjects } from "../projects/projects";
-import { pluginsAt } from "../settings/plugins-nav";
 import { AppSettings } from "../settings/shell";
 import { blocked, tabsBlocked } from "../shell/titlebar";
 import { useActiveSpace } from "../sidebar/active";
@@ -49,7 +48,7 @@ export function SetupSettings() {
   const view = useSettingsView();
   if (view?.kind !== "settings") return null;
   return (
-    <Sheet open onClose={stepBack} title={pluginsAt(view.id) === null ? "Settings" : "Plugins"}>
+    <Sheet open onClose={stepBack} title="Settings">
       <AppSettings route={view.id} listed />
     </Sheet>
   );

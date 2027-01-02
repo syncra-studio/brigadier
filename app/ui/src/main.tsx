@@ -411,7 +411,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
     stableTrail.current = rows;
   }
   const front = useChatInFront();
-  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: listedAt(hash) === null ? "Plugins" : "Settings" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: "Settings" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       {/* A split's each have their own (splits/panes.tsx). */}

@@ -376,7 +376,7 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 
 ## Plugins
 
-Add it once, every agent has it. **Plugins** opens as one page from a favorites tile or ⌘K, with one
+Add it once, every agent has it. **Settings › Plugins**, also a favorites tile and in ⌘K, is one page with one
 search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and what comes with Brigadier: **Mockups**,
 **Voice**, **Computer Use**, **Simulators** and **Phone Connections**) and **Browse** (new ones to add).
 [Plugins](https://brigadier.sh/docs/plugins)

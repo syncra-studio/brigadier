@@ -13,19 +13,16 @@ import { stepBack } from "../settings-panel/store";
 import { closeSheets } from "../shell/close-sheets";
 import { matches } from "../shortcuts";
 import { PinMenuItem } from "../sidebar/pin-menu";
-import { PAGE_LOOKS, pageIcon } from "../sidebar/pins-look";
 import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
-import { usePlugins } from "./plugins";
-import { openExtensions, pluginsAt, pluginsRoute, type Show, toBrowse } from "./plugins-nav";
-import { PluginsPage } from "./plugins-page";
+import { pluginsAt, pluginsRoute, type Show, toBrowse } from "./plugins-nav";
 
 /*
  * Settings, a page in the main area as a space's settings are (settings-panel/store.ts has its address and the way out):
  * its breadcrumb on top, the page under it, and its nav (a search over every row, then the pages in their groups) in the
- * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Plugins is one
- * the same way, at `#settings/plugins` (plugins-nav.tsx), with no list: the sidebar keeps the chats.
+ * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Plugins'
+ * filters and rows have theirs under `#settings/plugins` (plugins-nav.tsx).
  */
 
 const PREFIX = "#settings/";
@@ -207,7 +204,7 @@ function SettingsNav({ current }: { current: string }) {
                         </NavRow>
                       </ContextMenuTrigger>
                       <ContextMenuContent>
-                        <PinMenuItem place={{ kind: "settings", route: page.id, label: page.label }} />
+                        <PinMenuItem place={page.id === "plugins" ? { kind: "page", page: "extensions" } : { kind: "settings", route: page.id, label: page.label }} />
                       </ContextMenuContent>
                     </ContextMenu>
                 ))}
@@ -254,34 +251,24 @@ export function SettingsFrame({ list, children, ...crumbs }: ComponentProps<type
   );
 }
 
-/** Settings or Plugins at `route`, filling the main area; `listed`: Settings' list beside it. */
+/** Plugins' filter as its breadcrumb's last step. */
+const SHOW_STEPS: Record<Show, string | undefined> = { all: undefined, plugin: "Plugins only", skill: "Skills", server: "Servers" };
+
+/** Settings at `route`, filling the main area; `listed`: its list beside it. */
 export function AppSettings({ route, listed = false }: { route: string; listed?: boolean }) {
-  return pluginsAt(route) === null ? <PageAt route={route} list={listed && <SettingsNav current={route} />} /> : <AppPlugins route={route} />;
-}
-
-/** Plugins' filter as its breadcrumb's last step, never the page's own name again. */
-const SHOW_STEPS: Record<Show, string> = { all: "All", plugin: "Plugins only", skill: "Skills", server: "Servers" };
-
-function AppPlugins({ route }: { route: string }) {
-  const { show } = pluginsAt(route)!;
-  return (
-    <SettingsFrame title="Plugins" icon={pageIcon("extensions", PAGE_LOOKS.extensions.ink)} onTitle={show === "all" ? undefined : () => openExtensions()} steps={[{ name: SHOW_STEPS[show] }]}>
-      <PluginsPage route={route} {...usePlugins()} />
-    </SettingsFrame>
-  );
-}
-
-function PageAt({ route, list }: { route: string; list: ReactNode }) {
   const { id, label, component: Page } = settingsPage(route);
   const detail = route.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
   const { list: agents } = useAgents();
   const profiles = useProfiles();
+  const plugins = pluginsAt(route);
   // An agent's or a browser profile's own page, by its name.
-  const inside =
-    id === "providers" ? agents?.find((each) => each.name === detail)?.label : id === "browser" ? profiles.find((each) => `profile/${each.id}` === detail)?.name : undefined;
+  const inside = plugins
+    ? SHOW_STEPS[plugins.show]
+    : id === "providers" ? agents?.find((each) => each.name === detail)?.label : id === "browser" ? profiles.find((each) => `profile/${each.id}` === detail)?.name : undefined;
   return (
-    <SettingsFrame title="Settings" steps={inside ? [{ name: label, onOpen: () => openSettings(id) }, { name: inside }] : [{ name: label }]} list={list}>
-      <Page key={route} detail={detail} />
+    <SettingsFrame title="Settings" steps={inside ? [{ name: label, onOpen: () => openSettings(id) }, { name: inside }] : [{ name: label }]} list={listed && <SettingsNav current={route} />}>
+      {/* Plugins stays as its filter and its open row change its address. */}
+      <Page key={plugins ? id : route} route={route} detail={detail} />
     </SettingsFrame>
   );
 }

@@ -11,7 +11,7 @@ import { Plus, Spinner } from "../icons";
 import { DeviceCode } from "../onboarding/agents";
 import { errorText } from "../onboarding/api";
 import { type AddFirst, AddDialog, type Draft, draftOf, InstallDialog, StartDialog } from "./plugins-dialogs";
-import { type Item, type Kind, matches, type Plugins, type usePlugins } from "./plugins";
+import { type Item, type Kind, matches, type Plugins, usePlugins } from "./plugins";
 import { firstOf, Loading, useOpenLists } from "./plugins-browse";
 import { inSight } from "./plugins-glide";
 import { ModRows } from "./plugins-integrations";
@@ -40,8 +40,11 @@ type Asking =
   | { type: "reach"; thing: Thing }
   | { type: "read"; key: string; title: string; kind: Kind; at?: string };
 
+/** Settings' Plugins page. */
+export const PluginsSettings = ({ route }: { route: string }) => <PluginsPage route={route} {...usePlugins()} />;
+
 /** Plugins at `route`, one page: what the user has, and what they can add, under one search and one filter. */
-export function PluginsPage({ route, value, mods, onMods, error, offline, marks, actions, modActions }: { route: string } & ReturnType<typeof usePlugins>) {
+function PluginsPage({ route, value, mods, onMods, error, offline, marks, actions, modActions }: { route: string } & ReturnType<typeof usePlugins>) {
   // What the address asks for; a change made here shows at once, ahead of its address.
   const [at, setAt] = useState({ route, ...pluginsAt(route)! });
   if (at.route !== route) setAt({ route, ...pluginsAt(route)! });

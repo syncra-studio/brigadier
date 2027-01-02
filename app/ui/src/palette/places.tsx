@@ -131,7 +131,8 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         { id: `project:${project.id}`, title: `${project.name} settings`, also: "project settings space folder remove", icon: badge(project), place: "Project", typed: project !== front, run: () => openProject(project.id) },
         ...PROJECT_SETTINGS.map(([field, title, also]) => ({ id: `project:${project.id}:${field}`, title, also: `project settings ${also}`, icon: badge(project), place: project.name, typed: true, run: () => openProject(project.id, field) })),
       ]),
-    ...SETTINGS_PAGES.map(({ id, label, formerly, icon, tone }) => ({
+    // Plugins is listed with the app's pages, its filters with its plugins.
+    ...SETTINGS_PAGES.filter(({ id }) => id !== "plugins").map(({ id, label, formerly, icon, tone }) => ({
       id: `settings:${id}`,
       title: id === "general" ? "Settings" : label,
       also: ["settings", id === "general" ? label : "", ...(formerly ?? [])].join(" "),
@@ -141,7 +142,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
       run: () => openSettings(id),
     })),
     // A shortcut's row has its command's own name, which is listed to run.
-    ...SETTINGS_PAGES.filter(({ id }) => id !== "shortcuts").flatMap(({ id, label, icon, tone, rows: settings }) =>
+    ...SETTINGS_PAGES.filter(({ id }) => id !== "shortcuts" && id !== "plugins").flatMap(({ id, label, icon, tone, rows: settings }) =>
       settings.map((row, at) => ({
         id: `setting:${id}:${at}`,
         title: row.label,

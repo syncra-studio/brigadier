@@ -60,10 +60,10 @@ export type AgentPlugin = {
 /** The page's line. */
 export const PLUGINS_LINE = "What your agents can use, in every chat you start.";
 
-/** The page's filters, for ⌘K. */
+/** The page's filters, for Settings search and ⌘K; `detail` is each one's address under it. */
 export const PLUGINS_ROWS = {
-  skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
-  server: { label: "MCP servers", description: "MCP servers every agent can use, in every project or only some" },
+  skill: { label: "Skills", description: "Skills every agent can use, in every project or only some", detail: "skill" },
+  server: { label: "MCP servers", description: "MCP servers every agent can use, in every project or only some", detail: "server" },
 } as const;
 
 /** What removing one does, before it goes. */
