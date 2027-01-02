@@ -1,6 +1,6 @@
-// Privileged credential fill by reference in Electron's main process: verifies the tab's actual origin
-// matches the credential's site before typing, registers the value with browserAgentSecrets for scrubbing,
-// searches same-origin subframes too, and routes --submit through trusted input so it never triggers self-takeover.
+// Privileged credential fill by reference in Electron's main process: fills only the frames whose origin Rust allowed
+// (crates/cli browser/vault.rs `fills`), registers the value with browserAgentSecrets for scrubbing,
+// and routes --submit through trusted input so it never triggers self-takeover.
 // An address or a card goes to the guest's own preload instead (guestForms.ts), in every frame.
 import { randomUUID } from "node:crypto";
 
@@ -17,25 +17,13 @@ export type FillSecretCall = {
   value: string;
   /** For `form`: what an address or card says, by web autocomplete name. */
   values?: Record<string, string>;
-  expectedSite?: string;
+  /** The frames' origins it may go into, from the credential store. */
+  origins: string[];
   submit?: boolean;
 };
 
-export function siteOfUrl(raw: string): string {
-  try {
-    return new URL(raw).hostname.replace(/^www\./i, "").toLowerCase();
-  } catch {
-    return "";
-  }
-}
-
-export function sameSite(a: string, b: string): boolean {
-  if (!a || !b) return false;
-  if (a === b) return true;
-  if (b.includes(".") && a.endsWith(`.${b}`)) return true;
-  if (a.includes(".") && b.endsWith(`.${a}`)) return true;
-  return false;
-}
+/** The page's own origin first, then its frames': a blank frame has the one it came from. */
+export const originsOf = (guest: WebContents): string[] => [...new Set([guest.mainFrame, ...guest.mainFrame.framesInSubtree].filter((frame) => !frame.isDestroyed()).map((frame) => frame.origin))];
 
 type FillAnswer = { done?: boolean; partial?: "username"; error?: string; sentAt?: number } | null;
 
@@ -101,13 +89,7 @@ export async function fillSecretInPage(
   call: FillSecretCall,
   submitEnter?: (guest: WebContents) => Promise<unknown>,
 ): Promise<unknown> {
-  const expected = (call.expectedSite ?? "").trim().toLowerCase();
-  if (expected) {
-    const actual = siteOfUrl(guest.getURL());
-    if (!sameSite(actual, expected)) {
-      return { error: `Refused to fill credential for ${expected} on ${actual || "this page"}: origins do not match.` };
-    }
-  }
+  if (!call.origins.includes(guest.mainFrame.origin)) return { error: "The page changed before the fill." };
   if (call.field === "form") return fillFormInPage(guest, call.values ?? {});
   if (call.value) rememberSecret(guest.id, call.value);
   keepAwake(guest);
@@ -117,6 +99,7 @@ export async function fillSecretInPage(
     field: call.field,
     username: call.username ?? "",
     value: call.value,
+    origins: call.origins,
   };
   const fill = async (op: object): Promise<FillAnswer> => {
     const top = (await runScript(guest, op)) as FillAnswer;
@@ -124,10 +107,7 @@ export async function fillSecretInPage(
     // If the top frame had no matching field, try subframes (e.g. embedded login iframes).
     const subframes = guest.mainFrame.framesInSubtree.filter((f) => f !== guest.mainFrame && !f.isDestroyed());
     for (const frame of subframes) {
-      if (expected) {
-        const frameSite = siteOfUrl(frame.url);
-        if (frameSite && !sameSite(frameSite, expected)) continue;
-      }
+      if (frame.isDestroyed() || !call.origins.includes(frame.origin)) continue;
       const sub = await fillInFrame(frame, { ...op, target: undefined });
       if (sub?.done) return sub;
     }

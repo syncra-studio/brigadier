@@ -34,7 +34,6 @@ fn address(v: &Value) -> Option<String> {
     ))
 }
 
-/// Whether a library item is this entry: a server at its address, a skill of its name.
 /// A library item's name as the catalog and Settings › Plugins show it: "Slack" for `slack`.
 pub(crate) fn label(item: &Value) -> String {
     let name = entry(item).map_or(&item["name"], |e| &e["name"]);
@@ -46,6 +45,7 @@ pub(crate) fn entry(item: &Value) -> Option<&'static Value> {
     entries().find(|e| is(item, e))
 }
 
+/// Whether a library item is this entry: a server at its address, a skill of its name.
 fn is(item: &Value, e: &Value) -> bool {
     match e["kind"] == "server" {
         true => {
@@ -103,8 +103,7 @@ pub(super) fn page(items: &[Value]) -> Value {
 /// skills (all fetched first, so one that can't be leaves nothing added), each `with` it; skills
 /// the library already holds by name and an existing matching server are kept as they are, so a
 /// partial install can be retried; one that signs in only through the user's own app takes its
-/// `client` id [D591], else goes through whichever agent is signed in to it [D27, D57]. Answers
-/// the server's or skill's key.
+/// `client` id [D591]. Answers the server's or skill's key.
 pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::Result<String> {
     let e = (entries().find(|e| e["id"] == id))
         .ok_or_else(|| refuse("Brigadier doesn't offer that one."))?;
@@ -121,6 +120,12 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
         );
     }
     let held = library::saved_items(data)?;
+    if e["app"].is_object()
+        && client.is_empty()
+        && !held.iter().any(|i| is(i, e) && i["client_id"].is_string())
+    {
+        return Err(refuse("It needs your app's Client ID."));
+    }
     let skills: Vec<&str> = (e["skills"].as_array().into_iter().flatten())
         .map(|s| str(&s["skill"]))
         .filter(|s| !held.iter().any(|i| i["kind"] == "skill" && i["name"] == *s))
@@ -132,14 +137,14 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
         false => {
             // `add` needs it for each skill: one that can't be read stops here, before the server is saved.
             library::saved_removed(data)?;
-            browse::fetch(data, source, &skills)?
+            browse::fetch(data, source, &skills, &Value::Null)?
         }
     };
     // A server held without the user's app's id couldn't sign in: adding it says it's already there.
     let kept = |i: &&Value| is(i, e) && (client.is_empty() || i["client_id"] == client);
-    // One reached through the agents, given the user's own app's id: Brigadier signs in to it now [D24].
-    let through = |i: &&Value| is(i, e) && i["sign_in"] == "cli" && !client.is_empty();
-    let key = match (held.iter().find(kept), held.iter().find(through)) {
+    // One held without the app's id, given it now: Brigadier signs in to it [D24].
+    let unsigned = |i: &&Value| is(i, e) && i["sign_in"] == "cli" && !client.is_empty();
+    let key = match (held.iter().find(kept), held.iter().find(unsigned)) {
         (Some(server), _) => str(&server["key"]).to_string(),
         (None, Some(server)) => {
             let key = str(&server["key"]).to_string();
@@ -150,6 +155,7 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
                 if let Some(o) = i.as_object_mut() {
                     o.remove("found");
                     o.remove("from");
+                    o.remove("plugin");
                 }
             }
             library::save(data, &items)?;

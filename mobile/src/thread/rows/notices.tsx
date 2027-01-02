@@ -2,7 +2,7 @@
 import { useNavigation } from "@react-navigation/native";
 import { type ReactNode, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import { accountId, accountName, type SwitchAgent } from "../../../../app/shared/accounts";
+import type { SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
 import { DialogButton } from "../../Button";
 import { askModel } from "../../compose/Model";
@@ -15,7 +15,7 @@ import { failure } from "../../../../app/shared/session/run";
 import { MODEL_WORDS } from "../../../../app/shared/session/composer";
 import { messageBack, REWIND_WORDS } from "../../../../app/shared/session/rewind";
 import { sends as sendsIn } from "../../../../app/shared/session/sent";
-import { type Retrying, retryOf, retryState } from "../../../../app/shared/thread-rows";
+import { type Retrying, retryOf, retryState, switchTargets } from "../../../../app/shared/thread-rows";
 import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
 import { otherBrowser } from "../../../../app/shared/settings";
@@ -119,9 +119,8 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   const [agents, setAgents] = useState<SwitchAgent[] | null>(null);
   useEffect(() => void (live && open && run(["accounts"]).then((reply) => reply.ok !== false && setAgents(reply.agents ?? []))), [open, live]);
   const agent = agents?.find((each) => each.name === change.backend);
-  const login = agent?.accounts?.list.find((each) => each.id === accountId(agent, change.account ?? ""));
-  // At its limit Rust names no side: the login as the desktop names it, by its email when known [D129, D133].
-  const from = change.from || (login && agent ? `${accountName(login)} (${agent.label})` : change.backend) || (change.reason === "unresumable" ? "The agent" : "this account");
+  // At its limit Rust names no side: the login as the desktop names it.
+  const from = change.from || switchTargets(agent, change).named(change.account ?? "") || (change.reason === "unresumable" ? "The agent" : "this account");
   const { status, words = "", tip, mark } = switchWords(change, change.state, from, carries);
   // The agent switched to by its logo, as the model pill shows it (D231); its name where none is listed.
   const logo = mark && models.last()?.find((group) => group.provider === mark.backend)?.mark;
@@ -150,13 +149,12 @@ function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const agent = agents?.find((each) => each.name === change.backend);
-  // Never the login it's on: the computer's login is the row Providers merged it into (`own_login`).
-  const others = (agent?.accounts?.list ?? []).filter((each) => each.id !== accountId(agent, change.account ?? "") && each.check.signed_in === true && each.check.kept_apart !== false);
+  const { name, others } = switchTargets(agent, change);
   // Never Try again's automatic switch: where it goes is picked after the signature, so the phone names the account.
   const links =
     change.reason === "unresumable"
         ? [{ to: "Start a new conversation", args: ["switch", id, "--agent", change.backend ?? ""] }]
-        : others.map((each) => ({ to: `Switch to ${accountName(each)}`, args: ["switch", id, "--account", each.id, "--agent", change.backend ?? ""] }));
+        : others.map((each) => ({ to: `Switch to ${name(each.id)}`, args: ["switch", id, "--account", each.id, "--agent", change.backend ?? ""] }));
   // Another login: what it changes of the chat's connections first, named in the signed ask [D225].
   const open = (link: (typeof links)[number]) => {
     // Only the newest tap's look counts; an older one's late reply is dropped.

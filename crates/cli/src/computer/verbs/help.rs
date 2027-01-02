@@ -1,10 +1,9 @@
 pub(crate) const HELP: &str = "brigadier computer <command> [--json]: the user's desktop apps, used in the background beside them.
-[on] A chat's lead runs none of this: it starts a worker with `brigadier start --job \"<the job whose line covers computer use>\"`,
-[off] A chat's lead runs none of this: it starts a worker for it,
-which the user's settings explicitly ask for, so don't ask them. Only a lead the user told to do it itself runs them, with --asked \"<those words>\".
 
 Use it when files, the shell or an app's own CLI can't do the job. For web pages prefer `brigadier browser` (the user's
-sign-ins come over with `brigadier offer browser-import`); computer use can act in other browsers too. Never drive apps with osascript, System Events, `open -a` or cliclick: they raise
+sign-ins come over with `brigadier offer browser-import`); computer use can act in other browsers too, and while
+Settings › Browser picks Brigadier's, opens or reads one only with --asked \"<the user's words>\". Never send, buy or delete
+what the user didn't ask for. Never drive apps with osascript, System Events, `open -a` or cliclick: they raise
 macOS prompts in Brigadier's name. Never write the user's clipboard yourself: `paste` puts it back. If this can't do it, say so. In a browser, its history and bookmarks are in its
 menus; another profile's tabs show after `menu \"Window > <this window's profile> > <name>\"` (switch back after):
 `read Dia --query jira` then finds a page you have no address for; `open Dia <url>` opens one.

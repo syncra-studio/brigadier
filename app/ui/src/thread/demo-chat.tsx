@@ -62,7 +62,7 @@ export const limits: Group = {
       switched: ["Moved", { state: "switched", automatic: true, from: "Work (Agent A)", to: "Agent B", agent: "Agent B", model: "Model B", toBackend: "agent-b" }],
       connections: ["With other connections", { state: "switched", automatic: true, from: "Work (Agent A)", to: "Agent B", agent: "Agent B", model: "Model B", connections: { gained: ["Tickets"], lost: ["Calendar"] } }],
     }),
-    limit("You picked another agent’s model", "When you pick a model of another agent. The next message goes to it.", {
+    limit("You picked another agent’s model", "When you pick a model of another agent. It takes over in the middle of the work, or with your next message.", {
       switching: ["Switching", { state: "switching", reason: "picked", from: "Agent A", to: "Agent B", model: "Model B", text: "" }],
       switched: ["Switched", { state: "switched", reason: "picked", from: "Agent A", to: "Agent B", model: "Model B", text: "" }],
       failed: ["Failed", { state: "failed", reason: "picked", from: "Agent A", to: "Agent B", model: "Model B", text: "", error: "Agent B isn’t signed in" }],

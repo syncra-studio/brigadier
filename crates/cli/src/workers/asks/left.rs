@@ -14,7 +14,7 @@ use crate::workers::{Link, Record, busy, link, read_json, result, write_json};
 use brigadier_core as core;
 use brigadier_frames::{log, procs, take_lock};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io;
@@ -263,11 +263,11 @@ fn unbuilt_if(data: &Path, wid: &str, keep_slot: bool) -> io::Result<bool> {
     let built = core::session::built(data, &spec)?;
     if !built.is_empty() {
         // Setup runs as an agent starts: the next message must start it.
-        if live.child.is_some() && spec.dir.join("setup.exit").exists() {
-            if f.pending.wakes() || !f.agents.is_empty() {
-                return Ok(false);
-            }
-            owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
+        if live.child.is_some()
+            && spec.dir.join("setup.exit").exists()
+            && (f.pending.wakes() || !f.agents.is_empty() || !quiet::stop(data, wid)?)
+        {
+            return Ok(false);
         }
         core::session::unbuild(&spec, &built)?;
     }
@@ -355,10 +355,7 @@ fn still(data: &Path, wid: &str) -> io::Result<bool> {
     {
         return Ok(false);
     }
-    if live.child.is_some() {
-        owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
-    }
-    Ok(true)
+    Ok(live.child.is_none() || quiet::stop(data, wid)?)
 }
 
 /// Closes a finished worker's idle agent, then its host: nothing runs in it or will wake it. One
@@ -392,8 +389,9 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
         quiet::lock(&quiet::HELD).insert(wid.into(), Instant::now());
         return Ok(());
     }
-    if live.child.is_some() {
-        owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
+    if live.child.is_some() && !quiet::stop(data, wid)? {
+        quiet::lock(&quiet::HELD).insert(wid.into(), Instant::now());
+        return Ok(());
     }
     // A host that stays doesn't keep the worktree, which needs none to go.
     let released = quiet::release(data, wid, &f);
@@ -415,7 +413,9 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
     let Some(queue) = take_lock(&dir.join("queue.lock"))? else {
         return Ok(None);
     };
-    let fence = core::worktrees::lock(&dir)?;
+    let Some(fence) = take_lock(&dir.join("worktree.lock"))? else {
+        return Ok(None);
+    };
     let over = link(data, wid).is_some_and(|l| is_over(data, wid, &l));
     Ok(over.then_some((queue, fence)))
 }
@@ -447,7 +447,9 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
     if l.paused || holds(data, wid) {
         return false;
     }
-    if !result::told(data, &l.parent, wid, l) {
+    // One a rewind cut off reports nothing more; a reviewer's end still settles its review.
+    let cut = crate::workers::rewound::cut_off(data, wid) && !l.review["of"].is_string();
+    if !cut && !result::told(data, &l.parent, wid, l) {
         return false;
     }
     // Live background tasks or subagents that will wake the worker keep it open (:wakes).
@@ -460,7 +462,7 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
             && r.how != "asks"
             && matches!(r.state.as_str(), "written" | "sent" | "sending")
     };
-    !(result::all(data, &l.parent).iter()).any(|(_, r)| coming(r))
+    cut || !(result::all(data, &l.parent).iter()).any(|(_, r)| coming(r))
 }
 
 /// Ends what a worker that's over left running.

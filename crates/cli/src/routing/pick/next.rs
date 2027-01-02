@@ -13,7 +13,8 @@ use super::super::*;
 /// - Move to my other accounts: other accounts or models on the same provider only, never another
 ///   provider.
 /// - Other accounts, then the next agent: other accounts on the same model, then the job's other
-///   entries in order (after current first, then higher-ranked ones above it [D376]).
+///   entries in order (after current first, then higher-ranked ones above it [D376]); with Routing
+///   off, each other agent's default model.
 ///
 /// When allowed options run out, returns the hold card (`Err(Some(hold))`) so the caller asks
 /// under its fence; `Err(None)` with no link or for a reviewer (whose limit ends its review).
@@ -63,9 +64,16 @@ pub(crate) fn next(
         .then(|| l.ran["default_order"].as_array().filter(|a| !a.is_empty()))
         .flatten()
         .cloned();
-    // With Routing off it stays on its model, its job kept for when it's on again.
+    let acc = accounts::load(data);
+    let move_accounts = acc["move_accounts"] == true;
+    let move_agents = acc["agents"] == true;
+    // With Routing off its job is kept for when it's on again; one asked for by name stays on it.
     let on = t["on"] == true;
+    let named = l.asked["model"].is_string() || l.asked["agent"].is_string();
     let mut list = match &default_order {
+        _ if !on && move_agents && !named => {
+            super::super::off::nexts(data, &groups, &rules, backend)
+        }
         _ if !on => vec![],
         Some(saved) => saved.clone(),
         None => (source.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default(),
@@ -84,10 +92,7 @@ pub(crate) fn next(
     // The job its hold names.
     let of = job.as_deref().filter(|_| on);
     let asked_effort = l.ran["asked_effort"].as_str().map(String::from);
-    let acc = accounts::load(data);
     let mut u: Option<Value> = None;
-    let move_accounts = acc["move_accounts"] == true;
-    let move_agents = acc["agents"] == true;
     let at = list
         .iter()
         .position(|e| e["agent"] == backend.as_str() && e["model"] == now.as_str());
@@ -148,7 +153,7 @@ pub(crate) fn next(
             m,
             false,
             false,
-            (e["effort"].as_str(), job_id.as_deref()),
+            (e["effort"].as_str(), job_id.as_deref().filter(|_| on)),
             asked_effort.as_deref(),
             None,
         ) else {
@@ -184,11 +189,7 @@ pub(crate) fn next(
                         "{} had no account with room, so another model that makes images ran",
                         jobs::and(&out)
                     ),
-                    false => format!(
-                        "{}, so {}",
-                        jobs::reasons(&by_why),
-                        super::next_in(&e, job.as_deref().unwrap_or(""))
-                    ),
+                    false => format!("{}, so {}", jobs::reasons(&by_why), super::next_in(&e, of)),
                 };
                 let effort = runs_at.or(m["default_effort"].as_str().map(String::from));
                 let mut ran = json!({

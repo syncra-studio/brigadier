@@ -82,14 +82,62 @@ fn saved(dir: &Path, draft: &Value) -> io::Result<()> {
     }
 }
 
-/// Drafts as one message's.
+/// Drafts as one message's, separated by a newline when multiple drafts carry parts.
 fn joined<'a>(drafts: impl Iterator<Item = &'a Value> + Clone) -> Value {
-    let all = |k: &str| -> Value {
-        (drafts.clone())
-            .flat_map(|d| d[k].as_array().cloned().unwrap_or_default())
-            .collect()
-    };
-    json!({"parts": all("parts"), "attachmentIds": all("attachmentIds")})
+    let mut parts = vec![];
+    for d in drafts.clone() {
+        let Some(ps) = d["parts"].as_array().filter(|a| !a.is_empty()) else {
+            continue;
+        };
+        if !parts.is_empty() {
+            parts.push(json!("\n"));
+        }
+        parts.extend(ps.iter().cloned());
+    }
+    let attachment_ids: Vec<Value> = drafts
+        .flat_map(|d| d["attachmentIds"].as_array().cloned().unwrap_or_default())
+        .collect();
+    json!({"parts": parts, "attachmentIds": attachment_ids})
+}
+
+/// Renders a logged card answer as the agent read it, expanding any draft answers (picks, quotes,
+/// design comments, pointed elements, images, pastes) from `item["parts"]` via `chips::archived_parts`
+/// and keeping plain string choices from `control["answers"]` without duplicating any words.
+pub(crate) fn archived(dir: &Path, item: &Value, paste_cap: usize) -> Option<String> {
+    let c = &item["control"];
+    if item["kind"] != "input" || c["kind"] != "answer" {
+        return None;
+    }
+    let parts = super::chips::archived_parts(dir, &item["parts"], Some(paste_cap));
+    if let Some(reply) = c["reply"].as_str() {
+        let text = parts
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| reply.into());
+        return Some(text).filter(|t| !t.trim().is_empty());
+    }
+    let files = c["files"].as_array();
+    let has_parts = item["parts"]["parts"]
+        .as_array()
+        .is_some_and(|a| !a.is_empty());
+    let mut draft = parts.filter(|p| !p.trim().is_empty());
+    let mut out = vec![];
+    for (i, a) in c["answers"].as_array().into_iter().flatten().enumerate() {
+        let is_draft = files.and_then(|f| f.get(i)).is_some_and(|v| !v.is_null());
+        if is_draft && draft.is_some() {
+            if let Some(p) = draft.take() {
+                out.push(p);
+            }
+        } else if (!is_draft || !has_parts)
+            && let Some(s) = a.as_str().filter(|s| !s.trim().is_empty())
+        {
+            out.push(s.into());
+        }
+    }
+    if let Some(p) = draft {
+        out.push(p);
+    }
+    let text = out.join("\n");
+    Some(text).filter(|t| !t.trim().is_empty())
 }
 
 impl Answers {

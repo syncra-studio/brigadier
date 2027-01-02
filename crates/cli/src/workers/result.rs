@@ -37,7 +37,7 @@ pub use take::{
     carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unreported, unrun,
     went_with, with_next,
 };
-pub(super) use take::{finishing, step};
+pub(super) use take::{finishing, step, stopped_since};
 pub use told::{shell as told_shell, take as told_take, take_shell};
 
 /// The most of its last message a result carries [D3006].
@@ -265,7 +265,8 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             let newest = end.at == u64::MAX || f.end(turn).is_none_or(|e| e.at == end.at);
             // A turn cut for a rebirth, or one its full window refused, goes on in a fresh
             // conversation, whose own end reports instead [D88, D108], unless it ended done first.
-            // So does one the network cut, which Brigadier resumes by itself [D339].
+            // So does one the network cut, which Brigadier resumes by itself [D339], and one that
+            // handed over to the agent the user picked.
             // Not one whose renewal the user's Stop or Pause called off in or after its summary
             // turn, at a limit too: only they drop a renewal before it starts (D95).
             let off = (f.last.as_ref())
@@ -281,6 +282,7 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             if (newest && on)
                 || last.is_some_and(|l| l["why"] == "context" && core::rebirth::again_last(&f, l))
                 || last.is_some_and(|_| core::fold::reconnect(&f, false).is_some())
+                || last.is_some_and(|_| core::rebirth::handed(&f))
             {
                 break;
             }
@@ -322,8 +324,7 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             // ended by itself before the Pause took reports as ever; one a later wake hid, as stopped.
             // A routed worker's limit isn't its end: it moves within its job or holds [D2041, D2028].
             // A reviewer ends at its limit so the next eligible independent reviewer runs [D3026].
-            let ended_stop =
-                l.last["how"] == "stopped" && l.last["at"].as_u64().is_some_and(|at| at >= end.at);
+            let ended_stop = stopped_since(&l, end.at);
             let moves =
                 how == "limit" && !ended_stop && !l.ran["label"].is_null() && review::moves(&l);
             // Stopped while it waited at its limit: the Stop is how it ended.

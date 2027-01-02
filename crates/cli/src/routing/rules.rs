@@ -321,20 +321,17 @@ fn uncapped(
     }
 }
 
-/// The effort words agents share, low to high: for a model whose own list lacks a rule's.
-const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
-
 /// The highest effort `agent`'s model may run at by the "never above" rules, by its own list;
 /// one without the rule's effort, its highest below it by the shared words ("never above high"
 /// leaves none, low, medium of none, low, medium, xhigh) [D376, D392 P9]; its lowest where none of
 /// its own are among them, so the rule holds.
 pub(super) fn cap(rules: &[Value], agent: &str, efforts: &[&str]) -> Option<usize> {
-    let rank = |e: &str| EFFORTS.iter().position(|x| *x == e);
+    let rank = adapters::canonical_effort_rank;
     (rules.iter())
         .filter(|r| r["never"] == "above" && (r["agent"].is_null() || r["agent"] == agent))
         .filter_map(|r| {
             let top = str_of(r, "effort");
-            (efforts.iter().position(|e| *e == top)).or_else(|| {
+            (efforts.iter().position(|e| e.eq_ignore_ascii_case(top))).or_else(|| {
                 let top = rank(top)?;
                 let unknown = !efforts.is_empty() && efforts.iter().all(|e| rank(e).is_none());
                 (efforts
@@ -382,6 +379,29 @@ pub(super) const TRIED_REVIEW: &str = "failed or met its limit reviewing this";
 /// computer's login signed out, with switching off [C36] (proposed).
 pub(super) const NO_LOGIN: &str = "had no signed-in account";
 
+const UNLISTED: &str = "can't run (its agent doesn't list it now)";
+
+/// Why an entry can't run, by the settings read once: its agent off, its model hidden, no longer
+/// listed or barred.
+pub(super) fn why_off(
+    settings: &Value,
+    groups: &[Value],
+    rules: &[Value],
+    agent: &str,
+    id: &str,
+) -> Option<&'static str> {
+    let hidden = || settings::models_off_in(settings, agent);
+    Some(match () {
+        _ if !groups.iter().any(|g| g["provider"] == agent) => {
+            "can't run (its agent is off or not set up)"
+        }
+        _ if hidden().iter().any(|m| m == id) => "can't run (hidden in Settings)",
+        _ if barred(rules, agent, id) => "can't run (barred by your rule)",
+        _ if model_of(groups, agent, id).is_none() => UNLISTED,
+        _ => return None,
+    })
+}
+
 /// An entry `allowed` refuses, by its name, and why.
 pub(super) fn unusable(
     data: &Path,
@@ -391,17 +411,8 @@ pub(super) fn unusable(
     id: &str,
 ) -> (String, &'static str) {
     let name = model_of(groups, agent, id).and_then(|m| m["name"].as_str());
-    let why = match () {
-        _ if !groups.iter().any(|g| g["provider"] == agent) => {
-            "can't run (its agent is off or not set up)"
-        }
-        _ if settings::models_off(data, agent).iter().any(|m| m == id) => {
-            "can't run (hidden in Settings)"
-        }
-        _ if barred(rules, agent, id) => "can't run (barred by your rule)",
-        _ => "can't run (its agent doesn't list it now)",
-    };
-    (name.unwrap_or(id).into(), why)
+    let why = why_off(&settings::read(data), groups, rules, agent, id);
+    (name.unwrap_or(id).into(), why.unwrap_or(UNLISTED))
 }
 
 /// The effort an entry runs at: its own (or `--effort`), else the model's default; one above a

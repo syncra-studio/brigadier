@@ -274,20 +274,28 @@ pub fn relay_call(command: &str) -> Option<(String, String, String)> {
 /// `/bin/zsh -lc 'wc -l a.py'`, `powershell.exe -NoProfile -Command "wc -l a.py"` and
 /// `cd /tmp/x && wc -l a.py` → `wc -l a.py`.
 pub fn unwrap_shell(command: &str) -> String {
-    let mut c = command.trim().to_string();
-    if let Some((posix, body)) = script(&c) {
+    past_cds(&unshelled(command))
+}
+
+fn unshelled(command: &str) -> String {
+    let c = command.trim();
+    if let Some((posix, body)) = script(c) {
         // A POSIX shell's script is its next word, its quotes undone as the shell would; PowerShell's
         // and cmd's is the rest, one pair of quotes around it undone.
         let body = body.trim();
         let quoted = (body.chars().next()).filter(|&q| body.len() > 1 && body.ends_with(q));
-        c = match (posix, quoted) {
+        return match (posix, quoted) {
             (true, _) => words(body).into_iter().next().unwrap_or_default(),
             (false, Some('\'')) => body[1..body.len() - 1].replace("''", "'"),
             (false, Some('"')) => body[1..body.len() - 1].replace("\\\"", "\""),
             (false, _) => body.to_string(),
         };
     }
-    let mut c = c.trim();
+    c.to_string()
+}
+
+fn past_cds(line: &str) -> String {
+    let mut c = line.trim();
     while let Some(rest) = c.strip_prefix("cd ") {
         let rest = rest.trim_start();
         let arg_end = match rest.chars().next() {
@@ -309,30 +317,47 @@ pub fn unwrap_shell(command: &str) -> String {
 /// The line to ask about and to hold an allow to: the unwrapped command, or the whole line where
 /// more follows a shell's script, which unwrapping drops.
 pub fn asked_line(command: &str) -> String {
+    past_cds(&typed_line(command))
+}
+
+/// The same with any `cd` it starts with kept.
+pub fn typed_line(command: &str) -> String {
     match script(command.trim()) {
         Some((true, body)) if words(body).len() != 1 => command.trim().into(),
-        _ => unwrap_shell(command),
+        _ => unshelled(command),
     }
 }
 
 /// The script a shell runs: (whether the shell is a POSIX one, what follows its `-c`, `-lc`,
-/// `-Command` or `/c`), past other flags before it. Its program may be a quoted Windows path.
+/// `-Command` or `/c`), past plain flags before it: a path or an unknown flag there is a file it
+/// runs instead. Its program may be a quoted Windows path.
 fn script(command: &str) -> Option<(bool, &str)> {
     let (program, mut rest) = match command.strip_prefix('"') {
         Some(quoted) => quoted.split_once('"')?,
         None => command.split_once(char::is_whitespace)?,
     };
     let name = basename(program).to_ascii_lowercase();
-    let posix = match name.strip_suffix(".exe").unwrap_or(&name) {
-        "sh" | "bash" | "zsh" => true,
-        "powershell" | "pwsh" | "cmd" => false,
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    let posix = matches!(name, "sh" | "bash" | "zsh");
+    let (runs, plain): (&[&str], &[&str]) = match name {
+        _ if posix => (&["-c", "-lc"], &["-l", "-i", "-e", "-u", "-x"]),
+        "powershell" | "pwsh" => (
+            &["-c", "-command"],
+            &["-nologo", "-noprofile", "-noninteractive"],
+        ),
+        "cmd" => (&["/c"], &["/d", "/s", "/q"]),
         _ => return None,
     };
     loop {
         let (flag, after) = rest.trim_start().split_once(char::is_whitespace)?;
-        match flag.to_ascii_lowercase().as_str() {
-            "-c" | "-lc" | "-command" | "/c" => return Some((posix, after)),
-            f if f.starts_with(['-', '/']) => rest = after,
+        // A POSIX shell's flags mean another thing in capitals.
+        let flag = match posix {
+            true => flag.to_string(),
+            false => flag.to_ascii_lowercase(),
+        };
+        match flag.as_str() {
+            f if runs.contains(&f) => return Some((posix, after)),
+            f if plain.contains(&f) => rest = after,
             _ => return None,
         }
     }

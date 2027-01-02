@@ -5,28 +5,17 @@ use std::env;
 use std::path::Path;
 
 /// The environment part of the key [D152], by a hash: the caller's values of the variables
-/// Brigadier starts every agent with (`setup::base_env`), but TMPDIR (one per session), its marks and
-/// a CLI's sign-in home; the build settings the caller exported; and, for PATH, the file each of the
-/// command's programs runs. What a CLI sets for itself in its shell (its markers, locale, pager)
-/// isn't there.
+/// every program reads, but TMPDIR (one per session); the build settings the caller exported; and,
+/// for PATH, the file each of the command's programs runs. What a CLI sets for itself in its shell
+/// (its markers, locale, pager) isn't there.
+/// shortcut: the user's other variables, which every agent gets the same, go unseen; add them if a
+/// changed one keeps an old result.
 pub(super) fn seen(cmd: &str) -> String {
-    use brigadier_core::adapters::all;
     use brigadier_frames::system::system_env;
-    // Not LANG: Brigadier starts every agent with one value, and Codex's shell sets its own (C.UTF-8),
+    // Not LANG: every agent starts with the same one, and Codex's shell sets its own (C.UTF-8),
     // so it would only part a Codex reviewer from its Claude author [D149].
     let mut names: Vec<String> = ["HOME", "USER"].map(String::from).into();
     names.extend(system_env().into_iter().map(|(k, _)| k));
-    // Not a CLI's home (CODEX_HOME): an account's differs per session.
-    let homes: Vec<&str> = all()
-        .iter()
-        .filter_map(|a| Some(a.accounts()?.var))
-        .collect();
-    names.extend(
-        all()
-            .iter()
-            .flat_map(|a| a.keys())
-            .filter(|k| !homes.contains(&k.as_str())),
-    );
     // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
     // result under others isn't this check's. No CLI sets these in its shell, so sharing holds.
     names.extend(env::vars_os().filter_map(|(k, _)| k.into_string().ok().filter(|k| build(k))));
@@ -51,8 +40,7 @@ pub(super) fn seen(cmd: &str) -> String {
         });
         match val {
             Some(v) => format!("{k}={v}\0"),
-            // Unset counts as nothing: the list of names grows as the agent check finds more (OpenCode's
-            // keys), so a name alone would part two runs in one environment.
+            // Unset counts as nothing.
             None => String::new(),
         }
     });

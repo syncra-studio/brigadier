@@ -1,14 +1,17 @@
 //! The library [D2043, D2046]: `library/items.json`, each item with its switch and scope and no
 //! secret, and `library/skills/<name>/` in the Agent Skills format; secrets in the one Keychain
-//! item. An agent that runs skills itself gets those on for its project linked; any other's start
-//! text lists them (`listed`), and `brigadier skill` and `brigadier mcp` reach them.
+//! item. Every agent's start text lists those on for its project (`listed`), and `brigadier skill`
+//! and `brigadier mcp` reach them.
 
+mod held;
 pub mod secrets;
+pub mod skill;
+
+pub use held::{Hidden, hidden, plugin_key, plugin_name, plugin_word, plugins, save_plugins};
 
 use crate::Spec;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -31,12 +34,29 @@ pub fn saved<T: Default + DeserializeOwned>(path: &Path) -> io::Result<T> {
 }
 
 /// Every item: `{key, kind: "server"|"skill", name, description, on, scope: {all}|{projects}}`, a
-/// server's `url` or `command` and `args`, and the names of its `secrets`; unknown fields kept.
+/// server's `url` or `command` and `args`, and the names of its `secrets`; unknown fields kept. A
+/// plugin's server is on as its plugin is, and off with the user's switch for all of them [D43].
 pub fn items(data: &Path) -> Vec<Value> {
-    saved_items(data).unwrap_or_default()
+    let mut all = saved_items(data).unwrap_or_default();
+    if all.iter().any(|i| i["plugin"].is_string()) {
+        let words = plugins(data).unwrap_or_default();
+        let plugins = crate::adapters::user_hooks();
+        for i in &mut all {
+            let Some(key) = i["plugin"].as_str() else {
+                continue;
+            };
+            if let Some(is) = plugin_word(&words, key) {
+                (i["on"], i["scope"]) = (is["on"].clone(), is["scope"].clone());
+            }
+            if !plugins {
+                i["on"] = false.into();
+            }
+        }
+    }
+    all
 }
 
-/// `items`, to be changed and saved again.
+/// The items as saved, to be changed and saved again.
 pub fn saved_items(data: &Path) -> io::Result<Vec<Value>> {
     let v: Value = saved(&dir(data).join("items.json"))?;
     Ok(v["items"].as_array().cloned().unwrap_or_default())
@@ -113,53 +133,6 @@ pub fn key_name(name: &str) -> String {
         .collect::<String>()
         .trim_start_matches('-')
         .to_string()
-}
-
-/// The user's skills left out for a project, by library name, each with why: removed, or not on there.
-pub struct Hidden(BTreeMap<String, &'static str>);
-
-pub fn hidden(data: &Path, project: Option<&str>) -> Hidden {
-    let mut all: BTreeMap<String, &'static str> = (removed(data).iter())
-        .filter_map(|k| k.strip_prefix("skill:"))
-        .map(|n| (n.to_string(), "removed"))
-        .collect();
-    // One in the library again goes by its switch and scope, as Settings shows it.
-    for i in items(data).iter().filter(|i| i["kind"] == "skill") {
-        let name = key_name(plain_str(&i["name"]));
-        match on(i, project) {
-            true => all.remove(&name),
-            false if i["on"] == true => all.insert(name, "off here"),
-            false => all.insert(name, "off"),
-        };
-    }
-    Hidden(all)
-}
-
-impl Hidden {
-    /// Why the user's skill of this name is left out; None for a plugin's `plugin:skill`.
-    pub fn why(&self, name: &str) -> Option<&'static str> {
-        match name.contains(':') {
-            true => None,
-            false => self.0.get(&key_name(name)).copied(),
-        }
-    }
-
-    /// Whether a listed command is one of these: a skill of the user's, in a folder, by its name
-    /// or the folder's, which the library names it by; one an agent lists with no file (as a
-    /// command) by its name alone. Not Codex's, in `skills/.system` or its admin's `/etc/codex`.
-    pub fn has(&self, k: &Value) -> bool {
-        let name = plain_str(&k["name"]);
-        let Some(path) = k["path"].as_str() else {
-            return self.why(name).is_some();
-        };
-        let folder = (Path::new(path).parent().and_then(Path::file_name))
-            .map_or(String::new(), |n| n.to_string_lossy().into_owned());
-        k["kind"] == "skill"
-            && !name.contains(':')
-            && !path.contains("/skills/.system/")
-            && !path.starts_with("/etc/codex/")
-            && self.why(name).or(self.why(&folder)).is_some()
-    }
 }
 
 /// A command list with each name once, its first.
@@ -275,10 +248,7 @@ pub fn described(text: &str) -> String {
 }
 
 fn front(text: &str) -> &str {
-    let inside = text
-        .strip_prefix("---")
-        .and_then(|t| t.split("\n---").next());
-    inside.unwrap_or("")
+    skill::split(text).0
 }
 
 /// The skills `spec`'s session can read, each its `name` and `path`: the library's on for its
@@ -295,12 +265,39 @@ pub fn skills(spec: &Spec) -> Vec<Value> {
     // An untrusted project's folder is never read [D166].
     let home = crate::standing::rules::home(spec).0;
     let folder = (!crate::projects::held(&data, spec)).then_some(home.as_path());
+    let root = folder.and_then(|f| crate::adapters::up_to_repo(f).last());
     // A plugin's go with the user's switch for their plugins [D43].
     let plugins = crate::adapters::user_hooks();
+    let f = crate::fold(&spec.dir, true).ok().map(|f| f.fold);
     for a in crate::adapters::all() {
-        for mut k in a.fixed_commands(folder, None) {
+        // Those of the account its next message goes to first, as the `/` menu has them.
+        let run = (f.as_ref()).map(|f| {
+            let login = crate::rebirth::next_login(f, a.name());
+            crate::as_run(spec, f, a.name(), login)
+        });
+        let run = run.filter(|r| r.account.is_some());
+        let mut own: Vec<Value> = (run.iter())
+            .flat_map(|r| a.fixed_commands(folder, Some(r)))
+            .collect();
+        own.extend(a.fixed_commands(folder, None));
+        for mut k in own {
             let plugin = plain_str(&k["name"]).contains(':');
             if k["kind"] == "skill" && !hidden.has(&k) && (plugins || !plugin) {
+                // One found only in projects is this folder's own copy: another project's, or the
+                // main checkout's, may differ. `found` goes, so the first agent's stays.
+                let name = key_name(plain_str(&k["name"]));
+                let ours = |i: &&mut Value| {
+                    let found = i["found"].as_array();
+                    i["name"] == *name && found.is_some_and(|f| !f.contains(&json!("")))
+                };
+                if !plugin
+                    && root.is_some_and(|r| Path::new(plain_str(&k["path"])).starts_with(r))
+                    && let Some(i) = all.iter_mut().find(ours)
+                {
+                    let text = fs::read_to_string(plain_str(&k["path"])).unwrap_or_default();
+                    i["description"] = described(&text).into();
+                    (i["path"], i["found"]) = (k["path"].clone(), Value::Null);
+                }
                 k["agent"] = a.name().into();
                 all.push(k);
             }
@@ -470,25 +467,6 @@ pub fn scope(spec: &Spec) -> Option<&str> {
     spec.project
         .as_deref()
         .or(spec.opts.get("scope").map(String::as_str))
-}
-
-/// The servers this session's proxy couldn't connect its CLI to, last it tried (the host's
-/// `plugins/unreached.json`): a CLI that failed one never dials it again unless asked.
-pub fn unreached(spec: &Spec) -> Vec<String> {
-    (fs::read(spec.dir.join("plugins").join("unreached.json")).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
-}
-
-/// A skill run's skill (`opts["skill"]`, its SKILL.md) linked alone into `into` by its folder's
-/// name, for a naked child whose own folders may not hold it (a library one, a project's left out)
-/// [D60]; `into` once linked. Only its own link goes, never what it points at [D35].
-pub fn run_skill(spec: &Spec, into: &Path) -> Option<PathBuf> {
-    let skill = Path::new(spec.opts.get("skill")?).parent()?;
-    let _ = fs::remove_dir_all(into);
-    fs::create_dir_all(into).ok()?;
-    link_dir(skill, &into.join(skill.file_name()?)).ok()?;
-    Some(into.to_path_buf())
 }
 
 /// A link to a folder: a junction on Windows, which needs no Developer Mode.

@@ -91,7 +91,7 @@ export function dropDevicePin(device: string): void {
   for (const pin of book.get()) if (pin.kind === "device" && pin.device === device) unpin(pin.id);
 }
 
-/** A removed extension's page, `detail` as the Extensions sheet names it. */
+/** A removed extension's page, `detail` as the Plugins sheet names it. */
 export function dropExtensionPin(detail: string): void {
   for (const pin of book.get()) if (pin.kind === "settings" && pin.route === `plugins/${encodeURIComponent(detail)}`) unpin(pin.id);
 }

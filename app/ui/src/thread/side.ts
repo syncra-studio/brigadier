@@ -2,6 +2,8 @@
 // session's thread stays the open one. The one asked for last is followed; the others show their kept rows.
 import { applyThreadFrame, mergePage } from "../../../shared/thread-merge";
 import { ask, isLinked, keep, left, send } from "../daemon";
+import { setBoard } from "../mockup/board";
+import { syncTabs } from "../shell/tab-store";
 import type { Session } from "./item";
 import type { Source } from "./thread";
 
@@ -13,9 +15,7 @@ let sideN: number | undefined;
 // Why the followed chat can't be read (`not_found`: it's gone), and whether an older page is on its way.
 let sideError: string | null = null;
 let sideOlder = false;
-// Each item's place, kept across pushes so a streamed token costs a lookup, and the frame its pushes wait for, as the open thread's.
-let itemAt = new Map<string, number>();
-let itemsAt: Session["items"] | null = null;
+// The frame its pushes wait for, as the open thread's.
 let sideFrame = 0;
 function tell(): void {
   sideFrame = 0;
@@ -50,14 +50,14 @@ function pickSide(): void {
 /** A push of the followed thread's watch; false when it isn't one. */
 export function applySide(frame: Record<string, any>): boolean {
   if (!side || frame.watch !== sideRe) return false;
-  if (frame.reset || (sideN !== undefined && frame.n !== sideN + 1)) return (followSide(), true);
   if (frame.error) return (setSide(sideSession, frame.error), true);
+  if (frame.reset || (sideN !== undefined && frame.n !== sideN + 1)) return (followSide(), true);
   if (!sideSession || sideN === undefined) return true;
-  sideN = frame.n;
-  if (itemsAt !== sideSession.items) itemAt = new Map(sideSession.items.map((item, at) => [item.id, at]));
-  const next = applyThreadFrame(sideSession, frame, sideSession.before ?? null, null, itemAt);
+  const next = applyThreadFrame(sideSession, frame);
   if (!next) return (followSide(), true);
-  itemsAt = next.items;
+  sideN = frame.n;
+  if ("board" in frame) setBoard(side, frame.board);
+  if (frame.tabs) syncTabs(side);
   setSide(next, null, true);
   return true;
 }
@@ -66,6 +66,7 @@ export function sideReply(frame: Record<string, any>): boolean {
   if (!side || frame.re !== sideRe) return false;
   if (!frame.ok) return (setSide(sideSession, frame.error ?? "error"), true);
   sideN = frame.n;
+  setBoard(side, frame.session.board ?? null);
   setSide(frame.session);
   return true;
 }
@@ -90,7 +91,7 @@ export const sideSource = (id: string, follow = true): Source & { error(): strin
       sideOlder = false;
       // Not one followed again meanwhile (another chat, a reconnect), whose rows it would no longer reach.
       if (side !== id || sideRe !== re || !sideSession || !frame.ok) return;
-      setSide(mergePage(sideSession, frame, sideSession.before ?? null, sideSession.after ?? null).session);
+      setSide(mergePage(sideSession, frame).session);
     });
   },
 });

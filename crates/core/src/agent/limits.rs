@@ -1,12 +1,15 @@
 //! A worker's bounds: its level never wider than its lead's, and its builds and processes sharing
 //! the machine with its siblings' and the user's own.
 
-use crate::Spec;
 use std::path::Path;
+
+/// A level's place, the narrowest first.
+pub fn rank(level: &str) -> Option<usize> {
+    ["ask", "auto", "full"].iter().position(|l| *l == level)
+}
 
 /// `level` held to `cap` (ask < auto < full): past it, the widest of `levels` within it.
 pub fn within(level: Option<String>, cap: Option<&str>, levels: &[&str]) -> Option<String> {
-    let rank = |l: &str| ["ask", "auto", "full"].iter().position(|x| *x == l);
     let Some(cap) = cap.and_then(rank) else {
         return level;
     };
@@ -16,29 +19,6 @@ pub fn within(level: Option<String>, cap: Option<&str>, levels: &[&str]) -> Opti
             .find(|l| rank(l).is_some_and(|at| at <= cap))
             .map(|l| l.to_string()),
     }
-}
-
-/// Every session's builds share the machine-wide daemon token pool via `RUSTC_WRAPPER` (with no
-/// fixed cores/2 cap), and pass through any `CARGO_BUILD_JOBS`, `RAYON_NUM_THREADS` or
-/// `RUSTC_WRAPPER` the user set instead of letting `env_clear` drop them.
-pub(super) fn bounded(spec: &Spec) -> Vec<(String, String)> {
-    let login = crate::adapters::setup::login().vars;
-    let user_var = |k: &str| std::env::var(k).ok().or_else(|| login.get(k).cloned());
-    let _ = spec;
-    let existing = user_var("RUSTC_WRAPPER")
-        .filter(|w| !super::budget::is_brigadier_wrapper(w))
-        .or_else(|| {
-            user_var("CARGO_BUILD_RUSTC_WRAPPER")
-                .filter(|w| !super::budget::is_brigadier_wrapper(w))
-        });
-    let inner = user_var(super::budget::INNER_WRAPPER);
-    let mut vars = super::budget::env_vars(existing, inner);
-    for k in ["CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"] {
-        if let Some(v) = user_var(k).filter(|v| !v.is_empty()) {
-            vars.push((k.into(), v));
-        }
-    }
-    vars
 }
 
 /// A worker's host, and so its agent and all it runs, at a lower priority than the user's apps and

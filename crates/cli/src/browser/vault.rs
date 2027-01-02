@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -26,11 +25,14 @@ const MAX_ACTIVITY: usize = 200;
 mod cli;
 mod grants;
 mod passkeys;
+mod site;
 mod totp;
 mod wallet;
 
 pub(super) use cli::run;
 pub(crate) use grants::{add_site_grant, has_site_grant, record_activity};
+pub(crate) use site::{fills, same_host, site_of};
+use site::{same_site, scheme_port};
 pub(super) use wallet::{import_addresses, import_cards};
 
 /// In-memory cache of the unlocked 32-byte vault key per data directory so page navigations don't
@@ -100,22 +102,6 @@ fn vault_file(data: &Path) -> PathBuf {
 
 fn now_ms() -> i64 {
     brigadier_frames::log::now_ms() as i64
-}
-
-/// Normalizes a URL or host string to its lowercase host for matching.
-pub(crate) fn site_of(origin: &str) -> String {
-    let trimmed = origin.trim();
-    let rest = trimmed
-        .split_once("://")
-        .map_or(trimmed, |(_, after)| after);
-    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-    let host = if let Some(after) = host.strip_prefix('[') {
-        after.split_once(']').map_or(host, |(ip, _)| ip)
-    } else {
-        host.split(':').next().unwrap_or(host)
-    };
-    host.trim_start_matches("www.").to_ascii_lowercase()
 }
 
 /// Reads the 32-byte vault key from Brigadier's one Keychain item; creates one when `create` is true.
@@ -250,29 +236,6 @@ pub(crate) fn list_summaries(data: &Path, origin_filter: Option<&str>) -> io::Re
         .collect())
 }
 
-/// A URL's or host's scheme and port: a bare host is https, a port left out its scheme's default.
-fn scheme_port(origin: &str) -> Option<(String, u16)> {
-    let trimmed = origin.trim();
-    let (scheme, rest) = trimmed
-        .split_once("://")
-        .map_or(("https".to_owned(), trimmed), |(s, r)| {
-            (s.to_ascii_lowercase(), r)
-        });
-    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-    let port = match host.strip_prefix('[') {
-        Some(after) => after.split_once("]:").map(|(_, p)| p),
-        None => host.split_once(':').map(|(_, p)| p),
-    };
-    let port = match (port, scheme.as_str()) {
-        (Some(p), _) => p.parse().ok()?,
-        (None, "http") => 80,
-        (None, "https") => 443,
-        (None, _) => return None,
-    };
-    Some((scheme, port))
-}
-
 /// What agents may do with the vault, from Settings › Brigadier Vault: `grants`, `always-ask` or `off`.
 pub(crate) fn access(data: &Path) -> &'static str {
     let settings = crate::settings::read(data);
@@ -282,23 +245,6 @@ pub(crate) fn access(data: &Path) -> &'static str {
         Some("always-ask") => "always-ask",
         _ => "grants",
     }
-}
-
-/// Whether a login saved for `saved` belongs on `page`: the same scheme and port, and `same_host`.
-fn same_site(saved: &str, page: &str) -> bool {
-    let at = scheme_port(saved);
-    at.is_some() && at == scheme_port(page) && same_host(&site_of(saved), &site_of(page))
-}
-
-/// Whether a login saved for host `host` belongs on host `want`: the same host or one under it.
-/// Never a parent's, and never under an IP, `localhost` or a public suffix.
-pub(crate) fn same_host(host: &str, want: &str) -> bool {
-    // `psl` finds no registrable domain in a public suffix or a bare name like `localhost`.
-    !host.is_empty()
-        && (host == want
-            || want.ends_with(&format!(".{host}"))
-                && host.parse::<IpAddr>().is_err()
-                && psl::domain_str(host).is_some())
 }
 
 /// Logins for a tab's page, for the user's own autofill: never one without a site.

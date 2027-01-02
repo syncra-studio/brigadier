@@ -81,12 +81,16 @@ fn add_chats_own(list: &mut Vec<Value>, parent: &Spec, f: &Fold) {
 }
 
 /// The entry that ran past those before it, in its note's words.
-fn next_in(e: &Value, job: &str) -> String {
-    match e["chats_own"] == true {
-        true => "this chat's own model ran".into(),
-        false => format!("the next in {job} ran"),
+fn next_in(e: &Value, job: Option<&str>) -> String {
+    match job {
+        _ if e["chats_own"] == true => "this chat's own model ran".into(),
+        Some(job) => format!("the next in {job} ran"),
+        None => "the next agent's default model ran".into(),
     }
 }
+
+/// Where the agent finds the models that make images.
+const DRAWING: &str = "`brigadier models` marks the ones that make images.";
 
 /// The pick for a worker of `parent` [D339, D387]: the agent's `--model` when it's allowed
 /// (refused with the reason otherwise, never replaced), else its `--job`'s order; the first entry
@@ -100,9 +104,6 @@ fn next_in(e: &Value, job: &str) -> String {
 /// fresh and told so, labelled same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
 /// that can't be told is never taken for another one. With Routing off, all but a review's runs on
 /// `off::entry`, or as the user named it, refused or held with its reason, never replaced.
-/// Where the agent finds the models that make images.
-const DRAWING: &str = "`brigadier models` marks the ones that make images.";
-
 pub(crate) fn resolve(
     data: &Path,
     me: &str,
@@ -287,8 +288,7 @@ pub(crate) fn resolve(
         let Some(adapter) = adapters::get(a) else {
             continue;
         };
-        // A connector's helper on the account holding the sign-in [D27].
-        let base = flags("account").unwrap_or_else(|| account_for(data, parent, f, a));
+        let base = account_for(data, parent, f, a);
         let shown = m.get("name").unwrap_or(&m["id"]).clone();
         let mut pick = Pick {
             agent: a.into(),
@@ -343,7 +343,7 @@ pub(crate) fn resolve(
                     (kept["label"].clone(), kept["quota"].clone());
                 if let Some(job) = name.as_ref().filter(|_| !by_why.is_empty()) {
                     pick.ran["note"] =
-                        format!("{}, so {}", jobs::reasons(&by_why), next_in(e, job)).into();
+                        format!("{}, so {}", jobs::reasons(&by_why), next_in(e, Some(job))).into();
                 }
                 if pick.ran["same_company"] == true {
                     let next = pick.ran["note"]

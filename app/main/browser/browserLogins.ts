@@ -7,7 +7,6 @@ import { randomUUID } from "node:crypto";
 import type { WebContents, WebFrameMain } from "electron";
 
 import { handleFromApp } from "./appPage";
-import { sameSite, siteOfUrl } from "./browserFillSecret";
 import { profileOfStorage } from "./profiles";
 
 /** A sign-in is judged by the next this long: a page without its password box means it worked. */
@@ -31,6 +30,12 @@ function loginSite(url: string): string | null {
   }
 }
 
+/** Only whether the key shows for a login box in a frame: the credential store says which frames a login fills. */
+function near(a: string, b: string): boolean {
+  const [one, other] = [a, b].map((origin) => origin.replace(/^https?:\/\/(www\.)?/, "")) as [string, string];
+  return one === other || one.endsWith(`.${other}`) || other.endsWith(`.${one}`);
+}
+
 /** Tells the app's page what a guest has a box for, in any frame a fill reaches: a login, an address or a card. */
 function tellTakes(guest: WebContents): void {
   const from = guest.id;
@@ -52,7 +57,7 @@ function tellTakes(guest: WebContents): void {
   };
   guest.ipc.on("brigadier:guest-takes-login", (event, takes: boolean) => {
     const frame = event.senderFrame;
-    heard("login", frame, takes && (frame === guest.mainFrame || sameSite(siteOfUrl(frame?.url ?? ""), siteOfUrl(guest.getURL()))));
+    heard("login", frame, takes && frame !== null && (frame === guest.mainFrame || near(frame.origin, guest.mainFrame.origin)));
     tell();
   });
   // A payment provider's frame is another site's, and its card boxes are filled all the same (browserFillSecret.ts).

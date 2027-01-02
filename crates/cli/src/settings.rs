@@ -1,6 +1,6 @@
 //! `settings [KEY VALUE]`: the app's settings, each value and its default Rust's [D71, D2004]. They
 //! live in `settings.json`; Keep awake stays in its own `awake` file, which the daemon reads each
-//! pass [D88, D2016]. `settings agent NAME on|off` turns an agent on or off, kept as the list
+//! pass [D88, D2016]. `settings files` reads the user's own rules files, each agent's. `settings agent NAME on|off` turns an agent on or off, kept as the list
 //! of those off [D2079]; `settings agent-path NAME PATH` runs it from another CLI once that one
 //! proves to be it, `settings model NAME ID on|off` hides a model from pickers [D2082], and
 //! `settings star NAME ID on|off` stars one in the model picker, kept as `models_starred`.
@@ -10,7 +10,7 @@ use brigadier_frames::system;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Changes to settings.json one at a time, across threads and processes (per-agent checks run in
 /// several at once); held until dropped.
@@ -22,7 +22,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 39] = [
+const KEYS: [(&str, &[&str]); 40] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -65,6 +65,8 @@ const KEYS: [(&str, &[&str]); 39] = [
     // D2049], the user's hooks and plugins [D43].
     ("global_rules", SWITCH),
     ("project_rules", SWITCH),
+    // Brigadier's text on how to write to the user; off, each agent writes its own way.
+    ("reply_style", SWITCH),
     ("commit_rules", SWITCH),
     // Each CLI's own memory is off until the user turns it on; workers never use it.
     ("memory", SWITCH_OFF),
@@ -116,9 +118,11 @@ const KEYS: [(&str, &[&str]); 39] = [
 
 const STYLES: &[&str] = &["repository", "conventional", "custom"];
 
-/// Settings › Git's free text, each with its default: the Custom instructions, and the prefix of
-/// new branches, a project's own winning (core's names read it).
-const TEXTS: [(&str, &str); 3] = [
+/// The free texts, each with its default: the rules the user wrote for every agent (core's standing
+/// reads them), and Settings › Git's Custom instructions and prefix of new branches, a project's own
+/// winning (core's names read it).
+const TEXTS: [(&str, &str); 4] = [
+    ("rules_text", ""),
     ("commit_instructions", ""),
     ("pr_instructions", ""),
     ("branch_prefix", core::worktrees::names::PREFIX),
@@ -223,9 +227,10 @@ fn check_path(a: &dyn adapters::Adapter, path: &Path) -> io::Result<()> {
         .next()
         .unwrap_or("")
         .to_lowercase();
-    // Its version line or its file name names it ("2.1.0 (Claude Code)", "codex-cli 0.9", opencode).
+    // Its version line or its file name, less Windows' `.exe`, names it ("2.1.0 (Claude Code)",
+    // "codex-cli 0.9", opencode).
     let bin = a.bin().0;
-    let named = first.contains(bin) || path.file_name().is_some_and(|n| n == bin);
+    let named = first.contains(bin) || path.file_stem().is_some_and(|n| n == bin);
     match out.status.success() && named && first.contains(|c: char| c.is_ascii_digit()) {
         true => Ok(()),
         false => refuse(format!("{shown} isn't {}.", a.label())),
@@ -292,7 +297,37 @@ pub fn awake(data: &Path, args: &[String]) -> io::Result<Value> {
     Ok(json!({"ok": true, "awake": core::awake_mode(data)}))
 }
 
+/// The user's own rules files that are there, each once, with the agents that read it.
+fn files(data: &Path) -> Value {
+    let home = system::home_path("");
+    let mut found: Vec<(PathBuf, Value)> = vec![];
+    for a in crate::setup::available() {
+        for path in a.user_rules().iter().filter(|_| enabled(data, a.name())) {
+            let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if let Some((_, file)) = found.iter_mut().find(|(p, _)| *p == real) {
+                let agents = file["agents"].as_array_mut().unwrap();
+                if !agents.contains(&json!(a.name())) {
+                    agents.push(json!(a.name()));
+                }
+                continue;
+            }
+            let text = fs::read_to_string(path).unwrap_or_default();
+            if text.trim().is_empty() {
+                continue;
+            }
+            let shown = (path.strip_prefix(&home)).map_or(path.clone(), |p| Path::new("~").join(p));
+            let file = json!({"agents": [a.name()], "path": shown, "text": text.trim()});
+            found.push((real, file));
+        }
+    }
+    let files: Vec<Value> = found.into_iter().map(|(_, file)| file).collect();
+    json!({"ok": true, "files": files})
+}
+
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
+    if args.len() == 2 && args[1] == "files" {
+        return Ok(files(data));
+    }
     let _one = one(data)?;
     let mut saved = match args.get(1).map(String::as_str) {
         // Neither saves `settings.json`.
@@ -392,7 +427,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: brigadier settings [KEY VALUE | agent NAME on|off | agent-path NAME PATH | model NAME ID on|off | star NAME ID on|off]",
+                "usage: brigadier settings [KEY VALUE | files | agent NAME on|off | agent-path NAME PATH | model NAME ID on|off | star NAME ID on|off]",
             ));
         }
     }

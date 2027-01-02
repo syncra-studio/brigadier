@@ -49,7 +49,7 @@ impl Fold {
         self.agents.clear();
         self.pending = Default::default();
         self.unsettled();
-        self.halt();
+        self.halt(&item["by"]);
         self.close_all("stopped", item["by"].clone(), ts)
     }
 
@@ -198,8 +198,10 @@ impl Fold {
         let Some(g) = self.given.as_ref().filter(|g| g["worker"] == true) else {
             return false;
         };
-        // An app of the user's Mac is the user's to allow [D31]; so is what an app card's page asks.
-        if matches!(item["request"]["action"].as_str(), Some("computer" | "app")) {
+        // An app of the user's Mac is the user's to allow [D31]; so is what an app card's page asks,
+        // and what a tool server does.
+        let action = item["request"]["action"].as_str();
+        if matches!(action, Some("computer" | "app" | "question")) {
             return false;
         }
         // A turn the user started in it is the user's conversation: its asks are theirs [D305].
@@ -280,7 +282,7 @@ impl Fold {
     pub(super) fn control(&mut self, item: &Value, cid: &str) -> bool {
         let c = &item["control"];
         match c["kind"].as_str() {
-            // An instant command (/compact): the agent's own turn events say what it does.
+            // An older version's /compact: the agent's own turn events say what it did.
             Some("command") => true,
             Some("answer") => {
                 let id = c["request"].as_str().unwrap_or("");

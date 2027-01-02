@@ -32,6 +32,22 @@ fn norm_key(path: &Path) -> String {
     }
 }
 
+/// Copies a folder's files and folders, its links left out.
+pub fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let to = dst.join(entry.file_name());
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &to)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether `a` and `b` denote the same path (case-insensitive on macOS/Windows, strips `\\?\`).
 pub fn same_path(a: &Path, b: &Path) -> bool {
     if a == b {
@@ -436,9 +452,47 @@ pub fn registry_env(name: &str) -> (Option<String>, Option<String>) {
         }
         None
     };
-    let machine = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
     (
-        get(HKEY_LOCAL_MACHINE, machine),
+        get(HKEY_LOCAL_MACHINE, MACHINE_ENV),
         get(HKEY_CURRENT_USER, "Environment"),
     )
+}
+
+#[cfg(windows)]
+const MACHINE_ENV: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+/// The names of every variable `registry_env` reads, but PATH, whose two halves are joined.
+#[cfg(windows)]
+pub fn registry_names() -> Vec<String> {
+    use brigadier_frames::win::wide;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegEnumValueW,
+        RegOpenKeyExW,
+    };
+    let null = std::ptr::null_mut();
+    let mut names = vec![];
+    for (root, path) in [
+        (HKEY_LOCAL_MACHINE, MACHINE_ENV),
+        (HKEY_CURRENT_USER, "Environment"),
+    ] {
+        let mut key: HKEY = null;
+        if unsafe { RegOpenKeyExW(root, wide(path).as_ptr(), 0, KEY_READ, &mut key) } != 0 {
+            continue;
+        }
+        // A value's name is 16,383 characters at most.
+        let mut buf = vec![0u16; 16_384];
+        for i in 0.. {
+            let mut len = buf.len() as u32;
+            let (name, none) = (buf.as_mut_ptr(), std::ptr::null_mut());
+            let got =
+                unsafe { RegEnumValueW(key, i, name, &mut len, none, none, null.cast(), none) };
+            if got != 0 {
+                break;
+            }
+            names.push(String::from_utf16_lossy(&buf[..len as usize]));
+        }
+        unsafe { RegCloseKey(key) };
+    }
+    names.retain(|n| !n.is_empty() && !n.eq_ignore_ascii_case("PATH"));
+    names
 }

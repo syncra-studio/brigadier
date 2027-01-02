@@ -2,7 +2,7 @@
 
 use super::{OpenCode, sha1};
 use crate::{Run, Spec};
-use brigadier_frames::system::{home_path, s};
+use brigadier_frames::system::s;
 use rusqlite::{Connection, Error, OpenFlags};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
@@ -47,10 +47,7 @@ fn snapshot_dirs(spec: &Spec) -> Vec<PathBuf> {
             crate::worktrees::default_in(&dir)
         }
     });
-    let snap_root = std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(|d| PathBuf::from(d).join("opencode/snapshot"))
-        .unwrap_or_else(|| home_path(".local/share/opencode/snapshot"));
+    let snap_root = super::data_home().join("snapshot");
     let wts = crate::worktrees::folder(&spec.dir)
         .or(made)
         .into_iter()
@@ -90,7 +87,7 @@ pub(super) fn took(resume: &str, cid: &str) -> bool {
 }
 
 fn holds(query: &str, with: &[&str]) -> rusqlite::Result<()> {
-    let db = home_path(".local/share/opencode/opencode.db");
+    let db = super::data_home().join("opencode.db");
     let db = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_secs(2))?;
     db.query_row(query, rusqlite::params_from_iter(with), |_| Ok(()))

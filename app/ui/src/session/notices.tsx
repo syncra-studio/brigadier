@@ -11,7 +11,7 @@ import { ErrorAction } from "../components/thread/error-state";
 import { answeringSource } from "./decisions";
 import { retry, useStart } from "../home/start";
 import { store } from "../onboarding/api";
-import { askModel, type Retiring, useRetiring } from "./model";
+import { askModel, useRetiring } from "./model";
 import type { Source } from "../thread/thread";
 import { daemonRun, failure, type Runner } from "./composer";
 import { sendMessage, useOnItsWay } from "./sent";
@@ -19,6 +19,7 @@ import { putBack } from "./side";
 import { useGitNotice } from "../panel/notice";
 import { DISK_FULL } from "../../../shared/session/run";
 import { QUIT_WORDS } from "../../../shared/rows";
+import { retiringWords } from "../../../shared/session/model";
 import { messageBack, REWIND_WORDS } from "../../../shared/session/rewind";
 import { type Retrying, retryOf, retryState } from "../../../shared/thread-rows";
 
@@ -103,21 +104,6 @@ export function GoOn({ turn }: { turn: string }) {
   );
 }
 
-/** "A retires on 12 Dec." with what it suggests, never a move it hasn't said it makes [D74]. */
-function retiringNotice({ name, at, to }: Retiring): Notice {
-  const when = at === null ? `${name} is being retired.` : at > Date.now() ? `${name} retires on ${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}.` : `${name} was retired.`;
-  return {
-    id: "retiring",
-    level: "info",
-    text: to ? `${when} ${to} is suggested instead.` : `${when} Pick another model to keep going.`,
-    action: (
-      <Button variant="link-blue" size="xs" className="-my-0.5" onClick={() => askModel.dispatchEvent(new Event("ask"))}>
-        Choose another model
-      </Button>
-    ),
-  };
-}
-
 const { retries, keep: keepRetry, rewindRetry: rewind, useRetrying } = retryState();
 const rewindRetry = (run: Runner, id: string, entry: Retrying) => void rewind(run, sendMessage, id, entry);
 
@@ -179,7 +165,16 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
   });
   const [gone, setGone] = useState<ReadonlySet<Key>>(new Set());
   const retiring = useRetiring(id);
-  const notices: Notice[] = retiring ? [retiringNotice(retiring)] : [];
+  const notices: Notice[] = retiring ? [{
+    id: "retiring",
+    level: "info",
+    text: retiringWords(retiring),
+    action: (
+      <Button variant="link-blue" size="xs" className="-my-0.5" onClick={() => askModel.dispatchEvent(new Event("ask"))}>
+        Choose another model
+      </Button>
+    ),
+  }] : [];
   // A retry under way (FailedActions) and its refusal; one left unconfirmed by a dropped link goes on once it's back.
   const retrying = useRetrying(id);
   const daemon = useOnline();

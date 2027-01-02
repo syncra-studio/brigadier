@@ -12,7 +12,7 @@ static KNOWN: Mutex<Option<(Instant, Vec<Device>)>> = Mutex::new(None);
 
 /// The devices as listed in the last 10 s, else read now. One over 5 s old is read again behind
 /// it, so a device in use never waits on the list.
-pub(super) fn known() -> Result<Vec<Device>, String> {
+pub(in crate::sim) fn known() -> Result<Vec<Device>, String> {
     static READING: AtomicBool = AtomicBool::new(false);
     let known = (lock(&KNOWN).as_ref())
         .filter(|(at, _)| at.elapsed() < Duration::from_secs(10))

@@ -28,7 +28,7 @@ impl Ctx<'_> {
         if self.until.saturating_duration_since(Instant::now()) < ACT {
             return Out::No("too little of the run's 100 s is left for it to end in them.".into());
         }
-        let here = || (self.stop)() && (self.here)();
+        let here = || self.going();
         // An accessibility call voids the page's numbers: the window stays paged, its numbers the
         // caller's read, still checked control by control. As a run's step, it reads nothing: the
         // page's own read below does.

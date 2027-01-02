@@ -16,7 +16,7 @@ says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) show
 - [Overnight](#overnight)
 - [Scheduled](#scheduled)
 - [Pull requests and git](#pull-requests-and-git)
-- [Extensions](#extensions)
+- [Plugins](#plugins)
 - [Terminal, notes and files](#terminal-notes-and-files)
 - [Spaces, windows and many repos](#spaces-windows-and-many-repos)
 - [The chat](#the-chat)
@@ -25,12 +25,12 @@ says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) show
 ## The brigade
 
 One session, a whole brigade. Big jobs split into **workers** on any of your coding agents, each in its
-own git worktree off the session's branch, so they never get in each other's way. The lead does small
-jobs itself and hands out the long or parallel parts, then brings the work back to your branch with
-plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://brigadier.sh/docs/sessions)
+own git worktree off the session's branch, so they never get in each other's way. The lead writes code
+itself, and hands out parts that can run side by side, jobs you gave another model and whatever you ask
+it to, then brings the work back to your branch with plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://brigadier.sh/docs/sessions)
 
-- Only the lead starts workers and reviews; workers and reviewers use their own subagents. Nothing
-  caps how many run at once.
+- Only the lead starts workers and reviews. Lead, workers and reviewers all use their own subagents, for
+  code too. Nothing caps how many run at once.
 - Open any worker, read it live, and message it. A worker's question goes to the lead, which answers it
   or asks you.
 - Workers and subagents live together in one **Agents** tab with a filterable left rail (`All`,
@@ -116,9 +116,9 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 
 A chat never hits a context wall, and does it better than any of them. When context fills up (120k tokens
 or 60% of a smaller window, 85k at a clean lull with at least 60k growth after a renewal, or 60k after roughly an hour idle), Brigadier renews
-**silently** on your next message in a fresh conversation built from a **deterministic hand-off** rendered
-straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn and no noisy
-divider on routine renewals. **Your rules, corrections, card answers, recent conversation text with tool
+on your next message in a fresh conversation built from a **deterministic hand-off** rendered
+straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn. One thin line
+in the chat shows where, and pointing at it says that nothing is lost. **Your rules, corrections, card answers, recent conversation text with tool
 receipts, and a live workboard snapshot stay verbatim across every hand-off.** In one 180-message chat per model against the plain CLIs as they ship, Brigadier **cost 21% to 52% less** at list price (Claude Code 21%, Codex 52%, Antigravity 22%) and used 65% to 76% fewer tokens (Claude Code 65%, Codex 74%, Antigravity 76%). It worked 5% to 50% longer (Claude Code 6%, Codex 50%, Antigravity 5%). Both answered all 168 memory questions right, with none made up.
 [Never-ending sessions](https://brigadier.sh/docs/never-ending) · [Benchmarks](https://brigadier.sh/benchmarks)
 
@@ -155,7 +155,7 @@ and falls through to the next, even on another agent, the moment one runs out. [
   every agent or one, or write a rule in your own words for every lead. They reach running work too. Up to 30,
   your own words up to 300 characters each.
 - Images go only to models that make images, in your order. Switch a running chat to another agent or
-  account and it applies cleanly on the next message from a hand-off, without opening a second work block.
+  account and it takes over from a hand-off once the current step is done, without opening a second work block.
 
 ## A browser your agents drive & Brigadier Vault
 
@@ -295,7 +295,7 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - Developer tools: drop an .app or .apk on a view to install and start it, and grant, revoke or reset an
   app's permissions.
 - Every simulator and emulator on your machine lives in one shared pool with per-session views and clear
-  in-use handoffs; create or delete devices in **Extensions › Simulators**.
+  in-use handoffs; create or delete devices in **Plugins › Simulators**.
 - Android sets up with one Install button in about 4 minutes: no Android Studio, no JDK.
 - Works with every agent you run in Brigadier. iOS needs an Apple silicon Mac with Xcode; Android runs
   on Mac, Windows and Linux.
@@ -374,14 +374,17 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 - Each session has ten ports of its own (`BRIGADIER_PORT` to +9), so parallel dev servers never meet.
 - Nothing commits on its own: every git step is yours to click or ask for.
 
-## Extensions
+## Plugins
 
-Add it once, every agent has it. **Extensions** opens as one sheet from a
-favorites tile or ⌘K: **Built in** (**Voice**, **Computer Use**, **Simulators**, **Mockups** and **Phone
-Connections**), **Yours** (your shared library of **Skills** and **MCPs**, grouped under All projects and
-per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
+Add it once, every agent has it. **Plugins** opens as one page from a favorites tile or ⌘K, with one
+search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and what comes with Brigadier: **Mockups**,
+**Voice**, **Computer Use**, **Simulators** and **Phone Connections**) and **Browse** (new ones to add).
+[Plugins](https://brigadier.sh/docs/plugins)
 
-- Brigadier's own **Extensions** install on demand into Brigadier's own `mods/` folder and remove cleanly with
+- A plugin is one row with one switch for its skills, servers and hooks, for every agent and account, in all
+  projects or only the ones you tick. Click any row to see what is inside, where it works and who made it.
+- Paste a link, a server's address, a folder or a command, and Brigadier works out what it is.
+- What comes with Brigadier installs on demand into Brigadier's own `mods/` folder and removes cleanly with
   zero leftover files or CLI config edits. If an agent tries Computer Use or Simulators while it's off,
   the chat row offers **Install** or **Turn on** right in place.
 - Every agent shares one library of skills and MCP servers; workers start lean and pull in a skill or MCP
@@ -392,8 +395,8 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - Agents never see a remote server's token: a local proxy adds it to each request, so one sign-in fixes
   every running session.
 - Use the connectors you added in your agents' own accounts, once you turn on **Connectors from your agent accounts** in
-  **Settings › Permissions**.
-- Brings in the skills and MCP servers your agents already have. Browse extensions, the MCP Registry and
+  **Settings › Behavior**.
+- Brings in the skills and MCP servers your agents already have. Search the MCP Registry and
   skills.sh in the app.
 
 ## Terminal, notes and files
@@ -456,9 +459,9 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   Brigadier recorded them, or onto another agent. Edit an earlier message to rewind, and keep your
   files or undo the agent's changes Brigadier recorded, with Redo to put them back. A rewind also stops
   the workers its dropped turns started and cleans up browser and computer-use state.
-- **Switch agents.** Move a chat to another agent or account mid-way; a calm **Next turn** line waits
-  until the next turn launches from a deterministic hand-off, and live working lines animate the Brigadier
-  mark in full spectrum. A new model or effort of the same agent takes over at its next step where the agent allows it (Claude Code,
+- **Switch agents.** Move a chat to another agent or account mid-way: the working agent finishes its step
+  and says what's left, then the new one carries on from a deterministic hand-off. Live working lines animate
+  the Brigadier mark in full spectrum. A new model or effort of the same agent takes over at its next step where the agent allows it (Claude Code,
   Codex and OpenCode), else with your next message.
 - **Dictate.** Press the mic and talk. The optional **Voice** extension runs an offline Parakeet speech
   model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)
@@ -494,8 +497,9 @@ ollama, LM Studio or vLLM with no sign-in.
 
 - Setup installs a missing agent with its vendor's own installer and signs it in with its own sign-in,
   so no credential is copied.
-- Control whether sessions load your global rules, project rules, hooks and plugins, and agents' own
-  memory under **Settings › Permissions**, and commit/PR styles under **Settings › Git**.
+- Write your rules once under **Settings › Behavior** and every agent reads them, beside each agent's own
+  rules file. The same page turns Brigadier's reply style, project rules, hooks and plugins, and agents' own
+  memory on or off. Commit and PR styles are under **Settings › Git**.
 - Ask, Auto or Full access per session, mapped to each CLI's own modes; a project marked untrusted
   runs at Ask.
 - Runs locally. No Brigadier account, no telemetry, and Brigadier's servers never see your code.

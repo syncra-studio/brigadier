@@ -6,7 +6,8 @@ use crate::sim::{emulator, records, screen};
 use serde_json::Value;
 use std::path::Path;
 
-/// Its hold is taken and approved; `undo` lets go of it on failure.
+/// Its hold is taken and approved; `undo` lets go of it on failure. `over`: those passed over for
+/// it, as other agents use them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn boot(
     data: &Path,
@@ -15,7 +16,7 @@ pub(super) fn boot(
     chat: &str,
     lead: bool,
     w: &Words,
-    d: &Device,
+    (d, over): (&Device, &str),
     rows_now: &[Value],
     undo: &dyn Fn(),
 ) -> Result<String, String> {
@@ -32,7 +33,7 @@ pub(super) fn boot(
     let mine = !d.booted && !d.booting;
     if mine {
         let who = |other: &str| place::who(data, rows_now, me, chat, other);
-        crate::sim::warm::claim(data, &d, chat, &who).inspect_err(|_| undo())?;
+        crate::sim::warm::claim(data, &d, chat, w, &who).inspect_err(|_| undo())?;
     }
     // Only one coming up shows the boot screen, not one already on.
     let _booting = (!d.booted).then(|| crate::sim::create::Booting::start(&d.udid));
@@ -84,8 +85,12 @@ pub(super) fn boot(
         true => format!("{l} was already on: this uses it rather than booting another"),
         false => format!("{l} is booted and settled ({s} s)"),
     };
+    let over = match over {
+        "" => String::new(),
+        _ => format!(" Passed over, as in use: {over}."),
+    };
     let silent = silent.unwrap_or_default();
-    let next = format!("{silent}{picked} {next}");
+    let next = format!("{silent}{over}{picked} {next}");
     Ok(crate::sim::helper::booted(
         data,
         here,

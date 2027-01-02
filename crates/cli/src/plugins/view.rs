@@ -1,6 +1,6 @@
 //! `plugins show|reveal <key>`: View, the old app's Open [D582, D600].
 
-use super::{catalog, is, refuse, str};
+use super::{brought, catalog, is, refuse, str};
 use brigadier_core::library;
 use serde_json::{Map, Value, json};
 use std::io;
@@ -33,6 +33,7 @@ pub(super) fn show(data: &Path, key: &str) -> io::Result<Value> {
                 json!({"name": i["name"], "path": format!("{}.json", str(&i["name"])), "text": text}),
             ]
         }
+        None if key.starts_with("plugin:") => brought::files(data, &key["plugin:".len()..]),
         None if !key.starts_with("skillset:") => return Err(gone()),
         _ => (items.iter().filter(|i| i["kind"] == "skill" && is(i, key)))
             .map(|i| {
@@ -73,22 +74,4 @@ pub(super) fn reveal(data: &Path, key: &str) -> io::Result<Value> {
             crate::FILE_MANAGER
         ))),
     }
-}
-
-/// Each session's project, when its proxy last noted a connect, and the servers it couldn't
-/// reach then (`plugins/unreached.json`).
-pub(super) fn unreached(data: &Path) -> Vec<(Option<String>, std::time::SystemTime, Vec<String>)> {
-    let sessions = std::fs::read_dir(data.join("sessions"))
-        .into_iter()
-        .flatten()
-        .flatten();
-    sessions
-        .filter_map(|s| {
-            let file = s.path().join("plugins/unreached.json");
-            let at = file.metadata().ok()?.modified().ok()?;
-            let names = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
-            let spec = brigadier_core::load(data, &s.file_name().to_string_lossy()).ok()?;
-            Some((spec.project, at, names))
-        })
-        .collect()
 }

@@ -62,7 +62,7 @@ export function runPinCommand(id: string): boolean {
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-/** Opens an app page, from its tile or ⌘K. Notes and Scheduled each with tabs of its own; Extensions in its sheet. */
+/** Opens an app page, from its tile or ⌘K. Notes and Scheduled each with tabs of its own; Plugins in its sheet. */
 export function openAppPage(page: AppPagePinId): void {
   if (page === "notes") return openNotes();
   if (page === "scheduled") return openScheduled();

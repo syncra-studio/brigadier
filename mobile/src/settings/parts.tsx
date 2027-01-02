@@ -3,12 +3,13 @@
 // sheet's bar, inset-grouped sections (a bold heading over a rounded group of rows, a grey footer under it), a row's
 // label and line with its control at the end. A choice is iOS's own menu picker; a switch the kit's, as buttons are
 // [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
-import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { disabled as off, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
-import { type HostInstance, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { type HostInstance, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
+import { haptic } from "../haptics";
 import { Card, Heading, Hero, Input, Switch, TopFade } from "../kit";
 import { useActiveGround } from "../lists/ground";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,6 +17,7 @@ import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
 import { changesOver, type Settings } from "../../../app/shared/settings";
 import { store } from "../../../app/shared/store";
+import { onForget } from "../cache";
 import { macNow } from "../link";
 import { readOrder, settingsOf } from "./state";
 import { type Limit, usageTone } from "../../../app/shared/accounts";
@@ -146,19 +148,20 @@ export function useChanges() {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const took = (key: string, reply: Frame, onDone?: (reply: Frame) => void) =>
     reply.ok ? onDone?.(reply) : setFailed((all) => ({ ...all, [key]: refusal(reply) }));
-  const ask = (key: string, power: Power, onDone?: (reply: Frame) => void, now?: () => (ok: boolean) => void) => {
+  const ask = (key: string, power: Power, onDone?: (reply: Frame) => void, now?: () => (ok: boolean) => void): Promise<boolean> | undefined => {
     setFailed(({ [key]: _, ...rest }) => rest);
-    if (power.confirm) return setAsked({ key, power, onDone });
+    if (power.confirm) return void setAsked({ key, power, onDone });
     const pk = macNow();
     const settle = now?.();
     setBusy((all) => ({ ...all, [key]: true }));
     const send = () => signed(power.args, undefined, pk);
     const sent = settle ? (saving.get(pk) ?? Promise.resolve()).then(send) : send();
     if (settle) saving.set(pk, sent);
-    void sent.then((reply) => {
+    return sent.then((reply) => {
       setBusy(({ [key]: _, ...rest }) => rest);
       settle?.(Boolean(reply.ok));
       took(key, reply, onDone);
+      return Boolean(reply.ok);
     });
   };
   const sheet = asked && (
@@ -236,11 +239,43 @@ export const st = StyleSheet.create({
   mono: { ...text.xs, color: color.mutedForeground, fontFamily: mono },
 });
 
-/** A saved text value, kept locally while editing; Save sends only the user's explicit change. */
-export function TextSetting({ label, value, line, placeholder, maxLength, error, multiline, draft, secure, onSave }: { label: string; value: string; line?: string; placeholder?: string; maxLength?: number; error?: string; multiline?: boolean; draft?: boolean; secure?: boolean; onSave: (value: string) => void }) {
-  const [typed, setTyped] = useState<string | null>(null);
+// What's typed and not saved, by its computer, page and label: kept past its page, and back in its field when a save fails.
+const drafts = store<Record<string, string | undefined>>({});
+// Each text's newest save on its way: only that one, failing, puts its words back.
+const newest = new Map<string, object>();
+onForget.add((pk) => {
+  const others = ([key]: [string, unknown]) => !key.startsWith(`${pk}\n`);
+  drafts.set(Object.fromEntries(Object.entries(drafts.get()).filter(others)));
+  for (const key of [...newest.keys()]) if (!others([key, null])) newest.delete(key);
+});
+
+/** A row that opens a page, at the row it names. */
+export const LinkRow = ({ label, line, onPress }: { label: string; line?: string; onPress: () => void }) => (
+  <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => pressed && st.pressed}>
+    <Row label={label} line={line}>
+      <Chevron />
+    </Row>
+  </Pressable>
+);
+
+/** A saved text value, kept while editing; Save sends only the user's explicit change (`onSave` says whether it was taken). `of`: whose it is, where another page has the same label. */
+export function TextSetting({ of = "", label, value, line, placeholder, maxLength, error, multiline, onSave }: { of?: string; label: string; value: string; line?: string; placeholder?: string; maxLength?: number; error?: string; multiline?: boolean; onSave: (value: string) => Promise<boolean> | undefined }) {
+  const key = `${macNow()}\n${of}\n${label}`;
+  const typed = useSyncExternalStore(drafts.subscribe, () => drafts.get()[key]);
+  const put = (text?: string) => drafts.set({ ...drafts.get(), [key]: text });
+  const save = (next: string) => {
+    put();
+    const mine = {};
+    newest.set(key, mine);
+    void onSave(next)?.then((taken) => {
+      if (newest.get(key) !== mine) return;
+      newest.delete(key);
+      // What was typed since the save stays.
+      if (!taken && drafts.get()[key] === undefined) put(next);
+    });
+  };
   return <Row label={label} line={line} error={error} below={<View style={{ gap: space(2) }}>
-    <Input label={label} placeholder={placeholder} maxLength={maxLength} value={draft ? value : typed ?? value} onChange={draft ? onSave : setTyped} multiline={multiline} secure={secure} autoCapitalize="none" autoCorrect={false} />
-    {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => { const next = typed; setTyped(null); onSave(next); }} /> : null}
+    <Input label={label} placeholder={placeholder} maxLength={maxLength} value={typed ?? value} onChange={(text) => put(text === value ? undefined : text)} multiline={multiline} autoCapitalize="none" autoCorrect={false} />
+    {typed !== undefined && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => save(typed)} /> : null}
   </View>} />;
 }

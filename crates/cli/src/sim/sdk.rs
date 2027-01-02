@@ -1,7 +1,7 @@
-//! Extensions › Simulators' Android Install: Google's zips fetched by Brigadier itself, eight
+//! Plugins › Simulators' Android Install: Google's zips fetched by Brigadier itself, eight
 //! ranges at a time per zip and all at once (Google's `android sdk install` takes one connection,
 //! a fraction of the line), each checked by its sha1 and unpacked by the CLI as it lands, into the
-//! standard SDK folder; then Brigadier's one phone on the image installed.
+//! standard SDK folder; then, where the user has no emulator, one phone on the image installed.
 
 mod archive;
 
@@ -135,6 +135,10 @@ pub(super) fn install(
     });
     let _ = fs::remove_dir_all(&stage);
     done?;
+    // The user's own emulators are the ones to use: a phone is made only where there's none.
+    if !android::devices().is_empty() {
+        return Ok(());
+    }
     progress("phone", 0, 0);
     // A Pixel 10 since D72; an install from before keeps its Medium Phone till Remove and Install again.
     let name = phone("Brigadier_Pixel_10", "Pixel 10", &image, abi)?;
@@ -231,7 +235,7 @@ fn usual_image(data: &Path, home: &Path) -> Option<String> {
 /// Add emulator…'s choices: each Google Play phone image installed, newest first, each with the Pixel 10
 /// Install's phone is (D72); picked to start with, Install's image.
 pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
-    let sdk = android::sdk().ok_or("Install Android in Extensions › Simulators first.")?;
+    let sdk = android::sdk().ok_or("Install Android in Plugins › Simulators first.")?;
     let home = android::avd_home().ok_or("No folder for emulators.")?;
     let mut images = vec![];
     for level in fs::read_dir(sdk.join("system-images"))

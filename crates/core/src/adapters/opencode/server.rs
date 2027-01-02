@@ -2,11 +2,12 @@
 //! adapter's lines on stdin (each one HTTP request to its V2 API) and prints the server's events
 //! for that session as lines, with the result of each request that names an id [D222].
 
-use super::grants::{allow, grant, granted, inside, skipping};
-use super::http::Server;
+use super::grants::{allow, asks, grant, granted, inside, read_brigadier};
+use super::{events, http::Server};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::process::{self, Child};
 use std::sync::{Arc, Mutex};
 use std::{mem, thread, time::Duration};
@@ -25,6 +26,8 @@ pub(super) struct State {
     tools: HashMap<String, Value>,
     /// Its subagents' sessions → the tool call that runs each, so their asks name it.
     children: HashMap<String, String>,
+    /// Those sessions as OpenCode started them, their own subagents' too → whether it runs now.
+    subs: HashMap<String, bool>,
     /// Requests waiting on the user that were printed: permission id → its ask; question form ids.
     pub(super) asked: HashMap<String, Value>,
     forms: HashSet<String>,
@@ -34,8 +37,12 @@ pub(super) struct State {
     seen: HashSet<String>,
     newest: String,
     busy: bool,
+    /// The user's Stop, till the next message.
+    stop: child::Stop,
     /// The session's permission rules as its server last took them.
     pub(super) rules: Value,
+    /// Those of them the user's own settings hold.
+    own: Vec<Value>,
     /// Its folder, where its commands and skills are listed.
     dir: String,
     /// The folders it may write beyond its own [C73].
@@ -73,8 +80,7 @@ pub(super) fn start(
     exe: &str,
     password: &str,
 ) -> Result<(Arc<Server>, Shared, Option<process::ChildStdin>), String> {
-    std::fs::create_dir_all(brigadier_frames::system::home_path(".local/share/opencode"))
-        .map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(super::data_home()).map_err(|e| e.to_string())?;
     let mut child = super::models::serve(
         &mut brigadier_frames::spawn::windowless(exe),
         password,
@@ -108,6 +114,7 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     if c["interrupt"] == true {
         inbox::withdraw(server, state);
     }
+    child::told(state, c);
     // A steer that goes with an answer joins the session that asked, a subagent's its own.
     let own = || state.lock().unwrap().session.clone();
     let session = c["session"].as_str().map_or_else(own, String::from);
@@ -122,13 +129,6 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     } else if c["title"].is_string() {
         ("PATCH", at(""), json!({"title": c["title"]}))
     } else if c["prompt"].is_object() || c["command"].is_object() {
-        // Under Ask, no turn runs that the user's saved rules would let skip an ask [D166, D266].
-        if let Some(why) = skipping(server, state) {
-            if let Some(id) = c["id"].as_str() {
-                say(json!({"type": "brigadier.reply", "data": {"id": id, "error": why}}));
-            }
-            return Ok(());
-        }
         match c["command"].is_object() {
             // Its own command, the rest of the message its text [D164].
             true => ("POST", at("/command"), c["command"].clone()),
@@ -136,9 +136,6 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         }
     } else if c["synthetic"].is_object() {
         ("POST", at("/synthetic"), c["synthetic"].clone())
-    } else if c["compact"] == true {
-        // After the work in hand, never into a step: the one rule all three CLIs keep [D65 Q20].
-        ("POST", at("/compact"), json!({"delivery": "queue"}))
     } else if c["interrupt"] == true {
         ("POST", at("/interrupt"), Value::Null)
     } else if p.is_object() {
@@ -168,6 +165,10 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         body["metadata"] = json!({"brigadier": id});
     }
     let result = server.request(method, &path, &body);
+    // OpenCode's own Stop ends this session alone, and its subagents would work on.
+    if c["interrupt"] == true {
+        child::stop(server, state);
+    }
     let error = match &result {
         Ok((code, _)) if *code < 300 => None,
         Ok((code, body)) if *code < 500 => {
@@ -253,7 +254,9 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         grant(server, state, c["grant"].clone());
     }
     if c["permissions"].is_array() {
-        state.lock().unwrap().rules = c["permissions"].clone();
+        let mut st = state.lock().unwrap();
+        st.rules = c["permissions"].clone();
+        st.own = c["own"].as_array().cloned().unwrap_or_default();
     }
     Ok(())
 }
@@ -299,9 +302,15 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
     let mut st = state.lock().unwrap();
     let d = &v["data"];
     let kind = v["type"].as_str().unwrap_or("").to_string();
+    if let Some(starts) = child::late(&mut st, &kind, d) {
+        drop(st);
+        return child::interrupt(server, d["sessionID"].as_str().filter(|_| starts));
+    }
     match kind.as_str() {
         "permission.asked"
-            if granted(&st.grants, d) || inside(&st.rules, &st.dir, &st.writes, d) =>
+            if granted(&st.grants, d)
+                || inside(&st.rules, &st.own, &st.dir, &st.writes, d)
+                || read_brigadier(&st.own, &st.dir, &st.tools, d) =>
         {
             let d = d.clone();
             drop(st);
@@ -317,14 +326,20 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
                 src["messageID"].as_str().unwrap_or(""),
                 src["id"].as_str().unwrap_or("")
             );
-            let command = (st.tools.get(&call))
-                .and_then(|t| t["input"]["command"].as_str())
-                .map(String::from);
+            let input = |k: &str| st.tools.get(&call).map(|t| t["input"][k].clone());
+            let (command, at) = (input("command"), input("workdir").unwrap_or_default());
+            let folder = Path::new(&st.dir).join(at.as_str().unwrap_or(""));
             if let Some(call) = (d["sessionID"].as_str()).and_then(|c| st.children.get(c)) {
                 v["data"]["parent"] = call.as_str().into();
             }
-            if let Some(command) = command {
-                v["data"]["command"] = command.into();
+            if let Some(command) = command.filter(Value::is_string) {
+                v["data"]["command"] = command;
+            }
+            (v["data"]["cwd"], v["data"]["workdir"]) = (folder.display().to_string().into(), at);
+            v["data"]["always"] = asks(&st.own, &st.dir, &v["data"]).into();
+            if (events::server(&v).into_iter().flatten()).any(crate::allowed::given) {
+                drop(st);
+                return allow(server, &v["data"]);
             }
             st.asked.insert(id, v["data"].clone());
         }

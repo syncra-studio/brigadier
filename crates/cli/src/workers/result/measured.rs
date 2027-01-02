@@ -96,7 +96,7 @@ fn note_step(s: &Value, ran: &mut HashSet<String>, changed: &mut bool) {
 
 /// One line of coaching where a worker on a job that isn't the one that drives apps drove them
 /// (`calls` computer calls, its browser and simulator ones counted here) and changed nothing: that
-/// job, as its routing names it now.
+/// job, as its routing names it now, where the user picked its model.
 fn drove(dir: &Path, spans: &[(u64, u64)], turns: &HashSet<String>, calls: usize) -> String {
     let link: Option<Value> = crate::workers::read_json(&dir.join("worker.json"));
     let Some(data) = dir.parent().and_then(Path::parent) else {
@@ -112,7 +112,8 @@ fn drove(dir: &Path, spans: &[(u64, u64)], turns: &HashSet<String>, calls: usize
     .filter_map(|words| crate::routing::job_for(data, words))
     .collect();
     let Some(job) = (jobs.first()).filter(|j| {
-        !j.starts_with('<') && link.is_some_and(|l| !jobs.iter().any(|on| l["ran"]["job"] == *on))
+        crate::routing::on_users_pick(data, j)
+            && link.is_some_and(|l| !jobs.iter().any(|on| l["ran"]["job"] == *on))
     }) else {
         return String::new();
     };
@@ -268,18 +269,8 @@ fn disk_edits_after(cwd: &str, at_ms: u64) -> Option<usize> {
 /// shortcut: an earlier turn's wait on an answer counts as work, as `End` keeps no wait; add one
 /// if it matters. The calls log is the worker's own folder's, so a worker could write lines in it:
 /// log in the daemon if one does.
-#[allow(dead_code)]
-pub(super) fn measured(
-    dir: &Path,
-    f: &core::fold::Fold,
-    turn: &str,
-    ended: Option<&Value>,
-) -> (String, String) {
-    measured_in(dir, "", f, turn, None, ended, |_, _| None)
-}
-
 /// `held`: the job turn a review held, when `turn` is its fix turn: its work counts too.
-pub(super) fn measured_in(
+pub(super) fn measured(
     dir: &Path,
     cwd: &str,
     f: &core::fold::Fold,

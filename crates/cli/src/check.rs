@@ -7,7 +7,7 @@
 //! Brigadier never resets or cleans the tree.
 
 use brigadier_core::worktrees::lost;
-use brigadier_frames::{log::now_ms, procs, spawn};
+use brigadier_frames::{commands, log::now_ms, procs, spawn};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -308,6 +308,11 @@ fn begin(
     let Some((top, _, repo)) = top_and_head(dir) else {
         return not("this folder isn't in a git checkout");
     };
+    // No snapshot names another machine, and a merge would run it there again (`broke`).
+    let ssh = |p: &String| p.split_whitespace().next().map(commands::basename) == Some("ssh");
+    if commands::programs(cmd).iter().any(ssh) {
+        return not("it runs on another machine over ssh, which no snapshot names");
+    }
     let fp = match lost::fingerprint(&top) {
         Ok(Some(fp)) => fp,
         Ok(None) => {

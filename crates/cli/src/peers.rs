@@ -22,7 +22,7 @@ use crate::{control, owner, queue, workers};
 use brigadier_core::{self as core, adapters};
 use brigadier_frames::{log, system};
 pub(crate) use first::begin;
-pub(crate) use held::{hand_all, written, wrote};
+pub(crate) use held::{hand_all, written};
 pub(crate) use hops::hop_of;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -307,7 +307,7 @@ fn hand(data: &Path, from: &str, out: &mut Out) -> io::Result<&'static str> {
                 || !(can
                     && t.began
                     && t.asks.is_empty()
-                    && !matches!(t.origin.as_str(), "summary" | "compact")
+                    && t.origin != "summary"
                     && !core::rebirth::compacting(&f))
             {
                 return held::hold(data, &to, &mut rec);

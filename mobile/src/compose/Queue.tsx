@@ -5,7 +5,7 @@ import { choose } from "../ask";
 import { type ComponentType, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal } from "../../../app/ui/src/icons";
-import { preview, pushOf, type QueuedMessage, useHeldOrder } from "../../../app/shared/session/queued";
+import { movable, preview, pushOf, type QueuedMessage, useHeldOrder } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
 import { plainText } from "../../../app/shared/draft";
 import { haptic } from "../haptics";
@@ -77,7 +77,8 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const unadded = item.state === "unadded";
           const lost = unadded || item.state === "uncertain";
           const push = pushOf(item, steer, now, lost);
-          const movable = items.length > 1 && !local && !lost && !item.fixed && !item.answer && item.state !== "delivered";
+          // Only past rows that move too, as the desktop's drag.
+          const moves = (to: number) => movable(item) && shown[to] !== undefined && movable(shown[to]);
           const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note);
           // The row is its words and ⋯ [mobile-fixes D31]: what it waits on and every action are in the menu.
           const note = lost ? (unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded) : [item.peer && `From ${item.peer.title ?? "another chat"}`, item.note && QUEUE_WORDS[item.note], item.to && `To ${item.to.name ?? "a worker"}`].filter(Boolean).join(" · ") || undefined;
@@ -89,8 +90,8 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
               ...(paused && onResume && !item.answer ? [{ title: "Resume", go: onResume, off: resuming }] : []),
               ...(item.answer ? [] : [{ title: "Edit", go: () => onEdit(item.id), off: !editable }]),
               ...(item.to?.ended ? [{ title: "Send to the chat instead", go: () => onToSession(item.id), off: false }] : []),
-              ...(movable && index > 0 ? [{ title: "Move up", go: () => move(item.id, index - 1), off: false }] : []),
-              ...(movable && index < shown.length - 1 ? [{ title: "Move down", go: () => move(item.id, index + 1), off: false }] : []),
+              ...(moves(index - 1) ? [{ title: "Move up", go: () => move(item.id, index - 1), off: false }] : []),
+              ...(moves(index + 1) ? [{ title: "Move down", go: () => move(item.id, index + 1), off: false }] : []),
               { title: item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage, go: () => onRemove(item.id), off: local || (item.state === "delivered" && !item.refused) },
             ];
             choose(undefined, actions.map((each) => each.title), { message: note, destructiveButtonIndex: actions.length - 1, disabledButtonIndices: actions.flatMap((each, at) => (each.off ? [at] : [])) }).then((at) => at !== null && !actions[at]?.off && actions[at]?.go());

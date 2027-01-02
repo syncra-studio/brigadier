@@ -8,7 +8,7 @@ pub(in crate::routing::jobs) fn rank_drawing(
     groups: &[Value],
     first: &Value,
 ) -> Vec<Value> {
-    let board = load(&active_dir());
+    let board = load(&core::data_dir());
     struct Pick {
         ai: usize,
         agent: String,

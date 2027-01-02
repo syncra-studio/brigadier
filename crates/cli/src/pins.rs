@@ -1,5 +1,5 @@
 //! `pins [add <json> | remove <id> | order <id>...]`: the sidebar's pinned places (app pages, web
-//! pages, notes, sessions, tabs, live folders, Settings and Extensions pages and devices), kept in
+//! pages, notes, sessions, tabs, live folders, Settings and Plugins pages and devices), kept in
 //! `pins.json` in the data folder across every project. Every change answers the whole list with a
 //! `rev` that only grows so the app reconciles by id.
 
@@ -65,7 +65,7 @@ pub enum Pin {
         folder: String,
         label: String,
     },
-    /// A Settings route, `plugins/<detail>` for an extension's page in the Extensions sheet.
+    /// A Settings route, `plugins/<detail>` for an extension's page in the Plugins sheet.
     Settings {
         id: String,
         route: String,

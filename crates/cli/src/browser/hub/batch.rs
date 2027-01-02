@@ -8,6 +8,7 @@ use super::{HUB, asks, lock, text};
 use crate::agent::{cap, refuse};
 use brigadier_core as core;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -54,16 +55,15 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
     }
     let read = || {
         let key = (me.to_string(), tab.clone());
-        (lock(&HUB.reads).get(&key)).map(|(generation, text, _)| (*generation, text.clone()))
+        (lock(&HUB.reads).get(&key)).map(|r| (r.generation, r.text.clone(), r.given.clone()))
     };
     // Refs mean only what the agent read: a read made here would give the steps' refs to other controls.
-    let Some((on, before)) = read() else {
+    // What the steps' own answers brought on screen isn't passed on: it is still new at the end.
+    let Some((on, before, had)) = read() else {
         return refuse(&format!(
             "Nothing was done: you haven't read {tab} this turn, or not since it stopped for the user. `snapshot` it, then run with the refs that shows."
         ));
     };
-    // The steps' own answers aren't passed on, so what came on screen in them is still new at the end.
-    let had = text::given(me, &tab).unwrap_or_default();
     let began = Instant::now();
     let root = tab.split('/').next().unwrap_or(&tab);
     // A step waits no longer once the user took the tab over: what they do there may change the rest.
@@ -84,17 +84,14 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
             lines.push(format!("Stopped before step {n}: {why}"));
             break;
         }
-        // A step that went through leaves its own verb here; one that waits on a card, or got a no,
-        // answers in plain words and leaves this.
-        lock(&HUB.last_action).insert(me.to_string(), "run".into());
-        let reply = super::agent(data, me, args, &left);
+        let went = Cell::new(false);
+        let reply = super::one(data, me, args, &left, &went);
         let said = (reply["error"].as_str().or(reply["text"].as_str())).unwrap_or("it failed.");
-        let went = lock(&HUB.last_action).get(me).is_some_and(|a| a != "run");
-        if reply["ok"] != true || !went {
+        if reply["ok"] != true || !went.get() {
             lines.push(format!("Step {n} stopped the run: {said}"));
             break;
         }
-        let another = read().is_none_or(|(generation, _)| generation != on)
+        let another = read().is_none_or(|(generation, ..)| generation != on)
             || lock(&HUB.tabs).get(me) != Some(&tab);
         // The words it waited for never came, or never went (agent-extras.ts's `waited`): the steps
         // after counted on that.
@@ -136,7 +133,7 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
     }
     let page = match (whole, read()) {
         (Some(whole), _) => whole,
-        (_, Some((_, after))) if done > 0 || before != after => {
+        (_, Some((_, after, _))) if done > 0 || before != after => {
             text::since(me, &tab, (&before, had), &after, false)
         }
         _ => String::new(),

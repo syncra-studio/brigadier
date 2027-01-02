@@ -64,6 +64,8 @@ function blockOf(turns: readonly Turn[], work: ReadonlyMap<string, Work>): Block
     return { ...base, turn, work: undefined, fold: undefined, mode: `${head} open` };
   }
   const kind = foldKind(last, work.get(last.id));
+  // How its last turn ended with no reply, once the block waits on nothing; an earlier turn's reply is one.
+  const end = open ? undefined : spans.get(last.id)!.at(-1);
   const waited = (last.endedAt ?? last.startedAt) - (first.startedAt - (first.idleMs ?? 0)) - earlier;
   const denied = turns.reduce((sum, turn) => sum + (turn.denied ?? work.get(turn.id)?.denied ?? 0), 0);
   const fold: WorkFold = {
@@ -74,6 +76,8 @@ function blockOf(turns: readonly Turn[], work: ReadonlyMap<string, Work>): Block
     folded: some.length ? [some[0]!.folded[0], some.at(-1)!.folded[1]] : [from ?? 0, (from ?? 0) - 1],
     denied: denied || undefined,
     openWhenLatest: kind === "stopped" || kind === "failed",
+    silent: end?.silent,
+    waits: turns.length === 1 && end?.waits,
   };
   return { ...base, turn: { ...last, id: head }, work: work.get(last.id), fold, mode: `${head} ${open ? "open" : "shut"}` };
 }

@@ -5,7 +5,7 @@ mod drawing;
 
 pub(super) use drawing::rank_drawing;
 
-use super::scores::{Board, ModelQuery, active_dir, job_score, load, ranks, ranks_on_main};
+use super::scores::{Board, ModelQuery, job_score, load, ranks, ranks_on_main};
 use super::*;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -146,18 +146,18 @@ pub(in crate::routing) fn points(groups: &[Value], job_id: &str, e: &Value) -> O
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
     let m = model_of(groups, agent, id)?;
     let a = adapters::get(agent)?;
-    let board = load(&active_dir());
+    let board = load(&core::data_dir());
     model_score(board.as_deref(), a, m, job_id)
 }
 
 /// Whether there are fresh scores to rank `job_id` by.
 pub(super) fn scored(job_id: &str) -> bool {
-    load(&active_dir()).is_some_and(|b| ranks(&b, job_id))
+    load(&core::data_dir()).is_some_and(|b| ranks(&b, job_id))
 }
 
 /// Whether the benchmark `job_id` ranks by first is fresh, not only the one standing in for it.
 pub(super) fn scored_on_main(job_id: &str) -> bool {
-    load(&active_dir()).is_some_and(|b| ranks_on_main(&b, job_id))
+    load(&core::data_dir()).is_some_and(|b| ranks_on_main(&b, job_id))
 }
 
 fn better_scored(
@@ -189,7 +189,7 @@ fn cmp_opt_score(a: (Option<f64>, bool, usize), b: (Option<f64>, bool, usize)) -
 /// their allowed CLI default. `quick` compares only each agent's small fast model, and the defaults
 /// only where no agent has one.
 pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<Value> {
-    let board = load(&active_dir());
+    let board = load(&core::data_dir());
     let mut static_entries: Vec<(u8, usize, Value)> = Vec::new();
     struct Candidate {
         ai: usize,

@@ -63,6 +63,92 @@ pub(super) fn image(path: PathBuf, images: &mut Vec<PathBuf>) -> String {
     said
 }
 
+/// Appends one inline composer part as the agent reads it: plain text, image, page pick, pointed
+/// element, design comment, quote, or fallback chip label. Paste chips are skipped here so live
+/// sends can inline them uncapped while archive entries keep their separate large-paste rule.
+pub(crate) fn append_part(
+    out: &mut String,
+    part: &Value,
+    all: &Value,
+    file: impl Fn(&str) -> Option<PathBuf>,
+    images: &mut Vec<PathBuf>,
+) {
+    match part["kind"].as_str() {
+        None => *out += part.as_str().unwrap_or(""),
+        Some("image") => {
+            if let Some(path) = file(part["attachmentId"].as_str().unwrap_or("")) {
+                *out += &image(path, images);
+            }
+        }
+        Some("pick") => *out += &pick(part, all, file, images),
+        Some("element" | "design" | "quote") => *out += &element(part, out),
+        Some("paste") => {}
+        _ => *out += part["label"].as_str().unwrap_or(""),
+    }
+}
+
+/// Renders a logged message's `parts` as the agent read it, reusing `append_part` for picks,
+/// quotes, design comments, pointed elements, and images, and preserving untrusted marks.
+/// `paste_cap`: `None` omits pastes (for archive entries whose `pasted` ids are expanded by
+/// `archive::words`); `Some(max)` inlines each paste file up to `max` chars.
+/// Returns `None` when `parts` has no non-empty `"parts"` array.
+pub(crate) fn archived_parts(
+    dir: &Path,
+    parts: &Value,
+    paste_cap: Option<usize>,
+) -> Option<String> {
+    let arr = parts["parts"].as_array().filter(|a| !a.is_empty())?;
+    let sent = super::sent(dir);
+    let file = |id: &str| super::file_in(&sent, id);
+    let (mut out, mut images, mut notes) = (String::new(), vec![], vec![]);
+    for part in arr {
+        if part["kind"] == "paste" {
+            if let Some(max) = paste_cap
+                && let Some(path) = file(part["attachmentId"].as_str().unwrap_or(""))
+                && let Ok(raw) = std::fs::read_to_string(path)
+            {
+                match raw.char_indices().nth(max) {
+                    Some((at, _)) => out += &format!("{}…", &raw[..at]),
+                    None => out += &raw,
+                }
+            }
+            continue;
+        }
+        append_part(&mut out, part, parts, file, &mut images);
+        if part["kind"] == "mention" {
+            let (ty, id, label) = (
+                part["type"].as_str().unwrap_or(""),
+                part["id"].as_str().unwrap_or(""),
+                part["label"].as_str().unwrap_or(""),
+            );
+            if !id.is_empty() && matches!(ty, "worker" | "chat" | "tab") {
+                notes.push(format!("[mentions {ty} {id}: {label}]"));
+            }
+        }
+    }
+    let mut point = 0;
+    for id in (parts["attachmentIds"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
+        if let Some(path) = file(id).filter(|p| super::is_image(p)) {
+            if id.starts_with("point-") {
+                point += 1;
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                notes.push(format!(
+                    "[Device pin #{point}: {name} (Image #{})]",
+                    images.len() + 1
+                ));
+            }
+            images.push(path);
+        }
+    }
+    for note in notes {
+        if !out.is_empty() {
+            out += "\n";
+        }
+        out += &note;
+    }
+    Some(out)
+}
+
 /// A part of a web page the user picked, by its number among `all` the message's: what it is, its
 /// crop, then their words on it.
 pub(super) fn pick(
@@ -132,37 +218,102 @@ pub(super) fn elsewhere(part: &Value) -> Option<String> {
     ))
 }
 
-/// What tells the agent to read the skill `name`, which the user picked or typed: none where it
-/// runs that one itself, as it does its bundled ones and a skill run its own.
-fn read(spec: &Spec, name: &str, to: Option<&str>) -> Option<String> {
-    let all = match spec.opts.contains_key("skill") {
-        true => vec![],
-        false => crate::library::skills(spec),
+/// The user's skill `name` as the agent reads it, `args` filled in, or why it's off; none where it's
+/// no skill of theirs, as an agent's bundled one is. `path`: the chip's, for a skill run's own.
+fn skill(
+    spec: &Spec,
+    name: &str,
+    path: Option<&str>,
+    args: &str,
+    to: Option<&str>,
+) -> Option<String> {
+    let path = match spec.opts.get("skill") {
+        Some(own) => path.filter(|p| p == own)?.to_string(),
+        None => {
+            let all = crate::library::skills(spec);
+            let Some(k) = all.iter().find(|k| k["name"] == name) else {
+                let data = crate::data_of(spec);
+                let off = crate::library::hidden(&data, crate::library::scope(spec)).said(name)?;
+                return Some(format!("[{off} Tell the user, and don't use it.]"));
+            };
+            let theirs = k["bundled"] != true;
+            theirs.then(|| k["path"].as_str().map(String::from))??
+        }
     };
-    (all.iter()).find(|k| k["name"] == name && k["bundled"] != true)?;
     let f = crate::fold(&spec.dir, true).ok()?.fold;
-    let agent = crate::adapters::get(to.unwrap_or(crate::rebirth::next(spec, &f)));
-    (!agent.is_some_and(|a| a.runs_skill(&crate::Run::own_login(spec), name))).then(|| {
-        format!("[the user asks for the skill {name}: read it with `brigadier skill {name}` and follow it, the words after its name as its arguments]")
-    })
+    let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
+    let login = crate::rebirth::next_login(&f, backend);
+    let run = crate::as_run(spec, &f, backend, login);
+    let text = crate::library::skill::text(Some(&run), name, Path::new(&path), args)?;
+    Some(format!(
+        "[the user asks for the skill {name}: follow it now]\n{text}"
+    ))
 }
 
-/// What goes with a command chip this agent doesn't run itself.
-pub(super) fn told(spec: &Spec, part: &Value, to: Option<&str>) -> Option<String> {
-    let skill = || read(spec, part["id"].as_str()?.strip_prefix("skill:")?, to);
-    elsewhere(part).or_else(skill)
+/// The files of the skills `msg` asks for, by a chip or typed at its start; a skill run's own one.
+pub(crate) fn followed(spec: &Spec, msg: &super::Message) -> Vec<PathBuf> {
+    if let Some(own) = spec.opts.get("skill") {
+        return vec![own.into()];
+    }
+    let typed = msg.text.trim_start().strip_prefix('/');
+    let typed = typed.filter(|_| msg.commands.is_empty());
+    let typed = typed.and_then(|t| t.split_whitespace().next());
+    let chips = msg.parts["parts"].as_array().into_iter().flatten();
+    let names: Vec<&str> = chips.filter_map(skill_of).chain(typed).collect();
+    if names.is_empty() {
+        return vec![];
+    }
+    let theirs = |k: &&Value| k["bundled"] != true && names.iter().any(|n| k["name"] == *n);
+    let all = crate::library::skills(spec);
+    let path = |k: &Value| k["path"].as_str().map(PathBuf::from);
+    all.iter().filter(theirs).filter_map(path).collect()
+}
+
+/// The skill a chip names.
+fn skill_of(part: &Value) -> Option<&str> {
+    let id = part["id"].as_str().filter(|_| part["kind"] == "command");
+    id?.strip_prefix("skill:")
+}
+
+/// The user's words in `parts` as a skill's arguments: a paste whole, any other chip by its label.
+fn words<'a>(spec: &Spec, parts: impl Iterator<Item = &'a Value>) -> String {
+    let word = |p: &Value| {
+        let paste = p["attachmentId"].as_str().filter(|_| p["kind"] == "paste");
+        let paste = paste.and_then(|id| super::file_in(&super::sent(&spec.dir), id));
+        let paste = paste.and_then(|at| std::fs::read_to_string(at).ok());
+        paste.or_else(|| p.as_str().or(p["label"].as_str()).map(String::from))
+    };
+    parts.filter_map(word).collect()
+}
+
+/// What goes with a command chip of `parts` this agent doesn't run itself: a skill takes the words
+/// after it, up to the next one.
+pub(super) fn told(spec: &Spec, part: &Value, parts: &Value, to: Option<&str>) -> Option<String> {
+    let of = |name| {
+        let after = (parts["parts"].as_array().into_iter().flatten())
+            .skip_while(|p| !std::ptr::eq(*p, part))
+            .skip(1)
+            .take_while(|p| skill_of(p).is_none());
+        skill(spec, name, part["path"].as_str(), &words(spec, after), to)
+    };
+    elsewhere(part).or_else(|| of(skill_of(part)?))
 }
 
 /// The same for a skill typed out at the start of what the agent reads, unless that's a command of
 /// the agent's own.
 pub(super) fn typed_skill(spec: &Spec, mut m: super::Message, to: Option<&str>) -> super::Message {
-    if !m.commands.is_empty() {
+    let typed = m.agent.trim_start();
+    let Some(name) = super::context::command(typed).filter(|_| m.commands.is_empty()) else {
         return m;
-    }
-    let words = m.agent.trim_start().strip_prefix('/').map(String::from);
-    let name = (words.as_deref()).and_then(|w| w.split_whitespace().next());
-    if let Some(note) = name.and_then(|name| read(spec, name, to)) {
-        m.agent = format!("{}\n{note}", words.unwrap_or_default());
+    };
+    let said = match m.parts["parts"].as_array() {
+        Some(parts) => words(spec, parts.iter()),
+        None => m.text.clone(),
+    };
+    let args = said.trim_start().strip_prefix('/');
+    let args = args.and_then(|w| w.strip_prefix(name)).unwrap_or("");
+    if let Some(note) = skill(spec, name, None, args, to) {
+        m.agent = format!("{}\n{note}", &typed[1..]);
     }
     m
 }
@@ -173,19 +324,13 @@ pub(super) fn native(part: &Value) -> bool {
     own && part["kind"] == "command" && elsewhere(part).is_none()
 }
 
-/// Another login of `backend` picked for the next turn: the lists the running login made aren't its
-/// own, so a chip keeps the path it was picked with [D226].
-fn login_picked(f: &crate::Fold, backend: &str) -> bool {
-    (f.picked.as_ref()).is_some_and(|p| p.backend == backend && p.account.is_some())
-}
-
 /// Each command chip the message sends natively, as its agent last listed it, so its adapter can
 /// send it in the agent's own form: the first, then any later skill (one command a message) [D54];
 /// one not listed keeps its name, kind and file (a `skill run` child's, listed later) [D60].
 /// `to`: the agent a send names, over the one picked for the next turn.
 pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Result<Vec<Value>> {
     let chips: Vec<&Value> = (parts["parts"].as_array().into_iter().flatten())
-        .filter(|p| native(p) && told(spec, p, to).is_none())
+        .filter(|p| native(p) && told(spec, p, parts, to).is_none())
         .enumerate()
         .filter(|(at, p)| *at == 0 || p["type"] == "skill")
         .map(|(_, p)| p)
@@ -195,8 +340,9 @@ pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Resu
     }
     let f = crate::fold(&spec.dir, true)?.fold;
     let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
-    let listed =
-        (f.commands.get(backend).and_then(Value::as_array)).filter(|_| !login_picked(&f, backend));
+    // The lists the running login made aren't a picked one's: a chip keeps the path it was picked with [D226].
+    let listed = (f.commands.get(backend).and_then(Value::as_array))
+        .filter(|_| crate::rebirth::next_login(&f, backend).is_none());
     Ok((chips.iter())
         .map(|c| {
             let id = c["id"].as_str().unwrap_or("");
@@ -215,27 +361,22 @@ pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Resu
 /// A command typed out in full, not picked from the menu: `/name …`, which the agent the message
 /// goes to (`to`, else the one its next turn goes to) lists as its own; other `/` text is words [D219].
 pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec<Value>> {
-    let Some(name) = (text.trim_start().strip_prefix('/'))
-        .and_then(|t| t.split_whitespace().next().filter(|n| t.starts_with(n)))
-    else {
+    let Some(name) = super::context::command(text) else {
         return Ok(vec![]);
     };
     let f = crate::fold(&spec.dir, true)?.fold;
     let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
     // Its own list, else the one the composer kept for the project, else its fixed one.
-    let other = login_picked(&f, backend);
+    let login = crate::rebirth::next_login(&f, backend);
     let kept = kept(&crate::data_of(spec), backend, spec.project.as_deref())
-        .filter(|_| !other)
+        .filter(|_| login.is_none())
         .and_then(|at| std::fs::read(at).ok())
         .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok());
     let listed = (f.commands.get(backend).and_then(Value::as_array).cloned())
-        .filter(|_| !other)
+        .filter(|_| login.is_none())
         .or(kept)
         .unwrap_or_else(|| {
             // A picked login's own home: its commands, not the computer's login's [D226].
-            let login = (f.picked.as_ref())
-                .and_then(|p| p.account.as_deref())
-                .filter(|_| other);
             let run = login.map(|id| crate::as_run(spec, &f, backend, Some(id)));
             let a = crate::adapters::get(backend);
             a.map(|a| a.fixed_commands(Some(Path::new(&spec.cwd)), run.as_ref()))
@@ -244,7 +385,7 @@ pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec
     Ok((listed.into_iter())
         .filter(|c| {
             let alias = (c["aliases"].as_array().into_iter().flatten()).any(|a| a == name);
-            (c["name"] == name || alias) && c["kind"] == "command" && c["instant"] != true
+            (c["name"] == name || alias) && c["kind"] == "command"
         })
         .take(1)
         .collect())

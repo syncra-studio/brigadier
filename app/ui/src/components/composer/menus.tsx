@@ -49,7 +49,7 @@ export type SlashCommand = {
   /** Another agent's, which runs there: its rows go last, under "From <agent> · runs there" [D54]. */
   from?: string;
   disabled?: boolean;
-  /** Runs at once when picked (/compact); otherwise picking types its `label` where the `/` was, the rest kept. */
+  /** Brigadier's own: runs at once when picked; otherwise picking types its `label` where the `/` was, the rest kept. */
   instant: boolean;
 };
 
@@ -212,7 +212,7 @@ export function ComposerMenuOption({ selected, disabled, className, ...props }: 
   );
 }
 
-/** The last row of the + and / menus, pinned under their list: Extensions, on Add [D138]. */
+/** The last row of the + and / menus, pinned under their list: Plugins, on Add [D138]. */
 export const BROWSE = <MenuRow icon={<Plus />} title="Browse and add" detail="Services, skills, MCP servers and extensions" />;
 export const browse = () => openExtensions("catalog");
 export function BrowseFooter({ children }: { children: ReactNode }) {

@@ -28,7 +28,7 @@ type Listed = ListedCommand & { path?: string | null };
 /**
  * A composer's `/` menu, its + menu and what a chip opens, for `owner` (a session's id, or Home's draft): the agent's
  * own commands from Rust, kept per agent and project, plus `extra` (Brigadier's /new and /overnight, which runs its own); an instant one runs at once
- * through the agent's own call [D164, D315, D2009, D2011]. Asked again when `fresh` changes (a turn starts or ends) or a menu opens (Settings › Plugins may have changed since).
+ * [D164, D315, D2009]. Asked again when `fresh` changes (a turn starts or ends) or a menu opens (Settings › Plugins may have changed since).
  * Home's `backend`: undefined until its project and model are known, the menu loading meanwhile; null, no agent to ask [D178].
  */
 export function useComposerCommands({ owner, run, field, backend, project, extra: more = [], own = false, fresh, onFiles }: { owner: string; run: Runner; field: RefObject<ComposerFieldHandle | null>; backend?: string | null; project?: string | null; extra?: (SlashCommand & { run?: () => void })[]; /** Brigadier's own controls (/model, /rename, …): a chat's [D54]. */ own?: boolean; fresh?: unknown; onFiles: (files: File[]) => void }) {
@@ -79,15 +79,7 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
       setPicks((now) => [pick, ...now.filter((each) => each !== pick)]);
       void run(["commands", owner, "picked", pick]);
     },
-    onRun: (command) => {
-      const own = extra.find((each) => each.id === command.id)?.run;
-      if (own) return own();
-      // Home has no session to run it in yet: the old app's hint (its instant ones are /compact) [D2098].
-      if (home) return void showToast("Send a message before compacting.");
-      void run(["command", owner, command.label.slice(1)]).then((reply) => {
-        if (!reply.ok) showToast(String(reply.error ?? `Couldn't run ${command.label}`), { tone: "error" });
-      });
-    },
+    onRun: (command) => extra.find((each) => each.id === command.id)?.run?.(),
   };
 
   const onOpen = (kind: OpenKind, id: string, name?: string) => openChip(owner, kind, id, listed?.find((each) => each.id === id), run, name);
@@ -159,11 +151,11 @@ export function openChip(owner: string, kind: OpenKind, id: string, command?: Sl
   if (kind === "image") return viewImage([{ name: "Image", url: urlOf(owner, id) }], 0);
   // Editable in its own tab, as the old app's composer paste [D2098].
   if (kind === "paste") return openAttachment(owner, id, name && isPasteLabel(name) ? name : PASTE_LABEL);
-  // Its page under Plugins by the library's key (one not in it lands on Plugins); a prompt, its server's: Claude's `mcp__<server>__<prompt>`,
-  // a library server there `b-<name>` (a prompt's chip from before prompts had their own kind is an "mcp" one).
+  // Its page under Plugins by the library's key (one not in it lands on Plugins); a prompt, its server's,
+  // which its agent's adapter reads from the name (one sent before prompts had their own kind is an "mcp" one).
   const listed = id.slice(id.indexOf(":") + 1);
   if (kind === "skill") return pluginPage(`skill:${plainName(listed)}`);
-  if (kind === "mcp" || kind === "prompt") return server(`server:${plainName(listed.startsWith("mcp__") ? (listed.split("__")[1] ?? "").replace(/^b-/, "") : listed)}`);
+  if (kind === "mcp" || kind === "prompt") return void daemonRun(["commands", owner, "server", listed]).then((reply) => server(`server:${plainName(reply.server ?? listed)}`));
   if (kind === "tool") {
     const [page, row] = toolPage(id) ?? [];
     if (!page || !(page === "computerUse" || page === "simulators" || SETTINGS_PAGES.some((each) => each.id === page))) return;

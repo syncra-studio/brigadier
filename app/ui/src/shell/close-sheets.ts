@@ -9,7 +9,7 @@ export function closeSheets(): void {
   if (over && !over.closing) peek.set({ ...over, closing: true });
   closeSettings();
   addSheet.set({ ...addSheet.get(), open: false });
-  sheet.set({ open: false, detail: null });
+  sheet.set({ open: false, detail: null, show: "all", browse: false });
 }
 
 const LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)';

@@ -129,8 +129,6 @@ export const QUEUE_WORDS = {
   notReady: "The agent wasn't ready to take it. It goes when the turn ends.",
   /** A row Claude was handed at a step's end: the agent's now [D75 T2]. */
   handed: "Handed to the agent · goes in at its next step",
-  /** One of the agent's own commands picked mid-turn [D60]. */
-  command: "Runs when this turn ends",
 } as const;
 
 /** The model picker's notes; its agent not set up, by why. */
@@ -161,8 +159,8 @@ export const effortFor = (name: string) => `Effort for ${name}`;
 /** A chip's tip: the agent, and how much of it its tightest limit has used. */
 export const agentUsed = (label: string, used: number | null) => (used === null ? label : `${label}: ${used}% used`);
 export const showOlder = (hidden: number) => `Older models · ${hidden}`;
-/** Another agent picked while a turn runs: it takes over from the hand-off as the turn ends [D98]. */
-export const afterTurn = (name: string) => `${name} next turn`;
+/** Another agent picked while a turn runs: that turn finishes its step, then this one carries on by itself. */
+export const takesOver = (name: string) => `${name} takes over next`;
 /**
  * "Switch to X?": the chat goes on with another agent, or another login; `fork`: the same with Fork's words
  * [D90, D162, D1071]. `connections`: what another login's servers and connectors change, said first [D225].

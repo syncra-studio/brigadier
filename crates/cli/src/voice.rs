@@ -118,7 +118,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
-/// The voice integration's live state, for both the composer mic and Extensions.
+/// The voice integration's live state, for both the composer mic and Plugins.
 pub fn status(data: &Path) -> Value {
     migrate(data);
     let installed = is_installed(data);
@@ -264,7 +264,7 @@ fn fetched(part: &Path) -> Result<(), String> {
 
 fn transcribe(data: &Path, clip: &str) -> io::Result<Value> {
     if !is_on(data) {
-        return Ok(json!({"ok": false, "error": "Voice is switched off in Extensions."}));
+        return Ok(json!({"ok": false, "error": "Voice is switched off in Plugins."}));
     }
     let root = dir(data);
     let model = root.join(FILE);

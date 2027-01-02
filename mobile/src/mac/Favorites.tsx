@@ -49,7 +49,7 @@ const ICON = "size-5 ";
 
 /**
  * How the phone shows and opens favorite `pin` of computer `pk`; null leaves it out: it's gone or can't be seen here, or
- * the phone has no page for it (Extensions, simulators, Home's tabs and the computer's own local pages).
+ * the phone has no page for it (Plugins, simulators, Home's tabs and the computer's own local pages).
  */
 function placeOf(pin: Pin, pk: string, navigation: Navigation): Place | null {
   const held = computers.get()[pk];

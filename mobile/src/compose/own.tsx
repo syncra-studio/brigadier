@@ -1,6 +1,6 @@
 // Brigadier's own `/` rows in a chat, as the desktop's session/own-commands.tsx: each opens its own control, never the
 // CLI's text [D54]. The model sheet (its efforts and Fast in it), the + sheet's permission level, Rename, the chat's
-// servers, and the chats list to open another. `/compact` stays the agent's own row, `/new` the composer's.
+// servers, and the chats list to open another. `/new` is the composer's.
 import { useNavigation } from "@react-navigation/native";
 import type { Draft } from "../../../app/shared/draft";
 import { typedChip } from "../../../app/shared/menus";

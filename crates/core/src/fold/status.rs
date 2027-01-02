@@ -11,7 +11,7 @@ mod ask;
 mod carry;
 mod text;
 pub(super) use carry::unchosen;
-pub use carry::{RECONNECTS, host_died, reconnect};
+pub use carry::{RECONNECTS, host_died, reconnect, resumable};
 use text::{ask_text, first_question, reply_preview};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -41,16 +41,6 @@ pub fn status(fold: &Fold, live: &Live) -> Value {
            "undelivered": undelivered, "dup_cids": dups, "unknown": fold.unknown, "compactions": fold.compactions,
            "items": fold.items, "backend": fold.backend, "resume": fold.resume, "versions": fold.versions,
            "account": fold.accounts.get(&fold.backend), "switchable": switchable(fold)})
-}
-
-/// The last turn ended on the user's Stop and nothing ran since, background jobs or not: Resume
-/// carries it on [D373, D2004]. Not a summary turn: its Stop ended its renewal too [D95, D102].
-pub fn resumable(fold: &Fold, state: &str) -> bool {
-    matches!(state, "stopped" | "idle_jobs")
-        && fold.turn.is_none()
-        && (fold.last.as_ref()).is_some_and(|l| {
-            l["outcome"] == "stopped" && l["reason"] != "handoff" && l["origin"] != "summary"
-        })
 }
 
 impl Fold {
@@ -238,6 +228,7 @@ pub fn quiet(fold: &Fold, state: &str) -> bool {
 /// says nothing.
 pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
     let turn = fold.turn.as_ref();
+    let kept = fold.kept.iter().find(|(_, r)| r["to"].is_null());
     let (kind, id, text) = match state {
         "waiting_answer" if turn.is_none() => {
             let id = fold.hold.as_ref()?["id"].as_str()?;
@@ -264,14 +255,14 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
             format!("sign_in:{}", fold.finished),
             fold.sign_in.clone(),
         ),
-        // A crash ends a turn before any record says so (`status` closes it in a copy); the
-        // record written later names the same turn, so it doesn't tell twice.
+        // A crash ends a turn before any record says so (`status` closes it in a copy); the record
+        // written later names the same turn, so it doesn't tell twice.
         // A summary turn's isn't the user's news: the new host ends it, its renewal goes ahead.
         "interrupted" if summarizing(fold) => return None,
         "interrupted" if turn.is_some() => ("failed", format!("end:{}", turn?.id), None),
-        // A card its ended turn left up: told once, as it was asked.
-        "idle" | "idle_jobs" if turn.is_none() && !fold.kept.is_empty() => {
-            let (id, ask) = fold.kept.iter().next()?;
+        // A card its ended turn left up for the user, not its lead or a review: told once.
+        "idle" | "idle_jobs" if turn.is_none() && kept.is_some() => {
+            let (id, ask) = kept?;
             match ask["items"].is_array() {
                 true => ("question", format!("ask:{id}"), first_question(ask)),
                 false => ("approval", format!("ask:{id}"), ask_text(ask)),
@@ -282,6 +273,7 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         _ if turn.is_some() && !fold.handoffs.is_empty() => fold.tab_notice()?,
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.
         _ if turn.is_some() || fold.finished == 0 || fold.last.is_none() => return None,
+        _ if crate::rebirth::handed(fold) => return None, // the next agent goes on by itself
         // A quiet turn's end is no news [D119]; a summary's tells the done turn it served, once [D92].
         "idle" | "idle_jobs" if fold.last.as_ref().is_some_and(|l| l["quiet"] == true) => {
             let served = crate::summary::served(fold).filter(|l| l["outcome"] == "done")?;

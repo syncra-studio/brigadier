@@ -1,11 +1,12 @@
 //! The session's own workers and where each stands, and what it left running: the user's `!`
 //! commands and its background jobs. The state block reads them [D19].
 
-use super::{head, text::clock};
+use super::text::{clock, head};
 use crate::archive::Entry;
 use crate::{Spec, fold};
 use brigadier_frames::procs;
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// Where one of the session's own workers stands, by its record and results.
@@ -43,15 +44,16 @@ pub(crate) fn results(dir: &Path) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// A worker's newest result and its file, not words to or from it while it runs (told, notice).
-/// Its own time: delivery rewrites a record, so its file's is no order (O50).
+/// A worker's newest finish/end result and its file, not words to or from it while it runs
+/// (`told`, `notice`, `shell`, `asks`, `board`). Its own time: delivery rewrites a record, so its
+/// file's is no order (O50).
 pub(crate) fn newest<'a>(results: &'a [(String, Value)], wid: &str) -> Option<&'a (String, Value)> {
     (results.iter())
         .filter(|(name, r)| {
             name.starts_with(&format!("{wid}."))
                 && r["how"]
                     .as_str()
-                    .is_some_and(|h| !["told", "notice", "shell"].contains(&h))
+                    .is_some_and(|h| !["told", "notice", "shell", "asks", "board"].contains(&h))
         })
         .max_by_key(|(_, r)| {
             (
@@ -80,6 +82,146 @@ pub(crate) fn ended(dir: &Path, r: &Value) -> &'static str {
         "stopped" => "stopped",
         _ => "ended",
     }
+}
+
+/// The `Checks: FAILED...` header line of a worker result text (before `Its words:` /
+/// `Its last message:`), if any.
+pub fn check_failed_line(text: &str) -> Option<&str> {
+    let head = text
+        .split_once("Its words:\n")
+        .or_else(|| text.split_once("Its last message:\n"))
+        .map_or(text, |(h, _)| h);
+    head.lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("Checks: FAILED"))
+}
+
+fn open_reason(
+    dir: &Path,
+    how: &str,
+    res: Option<&Value>,
+    rec_state: &str,
+    failed_check: bool,
+) -> String {
+    let mut reasons: Vec<&str> = Vec::new();
+    match how {
+        "cut off" => reasons.push("cut off"),
+        "failed" => reasons.push("failed"),
+        "stopped at a usage limit" => reasons.push("usage limit"),
+        "stopped: its context is full" => reasons.push("context full"),
+        "refused by its provider" => reasons.push("refused"),
+        _ if res.is_none() && rec_state == "failed" => reasons.push("failed"),
+        _ => {}
+    }
+    if failed_check {
+        reasons.push("check failed");
+    }
+    let link: Value = std::fs::read(dir.join("worker.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let last = &link["last"];
+    let unmerged = (last["landed"] == false && last["merged"] != true)
+        || (last["landed"].is_null()
+            && last["merged"] != true
+            && res
+                .and_then(|x| x["merge"].as_str())
+                .is_some_and(|m| m.starts_with("unmerged=")));
+    if unmerged {
+        reasons.push("not merged");
+    }
+    reasons.join(", ")
+}
+
+/// Returns the set of earlier worker IDs whose failure/cut-off was explicitly superseded by a
+/// later retry worker (linked via `retry.retry_of` or `retry.chain` in `workers/<wid>.json`) that
+/// ended cleanly and landed/merged. Never guesses from titles or prose.
+fn retry_solved(records: &[Value], clean_finished: &HashSet<String>) -> HashSet<String> {
+    let mut parent_of: HashMap<&str, (&str, &str)> = HashMap::new();
+    for r in records {
+        if let Some(wid) = r["wid"].as_str() {
+            let of = r["retry"]["retry_of"].as_str().unwrap_or("");
+            let chain = r["retry"]["chain"].as_str().unwrap_or("");
+            if !of.is_empty() || !chain.is_empty() {
+                parent_of.insert(wid, (of, chain));
+            }
+        }
+    }
+    let mut solved = HashSet::new();
+    for wid in clean_finished {
+        let mut cur = wid.as_str();
+        for _ in 0..16 {
+            let Some(&(of, chain)) = parent_of.get(cur) else {
+                break;
+            };
+            if !chain.is_empty() && chain != wid.as_str() {
+                solved.insert(chain.to_string());
+            }
+            if of.is_empty() || of == cur || !solved.insert(of.to_string()) {
+                break;
+            }
+            cur = of;
+        }
+    }
+    solved
+}
+
+/// Shared rule for both the hand-off and `brigadier sessions`: returns each non-active, delivered
+/// worker that ended with something left (failed check, unmerged commits, cut off, failed, limit,
+/// context full, refused — excluding failures solved by a linked clean retry) mapped to
+/// `(reason, failed_check_line)`. Workers without a check and nothing to merge are excluded.
+pub fn left_after_end(
+    parent_dir: &Path,
+    records: &[Value],
+    results: &[(String, Value)],
+    active: &HashSet<String>,
+) -> HashMap<String, (String, Option<String>)> {
+    let mut clean_finished = HashSet::new();
+    let mut left: HashMap<String, (String, Option<String>)> = HashMap::new();
+    for r in records {
+        let Some(wid) = r["wid"].as_str() else {
+            continue;
+        };
+        if active.contains(wid) || (r["review"]["switch"] == true && r["review"]["of"].is_string())
+        {
+            continue;
+        }
+        let res = newest(results, wid).map(|(_, x)| x);
+        let wdir = parent_dir.with_file_name(wid);
+        let how = res.map_or("finished", |x| ended(&wdir, x));
+        let check_line = res
+            .and_then(|x| x["text"].as_str())
+            .and_then(check_failed_line)
+            .map(str::to_string);
+        let reason = open_reason(
+            &wdir,
+            how,
+            res,
+            r["state"].as_str().unwrap_or(""),
+            check_line.is_some(),
+        );
+        if reason.is_empty() && how == "finished" && res.is_some() {
+            clean_finished.insert(wid.to_string());
+        } else if !reason.is_empty() {
+            left.insert(wid.to_string(), (reason, check_line));
+        }
+    }
+    let solved = retry_solved(records, &clean_finished);
+    left.retain(|wid, (reason, _)| !(solved.contains(wid) && !reason.contains("not merged")));
+    left
+}
+
+/// Same as `left_after_end`, reading `workers/` and `results/` for `parent_dir` directly.
+pub fn ended_with_left(
+    parent_dir: &Path,
+    active: &HashSet<String>,
+) -> HashMap<String, (String, Option<String>)> {
+    left_after_end(
+        parent_dir,
+        &records(parent_dir),
+        &results(parent_dir),
+        active,
+    )
 }
 
 /// How an input logged under `id` came out, by the session's fold and state; none while open. One
@@ -130,13 +272,12 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
     (records.iter())
         .filter_map(|r| {
             let wid = r["wid"].as_str()?;
-            // Its newest record, written before its delivery, says it ended, unless it's a question
-            // it asked and waits on (O50).
-            // shortcut: a worker told again after a result reads as done; a note says it runs
-            // (`state::now`), a restart's timing doesn't.
+            // Its newest finish record says it ended; an ask or board note while running never
+            // ends it. Fall back to log entries only for legacy logs with no result files at all.
+            let prefix = format!("{wid}.");
+            let has_record = results.iter().any(|(name, _)| name.starts_with(&prefix));
             let back = newest(&ends, wid).is_some()
-                || newest(&results, wid).is_none()
-                    && entries.iter().any(|e| e.from == "worker" && e.who == wid);
+                || !has_record && entries.iter().any(|e| e.from == "worker" && e.who == wid);
             // The newest: one that failed or met its limit is followed by the next one tried.
             let by = (records.iter())
                 .filter(|x| switch(x) && x["review"]["of"] == wid)
@@ -170,40 +311,6 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
         .collect()
 }
 
-/// Where the compactions whose recovery went in are noted, in the session's folder.
-const RECALLED: &str = "recalled.json";
-
-/// How many of this conversation's compactions had their recovery put back, by its CLI's own hook
-/// or Brigadier's next turn; none for another conversation's, or since a rewind, which may have
-/// dropped it. A hook runs at its compaction's end, which the fold may not have read yet: one
-/// ahead counts, more is stale.
-pub(crate) fn recalled(spec: &Spec, f: &fold::Fold) -> u64 {
-    let v: Value = (std::fs::read(spec.dir.join(RECALLED)).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    let same = v["generation"] == f.generation && v["rewinds"] == f.rewinds.len();
-    let n = (v["done"].as_u64()).filter(|_| same);
-    n.filter(|&n| n <= f.cycle.done + 1).unwrap_or(0)
-}
-
-/// The compaction count that an in-flight or just-finished recall serves, never drifting past
-/// `f.cycle.done + 1` if a CLI fires its post-compaction hook more than once before the boundary.
-fn recall_target(f: &fold::Fold) -> u64 {
-    if f.cycle.running {
-        f.cycle.done + 1
-    } else {
-        f.cycle.done.max(1)
-    }
-}
-
-/// Notes the newest compaction's recovery as given: the one the fold read, or the one ending now.
-pub(crate) fn recall_given(spec: &Spec, f: &fold::Fold) {
-    let n = recall_target(f);
-    let v = serde_json::json!({"generation": f.generation, "rewinds": f.rewinds.len(), "done": n});
-    // A lost write only gives the recovery once more.
-    let _ = crate::write_atomic(&spec.dir.join(RECALLED), v.to_string().as_bytes());
-}
-
 /// The user's `!` commands still running, by their marks: the line and its terminal.
 pub(super) fn commands(spec: &Spec) -> Vec<(String, String)> {
     let marks = std::fs::read_dir(spec.dir.join("commands"))
@@ -218,13 +325,21 @@ pub(super) fn commands(spec: &Spec) -> Vec<(String, String)> {
     .collect()
 }
 
-/// What its turns started in the background and left running [A-3]: (label, pid, start).
-pub(crate) fn jobs(spec: &Spec, f: &fold::Fold) -> Vec<(String, i32, u64)> {
+/// A background job left running: (label, pid, start).
+type Left = (String, i32, u64);
+
+/// What its turns started in the background and left running [A-3]; and what of it ends with the
+/// hand-off, nothing in a live `view`: (label, its CLI's id).
+pub(super) fn jobs(
+    spec: &Spec,
+    f: &fold::Fold,
+    view: bool,
+) -> (Vec<Left>, Vec<(String, Option<String>)>) {
     // A child still running is replaced, which ends its process groups (Runner::stop "handoff"):
     // only what left them, as a daemon does, outlives the hand-off.
     let all = procs::all();
     let alive = (f.child.as_ref())
-        .is_some_and(|c| !c.exited && procs::same_in(&all, c.pid, c.start_us).is_some());
+        .is_some_and(|c| !view && !c.exited && procs::same_in(&all, c.pid, c.start_us).is_some());
     let ends: Vec<i32> = (fold::live_groups(f, &all).iter())
         .filter(|_| alive)
         .map(|g| g.0)
@@ -232,13 +347,14 @@ pub(crate) fn jobs(spec: &Spec, f: &fold::Fold) -> Vec<(String, i32, u64)> {
     let ending = |p: &procs::Proc| ends.contains(&p.pgid);
     // (label, pid, start) of each job that outlives it, and in a job whose root ends, the topmost
     // of what it started in a group of its own.
-    let mut left: Vec<(String, i32, u64)> = vec![];
+    let (mut left, mut ended) = (Vec::<Left>::new(), vec![]);
     for j in fold::live(f, fold::Owner::Alive, &spec.dir, &all).left {
         let root = (all.iter()).find(|p| (p.pid, p.start_us) == (j.pid, j.start_us));
         if !root.is_some_and(ending) {
             left.push((j.label, j.pid, j.start_us));
             continue;
         }
+        ended.push((j.label, j.task));
         let tree = procs::descendants(&all, j.pid);
         let gone: Vec<i32> = (tree.iter()).filter(|p| ending(p)).map(|p| p.pid).collect();
         for p in tree
@@ -251,11 +367,11 @@ pub(crate) fn jobs(spec: &Spec, f: &fold::Fold) -> Vec<(String, i32, u64)> {
             left.push((argv, p.pid, p.start_us));
         }
     }
-    left
+    (left, ended)
 }
 
 /// One job's words: `label` (pid p), started at its clock against `end`.
-pub(super) fn job((label, pid, start): &(String, i32, u64), end: u64) -> String {
+pub(super) fn job((label, pid, start): &Left, end: u64) -> String {
     let label = head(label.lines().next().unwrap_or(""), 200);
     let at = procs::wall_us(*start) / 1000;
     format!("`{label}` (pid {pid}), started {}", clock(at, end))

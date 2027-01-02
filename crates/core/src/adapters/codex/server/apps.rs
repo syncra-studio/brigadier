@@ -4,10 +4,9 @@
 //! `mcpServer/tool/call`, no model turn (developers.openai.com/codex/app-server). Every request
 //! waits only till its deadline, and the process ends by its pid either way.
 
-use super::super::super::reach::{Connectors, Hold, Reach, SignIn};
-use super::super::super::{Adapter, base_env, probe_as};
+use super::super::super::reach::{Connectors, Reach};
+use super::super::super::{Adapter, base_env};
 use crate::{Run, Spec};
-use brigadier_frames::system::home_path;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
@@ -53,7 +52,7 @@ impl Server {
         command
             .args(["app-server", "-c", "features.apps=true"])
             .env_clear()
-            .envs(base_env(spec, &exe, &codex.keys()))
+            .envs(base_env(spec, &exe, &codex.login_keys(spec)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -132,19 +131,6 @@ impl Server {
         Ok(self.catalog(until)?.map(names))
     }
 
-    /// The connected app a library server is: by its name, else one its url's host names (a
-    /// server added as `slack-work` at mcp.slack.com is Codex's `slack`).
-    fn app(&mut self, name: &str, host: &str, until: Instant) -> Result<Option<String>, String> {
-        let names = self.apps(until)?.unwrap_or_default();
-        let by_host = || {
-            names
-                .iter()
-                .filter(|a| host.contains(a.as_str()))
-                .max_by_key(|a| a.len())
-        };
-        Ok((names.get(name).or_else(by_host)).cloned())
-    }
-
     /// The tools of app `name` on this account: (own name, the tool as listed).
     fn tools(&mut self, name: &str, until: Instant) -> Result<Vec<(String, Value)>, String> {
         let all = self.catalog(until)?.ok_or(NO_LOGIN)?;
@@ -167,53 +153,6 @@ impl Drop for Server {
 }
 
 impl Reach for super::super::Codex {
-    fn holds(&self, spec: &Run, server: &Value, until: Instant) -> Hold {
-        let Some(name) = server["name"].as_str() else {
-            return Hold::Not;
-        };
-        if self.exe().is_none() {
-            return Hold::Not;
-        }
-        let host = server["url"].as_str().and_then(|u| u.split('/').nth(2));
-        match Server::open(spec, until).and_then(|mut s| s.app(name, host.unwrap_or(""), until)) {
-            Ok(Some(app)) => Hold::Signed(app),
-            Ok(None) => Hold::Not,
-            Err(e) => Hold::Unknown(format!("{}: {e}", self.label())),
-        }
-    }
-
-    fn step(&self, label: &str) -> Option<String> {
-        Some(format!("In Codex: /plugins › {label} › Connect."))
-    }
-
-    /// Its own remote plugin for the app, installed on the login, answers with the app's page to
-    /// connect it there, as its /plugins › Connect does [D72].
-    fn sign_in(&self, spec: &Run, server: &Value, until: Instant) -> Result<SignIn, String> {
-        let exe = self.exe().ok_or("Codex isn't installed.")?;
-        let name = server["name"].as_str().unwrap_or("");
-        let secs = until
-            .saturating_duration_since(Instant::now())
-            .as_secs()
-            .max(1);
-        let args = ["plugin", "list", "--available", "--json"];
-        let o = probe_as(spec, &exe, &home_path(""), &self.keys(), &args, secs)?;
-        let all: Value =
-            serde_json::from_slice(&o.stdout).map_err(|_| "Codex didn't list its plugins.")?;
-        // Installed before (a sign-in left unfinished, or from Codex itself), else offered.
-        let lists =
-            ["installed", "available"].map(|k| all[k].as_array().cloned().unwrap_or_default());
-        let plugin = (lists.iter().flatten())
-            .find(|p| p["name"] == name && p["source"]["source"] == "remote")
-            .ok_or_else(|| format!("Codex has no {name} plugin."))?;
-        let params = json!({"remoteMarketplaceName": plugin["marketplaceName"], "pluginName": plugin["source"]["id"]});
-        let done = Server::open(spec, until)?.ask("plugin/install", params, until)?;
-        let page = (done["appsNeedingAuth"].as_array().into_iter().flatten())
-            .find_map(|a| a["installUrl"].as_str());
-        Ok(SignIn::Open(
-            page.ok_or("Codex has it connected already.")?.into(),
-        ))
-    }
-
     fn call(
         &self,
         spec: &Run,

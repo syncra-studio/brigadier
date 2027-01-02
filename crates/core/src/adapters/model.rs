@@ -14,6 +14,21 @@ pub struct Check {
     pub usage: Option<Vec<Limit>>,
 }
 
+/// What a rule of the user's says of a step.
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub enum Say {
+    Allow,
+    Ask,
+    Deny,
+}
+
+/// One of the user's own rules, in the words their agent's settings have it.
+#[derive(Debug)]
+pub struct Rule {
+    pub say: Say,
+    pub text: String,
+}
+
 /// One usage limit: its name ("5-hour", "Weekly · Opus"), the whole percent used and when it
 /// resets (Unix ms), where said.
 #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Clone)]
@@ -124,17 +139,6 @@ impl ModelInfo {
             local,
             ..Self::default()
         }
-    }
-
-    /// The model of the family `name` ("opus") in `models`: the one its id, an alias, names, else the
-    /// newest by name ("Opus 5.5").
-    pub fn of_family<'a>(models: &'a [Self], name: &str) -> Option<&'a Self> {
-        let of = |m: &&Self| {
-            let (family, version) = versioned(&m.name)?;
-            (family.trim().eq_ignore_ascii_case(name)).then_some(version)
-        };
-        (models.iter().find(|m| m.id.split('[').next() == Some(name)))
-            .or_else(|| models.iter().filter(|m| of(m).is_some()).max_by_key(of))
     }
 }
 

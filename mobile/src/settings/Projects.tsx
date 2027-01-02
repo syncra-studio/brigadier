@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { baseName } from "../../../app/shared/files";
-import { AUTOMATIC_AGENT, followWords, githubWords, loginOf, PROJECT_ICONS, PROJECT_WORDS, savedWorkIn, WORK_IN_WORDS, workInPick, type WorkIn } from "../../../app/shared/projects";
+import { allowedWords, AUTOMATIC_AGENT, followWords, githubWords, loginOf, PROJECT_ICONS, PROJECT_WORDS, savedWorkIn, WORK_IN_WORDS, workInPick, type WorkIn } from "../../../app/shared/projects";
 import { INHERIT_ACCOUNT } from "../../../app/shared/accounts";
 import { hueOf } from "../../../app/shared/rows";
 import { asGroups, fitEffort, type ModelGroup } from "../../../app/shared/session/model";
@@ -85,6 +85,7 @@ export function Project({ id }: { id: string }) {
     return shown(pk, `project:${id}:${key}`, () => computers.get()[pk]?.projects.find((each) => each.id === id)?.[key as keyof typeof project], (to) => showProject(pk, id, { [key]: to }), value);
   };
   const set = (key: string, what: string, flag: string, value: string, words = value) => ask(key, change(`${project.name}: ${what}`, words, ["projects", "set", id, flag, value]), undefined, show(key, typed(key, value)));
+  const allowed = project.allowed ?? [];
   const saveName = () => {
     const next = name?.trim();
     setName(null);
@@ -204,7 +205,7 @@ export function Project({ id }: { id: string }) {
             <Choice label={W.browserProfile.label} value={activeProfile} options={profileChoices} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profileChoices.find((p) => p.value === v)?.label ?? v)} />
           </Row>
         ) : null}
-        <TextSetting label={W.branchPrefix.label} line={W.branchPrefix.line} placeholder={W.branchPrefix.none} value={project.branch_prefix ?? ""} error={failed.branch_prefix} onSave={(v) => set("branch_prefix", W.branchPrefix.label, "--branch-prefix", v.trim(), v.trim() || W.branchPrefix.none)} />
+        <TextSetting of={`project/${id}`} label={W.branchPrefix.label} line={W.branchPrefix.line} placeholder={W.branchPrefix.none} value={project.branch_prefix ?? ""} error={failed.branch_prefix} onSave={(v) => set("branch_prefix", W.branchPrefix.label, "--branch-prefix", v.trim(), v.trim() || W.branchPrefix.none)} />
         {github?.github || account ? (
           <Row label={W.github.label} line={line} error={failed.github_account}>
             <Choice
@@ -215,6 +216,18 @@ export function Project({ id }: { id: string }) {
             />
           </Row>
         ) : null}
+      </Section>
+      <Section title={W.allowed.label} aside={W.allowed.line}>
+        {allowed.length === 0 ? <Row label={W.allowed.none} /> : null}
+        {allowed.map((each) => {
+          const words = allowedWords(project, each);
+          const key = `allowed:${each.id}`;
+          return (
+            <Row key={each.id} label={words} error={failed[key]}>
+              <DialogButton title="Remove" variant="secondary" size="sm" onPress={() => ask(key, change(`${project.name}: ${W.allowed.label}`, `Remove ${words}`, ["projects", "set", id, "--disallow", each.id]), undefined, show("allowed", allowed.filter((of) => of !== each)))} />
+            </Row>
+          );
+        })}
       </Section>
       <Section>
         <Row label={W.remove.label} line={W.remove.line(project.kind === "folder")}>

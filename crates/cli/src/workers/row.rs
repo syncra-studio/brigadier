@@ -153,18 +153,11 @@ pub(crate) fn clock(ms: u64) -> String {
 }
 
 /// Whether session `id`'s answered turn is still held open by what it started (`Fold::holding`),
-/// `child` saying its agent's process lives. A message sent then, a Steer and a worker's result
-/// carry the block on [D521]. Workers the user paused keep the block open but make
-/// no message wait, as the old app's: they may wait for that very message.
-pub fn holds(data: &Path, id: &str, f: &Fold, child: bool) -> bool {
-    let paused = |w: &str| super::link(data, w).is_some_and(|l| l.paused);
-    f.holding(child, |w| paused(w) || super::over(data, id, w))
-}
-
-/// The same, read from its log and its host.
+/// read from its log and its host. A message sent then, a Steer and a worker's result carry the
+/// block on [D521].
 pub fn holding(data: &Path, id: &str) -> bool {
     core::fold(&core::session_dir(data, id), true)
-        .is_ok_and(|f| holds(data, id, &f.fold, crate::child(data, id).is_some()))
+        .is_ok_and(|f| f.fold.holding(crate::child(data, id).is_some()))
 }
 
 /// Workers done but not merged are looked at again now and then, so once a parent merges one with

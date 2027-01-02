@@ -220,7 +220,7 @@ fn quote(body: &str) -> Option<String> {
 /// or an edit outside the folder as it was when the review began, or is now.
 fn unquoted(
     review: &Value,
-    own: &Path,
+    dir: &Path,
     at: Option<&(Value, String, u64)>,
     path: &str,
     body: &str,
@@ -228,7 +228,6 @@ fn unquoted(
     let Some(q) = quote(body) else {
         return Some("it quoted no `Code:` line");
     };
-    let seen = own.parent().map(|d| d.join(SEEN));
     let outside = (review["outside"].as_array().into_iter().flatten()).position(|o| {
         o.as_str()
             .is_some_and(|o| o == path || o.ends_with(&format!("/{path}")))
@@ -238,11 +237,10 @@ fn unquoted(
         .into_iter()
         .flat_map(|i| {
             [
-                seen.clone().map(|d| d.join(i.to_string())),
-                Some(PathBuf::from(&review["outside"][i].as_str().unwrap_or(""))),
+                dir.join(SEEN).join(i.to_string()),
+                PathBuf::from(review["outside"][i].as_str().unwrap_or("")),
             ]
         })
-        .flatten()
         .filter_map(|p| std::fs::read_to_string(p).ok())
         .collect();
     if let Some((span, p, _)) = at {
@@ -283,7 +281,8 @@ pub(super) struct Batch {
     pub dropped: Vec<Value>,
 }
 
-pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch {
+/// `said` as one batch: `dir` its reviewer's own folder, `own` the checkout it worked in.
+pub(super) fn batch(key: &str, review: &Value, dir: &Path, own: &Path, said: &str) -> Batch {
     let all = parse(said);
     if all.is_empty() {
         // Not in its form: its count where it said none, else its words as they are.
@@ -320,7 +319,7 @@ pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch 
             .then(|| {
                 unquoted(
                     review,
-                    own,
+                    dir,
                     span.as_ref(),
                     &at.as_ref().map_or(String::new(), |(p, _)| p.clone()),
                     &s.body,

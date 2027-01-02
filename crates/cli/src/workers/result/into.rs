@@ -18,7 +18,7 @@ const LINES: usize = 30;
 /// `wait` takes them), nor while a question card is open: that answer comes first (proposed).
 pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     let dir = core::session_dir(data, pid);
-    // Nor into one starting, stopping, a quiet one, a summary or a compaction.
+    // Nor into one starting, stopping, a quiet one or a summary.
     let open = |f: &core::fold::Fold| {
         (f.turn.as_ref()).is_some_and(|t| {
             t.began
@@ -26,7 +26,7 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
                 && t.asks.is_empty()
                 && !t.stopping
                 && !t.quiet
-                && !matches!(t.origin.as_str(), "compact" | "summary")
+                && t.origin != "summary"
         }) && !crate::workers::holding(data, pid)
     };
     let f = core::fold(&dir, true)?.fold;

@@ -24,7 +24,10 @@ pub(super) fn act(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Ve
             .and_then(|j| j["batch"].as_str().map(String::from))
             .or(said);
         let findings = job.as_ref().and_then(|j| j["kept"].as_u64()).or(findings);
-        plan::reviewed(data, l, how, said, findings);
+        let why = (job.as_ref())
+            .filter(|j| j["verdict"] == "incomplete")
+            .and_then(|j| j["line"].as_str()?.strip_prefix("Review incomplete: "));
+        plan::reviewed(data, l, how, why, said, findings);
         return vec![];
     }
     let why = (how != "finished").then(|| format!("the reviewer {}", word(how)));

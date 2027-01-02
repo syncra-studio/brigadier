@@ -17,7 +17,7 @@ import { openExtensionsSheet, sheet } from "./plugins-nav";
 import { Visits } from "./visits";
 
 /*
- * Settings, a large glass sheet over whatever is open, as Extensions (owner, 2026-12-15): its nav at the left (a search
+ * Settings, a large glass sheet over whatever is open, as Plugins (owner, 2026-12-15): its nav at the left (a search
  * over every row, then the pages in their groups), the page at the right. A link to a page is `#settings/<page>`,
  * `#settings/providers/<agent>` for an agent's; the app's own place under it never changes.
  */
@@ -31,7 +31,7 @@ export const settingsOpen = (): boolean => dialog.get().open;
 /** Out of the way of something the app itself is to show (a chat, the tour, the feedback bar). */
 export const closeSettings = (): void => dialog.set({ ...dialog.get(), open: false });
 
-// A device's own window has neither this sheet nor Extensions': it asks the main window for them.
+// A device's own window has neither this sheet nor Plugins': it asks the main window for them.
 const deviceWindow = new URLSearchParams(location.search).has("device");
 
 // What opens over a page when asked: Browser's or the Vault's dialog.
@@ -40,11 +40,11 @@ const over: Record<string, (view: string) => void> = {
   vault: (view) => setVaultModal(view as VaultModal),
 };
 
-// Extensions' old Settings pages, now the sheet's.
+// Plugins' old Settings pages, now the sheet's.
 const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" };
 
 /**
- * Settings at `route`, with `view` over it, or Extensions' sheet for `plugins`, one in the other's place: here, or in the
+ * Settings at `route`, with `view` over it, or Plugins' sheet for `plugins`, one in the other's place: here, or in the
  * front main window from a device's window, or with `forward`.
  */
 export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
@@ -227,15 +227,7 @@ export function SettingsNav({ current }: { current: string }) {
 /** The page beside the nav. */
 export function SettingsView({ page }: { page: string }) {
   const Page = settingsPage(page).component;
-  const raw = page.split("/")[0];
-  const detail =
-    raw === "computerUse"
-      ? "mod:computer-use"
-      : raw === "simulators"
-        ? "mod:simulators"
-        : raw === "connections"
-          ? "mod:connections"
-          : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
+  const detail = page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
   return (
     <main className="page-card flex-1">
       <Page key={page} detail={detail} />
@@ -246,7 +238,7 @@ export function SettingsView({ page }: { page: string }) {
 /** Settings' sheet, mounted once beside the app. */
 export function SettingsSheet() {
   const { open, route } = dialog.use();
-  // Going elsewhere (the commander, a notice) leaves the sheet behind, as Extensions' does.
+  // Going elsewhere (the commander, a notice) leaves the sheet behind, as Plugins' does.
   useEffect(() => {
     addEventListener("hashchange", closeSettings);
     return () => removeEventListener("hashchange", closeSettings);

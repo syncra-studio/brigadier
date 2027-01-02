@@ -12,7 +12,8 @@ pub const SESSION: &str = "BRIGADIER_SESSION";
 pub const GRANT: &str = "BRIGADIER_GRANT";
 
 /// The commands an agent may run [D2026]; the daemon refuses every other.
-pub const COMMANDS: [&str; 30] = [
+pub const COMMANDS: [&str; 31] = [
+    "now",
     "sessions",
     "read",
     "send",
@@ -51,13 +52,12 @@ pub const PEER_HEAD: &str = "[From session ";
 /// The line every session loads, its byte cap checked by `scripts/limits` [D2025].
 pub const LINE: &str = include_str!("agent-line.txt");
 
-pub use crate::standing::{COMMITS, HELP, LEAD, lead_only, standing};
+pub use crate::standing::{COMMITS, HELP, LEAD, standing};
 
 pub mod budget;
 mod limits;
 mod runs;
-use limits::bounded;
-pub use limits::{lower, within};
+pub use limits::{lower, rank, within};
 pub use runs::Runs;
 pub(crate) use runs::verb;
 
@@ -297,28 +297,33 @@ pub fn mcp_prefix(command: &str) -> Option<String> {
     .then(|| covers.join(" "))
 }
 
-/// Whether `url`'s host is one a local development server answers on: localhost, *.localhost,
+/// An http(s) address's host, lowercase and with no port; None for any that a browser could read as
+/// another host's: it reads `\` as `/`, so `a.com\@x.localhost` is a.com.
+pub fn web_host(url: &str) -> Option<String> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    let origin = (rest.split(['/', '?', '#']).next()?).to_ascii_lowercase();
+    let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+    if !["http", "https"].contains(&scheme.to_ascii_lowercase().as_str())
+        || url.contains('\\')
+        || !origin.chars().all(plain)
+    {
+        return None;
+    }
+    match origin.rsplit_once(':') {
+        Some((host, port)) if !port.ends_with(']') => port.parse::<u16>().ok().map(|_| host.into()),
+        _ => Some(origin),
+    }
+}
+
+/// Whether `url` is on a host a local development server answers on: localhost, *.localhost,
 /// 127.x, 0.0.0.0 and [::1] [D507].
 pub fn local_address(url: &str) -> bool {
-    let Some((_, rest)) = url.trim().split_once("://") else {
-        return false;
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = authority
-        .rsplit('@')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if let Some(after) = host.strip_prefix("[::1]") {
-        return after.is_empty() || after.starts_with(':');
-    }
-    let host = host.split(':').next().unwrap_or_default();
-    let loopback = host.strip_prefix("127.").is_some_and(|rest| {
-        let parts: Vec<&str> = rest.split('.').collect();
-        parts.len() == 3
-            && (parts.iter()).all(|p| (1..=3).contains(&p.len()) && p.parse::<u8>().is_ok())
-    });
-    host == "localhost" || host.ends_with(".localhost") || host == "0.0.0.0" || loopback
+    web_host(url).is_some_and(|host| {
+        host == "localhost"
+            || host.ends_with(".localhost")
+            || ["0.0.0.0", "[::1]"].contains(&host.as_str())
+            || (host.parse::<std::net::Ipv4Addr>()).is_ok_and(|ip| ip.is_loopback())
+    })
 }
 
 /// The command after any `cd <folder> &&`, each folder plain words only; None when one isn't.
@@ -407,7 +412,7 @@ pub(crate) fn env(spec: &Spec) -> Option<(String, Vec<(String, String)>)> {
     vars.extend(windows);
     vars.extend(crate::ports::env(&spec.dir));
     vars.extend(browser_shim(spec).map(|shim| ("BROWSER".into(), shim)));
-    vars.extend(bounded(spec));
+    vars.extend(budget::env_vars());
     Some((me.parent()?.display().to_string(), vars))
 }
 

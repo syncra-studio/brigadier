@@ -4,7 +4,7 @@ import { SessionOfThread } from "../../accounts/limit";
 import { PeerBubble } from "../../peers/live";
 import type { Item, SentFile, Turn } from "../../thread/item";
 import { useKept } from "../../thread/kept";
-import { type Group, isLive, type Line, running } from "../../thread/lines";
+import { type Group, type Line, running } from "../../thread/lines";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
 import { tidy } from "../../../../shared/markdown";
@@ -32,13 +32,13 @@ import { TeamRow } from "../../workers/live";
 import { SubagentRow } from "../../workers/subagents";
 import { ToolRow } from "./tool";
 import { GroupRow, ThoughtRow } from "./work";
-import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, OLD_WIDGET, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
+import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, OLD_WIDGET, TURN_FAILED as FAILED } from "../../../../shared/words";
 import { RaiseAction } from "../../offer/raise";
 import { ToolFixLine } from "../../session/tool-fix";
 import { otherBrowser } from "../../../../shared/settings";
 import type { Used } from "../../../../shared/live-work";
 import { SIMULATOR_WORDS } from "../../../../shared/device";
-import { openedSteps, skillGroup, toolFixTarget, useGroupRow, userMessageText } from "../../../../shared/thread-rows";
+import { openedSteps, skillGroup, toolFixShown, useGroupRow, userMessageText } from "../../../../shared/thread-rows";
 
 function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under, steer }: { older?: boolean; under?: boolean; steer?: boolean; id: string; cid: string | undefined; text: string; copy: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
@@ -167,9 +167,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
       return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} block={turn && headOf(turn)} /> : <ThoughtRow item={item} />;
     case "tool": {
       const command = item.command ?? item.input;
-      const failed = item.progress === "running" ? null : toolFix(command, item.output);
-      // On screen, the turn's card says what only the user can put right; the rest is the agent's to get past.
-      const fix = failed && item.uses && (isLive(turn) || toolFixTarget(failed) === "retry") ? null : failed;
+      const fix = toolFixShown(item, turn);
       const row = (
         <ToolRow
           keep={item.id}

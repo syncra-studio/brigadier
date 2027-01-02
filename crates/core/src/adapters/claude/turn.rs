@@ -180,13 +180,21 @@ pub fn status(v: &Value) -> Vec<Event> {
         .collect()
 }
 
+/// The folder a Bash call runs in, from the launch's hook that echoes its input [D391].
+fn cwd(v: &Value) -> Option<Event> {
+    let input: Value = serde_json::from_str(s(v, &["stdout"])).ok()?;
+    let (tool, cwd) = (s(&input, &["tool_use_id"]), s(&input, &["cwd"]));
+    (v["hook_event"] == "PreToolUse" && !tool.is_empty() && !cwd.is_empty())
+        .then(|| Event::Cwd(tool.into(), cwd.into()))
+}
+
 /// The summary in Claude's compaction message, without the lines it wraps it in: what's after
 /// "Summary:", up to its closing lines on the transcript and carrying on.
 fn compacted(v: &Value) -> Option<Event> {
     if v["isSynthetic"] != true || !v["parent_tool_use_id"].is_null() {
         return None;
     }
-    // A string after its `/compact`, text blocks after one of its own mid-turn.
+    // A string after an older version's `/compact`, text blocks after one of its own mid-turn.
     let c = &v["message"]["content"];
     let blocks = (c.as_array().into_iter().flatten()).filter_map(|b| b["text"].as_str());
     let text = c
@@ -256,16 +264,17 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
         .into_iter()
         .flatten()
         .collect(),
-        // Its compaction, Brigadier's `/compact` or its own [D31].
+        // Its compaction, its own or an older version's `/compact` [D31].
         ("system", "status") => status(&v),
         ("system", "compact_boundary") => vec![Event::Compaction("done")],
         ("system", "commands_changed") => commands::commands(&v).into_iter().collect(),
         // A background subagent still listed with work of its own [D67].
         ("system", "background_tasks_changed") => vec![awaiting(&v)],
         // A Bash command run in the background or a Monitor watch, by its description [D187]. A
-        // background subagent has its own row.
+        // background subagent or workflow has its own row.
         ("system", "task_started")
-            if v["is_backgrounded"] == true && v["task_type"] != "local_agent" =>
+            if v["is_backgrounded"] == true
+                && !matches!(s(&v, &["task_type"]), "local_agent" | "local_workflow") =>
         {
             vec![Event::Background(
                 s(&v, &["task_id"]).into(),
@@ -301,7 +310,7 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
         {
             vec![Event::Text(s(&v, &["stderr"]).trim().into())]
         }
-        ("system", "hook_response") => tools::cwd(&v).into_iter().collect(),
+        ("system", "hook_response") => cwd(&v).into_iter().collect(),
         // A running subagent's heartbeat, and a prompt's queued/started/completed, say nothing to show.
         ("system", _) | ("stream_event", _) | ("tool_progress", _) | ("command_lifecycle", _) => {
             vec![]

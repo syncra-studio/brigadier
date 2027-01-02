@@ -97,7 +97,7 @@ pub(super) fn row(cx: &Ctx, args: &[String], slot: &mut bool) -> Result<Option<N
                 false => pending(cx.data, id, request).ok_or(REFUSED)?,
             };
             let lasting = match (a(3)?, n) {
-                ("allowSession", 4) => true,
+                ("allowSession" | "allowProject", 4) => true,
                 // Computer use lasts for the chat; a permission request or a simulator grants for the turn.
                 ("allow", 4) => matches!(
                     asked["action"].as_str(),

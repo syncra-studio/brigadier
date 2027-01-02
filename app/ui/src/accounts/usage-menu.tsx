@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
-import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, accountName, activeLimits, atLimit, cantRun, effectiveAccount, inUseOf, type Limit, limitsOf, type SwitchAgent, tightest, visibleAccounts } from "../../../shared/accounts";
+import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, accountName, activeLimits, atLimit, cantRun, inUseOf, type Limit, limitsOf, nowOn, type SwitchAgent, tightest, visibleAccounts } from "../../../shared/accounts";
 import { CANT_RUN } from "../../../shared/words";
 import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
@@ -27,9 +27,9 @@ export type RingAccounts = { value?: string; automatic?: string; onPick: (accoun
 export type PickerUsage = { account?: string; accounts?: RingAccounts };
 
 /** An agent's account picked, else the one `model` starts on, its live limits and the tightest of them; none while it can't run. */
-export function usageOf(agents: readonly SwitchAgent[] | undefined, provider: string, model: string | null | undefined, account: string | undefined, now: number, allowSwitch = false) {
+export function usageOf(agents: readonly SwitchAgent[] | undefined, provider: string, model: string | null | undefined, account: string | undefined, now: number) {
   const agent = agents?.find((each) => each.name === provider);
-  const picked = agent?.accounts ? (agent.accounts.list.find((each) => each.id === (account ?? effectiveAccount(agent, model, now, allowSwitch))) ?? inUseOf(agent, model)) : undefined;
+  const picked = agent?.accounts ? (agent.accounts.list.find((each) => each.id === (account ?? nowOn(agent, model))) ?? inUseOf(agent, model)) : undefined;
   const limits = cantRun(picked, now) ? [] : activeLimits(agent?.accounts ? limitsOf(picked) : agent?.usage, now);
   return { agent, picked, limits, top: tightest(limits, now) };
 }
@@ -110,7 +110,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
   }, [open]);
 
   const list = usage.accounts;
-  const { agent, picked, limits, top } = usageOf(accounts.agents, provider, model, usage.account, now, accounts.switchAccounts !== false || accounts.switchAgents === true);
+  const { agent, picked, limits, top } = usageOf(accounts.agents, provider, model, usage.account, now);
   // With accounts to pick it shows with no usage too, an empty track, else an API-key login couldn't be switched.
   const choices = list && agent?.accounts ? accountChoices(agent) : null;
   const automatic = list?.automatic !== undefined && list.value === undefined;
@@ -121,7 +121,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
   const tip = cant ?? (top ? USAGE_WORDS.ringTip(top.used, top.name) : USAGE_WORDS.ringAccounts);
   const pick = (id: string | undefined) => {
     setOpen(false);
-    if (id !== list?.value) list?.onPick(id);
+    list?.onPick(id);
   };
   const limitsLine = (each: readonly Limit[]) => each.map((limit) => `${limit.name} ${limit.used}%`).join(" · ");
   const mode = atLimit(accounts.switchAgents, accounts.switchAccounts);

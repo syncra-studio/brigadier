@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 /// Whether this command can be allowed for the session. Codex now lists a saved rule instead of a
 /// session answer for most commands, but still honours the session answer, and only that one stays
-/// out of its files [D193]. A request for extra permissions gets neither, so it's asked every time.
+/// out of its files [D193]. A request for extra permissions gets neither, so it's asked every time,
+/// as is one the user's own `prompt` rule makes: Codex offers to save nothing over a rule
+/// (core/src/exec_policy.rs, `try_derive_execpolicy_amendment_for_prompt_rules`).
 pub(super) fn can_grant(p: &Value) -> bool {
     p["availableDecisions"].as_array().is_none_or(|d| {
         d.iter()

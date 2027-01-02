@@ -23,11 +23,6 @@ pub struct Run {
 }
 
 impl Run {
-    /// What it ran, how it exited, how long before `end` (ms) and what was edited after it.
-    pub fn said(&self, end: u64) -> String {
-        self.said_with(end, None, None)
-    }
-
     /// Whether every test or build it runs is a `brigadier check`, whose own exit Brigadier keeps
     /// whatever pipe or step follows it: `brigadier check t 2>&1 | tail -4`.
     pub fn only_checks(&self) -> bool {
@@ -38,7 +33,8 @@ impl Run {
                 .all(|p| check(p))
     }
 
-    /// Same as `said`, plus an optional count of files modified on disk in the git worktree after
+    /// What it ran, how it exited, how long before `end` (ms) and what was edited after it, with an
+    /// optional count of files modified on disk in the git worktree after
     /// the check ended (catching shell/formatter edits not emitted as structured edit steps), and
     /// `kept`: the exit its `brigadier check` runs kept for HEAD, where the line's own isn't theirs.
     pub fn said_with(&self, end: u64, disk_after: Option<usize>, kept: Option<i64>) -> String {
@@ -162,33 +158,11 @@ fn only_tests(line: &str) -> bool {
     and_chain(line) && split(&inner).iter().all(|p| tests_or_builds(p))
 }
 
-/// The commands `line` joins with `;`, `&&`, `||`, pipes, `&` or new lines outside quotes; `2>&1`
-/// joins none, nor an escaped one (`\;`, a line continued).
+/// The commands `line` joins, outside quotes and parentheses.
 fn split(line: &str) -> Vec<String> {
-    let (mut parts, mut part, mut quote, mut prev) = (vec![], String::new(), None, ' ');
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (q, '\\') if q != Some('\'') => {
-                part.push(c);
-                part.extend(chars.next().filter(|&n| n != '\n'));
-                continue;
-            }
-            (Some(_), _) => {}
-            (None, '\'' | '"') => quote = Some(c),
-            (None, '&') if matches!(prev, '>' | '<') || chars.peek() == Some(&'>') => {}
-            (None, ';' | '|' | '&' | '\n') => parts.push(std::mem::take(&mut part)),
-            _ => {}
-        }
-        part.push(c);
-        prev = c;
-    }
-    parts.push(part);
-    (parts.iter())
-        .map(|p| p.trim_matches(|c: char| c.is_whitespace() || "&|;".contains(c)))
+    (brigadier_frames::commands::parts(line).iter())
+        .map(|p| p.text.trim().to_string())
         .filter(|p| !p.is_empty())
-        .map(String::from)
         .collect()
 }
 

@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Item, Turn } from "../../../../app/shared/thread";
 import { isLive } from "../../../../app/shared/lines";
 import { LIVE_WORDS, stepTitle, type Surface, type Used, usedNames } from "../../../../app/shared/live-work";
-import { useHeld, useSeenWords } from "../../../../app/shared/thread-rows";
+import { cardFix, useHeld, useSeenWords } from "../../../../app/shared/thread-rows";
 import { IMAGE_WORDS } from "../../../../app/shared/words";
 import { Cursor, Globe, Phone } from "../../../../app/ui/src/icons";
 import { Images } from "../../../../app/ui/src/icons/browser";
@@ -14,6 +14,7 @@ import { FindMarks } from "../Find";
 import { type Picture, ThreadImage } from "../Image";
 import { useThreadSession } from "../session-context";
 import { type IconType, RowIcon, s, StepIcon, Toggle, useKept, Words } from "./parts";
+import { ToolFixLine } from "./tool";
 
 export const SURFACE_ICONS: Record<Surface, IconType> = { browser: Globe, computer: Cursor, sim: Phone };
 
@@ -31,9 +32,12 @@ export function LiveRow({ used, turn }: { used: Used; turn: Turn | undefined }) 
   const names = usedNames(used.steps);
   const said = useHeld({ title: stepTitle(step, moves), moves }, (words) => (live ? words.title : undefined));
   const under = !live && newest.progress === "cancelled" ? LIVE_WORDS.stopped(names) : names;
-  const tab = surface === "browser" ? session?.tabs?.open.findLast((each) => each.kind === "browser" && each.driver === id) : undefined;
+  const stuck = live ? cardFix(newest) : null;
+  const tab = !stuck && surface === "browser" ? session?.tabs?.open.findLast((each) => each.kind === "browser" && each.driver === id) : undefined;
   return (
     <Pressable
+      // Its fix's button is read on its own.
+      accessible={!stuck}
       accessibilityRole={tab ? "button" : undefined}
       accessibilityLabel={`${said.title}. ${tab ? LIVE_WORDS.openTab : under}`}
       disabled={!tab}
@@ -51,6 +55,7 @@ export function LiveRow({ used, turn }: { used: Used; turn: Turn | undefined }) 
           <View style={s.shrink}>
             <Words verb={said.title} live={said.moves} />
             <Text style={s.small} numberOfLines={1}>{under}</Text>
+            {stuck ? <ToolFixLine fix={stuck} command={newest.command ?? newest.input} /> : null}
           </View>
         </>
       )}

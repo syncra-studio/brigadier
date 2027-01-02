@@ -12,12 +12,12 @@ pub use recover::{reconnect, recover, with_back};
 pub use setup::relevel;
 pub mod warm;
 pub(crate) use applied::CONFIRM_WAIT;
-pub use applied::applied;
+pub use applied::{applied, went};
 use setup::{idle, retuned, unheld};
 
 use crate::adapters::{Delivery, Retune};
 use crate::fold::Fold;
-use crate::message::Message;
+use crate::message::{Message, context::marks::Mark};
 use crate::{Ready, adapters, as_run, cli_version};
 use serde_json::{Value, json};
 use std::{io, thread};
@@ -43,8 +43,11 @@ pub fn send(
     backend: Option<&str>,
     retry_of: Option<&str>,
 ) -> Value {
-    let reply = sent(spec, f, child, call, cid, origin, msg, backend, retry_of);
-    lead::told(spec, origin, &reply);
+    let mut marks = vec![];
+    let reply = sent(
+        spec, f, child, call, cid, origin, msg, backend, retry_of, &mut marks,
+    );
+    lead::told(spec, origin, &marks, &reply);
     reply
 }
 
@@ -59,14 +62,14 @@ fn sent(
     msg: &Message,
     backend: Option<&str>,
     retry_of: Option<&str>,
+    marks: &mut Vec<Mark>,
 ) -> Value {
-    crate::handoff::remember(spec, f);
     // Brigadier's renewal right after a turn ended past its line: its own input, never a cut [D10, D76].
     let renew = origin == "renew";
     let origin = if renew { "system" } else { origin };
     // The hand-off sent alone ahead of a native command (below) [D210].
     let ahead = renew && cid.starts_with("ho-");
-    let (led, night) = lead::led(spec, f, origin, msg, retry_of);
+    let (led, night) = lead::led(spec, f, origin, msg, retry_of, marks);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());
     // The user's next turn or Resume, including a resent brief, or a worker's result, uses their
     // pick; a message into a running turn stays with it, the pick waiting for the next [D90, D76;
@@ -89,9 +92,8 @@ fn sent(
     // launch too (D87). A native command can't follow a hand-off: its text is its arguments.
     let lost =
         child.is_none() && !picking && f.turn.is_none() && crate::rebirth::lost(spec, f, backend);
-    let command = (msg.commands.iter()).any(|c| c["kind"] == "command" && c["instant"] != true);
-    // A fork with no conversation of its own begins from the hand-off [D90]; asked once, as asking
-    // may try its agent's native fork.
+    let command = (msg.commands.iter()).any(|c| c["kind"] == "command");
+    // A fork with no conversation of its own begins from the hand-off [D90].
     let forks = (command && !renew && !picking && !lost).then(|| {
         crate::fork::handoff(spec, f, backend.unwrap_or(crate::rebirth::backend(spec, f)))
     });
@@ -117,6 +119,7 @@ fn sent(
             },
             backend,
             None,
+            &mut vec![],
         );
         // With no hand-off to give, a lost conversation starts fresh from the command, as before.
         if reply["error"] != "no_handoff" {
@@ -139,14 +142,14 @@ fn sent(
                 && f.turn.is_none()
                 && !command
                 && (cut || crate::rebirth::renews(spec, f))));
-    if origin != "compact" && crate::rebirth::compacting(f) {
+    if crate::rebirth::compacting(f) {
         return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
     }
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
         match idle(spec, call, false) {
-            Ok((_, again)) if origin != "compact" && crate::rebirth::compacting(&again) => {
+            Ok((_, again)) if crate::rebirth::compacting(&again) => {
                 return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
             }
             Ok((len, again))
@@ -211,24 +214,19 @@ fn sent(
     run.level.clone_from(&spec.level);
     run.images.clone_from(&msg.images);
     run.commands.clone_from(&msg.commands);
+    let skip_cid = retry_of.filter(|of| cid.starts_with(&format!("{of}.r")));
     let handoff = picked.is_none() && forks.unwrap_or_else(|| crate::fork::handoff(spec, f, &b));
     let (change, sent) = if let Some(p) = picked {
         run.model = Some(p.model.clone());
         run.effort = p.effort.clone();
         run.fast = p.fast;
-        match crate::switch::picked(spec, f, a, &run, &b, p, text, ahead) {
-            Ok((mut change, sent)) => {
-                if ahead {
-                    change["quiet"] = true.into(); // a hand-off ahead of a command [D210]
-                }
-                (Some(change), sent)
-            }
-            Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
+        let (mut change, sent) = crate::switch::picked(spec, f, &b, p, text, ahead, skip_cid);
+        if ahead {
+            change["quiet"] = true.into(); // a hand-off ahead of a command [D210]
         }
+        (Some(change), sent)
     } else if reborn {
         let why = if cut { "cut" } else { "rebirth" };
-        // The turn the renewal serves, not an old log's summary turn.
-        let last = (crate::summary::served(f).or(f.last.clone())).unwrap_or_default();
         // What goes after the hand-off: the user's message, or on a cut the night's line.
         let after = if cut {
             night.as_deref().unwrap_or("")
@@ -236,67 +234,68 @@ fn sent(
             text
         };
         let reason = if lost && !cut { "lost" } else { why };
-        let built = match command {
-            true => Err(io::Error::other("a command carries no hand-off")),
-            false => {
-                crate::handoff::build(spec, f, reason, &last, a.label(), &b, None, after, ahead)
-            }
-        };
-        match built {
-            Ok(seed) => {
-                let account_id = f.accounts.get(&b).map(String::as_str);
-                let out = crate::handoff::helper::enhance(
-                    spec, f, a, &run, account_id, None, seed, why, after,
-                );
-                if out.stopped {
-                    return json!({"ok": false, "result": "refused", "error": "stopped"});
-                }
-                let sent = match after.is_empty() || ahead {
-                    true => out.packet,
-                    false => format!("{}\n\n{after}", out.packet),
-                };
-                crate::handoff::skeleton::dump(spec, f, &sent);
-                let mut change = crate::rebirth::record(spec, f, why, &sent);
-                if why == "rebirth" && out.regime2 {
-                    change["silent"] = false.into();
-                }
-                change["quiet"] = (!cut && (after.is_empty() || ahead)).into(); // its reply kept out, as a summary's (proposed) [D76]
-                (Some(change), sent)
-            }
+        if command {
             // With no hand-off, a lost conversation starts fresh, a command whole, and its row says so (D87).
-            Err(_) if lost && ahead => {
+            if lost && ahead {
                 return json!({"ok": false, "error": "no_handoff"});
             }
-            Err(_) if lost => crate::rebirth::unresumed(spec, f, a.label(), after),
-            Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
+            if lost {
+                crate::rebirth::unresumed(spec, f, a.label(), after)
+            } else {
+                return json!({"ok": false, "result": "refused", "error": "a command carries no hand-off"});
+            }
+        } else {
+            let to = crate::handoff::Target {
+                backend: &b,
+                model: run.model.as_deref(),
+                effort: run.effort.as_deref(),
+            };
+            let seed =
+                crate::handoff::build(spec, f, to, reason, a.label(), after, ahead, skip_cid);
+            let sent = match after.is_empty() || ahead {
+                true => seed,
+                false => format!("{seed}\n\n{after}"),
+            };
+            crate::handoff::skeleton::dump(spec, f, &sent);
+            let mut change = crate::rebirth::record(spec, f, why, &sent);
+            change["quiet"] = (!cut && (after.is_empty() || ahead)).into(); // its reply kept out, as a summary's (proposed) [D76]
+            (Some(change), sent)
         }
     } else if handoff {
         // A fork with no conversation of its own begins from the hand-off, without asking [D90].
         let unforked = json!({"op": "note", "data": {"event": "unforked", "backend": b}});
-        if f.resume.contains_key(&b)
+        if f.branching.contains(&b)
             && let Err(e) = crate::fork::fell_back(&spec.dir).and_then(|()| call(unforked))
         {
             return json!({"ok": false, "error": e.to_string()});
         }
-        match crate::switch::forked(spec, f, a, &run, text, ahead) {
-            // Ahead of a command, its reply kept out as a pick's is [D219].
-            Ok(sent) => (
-                ahead.then(|| json!({"why": "forked", "fresh": true, "quiet": true})),
-                sent,
-            ),
-            Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
+        let to = crate::handoff::Target {
+            backend: &b,
+            model: run.model.as_deref(),
+            effort: run.effort.as_deref(),
+        };
+        let sent = crate::switch::forked(spec, f, to, text, ahead, skip_cid);
+        // Record `sent` so `lull_line` and `began_past` know Brigadier started this conversation
+        // from a hand-off; ahead of a command, its reply is kept out as a pick's is [D219].
+        let mut change = json!({
+            "why": "forked",
+            "fresh": true,
+            "sent": crate::handoff::estimate::tokens(&sent),
+        });
+        if ahead {
+            change["quiet"] = true.into();
         }
+        (Some(change), sent)
     } else {
-        (None, recover::recalled(spec, f, origin, text, command))
+        (None, text.to_string())
     };
-    // Its recovery went in, noted given once delivered; never a pick's, rebirth's or hand-off's.
-    let recovering = change.is_none() && !picking && !reborn && !handoff && sent != text;
     // Settings › Routing's rules hold at every launch: a model one bars is refused, an effort above
     // a cap runs at the cap; a turn already running goes on [D376, D388 Q9 Q10, D392 P9].
     let mut run = match run.ruled(&b) {
         Ok(run) => run,
         Err(e) => return json!({"ok": false, "result": "refused", "error": e}),
     };
+    crate::allowed::message(spec, msg, origin, None);
     let ruled = run.ruled.clone();
     let setup = adapters::setup(&run);
     let mut base = json!({"cid": cid, "origin": origin, "text": msg.text, "backend": b, "retry_of": retry_of, "setup": setup, "direct": (retry_of.is_none() && crate::message::direct(&spec.dir, cid, origin)).then_some(true)});
@@ -325,12 +324,6 @@ fn sent(
     if running && f.child.as_ref().is_some_and(|c| c.backend != b) {
         return json!({"ok": false, "result": "refused", "error": "another backend's process is running; stop it first"});
     }
-    let delivered = move |reply: Value| {
-        if recovering && reply["ok"] == true {
-            recover::given(spec, f, origin, text, command);
-        }
-        reply
-    };
     let refolded;
     let mut f = f;
     // An agent that doesn't queue takes a message mid-turn only as a steer.
@@ -388,7 +381,7 @@ fn sent(
             let reply = call(req).unwrap_or_else(unanswered);
             // "sent", to an agent that acks: its caller waits for the reply once it holds no lock.
             if reply["error"] != "no_child" {
-                return delivered(reply);
+                return reply;
             }
         }
     } else if running {
@@ -448,7 +441,7 @@ fn sent(
         reply["message"] = "The chat changed while switching. Try again.".into();
     }
     // "sent", as an input's: caller waits outside locks so Stop never waits on a slow start [D66].
-    delivered(reply)
+    reply
 }
 struct Snap(Option<thread::JoinHandle<()>>);
 impl Snap {

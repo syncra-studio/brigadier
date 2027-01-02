@@ -58,6 +58,7 @@ impl Thread {
         });
         if let Some(at) = failed.filter(|_| self.cutting.is_none()) {
             self.items[at]["progress"] = "running".into();
+            self.items[at]["fresh"] = true.into();
             self.changed_items.insert(at);
             self.cutting = Some(at);
         }
@@ -65,7 +66,7 @@ impl Thread {
             self.break_group();
             // Another agent picked: its switch row is this renewal's one line [D229].
             let switch = (self.pick_row).is_some_and(|at| self.items[at]["kind"] == "switch");
-            let mut row = json!({"kind": "compaction", "summary": null, "progress": "running"});
+            let mut row = json!({"kind": "compaction", "summary": null, "progress": "running", "fresh": true});
             if switch {
                 row["hidden"] = true.into();
             }

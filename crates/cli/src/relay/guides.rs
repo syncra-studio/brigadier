@@ -22,6 +22,7 @@ const COMPUTER: &str = "[brigadier computer, in short; shown once]
 2. click <n>, or echo \"<text>\" | brigadier computer type <n>, by the last read's numbers.
 3. Each answer says what changed: check it before the next step.
 run '<step>' '<step>' does several in one call. screenshot only for what rows can't show.
+Never send, buy or delete what the user didn't ask for.
 All verbs: brigadier computer --help";
 
 const BROWSER: &str = "[brigadier browser, in short; shown once]

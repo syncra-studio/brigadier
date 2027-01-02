@@ -3,15 +3,15 @@
 //! which never hands them a secret.
 
 use super::{
-    CredentialGrant, CredentialItem, GRANT_TTL_MS, all_items, edit_item, for_origin, get_item,
-    list_summaries, load_unlocked, mutate, now_ms, passkeys, same_site, save_item, site_of, str_of,
-    summary, totp, wallet,
+    CredentialGrant, CredentialItem, GRANT_TTL_MS, all_items, edit_item, fills, for_origin,
+    get_item, list_summaries, load_unlocked, mutate, now_ms, passkeys, same_site, save_item,
+    site_of, str_of, summary, totp, wallet,
 };
 use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::path::Path;
 
-const USAGE: &str = "usage: credentials list [ORIGIN] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID | for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all | offer-check JSON | never-save ORIGIN | passkey-list | passkey-look JSON | passkey-create JSON | passkey-get JSON | passkey-delete ID";
+const USAGE: &str = "usage: credentials list [ORIGIN] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID [ORIGIN...] | for-origin ORIGIN | user-fill ID ORIGIN... | export csv|json PATH | revoke ID | revoke-all | offer-check JSON | never-save ORIGIN | passkey-list | passkey-look JSON | passkey-create JSON | passkey-get JSON | passkey-delete ID";
 
 fn unix_secs() -> u64 {
     u64::try_from(now_ms() / 1_000).unwrap_or(0)
@@ -19,6 +19,12 @@ fn unix_secs() -> u64 {
 
 fn item(data: &Path, id: &str) -> io::Result<CredentialItem> {
     get_item(data, id)?.ok_or_else(|| io::Error::other(format!("No saved credential `{id}`.")))
+}
+
+/// The frames' origins after `args`' id that `it` may be filled in.
+fn page_origins(it: &CredentialItem, args: &[String]) -> io::Result<Vec<String>> {
+    let origins: Vec<&str> = args.iter().skip(2).map(String::as_str).collect();
+    fills(it, &origins).map_err(io::Error::other)
 }
 
 /// A CSV field, always quoted: Apple Passwords' shape, so an export imports back.
@@ -155,20 +161,28 @@ pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io
                     "details": it.details}),
             )
         }
+        // For a page, by its frames' origins; without them, to copy.
         "totp" => {
             let it = item(data, crate::arg(args, 1)?)?;
+            let origins = match args.get(2) {
+                Some(_) => page_origins(&it, args)?,
+                None => vec![],
+            };
             let code = totp::code(&it.otpauth, unix_secs())
                 .ok_or_else(|| io::Error::other("This item has no one-time code."))?;
             Ok(
-                json!({"ok": true, "code": code["code"], "remaining": code["remaining"], "period": code["period"]}),
+                json!({"ok": true, "code": code["code"], "remaining": code["remaining"], "period": code["period"],
+                "origins": origins}),
             )
         }
-        // The user's own autofill: main types these into the page; they never reach an agent.
+        // The user's own autofill: main types these into the page's frames that `origins` names;
+        // they never reach an agent.
         "user-fill" => {
             let it = item(data, crate::arg(args, 1)?)?;
+            let origins = page_origins(&it, args)?;
             Ok(
                 json!({"ok": true, "kind": it.kind, "username": it.username, "secret": it.secret,
-                "details": it.details}),
+                "details": it.details, "origins": origins}),
             )
         }
         "export" => export(data, crate::arg(args, 1)?, crate::arg(args, 2)?),

@@ -1,11 +1,11 @@
 import { type Ref, type RefObject, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
 import { ArrowUp, ArrowUpRight, PlayTriangle, Stop } from "../../icons";
-import { keysOf, matches } from "../../shortcuts";
+import { keysOf, matches, pressOf } from "../../shortcuts";
 import { Button } from "../button";
 import { cx } from "../cx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
-import { COMPOSER_WORDS as W, sendTo } from "../../../../shared/session/composer";
+import { COMPOSER_WORDS as W, QUEUE_WORDS, sendTo } from "../../../../shared/session/composer";
 
 /** A second Esc within this long stops the run (the first one arms the button). */
 const ESC_WINDOW_MS = 2000;
@@ -129,6 +129,7 @@ export function SendButton({
   onSendNew,
   onStop,
   onResume,
+  queueKey,
   cardEsc,
 }: {
   empty: boolean;
@@ -146,6 +147,8 @@ export function SendButton({
   onSendNew?: () => void;
   onStop: () => void;
   onResume?: () => void;
+  /** The agent's own key that queues, while a send goes into the running work instead. */
+  queueKey?: string | null;
   /** Takes the Esc presses of the approval card in the composer's place. */
   cardEsc?: Ref<CardEsc>;
 }) {
@@ -155,7 +158,9 @@ export function SendButton({
   const modHeld = useModHeld(onSendNew !== undefined, button);
   const run = state === "send" && shell;
   const asNew = state === "send" && !shell && onSendNew !== undefined && modHeld && !empty;
-  const verb = running && !empty ? W.queue : onSendNew ? "Send" : W.send;
+  const steers = running && !empty && queueKey;
+  const verb = steers ? QUEUE_WORDS.steer : running && !empty ? W.queue : onSendNew ? "Send" : W.send;
+  const queues = steers ? ` · ${W.queue} ${queueKey.split(" ").map(pressOf).join(" ")}` : "";
   const tip =
     state === "stop"
       ? armed
@@ -163,7 +168,7 @@ export function SendButton({
         : W.stop
       : state === "resume"
         ? W.resume
-        : (blocked ?? (run ? (running ? W.runAfter : W.runNow) : to !== undefined ? sendTo(to) : asNew ? "Start as a new chat" : onSendNew ? `${verb} ${keysOf("send")[0]} · Start as a new chat ${keysOf("start-new")[0]}` : verb));
+        : (blocked ?? (run ? (running ? W.runAfter : W.runNow) : to !== undefined ? sendTo(to) : asNew ? "Start as a new chat" : onSendNew ? `${verb} ${keysOf("send")[0]}${queues} · Start as a new chat ${keysOf("start-new")[0]}` : verb + queues));
   // A circle, as the old app's: not the icon-button corner (D27-D29 are about ghost icons).
   return (
     <Tooltip>

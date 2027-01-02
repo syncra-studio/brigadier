@@ -3,7 +3,7 @@
 //! line that names an id [D222]. It speaks the server's JSON-RPC, which needs ids a thread only
 //! gets once started, so the adapter stays stateless.
 
-use super::events::limited;
+use super::events::{app_server_events, limited};
 use super::grants::{can_grant, covered};
 use brigadier_frames::{commands::unwrap_shell, system::uuid};
 use serde_json::{Value, json};
@@ -210,10 +210,6 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
         return open(state, c);
     }
     let ended = end_first(&mut state.lock().unwrap(), c);
-    // Waited for, so the next turn has the tools; never under a turn: it restarts every server.
-    if c["redial"] == true && state.lock().unwrap().turn.is_empty() {
-        let _ = call(state, "config/mcpServer/reload", Value::Null);
-    }
     let cid = c["id"].as_str().unwrap_or("").to_string();
     let st = &mut *state.lock().unwrap();
     let of = |k: &str, own: &String| c[k].as_str().map_or(own.clone(), String::from);
@@ -254,13 +250,6 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
                 json!({"threadId": thread, "expectedTurnId": turn, "input": input(&c["steer"])});
             ask(st, "turn/steer", params, Pending::Reply(cid));
         }
-    } else if c["compact"] == true {
-        ask(
-            st,
-            "thread/compact/start",
-            json!({"threadId": thread}),
-            Pending::Reply(cid),
-        );
     } else if c["answer"].is_object() {
         let (rid, result) = (c["answer"]["rid"].clone(), c["answer"]["result"].clone());
         if c["before"].is_string() {
@@ -454,6 +443,10 @@ fn request(state: &Shared, mut v: Value) {
             p["insideSession"] = inside.into();
             p["canGrant"] = can_grant(p).into();
             p["whole"] = p["command"].clone();
+            let line = p["command"].as_str().map(crate::allowed::line);
+            if let Some(call) = line.and_then(|l| super::rules::tool_call(&l)) {
+                p["whole"] = call.into();
+            }
             if let Some(words) = p["command"].as_str().map(unwrap_shell) {
                 p["command"] = words.into();
             }
@@ -467,6 +460,7 @@ fn request(state: &Shared, mut v: Value) {
                 .map(|c| c["path"].clone())
                 .collect();
             p["files"] = files.into();
+            p["cwd"] = st.cwd.clone().into();
         }
         "item/permissions/requestApproval" => {}
         "item/tool/requestUserInput" => {
@@ -495,6 +489,9 @@ fn request(state: &Shared, mut v: Value) {
         return write(st, json!({"id": rid, "result": {"decision": decision}}));
     }
     v["id"] = id_of(&st.nonce, &rid).into();
+    if app_server_events(&v).into_iter().any(crate::allowed::given) {
+        return write(st, json!({"id": rid, "result": {"decision": "accept"}}));
+    }
     v["rid"] = rid;
     say(v);
 }

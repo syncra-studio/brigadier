@@ -188,21 +188,22 @@ pub(super) fn next(data: &Path, id: &str, spec: &Spec, o: &Overnight) -> io::Res
 /// The user's job for driving what the result is used in, as its lead is told it: a simulator or the
 /// desktop where that's on and its builder or a part names it, else a browser.
 fn drives(data: &Path, spec: &Spec, o: &Overnight) -> Option<String> {
-    let mut told = routing::told(data, spec).told;
+    let on = extensions::on(data);
     let mut text = o.over.as_ref().map_or(String::new(), |v| v.said.clone());
     for at in o.open() {
         text += &format!("\n{}", o.items[at].title);
     }
     let text = text.to_lowercase();
-    let on = |id: &str| told.on.iter().any(|x| x == id);
-    let id = if on("simulators") && (text.contains("simulator") || text.contains("emulator")) {
-        "simulators"
-    } else if on("computer-use") && text.contains("desktop") && page(&spec.dir).is_none() {
-        "computer-use"
-    } else {
-        "browser"
-    };
-    told.drive.remove(id)
+    let on = |id: &str| on.iter().any(|x| x == id);
+    let words: &[&str] =
+        if on("simulators") && (text.contains("simulator") || text.contains("emulator")) {
+            &["simulator", "emulator"]
+        } else if on("computer-use") && text.contains("desktop") && page(&spec.dir).is_none() {
+            &["computer"]
+        } else {
+            &["browser", "computer"]
+        };
+    routing::job_for(data, words)
 }
 
 /// A fresh agent on what's still to try, in the session's own folder: on the user's job for driving

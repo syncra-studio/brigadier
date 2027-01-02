@@ -20,7 +20,7 @@ pub(crate) fn help(
         Some("start") => LEAD_ONLY.into(),
         Some("reviews") => REVIEWS.into(),
         Some(_) => return None,
-        None => whole(&crate::agent::list::text(data, true)),
+        None => whole(&crate::agent::list::text(data, me, true)),
     })
 }
 

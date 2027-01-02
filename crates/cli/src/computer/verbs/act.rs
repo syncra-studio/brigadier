@@ -309,6 +309,18 @@ pub(super) fn token(s: &Sess, n: u64) -> String {
     format!("{}:{n}", s.snapshot)
 }
 
+/// Whether `keys` paste: Cmd+V, and on Windows Ctrl+V or Shift+Insert, whatever else is held.
+pub(super) fn pastes(keys: &str) -> bool {
+    let keys = keys.to_lowercase();
+    let keys: Vec<&str> = keys.split('+').map(str::trim).collect();
+    let held = |names: &[&str]| keys.iter().any(|k| names.contains(k));
+    match keys.last() {
+        Some(&"v") => held(&["cmd", "command"]) || (cfg!(windows) && held(&["ctrl", "control"])),
+        Some(&("insert" | "ins")) => cfg!(windows) && held(&["shift"]),
+        _ => false,
+    }
+}
+
 /// A key or a combination: cmd or ctrl with any key, or a key that types nothing, so a key can
 /// never type into a password field; nor can a paste in a window that has one [D903].
 pub(super) fn key(s: &Sess, me: &str, keys: &str) -> Result<(&'static str, Value), Value> {
@@ -349,13 +361,7 @@ pub(super) fn key(s: &Sess, me: &str, keys: &str) -> Result<(&'static str, Value
             "Press a named key (return, escape, tab, arrows…) or a combination with cmd or ctrl; type text with `type`.",
         ));
     }
-    let cmd = mods.iter().any(|m| m == "cmd" || m == "command");
-    let ctrl = mods.iter().any(|m| m == "ctrl" || m == "control");
-    let shift = mods.iter().any(|m| m == "shift");
-    let paste = (cmd && last == "v")
-        || (cfg!(windows)
-            && ((ctrl && last == "v") || (shift && matches!(last.as_str(), "insert" | "ins"))));
-    if paste && !s.secure.is_empty() {
+    if pastes(keys) && !s.secure.is_empty() {
         return Err(refuse(
             "This window has a password field, so no pasting: ask the user.",
         ));

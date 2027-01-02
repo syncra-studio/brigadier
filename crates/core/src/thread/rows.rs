@@ -383,7 +383,7 @@ impl Thread {
                         self.items[at]["progress"] = progress.into();
                         self.changed_items.insert(at);
                     }
-                    // Where it summarised: it folds with the steps around it, as a rebirth's does [D92, D170].
+                    // Where it summarised: it folds with the steps around it [D92, D170].
                     None => {
                         let at = self.add(
                             json!({"kind": "compaction", "summary": null, "progress": progress}),
@@ -457,7 +457,7 @@ impl Thread {
             "note" if item["event"] == "shell" => self.shell(item),
             "note" if item["event"] == "plan_review" => self.plan_review(item, ts),
             "note" if item["event"] == "removal" => self.removal(item, ts),
-            // A native fork whose first launch fell to the hand-off: its line says so [D90].
+            // An older version's fork that fell to the hand-off: its line says so [D90].
             "note" if item["event"] == "unforked" => {
                 let forked = self.items.iter().rposition(|r| r["kind"] == "forked");
                 if let Some(at) = forked {
@@ -469,8 +469,8 @@ impl Thread {
         }
     }
 
-    /// A fork's start [D1063]: its source's rows up to the answer it forked at, read only, from
-    /// its own copy, then the line saying where it came from. The copy never reaches this fold:
+    /// A fork's start [D1063]: the line saying where it came from, after its source's rows, read
+    /// only, where an older version copied them. The copy never reaches this fold:
     /// its turns aren't the fork's own [D35].
     pub(crate) fn inherit(&mut self, items: &[Value], forked: &Value) {
         let from = Thread::settled(items);

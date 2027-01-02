@@ -1,6 +1,6 @@
 //! Routing as a whole, on or off in Settings › Routing. Off, no job is told, named or followed:
-//! work runs on its caller's own agent and model unless the user names another, and nothing moves
-//! to another model by itself. The user's rules hold either way, as limits.
+//! work runs on its caller's own agent and model unless the user names another, and moves only at
+//! a limit, to the next agent's default. The user's rules hold either way, as limits.
 
 use super::*;
 
@@ -30,15 +30,6 @@ pub(crate) fn worded(text: &str, on: bool) -> String {
         .collect()
 }
 
-/// The `--job` a lead's start for driving takes, by the words its line has: none while Routing is
-/// off; None where the user has no job at all.
-pub(crate) fn driver(data: &Path, words: &[&str]) -> Option<String> {
-    match on(data) {
-        true => job_for(data, words).map(|j| format!("--job \"{j}\" ")),
-        false => Some(String::new()),
-    }
-}
-
 /// What a start that names no model runs on while Routing is off: `agent`'s default where another
 /// than the caller's is named, else the caller's own agent and model, at its effort unless one was
 /// asked for (`effort`).
@@ -57,4 +48,16 @@ pub(super) fn entry(
     let model = (run.model.clone()).or_else(|| default_model(data, me, &run.backend))?;
     let effort = run.effort.clone().filter(|_| !effort);
     Some(json!({"agent": run.backend, "model": model, "effort": effort, "own": true}))
+}
+
+/// Where work on `agent` goes at a limit while Routing is off, once the user lets it move to the
+/// next agent: each other agent's default model, in the agents' order, as job entries.
+pub(super) fn nexts(data: &Path, groups: &[Value], rules: &[Value], agent: &str) -> Vec<Value> {
+    (groups.iter().map(|g| str_of(g, "provider")))
+        .filter(|a| *a != agent)
+        .filter_map(|a| {
+            let model = default_in(data, groups, rules, a)?;
+            Some(json!({"agent": a, "model": model, "effort": null}))
+        })
+        .collect()
 }

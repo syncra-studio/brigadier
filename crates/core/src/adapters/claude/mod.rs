@@ -1,7 +1,6 @@
 //! Claude Code: one long-lived `claude -p` per session reading stream-json from stdin, with its
 //! control channel beside the messages [D159]. Frame names per its public CLI docs and observed output.
 
-mod ask;
 mod cleanup;
 mod commands;
 pub mod connector;
@@ -9,14 +8,15 @@ mod control;
 pub mod hooks;
 pub mod mcp;
 pub(super) mod models;
+mod settings;
 mod tools;
 mod trust;
 mod turn;
 mod updates;
 
 use super::{
-    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
-    Rewound, Who, files::shell_home, probe_as, version,
+    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Launch, ModelInfo, Retune,
+    Rewound, Rule, Who, files::shell_home, probe_as, version,
 };
 use crate::Run;
 use brigadier_frames::system::{home_path, s};
@@ -34,9 +34,41 @@ impl Adapter for Claude {
         "Claude Code"
     }
 
-    /// The tag's off switch, read from the login shell.
-    fn keys(&self) -> Vec<String> {
-        vec![control::SWITCH.into(), "CLAUDE_CONFIG_DIR".into()]
+    /// In print mode a key or token bills in place of the user's subscription; the effort
+    /// and compaction are the app's; `CLAUDECODE` has it refuse to start.
+    fn login_keys(&self, spec: &Run) -> Vec<&'static str> {
+        const TOKENS: &[&str] = &[
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+            "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+        ];
+        let mut held = TOKENS.to_vec();
+        held.extend([
+            control::ENTRYPOINT,
+            "CLAUDECODE",
+            "CLAUDE_CODE_EFFORT_LEVEL",
+            "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+            "DISABLE_AUTO_COMPACT",
+            "DISABLE_COMPACT",
+        ]);
+        // The gateway a held key is for would get the subscription's token instead.
+        let vars = super::setup::login().vars;
+        let user = settings::read(&super::setup::setup_home(spec, ".claude").join("settings.json"));
+        let set = |k: &&str| vars.contains_key(*k) || user["env"][*k].is_string();
+        if TOKENS.iter().any(set) {
+            held.push("ANTHROPIC_BASE_URL");
+        }
+        if spec.account.is_some() {
+            held.extend([
+                "CLAUDE_CODE_USE_BEDROCK",
+                "CLAUDE_CODE_USE_VERTEX",
+                "CLAUDE_CODE_USE_FOUNDRY",
+            ]);
+        }
+        held
     }
 
     fn short_label(&self) -> &'static str {
@@ -114,33 +146,16 @@ impl Adapter for Claude {
         }
     }
 
-    fn can_ask_once(&self) -> bool {
-        true
-    }
-    fn ask_once(
-        &self,
-        spec: &Run,
-        cwd: &Path,
-        system: &Path,
-        text: &str,
-        secs: u64,
-        stop: &std::sync::atomic::AtomicBool,
-    ) -> Option<super::AskResult> {
-        Some(ask::ask_once(
-            spec,
-            &self.exe()?,
-            cwd,
-            system,
-            text,
-            secs,
-            stop,
-        ))
-    }
-
-    /// `claude auth status` exits 0 when signed in and says how in its JSON. No key variable is
-    /// passed on: in print mode one would bill it in place of the user's subscription.
+    /// `claude auth status` exits 0 when signed in and says how in its JSON.
     fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
-        let out = probe_as(spec, exe, cwd, &[], &["auth", "status"], 15)?;
+        let out = probe_as(
+            spec,
+            exe,
+            cwd,
+            &self.login_keys(spec),
+            &["auth", "status"],
+            15,
+        )?;
         let status: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
         let signed_in = out.status.success();
         let how = match s(&status, &["authMethod"]) {
@@ -176,8 +191,10 @@ impl Adapter for Claude {
         Some(Accounts {
             var: "CLAUDE_CONFIG_DIR",
             home: ".claude",
-            links: &["projects", "CLAUDE.md"],
+            links: &["projects"],
+            shared: &["CLAUDE.md"],
             vendor: "Anthropic",
+            family: "claude",
             sign_in: &["auth", "login", "--claudeai"],
             sign_out: &["auth", "logout"],
             kinds: &["Claude account"],
@@ -204,6 +221,9 @@ impl Adapter for Claude {
     /// echo them till the answer that lets it go on.
     fn acks_control(&self, msg: &Value) -> bool {
         msg["kind"] == "steer" && !msg["request"].is_object()
+    }
+    fn holds(&self, line: &str, uuid: &str) -> bool {
+        line.contains("\"command_lifecycle\"") && line.contains(uuid)
     }
     /// Its first reply may wait on a slow model (proposed).
     fn confirm_ms(&self) -> u64 {
@@ -265,15 +285,12 @@ impl Adapter for Claude {
                     .iter()
                     .map(|at| format!("--resume-session-at={at}")),
             );
-            // A fork's first launch: the CLI writes the copy under a new id, in the fork's folder.
-            if spec.branch {
-                argv.push("--fork-session".into());
-            }
         }
         let input = text.map(|t| turn::user(t, &spec.images, spec.cid.as_deref()));
         let mut env = control::env(spec, &exe);
         control::own(spec, &mut env);
         mcp::launch(spec, &mut argv, &mut env);
+        settings::to_file(spec, &mut argv);
         // The queue's judge has no tools (code.claude.com/docs/en/cli-reference) [D771].
         if spec.opts.contains_key("no_tools") || spec.opts.contains_key("sealed") {
             argv.extend(["--tools".into(), "".into()]);
@@ -287,7 +304,7 @@ impl Adapter for Claude {
     }
 
     fn encode(&self, spec: &Run, text: &str) -> String {
-        control::redial(spec) + &turn::user(text, &spec.images, spec.cid.as_deref())
+        turn::user(text, &spec.images, spec.cid.as_deref())
     }
 
     /// Anthropic's own limits for an image in a message: 5 MB, 8,000 pixels a side.
@@ -309,8 +326,8 @@ impl Adapter for Claude {
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         commands::fixed(cwd, run)
     }
-    fn runs_skill(&self, spec: &Run, name: &str) -> bool {
-        commands::runs_skill(spec, name)
+    fn skill_word(&self, run: &Run, skill: &Path, name: &str) -> Option<String> {
+        commands::skill_word(run, skill, name)
     }
     fn relayed(&self) -> &'static [&'static str] {
         &["code-review"]
@@ -318,11 +335,14 @@ impl Adapter for Claude {
     fn lent(&self, list: Vec<Value>) -> Vec<Value> {
         commands::lent(list)
     }
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        mcp::mcp_servers(folder)
+    fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
+        mcp::mcp_servers(spec, folder)
     }
-    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
-        mcp::profile(spec, folder)
+    fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, args: &Value) -> Option<Rule> {
+        settings::tool_rule(spec, servers, tool, args)
+    }
+    fn prompt_server<'a>(&self, name: &'a str) -> Option<&'a str> {
+        commands::prompt_server(name)
     }
     fn locate(&self, run: &Run, list: &mut [Value]) {
         commands::locate(run, list)
@@ -344,21 +364,27 @@ impl Adapter for Claude {
     fn rewind(&self, spec: &Run, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         cleanup::rewind(spec, resume, cut)
     }
-    fn forking(&self) -> Option<&dyn Fork> {
-        Some(self)
-    }
     fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         cleanup::external(spec, resume)
     }
     fn scratch(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         cleanup::scratch_of(spec, resume)
     }
-    /// Its small model, by its family's name [D1029].
+    /// Its small model, by its family's name [D1029]: the one its id, an alias, names, else the
+    /// newest by name ("Haiku 5.5").
     fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
-        ModelInfo::of_family(models, "haiku").map(|m| m.id.clone())
+        let of = |m: &&ModelInfo| {
+            let (family, version) = super::model::versioned(&m.name)?;
+            (family.trim().eq_ignore_ascii_case("haiku")).then_some(version)
+        };
+        (models
+            .iter()
+            .find(|m| m.id.split('[').next() == Some("haiku")))
+        .or_else(|| models.iter().filter(|m| of(m).is_some()).max_by_key(of))
+        .map(|m| m.id.clone())
     }
-    fn glance(&self, models: &[ModelInfo]) -> Option<String> {
-        self.cheap(None, models)
+    fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+        self.cheap(current, models)
     }
 
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
@@ -404,6 +430,17 @@ impl Adapter for Claude {
         hooks::drive(input)
     }
 
+    fn looks(&self) -> &'static [&'static str] {
+        &["-v", "mcp list", "mcp get", "auth status", "plugin list"]
+    }
+
+    fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        commands::plugins(&super::setup::setup_home(spec, ".claude"))
+    }
+    // shortcut: its words, until its stream marks a server throttle apart.
+    fn throttled(&self, limit: &str) -> bool {
+        limit.contains("not your usage limit")
+    }
     fn user_rules(&self) -> Vec<PathBuf> {
         vec![
             shell_home("CLAUDE_CONFIG_DIR", ".claude").join("CLAUDE.md"),

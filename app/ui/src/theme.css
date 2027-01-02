@@ -1330,6 +1330,8 @@
 /* A part placed in another: a key hint on a button or in a tooltip. */
 @custom-variant in-button (:where([data-slot="button"]) &);
 @custom-variant in-tooltip (:where([data-slot="tooltip"]) &);
+/* The field in it has the keys. */
+@custom-variant has-typing (&:has(input:focus-visible));
 @custom-variant has-kbd (&:has([data-slot="kbd"]));
 /* The chat's reading column inside an element: its rows and the composer (the old app's thread-column). */
 @custom-variant reading-column (& .max-w-reading);
@@ -1774,9 +1776,66 @@
   animation-duration: var(--default-transition-duration);
 }
 
+/* The Plugins page: what is open under a row slides in from it, a small arrow at its row's picture. */
+@keyframes tray-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@utility tray-in {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: tray-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@utility notch-yours-2 {
+  inset-inline-start: calc(50% + 1.75rem);
+}
+@utility notch-2of2 {
+  inset-inline-start: calc(50% + 1.25rem);
+}
+@utility notch-2of3 {
+  inset-inline-start: calc(33.9% + 0.875rem);
+}
+@utility notch-3of3 {
+  inset-inline-start: calc(67.9% + 0.875rem);
+}
+/* A shelf is one column of Browse: its rows leave every other line for what opens under them. */
+@utility shelf-cell {
+  grid-area: attr(data-line type(<integer>)) / attr(data-column type(<integer>));
+}
+@utility shelf-line {
+  grid-row: attr(data-line type(<integer>));
+}
+/* A sheet's page: its own margin at both sides, the scroll bar's width counted in the end one. */
+@utility sheet-inset {
+  padding-inline: --spacing(4) calc(--spacing(4) - var(--spacing-scrollbar));
+  @container (min-width: 46rem) {
+    padding-inline: --spacing(11) calc(--spacing(11) - var(--spacing-scrollbar));
+  }
+}
+@utility mods-grid {
+  grid-template-columns: repeat(5, auto);
+}
+/* Rows that change place glide there (plugins-glide.ts). Only they are pictures: the page under them stays live, so a
+   click meanwhile still counts. */
+:root[data-glide] {
+  view-transition-name: none;
+  & [data-glides] {
+    view-transition-name: attr(data-glides type(<custom-ident>));
+  }
+  &::view-transition {
+    pointer-events: none;
+  }
+  &::view-transition-group(*) {
+    animation-duration: 420ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
 /* A sheet (dialog.tsx's SHEET_FRAME): Settings' pages on its glass, a group the rows' fill, not a card; no drag strip
    over the page, nothing for a scroll fade to fade into. Pull Requests' and Notes' cards are its rail and page, as
-   Extensions' (plugins-sheet). Always 80% of the window. */
+   the Plugins page's (plugins-sheet). Always 80% of the window. */
 @utility sheet-ground {
   && {
     width: 80vw;
@@ -2063,6 +2122,24 @@
     bottom: 0;
     height: 1px;
     background: var(--color-divider);
+  }
+}
+/* Settings › Behavior's two halves side by side: what is written over their switches meets on one line across. */
+@utility settings-pair {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  & > .settings-half {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+@utility settings-half {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  & [data-slot="settings-row"] > :last-child {
+    min-width: 0;
   }
 }
 @utility settings-rows-flush {

@@ -1,4 +1,4 @@
-// Settings › General, Notifications, Permissions, Git, Computer use, Browser and Brigadier Vault, matching the
+// Settings › General, Notifications, Behavior, Git, Computer use, Browser and Brigadier Vault, matching the
 // desktop's settings/{general,notifications,configuration,git,computer-use,browser,vault}.tsx.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
@@ -7,6 +7,7 @@ import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/comp
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
 import {
+  AGENT_LINKS,
   AGENT_TAB_CLEANUP,
   AGENTS_START_LINE,
   BROWSER_ROWS,
@@ -30,10 +31,13 @@ import {
   VAULT_ROWS,
   vaultLine,
   WINDOWS_COMPUTER_USE_ROWS,
+  withNotes,
 } from "../../../app/shared/settings";
+import { foundIn } from "../../../app/shared/settings-search";
 import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
-import { Cursor, Key, ShieldTerminal } from "../../../app/ui/src/icons";
+import { Cursor, Key } from "../../../app/ui/src/icons";
+import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
 import { FULL_ACCESS } from "../powers/Level";
 import { Live } from "../kit";
 import { color } from "../theme";
@@ -41,7 +45,9 @@ import { macNow } from "../link";
 import { computers } from "../mac/mac";
 import { forMac } from "../compose/state";
 import { isMac } from "../pair/pair";
-import { Choice, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
+import { Choice, LinkRow, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
+import { useProviders } from "./Providers";
+import type { Go } from "./Settings";
 import { change, keepSettings, onOff, readOrder, RECHECK_MS, settings } from "./state";
 
 const labelOf = (options: readonly { value: string; label: string }[], value: string) => options.find((each) => each.value === value)?.label ?? value;
@@ -101,6 +107,7 @@ export function General() {
   useEffect(() => void run(["awake", "lid"]).then((reply) => reply.ok && setLid(reply.lid)), [now?.awake, now?.awake_lid]);
   if (!now) return <Page title="General">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   const W = GENERAL_WORDS;
+  const levels = LEVEL_WORDS.map((each) => ({ value: each.level, label: each.label, hint: each.detail }));
   const setAwake = (value: string) =>
     ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, value), ["awake", value]), undefined, showSetting({ awake: value as Settings["awake"] }));
   return (
@@ -117,18 +124,16 @@ export function General() {
             onSave={(raw) => {
               const name = raw.trim();
               if (!name || name === profile.name) return;
-              ask("name", change("Your name", name, ["profile", "--name", name]), (r) => setProfile(r as { name: string }));
+              return ask("name", change("Your name", name, ["profile", "--name", name]), (r) => setProfile(r as { name: string }));
             }}
           />
         ) : null}
+        <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
+          <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => (v === "full" ? ask("default_level", { ...change(W.permission.label, labelOf(levels, v), ["settings", "default_level", v], FULL_ACCESS_WORDS.body), ...FULL_ACCESS, shown: "", note: "New chats start at Full access. Change it back here any time." }, keepSettings(macNow(), true)) : set("default_level", W.permission.label, v, labelOf(levels, v)))} />
+        </Row>
         <Row label={W.chatLayout.label} line={W.chatLayout.description} error={failed["chat-layout"]}>
           <Choice label={W.chatLayout.label} value={now.message_layout} options={CHAT_LAYOUTS} onChange={(mode) => {
             ask("chat-layout", change(W.chatLayout.label, labelOf(CHAT_LAYOUTS, mode), ["settings", "chat-layout", mode]), keepSettings(macNow(), true), showSetting(chatLayout(mode)));
-          }} />
-        </Row>
-        <Row label={W.a2ui.label} line={W.a2ui.description} error={failed.a2ui}>
-          <Toggle label={W.a2ui.label} on={now.a2ui !== false} onChange={(on) => {
-            ask("a2ui", change(W.a2ui.label, onOff(on), ["settings", "a2ui", String(on)]), keepSettings(macNow(), true), showSetting({ a2ui: on }));
           }} />
         </Row>
       </Section>
@@ -186,29 +191,31 @@ export function Notifications() {
   );
 }
 
-/** Permissions (formerly Configuration), matching desktop's settings/configuration.tsx. */
-export function Permissions() {
+/** Behavior (formerly Permissions), matching desktop's settings/configuration.tsx. */
+export function Behavior({ go }: { go: Go }) {
   const { now, retry } = useSettings();
-  const { ask, set, failed, sheet } = useSet();
-  if (!now) return <Page title="Permissions">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
+  const agents = useProviders().agents ?? [];
+  const { set, failed, sheet } = useSet();
+  if (!now) return <Page title="Behavior">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   const W = CONFIGURATION_WORDS;
-  const levels = LEVEL_WORDS.map((each) => ({ value: each.level, label: each.label, hint: each.detail }));
+  const row = (key: keyof typeof W) => (
+    <Row key={key} label={W[key].label} line={withNotes(key, W[key], agents).description} error={failed[key]}>
+      <Toggle label={W[key].label} on={now[key] ?? (key !== "memory" && key !== "account_connectors")} onChange={(on) => set(key, W[key].label, String(on), onOff(on))} />
+    </Row>
+  );
   return (
-    <Page title="Permissions" line={CONFIGURATION_LINE} hero={{ art: <ShieldTerminal width={44} height={44} color={color.foreground} /> }}>
+    <Page title="Behavior" line={CONFIGURATION_LINE} hero={{ art: <SettingsSlider width={44} height={44} color={color.foreground} /> }}>
       {retry}
       <Section>
-        <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
-          <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => (v === "full" ? ask("default_level", { ...change(W.permission.label, labelOf(levels, v), ["settings", "default_level", v], FULL_ACCESS_WORDS.body), ...FULL_ACCESS, shown: "", note: "New chats start at Full access. Change it back here any time." }, keepSettings(macNow(), true)) : set("default_level", W.permission.label, v, labelOf(levels, v)))} />
-        </Row>
-        <Row label={W.account_connectors.label} line={W.account_connectors.description} error={failed.account_connectors}>
-          <Toggle label={W.account_connectors.label} on={now.account_connectors} onChange={(on) => set("account_connectors", W.account_connectors.label, String(on), onOff(on))} />
-        </Row>
+        <TextSetting label="Rules for every agent" line="Every agent reads this" placeholder="Never push without asking me." multiline value={now.rules_text ?? ""} error={failed.rules_text} onSave={(v) => set("rules_text", "Rules for every agent", v, v || "None")} />
+        {(["global_rules", "reply_style", "a2ui"] as const).map(row)}
       </Section>
       <Section title={W.memory.section} aside={AGENTS_START_LINE}>
-        {(["global_rules", "project_rules", "memory", "user_hooks"] as const).map((key) => (
-          <Row key={key} label={W[key].label} line={W[key].description} error={failed[key]}>
-            <Toggle label={W[key].label} on={now[key]} onChange={(on) => set(key, W[key].label, String(on), onOff(on))} />
-          </Row>
+        {(["project_rules", "memory", "user_hooks", "account_connectors"] as const).map(row)}
+      </Section>
+      <Section title={AGENT_LINKS.title}>
+        {AGENT_LINKS.rows.map(({ page, label, row }) => (
+          <LinkRow key={row.label} label={row.label} line={foundIn(label, row)} onPress={() => go({ page, row: row.label })} />
         ))}
       </Section>
       {sheet}
