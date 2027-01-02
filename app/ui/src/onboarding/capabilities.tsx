@@ -74,13 +74,13 @@ export function CapabilitiesStep({ offline, onBack, onContinue }: { offline: boo
 
   const catalog = mods?.catalog ?? [];
   const enabledCount = catalog.filter((each) => canToggle(each) && each.on).length;
-  const hint = offline ? "Reconnecting…" : enabledCount > 0 ? `${enabledCount} on` : "You can change these any time in Plugins";
+  const hint = offline ? "Reconnecting…" : enabledCount > 0 ? `${enabledCount} on` : "You can change these any time in Add-ons";
 
   return (
     <div className="onboarding-step flex min-h-0 flex-1 flex-col">
       <StepHeader
         title="Supercharge your agents"
-        description="Turn on what you want now, and find everything later in Plugins."
+        description="Turn on what you want now, and find everything later in Add-ons."
       />
       <div className="mt-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-6">

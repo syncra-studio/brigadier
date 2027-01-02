@@ -8,9 +8,8 @@ import type { Found } from "./plugins-browse";
 import type { Draft } from "./plugins-dialogs";
 import { glide } from "./plugins-glide";
 import type { ModActions } from "./plugins-integrations";
-import type { Shown } from "./plugins-view";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
-import type { AgentPlugin, Item, Kind, Scope } from "../../../shared/plugins";
+import type { Addon, AgentPlugin, Group, Item, Kind, Scope } from "../../../shared/plugins";
 
 export type { Item, Kind, Scope } from "../../../shared/plugins";
 /** One of Browse's catalog, shipped with Brigadier [D566, D569]: a service (its server, and the skills that come with it) or a skill from a GitHub repo; `installed` the library's key for it. */
@@ -21,8 +20,7 @@ export type Entry = {
   line: string;
   about: string;
   maker: string;
-  /** The column of Browse it stands in. */
-  shelf: string;
+  group: Group;
   url?: string;
   website?: string;
   privacy?: string;
@@ -30,16 +28,26 @@ export type Entry = {
   app?: App;
   installed: string | null;
 };
-export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; plugins?: AgentPlugin[]; catalog?: { entries: Entry[] } };
+export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; plugins?: AgentPlugin[]; catalog?: { entries: Entry[] }; agents: { id: string; name: string }[]; addons: Addon[] };
+/** Where an add-on works and who may use it: every project or agent, new ones too, or only these. */
+export type Access = { scope: Scope; agents: string[] | null };
+export const EVERYWHERE: Access = { scope: { all: true }, agents: null };
+
+/** One file as Rust's `plugins show` says it: a skill's SKILL.md (`own` where the user added it). */
+export type Shown = { name: string; path: string; text: string; own?: boolean };
 
 /** A device sign-in's one-time code and the page it's entered on (GitHub's). */
 export type Device = { code: string; page: string };
 
 export type PluginActions = {
-  add: (draft: Draft & { on: true; scope: Scope }) => Promise<Plugins & { added?: string }>;
-  install: (id: string, scope: Scope, clientId?: string) => Promise<Plugins & { added?: string }>;
-  set: (key: string, change: { on?: boolean; scope?: Scope }) => Promise<Plugins>;
-  remove: (key: string) => Promise<Plugins>;
+  add: (draft: Draft & { on: true; scope: Scope; agents?: string[] | null }) => Promise<Plugins & { added?: string }>;
+  install: (id: string, scope: Scope, clientId?: string, agents?: string[] | null) => Promise<Plugins & { added?: string }>;
+  /** An add-on's, or with `part` only that part's. */
+  set: (key: string, change: { on?: boolean } & (Partial<Access> | { part: string })) => Promise<Plugins>;
+  /** An add-on, or one part of it. */
+  remove: (key: string, part?: string) => Promise<Plugins>;
+  /** Puts back what was removed, as it was. */
+  restore: (key: string, part?: string) => Promise<Plugins>;
   /** The library as Rust has it now; as last read, where it can't be. */
   read: () => Promise<Plugins>;
   refresh: () => Promise<unknown>;
@@ -78,38 +86,39 @@ const sendMods = (...args: string[]) =>
 /** Whether extension `id` is installed and turned on. */
 export const isModOn = (mods: readonly ModItem[], id: string): boolean => mods.some((each) => each.id === id && each.installed && each.on);
 
-/** Every extension, server and skill by name, for ⌘K: as last read, and read again as it opens. */
-export function useExtensionNames(): { mods: ModItem[]; items: Item[] } {
+/** Every add-on and what Brigadier brings by name, for ⌘K: as last read, and read again as it opens. */
+export function useExtensionNames(): { mods: ModItem[]; addons: Addon[] } {
   const online = useOnline();
   const [, reread] = useState(0);
   useEffect(() => {
     const again = () => reread((count) => count + 1);
     window.addEventListener("brigadier:voice-changed", again);
     if (online) {
-      // What can't be read keeps its last names; the Plugins page says why.
+      // What can't be read keeps its last names; the Add-ons page says why.
       send().then(again, () => {});
       run(["mods"]).then((page) => ((lastMods = page as ModsPageData), again()), () => {});
     }
     return () => window.removeEventListener("brigadier:voice-changed", again);
   }, [online]);
   const mods = lastMods ? [...lastMods.installed, ...lastMods.catalog] : [];
-  return { mods: [...new Map(mods.map((each) => [each.id, each])).values()], items: last?.items ?? [] };
+  return { mods: [...new Map(mods.map((each) => [each.id, each])).values()], addons: last?.addons.filter((each) => !each.removed) ?? [] };
 }
 
-/** What the Plugins page reads and does. */
+/** What the Add-ons page reads and does. */
 export function usePlugins() {
   const online = useOnline();
   const agents = useAgents().list;
   const [value, setValue] = useState<Plugins | null>(last);
   const [mods, setMods] = useState<ModsPageData | null>(lastMods);
   const [error, setError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!online) return;
     setError(null);
     send().then(setValue, (cause) => setError(errorText(cause)));
     run(["mods"]).then((page) => setMods((lastMods = page as ModsPageData)), () => {});
     send("sync").then(setValue).then(asked).then(setValue, () => {});
-  }, [online]);
+  }, [online, tries]);
   const downloading = mods?.installed.some((each) => each.status === "downloading");
   useEffect(() => {
     if (!online || !downloading) return;
@@ -121,12 +130,13 @@ export function usePlugins() {
     }, 500);
     return () => window.clearInterval(timer);
   }, [online, downloading]);
-  const marks = Object.fromEntries((agents ?? []).map((agent) => [agent.label, agent.mark]));
+  const marks = Object.fromEntries((agents ?? []).map((agent) => [agent.name, agent.mark]));
   const actions: PluginActions = {
     add: (draft) => send("add", JSON.stringify(draft)),
-    install: (id, scope, clientId = "") => send("install", id, JSON.stringify(scope), clientId),
+    install: (id, scope, clientId = "", agents = null) => send("install", id, JSON.stringify(scope), clientId, JSON.stringify(agents)),
     set: (key, change) => send("set", key, JSON.stringify(change)),
-    remove: (key) => send("remove", key).then((page) => (dropExtensionPin(key), page)),
+    remove: (key, part) => send("remove", key, ...(part ? [part] : [])),
+    restore: (key, part) => send("restore", key, ...(part ? [part] : [])),
     read: () => send().catch(() => last!),
     refresh: () => {
       void run(["mods"]).then((page) => setMods((lastMods = page as ModsPageData)), () => {});
@@ -159,5 +169,5 @@ export function usePlugins() {
     setMods(next);
     notifyVoice();
   };
-  return { value, mods, onMods, error, offline: !online, marks, actions, modActions };
+  return { value, mods, onMods, error, onRetry: () => setTries((last) => last + 1), offline: !online, marks, actions, modActions };
 }

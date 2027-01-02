@@ -1,5 +1,5 @@
 // Pinned places in the sidebar, kept by Rust across every project: app pages, web pages, single notes, sessions, a
-// session's tabs, live folders, Settings and Plugins pages and devices.
+// session's tabs, live folders, Settings and Add-ons pages and devices.
 
 import { store } from "./store";
 
@@ -24,7 +24,7 @@ export type Place = Pin extends infer Each ? (Each extends Pin ? Omit<Each, "id"
 export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: string }[] = [
   { page: "scheduled", label: "Scheduled", hash: "#scheduled" },
   { page: "notes", label: "Notes", hash: "#notes" },
-  { page: "extensions", label: "Plugins", hash: "#settings/plugins" },
+  { page: "extensions", label: "Add-ons", hash: "#settings/plugins" },
 ];
 
 /** Stable id for an app page's pin. */

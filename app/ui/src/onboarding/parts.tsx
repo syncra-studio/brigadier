@@ -14,7 +14,7 @@ import { ArrowLeft, ArrowRotateCw, Spinner } from "../icons";
 export type Step = "intro" | "name" | "agents" | "browser" | "git" | "projects" | "capabilities";
 export const NEW_STEPS: readonly Step[] = ["name", "agents"];
 export const STEPS: readonly Step[] = ["name", "agents", "browser", "git", "projects", "capabilities"];
-const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Choose your AI", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Plugins" };
+const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Choose your AI", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Add-ons" };
 
 export const MAC = navigator.userAgent.includes("Mac");
 export const HERE = MAC ? "this Mac" : "this computer";

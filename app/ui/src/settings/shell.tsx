@@ -16,12 +16,13 @@ import { PinMenuItem } from "../sidebar/pin-menu";
 import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
-import { pluginsAt, pluginsRoute, type Show, toBrowse } from "./plugins-nav";
+import { PluginsSettings } from "./plugins-page";
+import { pluginsAt, pluginsRoute, toBrowse } from "./plugins-nav";
 
 /*
  * Settings, a page in the main area as a space's settings are (settings-panel/store.ts has its address and the way out):
  * its breadcrumb on top, the page under it, and its nav (a search over every row, then the pages in their groups) in the
- * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Plugins'
+ * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Add-ons'
  * filters and rows have theirs under `#settings/plugins` (plugins-nav.tsx).
  */
 
@@ -37,13 +38,13 @@ const over: Record<string, (view: string) => void> = {
   vault: (view) => setVaultModal(view as VaultModal),
 };
 
-// Plugins' old Settings pages, now rows of its own.
+// Add-ons' old Settings pages, now rows of its own.
 const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" };
 /** The address `route` is at now. */
 export const settingsAt = (route: string): string => PREFIX + (MODS[route] ? pluginsRoute({ detail: MODS[route] }) : route);
 
 /**
- * Settings at `route`, or Plugins for `plugins`, with `view` over it: here, or in the front main window from a device's
+ * Settings at `route`, or Add-ons for `plugins`, with `view` over it: here, or in the front main window from a device's
  * window, or with `forward`.
  */
 export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
@@ -251,24 +252,20 @@ export function SettingsFrame({ list, children, ...crumbs }: ComponentProps<type
   );
 }
 
-/** Plugins' filter as its breadcrumb's last step. */
-const SHOW_STEPS: Record<Show, string | undefined> = { all: undefined, plugin: "Plugins only", skill: "Skills", server: "Servers" };
-
 /** Settings at `route`, filling the main area; `listed`: its list beside it. */
 export function AppSettings({ route, listed = false }: { route: string; listed?: boolean }) {
   const { id, label, component: Page } = settingsPage(route);
   const detail = route.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
   const { list: agents } = useAgents();
   const profiles = useProfiles();
-  const plugins = pluginsAt(route);
+  // Its own frame, and it stays as its filter and its open add-on change its address.
+  if (pluginsAt(route)) return <PluginsSettings route={route} list={listed && <SettingsNav current={route} />} />;
   // An agent's or a browser profile's own page, by its name.
-  const inside = plugins
-    ? SHOW_STEPS[plugins.show]
-    : id === "providers" ? agents?.find((each) => each.name === detail)?.label : id === "browser" ? profiles.find((each) => `profile/${each.id}` === detail)?.name : undefined;
+  const inside =
+    id === "providers" ? agents?.find((each) => each.name === detail)?.label : id === "browser" ? profiles.find((each) => `profile/${each.id}` === detail)?.name : undefined;
   return (
     <SettingsFrame title="Settings" steps={inside ? [{ name: label, onOpen: () => openSettings(id) }, { name: inside }] : [{ name: label }]} list={listed && <SettingsNav current={route} />}>
-      {/* Plugins stays as its filter and its open row change its address. */}
-      <Page key={plugins ? id : route} route={route} detail={detail} />
+      <Page key={route} route={route} detail={detail} />
     </SettingsFrame>
   );
 }

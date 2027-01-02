@@ -39,7 +39,7 @@ export type Offer = {
   /** `setup`: the task needs it, so the chat is marked as waiting. `suggestion`: it only fits, and marks nothing. */
   need: "setup" | "suggestion";
   title: string;
-  /** A server's or an extension's own logo, by what Settings › Plugins draws it from. */
+  /** A server's or an extension's own logo, by what Add-ons draws it from. */
   mark?: { kind: string; name: string; detail: string; logo?: string | null; icon?: string | null } | null;
   /** What needs it, or the agent's one line on why it helps here; empty when nobody knows. */
   why: string;

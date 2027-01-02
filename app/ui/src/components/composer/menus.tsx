@@ -212,8 +212,8 @@ export function ComposerMenuOption({ selected, disabled, className, ...props }: 
   );
 }
 
-/** The last row of the + and / menus, pinned under their list: Plugins, on Add [D138]. */
-export const BROWSE = <MenuRow icon={<Plus />} title="Browse and add" detail="Services, skills, MCP servers and extensions" />;
+/** The last row of the + and / menus, pinned under their list: Add-ons, on Add [D138]. */
+export const BROWSE = <MenuRow icon={<Plus />} title="Browse and add" detail="Plugins, skills and servers" />;
 export const browse = () => openExtensions("browse");
 export function BrowseFooter({ children }: { children: ReactNode }) {
   return (
