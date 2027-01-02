@@ -1,7 +1,7 @@
 //! The thread's open: started or resumed with the session's setup, then its skills listed.
 
 use super::{Shared, State, call, reply, say};
-use crate::adapters::{codex::archive, files};
+use crate::adapters::{codex::archive, codex::rules, files};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -14,7 +14,17 @@ const CHANGED: &str = "Your instructions have changed. These replace the ones th
 /// didn't take [D222].
 pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
     // Nor on one without the main login's rules: one of them may forbid what it would run.
-    let unruled = state.lock().unwrap().unruled.take();
+    // Of a rule file it can't read, Codex only warns, before it answers anything after `initialize`,
+    // and then follows none (codex-rs exec_policy.rs `load_exec_policy_with_warning`).
+    let main = Path::new(c["main"].as_str().unwrap_or(""));
+    let warned = std::mem::take(&mut state.lock().unwrap().warned);
+    let unruled = warned.iter().find_map(|p| {
+        let file = rules::shared(Path::new(p["path"].as_str()?), main)?;
+        let why = p["details"].as_str().unwrap_or("");
+        Some(format!(
+            "Codex can't read {file}, so it would follow none of your command rules. Fix that file, then send again. {why}"
+        ))
+    });
     let unshared = c["rules"].as_str().map(|e| {
         format!("Codex couldn't bring your main login's command rules to this account: {e}")
     });
@@ -99,21 +109,11 @@ fn back(state: &Shared, id: &str) -> bool {
         .is_ok()
 }
 
-/// A notice of the server's setup, no thread's: whether it's one. Of a rule file it can't read, Codex
-/// only warns, before it answers anything after `initialize`, and then follows none (codex-rs
-/// exec_policy.rs `load_exec_policy_with_warning`).
+/// A notice of the server's setup, no thread's: whether it's one.
 pub(super) fn heard(state: &Shared, st: &mut State, method: &str, p: &Value) -> bool {
     match method {
         "skills/changed" => skills(state),
-        "configWarning" => {
-            let file = p["path"].as_str().map(Path::new);
-            if let Some(file) = file.and_then(crate::adapters::codex::rules::shared) {
-                let why = p["details"].as_str().unwrap_or("");
-                st.unruled = Some(format!(
-                    "Codex can't read {file}, so it would follow none of your command rules. Fix that file, then send again. {why}"
-                ));
-            }
-        }
+        "configWarning" => st.warned.push(p.clone()),
         _ => return false,
     }
     true

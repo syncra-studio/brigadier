@@ -82,8 +82,8 @@ struct State {
     carrying: Vec<(String, Vec<(String, Value)>)>,
     /// The last `turn/start` settings (model, effort, tier, policy, cwd), kept for missed steers.
     last_turn: Value,
-    /// Why Codex follows none of the user's command rules, if it said so (open.rs).
-    unruled: Option<String>,
+    /// What Codex warned of in its files: a rule file among them stops the open (open.rs).
+    warned: Vec<Value>,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -131,7 +131,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         missed: vec![],
         carrying: vec![],
         last_turn: Value::Null,
-        unruled: None,
+        warned: vec![],
     }));
     let st = state.clone();
     thread::spawn(move || {
