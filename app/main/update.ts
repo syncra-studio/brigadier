@@ -351,7 +351,10 @@ export function serveUpdates(dataDir: string): void {
       write("error")(error.stack ?? error.message);
       if (!restarting || !ready) return;
       restarting = false;
-      restartError = firstLine(error);
+      // On Linux pkexec asks for the password, and ends with 126 when its box is closed.
+      restartError = /^Command pkexec exited with code 126$/.test(error.message)
+        ? "The update needs your password to install. Try again when you're ready"
+        : firstLine(error);
       tell();
       setStatus({ state: "ready", version: ready, error: restartError });
     });
