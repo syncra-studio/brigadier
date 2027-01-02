@@ -19,6 +19,10 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+/// One file a platform, each naming its newest release (antigravity.google/cli/install.sh).
+const MANIFESTS: &str =
+    "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests";
+
 pub struct Antigravity;
 
 impl Adapter for Antigravity {
@@ -74,6 +78,19 @@ impl Adapter for Antigravity {
 
     fn update(&self, _: Option<&Path>) -> Option<&'static [&'static str]> {
         Some(&["update"])
+    }
+
+    /// From the file its own installer and updater read.
+    fn latest(&self) -> Option<String> {
+        let os = match std::env::consts::OS {
+            "macos" => "darwin",
+            os => os,
+        };
+        let arch = match std::env::consts::ARCH {
+            "aarch64" => "arm64",
+            _ => "amd64",
+        };
+        crate::version::published(&format!("{MANIFESTS}/{os}_{arch}.json"), "version")
     }
 
     fn mark(&self) -> Option<&'static str> {

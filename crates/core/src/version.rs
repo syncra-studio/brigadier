@@ -10,44 +10,46 @@ use std::time::{Duration, Instant};
 
 /// The most an agent's `--version` may take: a send or switch asks it before a renewal.
 const VERSION_SECS: u64 = 10;
-const NPM_OK_TTL: Duration = Duration::from_secs(15 * 60);
-const NPM_MISS_TTL: Duration = Duration::from_secs(60);
+const OK_TTL: Duration = Duration::from_secs(15 * 60);
+const MISS_TTL: Duration = Duration::from_secs(60);
 
 type Stamp = (PathBuf, u64, std::time::SystemTime);
-type NpmCache = HashMap<(String, String), (Instant, Option<String>)>;
+type PublishedCache = HashMap<(String, String), (Instant, Option<String>)>;
 type CliCache = HashMap<(String, String), String>;
 static MEMORY: OnceLock<Mutex<HashMap<Stamp, String>>> = OnceLock::new();
-static NPM_LATEST: OnceLock<Mutex<NpmCache>> = OnceLock::new();
+static PUBLISHED: OnceLock<Mutex<PublishedCache>> = OnceLock::new();
 static CLI_VER: OnceLock<Mutex<CliCache>> = OnceLock::new();
 
-/// Cached npm dist-tag lookup: avoids spawning `curl` to `registry.npmjs.org` on every agent check.
+/// The version npm's `tag` of `package` names.
 pub fn npm_latest(package: &str, tag: &str) -> Option<String> {
-    let key = (package.to_string(), tag.to_string());
-    let cache = NPM_LATEST.get_or_init(Default::default);
-    if let Some((at, ver)) = cache.lock().unwrap().get(&key) {
-        let ttl = if ver.is_some() {
-            NPM_OK_TTL
-        } else {
-            NPM_MISS_TTL
-        };
+    let url = format!("https://registry.npmjs.org/-/package/{package}/dist-tags");
+    published(&url, tag)
+}
+
+/// The newest version the JSON at `url` names under `key`, cached: an agent check is no reason to
+/// spawn `curl` again.
+pub fn published(url: &str, key: &str) -> Option<String> {
+    let asked = (url.to_string(), key.to_string());
+    let cache = PUBLISHED.get_or_init(Default::default);
+    if let Some((at, ver)) = cache.lock().unwrap().get(&asked) {
+        let ttl = if ver.is_some() { OK_TTL } else { MISS_TTL };
         if at.elapsed() < ttl {
             return ver.clone();
         }
     }
-    let url = format!("https://registry.npmjs.org/-/package/{package}/dist-tags");
     let found = adapters::setup::find("curl", &[]).and_then(|curl| {
         let mut command = std::process::Command::new(curl);
-        command.args(["-sSfL", "--max-time", "5", &url]);
+        command.args(["-sSfL", "--max-time", "5", url]);
         let out = system::run(&mut command, 8)
             .ok()
             .filter(|o| o.status.success())?;
-        let tags: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-        tags[tag].as_str().map(String::from)
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+        json[key].as_str().map(String::from)
     });
     cache
         .lock()
         .unwrap()
-        .insert(key, (Instant::now(), found.clone()));
+        .insert(asked, (Instant::now(), found.clone()));
     found
 }
 

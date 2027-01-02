@@ -346,6 +346,17 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
         if a.accounts().is_some() {
             out["account"] = account.as_str().into();
         }
+        // A failed check offers the update too: being too old can be why it failed.
+        let version = match &checked {
+            Ok(c) => c.version.clone(),
+            Err(_) => setup::version(&exe, cwd).unwrap_or_default(),
+        };
+        let newer = latest
+            .as_deref()
+            .is_some_and(|l| system::newer(l, &version));
+        out["outdated"] = newer.into();
+        out["latest"] = latest.into();
+        out["version"] = version.into();
         match checked {
             Ok(c) => {
                 let usable = brigadier_core::account::check_usable(a, &account, &c);
@@ -354,12 +365,6 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                     .collect();
                 crate::settings::older_off(data, a.name(), &older)?;
                 out["models_off"] = crate::settings::models_off(data, a.name()).into();
-                let newer = latest
-                    .as_deref()
-                    .is_some_and(|l| system::newer(l, &c.version));
-                out["outdated"] = newer.into();
-                out["latest"] = latest.into();
-                out["version"] = c.version.into();
                 out["signed_in"] = c.signed_in.into();
                 if chosen.is_some() {
                     out["account_usable"] = usable.into();
