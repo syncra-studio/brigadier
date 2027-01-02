@@ -5,38 +5,7 @@ use crate::{control, owner};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::io;
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-fn now_ns() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos())
-}
-
-/// Signals any in-flight hand-off helper to cancel before Stop waits on `queue.lock`.
-/// Writes `<ts> active` while Stop runs and `<ts>` on drop so fast Stops (< 50 ms) are never missed.
-struct HelperCancel(Option<PathBuf>);
-impl HelperCancel {
-    fn arm(dir: &Path) -> Self {
-        if !dir.join("session.json").is_file() {
-            return Self(None);
-        }
-        let body = format!("{} active\n", now_ns());
-        let _ = core::write_atomic(&dir.join("helper-cancel"), body.as_bytes());
-        Self(Some(dir.to_path_buf()))
-    }
-}
-impl Drop for HelperCancel {
-    fn drop(&mut self) {
-        if let Some(dir) = self.0.take()
-            && dir.join("session.json").is_file()
-        {
-            let body = format!("{}\n", now_ns());
-            let _ = core::write_atomic(&dir.join("helper-cancel"), body.as_bytes());
-        }
-    }
-}
+use std::path::Path;
 
 /// Stop [D159]: the queue is paused first, so nothing goes on while the turn ends, and stays paused
 /// if anything waits, including what was added during the Stop. Then the agent's own stop, and the
@@ -47,7 +16,6 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
     // turn end, then answers Stopped; a worker's Pause and End too, not only the strip's Stop [D907].
     crate::computer::pause(id, true);
     let dir = core::session_dir(data, id);
-    let _helper_cancel = HelperCancel::arm(&dir);
     let mut mine = 0;
     change(&dir, |q| {
         q.stops += 1;
@@ -91,7 +59,7 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
 
 /// A chat waiting to carry on by itself, its host gone: at its usage limit, or after its host
 /// died of what nobody chose [D58].
-fn waits(data: &Path, id: &str) -> bool {
+pub(crate) fn waits(data: &Path, id: &str) -> bool {
     let Ok(spec) = core::load(data, id) else {
         return false;
     };

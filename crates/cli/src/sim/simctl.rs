@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 pub(super) struct Device {
     pub udid: String,
     pub name: String,
+    /// simctl's device type (`….iPhone-18-Pro`), whatever its name; none for Android.
+    pub model: String,
     /// "iOS 27.2", "Android 36".
     pub os: String,
     pub booted: bool,
@@ -90,6 +92,7 @@ pub(super) fn devices() -> Result<Vec<Device>, String> {
             all.push(Device {
                 udid: d["udid"].as_str().unwrap_or("").into(),
                 name: d["name"].as_str().unwrap_or("").into(),
+                model: d["deviceTypeIdentifier"].as_str().unwrap_or("").into(),
                 os: os.clone(),
                 booted: d["state"] == "Booted",
                 booting: d["state"] == "Booting",
@@ -466,10 +469,7 @@ fn scheme(url: &str) -> Result<String, String> {
 
 fn declares(types: &Value, scheme: &str) -> bool {
     types.as_array().into_iter().flatten().any(|kind| {
-        kind["CFBundleURLSchemes"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        (kind["CFBundleURLSchemes"].as_array().into_iter().flatten())
             .any(|s| s.as_str().is_some_and(|s| s.eq_ignore_ascii_case(scheme)))
     })
 }

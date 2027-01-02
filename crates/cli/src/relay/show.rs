@@ -45,7 +45,9 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
         Some((path, line)) if line.parse::<u32>().is_ok() => (path, line),
         _ => (what, "-"),
     };
-    if what.is_empty() || !web && (what.contains("://") || path.contains(':')) {
+    // A drive's colon (`C:\x.png`) names no scheme.
+    let scheme = path.contains(':') && !Path::new(path).is_absolute();
+    if what.is_empty() || !web && (what.contains("://") || scheme) {
         return refuse(format!(
             "Only a file of your checkout (path[:line]) or an http(s) address can be shown, not {what:?}. To show an .html file rendered, serve it and show its address."
         ));

@@ -189,9 +189,8 @@ pub(super) fn pass(stream: &super::link::Stream, frame: &Value) -> bool {
             v.paid = v.paid.max(now + Duration::from_millis(500));
             let when = v.paid;
             let id = id.to_string();
-            // bridge::open reserves the high bit for a remote connection.
             // Never wait on a device helper under STATE.
-            let conn = 1 << 63 | n;
+            let conn = super::bridge::conn_id(n);
             let _ = std::thread::Builder::new().spawn(move || {
                 std::thread::sleep(when.saturating_duration_since(Instant::now()));
                 if weak.upgrade().is_some() {

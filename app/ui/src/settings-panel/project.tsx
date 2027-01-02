@@ -27,14 +27,14 @@ import { useSettings } from "../settings/api";
 import { SpaceMark } from "../sidebar/space-mark";
 import { moveProject, useSpaces } from "../sidebar/spaces";
 import { fileManager } from "../../../shared/files";
-import { followWords, githubWords, loginOf, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
+import { allowedWords, followWords, githubWords, loginOf, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { plural } from "../../../shared/words";
 import { CARD, Columns, Crumbs, Failed, Login, NameField, Profile, Remove, Row, Title, useFolders, useSave, useTyped } from "./parts";
 import { movedTo, openSpace } from "./store";
 
 /*
  * A project's page: its icon and name, then the scripts each new worktree is given, where they have room; beside them
- * how its new chats start, where it lives, who it works as and its secret files.
+ * how its new chats start, where it lives, who it works as, its secret files and what was allowed.
  */
 
 type Save = (field: string, change: Partial<Project>, args: string[]) => void;
@@ -184,6 +184,38 @@ function PrefixRow({ project, save }: Part) {
   );
 }
 
+/** One kept entry, with its way out. */
+function Kept({ text, onRemove }: { text: string; onRemove: () => void }) {
+  return (
+    <div className="flex h-10 items-center gap-2 ps-3.5 pe-2 font-mono text-xs">
+      <span title={text} className="min-w-0 flex-1 truncate">
+        {text}
+      </span>
+      <TooltipIconButton tooltip={`Remove ${text}`} size="icon-xs" onClick={onRemove}>
+        <X />
+      </TooltipIconButton>
+    </div>
+  );
+}
+
+/** What the user allowed here from a card, each with its way back; an entry asks again from the next step on. */
+function AllowedHere({ project, save }: Part) {
+  const { label, line, none } = PROJECT_WORDS.allowed;
+  const all = project.allowed ?? [];
+  return (
+    <section data-field="allowed" className="mt-5">
+      <Title title={line}>{label}</Title>
+      <div className={CARD}>
+        {all.length === 0 && <p className="px-3.5 py-2.5 text-xs text-muted-foreground">{none}</p>}
+        {all.map((each) => (
+          <Kept key={each.id} text={allowedWords(project, each)} onRemove={() => save("allowed", { allowed: all.filter((of) => of !== each) }, ["--disallow", each.id])} />
+        ))}
+      </div>
+      <Failed field="allowed" className="pt-2" />
+    </section>
+  );
+}
+
 function Secrets({ project, save }: Part) {
   const { label, line, placeholder } = PROJECT_WORDS.secrets;
   const [text, setText] = useState("");
@@ -198,14 +230,7 @@ function Secrets({ project, save }: Part) {
       <Title title={line}>{label}</Title>
       <div className={CARD}>
         {project.include.map((each) => (
-          <div key={each} className="flex h-10 items-center gap-2 ps-3.5 pe-2 font-mono text-xs">
-            <span title={each} className="min-w-0 flex-1 truncate">
-              {each}
-            </span>
-            <TooltipIconButton tooltip={`Remove ${each}`} size="icon-xs" onClick={() => keep(project.include.filter((of) => of !== each))}>
-              <X />
-            </TooltipIconButton>
-          </div>
+          <Kept key={each} text={each} onRemove={() => keep(project.include.filter((of) => of !== each))} />
         ))}
         <form className="flex h-11 items-center gap-2 px-2" onSubmit={(event) => (event.preventDefault(), add())}>
           <Input aria-label="Secret file" placeholder={placeholder} spellCheck={false} value={text} onChange={(event) => setText(event.currentTarget.value)} />
@@ -318,6 +343,7 @@ export function ProjectPage({ project }: { project: Project }) {
             </div>
           </section>
           <Secrets project={project} save={save} />
+          <AllowedHere project={project} save={save} />
           <div className="mt-auto flex min-w-0 items-center gap-2 pt-3">
             <Remove disabled={Boolean(busy)} title={PROJECT_WORDS.remove.line(several)} onClick={() => void openRemoveProject(project.id)}>
               <Trash />

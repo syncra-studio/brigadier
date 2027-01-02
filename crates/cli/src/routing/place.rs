@@ -168,6 +168,27 @@ pub(super) fn signed_out(v: &Value, u: &Value, a: &dyn adapters::Adapter, base: 
         })
 }
 
+/// Of `ids`, the account with room by `has`: `base` while it has some, as work moves only at a
+/// limit, as Settings words it [D51]; else the one whose shortest window resets soonest, with its
+/// quota. None has: the soonest reset.
+fn best(
+    ids: Vec<String>,
+    base: &str,
+    has: impl Fn(&str) -> Result<(Value, (u64, u32)), Option<u64>>,
+) -> Result<(String, Value), Option<u64>> {
+    let (mut soonest, mut with_room) = (None::<u64>, vec![]);
+    for id in ids {
+        match has(&id) {
+            Ok((quota, rank)) => with_room.push((id, rank, quota)),
+            Err(at) => soonest = soonest.into_iter().chain(at).min(),
+        }
+    }
+    with_room.sort_by_key(|r| r.1);
+    let at = with_room.iter().position(|r| r.0 == base).unwrap_or(0);
+    let (id, _, quota) = with_room.into_iter().nth(at).ok_or(soonest)?;
+    Ok((id, quota))
+}
+
 /// Read-only `place` over a `Snapshot`, doing zero disk I/O per job entry.
 pub(super) fn place_in(
     snap: &Snapshot,
@@ -184,25 +205,15 @@ pub(super) fn place_in(
         .filter(|id| auto || id == base)
         .filter(|id| usage::usable_in(&snap.usage, name, id).unwrap_or(true))
         .collect();
-    let mut soonest: Option<u64> = None;
-    let mut with_room = vec![];
-    for id in ids {
-        let key = format!("{name}/{id}");
-        let n = if auto {
-            snap.reservations[&key].as_array().map_or(0, Vec::len) as u32
-        } else {
-            0
-        };
-        let (v, u) = (&snap.accounts, &snap.usage);
-        match room_in(v, u, name, &id, model, local, n, snap.now) {
-            Ok((_, rank)) => with_room.push((id, rank)),
-            Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
-        }
-    }
-    with_room.sort_by_key(|r| r.1);
-    let first = with_room.first().ok_or(soonest)?;
-    let kept = with_room.iter().find(|r| r.0 == base);
-    Ok(kept.unwrap_or(first).0.clone())
+    let held = |id: &str| match auto {
+        true => snap.reservations[format!("{name}/{id}")]
+            .as_array()
+            .map_or(0, Vec::len) as u32,
+        false => 0,
+    };
+    let (v, u) = (&snap.accounts, &snap.usage);
+    let has = |id: &str| room_in(v, u, name, id, model, local, held(id), snap.now);
+    best(ids, base, has).map(|(id, _)| id)
 }
 
 /// Where `model` of `agent` runs [D2040, D51], under the caller's lock: `base` alone unless work
@@ -243,28 +254,19 @@ pub(super) fn place(
                     .unwrap_or_else(|| !ask || accounts::usable(&accounts::check(a, data, id, cwd)))
         })
         .collect();
-    let mut soonest: Option<u64> = None;
-    let mut with_room = vec![];
-    for id in ids {
-        let key = format!("{name}/{id}");
-        // Not its own: an answer tried again, or a move, replaces it below.
-        let n = if auto {
-            (held[&key].as_array().into_iter().flatten())
-                .filter(|r| r["wid"] != wid)
-                .count()
-        } else {
-            0
-        } as u32;
-        match room_in(&v, &u, name, &id, model, local, n, now) {
-            Ok((quota, rank)) => with_room.push((id, rank, quota)),
-            Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
-        }
-    }
-    with_room.sort_by_key(|r| r.1);
-    let first = with_room.first().ok_or(soonest)?;
-    // `base` while it has room: work moves only at a limit, as Settings words it [D51].
-    let kept = with_room.iter().find(|r| r.0 == base);
-    let (id, _, quota) = kept.unwrap_or(first).clone();
+    // Not its own: an answer tried again, or a move, replaces it below.
+    let others = |id: &str| match auto {
+        true => (held[format!("{name}/{id}")]
+            .as_array()
+            .into_iter()
+            .flatten())
+        .filter(|r| r["wid"] != wid)
+        .count() as u32,
+        false => 0,
+    };
+    let (id, quota) = best(ids, base, |id| {
+        room_in(&v, &u, name, id, model, local, others(id), now)
+    })?;
     if auto && !wid.is_empty() {
         // One per worker: an answer tried again, or a move, replaces its last.
         for list in held

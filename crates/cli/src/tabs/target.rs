@@ -21,7 +21,7 @@ pub(crate) fn relative(data: &Path, id: &str, target: String) -> io::Result<Stri
     .zip(path.file_name())
     .map_or_else(|| path.to_path_buf(), |(dir, name)| dir.join(name));
     match real.strip_prefix(&root) {
-        Ok(rel) => Ok(rel.to_string_lossy().into_owned()),
+        Ok(rel) => Ok(crate::mention::slashes(rel.to_string_lossy().into_owned())),
         Err(_) => Err(io::Error::other(format!(
             "{target} isn't in this session's checkout"
         ))),

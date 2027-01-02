@@ -208,9 +208,8 @@ function keyOf(place: Place): string | null {
   // Any page of a pull request is it.
   if (peek) return isPrUrl(peek.url) ? `pr:${peek.url.replace(/(\/(?:pull|pull-requests|merge_requests)\/\d+).*$/, "$1")}` : null;
   const settings = viewAt(hash);
-  const extension = settings?.kind === "settings" ? pluginsAt(settings.id) : null;
-  // An item's key, else one of its lists.
-  if (extension !== null) return extension.includes(":") ? `extension:${extension}` : "page:extensions";
+  const plugins = settings?.kind === "settings" ? pluginsAt(settings.id) : null;
+  if (plugins) return plugins.detail === null ? "page:extensions" : `extension:${plugins.detail}`;
   if (settings?.kind === "settings") return /^providers\/./.test(settings.id) ? `agent:${decodeURIComponent(settings.id.slice("providers/".length))}` : `settings:${settingsPage(settings.id).id}`;
   const owner = ownerOf(place);
   if (owner === null || tab === undefined) return null;

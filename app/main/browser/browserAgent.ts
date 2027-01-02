@@ -12,7 +12,7 @@ import { clickHere, dragTo, keyEvents, mouse, type Press } from "./browserAgentI
 import { AGENT_WORLD, captureClipped, EDIT_LISTENERS, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
 import { forgetRequests, hearRequests, look, type LookCall } from "./browserAgentRequests";
 import { evalOnPage } from "./browserDevtoolsEval";
-import { fillSecretInPage, type FillSecretCall } from "./browserFillSecret";
+import { fillSecretInPage, originsOf, type FillSecretCall } from "./browserFillSecret";
 import { answerDialogs, dialogsCount, dialogsSaid, setAnswers, showDialogs, watchDialogs, type Answers } from "./browserAgentDialogs";
 import { shownTitle, shownUrl } from "./browserShownUrl";
 import { stopOf } from "./browserSignIn";
@@ -339,6 +339,7 @@ type Call =
   | { call: "requests"; guest: number; since: number; until: number; startUntil: number }
   | { call: "capture"; guest: number; full?: boolean; ref?: string; mayScroll?: boolean }
   | { call: "signInStop"; guest: number }
+  | { call: "origins"; guest: number }
   | FillSecretCall;
 
 /** The script's kinds that tell what can be clicked. */
@@ -469,6 +470,8 @@ async function dispatchAgent(event: Electron.IpcMainInvokeEvent, guest: WebConte
         return pagePicture(guest, { full: call.full, ref: call.ref, mayScroll: call.mayScroll });
       case "signInStop":
         return stopOf(guest);
+      case "origins":
+        return originsOf(guest);
       case "fillSecret":
         return fillSecretInPage(guest, call, (target) =>
           acting(target, async () => {

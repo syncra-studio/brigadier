@@ -1,4 +1,5 @@
-// A page's address and title as an agent sees them.
+// A page's address and title as an agent sees them, here first: a page's script and a request's text need the rule where
+// they run. Rust has the last say on what an agent hears (crates/core message/context/shown.rs, the same names).
 
 /**
  * An address as an agent sees it: what a query's or a fragment's sensitive names hold stays out. `query` false keeps
@@ -22,6 +23,7 @@ export function shownUrl(url: string, query = true): string {
       /sess(ion)?_?(id|key|state)$/,
       /^code$|(^|_)(auth|authorization|access|device|user|login|email|sms|mfa|2fa|one_?time|verif(y|ication)|confirm(ation)?|reset|invite|recovery|backup|security)_?code$/,
       /^key$|(^|_)(api|access|private|secret|security|signing|encryption|license|reset|activation)_?key(_?id)?$/,
+      /(^|_)(sig|signature|credential|ticket)(_|$)/,
     ].some((each) => each.test(words));
   };
   const most = 300;
@@ -33,7 +35,7 @@ export function shownUrl(url: string, query = true): string {
       parsed.password = "";
     }
     for (const name of Array.from(parsed.searchParams.keys())) {
-      if (sensitive(name)) parsed.searchParams.set(name, "(hidden)");
+      if (sensitive(name) || parsed.searchParams.get(name)?.startsWith("eyJ")) parsed.searchParams.set(name, "(hidden)");
     }
     // A sign-in's answer (#access_token=…), or a route with a query of its own (#/callback?code=…).
     if (parsed.hash) parsed.hash = parsed.hash.replace(/([^#?&=]+)=[^&]*/g, (pair, name: string) => (sensitive(name) ? `${name}=(hidden)` : pair));

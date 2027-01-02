@@ -1,11 +1,9 @@
-//! Servers a chat reaches through an agent CLI's own sign-in, in `brigadier mcp` [D60, D27]: an
-//! account's connectors its CLI holds by itself (its web account's), a server only an agent can load
-//! (legacy SSE, a `${VAR}` it expands), and a library server Brigadier holds no sign-in for, which
-//! goes through whichever agent holds one (`through.rs`) [D37]. Each `tools` or `call` is that
-//! CLI's direct call (Codex's apps), else a cheap helper child on that account (claude.ai's
-//! connectors), which has that server's tools and ToolSearch alone, started as a skill run is.
+//! The connectors of the user's agent accounts, in `brigadier mcp` [D60]: those an agent's CLI holds
+//! by itself for its account (its web account's), which no other client can reach. Each `tools` or
+//! `call` is that CLI's direct call (Codex's apps), else a cheap helper child on that account
+//! (claude.ai's connectors), which has that server's tools and ToolSearch alone, started as a skill
+//! run is.
 
-use super::through;
 use brigadier_core::adapters::{self, Adapter};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -31,12 +29,7 @@ pub(super) struct Listed {
 /// The most a direct call waits for its server's answer.
 const CALL: Duration = Duration::from_secs(60);
 
-/// The agents whose CLI runs a helper turn for a call.
-pub(super) fn helpers() -> impl Iterator<Item = &'static dyn Adapter> {
-    reaching().filter(|a| a.reach().is_some_and(|r| r.helper().is_some()))
-}
-
-/// The agents whose CLI reaches a server or connector for a call, by a helper turn or directly.
+/// The agents whose CLI reaches a connector for a call, by a helper turn or directly.
 fn reaching() -> impl Iterator<Item = &'static dyn Adapter> {
     (adapters::all().into_iter()).filter(|a| a.reach().is_some())
 }
@@ -95,8 +88,8 @@ pub fn changes(data: &Path, me: &str, agent: &str, account: &str) -> Value {
 pub(super) fn own(runs: &[core::Run], a: &dyn Adapter, folder: &Path) -> Vec<Value> {
     let on = |s: &&core::Run| s.backend == a.name() && s.account.is_some();
     match runs.iter().find(on) {
-        Some(s) => a.mcp_profile(s, Some(folder)),
-        None => a.mcp_servers(folder),
+        Some(s) => a.mcp_servers(s, folder),
+        None => a.mcp_servers(&core::Run::own_login(&core::Spec::default()), folder),
     }
 }
 
@@ -129,12 +122,12 @@ pub(super) fn listed(data: &Path, me: &str, on: On) -> Listed {
     all
 }
 
-/// `mcp tools <server> [<tool>]` and `mcp call <server> <tool> ['<json>']` for a server reached
-/// through an agent's sign-in; None for any other server or command.
+/// `mcp tools <server> [<tool>]` and `mcp call <server> <tool> ['<json>']` for a connector of `all`; None for any other server or command.
 pub fn run(
     data: &Path,
     me: &str,
     args: &[String],
+    all: &[Value],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Option<Value> {
@@ -146,8 +139,7 @@ pub fn run(
         ["call", s, tool, rest @ ..] if rest.len() <= 1 => (*s, Some(*tool), Some(rest.first())),
         _ => return None,
     };
-    let (all, cwd, _) = super::servers(data, me, None);
-    let server = super::named(&all, s).filter(|c| c["connector"] == true)?;
+    let server = super::named(all, s).filter(|c| c["connector"] == true)?;
     let args = match rest {
         None => json!({}),
         Some(given) => {
@@ -160,47 +152,16 @@ pub fn run(
             given
         }
     };
-    let kept = picked(data, me, server);
-    let (agent, account, name) = match server["through"] == true {
-        true if kept.is_some() => kept?,
-        true => {
-            let way = match through::pick(data, &cwd.display().to_string(), server) {
-                Ok(w) => w,
-                Err(line) => {
-                    let error = format!("{line} {}", through::asks(server));
-                    return Some(json!({"ok": false, "error": error}));
-                }
-            };
-            // Its caller stopped while the sign-ins were checked: nothing starts for it.
-            if !here() {
-                return Some(json!({"ok": false, "error": "Stopped before this call started."}));
-            }
-            if way.agent.reach().is_some_and(|r| r.helper().is_none()) {
-                let by = through::through(&way);
-                let given = rest.map(|_| &args);
-                return Some(direct(way.agent, &way.spec, &way.name, tool, given, s, &by));
-            }
-            let pick = json!({"agent": way.agent.name(), "account": way.account, "name": way.name});
-            let _ = std::fs::write(pick_file(data, me, server), pick.to_string());
-            (way.agent.name(), Some(way.account), way.name)
-        }
-        false => {
-            let (via, name) = (
-                adapters::get(server["via"].as_str()?)?,
-                server["name"].as_str()?,
-            );
-            // An account's own app its CLI calls directly, on the account `listed` read it from.
-            if via.reach().is_some_and(|r| r.helper().is_none()) {
-                let spec = core::load(data, me).ok();
-                let runs = runs(data, spec.as_ref(), None);
-                let run = runs.into_iter().skip(1).find(|r| r.backend == via.name());
-                let given = rest.map(|_| &args);
-                let run = run.unwrap_or_else(|| core::Run::own_login(&core::Spec::default()));
-                return Some(direct(via, &run, name, tool, given, s, via.label()));
-            }
-            (via.name(), None, name.into())
-        }
-    };
+    let via = adapters::get(server["via"].as_str()?)?;
+    let name = server["name"].as_str()?;
+    // An account's own app its CLI calls directly, on the account `listed` read it from.
+    if via.reach().is_some_and(|r| r.helper().is_none()) {
+        let spec = core::load(data, me).ok();
+        let runs = runs(data, spec.as_ref(), None);
+        let run = runs.into_iter().skip(1).find(|r| r.backend == via.name());
+        let run = run.unwrap_or_else(|| core::Run::own_login(&core::Spec::default()));
+        return Some(direct(via, &run, name, tool, rest.map(|_| &args), s));
+    }
     let ask = match (tool, rest) {
         (Some(t), None) => format!(
             "Reply with the name, description and input schema of the {name} connector's tool {t}, nothing else. Search for it first if your tools defer it."
@@ -214,18 +175,12 @@ pub fn run(
     };
     let call = rest.is_some();
     let mut v =
-        crate::workers::skill::connector(data, me, agent, account, (&name, call), &ask, rows, here);
+        crate::workers::skill::connector(data, me, via.name(), (name, call), &ask, rows, here);
     let label = crate::plugins::label(server);
-    // An account's own connector is signed in to in its agent, a library one on its page [D72].
-    let via =
-        (server["via"].as_str()).and_then(|v| crate::accounts::agents().find(|a| a.name() == v));
-    let fix = via.map_or(
-        format!("`brigadier offer mcp \"{label}\" --why \"…\"` asks the user to sign in"),
-        |a| format!("the user checks its sign-in in {}", a.label()),
-    );
+    let fix = format!("the user checks its sign-in in {}", via.label());
     let tool = tool.unwrap_or("");
     let row = v.as_object_mut().and_then(|o| o.remove("row"));
-    let out = match (v["stopped"].as_u64(), row) {
+    Some(match (v["stopped"].as_u64(), row) {
         (Some(secs), _) => json!({"ok": false, "error": format!(
             "{label} didn't answer within {secs} s, so the call was stopped. Try again; if it stays so, {fix}."
         )}),
@@ -242,16 +197,10 @@ pub fn run(
             "{label} didn't run {tool}: its connector didn't connect for the agent. Try again; if it stays so, {fix}."
         )}),
         _ => v,
-    };
-    // A call that didn't go well checks the sign-in again next time.
-    if out["ok"] != true {
-        let _ = std::fs::remove_file(pick_file(data, me, server));
-    }
-    Some(out)
+    })
 }
 
-/// `agent`'s direct call of `name` on `spec`'s account, no model turn; `s` as the caller named it,
-/// reached through `by`.
+/// `agent`'s direct call of `name` on `spec`'s account, no model turn; `s` as the caller named it.
 fn direct(
     agent: &dyn Adapter,
     spec: &core::Run,
@@ -259,38 +208,12 @@ fn direct(
     tool: Option<&str>,
     args: Option<&Value>,
     s: &str,
-    by: &str,
 ) -> Value {
     let Some(r) = agent.reach() else {
         return json!({"ok": false, "error": format!("{s}: {} has no direct call.", agent.label())});
     };
     match r.call(spec, name, tool, args, Instant::now() + CALL) {
         Ok(t) => json!({"ok": true, "text": crate::agent::cap(&t)}),
-        Err(e) => json!({"ok": false, "error": format!("{s} through {by}: {e}")}),
+        Err(e) => json!({"ok": false, "error": format!("{s} through {}: {e}", agent.label())}),
     }
-}
-
-/// Where a chat keeps the agent, account and name its last check picked for `server`.
-fn pick_file(data: &Path, me: &str, server: &Value) -> std::path::PathBuf {
-    let name: String = (server["name"].as_str().unwrap_or("").chars())
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
-    core::session_dir(data, me).join(format!("connector-{name}.pick"))
-}
-
-/// The last check's pick, while its helper is alive: no check again [D62]. One gone stale (a
-/// sign-out since) ends in the call's own failure line, which drops it.
-fn picked(data: &Path, me: &str, server: &Value) -> Option<(&'static str, Option<String>, String)> {
-    let p: Value =
-        serde_json::from_slice(&std::fs::read(pick_file(data, me, server)).ok()?).ok()?;
-    let agent = adapters::get(p["agent"].as_str()?)?.name();
-    let (account, name) = (p["account"].as_str()?, p["name"].as_str()?);
-    crate::workers::skill::kept(data, me, agent, account, name)
-        .then(|| (agent, Some(account.into()), name.into()))
-}
-
-/// The agent the chat's last check picked for `server`, while its helper lives: the / menu's
-/// "Through ‹agent›", never a check of its own [D58].
-pub(crate) fn picked_by(data: &Path, me: &str, server: &Value) -> Option<&'static str> {
-    picked(data, me, server).and_then(|(agent, ..)| Some(adapters::get(agent)?.label()))
 }

@@ -5,8 +5,8 @@ change its details first. `brigadier help features` lists the features. Offer on
 shows a real need, once, never as an ad.
 --why is for the user: what it does for this task, in plain words. The call returns at once: go on
 with other work. What the user chose and how it went come to you as a message; don't ask or poll.
-After a Not now, go on without it. Only when the user asks for it since, add --asked with their exact
-words. Never pass a password or token: the user types it on the card.
+After a Not now, go on without it. Only when the user asks for it since, add --asked with
+three or more words in a row from their message. Never pass a password or token: the user types it on the card.
 A worker offers only what its task needs, and the card shows in its lead's chat.
 
 The details --fields can fill in, each as text (time as 09:00, date as 2026-01-31, days as

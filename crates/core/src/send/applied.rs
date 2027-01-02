@@ -23,17 +23,7 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
     let (result, error, why) = loop {
         let f = crate::fold(dir, true).ok();
         // Given back with a Recover's or a switch's message, that one's reply is its own [D66].
-        let mut cid = cid;
-        for _ in 0..16 {
-            let link = f.as_ref().and_then(|f| f.fold.replies.get(cid));
-            match link
-                .filter(|r| r["how"] == "resent")
-                .and_then(|r| r["as"].as_str())
-            {
-                Some(next) => cid = next,
-                None => break,
-            }
-        }
+        let cid = f.as_ref().map_or(cid, |f| f.fold.resent(cid));
         if let Some(r) = f.as_ref().and_then(|f| f.fold.replies.get(cid)) {
             break match r["error"].as_str() {
                 None => ("delivered", Value::Null, Value::Null),
@@ -91,3 +81,11 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
 pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(10);
 /// The longest an answering agent may take to confirm one (proposed).
 const ANSWER_WAIT: Duration = Duration::from_secs(300);
+
+/// Whether a send's reply says it reached the agent or the log, a refusal aside.
+pub fn went(reply: &Value) -> bool {
+    matches!(
+        reply["result"].as_str(),
+        Some("delivered" | "logged" | "sent")
+    )
+}

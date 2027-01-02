@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { Keyboard, Pressable, Text, View } from "react-native";
 import { pickCamera, pickDocuments, pickPhotos, useImagePaste } from "./image-prep";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
+import { type Draft, EMPTY_DRAFT, isEmpty, picksCommand, plainText } from "../../../app/shared/draft";
 import { prependParts } from "../../../app/shared/session/draft";
-import { heldKey, heldOf, liveOps, pushes, queueShown } from "../../../app/shared/session/queued";
+import { heldKey, heldOf, pushes, queueShown, useOps } from "../../../app/shared/session/queued";
+import { holdKey, type SendKey } from "../../../app/shared/session/send";
 import { turnState } from "../../../app/shared/session/turn";
 import { modelScope } from "../../../app/shared/session/model";
 import { sends } from "../../../app/shared/session/sent";
-import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
+import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, QUEUE_WORDS, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
 import { features } from "../../../app/shared/board";
 import { boardsAtWork } from "../../../app/shared/session/stopping";
 import { signed } from "../act/act";
@@ -32,7 +33,7 @@ import { useModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { RailCard, useRail } from "./Rail";
 import { useQuit } from "./Live";
-import { Chips, type ComposerRow, Field, fieldWords, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone } from "./parts";
+import { Chips, type ComposerRow, Field, fieldWords, LostTo, type Named, named, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useWatched } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions, toOf } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, sayProblem, withWords, wordsInto } from "./state";
@@ -117,7 +118,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     if (save) keep(parts);
   };
 
-  const [ops, setOps] = useState<Op[]>([]);
+  const { ops, live, setOps } = useOps(row, () => (source.get()?.id === id ? (source.get()?.session ?? null) : null));
   // Only whether a message or action of ours is in the thread now, its turns' and commands' too: a streaming delta never redraws the composer.
   const want = [...ops.map((op) => op.qid), ...(row?.queue?.items.map((each) => each.id) ?? []), ...going.map((each) => each.cid)];
   const deliveredKey = useSyncExternalStore(source.subscribe, () => heldKey(source.get()?.id === id ? (source.get()?.session ?? null) : null, want));
@@ -149,9 +150,11 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     fileStore.restore(id, tilesOf(initial));
     fileStore.load(id);
     void drafts.loadDraft(run, id).then((saved) => {
-      if (!saved || !isEmpty({ parts: partsNow(), attachmentIds: [] })) return;
-      setField(saved.parts, false);
-      fileStore.restore(id, tilesOf(saved));
+      if (saved && isEmpty({ parts: partsNow(), attachmentIds: [] })) {
+        setField(saved.parts, false);
+        fileStore.restore(id, tilesOf(saved));
+      }
+      settleNow();
     });
   }, []);
   // The tiles changed: the draft keeps them.
@@ -207,13 +210,6 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   const own = useOwn(id, !worker, () => (setMenu(null), setPlusOpen(true)));
   const extra: Command[] = worker ? [] : [...own.rows, ...(inProject ? [NEW_SESSION] : []), OVERNIGHT];
 
-  const liveSession = ops.length > 0 && source.get()?.id === id ? (source.get()?.session ?? null) : null;
-  const live = liveOps(ops, row, liveSession);
-  useEffect(() => {
-    if (live.length === ops.length) return;
-    ops.filter((op) => !live.includes(op)).forEach((op) => op.done?.());
-    setOps(live);
-  }, [live, ops]);
   const queueGoing = going.filter((each) => each.kind === "queue" && !each.removing);
   const lost = (qid: string) => queueGoing.find((each) => each.cid === qid);
   const { items, paused } = queueShown(row, lists.get().rows, delivered, live, queueGoing);
@@ -236,13 +232,15 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     return undefined;
   };
   const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, stoppable, boardBusy, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, sign, setToSending, setTo, setStopping };
-  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo, again } = sendActions(scope);
-  const submit = (other: boolean) => {
+  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo, again, settleAsked } = sendActions(scope);
+  const submit = (key: SendKey = "enter") => {
     // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
     if (!shell && !to && !toWorker && own.typed(partsNow(), setField)) return;
-    submitAs(other);
+    submitAs(key);
   };
-  useKeptGone(id, row, letGo, show);
+  useKeptGone(id, row, editing.get, letGo, show);
+  // Only once the draft is read: one the Mac took already must find its words in the field to clear them.
+  const settleNow = useWatched(source, () => drafts.draftOf(id) && settleAsked(source.get()?.id === id ? (source.get()?.session ?? null) : null));
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = useStuck(row?.queue?.items);
   const typed = (next: string) => {
@@ -289,17 +287,13 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     setWords(done.next);
     keep(partsNow());
   };
-  const runCommand = (command: Command) => {
-    replace("");
-    void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && sayProblem(refusal(reply)));
-  };
-  /** A `/` or + pick: /overnight turns it on or off, an instant command runs, any other goes in the text as its chip. */
+  /** A `/` or + pick: /overnight turns it on or off, one of Brigadier's own opens its control, any other goes in the text as its chip. */
   const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
     if (command.id === OVERNIGHT.id) {
       replace("");
       return night.ask(night.now ? "off" : "on");
     }
-    if (command.instant) return own.pick(command) ? replace("") : runCommand(command);
+    if (own.pick(command)) return replace("");
     put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
   };
   /** A chip from the + menu where the caret last was, spaced off what's around it. */
@@ -341,11 +335,14 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   const blank = empty && panel.every((chip) => chip.kind === "pick");
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
   const tap = () => haptic.light();
-  const press = () => (state === "stop" ? (haptic.warning(), stop()) : state === "resume" ? (haptic.light(), resume()) : (tap(), submit(false)));
+  const press = () => (state === "stop" ? (haptic.warning(), stop()) : state === "resume" ? (haptic.light(), resume()) : (tap(), submit()));
   const steers = state === "send" && !shell && (toWorker !== null || (turning && canSteer));
-  const hold = () => (steers ? (haptic.medium(), submit(true)) : press());
-  // A block only held open takes a message as its next turn: Send, not Queue [D521].
-  const verb = (turning || commands) && !blank ? W.queue : W.send;
+  // Its agent's own queue key, where a tap goes into the running work and a hold queues.
+  const target = toWorker ? (toRow as typeof row) : row;
+  const queueKey = target?.steer && (toWorker ? target.running : turning) ? target.queue_key : null;
+  const hold = () => (steers ? (haptic.medium(), submit(holdKey(queueKey))) : press());
+  // A block only held open takes a message as its next turn: Send, not Queue [D521]. A command of the agent's own waits [D54].
+  const verb = queueKey && !blank && !picksCommand(sentParts()) ? QUEUE_WORDS.steer : (turning || commands) && !blank ? W.queue : W.send;
   const held = !connected && (shell || to !== null);
   const gone = toGone ? `${to.name} is no longer on your computer` : undefined;
   const blocked = waits ?? gone ?? (toSending ? sendTo(toWorker?.name ?? "the worker") : undefined);
@@ -420,7 +417,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   ) : worker ? null : (
     level.confirm
   );
-  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: !held && blocked === undefined ? () => (tap(), submit(false)) : undefined });
+  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: !held && blocked === undefined ? () => (tap(), submit()) : undefined });
   const [mic, under] = [voice.mic, useUnderSheet()];
   // Nothing to send: the mic alone at the end, no greyed Send; Send comes with the words, the mic just left of it [D164].
   const send = state === "send" && blank ? null : (

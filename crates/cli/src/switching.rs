@@ -19,10 +19,6 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-/// How long an account that hit its limit is skipped by an automatic pick when its CLI gave no
-/// reset time: 5 hours, the shortest plan window (proposed).
-const SKIP_MS: u64 = 5 * 3600 * 1000;
-
 /// `switching --agents on|off`: once every account of an agent is out, move to the next agent, or
 /// wait for the reset [D182]. The confirmation before turning it on is the app's.
 pub fn set(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -476,8 +472,6 @@ fn fenced(
 /// it runs under full. Asked again after its check, whose read is the newest.
 pub(super) type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 
-/// Whether the settings let the daemon act on a limit of `backend`: read once per limit, so off
-/// costs nothing [D51].
 /// What automatic switching depends on, without the limit times a switch itself writes, so a
 /// setting or account change asks again about a session still at its limit [D51].
 pub fn switch_settings(data: &Path) -> Value {

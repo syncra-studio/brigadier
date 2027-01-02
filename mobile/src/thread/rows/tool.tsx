@@ -68,8 +68,10 @@ export function ToolRow({
   const { command, skill, object, live, verb, what } = toolRowWords({ kind, name, input, progress, line, bare, server, description, uses });
   const label = what ? `${verb} ${what}` : verb;
   const wash = useWash(keep);
-  // Its name, then its input, as Rust reads them: another tool's is its name alone, and a skill opens to no input.
-  const inside = kind === "other" || skill ? null : washEach([name, input], wash)[1];
+  // Its texts in Rust's order, the second what it opens to: a command's line after what its agent said it does, any other's
+  // input after its name. Another tool's is its name alone, and a skill opens to no input.
+  const texts = command ? [description ?? "", line || object, line && !line.includes(input) ? input : ""] : [name, input];
+  const inside = kind === "other" || skill ? null : washEach(texts, wash)[1];
   const head = (open: boolean) => {
     const [onVerb, onWhat] = washEach([verb, what ?? ""], lineWash(wash, inside, open));
     return (

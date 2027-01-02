@@ -258,7 +258,9 @@ fn approval(d: &Value) -> Event {
         save = super::grants::scoped(&resources, save);
     }
     let mut a = json!({"id": d["id"], "action": "other", "reason": d["message"],
-                       "cli": {"session": d["sessionID"], "action": action, "save": save}});
+                       // The user's own rule asks each time.
+                       "always": d["always"] == true,
+                       "cli": {"session": d["sessionID"], "action": action, "save": save, "cwd": d["cwd"]}});
     if let Some(call) = d["parent"].as_str() {
         a["parent"] = call.into();
     }
@@ -276,6 +278,7 @@ fn approval(d: &Value) -> Event {
         "shell" => {
             a["action"] = "command".into();
             a["whole"] = d["command"].clone();
+            a["cwd"] = d["workdir"].clone();
             a["command"] = (d["command"].as_str())
                 .map_or_else(|| resources.join("\n"), String::from)
                 .into();
@@ -293,6 +296,7 @@ fn approval(d: &Value) -> Event {
         }
         _ => {
             a["input"] = format!("{action} {}", resources.join(" ")).into();
+            a["exact"] = a["input"].clone();
             "tool"
         }
     };
@@ -456,8 +460,10 @@ pub fn tool_use(part: &Value) -> Vec<Event> {
         let child = meta["sessionID"].as_str().map(String::from);
         if child.is_some() {
             // `<subagent sessionID=… state=…>\nanswer\n</subagent>`: the answer alone.
-            let inner = output.split_once('\n').map_or("", |(_, rest)| rest);
+            let inner = (output.starts_with("<subagent"))
+                .then(|| output.split_once('\n').map_or("", |(_, rest)| rest));
             output = inner
+                .unwrap_or(&output)
                 .trim_end()
                 .trim_end_matches("</subagent>")
                 .trim_end()

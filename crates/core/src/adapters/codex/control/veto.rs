@@ -1,7 +1,6 @@
-//! Codex's hooks: the shell guard, Brigadier's `hook drive` as a PreToolUse hook on every tool, and
-//! the recall after a compaction. Given in the thread's settings and trusted there by their own
-//! hashes, so no other hook's trust changes (`bypass_hook_trust` would run a repo's untrusted ones
-//! too).
+//! Codex's hook: the shell guard, Brigadier's `hook drive` as a PreToolUse hook on every tool.
+//! Given in the thread's settings and trusted there by its own hash, so no other hook's trust
+//! changes (`bypass_hook_trust` would run a repo's untrusted ones too).
 
 use crate::Spec;
 use serde_json::{Value, json};
@@ -29,9 +28,8 @@ pub(in super::super) fn unguarded(v: &str) -> Option<String> {
     })
 }
 
-/// Adds the hooks to `open`'s settings on a version that has them: the recall after a compaction,
-/// and the shell guard every agent has, the computer-use one and the agent CLIs' [D28, D175]
-/// (`codex::rules::drive`). From 0.135 Codex takes the guard by the same key and hash, but
+/// Adds the hook to `open`'s settings on a version that has it: the shell guard every agent has,
+/// the computer-use one and the agent CLIs' [D28, D175] (`codex::rules::drive`). From 0.135 Codex takes the guard by the same key and hash, but
 /// `onFailure` only from 0.173 (`blocks`), so before that a guard that can't run lets the call
 /// through.
 pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
@@ -45,53 +43,18 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
         true => format!("& '{}'", me.display().to_string().replace('\'', "''")),
         false => format!("'{}'", me.display().to_string().replace('\'', r"'\''")),
     };
-    open["config"]["hooks"] = json!({});
-    let hooks = &mut open["config"]["hooks"];
-    let pre = ("PreToolUse", "pre_tool_use", Some("*"));
     // The shell guard waits while the build output copies in (D56), under 10 minutes.
-    hook(
-        hooks,
-        pre,
-        600,
-        format!("{me} hook drive codex"),
-        blocks(&v),
-    );
-    // After each compaction the note's facts it may drop go back in, as on Claude [D101].
-    let compacted = ("SessionStart", "session_start", Some("compact"));
-    hook(hooks, compacted, 15, format!("{me} hook recall"), false);
-}
-
-/// Adds one command to `hooks`, trusted by its own hash. `event`: its settings key, its name in
-/// the hash and the trust key, and its matcher, None for an event that takes none.
-fn hook(
-    hooks: &mut Value,
-    (event, label, matcher): (&str, &str, Option<&str>),
-    timeout: u64,
-    command: String,
-    block_on_failure: bool,
-) {
-    let mut handler = json!({});
-    // Codex cuts a hook's context at 2,500 tokens unless told 0, and a recall is often longer. A
-    // Codex too old for the setting skips the hook, and the next turn brings the recall instead.
-    if event == "SessionStart" {
-        handler["additionalContextLimit"] = 0.into();
-    }
-    handler["async"] = false.into();
-    handler["command"] = command.into();
-    if block_on_failure {
+    let mut handler = json!({"async": false, "command": format!("{me} hook drive codex"), "timeout": 600, "type": "command"});
+    if blocks(&v) {
         handler["onFailure"] = "block".into();
     }
-    handler["timeout"] = timeout.into();
-    handler["type"] = "command".into();
-    let mut group = json!({"hooks": [handler]});
-    if let Some(matcher) = matcher {
-        group["matcher"] = matcher.into();
-    }
+    let group = json!({"hooks": [handler], "matcher": "*"});
     // Codex trusts a hook by its definition's hash: keys sorted, compact (codex-rs `hook_hash`).
-    let mut hashed = json!({"event_name": label});
+    let mut hashed = json!({"event_name": "pre_tool_use"});
     for (key, value) in group.as_object().into_iter().flatten() {
         hashed[key] = value.clone();
     }
+    hashed.sort_all_objects();
     let hash: String = (Sha256::digest(hashed.to_string()).iter())
         .map(|b| format!("{b:02x}"))
         .collect();
@@ -102,16 +65,15 @@ fn hook(
     } else {
         "/<session-flags>/"
     };
-    let mut groups = hooks[event].as_array().cloned().unwrap_or_default();
-    let key = format!("{root}config.toml:{label}:{}:0", groups.len());
+    let key = format!("{root}config.toml:pre_tool_use:0:0");
+    let mut hooks = json!({"PreToolUse": [group]});
     hooks["state"][key] = json!({"trusted_hash": format!("sha256:{hash}")});
-    groups.push(group);
-    hooks[event] = groups.into();
+    open["config"]["hooks"] = hooks;
 }
 
-/// Codex's own hint on subagents comes after the start text and else stops a lead from starting
-/// workers too, so this one tells them apart.
-const HINT: &str = "Do not spawn sub-agents unless the user, AGENTS.md, a skill or your developer instructions ask for them. Brigadier's workers are not sub-agents: the user's settings already ask for them, so start one with `brigadier start` whenever your developer instructions say to, without asking.";
+/// Codex's own hint on subagents comes after the start text and else holds a session back from its
+/// own and from starting workers too, so this one frees the first and tells them apart.
+const HINT: &str = "Spawn sub-agents with `spawn_agent` whenever you see fit, code included. Asked for a sub-agent, call `spawn_agent`, never `brigadier start`. Brigadier's workers are not sub-agents: start one with `brigadier start` whenever your developer instructions say to, without asking.";
 
 /// A code-mode-only model (gpt-6.2-sol) otherwise gets the blocking question tool only inside
 /// `exec`, and its async one top-level, which asks in text and sleeps (0.177.4). Only a Codex known
@@ -122,7 +84,7 @@ pub(super) fn direct(spec: &Spec, open: &mut Value) {
     if brigadier_frames::system::newer("0.150.0", &v) || !brigadier_frames::system::newer(&v, "0") {
         return;
     }
-    if !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed") {
+    if !spec.naked && !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed") {
         open["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"] = HINT.into();
     }
     let mut launch = open["launch"].as_array().cloned().unwrap_or_default();

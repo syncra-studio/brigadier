@@ -1,4 +1,4 @@
-// Filled pictures @openai/apps-sdk-ui doesn't have, so they are drawn here: Extensions', on its chip in ⌘K, and a pull request's.
+// Filled pictures @openai/apps-sdk-ui doesn't have, so they are drawn here: Plugins', on its chip in ⌘K, and a pull request's.
 import type { IconProps } from ".";
 
 export function PullRequestFilled(props: IconProps) {

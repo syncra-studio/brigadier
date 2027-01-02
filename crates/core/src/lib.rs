@@ -4,12 +4,14 @@
 pub mod account;
 pub mod adapters;
 pub mod agent;
+pub mod allowed;
 pub mod answer;
 pub mod archive;
 pub mod background;
 pub mod board;
 pub mod checked;
 pub mod draw;
+pub mod elicitation;
 pub mod feedback;
 pub mod fold;
 pub mod folder;
@@ -52,6 +54,7 @@ pub mod summary;
 pub mod switch;
 pub mod thread;
 pub mod title;
+pub mod tool_rules;
 pub mod trust;
 mod version;
 pub mod worktree_setup;
@@ -73,7 +76,7 @@ pub use brigadier_frames::atomic::write_atomic;
 pub use kept::{fold, keep};
 pub use send::warm::{CLAIMED, SWEPT, WARM, warm};
 pub use send::{
-    Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
+    Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, went, with_back,
 };
 pub use spec::{Check, Ready, Ruled, Run, Spec};
 pub use version::{cli_version, cli_version_in};
@@ -262,8 +265,8 @@ pub fn load(data: &Path, id: &str) -> io::Result<Spec> {
 /// pick card is no turn's, [C78]; 3: the guard's new work, [D144]; 4: a child gone before printing
 /// fails its turn; 5: one open turn, messages waiting [D75]; 7: `heard` [N6]; 8: the first input's retry
 /// lineage; 9: the compaction cycle [D31]; 10: each end's edits, a background exit [#923]; 11: test exits [D17]; 12: cost [D74]; 13: `users`; 14: no widgets;
-/// 15: each end's waits).
-pub const FOLDED: u32 = norm::VERSION | 15 << 24;
+/// 15: each end's waits; 16: a fork never launched resumes nothing).
+pub const FOLDED: u32 = norm::VERSION | 16 << 24;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Folded {

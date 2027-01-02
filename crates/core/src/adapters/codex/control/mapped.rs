@@ -95,7 +95,7 @@ pub fn live(last: &Spec, next: &Run) -> Retune {
 /// A message whose chip names one: its text (init's, its prompt), and the call that takes its
 /// turn's place, as the key of the helper's line (`review`, a target; `goal`, its change).
 pub fn of(spec: &Run, text: &str) -> (String, Option<(&'static str, Value)>) {
-    let chip = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
+    let chip = (spec.commands.iter()).find(|c| c["kind"] == "command");
     let name = chip.and_then(|c| c["name"].as_str()).unwrap_or("");
     let Some(name) = ["review", "goal", "init"].into_iter().find(|n| *n == name) else {
         return (text.into(), None);

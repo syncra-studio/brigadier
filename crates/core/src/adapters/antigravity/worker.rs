@@ -1,9 +1,8 @@
-//! A session's own agy folder, which holds its hooks and only the tool servers `brigadier mcp` can't
-//! reach, and a worker's fences, which make agy ask Brigadier first.
+//! A session's own agy folder, which holds its hooks and no tool server, as `brigadier mcp` reaches
+//! them, and a worker's fences, which make agy ask Brigadier first.
 
 use super::super::cli_home;
 use super::control::{account_flags, own};
-use super::servers::{direct, mcp_servers};
 use crate::Run;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -28,9 +27,9 @@ pub fn run_flags(spec: &Run, resume: Option<&str>) -> Result<Vec<String>, String
 
 /// The session's own agy folder, as each start leaves it. Its login, rule files, plugins and the
 /// rest of `config` are its account's, less its skills, which `library::listed` names; its hooks
-/// Brigadier's, then the user's; its tool servers only the ones `brigadier mcp` can't reach
-/// (`direct`). agy reads only the settings.json there, and ignores `--settings`. What allows a step by
-/// itself is left out of every copy, so the chat's level decides (`unlifted`).
+/// Brigadier's, then the user's; its tool servers none. agy reads only the settings.json there, and
+/// ignores `--settings`. What allows every step of a kind is left out of every copy, so the chat's
+/// level decides (`unlifted`).
 fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
     let from = cli_home(spec, ".gemini", "");
     let home = crate::os::unindex(&spec.dir, "antigravity");
@@ -45,7 +44,7 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
     for dir in [&app, &config] {
         made(dir, std::fs::create_dir_all(dir))?;
     }
-    // Off (Settings › Permissions), the user's own rule files aren't there for agy to read.
+    // Off (Settings › Behavior), the user's own rule files aren't there for agy to read.
     for name in ["AGENTS.md", "GEMINI.md"] {
         match crate::writer::switch("global_rules") {
             true => link(&from.join(name), &home.join(name)),
@@ -62,43 +61,31 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
         })
         .collect();
     for name in names {
-        match name != "skills" && (name != "plugins" || crate::adapters::user_hooks()) {
+        if name == "plugins" {
+            plugins(spec, &from.join("config/plugins"), &config.join("plugins"));
+            continue;
+        }
+        match name != "skills" {
             true => link(&from.join("config").join(&name), &config.join(&name)),
             false => drop(unlink(&config.join(&name))),
         }
     }
     grants(&from.join("config"), &config)?;
     drop(unlink(&app.join("skills")));
-    crate::library::run_skill(spec, &app.join("skills"));
     let at = ["antigravity-acp", "antigravity-cli"].map(|a| from.join(a).join("plugin_data"));
     let to = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]);
     link(to, &app.join("plugin_data"));
-    let servers = direct(spec);
-    // agy's own sign-ins to servers, where its docs say it keeps them.
-    match servers.is_empty() {
-        true => drop(unlink(&home.join("antigravity"))),
-        false => link(&from.join("antigravity"), &home.join("antigravity")),
-    }
+    // An earlier start linked agy's own sign-ins to servers here.
+    drop(unlink(&home.join("antigravity")));
     login(&from, &home, &app)?;
-    // Every other one agy would start by itself, a plugin's or the workspace's.
-    let others: Vec<String> = (mcp_servers(spec, Some(Path::new(&spec.cwd))).iter())
-        .filter_map(|s| s["name"].as_str().filter(|n| !servers.contains_key(*n)))
-        .map(|n| format!("mcp({n}/*)"))
-        .collect();
-    let denied = match servers.is_empty() {
-        true => vec!["mcp(*)".into()],
-        false => others,
-    };
+    // Nor one agy would start by itself, a plugin's or the workspace's.
     for (at, body) in [
         (
             config.join("hooks.json"),
             super::hooks::file(&from.join("config")),
         ),
-        (
-            config.join("mcp_config.json"),
-            json!({ "mcpServers": servers }),
-        ),
-        (app.join("settings.json"), settings(&from, fences, denied)?),
+        (config.join("mcp_config.json"), json!({ "mcpServers": {} })),
+        (app.join("settings.json"), settings(&from, fences)?),
     ] {
         made(&at, crate::write_atomic(&at, body.to_string().as_bytes()))?;
     }
@@ -106,6 +93,30 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
         migrate_resume(spec, &from, &app, id)?;
     }
     Ok(home)
+}
+
+/// The account's plugins at `at`, unless they're switched off: its folder linked whole, or, while
+/// the user holds one off here, a folder of links to the others.
+fn plugins(spec: &Run, from: &Path, at: &Path) {
+    let inside = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
+    if !at.is_symlink() {
+        for old in inside(at).filter(|e| e.path().is_symlink()) {
+            let _ = unlink(&old.path());
+        }
+    }
+    let _ = unlink(at);
+    if !crate::adapters::user_hooks() {
+        return;
+    }
+    let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
+    let held = |e: &std::fs::DirEntry| hidden.plugin(&e.file_name().to_string_lossy(), &e.path());
+    if !inside(from).any(|e| held(&e)) {
+        return link(from, at);
+    }
+    let _ = std::fs::create_dir_all(at);
+    for e in inside(from).filter(|e| !held(e)) {
+        link(&e.path(), &at.join(e.file_name()));
+    }
 }
 
 /// Links `at` to `to`, over a link that leads elsewhere: the account before a switch's. A file's on
@@ -169,12 +180,12 @@ fn login(from: &Path, home: &Path, app: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The account's settings with the tool servers in `denied` off, so a plugin's or a project's own
-/// `.agents` ones, which agy still starts, give it no tool. They make agy ask before each step and
-/// allow none by rule, as the user's own allow rules are left out on Claude: `server/perm.rs` answers
-/// by the chat's level. A worker's also make it ask before every command and every write in a fenced
-/// folder in any of its modes, so the worker guard judges each.
-fn settings(from: &Path, fences: &[PathBuf], denied: Vec<String>) -> Result<Value, String> {
+/// The account's settings with every tool server off, so a plugin's or a project's own
+/// `.agents` ones, which agy still starts, give it no tool. They make agy ask before each step the
+/// user's own rules don't allow: `server/perm.rs` answers by the chat's level. A worker's also make
+/// it ask before every command and every write in a fenced folder in any of its modes, so the worker
+/// guard judges each; as agy puts an ask over an allow, `perm::ruled` then reads the user's rules.
+fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
     let mut settings = read_settings(from)?;
     unlifted(&mut settings);
     if !settings["permissions"].is_object() {
@@ -186,7 +197,7 @@ fn settings(from: &Path, fences: &[PathBuf], denied: Vec<String>) -> Result<Valu
         all.extend(more.into_iter().map(Value::from));
         *rules = all.into();
     };
-    add(&mut settings["permissions"]["deny"], denied);
+    add(&mut settings["permissions"]["deny"], vec!["mcp(*)".into()]);
     if fences.is_empty() {
         return Ok(settings);
     }
@@ -197,12 +208,11 @@ fn settings(from: &Path, fences: &[PathBuf], denied: Vec<String>) -> Result<Valu
     Ok(settings)
 }
 
-/// Takes out what makes agy run a step without asking, wherever it is in one of its files: allow
-/// rules, and the policies that proceed, its sandbox among them, which is there to run commands
-/// unasked. Its deny and ask rules stay.
+/// Takes out what makes agy run any step without asking, wherever it is in one of its files: the
+/// policies that proceed, its sandbox among them, which is there to run commands unasked, and an
+/// allow rule for everything of its kind, as `command(*)`. The user's other rules stay.
 fn unlifted(v: &mut Value) {
-    const LIFTS: [&str; 8] = [
-        "allow",
+    const LIFTS: [&str; 7] = [
         "allowedcommands",
         "autoexecutionpolicy",
         "browserjsexecutionpolicy",
@@ -211,10 +221,18 @@ fn unlifted(v: &mut Value) {
         "sandboxmode",
         "toolpermission",
     ];
+    let specific = |r: &Value| {
+        let rule = r.as_str().and_then(|r| r.trim().strip_suffix(')'));
+        (rule.and_then(|r| r.split_once('(')))
+            .is_some_and(|(_, what)| what.contains(|c: char| !"*/\\.~ ".contains(c)))
+    };
     match v {
         Value::Object(o) => {
             // Its files name a key either way: `allowedCommands` or `allowed_commands`.
-            o.retain(|k, _| !LIFTS.contains(&k.replace('_', "").to_lowercase().as_str()));
+            o.retain(|k, v| match k.replace('_', "").to_lowercase().as_str() {
+                "allow" => (v.as_array_mut()).map(|a| a.retain(specific)).is_some(),
+                k => !LIFTS.contains(&k),
+            });
             o.values_mut().for_each(unlifted);
         }
         Value::Array(a) => a.iter_mut().for_each(unlifted),
@@ -223,7 +241,7 @@ fn unlifted(v: &mut Value) {
 }
 
 /// The account's `config.json` and `projects`, whose grants and policies agy puts before its
-/// settings.json's: copies without what lifts an ask, made afresh at each start, so none is left
+/// settings.json's: copies without what lifts every ask, made afresh at each start, so none is left
 /// from the account before a switch's.
 fn grants(from: &Path, config: &Path) -> Result<(), String> {
     let made = |p: &Path, r: std::io::Result<()>| {
@@ -272,6 +290,23 @@ fn read_settings(from: &Path) -> Result<Value, String> {
             path.display()
         )),
     }
+}
+
+/// The account's `settings.json` and `config.json`, with the rules `session_home`'s copies keep.
+pub(super) fn rules(spec: &Run) -> [Value; 2] {
+    let from = cli_home(spec, ".gemini", "");
+    let mut both = [
+        read_settings(&from).unwrap_or_default(),
+        json_file(&from.join("config/config.json")).unwrap_or_default(),
+    ];
+    both.iter_mut().for_each(unlifted);
+    both
+}
+
+/// The user's own `queuedMessages`: whether Enter goes into the running work; agy's default waits.
+pub(super) fn sends_at_once(spec: &Run) -> bool {
+    let path = cli_home(spec, ".gemini", "antigravity-cli/settings.json");
+    json_file(&path).is_ok_and(|s| s["queuedMessages"] == "send-immediately")
 }
 
 /// One of agy's JSON files, read as agy does, without its UTF-8 BOM; null when it's empty.
@@ -348,7 +383,8 @@ fn migrate_resume(spec: &Run, from: &Path, app: &Path, id: &str) -> Result<(), S
     }
     let src_brain = src_app.join("brain").join(id);
     if src_brain.is_dir() {
-        copy_dir(&src_brain, &app.join("brain").join(id)).map_err(|e| fail(&src_brain, e))?;
+        crate::os::copy_dir(&src_brain, &app.join("brain").join(id))
+            .map_err(|e| fail(&src_brain, e))?;
     }
     std::fs::create_dir_all(&dst_convs).map_err(|e| fail(&dst_convs, e))?;
     let src_db = src_app.join("conversations").join(format!("{id}.db"));
@@ -376,21 +412,6 @@ fn migrate_resume(spec: &Run, from: &Path, app: &Path, id: &str) -> Result<(), S
         }
     }
     res
-}
-
-fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let to = dst.join(entry.file_name());
-        if kind.is_dir() {
-            copy_dir(&entry.path(), &to)?;
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), to)?;
-        }
-    }
-    Ok(())
 }
 
 /// The folders a worker's session `dir` is fenced off: its sessions' folder (its own worktree in

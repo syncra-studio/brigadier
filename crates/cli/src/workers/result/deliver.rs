@@ -121,9 +121,8 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
         }
         let (data, pid, state) = (data.to_path_buf(), pid.clone(), row["state"].clone());
         let finished = row["finished"].as_u64().unwrap_or(0);
-        // Defer between-turn wake while native compaction or a non-renew rebirth is due [D31, D88].
-        let defer =
-            row["compacting"] == true || (!row["rebirth"].is_null() && row["rebirth"] != "renew");
+        // Defer between-turn wake while native compaction or a rebirth is due [D31, D88].
+        let defer = row["compacting"] == true || !row["rebirth"].is_null();
         thread::spawn(move || {
             // A bug in it still frees the parent for its next pass.
             let state = state.as_str().unwrap_or("");
@@ -177,7 +176,7 @@ pub fn will_deliver(data: &Path, pid: &str, state: &str, f: &fold::Fold) -> bool
         && !closing(data, pid)
         // The user's queued messages that can go now go first, as `settle` yields to them.
         && (!queue::takes(&core::session_dir(data, pid), None)
-            || crate::workers::holds(data, pid, f, crate::child(data, pid).is_some()))
+            || f.holding(crate::child(data, pid).is_some()))
         && !gathers(data, pid, due.into_iter())
 }
 

@@ -12,7 +12,7 @@ type FileStamp = Option<(SystemTime, u64)>;
 
 /// Files in the session folder whose change updates `Marks`, `row.touched`, or wakes a session at
 /// rest. Writing `draft` or `focus.json` bumps the folder's mtime without changing any of these.
-const MARK_FILES: [&str; 21] = [
+const MARK_FILES: [&str; 20] = [
     "title",
     "pinned",
     "placed",
@@ -33,7 +33,6 @@ const MARK_FILES: [&str; 21] = [
     "owner.json",
     "background",
     "marks",
-    "refreshing",
 ];
 /// Its folders whose files other sessions' rows show too.
 const SHARED: [&str; 2] = ["workers", "board"];
@@ -365,59 +364,14 @@ pub fn clear_mark(dir: &Path, name: &str) -> io::Result<()> {
     }
 }
 
-/// Whether `<session>/refreshing` belongs to a live process (removing any stale file left by a crash).
-pub(super) fn refreshing_alive(dir: &Path, all: &[brigadier_frames::procs::Proc]) -> bool {
-    let path = dir.join("refreshing");
-    let Ok(meta) = fs::metadata(&path) else {
-        return false;
-    };
-    let age = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .unwrap_or_default();
-    if age > Duration::from_secs(120) {
-        let _ = fs::remove_file(&path);
-        return false;
-    }
-    let body = fs::read_to_string(&path).unwrap_or_default();
-    let mut parts = body.split_whitespace();
-    let pid = parts.next().and_then(|s| s.parse::<i32>().ok());
-    let start_us = parts
-        .next()
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(0);
-    let alive = match (pid, start_us) {
-        (Some(p), s) if p > 0 && s > 0 => brigadier_frames::procs::same_in(all, p, s).is_some(),
-        (Some(p), 0) if p > 0 => all.iter().any(|pr| pr.pid == p && !pr.zombie),
-        _ => age < Duration::from_secs(2),
-    };
-    if !alive {
-        let _ = fs::remove_file(&path);
-    }
-    alive
-}
-
-/// Whether the row is currently optimizing/refreshing its context, and whether a live helper
-/// `<session>/refreshing` marker is active (used to keep the row awake until it clears).
-pub(super) fn optimizing(
-    f: &Fold,
-    dir: &Path,
-    all: &[brigadier_frames::procs::Proc],
-    compacting: bool,
-) -> (bool, bool) {
+/// Whether the row is currently optimizing/refreshing its context.
+pub(super) fn optimizing(f: &Fold, compacting: bool) -> bool {
     let cut = f.cut.as_deref().filter(|_| !f.switched);
     let last = f.last.as_ref().filter(|_| f.turn.is_none());
     let going = last.is_some_and(|l| f.go_on.as_deref() == l["id"].as_str());
-    let refreshing = refreshing_alive(dir, all);
-    let opt = going
-        || refreshing
+    going
         || compacting
-        || f.turn.as_ref().is_some_and(|t| {
-            cut == Some(&t.id)
-                || (!t.began
-                    && t.switch["silent"] != true
-                    && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")))
-        });
-    (opt, refreshing)
+        || f.turn
+            .as_ref()
+            .is_some_and(|t| cut == Some(&t.id) || (!t.began && t.switch["why"] == "cut"))
 }

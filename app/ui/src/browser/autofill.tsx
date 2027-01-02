@@ -87,7 +87,9 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
   ].filter(({ items }) => items.length > 0);
   if (offered.length === 0) return null;
 
-  const fillPage = async (field: "both" | "password" | "totp" | "form", value: string, username = "", values = {}) =>
+  /** The page's frames, which the vault says it may fill or not. */
+  const frames = () => window.brigadierShell.agent({ call: "origins", guest: guestOf(id) }) as Promise<string[]>;
+  const fillPage = async (origins: string[], field: "both" | "password" | "totp" | "form", value: string, username = "", values = {}) =>
     (await window.brigadierShell.agent({
       call: "fillSecret",
       guest: guestOf(id),
@@ -95,17 +97,17 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
       username,
       value,
       values,
-      expectedSite: page?.hostname.replace(/^www\./i, "").toLowerCase() ?? "",
+      origins,
       submit: settings?.vault_auto_submit === true,
     })) as { done?: boolean; partial?: "username"; error?: string } | null;
   const fill = async (item: VaultItem) => {
     setOpen(false);
     userUsed(id);
     try {
-      const got = await run(["browser", "-", "credentials", "user-fill", item.id]);
+      const got = await run(["browser", "-", "credentials", "user-fill", item.id, ...(await frames())]);
       const done = item.kind === "address" || item.kind === "card"
-        ? await fillPage("form", "", "", { ...got.details, ...(item.kind === "card" && { "cc-number": got.secret }) })
-        : await fillPage(got.username ? "both" : "password", got.secret ?? "", got.username ?? "");
+        ? await fillPage(got.origins, "form", "", "", { ...got.details, ...(item.kind === "card" && { "cc-number": got.secret }) })
+        : await fillPage(got.origins, got.username ? "both" : "password", got.secret ?? "", got.username ?? "");
       if (!done?.done) throw new Error(done?.error ?? "No sign-in field on this page.");
       showToast(done.partial ? "Filled the username. Fill again when the page asks for the password." : `Filled ${item.username || item.label}`);
     } catch (cause: unknown) {
@@ -116,11 +118,11 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
   const fillCode = async (item: VaultItem) => {
     setOpen(false);
     userUsed(id);
-    const code = () => run(["browser", "-", "credentials", "totp", item.id]);
+    const code = (...origins: string[]) => run(["browser", "-", "credentials", "totp", item.id, ...origins]);
     try {
       // A code that can't be read fails here, never as a page with no field for it.
-      const { code: now } = await code();
-      const done = await fillPage("totp", now).catch(() => null);
+      const { code: now, origins } = await code(...(await frames()));
+      const done = await fillPage(origins, "totp", now).catch(() => null);
       if (done?.done) {
         showToast("Filled the one-time code");
         return;

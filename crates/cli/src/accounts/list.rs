@@ -1,6 +1,6 @@
 //! Providers' list: every agent with its accounts, each checked in its own home, side by side.
 
-use super::{STORE, accounts_of, agents, check, link, load, save, sign_in_id, usable};
+use super::{accounts_of, agents, change, check, link, load, save, sign_in_id, usable};
 use crate::{setup, usage};
 use brigadier_core::Spec;
 use brigadier_core::account::external_home;
@@ -14,8 +14,9 @@ use std::{collections::BTreeMap, fs, io, path::Path, sync::Mutex, thread, time::
 /// at that hit doesn't mark it again.
 pub(super) fn lift(data: &Path, works: impl Fn(&str, &str, u64) -> bool) -> io::Result<()> {
     // A failed read has no marks to lift, so nothing is saved over it.
-    let _one = STORE.lock().unwrap();
-    let mut v = load(data);
+    let Ok((_one, mut v)) = change(data) else {
+        return Ok(());
+    };
     let keys: Vec<String> = (v["credits"].as_object().into_iter().flatten())
         .filter(|(k, _)| !v["limited"][k.as_str()].is_null())
         .filter(|(k, hit)| {
@@ -199,7 +200,7 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                         // sends elsewhere, as a chat on it starts there.
                         // A removed login is no base: the start's own stand-in, else none at all [#1056].
                         let removed = !v["logins_off"][a.name()].is_null();
-                        let base = if in_use { picked.clone() } else { super::start::base_in(v, &u, a.name()) };
+                        let base = if in_use { picked.clone() } else { super::start::base_in(data, v, &u, a.name()) };
                         let none = removed && base.is_empty();
                         let on = |model: &str| {
                             let spec = Spec { backend: a.name().into(), model: (!model.is_empty()).then(|| model.into()), ..Default::default() };

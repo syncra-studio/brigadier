@@ -37,7 +37,7 @@ impl Ctx<'_> {
             _ => ("Clicked", "browser_click", json!({"ref": r})),
         };
         let line = format!("{verb} {what}");
-        if let Err(no) = super::super::act::wait_for_user(self.data, s, self.here) {
+        if let Err(no) = super::super::act::wait_for_user(self.data, s, &|| self.going()) {
             return Out::No(no["error"].as_str().unwrap_or("").into());
         }
         let done = match self.send(s, tool, args) {
@@ -97,7 +97,7 @@ impl Ctx<'_> {
         what: &str,
     ) -> Out {
         let mut line = format!("Typed {} characters into {what}", text.chars().count());
-        if let Err(no) = super::super::act::wait_for_user(self.data, s, self.here) {
+        if let Err(no) = super::super::act::wait_for_user(self.data, s, &|| self.going()) {
             return Out::No(no["error"].as_str().unwrap_or("").into());
         }
         let r = cur.ctls[i].r.clone();
@@ -264,7 +264,7 @@ impl Ctx<'_> {
                 "Return: nothing on the page has focus. Type into the field with --submit.".into(),
             );
         };
-        if let Err(no) = super::super::act::wait_for_user(self.data, s, self.here) {
+        if let Err(no) = super::super::act::wait_for_user(self.data, s, &|| self.going()) {
             return Out::No(no["error"].as_str().unwrap_or("").into());
         }
         let line = format!("Pressed Return in {} {}", c.role, json!(c.name));
@@ -292,7 +292,7 @@ impl Ctx<'_> {
             },
         );
         let done = words(&args)
-            .and_then(|w| super::super::verb(self.data, self.me, &w, self.rows, self.here));
+            .and_then(|w| super::super::verb(self.data, self.me, &w, self.rows, &|| self.going()));
         *s = lock(&SESSIONS).get(self.me).cloned().unwrap_or_default();
         (s.page, s.batch) = (page, false);
         match done {

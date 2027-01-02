@@ -55,6 +55,7 @@ export const UNCONFIRMED = "it couldn't be confirmed";
 const went = (reply: Record<string, any>): boolean => Boolean(reply.went) || ["went", "settled", "queued", "waiting"].includes(reply.result);
 /** No answer came: the link's own words for one lost, never Rust's. The start may have run. */
 const LOST = ["disconnected", "closed", "timeout", "bad_reply"];
+export const lostReply = (reply: Record<string, any>): boolean => LOST.includes(reply.error);
 
 /** What came of a start or recover, by Rust's reply, in the desktop's order; never by the session merely existing. */
 export function startOutcome(reply: Record<string, any>): "unknown" | "back" | "went" | "delivered" | "logged" | "refused" {

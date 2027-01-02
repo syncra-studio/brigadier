@@ -16,7 +16,7 @@ export type OfferDialog = (typeof DIALOGS)[number];
 export function openStep({ kind, target }: NonNullable<OfferStep["open"]>, session: string): OfferDialog | null {
   if (kind === "url") openLink(target, { session: session || undefined });
   else if (kind === "system") openSystem(target);
-  else if (target.startsWith("extension:")) openExtensions(`mod:${target.slice("extension:".length)}`);
+  else if (target.startsWith("extension:")) openExtensions({ detail: `mod:${target.slice("extension:".length)}` });
   else return DIALOGS.find((name) => name === target) ?? null;
   return null;
 }

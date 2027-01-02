@@ -1,31 +1,17 @@
-//! Deterministic skeleton renewal: renders a fresh conversation's hand-off directly from
-//! Brigadier's session log with no LLM summary turn. User and assistant visible text stays
-//! verbatim while tool outputs are reduced to one-line receipts, ordered Primacy (user rules) ->
-//! Immutable Fact Bank (depth <= 1 archive) -> Historical Skeleton -> Recency (live state &
-//! workboard).
+//! Fresh conversation starting text: short header + whole `brigadier now` page (guarded against
+//! the next agent's prompt-byte cap and model renewal line, falling back to asking the agent to
+//! run `brigadier now` if rendering fails) + `=== CURRENT INPUT ===`.
 
-mod bank;
 mod blocks;
 mod fact;
-mod live;
-mod recovery;
 mod rules;
-mod waiting;
 
-use self::bank::fact_bank;
-use self::blocks::{TurnBlock, blocks};
-use self::live::live;
-pub(super) use self::recovery::recovery;
-use self::rules::{rules, user_range};
-use super::Past;
-use super::text::{head_lines, tail_lines};
+use super::Target;
 use crate::{Spec, fold::Fold};
 
-/// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
-type Caps = [usize; 4];
-const LEAN: Caps = [12_000, 62_000, 6_000, 6_000];
-/// What fitting never takes a section's cap below: the rules' and live state's core.
-const FLOORS: Caps = [2_000, 0, 0, 1_500];
+pub(super) use self::blocks::{peer_body, slim_picks, words};
+pub use self::fact::strip_worker_boilerplate;
+pub(super) use self::rules::render_all_with_refs as decisions_all;
 
 /// Writes `renewal-<n>.md` when a drill opts in via `BRIGADIER_DUMP_RENEWAL`.
 pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
@@ -35,45 +21,11 @@ pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
     }
 }
 
-/// Largest ceiling in `lo..=hi` whose rendered byte length stays within `cap`, or `None` if even
-/// `lo` overflows. Lets Sections 1 and 2 water-fill long lines smoothly before dropping any.
-pub(super) fn fit_ceiling(
-    lo: usize,
-    hi: usize,
-    cap: usize,
-    mut total: impl FnMut(usize) -> usize,
-) -> Option<usize> {
-    if total(lo) > cap {
-        return None;
-    }
-    let (mut a, mut b) = (lo, hi);
-    while a < b {
-        let mid = a + (b - a).div_ceil(2);
-        if total(mid) <= cap {
-            a = mid;
-        } else {
-            b = mid - 1;
-        }
-    }
-    Some(a)
-}
-
-/// Metadata describing why a renewal/switch/fork hand-off is being built.
-pub(super) struct Context<'a> {
-    pub why: &'a str,
-    pub from: &'a str,
-    pub to: &'a str,
-    pub model: Option<&'a str>,
-    pub last: &'a serde_json::Value,
-    pub pending: &'a str,
-    pub ahead: bool,
-    pub was: Option<&'a str>,
-}
-
-/// Opening explanation sentence tailored to renewal, cut, switch, limit, lost, or fork handoffs.
-fn reason(why: &str, from: &str) -> String {
-    match why {
+/// Opening explanation line tailored to why this is a fresh conversation.
+fn reason(why: &str, from: &str, ahead: bool) -> String {
+    let base = match why {
         "rebirth" | "cut" => "its context was renewed".into(),
+        "compacted" => "its CLI compacted the context".into(),
         "unresumable" => {
             format!("{from} couldn't resume it on this account; this is a fresh conversation")
         }
@@ -85,202 +37,165 @@ fn reason(why: &str, from: &str) -> String {
             "the user forked it at one of the agent's answers to try another way from there".into()
         }
         _ => format!("{from} reached its usage limit"),
-    }
-}
-
-/// Splits turn blocks into `(spilled, kept_text)` within `cap` bytes, preserving whole recent turns.
-fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String) {
-    if cap == 0 {
-        return (all, String::new());
-    }
-    let total: usize = all.iter().map(|b| b.text.len()).sum();
-    if total <= cap {
-        return (&[], all.iter().map(|b| b.text.as_str()).collect());
-    }
-    let (mut kept_len, mut cut_idx) = (0usize, all.len());
-    for (i, b) in all.iter().enumerate().rev() {
-        if kept_len + b.text.len() > cap && cut_idx < all.len() {
-            break;
-        }
-        kept_len += b.text.len();
-        cut_idx = i;
-    }
-    let text: String = all[cut_idx..].iter().map(|b| b.text.as_str()).collect();
-    let clipped = if text.len() > cap {
-        let marker = "\n...[earlier steps in this turn omitted]...\n";
-        let top = head_lines(&text, (cap / 3).min(2_000));
-        if !top.is_empty() && top.len() + marker.len() + 64 < cap {
-            let rest = cap.saturating_sub(top.len() + marker.len());
-            let end = tail_lines(&text[top.len()..], rest);
-            format!("{top}{marker}{end}")
-        } else {
-            tail_lines(&text, cap).to_string()
-        }
-    } else {
-        text
     };
-    (&all[..cut_idx], clipped)
-}
-
-/// The full log's range, oldest first.
-fn range(id: &str, p: &Past) -> String {
-    match (p.entries.first(), p.entries.last()) {
-        (Some(a), Some(b)) => format!("brigadier read {id}#{} --to {}", a.at, b.at),
-        _ => format!("brigadier read {id} --last 1000"),
+    if ahead {
+        format!("{base}; a command of the user's follows as its own message, so wait for it")
+    } else {
+        base
     }
 }
 
-/// Renders the full skeleton packet with explicit per-section character budgets.
-fn render(
+/// How much of `brigadier now` is inlined into the starting text.
+pub(super) enum Inlined<'a> {
+    /// None (render failed, or even page 1 did not fit): ask the agent to run `brigadier now` first.
+    None,
+    /// The whole unpaginated page is below: no need to run `brigadier now` first.
+    Whole(&'a str),
+    /// Pages 1..=`shown` of `total` are below: run `brigadier now --page {shown + 1}` first for the rest.
+    Partial {
+        body: &'a str,
+        shown: usize,
+        total: usize,
+    },
+}
+
+/// Renders the starting text for a fresh conversation: intro lines, then the inlined `now` body
+/// (whole, partial, or fallback order to run `brigadier now`), followed by `=== CURRENT INPUT ===`
+/// when a new message goes at the end.
+pub(super) fn start(
     spec: &Spec,
-    f: &Fold,
-    p: &Past,
-    all: &[TurnBlock],
-    ctx: &Context<'_>,
-    [rules_cap, bank_cap, hist_cap, live_cap]: Caps,
+    why: &str,
+    from: &str,
+    pending: &str,
+    ahead: bool,
+    was: Option<&str>,
+    page: Inlined<'_>,
 ) -> String {
     let id = spec.id.as_str();
     let mut out = format!(
-        "[This conversation carries on session {id}: {}. Below are the user's words, the conversation so far with each step on one line and its output left out, then the state now. Any record whole: `brigadier read {id}#<n>`.]\n",
-        reason(ctx.why, ctx.from)
+        "[This conversation carries on session {id}: {}.]\n",
+        reason(why, from, ahead)
     );
-    if let Some(w) = ctx.was {
+    if let Some(w) = was {
         out += &format!(
             "\nThe session worked in {w}; you're in {}: paths under the first are now under this one.\n",
             spec.cwd
         );
     }
-    let (mut spilled, mut recent) = split_history(all, hist_cap);
-    // Keep the user's last turn verbatim in Section 3 even when worker/session turns pushed it out.
-    let pin = (hist_cap >= 1_024)
-        .then(|| all.iter().rposition(|b| b.user))
-        .flatten()
-        .filter(|&u| u < spilled.len());
-    let mut pinned = String::new();
-    if let Some(u) = pin {
-        let turn = ends(&all[u].text, hist_cap / 2);
-        let (sp, rest) = split_history(all, hist_cap.saturating_sub(turn.len()));
-        (spilled, recent) = (sp, rest);
-        pinned = format!("(The user's last turn and your replies in it:)\n{turn}\n");
-        if spilled.len() > u + 1 {
-            let (a, b) = (all[u + 1].turn, all[spilled.len() - 1].turn);
-            pinned += &format!("(Turns {a}–{b} since are in the Fact Bank above.)\n");
+    let search_lines = format!(
+        "For older talk or full records, use `brigadier search \"<1-3 words>\" --in {id}` or `brigadier read {id}#<n> [{id}#<m> ...]` (`--raw` on one ref for uncut output); the newest word on a thing wins.\n\
+         Lost, back after a long wait, or after your CLI compacted: run `brigadier now` again.\n"
+    );
+    match page {
+        Inlined::Whole(body) => {
+            out += &format!(
+                "\nBelow is what `brigadier now` shows, taken at this moment — you do not need to run `brigadier now` first.\n\
+                 {search_lines}\
+                 Carry on with the next step, as the same agent would have.\n\n"
+            );
+            out += body;
         }
-        pinned += "\n(The newest turns:)\n";
+        Inlined::Partial { body, shown, total } => {
+            let range = if shown == 1 {
+                format!("Page 1 of {total} of `brigadier now` is below")
+            } else {
+                format!("Pages 1 to {shown} of {total} of `brigadier now` are below")
+            };
+            let next = shown + 1;
+            out += &format!(
+                "\n{range}, taken at this moment; run `brigadier now --page {next}` first to read the rest.\n\
+                 {search_lines}\
+                 Then carry on with the next step, as the same agent would have.\n\n"
+            );
+            out += body;
+        }
+        Inlined::None => {
+            out += &format!(
+                "\nBefore anything else, run `brigadier now` — it holds where this session stands right now, the user's decisions, rules, answers and kept lines, your open to-dos, recent talk, and the last steps.\n\
+                 {search_lines}\
+                 Then carry on with the next step, as the same agent would have.\n"
+            );
+        }
     }
-    let range = range(id, p);
-    let rules = rules(spec, p, rules_cap, bank_cap);
-    let bank_cap = (rules_cap + bank_cap)
-        .saturating_sub(rules.len())
-        .min(bank_cap);
-    out += &rules;
-    out += &fact_bank(id, spilled, pin, bank_cap, &range);
-    out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
-    if let Some(b) = spilled.last() {
-        out += &format!(
-            "(turns 1–{} archived to Fact Bank above; full log oldest first: `{range}`)\n",
-            b.turn
-        );
-    }
-    out += &pinned;
-    out += &recent;
-    out += &live(spec, f, p, ctx, live_cap);
-    if !ctx.pending.is_empty() && !ctx.ahead {
-        out += "\n\n=== CURRENT INPUT ===";
+    if !pending.is_empty() && !ahead {
+        out += "\n=== CURRENT INPUT ===";
     }
     out
 }
 
-/// The full renewal/switch/fork packet for a fresh conversation on a `window`-token model, strictly
-/// fitted to `room` tokens.
-pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: usize) -> String {
-    let id = spec.id.as_str();
-    let minimal = || {
-        let tail = if !ctx.pending.is_empty() && !ctx.ahead {
-            "\n\n=== CURRENT INPUT ==="
-        } else {
-            ""
-        };
-        format!(
-            "[Session {id}: {}. Context room is tight — run `brigadier read {id} --note` and `{}` for full history and rules.]{tail}",
-            reason(ctx.why, ctx.from),
-            user_range(id, p)
-        )
+/// Inlines `full` whole when intro + page + new message fit both the next adapter's prompt byte
+/// cap and the next model's renewal line (`rebirth::room_line`). Otherwise splits `full` into the
+/// next agent's standard pages, saves them for `--page N`, includes as many whole pages from page
+/// 1 as fit, and appends one explicit line naming the omitted pages and `brigadier now --page N`.
+/// When even page 1 does not fit, falls back to the standard `Inlined::None` intro.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fit_page(
+    spec: &Spec,
+    f: &Fold,
+    to: Target<'_>,
+    why: &str,
+    from: &str,
+    pending: &str,
+    ahead: bool,
+    was: Option<&str>,
+    full: &str,
+) -> String {
+    let whole = start(spec, why, from, pending, ahead, was, Inlined::Whole(full));
+    let adapter = crate::adapters::get(to.backend);
+    let max_bytes = adapter.and_then(|a| a.prompt_bytes());
+    let shell_bytes = adapter.map_or(24_000, |a| a.shell_output_bytes());
+    let line = crate::rebirth::room_line(spec, f, to.backend, to.model);
+    let over = crate::adapters::overhead::floor(to.backend);
+    let max_tok = (line * 4 / 5).saturating_sub(over) as usize;
+    let pending_len = if pending.is_empty() || ahead {
+        0
+    } else {
+        pending.len() + 2
     };
-    if room == 0 {
-        return minimal();
+    let pending_tok = if pending.is_empty() || ahead {
+        0
+    } else {
+        super::estimate::tokens(pending)
+    };
+    let fits = |text: &str| {
+        let bytes_ok = max_bytes.is_none_or(|b| text.len() + pending_len <= b);
+        let tok_ok = super::estimate::tokens(text) + pending_tok <= max_tok;
+        bytes_ok && tok_ok
+    };
+    if fits(&whole) {
+        return whole;
     }
-    let all = blocks(spec, p);
-    fit(room, LEAN, |caps| render(spec, f, p, &all, ctx, caps)).unwrap_or_else(minimal)
-}
 
-/// What `draw` renders within `room` tokens: history and the fact bank give way first, in
-/// proportion to their caps, then live state, and standing rules last of all down to their floor;
-/// none only when even the floors don't fit.
-fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
-    let (mut prev, mut step) = (usize::MAX, 1usize);
-    loop {
-        let out = draw(caps);
-        let used = super::estimate::tokens(&out);
-        if used <= room {
-            return Some(out);
+    let raw = super::now::split_pages(full, shell_bytes);
+    let total = raw.len();
+    for k in (1..total).rev() {
+        let left = total - k;
+        let noun = if left == 1 { "page" } else { "pages" };
+        let mut body: String = raw[..k].concat();
+        if !body.ends_with('\n') {
+            body.push('\n');
         }
-        // When spilling turns from history into the bank barely drops tokens (e.g. short non-Latin
-        // turns), widen the step so fitting converges without stalling.
-        step = if used + 64 >= prev {
-            (step * 2).min(16)
-        } else {
-            1
-        };
-        prev = used;
-        // A cap above what its section holds frees nothing: each gives way from what it drew. The
-        // fact bank keeps room only for what it holds plus what history can still spill into it.
-        let mut drawn = lens(&out);
-        // What the rules borrowed is still the bank's.
-        drawn[1] += drawn[0].saturating_sub(caps[0]);
-        let shown: Caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
-        let spills = shown[2] > FLOORS[2];
-        caps = std::array::from_fn(|i| {
-            if i == 1 && spills {
-                caps[i].min(shown[1] + shown[2])
-            } else {
-                shown[i]
-            }
-        });
-        // About three characters a token, and a margin so it settles in a few passes.
-        let over = ((used - room) * 3 + 256).saturating_mul(step);
-        let spare: [usize; 4] = std::array::from_fn(|i| shown[i].saturating_sub(FLOORS[i]));
-        let group = [&[1usize, 2][..], &[3][..], &[0][..]]
-            .into_iter()
-            .find(|g| g.iter().any(|&i| spare[i] > 0))?;
-        let all: usize = group.iter().map(|&i| spare[i]).sum();
-        for &i in group {
-            caps[i] -= (over * spare[i]).div_ceil(all).min(spare[i]);
+        body += &format!(
+            "\n({left} more {noun} of {total} omitted to fit this conversation's limit; run `brigadier now --page {}` to read the rest.)\n",
+            k + 1
+        );
+        let cand = start(
+            spec,
+            why,
+            from,
+            pending,
+            ahead,
+            was,
+            Inlined::Partial {
+                body: &body,
+                shown: k,
+                total,
+            },
+        );
+        if fits(&cand) {
+            super::now::save_cached_pages(spec, shell_bytes, &super::now::add_banners(raw));
+            return cand;
         }
     }
-}
-
-/// Each numbered section's length in `out`, by its `=== n.` header.
-fn lens(out: &str) -> Caps {
-    let (mut at, mut from) = ([out.len(); 5], 0);
-    for (n, at) in at.iter_mut().take(4).enumerate() {
-        if let Some(i) = out[from..].find(&format!("\n=== {}. ", n + 1)) {
-            (*at, from) = (from + i, from + i + 1);
-        }
-    }
-    std::array::from_fn(|n| {
-        at[n + 1]
-            .min(out.len())
-            .saturating_sub(at[n].min(at[n + 1]))
-    })
-}
-
-/// `text` within about `max` bytes: its start and end on clean line/word boundaries.
-fn ends(text: &str, max: usize) -> String {
-    if text.len() <= max {
-        return text.into();
-    }
-    let start = head_lines(text, max / 2).trim_end();
-    let end = tail_lines(text, max / 2);
-    format!("{start}\n...[middle cut; `brigadier read` has it whole]...\n{end}")
+    start(spec, why, from, pending, ahead, was, Inlined::None)
 }

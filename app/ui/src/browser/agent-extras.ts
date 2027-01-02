@@ -178,7 +178,7 @@ export async function runFillSecret(
       username: typeof op.username === "string" ? op.username : "",
       value: typeof op.value === "string" ? op.value : "",
       values: op.values ?? {},
-      expectedSite: typeof op.expectedSite === "string" ? op.expectedSite : "",
+      origins: op.origins ?? [],
       submit: op.submit === true,
     });
   } finally {

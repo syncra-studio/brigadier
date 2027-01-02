@@ -109,7 +109,7 @@ pub(crate) fn start(
             }
             a.sign_in_env(&run, &exe)
         } else {
-            adapters::base_env(&run, &exe, &a.keys())
+            adapters::base_env(&run, &exe, &a.login_keys(&run))
         };
         (argv, env)
     } else {
@@ -147,7 +147,7 @@ pub(crate) fn no_other_sign_in(data: &Path, a: &dyn Adapter, id: &str) -> io::Re
     Ok(())
 }
 
-pub fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {
+fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {
     Spec {
         id: id.into(),
         backend: a.name().into(),
@@ -175,7 +175,7 @@ pub fn in_terminal(
     let mut req = json!({"op": "spawn", "argv": argv, "env": env, "cwd": spec.cwd, "pty": true, "keep_stdin": true,
         "cols": cols.unwrap_or(100), "rows": rows.unwrap_or(30), "backend": spec.backend});
     if browser_sign_in(&spec).is_some() {
-        req["browsers"] = json!(adapters::guard::browser::BROWSERS);
+        req["browsers"] = json!(adapters::guard::browser::PROGRAMS);
         #[cfg(windows)]
         if let Some(exe) = default_browser() {
             req["browsers"].as_array_mut().unwrap().push(exe.into());

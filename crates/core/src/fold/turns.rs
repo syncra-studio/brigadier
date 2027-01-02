@@ -310,7 +310,7 @@ impl Fold {
     /// background workers live in their own sessions and strip, so they don't hold the lead's
     /// completed turn open or queue new user messages behind them.
     /// A wake one of them started, on its way, holds it too, unless the user, a Pause or its lead stopped it.
-    pub fn holding(&self, child: bool, _over: impl Fn(&str) -> bool) -> bool {
+    pub fn holding(&self, child: bool) -> bool {
         let halted = self.last.as_ref().is_some_and(|l| {
             l["outcome"] == "stopped"
                 && matches!(l["reason"].as_str(), Some("user" | "pause" | "lead"))
@@ -469,13 +469,6 @@ impl Fold {
         };
         let last = self.last.as_ref().and_then(of).unwrap_or_default();
         Some(woke).filter(|w| !w.is_empty()).unwrap_or(last)
-    }
-
-    /// A Stop between turns ends the wait to resume the one the network cut [D339].
-    pub(super) fn halt(&mut self) {
-        if let Some(l) = self.last.as_mut().filter(|_| self.turn.is_none()) {
-            l["halted"] = true.into();
-        }
     }
 
     /// The app's quit stopped the turn that ended last: it offers Resume when the app opens again.

@@ -6,7 +6,6 @@ use crate::agent::refuse;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::{LazyLock, Mutex};
 
 /// The most of a page one answer shows, in bytes: `cap` cuts a longer answer's start off.
 const SHOWN: usize = 14_500;
@@ -15,15 +14,18 @@ const HALF: usize = SHOWN / 2;
 /// How many lines before and after the one at the middle of the screen count as on it.
 const NEAR: usize = 20;
 
-/// Of each tab's last read (`HUB.reads`): the lines its agent was given, those to show of it now, and
-/// the one at the middle of the screen.
-struct Told {
-    given: Range<usize>,
+/// An agent's last read of a tab (`HUB.reads`).
+pub(in super::super) struct LastRead {
+    pub generation: u64,
+    pub text: String,
+    /// When the call that read it began (ms).
+    pub at: u64,
+    /// The lines the agent was given of it.
+    pub given: Range<usize>,
+    /// The lines to show of it now, and the one at the middle of the screen.
     on: Range<usize>,
     mid: usize,
 }
-/// By `(driver, tab)`.
-static TOLD: LazyLock<Mutex<HashMap<(String, String), Told>>> = LazyLock::new(Mutex::default);
 
 /// What `snapshot` and `find` ask of the app: the page read, or one part of it.
 pub(in super::super) fn op(w: &Words, tab: String) -> Result<Value, Value> {
@@ -297,25 +299,26 @@ pub(super) fn text(me: &str, tab: &str, w: &Words, result: &Value, whole: bool) 
     // No owner now: its turn ended during the call, so its next read is whole.
     let at = lock(&HUB.owners).get(me).map(|(_, at)| *at);
     let key = (me.to_string(), tab.to_string());
-    let read = (generation, new.join("\n"));
+    let on = part(w, &new, page);
     let last = match at {
-        Some(at) => lock(&HUB.reads).insert(key.clone(), (read.0, read.1, at)),
+        Some(at) => {
+            let read = LastRead {
+                generation,
+                text: new.join("\n"),
+                at,
+                given: on.clone(),
+                on: on.clone(),
+                mid: middle(&new, page),
+            };
+            lock(&HUB.reads).insert(key, read)
+        }
         None => lock(&HUB.reads).remove(&key),
     };
-    let on = part(w, &new, page);
-    let had = given(me, tab);
-    let now = Told {
-        given: on.clone(),
-        on: on.clone(),
-        mid: middle(&new, page),
-    };
-    lock(&TOLD).insert(key, now);
-    let last = last.filter(|(g, ..)| !whole && *g == generation);
-    let text = match (last, had) {
-        (Some((_, before, _)), Some(had)) => since(
+    let text = match last.filter(|l| !whole && l.generation == generation) {
+        Some(l) => since(
             me,
             tab,
-            (&before, had),
+            (&l.text, l.given),
             &new.join("\n"),
             w.action == "scroll",
         ),
@@ -329,12 +332,6 @@ pub(super) fn text(me: &str, tab: &str, w: &Words, result: &Value, whole: bool) 
     format!("{own}{head}\n\n{text}")
 }
 
-/// The lines agent `me` was given of `tab`'s last read.
-pub(in super::super) fn given(me: &str, tab: &str) -> Option<Range<usize>> {
-    let told = lock(&TOLD);
-    (told.get(&(me.to_string(), tab.to_string()))).map(|t| t.given.clone())
-}
-
 /// What changed on a page from one read, of which the agent was given the lines `had`, to its last
 /// one, `after`, and what is on screen that it wasn't given yet.
 pub(in super::super) fn since(
@@ -345,8 +342,8 @@ pub(in super::super) fn since(
     scrolled: bool,
 ) -> String {
     let (old, new): (Vec<&str>, Vec<&str>) = (before.lines().collect(), after.lines().collect());
-    let mut told = lock(&TOLD);
-    let Some(told) = told.get_mut(&(me.to_string(), tab.to_string())) else {
+    let mut reads = lock(&HUB.reads);
+    let Some(told) = reads.get_mut(&(me.to_string(), tab.to_string())) else {
         return changes(&old, &new);
     };
     let (on, mid) = (told.on.clone(), told.mid);

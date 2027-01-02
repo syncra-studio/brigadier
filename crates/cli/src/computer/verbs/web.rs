@@ -12,10 +12,9 @@ use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 /// Refuses opening or reading another browser while agents browse in Brigadier's (Settings ›
-/// Browser), unless the user named it: `--asked` quotes their own words, written in this session
-/// or in the chat it works under. A lead's words to its worker aren't theirs.
+/// Browser), unless the user asked for it.
 pub(super) fn elsewhere(data: &Path, me: &str, w: &super::Words) -> Option<String> {
-    use brigadier_core::adapters::guard::asked;
+    use brigadier_core::adapters::guard::{asked, browser::named};
     let app: Vec<&str> = (w.rest.iter().copied())
         .take_while(|r| !r.contains("://") && !r.starts_with(['/', '~']))
         .collect();
@@ -26,51 +25,19 @@ pub(super) fn elsewhere(data: &Path, me: &str, w: &super::Words) -> Option<Strin
     {
         return None;
     }
-    let (chat, _) = crate::workers::place(data, me);
-    let theirs = |q: &str| {
-        [me, &chat]
-            .iter()
-            .any(|id| asked::user_asked(&brigadier_core::session_dir(data, id), q))
-    };
-    let tried = match w.values.get("--asked") {
-        Some(q) if theirs(q) => return None,
-        Some(_) => asked::NOT_QUOTED,
-        None => "",
-    };
-    Some(format!(
-        "Refused: {tried}{app} is another browser, and Settings › Browser has agents browse in Brigadier's. Use `brigadier browser` for web pages, and its `resize <device>` for a phone or tablet size. Only if the user asked for that browser, add --asked and, {}.",
-        asked::QUOTE
-    ))
-}
-
-/// `kept` (a lead's `args` without `--asked`) with the `--asked` it had put back past the verb,
-/// wherever it stood, for `elsewhere`.
-pub(crate) fn asked_back(args: &[String], mut kept: Vec<String>) -> Vec<String> {
-    let at = (args.iter().take_while(|a| *a != "--")).position(|a| a == "--asked");
-    let end = kept.len().min(2);
-    kept.splice(
-        end..end,
-        at.into_iter()
-            .flat_map(|i| args[i..].iter().take(2).cloned()),
+    let why = format!(
+        "Refused: {app} is another browser, and Settings › Browser has agents browse in Brigadier's. Use `brigadier browser` for web pages, and its `resize <device>` for a phone or tablet size."
     );
-    kept
-}
-
-/// Whether `app` is a browser by its name.
-// shortcut: browsers by name; an address bar also tells one, once a read has seen it.
-pub(super) fn named(app: &str) -> bool {
-    const BROWSERS: [&str; 13] = [
-        "chrome", "chromium", "safari", "firefox", "edge", "msedge", "brave", "arc", "dia",
-        "opera", "vivaldi", "helium", "zen",
-    ];
-    (app.to_lowercase().split(|c: char| !c.is_alphanumeric())).any(|w| BROWSERS.contains(&w))
+    let quote = w.values.get("--asked").map(|q| q.to_string());
+    let dir = brigadier_core::session_dir(data, me);
+    asked::unless(&why, quote.as_slice(), asked::FLAG, Some(&dir))
 }
 
 /// Notes the chat of `me` the first time computer use acts in a browser app, one by its name or
 /// whose window has an address bar, once ever, with what's off: agents don't use Brigadier's
 /// browser, or they do and no sign-in came over yet. Never waits.
 pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
-    if !(named(app) || address) {
+    if !(brigadier_core::adapters::guard::browser::named(app) || address) {
         return;
     }
     // Told once on this computer, the user imported sign-ins already, or said Not now: no note.

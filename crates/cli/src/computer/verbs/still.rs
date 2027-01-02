@@ -145,7 +145,9 @@ pub(in crate::computer) fn closed(name: &str, args: &Value) -> Option<String> {
 /// Puts back what this call itself cleared, whatever changed since: the user's own text is at stake.
 pub(super) fn undo<T>(f: impl FnOnce() -> T) -> T {
     let caller = CALLER.take();
+    crate::computer::UNDOING.set(true);
     let done = f();
+    crate::computer::UNDOING.set(false);
     CALLER.set(caller);
     done
 }

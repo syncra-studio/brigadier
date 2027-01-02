@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
@@ -10,9 +10,10 @@ import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, type OpenSource, threadOf, threadSource } from "../daemon";
 import { useFamilyRows, useOnline } from "../daemon-hooks";
 import type { Session } from "../thread/item";
+import { RowsHere } from "./thread";
 import type { Source } from "../thread/thread";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
-import { answering, approvalPrioritySort, askingWorkers, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers, workerCards } from "../../../shared/cards-state";
+import { answering, approvalPrioritySort, askingWorkers, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers, useShown, workerCards } from "../../../shared/cards-state";
 import { NIGHT_WORDS } from "../../../shared/session/composer";
 import { ownCard } from "../../../shared/session/send";
 import type { Runner } from "./composer";
@@ -220,16 +221,18 @@ export function useDecisions(id: string, source: Source) {
 
 /**
  * The approvals waiting [D199, D203, D317]: in the composer's place, the field kept hidden under it. Deny with what
- * to do instead [D192], Allow … for this session from Rust's grant structure [D65, D193], Allow once; nothing else
+ * to do instead [D192], a lasting yes from Rust's grant structure [D65, D193], Allow once; nothing else
  * while one waits [D327]. A refusal's error is Rust's, kept with the answer.
  */
 export type Decisions = ReturnType<typeof useDecisions>;
 
 export function SessionApprovals({ id, run, waiting, onEsc }: { id: string; run: Runner; waiting: Decisions; onEsc: CardEsc }) {
   const { approvals, dismiss, error } = waiting;
+  const project = Boolean(use(RowsHere)?.find((row) => row.id === id)?.project);
   return (
     <ApprovalSlot
       session={id}
+      project={project}
       approvals={approvals}
       dismiss={dismiss}
       error={error}
@@ -261,12 +264,7 @@ type QuestionsProps = { id: string; run: Runner; waiting: Decisions; /** Kept as
 function Questions({ id, run, waiting, open, night, title, actions, ...takes }: QuestionsProps) {
   const { questions, error, dismiss } = waiting;
   const [aside, setAside] = useState(false);
-  // The card shown, by id, so another coming or going doesn't change it; where it was, for the one after it when it goes.
-  const [shown, setShown] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
-  const found = questions.findIndex((each) => each.id === shown.id);
-  const at = found >= 0 ? found : Math.min(shown.index, questions.length - 1);
-  const question = questions[at];
-  if (shown.id !== (question?.id ?? null)) setShown({ id: question?.id ?? null, index: Math.max(at, 0) });
+  const { card: question, at, show } = useShown(questions);
   // The one on screen, a worker's too; put aside, only the session's own, which its agent waits on. Not held, not stale.
   const answerable = (card: PendingQuestion) => !card.held && !dismiss(card.id);
   const taking = aside ? ownCard<PendingQuestion>(question, questions, answerable) : question && answerable(question) ? question : undefined;
@@ -287,7 +285,7 @@ function Questions({ id, run, waiting, open, night, title, actions, ...takes }: 
         count={questions.length}
         canBack={at > 0}
         canForward={at < questions.length - 1}
-        onStep={(by) => setShown({ id: questions[at + by]?.id ?? null, index: at + by })}
+        onStep={(by) => show(at + by)}
         className="ms-auto pe-4 pb-3"
       />
     </div>

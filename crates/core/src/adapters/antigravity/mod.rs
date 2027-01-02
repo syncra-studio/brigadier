@@ -1,7 +1,6 @@
 //! Google Antigravity CLI (`agy`): chat runs `agy acp` through Brigadier's helper, one ACP
 //! session per chat in its own agy folder, made from `~/.gemini` or an added account's `GEMINI_HOME`.
 
-mod ask;
 mod control;
 mod events;
 pub mod hooks;
@@ -11,10 +10,10 @@ mod servers;
 mod worker;
 
 use super::{
-    Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Timing,
+    Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Rule, Timing,
     files::shell_home,
 };
-use crate::{Run, Spec};
+use crate::Run;
 use brigadier_frames::system::run as bounded;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -34,6 +33,14 @@ impl Adapter for Antigravity {
         "Antigravity"
     }
 
+    fn shell_output_bytes(&self) -> usize {
+        9_500
+    }
+
+    fn prompt_bytes(&self) -> Option<usize> {
+        Some(160_000)
+    }
+
     fn access(&self, check: &Value, model: &Value) -> super::Access {
         super::Access::of(check, model)
     }
@@ -46,12 +53,8 @@ impl Adapter for Antigravity {
         models::cheap(models)
     }
 
-    fn glance(&self, models: &[ModelInfo]) -> Option<String> {
+    fn glance(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         models::cheap(models)
-    }
-
-    fn plans(&self) -> bool {
-        true
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
@@ -107,31 +110,11 @@ impl Adapter for Antigravity {
         control::env(spec, exe)
     }
 
-    fn keys(&self) -> Vec<String> {
-        vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
-    }
-
-    fn can_ask_once(&self) -> bool {
-        true
-    }
-    fn ask_once(
-        &self,
-        spec: &Run,
-        cwd: &Path,
-        system: &Path,
-        text: &str,
-        secs: u64,
-        stop: &std::sync::atomic::AtomicBool,
-    ) -> Option<super::AskResult> {
-        Some(ask::ask_once(
-            spec,
-            &self.exe()?,
-            cwd,
-            system,
-            text,
-            secs,
-            stop,
-        ))
+    fn login_keys(&self, spec: &Run) -> Vec<&'static str> {
+        match spec.account {
+            Some(_) => vec!["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+            None => vec![],
+        }
     }
 
     fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
@@ -142,8 +125,10 @@ impl Adapter for Antigravity {
         Some(Accounts {
             var: "GEMINI_HOME",
             home: ".gemini",
-            links: &["AGENTS.md", "GEMINI.md", "config"],
+            links: &["config"],
+            shared: &["AGENTS.md", "GEMINI.md"],
             vendor: "Google",
+            family: "gemini",
             sign_in: &["acp", "--login"],
             sign_out: &[],
             kinds: &["Google account", "API key"],
@@ -155,6 +140,9 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn queue_key(&self, spec: &Run) -> Option<&'static str> {
+        worker::sends_at_once(spec).then_some("Alt+M")
+    }
     fn steer_waits_for_ack(&self) -> bool {
         true
     }
@@ -183,20 +171,12 @@ impl Adapter for Antigravity {
         control::control(spec, msg)
     }
 
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        control::command(spec, name)
-    }
-
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        servers::mcp_servers(&Run::own_login(&Spec::default()), Some(folder))
-    }
-
-    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         servers::mcp_servers(spec, folder)
     }
 
-    fn launched_servers(&self, spec: &Run) -> Vec<Value> {
-        servers::mcp_servers(spec, Some(Path::new(&spec.cwd)))
+    fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, _: &Value) -> Option<Rule> {
+        server::tool_rule(spec, servers, tool)
     }
 
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
@@ -257,9 +237,29 @@ impl Adapter for Antigravity {
         10_016
     }
 
+    fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        servers::plugins(spec)
+    }
+
     fn user_rules(&self) -> Vec<PathBuf> {
         let home = shell_home("GEMINI_HOME", ".gemini");
         vec![home.join("AGENTS.md"), home.join("GEMINI.md")]
+    }
+
+    /// Its notes can't be switched off, so the `memory` setting has no say.
+    fn keeps_memory(&self) -> bool {
+        false
+    }
+
+    fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
+        // agy 1.6.4 has no switch for the rule files it reads itself.
+        &[
+            ("memory", "Antigravity’s can’t be switched here."),
+            (
+                "project_rules",
+                "Antigravity reads AGENTS.md and GEMINI.md either way.",
+            ),
+        ]
     }
 
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {

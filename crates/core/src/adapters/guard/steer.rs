@@ -1,24 +1,5 @@
-//! Steering onto `brigadier` [archived-bench D39]: a kill by process name is refused, as osascript
-//! is, and a raw command that a `brigadier` command covers runs with a one-line hint naming it.
-
-/// The refusal of a kill by name: `pkill`, `killall`, or a kill fed by `pgrep`.
-/// shortcut: a pgrep-fed kill is told by its text (`$(pgrep`, a backtick, `xargs kill`) beside a
-/// `kill` program; upgrade if one slips past.
-pub fn kills(command: &str) -> Option<String> {
-    let named = |f: &str, words: std::vec::IntoIter<String>| {
-        // Later it can be an option's value or, past `--`, the pattern itself.
-        let asks = words.as_slice().first().is_some_and(|w| w == "--help");
-        (matches!(f, "pkill" | "killall") && !asks).then(|| f.to_string())
-    };
-    let kill = |f: &str, _| (f == "kill").then(String::new);
-    let fed = (["$(pgrep", "`pgrep"].iter().any(|w| command.contains(w))
-        && super::started(command, &kill, 0, false).is_some())
-        || (command.contains("pgrep") && command.contains("xargs kill"));
-    let by = super::started(command, &named, 0, false).or(fed.then(|| "pgrep".into()))?;
-    Some(format!(
-        "Refused: `{by}` kills by name, which also hits the user's own apps and other sessions' processes. Stop a worker with `brigadier stop <id>`; run a server or test app as `brigadier preview <name> -- '<cmd>'` and end it with `--stop`; else kill the pid you saved as you started it (`<cmd> & echo $!`)."
-    ))
-}
+//! Steering onto `brigadier` [archived-bench D39]: a raw command that a `brigadier` command covers
+//! runs with a one-line hint naming it.
 
 /// The refusal of a `git commit` or `gh pr create` or `edit` whose text credits an agent, while the
 /// user leaves such lines out (Settings › Git); a person's co-author line passes.

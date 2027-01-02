@@ -1,20 +1,17 @@
 //! Codex CLI: chat runs its app-server through Brigadier's helper, a thread per session [D159].
 
 use super::{
-    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, base_env, cli_home, files::shell_home, probe_as, version,
+    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, Retune, Rewound,
+    Rule, base_env, cli_home, files::shell_home, probe_as, version,
 };
-use crate::fold::Boundary;
-use crate::{Run, Spec};
+use crate::Run;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-mod ask;
 mod control;
 mod events;
 mod grants;
+mod home;
 pub(super) mod models;
 mod plugins;
 mod record;
@@ -42,7 +39,7 @@ impl Adapter for Codex {
         super::Access::of(check, model)
     }
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
-    fn glance(&self, models: &[super::ModelInfo]) -> Option<String> {
+    fn glance(&self, _current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
         let luna = |m: &&super::ModelInfo| super::family(&m.name).filter(|f| f.0 == "gptluna");
         let newest = models.iter().filter_map(|m| Some((luna(&m)?.1, m)));
         newest
@@ -50,8 +47,8 @@ impl Adapter for Codex {
             .map(|(_, m)| m.id.clone())
     }
     /// The message writer's and the queue judge's, as Claude's Haiku is [beat-competitors D78].
-    fn cheap(&self, _current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
-        self.glance(models)
+    fn cheap(&self, current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
+        self.glance(current, models)
     }
 
     fn draws_first(&self) -> bool {
@@ -152,33 +149,17 @@ impl Adapter for Codex {
         Some(line.into())
     }
 
-    fn can_ask_once(&self) -> bool {
-        true
-    }
-    fn ask_once(
-        &self,
-        spec: &Run,
-        cwd: &Path,
-        system: &Path,
-        text: &str,
-        secs: u64,
-        stop: &std::sync::atomic::AtomicBool,
-    ) -> Option<super::AskResult> {
-        Some(ask::ask_once(
-            spec,
-            &self.exe()?,
-            cwd,
-            system,
-            text,
-            secs,
-            stop,
-        ))
-    }
-
     /// `codex login status` exits 0 when signed in and says how on stderr. Only the kind of
     /// sign-in is kept: its API-key line shows part of the key.
     fn check(&self, spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
-        let out = probe_as(spec, exe, cwd, &[], &["login", "status"], 15)?;
+        let out = probe_as(
+            spec,
+            exe,
+            cwd,
+            &self.login_keys(spec),
+            &["login", "status"],
+            15,
+        )?;
         let said = String::from_utf8_lossy(&out.stderr).to_string()
             + &String::from_utf8_lossy(&out.stdout);
         let signed_in = out.status.success();
@@ -207,9 +188,9 @@ impl Adapter for Codex {
         })
     }
 
-    /// A `CODEX_HOME` the user set goes on to Codex, and Brigadier reads that home too (`own_home`).
-    fn keys(&self) -> Vec<String> {
-        vec!["CODEX_HOME".into()]
+    /// `OPENAI_API_KEY` signs nothing in: only a provider the user's config names reads it.
+    fn login_keys(&self, _spec: &Run) -> Vec<&'static str> {
+        vec!["CODEX_ACCESS_TOKEN", "CODEX_API_KEY"]
     }
 
     /// `CODEX_HOME` holds its login, in `auth.json` or a keyring entry keyed by that folder
@@ -218,8 +199,16 @@ impl Adapter for Codex {
         Some(Accounts {
             var: "CODEX_HOME",
             home: ".codex",
-            links: &["sessions", "archived_sessions", "config.toml", "AGENTS.md"],
+            links: &["sessions", "archived_sessions"],
+            shared: &[
+                "config.toml",
+                "AGENTS.md",
+                "AGENTS.override.md",
+                "hooks.json",
+                "plugins",
+            ],
             vendor: "OpenAI",
+            family: "gpt",
             sign_in: &["login"],
             sign_out: &["logout"],
             kinds: &["ChatGPT account", "API key"],
@@ -255,6 +244,9 @@ impl Adapter for Codex {
         server::run(args)
     }
 
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        Some("Tab")
+    }
     fn can(&self) -> Can {
         Can::ALL
     }
@@ -272,24 +264,20 @@ impl Adapter for Codex {
         control::control(spec, msg)
     }
 
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        control::command(spec, name)
-    }
-
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        control::shared(&Run::own_login(&Spec::default()), Some(folder))
-    }
-    fn mcp_profile(&self, spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_servers(&self, spec: &Run, folder: &Path) -> Vec<Value> {
         control::shared(spec, folder)
+    }
+    fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, _: &Value) -> Option<Rule> {
+        control::tool_rule(spec, servers, tool)
     }
     fn launched_servers(&self, spec: &Run) -> Vec<Value> {
         control::servers(spec)
     }
 
-    /// Its compact, the commands mapped to calls, and its skills, its plugins' too (`control::skills`).
+    /// The commands mapped to calls, and its skills, its plugins' too (`control::skills`).
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
         let skills = control::skills(cwd, run);
-        events::own().into_iter().chain(skills).collect()
+        control::mapped::rows().into_iter().chain(skills).collect()
     }
     fn relayed(&self) -> &'static [&'static str] {
         &["imagegen"]
@@ -307,20 +295,24 @@ impl Adapter for Codex {
         .filter_map(|f| f.as_str().map(String::from));
         let open = json!({"open": open, "grants": spec.grants, "id": spec.cid});
         let lines = [Some(open), text.map(|t| control::turn(spec, t))];
+        let mut env = base_env(spec, &exe, &self.login_keys(spec));
+        if let Err(e) = home::own(spec, &mut env) {
+            eprintln!("Codex reads its own AGENTS.md, as it got no home of its own: {e}");
+        }
         Launch {
             argv: [helper, "helper".into(), "codex".into(), exe.clone()]
                 .map(|a| a.display().to_string())
                 .into_iter()
                 .chain(flags)
                 .collect(),
-            env: base_env(spec, &exe, &self.keys()),
+            env,
             keep_stdin: true,
             input: Some(lines.iter().flatten().map(|l| format!("{l}\n")).collect()),
         }
     }
 
     fn encode(&self, spec: &Run, text: &str) -> String {
-        format!("{}{}\n", control::redial(spec), control::turn(spec, text))
+        format!("{}\n", control::turn(spec, text))
     }
 
     fn parse(&self, line: &str) -> Vec<Event> {
@@ -348,25 +340,32 @@ impl Adapter for Codex {
         rules::drive(input)
     }
 
+    #[rustfmt::skip]
+    fn looks(&self) -> &'static [&'static str] {
+        &["help", "features list", "mcp list", "mcp get", "login status"]
+    }
+
     /// What lands within 150 ms goes at once [D48].
     // shortcut: each its own `turn/steer`, back to back; merge them if Codex ever takes them apart.
     fn gather_ms(&self) -> u64 {
         150
     }
 
+    fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        control::plugins(spec)
+    }
     fn user_rules(&self) -> Vec<PathBuf> {
-        vec![shell_home("CODEX_HOME", ".codex").join("AGENTS.md")]
+        let home = shell_home("CODEX_HOME", ".codex");
+        Vec::from_iter(control::global_rules(&|f| home.join(f)))
+    }
+    fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
+        control::SETTING_NOTES
     }
 
     fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {
         let names = spawned(self, spec, resume);
-        let mut paths = rollouts(
-            &cli_home(spec, ".codex", ""),
-            &names
-                .iter()
-                .map(|id| format!("-{id}.jsonl"))
-                .collect::<Vec<_>>(),
-        );
+        let ends: Vec<_> = names.iter().map(|id| format!("-{id}.jsonl")).collect();
+        let mut paths = rollouts(&cli_home(spec, ".codex", ""), &ends);
         paths.extend(thread_files(spec, &names));
         paths
     }
@@ -421,11 +420,6 @@ impl Adapter for Codex {
         })
     }
 
-    // Off until the live checks pass (D494, D506): Codex forks from the hand-off meanwhile.
-    fn forking(&self) -> Option<&dyn Fork> {
-        None
-    }
-
     /// Its original never changes: whether or not a fork was made, this cut didn't take.
     fn landed(&self, spec: &Run, resume: &str, cut: &Cut, at: u64) -> Landing {
         if let (Some(kept), Some(exe)) = (cut.kept, self.exe()) {
@@ -444,50 +438,5 @@ impl Adapter for Codex {
 
     fn diffs(&self, resume: &str, turn: u64) -> Option<Vec<Vec<(String, String)>>> {
         record::diffs(resume, turn)
-    }
-}
-
-impl Fork for Codex {
-    /// `thread/fork` with the fork's folder as the server's, on the source's account [D1089].
-    fn fork(
-        &self,
-        spec: &Run,
-        at: &Boundary,
-        _next: Option<&Boundary>,
-        cwd: &Path,
-    ) -> Result<Forked, Failed> {
-        let exe = (self.exe()).ok_or_else(|| Failed::Refused("Codex is not installed".into()))?;
-        let end = at.end.as_deref().unwrap_or("");
-        let conv = models::fork(spec, &exe, cwd, &at.conv, end)?;
-        // Past its creation second, so a rewind's sweep of forks (by second) can't take it [D1089].
-        let ms = brigadier_frames::log::now_ms() % 1000;
-        std::thread::sleep(Duration::from_millis(1000 - ms));
-        Ok(Forked {
-            turns: held(spec, &conv),
-            conv,
-        })
-    }
-
-    fn forks(&self, spec: &Run, conv: &str) -> Option<Vec<String>> {
-        models::forks(spec, &self.exe()?, Path::new(&spec.cwd), conv)
-    }
-
-    fn unfork(
-        &self,
-        spec: &Run,
-        conv: &str,
-        before: &[String],
-        owned: &BTreeSet<String>,
-    ) -> Result<(), String> {
-        let exe = self.exe().ok_or("Codex is not installed")?;
-        let cwd = Path::new(&spec.cwd);
-        let now = models::forks(spec, &exe, cwd, conv).ok_or("Codex couldn't list its threads")?;
-        for id in now
-            .iter()
-            .filter(|id| !before.contains(id) && !owned.contains(*id))
-        {
-            models::delete(spec, &exe, cwd, id)?;
-        }
-        Ok(())
     }
 }

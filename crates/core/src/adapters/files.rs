@@ -12,25 +12,18 @@ pub fn question(id: &str, text: &str, options: &[String]) -> super::Event {
         {"text": text, "options": options, "recommended": null, "multiSelect": false}]}))
 }
 
-/// The computer's own login's home for the CLI whose default home is `default`: its home variable
-/// (Codex's `CODEX_HOME`) as the login shell has it, where the adapter passes that variable on to
-/// its CLI so both read one home; else `default` under HOME.
+/// The computer's own login's home for the CLI whose default home is `default`: where its home
+/// variable (Codex's `CODEX_HOME`) points in the user's terminal, else `default` under HOME.
 pub fn own_home(default: &str) -> PathBuf {
-    let var = (all().into_iter())
-        .filter_map(|a| {
-            a.accounts()
-                .filter(|x| x.home == default)
-                .map(|x| (a, x.var))
-        })
-        .find(|(a, var)| a.keys().iter().any(|k| k == var));
-    var.and_then(|(_, var)| setup::login().vars.get(var).map(PathBuf::from))
+    let var = (all().into_iter().filter_map(|a| a.accounts())).find(|x| x.home == default);
+    var.and_then(|x| setup::login().vars.get(x.var).map(PathBuf::from))
         .unwrap_or_else(|| home_path(default))
 }
 
-/// A CLI's home as this shell has it: its variable `var` (an added account's), else `default`
-/// under HOME.
+/// A CLI's home as this shell has it: its variable `var` (an added account's), else the computer's
+/// own login's.
 pub(super) fn shell_home(var: &str, default: &str) -> PathBuf {
-    std::env::var_os(var).map_or_else(|| home_path(default), PathBuf::from)
+    std::env::var_os(var).map_or_else(|| own_home(default), PathBuf::from)
 }
 
 /// The computer's own login's `file`: in the home its variable points at, else `default` under HOME.
@@ -50,6 +43,49 @@ pub(super) fn is_default_home(var: &str, home: &Path) -> bool {
         .into_iter()
         .filter_map(|a| a.accounts())
         .any(|x| x.var == var && home == home_path(x.home))
+}
+
+/// Whether an account's `home` was made in Brigadier, not linked from a profile of the user's.
+pub(super) fn added(home: &Path) -> bool {
+    home.starts_with(crate::data_dir().join("accounts"))
+}
+
+/// Links what an account added in Brigadier shares of the main setup into its `home`, at each
+/// start, so what the user adds there later comes too. Nothing it has of its own is replaced.
+pub fn share(var: &str, home: &Path) -> std::io::Result<()> {
+    let of = (all().into_iter().filter_map(|a| a.accounts())).find(|a| a.var == var);
+    let Some(of) = of.filter(|_| added(home) && home.is_dir()) else {
+        return Ok(());
+    };
+    let main = own_home(of.home);
+    for folder in of.links {
+        std::fs::create_dir_all(main.join(folder))?;
+    }
+    (of.links.iter().chain(of.shared)).try_for_each(|e| link(&main.join(e), &home.join(e), 4))
+}
+
+/// Links `to` to `from`; where the CLI made its own folder first, what that one lacks, `deep` down.
+pub(super) fn link(from: &Path, to: &Path, deep: u32) -> std::io::Result<()> {
+    let Ok(there) = std::fs::metadata(from) else {
+        return Ok(());
+    };
+    let made = match std::fs::symlink_metadata(to) {
+        Ok(own) if own.is_dir() && there.is_dir() && deep > 0 => {
+            return std::fs::read_dir(from)?
+                .flatten()
+                .try_for_each(|e| link(&e.path(), &to.join(e.file_name()), deep - 1));
+        }
+        Ok(_) => return Ok(()),
+        // A folder by junction and a file by hard link on Windows: neither needs Developer Mode. A
+        // CLI that saves a shared file by rename leaves that account its own copy (port.md).
+        Err(_) if cfg!(windows) && there.is_file() => std::fs::hard_link(from, to),
+        Err(_) => crate::library::link_dir(from, to),
+    };
+    // Another start of the same account linked it meanwhile.
+    made.or_else(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => Ok(()),
+        _ => Err(e),
+    })
 }
 
 /// `dir` and each folder above it up to its repo's root, where every CLI looks for a project's
@@ -108,23 +144,36 @@ pub fn plugin_servers(root: &Path, manifest: &str, key: &str, var: Option<&str>)
             None => n,
         }
     }));
-    let (plugin, at) = (
-        key.split('@').next().unwrap_or(key),
-        root.display().to_string(),
-    );
+    let (plugin, at) = (crate::library::plugin_name(key), root.display().to_string());
     let mut all: Vec<Value> = vec![];
     for file in files {
         let servers = file.get("mcpServers").unwrap_or(&file).as_object().cloned();
         for (name, d) in servers.into_iter().flatten() {
             let name = format!("plugin:{plugin}:{name}");
-            let text = var.map_or(d.to_string(), |v| d.to_string().replace(v, &at));
-            let mut d: Value = serde_json::from_str(&text).unwrap_or_default();
+            let mut d = d;
+            if let Some(var) = var {
+                fill(&mut d, var, &at);
+            }
+            // Its folder is told from the plugin's.
+            if let Some(cwd) = d["cwd"].as_str() {
+                d["cwd"] = root.join(cwd).display().to_string().into();
+            }
             (d["name"], d["source"]) = (name.as_str().into(), format!("plugin {key}").into());
             all.retain(|s| s["name"] != *name);
             all.push(d);
         }
     }
     all
+}
+
+/// `var` as `with` in every text of `v`.
+fn fill(v: &mut Value, var: &str, with: &str) {
+    match v {
+        Value::String(s) => *s = s.replace(var, with),
+        Value::Array(all) => all.iter_mut().for_each(|v| fill(v, var, with)),
+        Value::Object(all) => all.values_mut().for_each(|v| fill(v, var, with)),
+        _ => {}
+    }
 }
 
 /// Fast substring check on raw bytes so `drop_lines` skips JSON parsing & rewriting whenever
@@ -270,15 +319,20 @@ pub const SKIPPED: &str = "The user skipped this without choosing. That is no ye
 /// What a deny tells the agent: who denied it, the user or the session that started this worker
 /// (`by: parent`), or Brigadier in a night, with their reason when they gave one [D192, D131].
 pub fn denied(msg: &Value) -> String {
-    let who = match msg["by"].as_str() {
+    let who = who(msg);
+    match msg["reason"].as_str().unwrap_or("").trim() {
+        "" => format!("{who} denied this."),
+        why => format!("{who} denied this: {why}"),
+    }
+}
+
+/// Whose answer `msg` is, as the agent hears it.
+pub fn who(msg: &Value) -> &'static str {
+    match msg["by"].as_str() {
         Some("parent") => "Your lead",
         Some("relayed") => "The user, through your lead,",
         Some("overnight") => "Brigadier",
         _ => "The user",
-    };
-    match msg["reason"].as_str().unwrap_or("").trim() {
-        "" => format!("{who} denied this."),
-        why => format!("{who} denied this: {why}"),
     }
 }
 
@@ -312,7 +366,7 @@ pub fn repeat(g: &Value, command: &Value, cwd: &Value) -> bool {
     g["grant"]["scope"] == "command" && g["grant"]["pattern"] == *command && folder
 }
 
-/// Settings › Permissions' `account_connectors`: agents, workers too, may use the connectors of the
+/// Settings › Behavior's `account_connectors`: agents, workers too, may use the connectors of the
 /// user's agent accounts, by `brigadier mcp` and in the sessions of an agent that loads its own.
 /// Never set, it's on only for someone who had turned on an agent's own switch for them, which this
 /// one replaced (`agents_apps`; issue 1074).

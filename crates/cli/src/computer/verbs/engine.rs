@@ -250,6 +250,11 @@ impl Ctx<'_> {
         self.snap(s, json!({})).map(|now| *cur = now).is_ok()
     }
 
+    /// Neither stopped nor out of time.
+    fn going(&self) -> bool {
+        (self.stop)() && (self.here)()
+    }
+
     /// An acting call: it starts only with time left for it, and can't land after the run.
     fn send(&self, s: &mut Sess, tool: &str, args: Value) -> Result<Value, String> {
         if self.until.saturating_duration_since(Instant::now()) < ACT {
@@ -257,7 +262,7 @@ impl Ctx<'_> {
         }
         // Stop holds for each call that acts, its hover and its Return too: the driver checks it
         // last just before it sends.
-        let here = || (self.stop)() && (self.here)();
+        let here = || self.going();
         if !here() {
             return Err("Stopped.".into());
         }

@@ -36,7 +36,6 @@ pub(super) fn renamed(saved: &Value, groups: &[Value], agent: &str, id: &str) ->
 /// each job and the picks Brigadier holds, with each listed model's name in `seen` (one gone
 /// keeps the name it last had), so `renamed` finds it under a new id; the caller holds the lock.
 pub(super) fn remember(data: &Path, groups: &[Value]) -> io::Result<()> {
-    jobs::scores::use_dir(data);
     let path = data.join(FILE);
     let before = read(&path);
     let mut saved = settled(data, groups);

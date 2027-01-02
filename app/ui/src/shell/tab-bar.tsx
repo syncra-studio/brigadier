@@ -6,11 +6,9 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenuItem } from "../components/menu";
 import { Plus, Spinner, X } from "../icons";
-import { useSteadyRow } from "../daemon";
 import { keysOf, matches } from "../shortcuts";
 import { splitsNow } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
@@ -174,13 +172,11 @@ export const TabBar = memo(function TabBar({ owner, row, offline, tools }: { own
   const now = useStrip(owner);
   // With a schedule's run in front, its chat, whose tabs the strip shows too.
   const front = useFrontOwner(owner);
-  const run = useSteadyRow(front === owner ? undefined : front);
   const { tabs, active } = now;
   // Those joined with the chat come first (tab-strip.ts); the rest are the strip's.
   const joined = tabs.filter((tab) => isMoved(owner, tab.id));
   const loose = useMemo(() => ({ ...now, tabs: now.tabs.filter((tab) => !isMoved(owner, tab.id)) }), [now, owner]);
   useTabsFromRust(owner);
-  const archived = Boolean((run ?? row)?.archived);
   const strip = useRef<HTMLDivElement>(null);
   const { held: carried, onPointerDown, follow } = useTabDrag(owner, strip);
   const presence = useTabPresence(useMemo(() => itemsOf(loose, carried), [loose, carried]));

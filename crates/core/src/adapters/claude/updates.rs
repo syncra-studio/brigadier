@@ -1,28 +1,17 @@
 //! What `claude update` would install, as the old app read it: npm's version on its release
 //! channel, within what its settings allow.
 
-use crate::adapters::setup::npm_latest;
-use brigadier_frames::system::{home_path, newer};
+use super::settings;
+use crate::adapters::{own_home, setup::npm_latest};
+use brigadier_frames::system::newer;
 use serde_json::Value;
-use std::path::PathBuf;
 
 /// Managed settings first, then the user's: the channel (`autoUpdatesChannel`, "stable" or
 /// "latest"); none where `DISABLE_UPDATES` turns updates off or `requiredMaximumVersion` caps them
 /// below it.
 pub(super) fn latest() -> Option<String> {
-    let read = |path: PathBuf| -> Value {
-        let bytes = std::fs::read(path).unwrap_or_default();
-        serde_json::from_slice(&bytes).unwrap_or_default()
-    };
-    let managed = if cfg!(target_os = "linux") {
-        "/etc/claude-code/managed-settings.json"
-    } else if cfg!(target_os = "windows") {
-        r"C:\Program Files\ClaudeCode\managed-settings.json"
-    } else {
-        "/Library/Application Support/ClaudeCode/managed-settings.json"
-    };
-    let managed = read(managed.into());
-    let both = [managed, read(home_path(".claude/settings.json"))];
+    let user = own_home(".claude").join("settings.json");
+    let both = [settings::managed(), settings::read(&user)];
     let off = |v: &Value| {
         v["env"]["DISABLE_UPDATES"]
             .as_str()

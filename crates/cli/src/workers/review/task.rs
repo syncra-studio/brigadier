@@ -150,8 +150,8 @@ pub(super) fn spans(data: &Path, wid: &str, since: &Value) -> Vec<Span> {
 
 /// Whether the switch reviews `spans` of `wid`, by rule A from the commits
 /// [beat-competitors D35, D46, D56]; commits git can't read are reviewed.
-pub(super) fn needs(data: &Path, wid: &str, spans: &[Span], f: &Fold, out: &[String]) -> Need {
-    let read: Option<Vec<_>> = spans.iter().map(|s| read(data, wid, s)).collect();
+pub(super) fn needs(spans: &[Span], f: &Fold, out: &[String]) -> Need {
+    let read: Option<Vec<_>> = spans.iter().map(read).collect();
     let Some(read) = read else {
         return Need::Review("its commits couldn't be read".into());
     };
@@ -168,7 +168,7 @@ pub(super) fn needs(data: &Path, wid: &str, spans: &[Span], f: &Fold, out: &[Str
 }
 
 /// One span's commits as rule A and the quick look read them; None where git can't.
-pub(super) fn read(_data: &Path, _wid: &str, s: &Span) -> Option<core::git::needs::Span> {
+pub(super) fn read(s: &Span) -> Option<core::git::needs::Span> {
     core::git::needs::span(&s.repo, &s.at, &s.base, &s.head)
 }
 
@@ -223,15 +223,16 @@ pub(super) fn authors(spec: &core::Spec) -> Vec<Value> {
     out
 }
 
-/// What its parent or the user asked it after `since` (ms), or after its brief where that's none.
-fn asked_since(data: &Path, wid: &str, l: &Link, since: Option<u64>) -> String {
+/// What its parent or the user asked it after `since` (ms).
+fn asked_since(data: &Path, wid: &str, l: &Link, since: u64) -> String {
     let mut asked = vec![];
-    let _ = core::read(&core::session_dir(data, wid), |i| {
-        let e = core::archive::entry(i, String::new());
+    let dir = core::session_dir(data, wid);
+    let _ = core::read(&dir, |i| {
+        let e = core::archive::entry(&dir, i, String::new());
         asked.extend(e.filter(|e| e.from == "user" || (e.from == "peer" && e.who == l.parent)));
     });
-    let words: Vec<String> = (asked.iter().skip(since.is_none() as usize))
-        .filter(|e| since.is_none_or(|at| e.ts > at))
+    let words: Vec<String> = (asked.iter())
+        .filter(|e| e.ts > since)
         .map(|e| {
             // Without the line a peer's message opens with.
             let own = e
@@ -262,28 +263,21 @@ pub(crate) fn plan(
     given: &str,
     flags: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Plan, Value> {
-    let named = ["--job", "--effort", "--retry"];
-    if let Some(f) = named.into_iter().find(|f| flags(f).is_some()) {
-        return Err(refuse(&format!(
-            "--reviewing takes no {f}: a review runs on your Review job, on another agent and company than the author's."
-        )));
-    }
-    let switch = flags(SWITCH).is_some();
     // The user asked for it reviewed again: a fresh job, never joined [D168].
     let again = flags("--again").is_some();
-    let mut mark = json!({"of": of, "switch": switch});
+    let mut mark = json!({"of": of, "switch": flags(SWITCH).is_some()});
     if let Some(id) = flags(plan::PLAN) {
         let at = flags(plan::OF).unwrap_or_else(|| me.to_string());
         (mark["plan"], mark["plan_of"]) = (id.clone().into(), at.clone().into());
         let p = plan::plan_of(data, &at, mark)?;
         let key = job::key_of(&["plan", &at, &id, &p.brief]);
-        return job::reserve(data, me, p, key, "plan", vec![], false);
+        return job::reserve(data, me, p, key, "plan", false);
     }
-    let given = match given.trim() {
-        "" => String::new(),
-        g => format!("\n\nFrom the session that asked for this review:\n{g}"),
-    };
     if of == "session" {
+        let given = match given.trim() {
+            "" => String::new(),
+            g => format!("\n\nFrom the session that asked for this review:\n{g}"),
+        };
         let spec = core::load(data, me).map_err(|e| refuse(&e.to_string()))?;
         // A night's task is its done list as the user agreed it, not the lead's [D3026].
         let o = core::overnight::load(&spec.dir);
@@ -316,7 +310,7 @@ pub(crate) fn plan(
         let brief = format!(
             "Review {}\n\n{} {BRIEF}",
             facts.trim_start_matches("It is "),
-            core::adapters::review::ADVERSE
+            super::ADVERSE
         );
         let title = "Adversarial review".into();
         let heads = at(data, me);
@@ -331,55 +325,21 @@ pub(crate) fn plan(
             mark,
         };
         apart::apart(data, me, &p.authors, flags)?;
-        return job::reserve(data, me, p, key, "agent", vec![], again);
+        return job::reserve(data, me, p, key, "agent", again);
     }
     let Some(l) = link(data, of).filter(|l| l.parent == me && moves(l)) else {
         return Err(refuse(
             "--reviewing takes one of your own workers, by its id, or `session`.",
         ));
     };
-    // A review of it under way: this ask joins it, never a second reviewer [D18, #925].
-    let state = l.review["state"].as_str().unwrap_or("");
-    // Its turn ended and its result is held for the review, so it has no `last` yet.
-    if !switch && !again && state == "running" {
-        let find = l.review["by"].as_str().and_then(|b| link(data, b));
-        if let Some(mut job) = find.and_then(|f| job::of(data, &f)) {
-            job::consume(data, &mut job, me, "agent");
-            return Err(job::joined(data, &mut job, me));
-        }
-    }
-    if !switch && state == "glancing" {
-        let mut a = l.clone();
-        let mut wants = a.review["wants"].as_array().cloned().unwrap_or_default();
-        if !wants.iter().any(|w| w == me) {
-            wants.push(me.into());
-        }
-        a.review["wants"] = wants.into();
-        let _ = save(data, of, &a);
-        return Err(
-            json!({"ok": true, "id": null, "existing": true, "text": format!(
-                "A quick look is deciding whether {of}'s change needs a review; your ask makes it one, never a second. Its findings come to you when it ends; end your turn."
-            )}),
-        );
-    }
-    let waits = matches!(state, "running" | "glancing" | "sending" | "sent");
-    if !switch && (l.last.is_null() || waits) {
-        return Err(refuse(&format!(
-            "{of} hasn't ended. Wait for its result, then review it."
-        )));
-    }
     // Its commits are read in its folder.
     crate::workers::bring_back(data, of)
         .map_err(|e| refuse(&format!("Couldn't bring {of}'s folder back: {e}")))?;
-    // The agent's own review is of all its work.
-    let spans = match switch {
-        true => spans(data, of, &l.review["since"]),
-        false => spans(data, of, &Value::Null),
-    };
+    let spans = spans(data, of, &l.review["since"]);
     let fold = core::fold(&core::session_dir(data, of), true).map(|f| f.fold);
-    // As its commits: what came since its last review for the switch's, all for the agent's.
-    let since = (l.review["asked"].as_u64()).filter(|_| switch);
-    let out = fold.map_or(vec![], |f| outside(data, of, &f, since.unwrap_or(0)));
+    // As its commits: what came since its last review.
+    let asked = l.review["asked"].as_u64();
+    let out = fold.map_or(vec![], |f| outside(data, of, &f, asked.unwrap_or(0)));
     if spans.is_empty() && out.is_empty() {
         return Err(refuse(&format!("Nothing to review: {of} made no commits.")));
     }
@@ -408,13 +368,9 @@ pub(crate) fn plan(
         );
     }
     // After an earlier review or skip: what came since is what this one is of.
-    let later = switch && l.review["asked"].is_u64();
-    let since = match later {
-        false => String::new(),
-        true => asked_since(data, of, &l, l.review["asked"].as_u64()),
-    };
+    let since = asked.map_or(String::new(), |at| asked_since(data, of, &l, at));
     let facts = format!(
-        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}{}",
+        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{}{}",
         l.title,
         l.brief.trim_end(),
         work.trim_end(),
@@ -428,7 +384,7 @@ pub(crate) fn plan(
     let brief = format!(
         "Review the work {}\n\n{} {BRIEF}",
         facts.trim_start_matches("It is "),
-        core::adapters::review::ADVERSE
+        super::ADVERSE
     );
     let authors = match core::load(data, of) {
         Ok(spec) => authors(&spec),
@@ -447,12 +403,10 @@ pub(crate) fn plan(
         return Err(refuse(&format!("{of}'s commits couldn't be read.")));
     };
     mark["rejected"] = l.review["rejected"].clone();
-    // The switch's reviewer works at an effort its change's size scales, never always high.
-    if switch {
-        let read: Option<Vec<_>> = spans.iter().map(|s| read(data, of, s)).collect();
-        let size = read.map_or(0, |r| core::git::needs::size(&r));
-        mark["effort"] = core::git::needs::effort(size).into();
-    }
+    // Its reviewer works at an effort its change's size scales, never always high.
+    let read: Option<Vec<_>> = spans.iter().map(read).collect();
+    let size = read.map_or(0, |r| core::git::needs::size(&r));
+    mark["effort"] = core::git::needs::effort(size).into();
     let p = Plan {
         brief,
         title,
@@ -463,10 +417,7 @@ pub(crate) fn plan(
         authors,
         mark,
     };
-    let how = if switch { "switch" } else { "agent" };
-    let wants = l.review["wants"].as_array().cloned().unwrap_or_default();
-    apart::apart(data, me, &p.authors, flags)?;
-    job::reserve(data, me, p, key, how, wants, again)
+    job::reserve(data, me, p, key, "switch", again)
 }
 
 /// The checks already kept at the reviewed commits, `(folder in the checkout, commit)` each: run

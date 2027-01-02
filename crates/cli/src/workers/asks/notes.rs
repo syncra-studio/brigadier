@@ -73,7 +73,7 @@ fn note_only(data: &Path, l: &Link, (wid, key): (&str, &str), text: String) -> i
     Ok(())
 }
 
-/// Writes a one-line notice to `owner` about a Mockups drawing (ready or failed), once per `key`,
+/// Writes a one-line notice to `owner` about a Mockups drawing, once per `key`,
 /// delivered mid-turn if busy or waking the lead if idle, with no worker row in the thread.
 pub(crate) fn board_notice(
     data: &Path,
@@ -106,15 +106,6 @@ pub(crate) fn board_notice(
         end: 0,
     };
     core::mkdir_in(data, owner, "results")?;
-    // A newer drawing of a frame ends the notices still waiting for its older ones.
-    if key.starts_with("ready-") {
-        let _lock = crate::queue::hold(&core::session_dir(data, owner))?;
-        let old = |r: &result::Res| r.how == "board" && r.wid == frame && r.state == "written";
-        for (path, mut r) in result::all(data, owner).into_iter().filter(|(_, r)| old(r)) {
-            r.state = "dropped".into();
-            super::super::write_json(&path, &r)?;
-        }
-    }
     super::super::write_json(&path, &res)?;
     result::open(data, owner);
     crate::queue::wake::now();

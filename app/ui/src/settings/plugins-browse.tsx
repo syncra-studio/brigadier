@@ -1,18 +1,9 @@
-import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { Badge } from "../components/badge";
-import { Button } from "../components/button";
-import { cx } from "../components/cx";
-import { ErrorLine } from "../components/error-line";
-import { RowText } from "../components/settings-card";
 import { Skeleton } from "../components/skeleton";
-import { ChevronRight, Plus, Spinner } from "../icons";
 import { errorText } from "../onboarding/api";
-import type { ModItem, ModsPageData } from "../../../shared/mods";
-import { type Entry, type Kind, markOf, type Plugins } from "./plugins";
+import type { Kind, PluginActions } from "./plugins";
 import type { AddFirst } from "./plugins-dialogs";
-import { ModMark } from "./plugins-integrations";
-import { PluginMark } from "./plugins-marks";
 
 /** One search result, as Rust's `plugins browse` says it [D434]: `mark` the address or package its maker's mark may come from, `form` what Add is filled in with, null with `why` where Brigadier can't add it. */
 export type Found = {
@@ -35,7 +26,7 @@ export type Found = {
 };
 
 /** Add filled in from a result, with its mark and icon key so the icon survives installation [D418 D726]. */
-function firstOf({ form, mark, icon, icon_key }: Found & { form: object }): AddFirst {
+export function firstOf({ form, mark, icon, icon_key }: Found & { form: object }): AddFirst {
   const saved = icon_key ?? undefined;
   if ("source" in form) return { form: { kind: "skill", from: form, icon_key: saved }, step: "install", mark: { detail: mark, icon } };
   const values = form.values.map((name, id) => ({ id, name, value: "" }));
@@ -46,229 +37,35 @@ function firstOf({ form, mark, icon, icon_key }: Found & { form: object }): AddF
   };
 }
 
-/** A click anywhere on a row opens it, but on its own controls; its name's button is the keyboard's and a screen reader's. */
-export const opensBy = (onOpen: () => void) => (event: MouseEvent) => {
-  if (!(event.target instanceof Element && event.target.closest('button, input, [role="switch"]'))) onOpen();
-};
-
-/** A row of Browse's 2 columns, 60 tall and 68 apart [D206]: its mark, name and line, then + (or …), opening its page from anywhere but those; `dim` an off item's, its end not. */
-export function Pick({ mark, name, line, end, onOpen, dim = false }: { mark: ReactNode; name: ReactNode; line: ReactNode; end: ReactNode; onOpen?: () => void; dim?: boolean }) {
-  const text = (
-    <>
-      {mark}
-      <RowText title={name} line={line} truncate />
-    </>
-  );
-  return (
-    <div data-slot="pick" onClick={onOpen && opensBy(onOpen)} className={cx("flex min-w-0 items-center gap-3 rounded-control px-2 py-2.75 hover:bg-fill-subtle", onOpen && "cursor-pointer")}>
-      {onOpen ? (
-        <button type="button" onClick={onOpen} className={cx("flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start focus-visible:focus-ring", dim && "opacity-disabled")}>
-          {text}
-        </button>
-      ) : (
-        text
-      )}
-      {end}
-    </div>
-  );
-}
-
-export type EntryActions = { onOpen: (entry: Entry) => void; onInstall: (entry: Entry) => void };
-
-export const PickGrid = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div className={cx("grid grid-cols-1 gap-x-6 gap-y-2 @reading:grid-cols-2", className)}>{children}</div>
-);
-
-/** A category's title, a link to its own page where it has one, over its rows. */
-export function Category({ title, onOpen, children }: { title: string; onOpen?: () => void; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-6">
-      {onOpen ? (
-        <button type="button" onClick={onOpen} className="flex w-fit cursor-pointer items-center gap-1 text-sm font-medium focus-visible:focus-ring">
-          {title}
-          <ChevronRight aria-hidden className="size-3.5 text-quiet-foreground" />
-        </button>
-      ) : (
-        <h2 className="text-sm font-medium">{title}</h2>
-      )}
-      {children}
-    </section>
-  );
-}
-
-/** Substring match across normalized words, matching names, makers and descriptions. */
-const norm = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const matchesQuery = (asked: string, ...texts: string[]) => {
-  const q = norm(asked);
-  return !q || texts.some((text) => norm(text).includes(q));
-};
-const installedBadge = <Badge variant="secondary">Installed</Badge>;
-const plus = (name: string, onClick: () => void, busy = false) => (
-  <Button variant="ghost" size="icon-md" aria-label={`Install ${name}`} disabled={busy} onClick={onClick}>
-    {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Plus aria-hidden />}
-  </Button>
-);
-
-type SourceState = {
-  servers: Found[] | null;
-  skills: Found[] | null;
-  serverError: string | null;
-  skillError: string | null;
-};
-
-/**
- * Extensions search [D660, D661]: searches Integrations, Skills (catalog + installed + skills.sh) and
- * MCPs (catalog + installed + Official MCP Registry), grouped into clear sections.
- */
-export function SearchResults({
-  value,
-  mods,
-  asked,
-  browse,
-  onEntry,
-  onOpen,
-  onAdd,
-  onOpenMod,
-  onInstallMod,
-  installingMod,
-}: {
-  value: Plugins;
-  mods: ModsPageData | null;
-  asked: string;
-  browse: (kind: Kind, query: string) => Promise<Found[]>;
-  onEntry: EntryActions;
-  onOpen: (key: string) => void;
-  onAdd: (first: AddFirst, added: () => void) => void;
-  onOpenMod: (id: string) => void;
-  onInstallMod: (mod: ModItem) => void;
-  installingMod?: string | null;
-}) {
-  const [state, setState] = useState<SourceState>({ servers: null, skills: null, serverError: null, skillError: null });
+/** What the open lists have for a search, asked once the typing rests; null `asked` asks for nothing. */
+export function useOpenLists(asked: string | null, browse: PluginActions["browse"]): { found: Found[]; loading: boolean; error: string | null } {
+  const [state, setState] = useState<{ asked: string | null; found: Found[]; left: number; error: string | null }>({ asked: null, found: [], left: 0, error: null });
   useEffect(() => {
-    setState({ servers: null, skills: null, serverError: null, skillError: null });
+    if (!asked) return;
+    setState({ asked, found: [], left: 2, error: null });
     let live = true;
     const timer = setTimeout(() => {
-      browse("server", asked).then(
-        (servers) => live && setState((now) => ({ ...now, servers, serverError: null })),
-        (cause) => live && setState((now) => ({ ...now, servers: [], serverError: errorText(cause) })),
-      );
-      browse("skill", asked).then(
-        (skills) => live && setState((now) => ({ ...now, skills, skillError: null })),
-        (cause) => live && setState((now) => ({ ...now, skills: [], skillError: errorText(cause) })),
-      );
+      for (const kind of ["server", "skill"] as const)
+        browse(kind, asked).then(
+          (found) => live && setState((now) => ({ ...now, found: [...now.found, ...found], left: now.left - 1 })),
+          (cause: unknown) => live && setState((now) => ({ ...now, left: now.left - 1, error: errorText(cause) })),
+        );
     }, 300);
     return () => {
       live = false;
       clearTimeout(timer);
     };
   }, [asked]);
-
-  const markHeld = (kind: Kind, key: string) =>
-    setState((now) => {
-      const list = kind === "server" ? now.servers : now.skills;
-      if (!list) return now;
-      const next = list.map((each) => (each.key === key ? { ...each, in_library: true } : each));
-      return kind === "server" ? { ...now, servers: next } : { ...now, skills: next };
-    });
-
-  const loading = state.servers === null && state.skills === null;
-  const catalogEntries = value.catalog?.entries ?? [];
-  const allMods = [...(mods?.installed ?? []), ...(mods?.catalog ?? []).filter((each) => !each.installed)];
-  const modHits = allMods.filter((each) => matchesQuery(asked, each.name, each.line, each.about, each.maker, each.verb ?? ""));
-
-  const renderSection = (kind: Kind, liveHits: Found[] | null, sourceError: string | null) => {
-    const entries = catalogEntries.filter((each) => each.kind === kind && matchesQuery(asked, each.name, each.maker, each.line));
-    const items = value.items.filter((each) => each.kind === kind && !entries.some((entry) => entry.installed === each.key) && matchesQuery(asked, each.name, each.description));
-    const remote = (liveHits ?? []).filter((each) => !catalogEntries.some((entry) => entry.id === each.catalog));
-    const rows = [
-      ...entries.map((each) => (
-        <Pick
-          key={each.id}
-          mark={<PluginMark item={markOf(each)} />}
-          name={each.name}
-          line={`${each.maker} • ${each.line}`}
-          onOpen={() => onEntry.onOpen(each)}
-          end={each.installed ? installedBadge : plus(each.name, () => onEntry.onInstall(each))}
-        />
-      )),
-      ...items.map((each) => (
-        <Pick
-          key={each.key}
-          mark={<PluginMark item={{ ...each, logo: each.catalog, icon: each.icon }} />}
-          name={each.name}
-          line={each.description || each.detail}
-          onOpen={() => onOpen(each.key)}
-          end={installedBadge}
-        />
-      )),
-      ...remote.map((each) => (
-        <Pick
-          key={each.key}
-          mark={<PluginMark item={{ kind: each.kind, name: "", detail: each.mark, icon: each.icon }} exact />}
-          name={each.name}
-          line={[each.publisher, each.form ? each.description || each.how : each.why].filter(Boolean).join(" • ")}
-          end={each.in_library ? installedBadge : each.form && plus(each.name, () => onAdd(firstOf({ ...each, form: each.form! }), () => markHeld(kind, each.key)))}
-        />
-      )),
-    ];
-    return { rows, hasRemote: remote.length > 0, loading: liveHits === null, error: sourceError };
-  };
-
-  if (loading && modHits.length === 0) return <Loading />;
-  const skills = renderSection("skill", state.skills, state.skillError);
-  const servers = renderSection("server", state.servers, state.serverError);
-  const anyRows = modHits.length > 0 || skills.rows.length > 0 || servers.rows.length > 0;
-  const anyLoading = skills.loading || servers.loading;
-
-  return (
-    <div className="flex flex-col gap-9.5">
-      {modHits.length > 0 && (
-        <Category title="Brigadier extensions">
-          <PickGrid>
-            {modHits.map((mod) => (
-              <Pick
-                key={mod.id}
-                mark={<ModMark mod={mod} />}
-                name={mod.name}
-                line={`${mod.maker || "Brigadier"} • ${mod.line}`}
-                onOpen={() => onOpenMod(mod.id)}
-                end={mod.installed ? installedBadge : plus(mod.name, () => onInstallMod(mod), installingMod === mod.id)}
-              />
-            ))}
-          </PickGrid>
-        </Category>
-      )}
-      {(skills.rows.length > 0 || skills.error || skills.loading) && (
-        <Category title="Skills">
-          {skills.rows.length > 0 && <PickGrid>{skills.rows}</PickGrid>}
-          {skills.loading && <Loading />}
-          <ErrorLine error={skills.error} />
-        </Category>
-      )}
-      {(servers.rows.length > 0 || servers.error || servers.loading) && (
-        <Category title="MCPs">
-          {servers.rows.length > 0 && <PickGrid>{servers.rows}</PickGrid>}
-          {servers.loading && <Loading />}
-          <ErrorLine error={servers.error} />
-        </Category>
-      )}
-      {!anyRows && !anyLoading && !skills.error && !servers.error && (
-        <p className="py-6 text-center text-label text-quiet-foreground">Nothing matches “{asked}”.</p>
-      )}
-      {(skills.hasRemote || servers.hasRemote) && (
-        <p className="text-xs text-faint-foreground">Results from the MCP Registry and skills.sh aren't reviewed by Brigadier: install only what you trust.</p>
-      )}
-    </div>
-  );
+  if (!asked) return { found: [], loading: false, error: null };
+  return state.asked === asked ? { found: state.found, loading: state.left > 0, error: state.error } : { found: [], loading: true, error: null };
 }
 
-/** Grey rows while a search is out: six, in the grid's two columns. */
-function Loading() {
+/** Grey rows while a search is out: in the grid's two columns. */
+export function Loading({ rows = 6, label = "Searching" }: { rows?: number; label?: string }) {
   return (
-    <div role="status" aria-label="Searching" className="contents">
-      <PickGrid>
-        {[0, 1, 2, 3, 4, 5].map((at) => (
-          <div key={at} className="flex items-center gap-3 px-2 py-2.75">
+    <div role="status" aria-label={label} className="grid grid-cols-1 gap-x-2 @reading:grid-cols-2">
+        {Array.from({ length: rows }, (_, at) => (
+          <div key={at} className="flex items-center gap-3 px-3 py-2.75">
             <Skeleton className="size-9 shrink-0" />
             <div className="flex flex-1 flex-col gap-1.5">
               <Skeleton className="h-3 w-24" />
@@ -277,7 +74,6 @@ function Loading() {
             <Skeleton className="h-8 w-14 rounded-full" />
           </div>
         ))}
-      </PickGrid>
     </div>
   );
 }

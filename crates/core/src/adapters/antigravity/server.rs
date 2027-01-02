@@ -2,10 +2,11 @@
 //! JSON-RPC 2.0 over stdio, and emits Brigadier helper lines on stdout.
 
 mod command;
-pub(super) mod elicitation;
+mod elicitation;
 mod notices;
 mod open;
 mod perm;
+pub(super) use perm::tool_rule;
 mod question;
 mod settle;
 mod steer;
@@ -30,7 +31,6 @@ enum Pending {
     /// A turn's prompt, by the turn it belongs to: one from a turn already ended settles nothing.
     Prompt {
         cid: String,
-        compact: bool,
         turn: u64,
         /// Blocks of a steer or flushed batch, re-held if agy rejects them while a waiter clears.
         retry: Option<Vec<Value>>,
@@ -56,12 +56,14 @@ pub(super) struct State {
     current_mode: String,
     pub(super) sealed: bool,
     in_turn: bool,
-    pub(super) compacting: bool,
     pub(super) writing: String,
     pub(super) thinking: String,
     pub(super) seen_tools: HashSet<String>,
     pub(super) open_bg: HashSet<String>,
     pub(super) schedules: HashSet<String>,
+    /// The turn's subagents, each with its call's end held till the turn's: agy ends the call as it starts one, and
+    /// the turn once all are done.
+    subagents: HashMap<String, Value>,
     pub(super) grants: Vec<Value>,
     supports_system_append: bool,
     /// Turn prompts agy hasn't answered: a steer's ends the one before it, not the turn.
@@ -156,12 +158,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         current_mode: "default".into(),
         sealed: false,
         in_turn: false,
-        compacting: false,
         writing: String::new(),
         thinking: String::new(),
         seen_tools: HashSet::new(),
         open_bg: HashSet::new(),
         schedules: HashSet::new(),
+        subagents: HashMap::new(),
         grants: vec![],
         supports_system_append: false,
         prompts: 0,

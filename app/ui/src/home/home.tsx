@@ -5,7 +5,7 @@ import type { Draft } from "../components/composer/draft";
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { useAccounts } from "../accounts/api";
-import { accountChoices, accountId, effectiveAccount } from "../../../shared/accounts";
+import { accountChoices, accountId, nowOn } from "../../../shared/accounts";
 import type { PickerUsage } from "../accounts/usage-menu";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
@@ -32,7 +32,7 @@ import { latestOf, type ModelRow, samePick } from "../../../shared/session/model
 import { pickedOn, startChoice, startRoom } from "../../../shared/session/start";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
-import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
+import { begunIn, discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
 import { useRepo } from "./branch";
 import { type FormDraft, type HomeProps, HomeView } from "./view";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
@@ -103,7 +103,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const scratch = id !== undefined && draft.scratch === id;
   const workIn = mine || project?.kind === "folder" ? "worktree" : waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
-  const globalPicks = (accounts ?? []).map((agent) => [agent.name, effectiveAccount(agent, undefined, now, allowAccountSwitch)]);
+  const globalPicks = (accounts ?? []).map((agent) => [agent.name, nowOn(agent)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
   // One not listed yet (just added) opens on a list read on the same logins and trust, till its own checks replace it.
   const like = JSON.stringify([id !== undefined && !trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
@@ -154,10 +154,10 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
     run(models).then((reply) => {
       land(reply);
       const agents = (asGroups(reply.groups) as LevelGroup[]).map((each) => each.provider);
-      Promise.all(agents.map((agent) => run([...models, "--fresh", "--agent", agent]).then((reply) => land(reply, agent)))).then(
+      // One that fails says so and never stops the rest.
+      void Promise.all(agents.map((agent) => run([...models, "--fresh", "--agent", agent]).then((reply) => land(reply, agent)).catch(failed))).then(
         // A new model list changes the table's lines, and the read keeps each model's name for one renamed later.
         () => readRouting().catch(() => {}),
-        failed,
       );
     }, failed);
   };
@@ -209,7 +209,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   // Keep the provider rail mounted when an account changes. Models from the previous account can't be picked.
   const pickerGroups = (groups ?? (listed?.project === id ? listed?.groups : null))?.map((group) => {
     const wanted = draft.accounts?.[group.provider] ?? accountFor(group.provider)
-      ?? effectiveAccount(accounts?.find((each) => each.name === group.provider), undefined, now, allowAccountSwitch);
+      ?? nowOn(accounts?.find((each) => each.name === group.provider));
     if (!freshOf(group.provider) && wanted !== undefined && (normAccount(group.provider, wanted) !== normAccount(group.provider, group.account) || (!group.unavailable && !group.models.length))) {
       return { ...group, models: [], loading: true };
     }
@@ -222,7 +222,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
     const picked = draft.accounts?.[each];
     const fromProject = accountFor(each);
     const options = own ? accountChoices(own) : [];
-    const inherited = fromProject ?? effectiveAccount(own, each === model?.provider ? model.model : undefined, now, allowAccountSwitch) ?? (picked === undefined ? groups?.find((group) => group.provider === each)?.account : undefined);
+    const inherited = fromProject ?? nowOn(own, each === model?.provider ? model.model : undefined) ?? (picked === undefined ? groups?.find((group) => group.provider === each)?.account : undefined);
     const list = options.length > 1 || picked !== undefined || fromProject !== undefined;
     return {
       // The computer's own login ("") is drawn as its merged row, as the session picker does.
@@ -345,7 +345,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
 export function StartingBubble({ id }: { id: string }) {
   const entry = useStarting().get(id);
   const session = useSyncExternalStore(threadOf(id).subscribe, threadOf(id).get);
-  const inThread = Boolean(entry && session?.items.length && session.turns.some((turn) => turn.id === entry.cid));
+  const inThread = Boolean(entry && begunIn(session, entry));
   // In the thread, Rust's row is the message: only a logged-but-not-delivered start says more.
   if (!entry || (inThread && entry.outcome !== "logged")) return null;
   // One that may have reached its agent, or is in its log, is only tried again [C75]; one whose session stays after a refusal can go.
@@ -360,7 +360,7 @@ export function StartingBubble({ id }: { id: string }) {
       </Button>
     </>
   );
-  // A fork has no message: wave 1's setup line until its thread opens with the inherited rows [D30, D160].
+  // A fork has no message: wave 1's setup line until its thread opens with the line saying where it came from [D30, D160].
   if (entry.fork) {
     if (entry.error) return <ErrorLine size="sm" error={`Couldn't fork · ${entry.error}`} actions={again} />;
     if (entry.fork.where !== "worktree") return <WorkingLine state="live">{STARTING_CONVERSATION}</WorkingLine>;

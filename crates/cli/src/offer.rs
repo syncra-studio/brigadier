@@ -13,7 +13,6 @@ mod signs;
 
 use crate::agent::form::taught;
 use crate::agent::refuse;
-use crate::routing::asked;
 use brigadier_core::offer::{self, Feature, Field, find};
 use brigadier_core::{self as core, archive};
 use go::{At, Job};
@@ -24,32 +23,6 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
-
-/// A lead's `brigadier browser` verbs that drive a page rather than look at it [D22].
-const DRIVES: [&str; 9] = [
-    "click", "type", "select", "press", "hover", "drag", "upload", "run", "eval",
-];
-
-/// An agent's `brigadier browser|sim …`.
-pub fn run(
-    data: &Path,
-    me: &str,
-    args: &[String],
-    rows: &dyn Fn() -> Vec<Value>,
-    here: &dyn Fn() -> bool,
-) -> Value {
-    if args[0] != "browser" {
-        return crate::sim::agent(data, me, args, rows, here);
-    }
-    // Driving a page goes to a worker; a look stays the lead's, no card [D22, archived-bench D95].
-    let page = ("Driving a page", &["browser", "computer"][..]);
-    // Its own on a tab the user handed back, or one it opened on a local address.
-    let drives = |v: &str| DRIVES.contains(&v) && !crate::browser::drivable(me, args);
-    match asked::lead(data, me, page, args, &drives) {
-        Ok(args) => crate::browser::agent(data, me, &args, here),
-        Err(no) => no,
-    }
-}
 
 /// Its fields with the values given, checked: only its own, and a choice only one it has.
 fn fill(
@@ -161,7 +134,18 @@ fn aim(data: &Path, f: &Feature, target: &str) -> Result<(String, String), Strin
             let item = setup::server(data, target).ok_or_else(|| {
                 format!("There's no server named {target}. `brigadier mcp list` shows them; one from the catalog is `brigadier offer extension {target}`.")
             })?;
-            Ok((name(&item["key"]), crate::plugins::label(&item)))
+            let label = crate::plugins::label(&item);
+            if item["sign_in"] == "cli" {
+                let app = setup::entry(data, &label).filter(|e| e["app"].is_object());
+                return Err(match app {
+                    Some(e) => format!(
+                        "{label} signs in through an app of the user's own: `brigadier offer extension {}` asks them to set it up.",
+                        name(&e["id"])
+                    ),
+                    None => crate::signin::ONLY_AGENTS.into(),
+                });
+            }
+            Ok((name(&item["key"]), label))
         }
         "extension" => {
             let e = setup::entry(data, target)
@@ -209,7 +193,6 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         _ => return Err("Use `brigadier offer <feature> [target] --why \"<one line>\"`. `brigadier help features` lists them.".into()),
     };
     let f = find(id)
-        .filter(|f| !off(data, f.id))
         .ok_or_else(|| format!("There's no feature {id}. `brigadier help features` lists them."))?;
     let say = |text: &str| Ok(json!({"ok": true, "text": text}));
     if let Some(why) = (f.cannot)(target) {
@@ -283,10 +266,10 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         .filter_map(|n| n["made"]["said"].as_u64())
         .max();
     if no_here.is_some() || offer::declined(data, f.id) {
-        let said = archive::user_said(&spec.dir);
+        let said = core::adapters::guard::asked::user_said(&spec.dir);
         let since = said.get(no_here.unwrap_or(0) as usize..).unwrap_or(&[]);
         if !archive::quoted(since, quote) {
-            return Err("The user said Not now to this. Go on without it and don't offer it again. Only if they ask for it since: add --asked \"<their words>\".".into());
+            return Err("The user said Not now to this. Go on without it and don't offer it again. Only if they ask for it since: add `--asked \"<three or more words in a row from their message>\"`.".into());
         }
     }
     if !f.setup
@@ -353,18 +336,6 @@ fn here(data: &Path, mut offer: Value) -> Value {
         offer["accept"] = sign_in.accept.into();
     }
     offer
-}
-
-/// Whether feature `id` is a built-in extension that isn't on: agents hear nothing of it.
-fn off(data: &Path, id: &str) -> bool {
-    !match id {
-        "computer" => crate::computer::on(data),
-        "sim" => crate::mods::simulators_on(data),
-        "mockups" => core::mods::mockups_on(data),
-        "dictation" => crate::voice::is_on(data),
-        "phone" => data.join("remote/on").exists(),
-        _ => true,
-    }
 }
 
 /// Whether agents browse outside Brigadier's browser.

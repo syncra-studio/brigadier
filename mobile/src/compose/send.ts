@@ -5,8 +5,8 @@ import type { Chip as PanelChip } from "../../../app/shared/chips";
 import { body, type Draft, EMPTY_DRAFT, inlineFiles, isEmpty, payload, picksCommand, plainText, sentDraft } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { askEdit, changedFrom, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, queueAdd, type QueuedMessage, queueFailure, steerOp, toArgs, wordsBack } from "../../../app/shared/session/queued";
-import { sendMode, sendWay } from "../../../app/shared/session/send";
+import { changedFrom, editedParts, goneReply, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, pullBack, pushOf, queueAct, queueAdd, type QueuedMessage, queueFailure, steerOp, toArgs, wordsBack } from "../../../app/shared/session/queued";
+import { type SendKey, sendMode, sendWay } from "../../../app/shared/session/send";
 import { prependParts } from "../../../app/shared/session/draft";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
@@ -18,6 +18,7 @@ import { epoch, signed } from "../act/act";
 import { linkOf } from "../link";
 import { tellFocus } from "../mac/focus";
 import { lists, thread } from "../mac/mac";
+import type { Session } from "../../../app/shared/thread";
 import { markStop } from "../../../app/shared/session/stopping";
 import { answerFiles } from "../pair/pair";
 import { refusal, shellArgs, type Signing } from "../powers/powers";
@@ -86,25 +87,9 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   const olderAdd = (qid: string, args: string[]): Promise<Record<string, any>> =>
     run(["queue", id, "edit", qid]).then((held) => (goneReply(held) ? { ok: true, gone: true } : held.ok ? run(args.filter((each) => each !== "--edited")) : held));
   /** `old`: what a Mac before 0.1.4 takes instead, which refuses this one from the phone; run in its place in line. */
-  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, old?: () => Promise<Record<string, any>>, behind?: Promise<Record<string, any>>): Promise<Record<string, any>> => {
-    const key = newId();
-    setOps((now) => [...now, { ...op, key }]);
-    const older = (reply: Record<string, any>) => (old && tooOld(reply) ? old() : reply);
-    // `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't.
-    const send = () => Promise.resolve(behind).then((first) => (first && (!first.ok || first.gone) ? { ok: false, gone: true } : waitingChips.written(id).then(() => run(["queue", id, ...args])).then(older)));
-    // A steer (a worker's too) may wait out a switch or restart in Rust: steers keep their own line, holding no others up.
-    const done = inOrder(args[0] === "steer" ? `${id} steer` : id, send);
-    void done.then((reply) => {
-      then?.(reply);
-      if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));
-      setOps((now) => now.filter((each) => each.key !== key));
-      // It went, or was deleted, first: the row has left already, and there's nothing to say.
-      if (goneReply(reply)) return op.done?.();
-      if (!reply.offline && !lostReply(reply)) sayProblem(queueFailure(reply));
-      fail?.(reply);
-    });
-    return done;
-  };
+  const go = queueAct(id, run, waitingChips.written, setOps, (reply) => !reply.offline && !lostReply(reply) && sayProblem(queueFailure(reply)));
+  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, old?: () => Promise<Record<string, any>>, behind?: Promise<Record<string, any>>) =>
+    go(op, args, fail, then, behind, (reply) => (old && tooOld(reply) ? old() : reply));
   /** With `sub`, the field's own message: kept first, it takes its chips as it goes, and Rust gives it back if it's refused. */
   /** An edited one (`pulled`) goes in its slot only while the Mac holds it: sent or deleted from another
    * device meanwhile, it isn't made again, and only changed words come back [D363]. */
@@ -176,12 +161,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].
     const mine = lost(qid);
     if (mine) return sending.discard(run, id, mine, true);
-    // One at a time: a second pull would put the first back in the queue with its words still in the field.
-    if (editAsked(id)) return;
-    askEdit(id, qid);
-    // Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so
-    // the field never holds a message that also goes by itself, to be sent a second time.
-    act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => editAnswered(id, reply));
+    pullBack(id, qid, act);
   };
   /** What the Mac holds as edited for an Edit of this session's, in the field above what's typed since, never over it [D363]. */
   const show = (kept: Kept) => {
@@ -197,7 +177,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     fileStore.restore(id, tilesOf(kept.parts ?? EMPTY_DRAFT));
   };
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
-  const submit = (other: boolean, chosen?: "now" | "queue"): void => {
+  const submit = (key: SendKey, chosen?: "now" | "queue"): void => {
     const parts = sentParts();
     tellFocus(id);
     // A page pick's picture is in the Mac's own draft, which a message from here can't carry: the pick waits for the Mac.
@@ -214,19 +194,21 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       // One whose reply was lost keeps its id when confirmed again: the Mac runs or queues an id once.
       const shellKey = `${id}\n${line}`;
       // An edit's id went with another line already (its reply lost): this line is a new command, not that edit.
-      const spent = (qid: string) => [...mac.shells].some(([key, kept]) => kept === qid && key !== shellKey);
+      const spent = (qid: string) => mac.shells.all().some(([key, kept]) => kept === qid && key !== shellKey);
       if (editing.get() && spent(editing.get()!.qid)) editing.set(null);
       const pulled = editing.get();
       // The edit's own id first: another command with the same line is another message.
-      const qid = pulled?.qid ?? mac.shells.get(shellKey) ?? `c-${newId()}`;
+      const was = mac.shells.get(shellKey);
+      const qid = pulled?.qid ?? was ?? `c-${newId()}`;
       const typed = words$.current;
       return sign({
         args: shellArgs(id, line, qid, pulled?.slot),
+        // Kept before it goes: the app may close before the answer.
+        start: () => mac.shells.set(shellKey, qid),
         then: (reply) => {
-          // Kept through refusals too ("Turned off…"): only the Mac taking this id lets it go.
-          if (lostReply(reply)) mac.shells.set(shellKey, qid);
-          // Taken, run or gone (the Mac says ok to its own line again): an id this line kept is spent.
-          else if (reply.ok) mac.shells.delete(shellKey);
+          // Taken, run or gone (the Mac says ok to its own line again): its id is spent. One whose reply was lost before is kept
+          // through refusals too ("Turned off…"): only the Mac taking this id lets it go.
+          if (reply.ok || (was === undefined && !lostReply(reply))) mac.shells.delete(shellKey);
           // shortcut: an older Mac refuses an edited command from the phone (--edited); drop with them.
           if (!reply.ok) return sayProblem(refusal(reply));
           if (editing.get()?.qid === qid) editing.set(null);
@@ -240,15 +222,19 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       });
     }
     if (waitsFor()) return;
+    const filed = tiles.length > 0 || inlineFiles(parts).length > 0;
+    // shortcut: an older Mac takes no files in an answer from here (its `hello` doesn't say so), so one with them goes as any message; drop with them.
+    const card = openCards.has(id) && (!filed || answerFiles(mac.pk));
+    const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), key, canSteer: canSteer && turning, queueKey: row?.queue_key, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
     // A file or folder named by its Mac path goes signed, to this session only.
-    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? sayProblem(`A file or folder from your computer goes only to this chat from iPhone, with no To: or /new`) : submitWide(parts, tiles);
-    if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, other);
+    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? sayProblem(`A file or folder from your computer goes only to this chat from iPhone, with no To: or /new`) : submitWide(parts, tiles, mode === "steer");
+    if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, key);
     // With a To:, nothing falls to this session's own send: what waits above the field is this session's.
     if (to) return void (sent.length > 0 && sayProblem("Clear the To: to send what waits to this chat"));
     if (inProject && parts.some(isNew)) return submitNew(parts, tiles);
     if (isEmpty({ parts, attachmentIds: tiles }) && sent.length === 0) {
       // Held with nothing typed, it steers the first queued message [D183].
-      if (other && running && canSteer && items[0]?.state === "queued" && !items[0].shell) steerQueued(items[0].id);
+      if (key !== "enter" && running && canSteer && !commands && items[0]?.state === "queued" && pushOf(items[0], true, false, false) === "steer") steerQueued(items[0].id);
       // Only a page pick waits: it goes with a message from the Mac, so say so rather than do nothing.
       else if (waitingChips.of(id).length > 0) sayProblem("A page pick goes only with a message sent from your computer");
       return;
@@ -257,10 +243,6 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const message = withChips(plainText(parts), sent);
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return sayProblem("A message can't start with --");
-    const filed = tiles.length > 0 || inlineFiles(parts).length > 0;
-    // shortcut: an older Mac takes no files in an answer from here (its `hello` doesn't say so), so one with them goes as any message; drop with them.
-    const card = openCards.has(id) && (!filed || answerFiles(mac.pk));
-    const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), other, canSteer: canSteer && turning, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
     if (mode === "answer") {
       // The card closed first: it comes back to the field, what waited above it too. Refused, only that waits again.
       let closed = false;
@@ -278,25 +260,26 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (!chosen && mode === "now" && paused && items.length > 0) {
       const words = pausedWords(items.length);
       return Alert.alert(words.title, words.body, [
-        { text: words.cancel, onPress: () => submit(other, "queue") },
-        { text: words.confirm, style: "default", onPress: () => submit(other, "now") },
+        { text: words.cancel, onPress: () => submit(key, "queue") },
+        { text: words.confirm, style: "default", onPress: () => submit(key, "now") },
       ]);
     }
     const msg = (mode === "queue" && editing.get()?.qid) || newId();
     goes(parts, sent, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled, draft, sub) : sendNow(message, pulled, mode === "steer", msg, draft, sub)));
   };
   /**
-   * To the worker alone, as the user's own message: steered (Send held, where it can) into its turn; else Rust gives it
+   * To the worker alone, as the user's own message: steered into its turn where Send, or Send held, does that; else Rust gives it
    * now or holds it in this session's queue, "To ‹name›", till that worker's turn is over. Taken, the To: goes; refused,
    * the message and its To: come back [D3006, D3013, D3050].
    */
-  const sendTo = (target: To, parts: Draft["parts"], tiles: string[], other: boolean) => {
+  const sendTo = (target: To, parts: Draft["parts"], tiles: string[], key: SendKey) => {
     if (toSending || toGone) return;
     const [cid, message, draft] = [newId(), plainText(parts), payload(parts, tiles)];
     if (message.startsWith("--")) return sayProblem("A message can't start with --");
     // A steer can't take files from here, nor another worker's mention, which the Mac reads as the target's [allow.rs
     // `send --from`]: with them it goes through the queue.
-    const steer = tiles.length === 0 && !parts.some((part) => typeof part !== "string" && part.kind === "mention" && part.type === "worker") && sendMode(true, other, (lists.get().rows.find((each) => each.id === target.id) as ComposerRow | undefined)?.steer === true) === "steer";
+    const worker = lists.get().rows.find((each) => each.id === target.id) as ComposerRow | undefined;
+    const steer = tiles.length === 0 && !parts.some((part) => typeof part !== "string" && part.kind === "mention" && part.type === "worker") && sendMode(worker?.running === true, key, worker?.steer === true && worker.worker?.kind !== "paused" && !picksCommand(parts), worker?.queue_key) === "steer";
     // A message pulled back to edit for this worker goes back to its slot; any other goes back to its place.
     const pulled = take();
     const back = pulled?.to === target.id ? pulled : null;
@@ -378,13 +361,13 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     sign({
       args,
       start: () => {
+        mac.sides.set(key, args);
         sides.pending.set(new Map(sides.pending.get()).set(line, { source: id, id: line, cid: flagOf(args, "--cid") ?? made.cid, text: message, title: "", asking: true }));
         void run(["title", message]).then((reply) => reply.ok && sides.put(line, { title: reply.title }));
       },
       then: (reply) => {
         // Only the command's own answer settles it: one lost, or stopped at the signature, keeps its ids.
-        if (lostReply(reply) || unsigned(reply)) mac.sides.set(key, args);
-        else mac.sides.delete(key);
+        if (!lostReply(reply) && !unsigned(reply)) mac.sides.delete(key);
         // With `session`, Rust logged it and this thread says how it went; without, nothing was made, the field kept to send again.
         sides.put(line, reply.ok && reply.session ? { asking: false, landed: true } : null);
         if (!reply.ok || !reply.session) return sayProblem(reply.ok ? String(reply.message ?? "Refused") : refusal(reply));
@@ -398,27 +381,30 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   };
   /**
    * A message naming a file or folder by its Mac path (power (e)): signed with no prompt,
-   * through the queue as a `!` command goes (at once between turns, else in its turn); the field kept till the Mac has it.
+   * steered in where the send does that, else through the queue as a `!` command goes (at once between turns, else in its
+   * turn); the field kept till the Mac has it.
    */
   // What waits above the field stays for the next message: its chips go only with a message's draft (`--draft`).
-  const submitWide = (parts: Draft["parts"], tiles: string[]) => {
+  const submitWide = (parts: Draft["parts"], tiles: string[], steer: boolean) => {
     const message = plainText(parts);
     if (message.startsWith("--")) return sayProblem("A message can't start with --");
     const draft = payload(parts, tiles);
     // One whose reply was lost keeps its id when confirmed again: the Mac queues an id once (kept as a `!` line's is).
     const key = `${id}\n${message}\n${draft}`;
     // An edit's id gone with other words already (its reply lost): these are a new message, not that edit.
-    const spent = (qid: string) => [...mac.shells].some(([each, kept]) => kept === qid && each !== key);
+    const spent = (qid: string) => mac.shells.all().some(([each, kept]) => kept === qid && each !== key);
     if (editing.get() && spent(editing.get()!.qid)) editing.set(null);
     const pulled = editing.get();
-    const qid = mac.shells.get(key) ?? pulled?.qid ?? newId();
+    const kept = mac.shells.get(key);
+    const qid = kept ?? (steer ? undefined : pulled?.qid) ?? newId();
     const was = words$.current;
     sign({
-      args: ["queue", id, ...queueAdd(message, qid, pulled, draft)],
+      args: steer ? sendOp(id, message, qid, { parts: draft, steer, edited: pulled?.qid }) : ["queue", id, ...queueAdd(message, qid, pulled, draft)],
+      start: () => mac.shells.set(key, qid),
       then: (reply) => {
-        if (lostReply(reply)) mac.shells.set(key, qid);
-        else if (reply.ok && mac.shells.get(key) === qid) mac.shells.delete(key);
-        if (!reply.ok) return sayProblem(refusal(reply));
+        const went = reply.ok || reply.result === "logged";
+        if (went || (kept === undefined && !unsure(reply))) mac.shells.delete(key);
+        if (!went) return sayProblem(refusal(reply));
         if (pulled && editing.get()?.qid === pulled.qid) editing.set(null);
         if (wordsBack(reply, pulled, parts, tiles)) return;
         // Only the files it took: any given back meanwhile stay.
@@ -460,5 +446,39 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     setOps((now) => movedOps(now, order, qid, to));
     return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, named, reject, undefined, () => run(["queue", id, ...bySlot])));
   };
-  return { act, again, steerQueued, edit, show, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo };
+  /**
+   * A `!` command, a message naming a Mac file or a /new the Mac shows, though its answer never came: its id is spent, so
+   * the same words typed later are a new one, and those still in the field to be confirmed again leave it.
+   */
+  const settleAsked = (session: Session | null) => {
+    const [shells, news] = [mac.shells.all(), mac.sides.all()].map((all) => all.filter(([key]) => key.startsWith(`${id}\n`))) as [[string, string][], [string, string[]][]];
+    if (shells.length + news.length === 0) return;
+    const [rows, parts] = [lists.get().rows, partsNow()];
+    const queued = (rows.find((each) => each.id === id) as ComposerRow | undefined)?.queue?.items ?? [];
+    for (const [key, qid] of shells) {
+      // A message's key ends with its draft, one line of JSON (`submitWide`); one that went back to the queue goes as `<id>.<n>`.
+      const [words, draft] = [key.slice(0, key.lastIndexOf("\n")), key.slice(key.lastIndexOf("\n") + 1)];
+      const mine = (cmd: string | undefined, line: string, shell: boolean) => cmd?.replace(/\.\d+$/, "") === qid && `${id}\n${line}` === (shell ? key : words);
+      if (!queued.some((each) => mine(each.id, each.text, Boolean(each.shell))) && !session?.items.some((each) => (each.kind === "shell" ? mine(each.cmd, each.command, true) : each.kind === "message" && mine(each.cid, each.text, false)))) continue;
+      mac.shells.delete(key);
+      if (editing.get()?.qid === qid) editing.set(null);
+      if (`${id}\n${shellLine(parts)}` === key) setField([]);
+      else if (parts.some(isWide) && `${id}\n${plainText(parts)}` === words) {
+        fileStore.sent(id, (JSON.parse(draft) as Draft).attachmentIds);
+        setField([]);
+      }
+    }
+    for (const [key, args] of news) {
+      // This thread's own line says how it went: the sidebar's row is there before the message is.
+      const line = session?.items.find((each) => each.kind === "started" && each.session === args[2]);
+      if (line?.kind !== "started" || line.state === "starting") continue;
+      mac.sides.delete(key);
+      // Failed, its words stay in the field to send again, as its reply leaves them.
+      if (line.state === "failed") continue;
+      if (editing.get() && editing.get()?.qid === flagOf(args, "--qid")) editing.set(null);
+      const rest = parts.filter((part) => !isNew(part));
+      if (rest.length < parts.length && `${id}\n${plainText(rest).trim()}\n${payload(rest, []) ?? ""}` === key) setField([]);
+    }
+  };
+  return { act, again, settleAsked, steerQueued, edit, show, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo };
 }

@@ -1,12 +1,18 @@
 import type { Item, Session, Turn, Work } from "./thread";
 
+/** Each held list's rows by id, kept across pushes so a streamed token costs a lookup, not a rebuild. */
+const places = new WeakMap<readonly Item[], Map<string, number>>();
+
 /**
- * A thread push put into the rows held, for both apps' stores: `before` and `after` are the held pages' ends (null
- * for none), `at` each held row's place, kept up to date. A row older than the pages held, or newer than an island's,
+ * A thread push put into the rows held, for both apps' stores. A row older than the pages held, or newer than an island's,
  * comes with its page, and an older turn with it; under an island a new turn does too, unless its last block goes on in it, so the turns stay in order.
  * Null when a row's new words alone (`textFrom`, a drawing's page `pageFrom`) don't go on from those held: the caller asks for a fresh thread.
  */
-export function applyThreadFrame(session: Session, frame: Record<string, any>, before: number | null, after: number | null, at = new Map(session.items.map((item, i) => [item.id, i]))): Session | null {
+export function applyThreadFrame(session: Session, frame: Record<string, any>): Session | null {
+  const { before = null, after = null } = session;
+  const at = places.get(session.items) ?? new Map(session.items.map((item, i) => [item.id, i]));
+  // Its map is about to change: only the rows it ends up naming keep it.
+  places.delete(session.items);
   const items = frame.items.length ? session.items.slice() : session.items;
   for (const { textFrom, pageFrom, ...item } of frame.items as (Item & { textFrom?: number; pageFrom?: number })[]) {
     const i = at.get(item.id);
@@ -23,6 +29,7 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     if (i === undefined) at.set(item.id, items.push(item) - 1);
     else items[i] = item;
   }
+  places.set(items, at);
   let turns = session.turns;
   for (const turn of frame.turns as Turn[]) {
     const i = turns.findIndex((each) => each.id === turn.id);
@@ -51,16 +58,20 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     approvals: frame.approvals ?? session.approvals,
     questions: frame.questions ?? session.questions,
     rewind: frame.rewind ?? session.rewind,
+    // Whole, when Rust's files for them changed; a board is null once it's gone.
+    board: "board" in frame ? frame.board : session.board,
+    tabs: frame.tabs ?? session.tabs,
     places: frame.places ?? session.places,
   };
 }
 
 /**
- * A page or an island put with the rows held (`before`, `after`: their ends): where they touch, one run of rows by
+ * A page or an island put with the rows held: where they touch, one run of rows by
  * `n`, the page's copies winning (it was read after them); where they don't (`touch` false), the island alone, and
  * the rows newer than it come as the view gets there.
  */
-export function mergePage(session: Session, frame: Record<string, any>, before: number | null, after: number | null): { session: Session; touch: boolean } {
+export function mergePage(session: Session, frame: Record<string, any>): { session: Session; touch: boolean } {
+  let { before = null, after = null } = session;
   const got = frame.items as Item[];
   const [first, end] = [session.items[0]?.n ?? Infinity, after ?? Infinity];
   const [from, to] = [got[0]?.n ?? Infinity, (frame.after as number | null) ?? Infinity];

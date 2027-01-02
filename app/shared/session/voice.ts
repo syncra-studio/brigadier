@@ -8,7 +8,7 @@ export type Heard = { ok: true; text: string } | { ok: false; error: string; mis
 
 /**
  * The `run` args of each voice request. A clip goes as base64: a 16 kHz wav from the desktop, an m4a from the phone.
- * `get` installs the voice extension and fetches its model, as Extensions' install does, and is what the phone may ask.
+ * `get` installs the voice extension and fetches its model, as Plugins' install does, and is what the phone may ask.
  */
 export const VOICE = {
   status: ["voice", "status"],
@@ -63,7 +63,7 @@ export const VOICE_WORDS = {
   denied: "Brigadier can't use the microphone",
   openSettings: "Open Settings",
   offline: "Voice needs your computer. The keyboard's mic still works.",
-  off: "Voice is turned off on your computer. Turn it on in Extensions.",
+  off: "Voice is turned off on your computer. Turn it on in Plugins.",
   /** The same in a chat, over the button that puts up its setup card. */
   offHere: "Voice is turned off on your computer.",
   turnOn: "Turn it on",

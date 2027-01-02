@@ -52,8 +52,6 @@ pub enum Layout {
         snap_bin: Vec<PathBuf>,
         /// Where Flatpak puts its launchers, one named after each app id.
         flatpak_bin: Vec<PathBuf>,
-        /// Where app icons live: icon themes, pixmaps, and Snap's own packages.
-        icon_dirs: Vec<PathBuf>,
     },
 }
 
@@ -110,14 +108,6 @@ impl Layout {
                 flatpak_bin: vec![
                     PathBuf::from("/var/lib/flatpak/exports/bin"),
                     home.join(".local/share/flatpak/exports/bin"),
-                ],
-                icon_dirs: vec![
-                    home.join(".local/share/icons"),
-                    PathBuf::from("/usr/share/icons"),
-                    PathBuf::from("/usr/share/pixmaps"),
-                    PathBuf::from("/var/lib/flatpak/exports/share/icons"),
-                    home.join(".local/share/flatpak/exports/share/icons"),
-                    PathBuf::from("/snap"),
                 ],
             },
         }

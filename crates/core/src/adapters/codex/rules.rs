@@ -21,6 +21,8 @@ pub fn install(config: &Value) -> io::Result<()> {
         "prefix_rule(pattern = [{}], decision = \"allow\")\n",
         serde_json::json!(exe)
     );
+    // Its real folder: a session's own home links to it, and uninstall follows the record.
+    let home = brigadier_frames::canonical(home).unwrap_or(home.into());
     let dir = home.join("rules");
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{}.rules", name(&crate::data_dir())));
@@ -180,7 +182,7 @@ fn asks() -> bool {
 
 /// A path Codex's rule can match as the command's name: plain characters only, a drive's colon and
 /// backslashes among them on Windows.
-fn plain(path: &Path) -> bool {
+pub(super) fn plain(path: &Path) -> bool {
     let marks = if cfg!(windows) { r"/\:._-+" } else { "/._-+" };
     let ok = |c: char| c.is_ascii_alphanumeric() || marks.contains(c);
     path.to_str().is_some_and(|p| p.chars().all(ok))
@@ -216,6 +218,35 @@ pub(super) fn relink() -> io::Result<()> {
     done
 }
 
+/// What follows Brigadier in a call of it, by the bare name or any path to it [D82].
+fn after(call: &str) -> Option<&str> {
+    let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier")).ok()?;
+    let exe = exe().ok()?;
+    let ruled = free(&exe);
+    let paths = [me.to_str()?, exe.to_str()?, ruled.to_str()?];
+    let quoted = paths
+        .iter()
+        .flat_map(|p| [format!("'{p}'"), format!("\"{p}\"")]);
+    let mut bare: Vec<String> = paths.map(String::from).into();
+    bare.push("brigadier".into());
+    if cfg!(windows) {
+        bare.push("brigadier.exe".into());
+    }
+    let named: Vec<String> = bare.into_iter().chain(quoted).collect();
+    (named.iter())
+        .filter_map(|n| call.strip_prefix(n.as_str()))
+        .find(|r| r.starts_with(' '))
+}
+
+/// One plain call of a server's tool, by the bare name the user's rules and yeses hold it to: Codex's
+/// agents run Brigadier by its path.
+pub(super) fn tool_call(line: &str) -> Option<String> {
+    // A path with a space and no quotes is another program to the shell.
+    crate::agent::plain_words(line).filter(|w| w.get(1).is_some_and(|w| w == "mcp"))?;
+    let call = format!("brigadier{}", after(line)?);
+    crate::agent::mcp_prefix(&call).map(|_| call)
+}
+
 /// Codex's exec policy matches the rule's path as written, never a bare name found on PATH, and runs
 /// a line of more than one command in its sandbox, where `brigadier` can't reach Brigadier and a
 /// pipe hides that it failed (archived-bench D68). One plain call is rewritten to the rule's path,
@@ -237,29 +268,10 @@ pub fn drive(input: &Value) -> Option<Value> {
         (call, call.to_string())
     };
     let one = crate::adapters::guard::line::one(&seen);
-    // One plain call of it, by the bare name or any path to it [D82].
-    let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier")).ok()?;
     let exe = exe().ok()?;
     let ruled = free(&exe);
     let (exe, ruled) = (exe.to_str()?, ruled.to_str()?);
-    let paths = [me.to_str()?, exe, ruled];
-    let quoted = paths
-        .iter()
-        .flat_map(|p| [format!("'{p}'"), format!("\"{p}\"")]);
-    let mut bare: Vec<String> = paths.map(String::from).into();
-    bare.push("brigadier".into());
-    if cfg!(windows) {
-        bare.push("brigadier.exe".into());
-    }
-    let named: Vec<String> = bare.into_iter().chain(quoted).collect();
-    let rest = (one.is_some())
-        .then(|| {
-            named
-                .iter()
-                .filter_map(|n| call.strip_prefix(n.as_str()))
-                .find(|r| r.starts_with(' '))
-        })
-        .flatten();
+    let rest = one.is_some().then(|| after(call)).flatten();
     if let Some(rest) = rest {
         // One a rule can't match runs as asked.
         if !plain(Path::new(exe)) {

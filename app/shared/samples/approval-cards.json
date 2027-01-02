@@ -8,6 +8,10 @@
     "grant": {
       "scope": "command",
       "pattern": "pnpm db:"
+    },
+    "lasting": {
+      "scope": "command",
+      "pattern": "pnpm db:migrate"
     }
   },
   {
@@ -21,6 +25,10 @@
     "grant": {
       "scope": "edits",
       "pattern": "src/"
+    },
+    "lasting": {
+      "scope": "edits",
+      "pattern": "/srv/app/src"
     }
   },
   {
@@ -29,6 +37,10 @@
     "reason": null,
     "host": "api.example.com",
     "grant": {
+      "scope": "network",
+      "pattern": "api.example.com"
+    },
+    "lasting": {
       "scope": "network",
       "pattern": "api.example.com"
     }

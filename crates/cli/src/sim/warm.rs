@@ -1,7 +1,7 @@
-//! How many devices Brigadier keeps up, as each one up loads the Mac: agents run at most `most` in
-//! all, past which one no chat works on makes room, and a device an agent booted shuts down, its
-//! view with it, once its chat's work is done. The user's own (`theirs`) stay up longer. Never one
-//! booted outside Brigadier.
+//! How many devices are up, as each one loads the machine: an agent boots no more than `most` in
+//! all unless the user asked for one more; one no chat works on makes room first. A device an agent
+//! booted shuts down, its view with it, once its chat's work is done. The user's own (`theirs`) stay
+//! up longer. One booted outside Brigadier counts, and is never shut down.
 
 use super::simctl::Device;
 use super::{control, create, holder, live, lock, records, verbs, views};
@@ -59,8 +59,8 @@ pub(super) fn is_theirs(data: &Path, udid: &str) -> bool {
     records::lines(&theirs_file(data)).iter().any(|l| l == udid)
 }
 
-/// The most devices agents keep up in all: two on a Mac with 16 GB of memory or less.
-fn most() -> usize {
+/// The machine's memory in bytes, if it could be read.
+fn memory() -> Option<u64> {
     #[cfg(target_os = "macos")]
     {
         let mut bytes: u64 = 0;
@@ -74,30 +74,61 @@ fn most() -> usize {
                 0,
             )
         };
-        if rc == 0 && bytes <= 16 << 30 {
-            return 2;
-        }
+        (rc == 0).then_some(bytes)
     }
-    3
+    #[cfg(windows)]
+    {
+        let mut kb = 0;
+        let read = unsafe {
+            windows_sys::Win32::System::SystemInformation::GetPhysicallyInstalledSystemMemory(
+                &mut kb,
+            )
+        };
+        (read != 0).then_some(kb * 1024)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let total = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+        let kb: u64 = total.split_whitespace().next()?.parse().ok()?;
+        Some(kb * 1024)
+    }
 }
 
-/// An agent of `chat` boots `d`: recorded as Brigadier's, once fewer than `most` others run. Those
-/// the user started in the Simulators tab count; one booted outside doesn't. `who` names a chat.
+/// The most devices up at once when an agent boots one: two on a machine with 16 GB of memory or less.
+fn most() -> usize {
+    match memory() {
+        Some(bytes) if bytes <= 16 << 30 => 2,
+        _ => 3,
+    }
+}
+
+/// An agent of `chat` boots `d`: recorded as Brigadier's, once fewer than `most` others are up,
+/// whoever started them, or the user asked for one more. `who` names a chat.
 pub(super) fn claim(
     data: &Path,
     d: &Device,
     chat: &str,
+    w: &verbs::Words,
     who: &dyn Fn(&str) -> String,
 ) -> Result<(), String> {
     let _one = lock(&CLAIM);
     let mine = records::all_booted(data);
+    let ours = |x: &Device| mine.contains(&x.udid) && records::ours(data, x);
     let mut up = verbs::devices()?;
-    up.retain(|x| x.udid != d.udid && mine.contains(&x.udid) && records::ours(data, x));
+    up.retain(|x| {
+        x.udid != d.udid && (x.booted || x.booting || create::booting(&x.udid).is_some() || ours(x))
+    });
     let most = most();
-    let mut over = (up.len() + 1).saturating_sub(most);
+    let mut over = match w.asked {
+        Some(true) => 0,
+        _ => (up.len() + 1).saturating_sub(most),
+    };
     // Longest unused first; none shuts down unless enough can.
     let last = |x: &Device| lock(&SEEN).as_ref()?.get(&x.udid).map(|s| s.used);
-    let mut free: Vec<&Device> = up.iter().filter(|x| spare(data, x)).collect();
+    let mut free: Vec<&Device> = (up.iter())
+        .filter(|x| over > 0 && ours(x) && spare(data, x))
+        .collect();
     free.sort_by_key(|x| last(x));
     if free.len() >= over {
         for x in free {
@@ -107,7 +138,7 @@ pub(super) fn claim(
         }
     }
     if over > 0 {
-        return Err(refusal(data, &up, most, chat, who));
+        return Err(refusal(data, d, &up, most, chat, w, who));
     }
     records::locked(data, || {
         records::strip(&theirs_file(data), &|l| l != d.udid)
@@ -147,38 +178,47 @@ fn make_room(data: &Path, x: &Device) -> bool {
 
 fn refusal(
     data: &Path,
+    d: &Device,
     up: &[Device],
     most: usize,
     chat: &str,
+    w: &verbs::Words,
     who: &dyn Fn(&str) -> String,
 ) -> String {
-    let mut own = None;
+    // One of `d`'s platform to use in its place: this chat's own, else one no agent works on.
+    let (mut own, mut free) = (None, None);
     let each: Vec<String> = (up.iter())
         .map(|x| {
             let has = at_work(data, &x.udid).or_else(|| {
                 holder::chat_lease(data, &x.udid).filter(|_| !is_theirs(data, &x.udid))
             });
+            let kin = x.booted && x.android() == d.android();
             let by = match has {
                 Some(c) if c == chat => {
-                    own.get_or_insert(x);
+                    own = own.or(kin.then_some(x));
                     "this chat".into()
                 }
-                Some(c) => who(&c),
-                None => "the user".into(),
+                has => {
+                    let idle = holder::holder(&x.udid).is_none()
+                        && holder::active_lease(data, &x.udid).is_none();
+                    free = free.or((kin && idle).then_some(x));
+                    has.map_or("the user".into(), |c| who(&c))
+                }
             };
             format!("\"{}\" by {by}", x.name)
         })
         .collect();
-    let next = match own {
+    let next = match own.or(free) {
         Some(x) => format!(
-            "Share this chat's own: brigadier sim boot --device \"{}\". If it can't do the job, wait",
+            "Use one that's up: brigadier sim boot --device \"{}\". If it can't do the job, wait",
             x.udid
         ),
         None => "Wait".into(),
     };
     format!(
-        "Not sent: agents run at most {most} devices at once, and those up are in use: {}. {next} and try again, or for a web page use the browser's device sizes (brigadier browser audit <url> --viewports phone-se). Never open another browser or app instead.",
-        each.join(", ")
+        "Not sent: at most {most} simulators and emulators run at once on this machine, over all chats, and these are up: {}. {next} and try again, or for a web page use the browser's device sizes (brigadier browser audit <url> --viewports phone-se). Never open another browser or app instead. {}",
+        each.join(", "),
+        w.unless_asked("one more at once")
     )
 }
 

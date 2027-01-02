@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 /// Bumped whenever the items, or the fold over them, would change for the same frames; old
 /// checkpoints and `index.db` are then rebuilt.
-pub const VERSION: u32 = 58;
+pub const VERSION: u32 = 59;
 const MAX_LINE: usize = 8 << 20;
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -164,6 +164,7 @@ impl Norm {
                 if (v["event"] == "browser"
                     || v["event"] == "computer"
                     || v["event"] == "simulator"
+                    || v["event"] == "tool"
                     || v["event"] == "app"
                     || v["event"] == "question")
                     && v["item"].is_object()
@@ -369,6 +370,7 @@ impl Norm {
                         a["reason"] =
                             format!("{}'s safety check was unavailable", adapter.label()).into();
                     }
+                    a["lasting"] = crate::allowed::offer(&a).into();
                     json!({"kind": "approval", "id": a["id"], "request": a})
                 }
                 Event::Resolved(id) => json!({"kind": "resolved", "id": id}),

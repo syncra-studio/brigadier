@@ -1,13 +1,15 @@
 // A session's row and a project as Rust keeps them, and the facts a row carries, for both apps [D58].
-import type { RowAsk } from "./cards";
+import type { Covers, RowAsk } from "./cards";
 import type { StepKind } from "./thread";
 import { STILL_STARTING } from "./session/turn";
 import { hhmm, plural, resetWords } from "./words";
 
 export type Daemon = { pid: number; version: string; build: number };
 export type Followed = { value: string; space: boolean } | null;
+/** A yes the user gave a whole project from a card (Rust's allowed.rs); `folder`: the one a command runs in. */
+export type Allowed = Covers & { id: string; folder: string };
 /** A project as Rust keeps it [D165, D171]: `trusted`: adding a project trusts it, false marks it untrusted [D85]; `include` (paths to copy into worktrees) and `setup` are Project settings' [D178, D202]; `removing` while Remove project runs [D172]. */
-export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; /** Its own picks, here and `browser_profile`; null: it follows its space, then the app's default. */ github_account?: string | null; /** What it gets with no pick of its own, and whether that is its space's (else the default); a null account: none found yet. */ follows?: { github: Followed; browser: Followed }; default_agent?: string | null; default_account?: string | null; /** That agent's model and effort a new chat here starts on; null: its last. */ default_model?: string | null; default_effort?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; /** Taken out of the sidebar: not one of its spaces, its sessions still in All sessions. */ out_of_sidebar?: boolean; /** Its spot in the order dragged, from Rust's list. */ place?: number; /** The space it's in, and its group there closed (spaces.ts). */ space?: string; folded?: boolean; icon?: string | null; /** Its colour, picked beside its icon (Rust's projects/icon.rs), a place in the tiles; null: its name's (`hueOf`). */ colour?: number | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
+export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; /** None: nothing allowed. */ allowed?: Allowed[]; added: number; removing?: boolean; branch_prefix?: string | null; /** Its own picks, here and `browser_profile`; null: it follows its space, then the app's default. */ github_account?: string | null; /** What it gets with no pick of its own, and whether that is its space's (else the default); a null account: none found yet. */ follows?: { github: Followed; browser: Followed }; default_agent?: string | null; default_account?: string | null; /** That agent's model and effort a new chat here starts on; null: its last. */ default_model?: string | null; default_effort?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; /** Taken out of the sidebar: not one of its spaces, its sessions still in All sessions. */ out_of_sidebar?: boolean; /** Its spot in the order dragged, from Rust's list. */ place?: number; /** The space it's in, and its group there closed (spaces.ts). */ space?: string; folded?: boolean; icon?: string | null; /** Its colour, picked beside its icon (Rust's projects/icon.rs), a place in the tiles; null: its name's (`hueOf`). */ colour?: number | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
 /** An id made here for a project being added, so its row shows at once and settles by it [D30]. */
 export const newProjectId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 /** A session's row; `mark` and the facts behind it (reason, resets, sent, finished) are Rust's [D173]. */
@@ -221,7 +223,7 @@ export type Overnight = {
 };
 
 /** A worker's state, first match wins in Rust, as the old `workerStateOf`; the ones wave 4 has a cause for [D3029]. */
-export type WorkerStateKind = "needsYou" | "limit" | "paused" | "cliEnded" | "freshContext" | "working" | "failed" | "stopped" | "merged" | "doneNotMerged" | "done";
+export type WorkerStateKind = "needsYou" | "limit" | "paused" | "working" | "failed" | "stopped" | "merged" | "doneNotMerged" | "done";
 
 export type DrawingStep = { kind: "reading" | "drawing" | "changing" | "improving" | "checking"; name: string | null };
 
@@ -378,7 +380,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   return row.mark && MARK_WORDS[row.mark];
 }
 
-/** Rust's row has taken in a new session's first message, or a fork's copied ones: until then it has no mark of its own, and the start's shows. */
+/** Rust's row has taken in a new session's first message, or the line a fork opens with: until then it has no mark of its own, and the start's shows. */
 export const begun = (row: Pick<Row, "running" | "finished" | "mark" | "state" | "items">, fork = false): boolean =>
   fork ? row.items > 0 : Boolean(row.running) || row.finished > 0 || Boolean(row.mark) || row.state === "stopped";
 

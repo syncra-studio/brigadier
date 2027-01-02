@@ -24,6 +24,10 @@ pub struct Picked {
     pub from_label: String,
     #[serde(default)]
     pub to_label: String,
+    /// When (ms): picked while a turn runs, it takes over once that turn hands over. 0 waits for
+    /// the user's next message.
+    #[serde(default)]
+    pub at: u64,
 }
 
 impl Picked {
@@ -44,6 +48,18 @@ pub(super) fn reads_later(item: &Value) -> bool {
 }
 
 impl Fold {
+    /// The id an input goes under now: each time it was sent again names the next [D66].
+    pub fn resent<'a>(&'a self, mut id: &'a str) -> &'a str {
+        for _ in 0..16 {
+            let next = self.replies.get(id).filter(|r| r["how"] == "resent");
+            let Some(next) = next.and_then(|r| r["as"].as_str()) else {
+                break;
+            };
+            id = next;
+        }
+        id
+    }
+
     /// What the running child takes, as its agent confirmed it: its level, or its `real` model.
     pub(super) fn took(&mut self, k: &str, v: &Value) {
         if let Some(g) = self.given.as_mut().filter(|g| g.is_object()) {
@@ -100,6 +116,7 @@ impl Fold {
                 account: item["account"].as_str().map(String::from),
                 from_label: item["from_label"].as_str().unwrap_or("").into(),
                 to_label: item["to_label"].as_str().unwrap_or("").into(),
+                at: item["ts"].as_u64().unwrap_or(0),
             });
             return;
         }
@@ -116,7 +133,7 @@ impl Fold {
     }
 
     pub(super) fn input(&mut self, item: &Value, ts: u64) {
-        self.cycle_input(item, ts);
+        self.cycle_input(item);
         // The user's message, or their own answer to a card, or theirs a lead passed on: another's
         // answer names its `by`.
         let control = &item["control"];
@@ -265,25 +282,30 @@ impl Fold {
                 false => self.fast.remove(to),
             };
             // A rebirth or cut renews the same agent, and an automatic move goes past a pick that
-            // couldn't run: the pick still waits for its own turn.
-            if !matches!(switch["why"].as_str(), Some("rebirth" | "cut")) && switch["auto"] != true
-            {
-                self.picked = None;
+            // couldn't run: the pick still waits, for the user's next message then.
+            if !matches!(switch["why"].as_str(), Some("rebirth" | "cut")) {
+                self.picked = self.picked.take().filter(|_| switch["auto"] == true);
+                self.picked.iter_mut().for_each(|p| p.at = 0);
             }
             // For delete, `convs` keeps the old conversation, or the same one's new account.
             if switch["fresh"] == true {
                 self.renewing = None;
                 self.resume.remove(to);
                 self.pin.remove(to);
-                // What a renewal sent, for its overhead once the first reading comes [§2.6].
-                let sent = json!({"sent": switch["sent"], "redo": switch["redo"]});
+                // What a renewal sent, for `lull_line`'s growth floor once the first reading comes.
+                let sent = json!({"sent": switch["sent"]});
                 self.context = switch["sent"].is_u64().then_some(sent);
             } else if let Some(id) = self.resume.get(to) {
                 self.convs.insert((to.into(), account.into(), id.clone()));
             }
         } else if switch["why"] == "forked" {
-            // A fork's hand-off ahead of a command begins its own conversation: one switch more (D219).
+            // A fork's hand-off begins its own conversation: one switch more (D219), and keeps
+            // `sent` so `lull_line` and `began_past` know Brigadier started it from a hand-off.
             self.generation += 1;
+            if switch["fresh"] == true {
+                let sent = json!({"sent": switch["sent"]});
+                self.context = switch["sent"].is_u64().then_some(sent);
+            }
         }
         if item["origin"] == "summary" {
             // A failed one's retry serves the same turn [session-design-research D113].

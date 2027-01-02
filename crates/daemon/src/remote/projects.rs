@@ -101,6 +101,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                             .strip_prefix("tag:")
                             .is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n < 10))
                 }
+                "--disallow" => plain(value).is_ok(),
                 "--setup-minutes" => value.parse::<u64>().is_ok(),
                 "--browser-profile" => value.is_empty() || plain(value).is_ok(),
                 "--trusted" => matches!(value, "true" | "false"),

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { paneOf } from "../../../shared/splits";
 import { leaveSplit } from "../splits/layout";
-import { CHAT, isFolded, isHome, ownerAt, pageOf, type Tab, type Tabs } from "./tab-kinds";
+import { CHAT, isHome, ownerAt, pageOf, type Tab, type Tabs } from "./tab-kinds";
 import { closeTab, cutAfter, keepOnly, notify, rawOf, selectTab, subscribe, tabOrder } from "./tab-store";
 
 /*

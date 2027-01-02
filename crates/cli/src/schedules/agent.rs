@@ -138,6 +138,9 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             call[2] = given.to_string();
         }
     }
+    if verb == "delete" {
+        call.extend(["--by".into(), me.into()]);
+    }
     match super::run(data, &call) {
         Ok(_) if verb == "delete" => json!({"ok": true, "text": format!("Deleted {}.", words[1])}),
         Ok(r) => {
@@ -163,11 +166,13 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
 }
 
 /// Replaces `--text`'s value in `start`, or appends it if missing; the old message's `--parts`
-/// go, for a run sends those over its text.
+/// go, for a run sends those over its text. The new ones say an agent wrote it, so no run's
+/// `--asked` takes its words for the user's.
 pub(super) fn set_text(start: &mut Vec<String>, message: String) {
     if let Some(i) = start.iter().position(|a| a == "--parts") {
         start.drain(i..start.len().min(i + 2));
     }
+    let parts = json!({"parts": [&message], "by": "agent"}).to_string();
     if let Some(i) = start.iter().position(|a| a == "--text") {
         if i + 1 < start.len() {
             start[i + 1] = message;
@@ -177,6 +182,7 @@ pub(super) fn set_text(start: &mut Vec<String>, message: String) {
     } else {
         start.extend(["--text".into(), message]);
     }
+    start.extend(["--parts".into(), parts]);
 }
 
 /// `start` options for a schedule added from an ordinary lead chat: this chat's place, current
@@ -224,7 +230,7 @@ pub(super) fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::R
     if let Some(level) = core::overnight::own_level(&spec.dir, &spec.level) {
         start.extend(["--level".into(), level]);
     }
-    start.extend(["--text".into(), message.to_string()]);
+    set_text(&mut start, message.into());
     Ok(start)
 }
 

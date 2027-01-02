@@ -3,7 +3,7 @@
 //! requests (a stop, a new level or model) get a reply by theirs. Shapes per the Agent SDK's
 //! public docs and types (code.claude.com/docs/en/agent-sdk/user-input).
 
-use super::super::{Delivery, Event, Retune};
+use super::super::{Adapter, Delivery, Event, Retune, SHELL_TOOLS, setup};
 use crate::{Run, Spec};
 use brigadier_frames::system::{s, uuid};
 use serde_json::{Value, json};
@@ -45,14 +45,6 @@ fn request(body: Value) -> (String, String) {
     (format!("{line}\n"), id)
 }
 
-/// Asks Claude to connect again each server the session's proxy couldn't answer its connect for
-/// (the Agent SDK's `reconnectMcpServer`), before the message: it never dials a failed one itself.
-pub fn redial(spec: &Spec) -> String {
-    (crate::library::unreached(spec).iter())
-        .map(|name| request(json!({"subtype": "mcp_reconnect", "serverName": name})).0)
-        .collect()
-}
-
 /// A level, model or effort goes to the child as its own confirmed requests, idle or mid-turn [D222,
 /// D17]; its subagents' allowlist, an effort back to none or a new compaction window can't: it starts again [D376].
 pub fn retune(last: &Run, next: &Run) -> Retune {
@@ -83,12 +75,10 @@ pub fn retune(last: &Run, next: &Run) -> Retune {
 }
 
 /// The commit style the message writer follows, so the agent's own commits match [D1029], and
-/// the `brigadier` line [D2025]. Its own messages between sessions off, so every one goes through
-/// Brigadier and shows in the thread [D2035]: none come in, and it can't list or message the
-/// others. A subagent's final result comes back without `SendMessage` [D311].
-/// Every launch is naked, a lead's too [D58]: no MCP servers or user settings, only the project's
-/// [D89], Claude's own commands and skills kept [D60]; every server only through `brigadier mcp`
-/// [D209]. `standing` turns its Workflow tool off [D29].
+/// the `brigadier` line [D2025]. No other session's own messages come in: those go through
+/// Brigadier and show in the thread [D2035].
+/// Every launch is naked, a lead's too [D58]: no MCP servers, only the project's settings [D89],
+/// the user's coming by `settings::add`; every server only through `brigadier mcp` [D209].
 pub fn naked(argv: &mut Vec<String>) {
     let flags = [
         "--strict-mcp-config",
@@ -104,16 +94,17 @@ pub fn naked(argv: &mut Vec<String>) {
 /// It is undocumented, so the documented app name goes with it, which only names it in the
 /// User-Agent. MCP Tasks fail under either, as untagged.
 pub const ENTRYPOINT: &str = "CLAUDE_CODE_ENTRYPOINT";
-/// `0` or `off` in the login shell, or the daemon's env that shell inherits, takes the tag off.
+/// `0` or `off` in the login shell, or in the daemon's own env, takes the tag off.
 pub const SWITCH: &str = "BRIGADIER_ENTRYPOINT";
 
 /// A `claude` process's env, tagged unless the switch is off; an inherited tag never passes.
 pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
-    let mut env = super::super::base_env(spec, exe, &[]);
+    let mut env = super::super::base_env(spec, exe, &super::Claude.login_keys(spec));
+    super::settings::env(spec, &mut env);
     let app = format!("brigadier/{}", env!("CARGO_PKG_VERSION"));
     env.push(("CLAUDE_AGENT_SDK_CLIENT_APP".into(), app));
-    let login = super::super::setup::login();
-    let off = (login.vars.get(SWITCH)).is_some_and(|v| matches!(v.as_str(), "0" | "off"));
+    let off = std::env::var(SWITCH).or_else(|_| setup::login().vars.remove(SWITCH).ok_or(()));
+    let off = off.is_ok_and(|v| matches!(v.as_str(), "0" | "off"));
     // An API key's subscriber credits refuse a tag Claude doesn't know [D235].
     if !off && !super::mcp::api_key(spec) {
         env.push((ENTRYPOINT.into(), "brigadier".into()));
@@ -125,11 +116,11 @@ pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
 }
 
 /// Every launch's own env: its compaction past the ceiling only, as Brigadier's cycle comes first
-/// [D7, D31]: Claude Code compacts (or clears old tool results) at its window less its output
-/// reserve (20k at most) and 13k, so the window is the ceiling plus those (100k at least, its own
-/// floor), held under its model's own: its model's window sets it [D65 Q13]. No `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: it only lowers that. Its to-do tool on every
-/// model, as TodoWrite's whole list (tools-reference) [D104, D116]; its auto memory as the switch
-/// says, `0` even over `autoMemoryEnabled: false` [D2049].
+/// [D7, D31]: Claude Code compacts (or clears old tool results) at its window less its output reserve
+/// (20k at most) and 13k, so the window is the ceiling plus those (100k at least, its own floor), held
+/// under its model's own: its model's window sets it [D65 Q13]. Its to-do tool on every model, as
+/// TodoWrite's whole list (tools-reference) [D104, D116]; its auto memory as the switch says, `0` even
+/// over `autoMemoryEnabled: false` [D2049].
 /// shortcut: the 20k and 13k are Claude Code 2.1.336's (`rVr`, `wKe`); recheck if it fires off C.
 /// A worker or helper, its turns seconds apart, caches at the 5-minute rate (`FORCE_PROMPT_CACHING_5M`).
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
@@ -160,39 +151,32 @@ fn compact_window(spec: &Spec) -> u64 {
 /// A resumed conversation keeps the text its record holds (its CLI's system prompt snapshot), so
 /// its cached prefix holds; a fresh one gets it rendered anew.
 pub fn standing(spec: &Run) -> Vec<String> {
-    let load = concat!("\n\n", include_str!("../../standing/claude-todo.txt"));
+    let load = concat!("\n\n", include_str!("todo.txt"));
     // Its `PostToolBatch` hook hands what waits in the strip over at each step's end [D49].
     let me = brigadier_frames::beside("brigadier");
-    let hook = |what: &str| {
-        format!(
-            "'{}' hook {what}",
-            me.display().to_string().replace('\'', r"'\''")
-        )
-    };
     // Its thinking as summaries, so thoughts are lines of the work [D752]; no idle compaction (proposed).
     // The computer-use guards, one place for them and the shell's check [D922, D929]; MCP tools
-    // too, for one that runs a device outside Brigadier; a worker's edits, for its worktree guard.
+    // too, for one that runs a device outside Brigadier; a worker's edits, for its worktree guard;
+    // and each tool a card asks about, for what the user allowed in the project.
     // `claude`: the hook may allow a line of `brigadier` commands, which Codex's can't (archived-bench D68).
-    let drive = hook("drive claude");
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
-    let own = agent_rules().map(|r| format!("Bash({r})"));
-    let allow: Vec<String> = own.chain(super::mcp::skill_reads(spec)).collect();
+    let own = SHELL_TOOLS.map(|t| agent_rules().map(move |r| format!("{t}({r})")));
+    let shells = SHELL_TOOLS.join("|");
+    let allow: Vec<String> = (own.into_iter().flatten())
+        .chain(super::mcp::skill_reads(spec))
+        .collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
-        "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
-            {"matcher": format!("^(Bash|Skill|{}mcp__.*)$", if spec.dir.join("worker.json").exists() { "Edit|MultiEdit|Write|NotebookEdit|" } else { "" }), "hooks": [{"type": "command", "command": drive, "timeout": 600}]}]},
+        "PreToolUse": [{"matcher": shells, "hooks": [super::hooks::echo(&me)]},
+            {"matcher": format!("^({shells}|Skill|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.*)$"), "hooks": [super::hooks::guard(&me)]}]},
         "permissions": {"allow": allow}});
-    let step = super::hooks::step(&spec.dir, &hook("step claude"));
-    settings["hooks"]["PostToolBatch"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
-    // After each compaction, its own safety net's too, the note's facts it may drop go back in [session-design-research D101].
-    settings["hooks"]["SessionStart"] =
-        json!([{"matcher": "compact", "hooks": [{"type": "command", "command": hook("recall")}]}]);
+    settings["hooks"]["PostToolBatch"] = json!([{"hooks": [super::hooks::step(&spec.dir, &me)]}]);
     // A folder chat reads the repos where they are, and its edit hook keeps it out of them [D494].
     let home = crate::folder::of(spec).map(|p| p.folder);
     if home.is_some() {
-        let edit = hook("edit claude");
+        let edit = super::hooks::hook(&me, "edit claude");
         // Every tool but the ones known to only read, so an editor it adds is kept out too; the hook
         // passes one that names no file.
-        let guard = json!({"matcher": "^(?!(Read|Grep|Glob|LS|LSP|NotebookRead|Bash|WebFetch|WebSearch)$).*", "hooks": [{"type": "command", "command": edit}]});
+        let guard = json!({"matcher": format!("^(?!(Read|Grep|Glob|LS|LSP|NotebookRead|{shells}|WebFetch|WebSearch)$).*"), "hooks": [edit]});
         if let Some(hooks) = settings["hooks"]["PreToolUse"].as_array_mut() {
             hooks.push(guard);
         }
@@ -209,12 +193,10 @@ pub fn standing(spec: &Run) -> Vec<String> {
             spec,
             &(super::trust::rules(spec)
                 + if crate::rebirth::todo() { load } else { "" }
-                + &super::mcp::listed(spec)),
+                + &crate::library::listed(spec, &super::mcp::plugin_skills(spec))),
         ),
         "--settings".into(),
         settings.to_string(),
-        "--disallowedTools".into(),
-        "ListAgents,SendMessage,Workflow".into(),
     ];
     let dirs = home.into_iter().chain(crate::background::writable(spec));
     args.extend(dirs.flat_map(|d| ["--add-dir".into(), d]));
@@ -235,11 +217,12 @@ pub fn rules(grants: &[Value]) -> Vec<String> {
 /// A rule for one `brigadier` agent command, as every agent command's, so one approval covers
 /// them all and nothing else [D2026].
 fn widen(rule: &Value) -> Vec<Value> {
-    if rule["toolName"] != "Bash" || !crate::agent::call(s(rule, &["ruleContent"])) {
+    let tool = s(rule, &["toolName"]);
+    if !SHELL_TOOLS.contains(&tool) || !crate::agent::call(s(rule, &["ruleContent"])) {
         return vec![rule.clone()];
     }
     agent_rules()
-        .map(|c| json!({"toolName": "Bash", "ruleContent": c}))
+        .map(|c| json!({"toolName": tool, "ruleContent": c}))
         .collect()
 }
 
@@ -309,11 +292,11 @@ fn question(id: &str, r: &Value) -> Event {
 /// A permission prompt as D177's PendingApproval. Its grant is the rule Claude suggests, else the
 /// narrowest that allows this request again, kept for this session only [D167]; the rule rides
 /// along for the answer.
-fn approval(id: &str, r: &Value) -> Event {
+pub(super) fn approval(id: &str, r: &Value) -> Event {
     let (tool, input) = (s(r, &["tool_name"]), &r["input"]);
     let field = |k: &str| s(input, &[k]).to_string();
     let reason = match s(r, &["decision_reason"]) {
-        "" if tool == "Bash" => field("description"),
+        "" if SHELL_TOOLS.contains(&tool) => field("description"),
         why => why.to_string(),
     };
     let suggested: Vec<Value> = (r["permission_suggestions"].as_array().into_iter().flatten())
@@ -323,7 +306,9 @@ fn approval(id: &str, r: &Value) -> Event {
         .collect();
     let content = (suggested.first()).map(|rule| s(rule, &["ruleContent"]).to_string());
     // The ask names its step, for the thread to find it: allowed, the step reads after its ask.
-    let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"]});
+    let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"],
+        // The user's own rule asks each time, and its safety check too: a project's yes skips neither.
+        "always": matches!(s(r, &["decision_reason_type"]), "rule" | "safetyCheck") || super::hooks::odd(tool, &field("command"))});
     // Its own check asks each time, whatever is allowed: no yes covers the next one.
     let mut grant = |scope: &str, pattern: &str, rules: Vec<Value>| {
         if r["suppress_always_allow_rule"] != true {
@@ -332,7 +317,7 @@ fn approval(id: &str, r: &Value) -> Event {
         }
     };
     match tool {
-        "Bash" => {
+        _ if SHELL_TOOLS.contains(&tool) => {
             let (command, agent) = (field("command"), crate::agent::call(&field("command")));
             // Claude matches no rule to a nested command or a variable: Brigadier answers repeats [D389].
             let rules = match agent {
@@ -391,6 +376,10 @@ fn approval(id: &str, r: &Value) -> Event {
             }
             a["action"] = "network".into();
             a["host"] = self::host(&url).into();
+            // An address whose host isn't what the card reads (`good.com:x@evil.com`).
+            if crate::agent::web_host(&url).as_deref() != Some(self::host(&url)) {
+                a["always"] = true.into();
+            }
         }
         // Its plan mode's end: build the plan, or reply to change it; nothing to grant [D177, §6].
         "ExitPlanMode" => {
@@ -403,6 +392,12 @@ fn approval(id: &str, r: &Value) -> Event {
             let rule = (suggested.first().cloned()).unwrap_or(json!({"toolName": tool}));
             grant("tool", &pattern, vec![rule]);
             a["input"] = format!("{tool} {input}").into();
+            a["exact"] = match tool {
+                "Skill" => format!("Skill {}", field("skill")).into(),
+                "WebSearch" => tool.into(),
+                _ if tool.starts_with("mcp__") => tool.into(),
+                _ => Value::Null,
+            };
         }
     }
     Event::Approval(a)

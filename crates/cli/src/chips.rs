@@ -11,7 +11,6 @@ use crate::{USAGE, arg, queue};
 use brigadier_core::{self as core, worktrees};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -46,7 +45,10 @@ fn json_arg(text: &str) -> io::Result<Value> {
 /// add that's mid-write isn't seen; it lasts microseconds, not a restart.
 fn went(data: &Path, id: &str, (msg, into): &(String, String)) -> bool {
     let dir = core::session_dir(data, into);
-    let logged = core::fold(&dir, true).is_ok_and(|f| f.fold.cids.contains_key(msg));
+    // A queued one that waited again went under its next command id (`Item::cid`).
+    let again = format!("{msg}.");
+    let mine = |cid: &String| cid == msg || cid.starts_with(&again);
+    let logged = core::fold(&dir, true).is_ok_and(|f| f.fold.cids.keys().any(mine));
     if logged {
         return true;
     }
@@ -89,8 +91,9 @@ fn untake(state: &mut Chips, msg: &str) -> Vec<Value> {
 fn change<T>(dir: &Path, f: impl FnOnce(&mut Chips) -> T) -> io::Result<T> {
     let _lock = worktrees::lock(dir)?;
     let path = dir.join(FILE);
-    let was = fs::read(&path).unwrap_or_default();
-    let mut state: Chips = serde_json::from_slice(&was).unwrap_or_default();
+    // One that can't be read is never saved over.
+    let mut state: Chips = core::library::saved(&path)?;
+    let was = serde_json::to_vec(&state)?;
     let out = f(&mut state);
     let now = serde_json::to_vec(&state)?;
     if now != was {
@@ -128,8 +131,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // A send holds this lock until its message is logged, so a read never settles one under way.
     let _lock = worktrees::lock(&dir)?;
     let path = dir.join(FILE);
-    let was = fs::read(&path).unwrap_or_default();
-    let mut state: Chips = serde_json::from_slice(&was).unwrap_or_default();
+    // One that can't be read is never saved over.
+    let mut state: Chips = core::library::saved(&path)?;
+    let was = serde_json::to_vec(&state)?;
     let ids = || args.iter().skip(3).map(String::as_str);
     match args.get(2).map(String::as_str) {
         None => {

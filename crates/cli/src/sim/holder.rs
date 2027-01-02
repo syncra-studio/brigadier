@@ -367,7 +367,7 @@ pub(super) fn unlease_session(chat: &str) {
     }
 }
 
-/// Clears both active drive and sticky lease on `udid` (shut down or deleted).
+/// Clears both active drive and sticky lease on `udid` (shut down, released or deleted); its reader goes with the drive.
 pub(super) fn clear_device(udid: &str) {
     let had_hold = lock(&HELD)
         .as_mut()
@@ -384,14 +384,6 @@ pub(super) fn clear_device(udid: &str) {
     if had_hold {
         unread(vec![udid.into()]);
     }
-}
-
-/// `me` lets go of its active drive on `udid` (and clears its lease on shutdown).
-pub(super) fn put_down(me: &str, udid: &str) {
-    if let Some(held) = lock(&HELD).as_mut() {
-        held.retain(|d, h| !(d == udid && h.runner == me));
-    }
-    clear_device(udid);
 }
 
 /// A refused or failed call lets go of what it took: `me`'s drive on `udid` unless it `had` it

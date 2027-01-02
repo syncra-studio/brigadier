@@ -55,7 +55,7 @@ export function Fork({ id, at, onForked, onClose }: { id: string; at?: string; o
     onForked(String(forked.session ?? made), `Fork of ${row?.title ?? ""}`);
   };
   const current = offer?.agent ?? row?.backend ?? "";
-  // The same agent forks natively; another vendor's agent asks first [D1081, D90].
+  // Another vendor's agent asks first [D1081, D90].
   const another = async (choice: ModelChoice) => {
     if (!offer) return;
     if (choice.provider !== current) {

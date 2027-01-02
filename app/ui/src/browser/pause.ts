@@ -1,8 +1,6 @@
 import { useSyncExternalStore } from "react";
 
 import { run } from "../onboarding/api";
-import { toArgs } from "../session/queued";
-import { newId } from "../session/store";
 import { tabAnywhere } from "../shell/tab-store";
 import { agentPage } from "./layer";
 import { agentShields } from "./overlay";
@@ -16,7 +14,7 @@ import { agentShields } from "./overlay";
  * A page only the user goes through: a sign-in, a captcha or Google's refusal (main's browser/browserSignInRules.ts),
  * or what the agent asked the user to do in its tab (`brigadier browser ask`, its words in `what`).
  */
-export type SignInStop = { kind: "signIn" | "captcha" | "rejected" | "ask"; site: string; key: string; window?: boolean; what?: string };
+export type SignInStop = { kind: "signIn" | "captcha" | "rejected" | "ask"; site: string; origin?: string; key: string; window?: boolean; what?: string };
 type Asked = SignInStop & { driver: string; used?: boolean };
 type Pause = { paused: Record<string, string>; devtools: Record<string, true>; asked: Record<string, Asked> };
 let state: Pause = { paused: {}, devtools: {}, asked: {} };
@@ -49,11 +47,6 @@ export const isDriven = (id: string): boolean => driverOf(id) !== null && !(id i
 
 export const isPaused = (id: string): boolean => id in state.paused;
 
-/** Each agent's level ("ask", "auto" or "full") at its latest browser call (hub.rs), for what its tabs see meanwhile. */
-const levels = new Map<string, string>();
-export const setLevel = (driver: string, level?: unknown) => void (typeof level === "string" ? levels.set(driver, level) : levels.delete(driver));
-export const levelOf = (driver = ""): string | undefined => levels.get(driver);
-
 /** DevTools is open on the tab: a call gets `devtools_open` at once, and reads of its activity go on. */
 export const devToolsOpen = (id: string): boolean => id in state.devtools;
 
@@ -63,10 +56,10 @@ const telling = new Map<string, ReturnType<typeof run>>();
 
 /**
  * What the thread's handoff row says (handoff.rs): `{site, reason}` as the tab is handed to the user, `{status, note}`
- * as it comes back. `asked`: the agent needs the user, not the user taking over, so the chat is marked and notifies.
+ * as it comes back, with `done` and the stop's `kind` for what its agent hears (hub/pause.rs). `asked`: the agent needs the user, not the user taking over, so the chat is marked and notifies.
  * None for DevTools opening and shutting, which only holds the agent's calls.
  */
-type Handoff = { site: string; reason: string; asked?: true } | { status: "handed_back" | "closed"; note?: string };
+type Handoff = { site: string; reason: string; asked?: true } | { status: "handed_back" | "closed"; note?: string; done: boolean; kind?: SignInStop["kind"] };
 const REASONS = { signIn: "Sign in to continue", captcha: "Solve captcha", rejected: "Sign-in refused" };
 const reasonOf = (stop: SignInStop) => (stop.kind === "ask" ? stop.what?.trim() || "Your turn" : stop.kind === "signIn" && stop.window ? "Finish sign-in" : REASONS[stop.kind]);
 const siteOf = (id: string) => {
@@ -178,7 +171,7 @@ export function pageUsed(id: string): void {
  * any follow-up does (sent, or queued and steered in while it works) [D781]. `closedFrom`: the tab closed, and was
  * this agent's; a waiting call hears there's no such tab now, and a message says the user closed it. `note`: the
  * user's words for the agent as they hand it back, which it hears as their message even while a call waits. The
- * thread's handoff row shows the hand-back and the note, so the agent's wake draws no bubble of the user's.
+ * thread's handoff row shows the hand-back and the note, so the agent's wake draws no bubble of the user's. The daemon words it and sends it (hub/pause.rs).
  */
 export function handBack(id: string, done = false, closedFrom?: string, note?: string): void {
   const session = state.paused[id];
@@ -186,28 +179,12 @@ export function handBack(id: string, done = false, closedFrom?: string, note?: s
   noteDrafts.delete(id);
   const driver = closedFrom ?? driverOf(id)?.driver;
   const said = closedFrom === undefined ? note?.trim() : undefined;
-  const told = !driver ? null
-    : closedFrom !== undefined ? (done && state.asked[id] ? `I closed browser tab ${id} without handing it back, so it's gone. Open another if you still need one.` : null)
-    : said || done ? doneWords(id, said) : null;
+  const back: Handoff = { status: closedFrom === undefined ? "handed_back" : "closed", note: said || undefined, done, kind: state.asked[id]?.kind };
   set(({ paused, devtools, asked }) => {
     const { [id]: _gone, ...rest } = paused;
     const { [id]: _open, ...shut } = devtools;
     const { [id]: _stop, ...others } = asked;
     return { paused: rest, devtools: shut, asked: others };
   });
-  const back: Handoff = { status: closedFrom === undefined ? "handed_back" : "closed", note: said || undefined };
-  tell(session, id, false, driver, back).then((reply) => {
-    if (!told || !driver || (!said && Number(reply.waiting) > 0)) return;
-    const qid = newId();
-    const parts = JSON.stringify({ parts: [told], attachmentIds: [], handoff: true });
-    return run(driver === session ? ["queue", session, "add", told, "--qid", qid, "--parts", parts] : toArgs(session, driver, told, { qid }, false, parts));
-  }).catch(tellFailed);
-}
-
-/** What the agent hears when the user hands tab `id` back and no call of its waited, or with a note. */
-function doneWords(id: string, note?: string): string {
-  const did = { ask: "did what you asked", signIn: "went through the sign-in", captcha: "went through the captcha", rejected: "saw Google refuse the sign-in" };
-  const kind = state.asked[id]?.kind;
-  const back = kind ? `Done: I ${did[kind]} in browser tab ${id}, and it's yours again. Go on there.` : `I used browser tab ${id} and handed it back to you. Go on there.`;
-  return note ? `${back} My note: ${note}` : back;
+  tell(session, id, false, driver, back).catch(tellFailed);
 }

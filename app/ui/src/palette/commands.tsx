@@ -17,7 +17,7 @@ import { prCommands, runPrCommand } from "../panel/create-pr";
 import { openReview } from "../panel/open";
 import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
-import { viewAt } from "../settings-panel/store";
+import { listedAt, viewAt } from "../settings-panel/store";
 import { isModOn, useExtensionNames } from "../settings/plugins";
 import { pageInFront } from "../shell/page-place";
 import { useOpens } from "../shell/project-tabs";
@@ -115,8 +115,8 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     press("sidebar", "Toggle sidebar", <Sidebar />, "show hide left"),
     press("focus-sidebar", "Go to the sidebar", <Sidebar />, "focus keyboard"),
     { id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) },
-    // Not while Settings' or Extensions' list covers the chats: its key does nothing there.
-    ...(viewAt(hash)?.kind === "settings" ? [] : [press("clear", "Clear finished chats", <ArrowDown />, "archive space")]),
+    // Not while Settings' list covers the chats: its key does nothing there.
+    ...(listedAt(hash) !== null ? [] : [press("clear", "Clear finished chats", <ArrowDown />, "archive space")]),
     { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },
     press("previous-space", "Previous space", <ArrowLeft />, "left"),
     press("next-space", "Next space", <ArrowRight />, "right"),

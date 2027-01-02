@@ -131,6 +131,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
       void run(["screen", id, tab, "mute"]).catch(() => {});
     }
     setDriver(reply.driver || "");
+    // The computer gave the tab back to its agent: Take over is offered again.
+    if (reply.held === false) setHeld(false);
     if (reply.dialog) {
       const dialog = reply.dialog;
       const answer = (accept: boolean, prompt = "") => { if (gen === generation.current) void input("dialog", String(accept), prompt).then(() => ack(reply.seq, gen)); };

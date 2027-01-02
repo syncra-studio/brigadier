@@ -259,12 +259,11 @@ pub fn notice(data: &Path, pid: &str, wid: &str, key: &str, text: &str) -> std::
     write_json(&path, &res).map(|()| true)
 }
 
-/// The words for the `!` commands due that still run, and the terminal tabs that printed more.
+/// The words for the `!` commands due that still run.
 fn shell_words(data: &Path, pid: &str, due: &[(std::path::PathBuf, Res)]) -> String {
     let cmds = due.iter().filter(|(_, r)| r.how == "shell");
     let cmds: Vec<String> = cmds.map(|(_, r)| r.wid.clone()).collect();
     crate::tabs::terminal::notes::running(data, pid, &cmds)
-        + &crate::tabs::terminal::notes::tabs(data, pid)
 }
 
 /// The lead's own `wait` takes what waits of its user's terminals, once, under its queue lock as

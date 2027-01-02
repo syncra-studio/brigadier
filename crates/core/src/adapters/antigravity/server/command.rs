@@ -1,9 +1,9 @@
-//! Brigadier's stdin commands to the helper: open, turn, steer, answer, Stop and `/compact`.
+//! Brigadier's stdin commands to the helper: open, turn, steer, answer and Stop.
 
 use super::open::{apply_settings, open_session};
 use super::{
-    Pending, Shared, ask, elicitation, emit, notify, question, reply, settle, steer,
-    updates::flush_buffers, write_rpc,
+    Shared, elicitation, emit, notify, question, reply, settle, steer, updates::flush_buffers,
+    write_rpc,
 };
 use crate::adapters::antigravity::hooks;
 use serde_json::{Value, json};
@@ -21,27 +21,6 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
     if c["interrupt"] == true {
         interrupt(state);
         reply(&cid, None, None);
-        return Ok(());
-    }
-    if c["compact"] == true {
-        let mut st = state.lock().unwrap();
-        let sid = st.session_id.clone();
-        st.compacting = true;
-        st.in_turn = true;
-        emit("brigadier.compaction", json!({"state": "running"}));
-        let turn = st.turn;
-        ask(
-            &mut st,
-            "session/prompt",
-            json!({"sessionId": sid, "prompt": [{"type": "text", "text": "/compact"}]}),
-            Pending::Prompt {
-                cid,
-                compact: true,
-                turn,
-                retry: None,
-                steers: vec![],
-            },
-        );
         return Ok(());
     }
     if let Some(text) = c["answer"]["text"].as_str() {
@@ -71,16 +50,9 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
     // once agy reads it; a turn racing a wakeup already open, at once, delivered once written.
     {
         let mut st = state.lock().unwrap();
-        // Refused back to the queue: a steer into `/compact` would leave its prompt unsettled, and
-        // one after a Stop or failure isn't the user's new turn.
-        let refuse = if is_steer && st.compacting {
-            Some("Antigravity is compacting: it goes after.")
-        } else if is_steer && !st.in_turn && c["turn"].is_null() && (st.stopped || st.failed) {
-            Some("The turn ended before Antigravity read it.")
-        } else {
-            None
-        };
-        if let Some(why) = refuse {
+        // Refused back to the queue: a steer after a Stop or failure isn't the user's new turn.
+        if is_steer && !st.in_turn && c["turn"].is_null() && (st.stopped || st.failed) {
+            let why = "The turn ended before Antigravity read it.";
             reply(&cid, Some(why.into()), None);
             return Ok(());
         }
@@ -136,7 +108,7 @@ fn interrupt(state: &Shared) {
     if let Some(card) = st.ask_card.take() {
         emit("brigadier.resolved", json!({"id": card}));
     }
-    if !st.in_turn || st.compacting {
+    if !st.in_turn {
         return;
     }
     if st.prompts == 0 {

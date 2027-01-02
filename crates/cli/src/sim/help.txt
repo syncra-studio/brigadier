@@ -6,16 +6,16 @@ Quick start:
   3. brigadier sim run 'tap "Sign in" --expect "Welcome"' 'type "Email" "a@b.co"' 'wait "Inbox"'
   4. brigadier sim shutdown                            what you booted, once you're done; its view closes too
 
-A chat's lead may run the Devices verbs, the Apps verbs but open, snapshot, screenshot and logs; the rest only when the user told it to drive itself.
+Use the devices the user already has. --asked "<words>" quotes three or more words in a row from the user's message, or from a question card they said yes to.
 Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
 
 Devices:
   brigadier sim list                          name, OS, booted|booting|shut down, who has it, UDID or AVD name
-  brigadier sim boot [ios|android] [--device <name|udid>]   ios takes an iPad when there's no iPhone
-  brigadier sim shutdown                      agents run at most three devices at once, over all chats (two on a Mac with 16 GB): shut down what you booted when you're done
-  brigadier sim create ios|android [--model "<name>"] [--os "<version>"] [--name "<name>"] [--choices]   only when the owner asks for a new device; --choices lists each OS and its models; by default the newest iPhone or a Pixel 10, named as its model
-  brigadier sim delete --device <name|udid>   from disk; refused while another session has it
-  brigadier sim erase [--device <name|udid>]  wipe its content and settings; it's left shut down
+  brigadier sim boot [ios|android] [--device <name|udid>]   ios takes an iPad when there's no iPhone; one another chat uses is left to it: another free one boots, and the answer says which
+  brigadier sim shutdown                      at most three devices run at once, over all chats and both platforms, two on a machine with 16 GB; boot takes one more only with --asked: shut down what you booted when you're done
+  brigadier sim create ios|android [--model "<name>"] [--os "<version>"] [--name "<name>"] [--choices]   only when the user asked for a new one, with --asked; --choices lists each OS and its models; by default the newest iPhone or a Pixel 10, named as its model
+  brigadier sim delete --device <name|udid>   from disk: only one this chat made, else with --asked; refused while another session has it
+  brigadier sim erase [--device <name|udid>]  wipe its content and settings: only one this chat made, else with --asked; it's left shut down
   brigadier sim show [--in tab|pip|window] [--corner tl|tr|bl|br]   bring its view in sight where the owner has it; --in only when the user asked for that place
   brigadier sim hide                          close its view; it stays attached and running
   brigadier sim release                       let go of it: its view closes, it keeps running, no longer this chat's

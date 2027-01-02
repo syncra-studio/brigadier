@@ -186,7 +186,12 @@ pub(super) fn check(job: &Job, id: &str, acted: bool) -> At {
             None => At::Failed("It's no longer there.".into()),
         },
         "install" => match entry(data, &job.target) {
-            Some(e) if !e["installed"].is_null() => {
+            // One held without the app it signs in through still needs it.
+            Some(e)
+                if !e["installed"].is_null()
+                    && !(e["app"].is_object()
+                        && held(data, &e["installed"]).is_some_and(|i| i["sign_in"] == "cli")) =>
+            {
                 held(data, &e["installed"]).map_or(At::Todo, |i| is_on(job, &i))
             }
             Some(e) if e["app"].is_object() => waits(
@@ -395,13 +400,7 @@ pub(super) fn cancel(job: &Job, id: &str) {
         }
         "mcp" | "extension-sign-in" => {
             let Some(item) = signs(job, id) else { return };
-            if item["sign_in"] == "cli" {
-                for s in crate::mcp::through::steps(&item) {
-                    let _ = crate::mcp::through::cancel(data, s["agent"].as_str().unwrap_or(""));
-                }
-            } else {
-                crate::signin::run(data, &["cancel", item["key"].as_str().unwrap_or("")]);
-            }
+            crate::signin::run(data, &["cancel", item["key"].as_str().unwrap_or("")]);
         }
         _ => {}
     }
@@ -471,7 +470,8 @@ pub(super) fn named(data: &Path) -> (Vec<String>, Vec<String>) {
         .collect();
     let signed = |i: &Value| match i["sign_in"].as_str() {
         None => true,
-        Some("cli") => crate::mcp::through::page(data, i)["through"].is_string(),
+        // Not one Brigadier can offer to sign in to.
+        Some("cli") => true,
         _ => crate::signin::signed_in(data, i["key"].as_str().unwrap_or("")),
     };
     let servers = (library::items(data).iter())

@@ -3,7 +3,7 @@
 //! added, a changed one updated, one no agent has any more removed; its switch stays the user's.
 //! Never a sign-in: no env, header or token is copied [D424].
 
-use super::{folders_of, profiles, str};
+use super::{brought, folders_of, profiles, str};
 use brigadier_core::library;
 use brigadier_core::{adapters, projects};
 use brigadier_frames::system;
@@ -61,6 +61,8 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
         // starts off, and switching it on is their yes (owner 2026-11-25, amending D721).
         w["on"] = (o["enabled"] != false && o["repo"] != true).into();
         w["repo"] = (o["repo"] == true).then_some(true).into();
+        // Its plugin's switch is the only one it has.
+        w["plugin"] = o["plugin"].clone();
         want.push(w);
     }
     // Skills from one source are one skillset [D720]: two or more whose SKILL.md names the same
@@ -252,6 +254,7 @@ pub(super) fn is(k: &Value, name: &str) -> bool {
 /// found too, so one only that profile has joins the one list [D62, D110].
 fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value> {
     let home = system::home_path("");
+    let plugins = brought::all(data);
     let agents: Vec<_> = crate::setup::available().into_iter().collect();
     let skills = |a: &dyn adapters::Adapter, folder: Option<&Path>| -> Vec<Value> {
         (a.fixed_commands(folder, None).into_iter())
@@ -266,13 +269,9 @@ fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value>
     };
     let servers = |a: &dyn adapters::Adapter, folder: Option<&Path>| -> Vec<Value> {
         let mut all = vec![];
-        for (id, _, spec) in profiles::of(data, a) {
-            let read = |f: Option<&Path>| match id.is_empty() {
-                true => a.mcp_servers(f.unwrap_or(&home)),
-                false => a.mcp_profile(&spec, f),
-            };
-            let at_home = read(None);
-            let here = folder.map_or_else(|| at_home.clone(), |f| read(Some(f)));
+        for (_, _, spec) in profiles::of(data, a) {
+            let at_home = a.mcp_servers(&spec, &home);
+            let here = folder.map_or_else(|| at_home.clone(), |f| a.mcp_servers(&spec, f));
             all.extend(
                 here.into_iter()
                     .filter(|s| folder.is_none() || !at_home.contains(s)),
@@ -299,6 +298,11 @@ fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value>
         for a in &agents {
             let found = skills(*a, folder.as_deref());
             for mut o in found.into_iter().chain(servers(*a, folder.as_deref())) {
+                // The plugin it's from; none where the user has it by itself too.
+                o["plugin"] = (o["kind"] == "server")
+                    .then(|| brought::of(a.label(), &o["source"], &plugins))
+                    .flatten()
+                    .into();
                 let kin = |x: &Value| x["kind"] == o["kind"] && same(&o, x);
                 // One at home too is shown there only.
                 if p.is_some() && all.iter().any(|x| x["place"] == "" && kin(x)) {
@@ -310,6 +314,9 @@ fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value>
                         names.push(a.label().into());
                     }
                     row["sources"][a.label()] = o["source"].clone();
+                    if o["plugin"].is_null() {
+                        row["plugin"] = Value::Null;
+                    }
                     continue;
                 }
                 let key = format!("own:{id}:{}:{}", str(&o["kind"]), str(&o["name"]));
@@ -343,7 +350,7 @@ fn from(own: &Value) -> String {
         let key = str(s).strip_prefix("plugin ")?;
         Some(format!(
             "From {agent}'s {} plugin",
-            key.split('@').next().unwrap_or(key)
+            library::plugin_name(key)
         ))
     });
     plugin.unwrap_or_else(|| {

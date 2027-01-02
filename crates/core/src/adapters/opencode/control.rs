@@ -5,37 +5,44 @@ use super::super::ModelInfo;
 use crate::{Run, Spec};
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
+use std::path::PathBuf;
 
 mod naked;
+pub(super) use naked::plugins;
+
+/// The one global rule file it is given: the user's AGENTS.md, else `~/.claude/CLAUDE.md`.
+pub fn global_rules() -> Option<PathBuf> {
+    let claude = brigadier_frames::system::home_path(".claude/CLAUDE.md");
+    [super::config_home().join("AGENTS.md"), claude]
+        .into_iter()
+        .find(|p| p.is_file())
+}
 
 /// The rule files [D11]: its config folder is the session's own and the project's and
 /// `~/.claude`'s are off (`naked`), so OpenCode loads none itself. Its own order: the user's
 /// AGENTS.md, else `~/.claude/CLAUDE.md`; each folder's AGENTS.md, else CLAUDE.md.
 pub fn rule_files(spec: &Spec) -> String {
     use crate::standing::rules;
-    let home = brigadier_frames::system::home_path;
-    let global = [
-        home(".config/opencode/AGENTS.md"),
-        home(".claude/CLAUDE.md"),
-    ];
     let on = crate::writer::switch;
     let own = rules::project(&rules::home(spec).0, &["AGENTS.md", "CLAUDE.md"]);
     let own = own.into_iter().filter(|_| on("project_rules"));
-    let global = global
-        .into_iter()
-        .filter(|p| on("global_rules") && p.is_file());
-    let picks: Vec<_> = (global.take(1)).chain(own).map(|p| (p, false)).collect();
+    let global = global_rules().filter(|_| on("global_rules"));
+    let picks: Vec<_> = (global.into_iter())
+        .chain(own)
+        .map(|p| (p, false))
+        .collect();
     rules::text(&rules::gather(&picks, &|_| false))
 }
 
-/// Its inline config: the instructions file, and its compaction past the ceiling only, so
-/// Brigadier's cycle comes first and its own catches one turn that keeps growing: the room its
-/// model's window leaves above 1.2 × its line, never under 10% [D31; D65 Q13], else 10%; in the
-/// turn, as one counted path (proposed) [D31, D64]; in its own config folder (`naked`), with
-/// Brigadier's guard last [D28].
+/// Its inline config, over the user's own settings: the instructions file, and its compaction past
+/// the ceiling only, so Brigadier's cycle comes first and its own catches one turn that keeps
+/// growing: the room its model's window leaves above 1.2 × its line, never under 10% [D31; D65
+/// Q13], else 10%; in the turn, as one counted path (proposed) [D31, D64]; in its own config folder
+/// (`naked`), with Brigadier's guard last [D28].
 pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
-    let mut config =
-        json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
+    let mut config = naked::settings();
+    config["instructions"] = json!([style.display().to_string()]);
+    config["compaction"] = json!({"auto": false});
     // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
     if brigadier_frames::system::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
         // shortcut: a model picked live keeps the buffer its launch's window gave (OpenCode's
@@ -51,59 +58,29 @@ pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String
         config["compaction"] = json!({"auto": true, "background": false, "buffer": buffer});
     }
     // Its to-do tool, an experimental flag (packages/schema/src/config/flag.ts) [D104, D116].
-    config["experimental"] = json!({"todo": crate::rebirth::todo()});
+    naked::part(&mut config, "experimental")["todo"] = crate::rebirth::todo().into();
     // Where a rule names OpenCode, its subagent-mode agents start on the session's model and
     // capped effort; its task tool can still name others [D376].
     if let Some(model) = spec.model.as_deref().filter(|_| spec.ruled.touched) {
-        let mut agent = json!({"model": model});
-        if let Some(e) = &spec.effort {
-            agent["variant"] = e.as_str().into();
+        for name in ["general", "explore"] {
+            // The user's own newer form of one replaces the older whole.
+            let new = config["agents"][name].is_object();
+            let agents = naked::part(&mut config, if new { "agents" } else { "agent" });
+            let agent = naked::part(agents, name);
+            agent["model"] = match (&spec.effort, new) {
+                (Some(e), true) => format!("{model}#{e}").into(),
+                _ => model.into(),
+            };
+            if let Some(e) = spec.effort.as_deref().filter(|_| !new) {
+                agent["variant"] = e.into();
+            }
         }
-        config["agent"] = json!({"general": agent, "explore": agent});
     }
     // Every launch is naked, a lead's too [D58]: none of the user's own servers or
     // skills, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
-    // Most servers are reached through `brigadier mcp`, as on Claude and Codex [D209].
-    library(spec, &mut config);
     naked::guard(spec, &mut config);
     config
-}
-
-/// The library's remote servers [D2043] that each agent signs in to itself, and the user's own copy of a found one, whose legacy SSE, `${VAR}` and sign-in only
-/// OpenCode reaches [D209, D721, wave4 D2045].
-fn library(spec: &Spec, config: &mut Value) {
-    // A run with no tools gets no server [D771].
-    if spec.opts.contains_key("no_tools") {
-        return;
-    }
-    // The user's own config alone: a project's names programs, and the naked launch reads none.
-    let own =
-        super::commands::mcp_servers(&brigadier_frames::system::home_path(".config/opencode"));
-    let mut mcp = serde_json::Map::new();
-    let on = crate::library::on_for(&crate::data_of(spec), crate::library::scope(spec));
-    for s in on.iter().filter(|i| i["kind"] == "server") {
-        let cli = s["sign_in"] == "cli";
-        // The user's own copy keeps its name, which its sign-in is saved by, and its headers.
-        let mine = (own.iter()).find(|o| {
-            (cli || s["found"].is_array()) && o["url"].is_string() && crate::library::same(o, s)
-        });
-        let Some(at) = mine.or(cli.then_some(s)) else {
-            continue;
-        };
-        if at["url"].is_string() && crate::adapters::guard::browser::competes(at).is_none() {
-            let name = at["name"].as_str().unwrap_or("");
-            let name = mine.map_or_else(|| crate::library::named(name), |_| name.into());
-            let headers = at["headers"].as_object().cloned().unwrap_or_default();
-            mcp.insert(
-                name,
-                json!({"type": "remote", "url": at["url"], "headers": headers}),
-            );
-        }
-    }
-    if !mcp.is_empty() {
-        config["mcp"] = json!({ "servers": mcp });
-    }
 }
 
 /// A model from its server's list, as the old app read it: its name, its variants as its efforts,
@@ -165,9 +142,11 @@ const RISKY: &str = concat!(
     "*mcp?*call*|*mcp*$*|*brigadier $*|*brigadier ?$*|*xargs*brigadier*",
 );
 
-/// The level's rules at a launch.
-pub fn permissions(spec: &Spec) -> Value {
-    json!({"permissions": rules(spec), "must": true})
+/// The level's rules, and the user's `own` among them, for the helper (`grants::asks`); a launch `must` take them.
+pub fn permissions(spec: &Spec, must: bool) -> Value {
+    let rules = rules(spec);
+    let own = naked::own_rules(rules.as_array().map_or(&[], Vec::as_slice));
+    json!({"permissions": rules, "own": own, "must": must})
 }
 
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].
@@ -183,9 +162,13 @@ pub(super) const RUNS: &[&str] = &["*brigadier*check*", "*brigadier*preview*--*"
 /// searches, asks questions and keeps its to-do list freely [D116], and asks before anything else
 /// and before reading secrets. Auto, on OpenCode's own per-tool rules: it also edits, runs commands,
 /// fetches pages and starts its subagents in the project unasked; outside the project, destructive
-/// commands and network installs still ask [D130].
+/// commands and network installs still ask [D130]. The user's own rules go over the level's.
 pub fn rules(spec: &Spec) -> Value {
     let rule = |action: &str, resource: &str, effect: &str| json!({"action": action, "resource": resource, "effect": effect});
+    // A sealed one-shot has no tool at all [D56].
+    if spec.opts.contains_key("no_tools") || spec.opts.contains_key("sealed") {
+        return json!([rule("*", "*", "deny")]);
+    }
     // A folder chat reads the repos where they are and never edits them there, at every level,
     // after the level's own rules so they win [D494]. Reads stay the level's: secrets still ask.
     let folder = crate::folder::of(spec).map(|p| format!("{}/*", p.folder));
@@ -202,23 +185,21 @@ pub fn rules(spec: &Spec) -> Value {
         .map(|k| rule("skill", k["name"].as_str().unwrap_or(""), "deny"))
         .collect();
     let folder = folder.chain(off);
-    // osascript to System Events or an app, and cliclick, drive the user's apps in front of them;
-    // `brigadier computer` stays behind (proposed) [D929]. OpenCode checks each part of a pipe:
-    // a bare osascript reads its script from a pipe or a heredoc, unseen.
-    let drive = [
-        "*osascript*System Events*",
-        "*osascript*tell app*",
-        "*osascript*Application(*",
-        "*osascript*Application (*",
-        "osascript",
-        "*cliclick*",
-    ];
-    let folder = folder.chain(drive.map(|c| rule("shell", c, "deny")));
+    // Without its guard on disk no command runs: the guard never silently lapses.
+    let bare = !naked::guarded(spec);
+    let folder = folder.chain(bare.then(|| rule("shell", "*", "deny")));
+    // Its folders beyond its own, at every level as Claude's --add-dir and Codex's writableRoots
+    // [C73]: in them it asks what it asks in its own folder.
+    let skills = crate::library::skill_folders(spec);
+    let beyond = (super::grants::folders(spec).iter().chain(&skills))
+        .map(|f| rule("external_directory", &format!("{f}/*"), "allow"))
+        .collect::<Vec<_>>();
+    let folder = beyond.into_iter().chain(folder);
     if spec.level.as_deref() == Some("full") {
-        return [rule("*", "*", "allow")]
-            .into_iter()
-            .chain(folder)
-            .collect();
+        let mut all = vec![rule("*", "*", "allow")];
+        all.extend(naked::own_rules(&all));
+        all.extend(folder);
+        return all.into();
     }
     let free = ["read", "glob", "grep", "question", "todowrite"];
     let free = free.map(|a| rule(a, "*", "allow"));
@@ -229,13 +210,6 @@ pub fn rules(spec: &Spec) -> Value {
     ];
     let mut all = vec![rule("*", "*", "ask")];
     all.extend(free);
-    // Its folders beyond its own, at every level as Claude's --add-dir and Codex's writableRoots
-    // [C73]: in them it asks what it asks in its own folder.
-    for tmp in super::grants::folders(spec) {
-        all.push(rule("external_directory", &format!("{tmp}/*"), "allow"));
-    }
-    let skills = crate::library::skill_folders(spec);
-    all.extend((skills.iter()).map(|s| rule("external_directory", &format!("{s}/*"), "allow")));
     if spec.level.as_deref() == Some("auto") {
         all.extend(["edit", "shell", "webfetch", "subagent"].map(|a| rule(a, "*", "allow")));
         // OpenCode checks only a command's folder (cd), not the paths it names: a command naming
@@ -246,8 +220,9 @@ pub fn rules(spec: &Spec) -> Value {
     }
     // A skill is read, not changed: only a file outside the project goes by its full path here.
     all.extend((skills.iter()).map(|s| rule("edit", &format!("{s}/*"), "ask")));
-    all.extend(super::grants::drawings(spec));
     all.extend(secrets);
+    all.extend(naked::own_rules(&all));
+    all.extend(super::grants::drawings(spec));
     all.extend(folder);
     all.into()
 }
@@ -280,7 +255,7 @@ pub fn answers(r: &Value, msg: &Value) -> Value {
 /// A message as the helper's line: one whose chip names its own command goes as that command, the
 /// rest of the message its text; any other as a prompt [D164].
 pub fn message(spec: &Run, text: &str) -> Value {
-    let picked = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
+    let picked = (spec.commands.iter()).find(|c| c["kind"] == "command");
     let Some(name) = picked.and_then(|c| c["name"].as_str()) else {
         return json!({"prompt": prompt(spec, text), "id": spec.cid});
     };
@@ -354,15 +329,14 @@ pub(super) fn before_2(version: &str) -> bool {
 }
 
 /// Environment for a short-lived OpenCode probe or model catalogue without user MCP servers.
-pub(super) fn probe_env(exe: &std::path::Path, keys: &[String]) -> Vec<(String, String)> {
-    naked::probe_env(exe, keys)
+pub(super) fn probe_env(exe: &std::path::Path) -> Vec<(String, String)> {
+    naked::probe_env(exe)
 }
 
 /// Bounded OpenCode probe in an isolated config environment without MCP servers or plugins.
 pub(super) fn probe(
     exe: &std::path::Path,
     cwd: &std::path::Path,
-    keys: &[String],
     args: &[&str],
     secs: u64,
 ) -> Result<std::process::Output, String> {
@@ -370,7 +344,7 @@ pub(super) fn probe(
     command
         .args(args)
         .env_clear()
-        .envs(probe_env(exe, keys))
+        .envs(probe_env(exe))
         .current_dir(cwd);
     brigadier_frames::system::run(&mut command, secs)
 }
@@ -428,7 +402,7 @@ pub(super) fn update_args(exe: Option<&std::path::Path>) -> Option<&'static [&'s
     }
     let cwd = std::env::temp_dir();
     let offers = |e: &std::path::Path| {
-        probe(e, &cwd, &[], &["upgrade", "--help"], 10).is_ok_and(|o| {
+        probe(e, &cwd, &["upgrade", "--help"], 10).is_ok_and(|o| {
             String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).contains("--major")
         })
     };

@@ -20,10 +20,7 @@ pub(super) struct Back {
 impl Back {
     /// Once the recovery went, those it carries are settled as gone with it.
     pub(super) fn settle(&self, call: Call, cid: &str, reply: &mut Value) {
-        let went = matches!(
-            reply["result"].as_str(),
-            Some("delivered" | "logged" | "sent")
-        );
+        let went = super::went(reply);
         for id in self.ids.iter().filter(|_| went) {
             let note = json!({"event": "confirmed", "cid": id, "how": "resent", "as": cid, "error": "unconfirmed"});
             if let Err(e) = call(json!({"op": "note", "data": note})) {
@@ -70,7 +67,8 @@ pub(super) fn unconfirmed(
         let took = resume.is_some_and(|id| a.accepted(&run, id, cid));
         // A worker's question goes again from its own record, once this one is settled as unread.
         let asks = (input["origin"].as_str()).is_some_and(|o| o.starts_with("result:asks:"));
-        if took || asks {
+        // An ask to hand over is over with the agent it went to.
+        if took || asks || cid.starts_with(crate::rebirth::ASK) {
             let note = match took {
                 true => json!({"event": "confirmed", "cid": cid, "how": "accepted"}),
                 false => json!({"event": "confirmed", "cid": cid, "error": "unconfirmed"}),

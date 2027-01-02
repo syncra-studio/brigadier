@@ -20,6 +20,11 @@
 //! `tried`: the reviewers that failed or met their limit, each passed by for the next eligible
 //! one; only when none is left does the review not run.
 
+/// Every review's stance, in plain factual words: hunt for what breaks it, without assuming it's
+/// wrong, which rewards invented findings [D13]; "Try to break it" went, as one maker's filter
+/// refused reviewers on such words (research/review §2).
+const ADVERSE: &str = "Look for the inputs, states and paths that make it fail, and for what it breaks elsewhere. Report only what you confirmed in the code, not from memory.";
+
 mod ask;
 mod deliver;
 mod findings;
@@ -193,7 +198,8 @@ pub(super) fn holds(
     f: &Fold,
     key: &str,
 ) -> Option<&'static str> {
-    let on = how == "finished" && routing::review_on(data) && !super::asks::boarded(data, l, wid);
+    // Only a Mockups drawing is skipped: a build from one lands code as any worker's does.
+    let on = how == "finished" && routing::review_on(data) && l.asked["board"] != "designer";
     if l.review.is_null() && !on {
         return Some(how);
     }

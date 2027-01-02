@@ -1,7 +1,7 @@
 //! Projects [D165, D171]: Brigadier's own record of each repository sessions run in, `projects.json`.
 
 use crate::{Spec, check_id, ids, load, write_atomic};
-use brigadier_frames::log::now_ms;
+use brigadier_frames::{log::now_ms, system::home_path};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -80,6 +80,9 @@ pub struct Project {
     pub colour: Option<u8>,
     /// Its folder's own logo as last found, its path from there (logo.rs) [D505].
     pub logo: Option<String>,
+    /// What the user allowed here from an agent's card, on every agent (allowed.rs).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<crate::allowed::Allowed>,
     /// What a newer build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
@@ -375,6 +378,15 @@ pub fn trusted(data: &Path, spec: &Spec) -> bool {
     };
     let id = of(spec, &projects, &mut Roots::default());
     (projects.iter()).any(|p| Some(&p.id) == id.as_ref() && p.trusted == Some(true))
+}
+
+/// Where a chat of `project` reads each agent's servers. A project's own files (`.mcp.json`,
+/// `.codex/config.toml`) name programs: read only once it's trusted, as Settings › Plugins reads
+/// them; else each agent's home alone.
+pub fn config_folder(data: &Path, project: Option<&str>) -> PathBuf {
+    (project.and_then(|p| get(data, p).ok()))
+        .filter(|p| p.trusted == Some(true))
+        .map_or_else(|| home_path(""), |p| PathBuf::from(p.folder))
 }
 
 /// Whether the session's project is being removed: no new work starts in it then [D172]. A note's

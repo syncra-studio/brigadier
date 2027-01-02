@@ -2,8 +2,9 @@
 //! last turn, or whose turn a stricter level stops, which carries on under it [D17]; the fresh
 //! conversation starts from the hand-off alone, in the same session. A turn that only passed its
 //! threshold is never cut: it finishes, and `core::send` renews with the next input [D7, D10, D76].
-//! Another agent or login picked starts nothing here either [session-design-research D99]. Past two
-//! empty fresh conversations in a row the loop guard holds it, till the user's Continue [D144].
+//! Another agent or login picked while a turn runs: that turn is asked to hand over, then the one
+//! picked carries on. Past two empty fresh conversations in a row the loop guard holds it, till the
+//! user's Continue [D144].
 
 use crate::{owner, workers};
 use brigadier_core::{self as core, message::Message};
@@ -29,7 +30,18 @@ pub fn go_on(data: &Path, id: &str) -> io::Result<Value> {
 
 pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let not_due = json!({"ok": false, "error": "not_due"});
-    let spec = core::load(data, id)?;
+    // The user finishes picking first.
+    let spec = loop {
+        let spec = core::load(data, id)?;
+        let f = core::fold(&spec.dir, true)?.fold;
+        match core::rebirth::due(&spec, &f) {
+            Some(why) if core::rebirth::settling(&f, why) => {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            Some("hand_over") => return hand_over(data, id, &f),
+            _ => break spec,
+        }
+    };
     owner::ensure(data, &spec)?;
     // Its input lost to a crash before any CLI read it: sent again, as a rebirth [D54].
     let f = core::fold(&spec.dir, true)?.fold;
@@ -53,8 +65,9 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         }
         return Ok(json!({"ok": true, "result": "late"}));
     }
-    if why == "compact" {
-        return compact(data, id, &spec, &f);
+    // Picked since: the daemon's next pass waits for the user to finish.
+    if why == "hand_over" {
+        return Ok(not_due);
     }
     if let Some(t) = f.turn.as_ref() {
         // Logged before the stop, so its end is known as this one's, never the user's Stop.
@@ -73,6 +86,14 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
             // Its CLI can't end a turn and stay: its processes stop instead.
             owner::call(data, id, json!({"op": "stop", "by": "rebirth"}))?;
         }
+    }
+    // A try before this one stopped the old agent: what outlived that stop ends first.
+    let f = core::fold(&spec.dir, true)?.fold;
+    if core::rebirth::handed(&f)
+        && f.last.as_ref().is_some_and(|l| l["halted"] == true)
+        && owner::call(data, id, json!({"op": "stop", "by": "handoff"}))?["ok"] != true
+    {
+        return Ok(json!({"ok": false, "error": "stop_failed"}));
     }
     let ping = owner::call(data, id, json!({"op": "ping"}))?;
     let Some(len) = ping["len"].as_u64() else {
@@ -113,8 +134,13 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let first = std::cell::Cell::new(true);
     let call = |mut req: Value| {
         let writes = matches!(req["op"].as_str(), Some("input" | "spawn"));
-        if req["if_len"].is_null() && writes && first.replace(false) {
-            req["if_len"] = len.into();
+        if writes && first.replace(false) {
+            if req["if_len"].is_null() {
+                req["if_len"] = len.into();
+            } else if core::rebirth::due(&spec, &core::fold(&spec.dir, true)?.fold).is_none() {
+                // The send read the log again for its own guard: a Stop since `len` still wins.
+                return Ok(json!({"ok": false, "result": "refused", "error": "not_due"}));
+            }
         }
         owner::call(data, id, req)
     };
@@ -129,11 +155,12 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         .map(|name| format!("command:{name}"));
     // Picked from the menu, or typed out in full (D219).
     let typed = (served["text"].as_str())
-        .and_then(|t| t.trim_start().strip_prefix('/')?.split_whitespace().next())
+        .and_then(core::message::context::command)
         .map(|name| format!("command:{name}"));
     let chip = core::message::command(&served["parts"]).map(|c| c["id"].as_str().map(String::from));
     let rerun = review.is_some() && chip.unwrap_or(typed) == review;
     let msg = match why == "switch" && f.picked.is_none() {
+        _ if why == "back" => Message::plain(core::switch::BACK),
         true if rerun => core::message::again(
             &spec,
             served["text"].as_str().unwrap_or(""),
@@ -147,50 +174,24 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let reply = crate::peers::held::recovery(data, id, || {
         core::with_back(&told, &f, child, &call, &cid, "system", &msg, None, None)
     })?;
-    if reply["ok"] == true && f.picked.is_some() {
+    // A fresh conversation starts with the jobs and rules of now; one gone back to, or stopped for a
+    // stricter level, goes on.
+    if reply["ok"] == true && (why == "cut" || why == "switch" && f.picked.is_some()) {
         crate::routing::record_launch(data, id);
     }
     Ok(reply)
 }
 
-/// Its CLI compacts between turns [D11, D31]: its instant command where it has one (Codex's
-/// `thread/compact/start`, OpenCode's queued compact), the one the menu's `/compact` runs; else
-/// its own `/compact` as Brigadier's quiet turn (Claude) [D60, D76].
-fn compact(data: &Path, id: &str, spec: &core::Spec, f: &core::fold::Fold) -> io::Result<Value> {
-    let reply = asked(data, id, spec, f)?;
-    // One that couldn't be asked failed: the cycle renews instead of asking again [D31]. A log
-    // that moved meanwhile is asked again on the next pass.
-    if reply["ok"] != true && reply["error"] != "changed" {
-        let note = json!({"event": "compact_failed", "error": reply["error"]});
-        owner::call(data, id, json!({"op": "note", "data": note}))?;
+/// Asks the running turn, as Brigadier and not the user, to finish its step, say where it stands
+/// and end, for the agent or login picked. One that ended meanwhile leaves the pick to the next
+/// message.
+fn hand_over(data: &Path, id: &str, f: &core::fold::Fold) -> io::Result<Value> {
+    let turn = f.turn.as_ref().map_or("", |t| &t.id);
+    let cid = core::rebirth::ask_id(turn);
+    let (ask, none) = (core::switch::HAND_OVER, Value::Null);
+    let mut reply = crate::control::steer_as(data, id, ask, &none, Some(&cid), "system", false)?;
+    if reply["error"] == "not_running" {
+        reply["error"] = "not_due".into();
     }
     Ok(reply)
-}
-
-fn asked(data: &Path, id: &str, spec: &core::Spec, f: &core::fold::Fold) -> io::Result<Value> {
-    if crate::command::listed(f, "compact") {
-        return crate::command::now(data, id, "compact");
-    }
-    let ping = owner::call(data, id, json!({"op": "ping"}))?;
-    let Some(len) = ping["len"].as_u64() else {
-        return Ok(json!({"ok": false, "error": "not_due"}));
-    };
-    let child = (ping["child"].as_i64()).map(|_| ping["spawn"].as_u64().unwrap_or(0));
-    // One per turn it follows: a repeat or a racing pass finds its id logged [D54].
-    let last = f.last.as_ref().and_then(|l| l["id"].as_str()).unwrap_or("");
-    let cid = format!("cp-{last}");
-    let first = std::cell::Cell::new(true);
-    let call = |mut req: Value| {
-        let writes = matches!(req["op"].as_str(), Some("input" | "spawn"));
-        if req["if_len"].is_null() && writes && first.replace(false) {
-            req["if_len"] = len.into();
-        }
-        owner::call(data, id, req)
-    };
-    let msg = Message::plain("/compact");
-    // With the rules every launch carries, so its setup reads as unchanged [D376].
-    let told = crate::routing::told(data, spec);
-    Ok(core::send(
-        &told, f, child, &call, &cid, "compact", &msg, None, None,
-    ))
 }

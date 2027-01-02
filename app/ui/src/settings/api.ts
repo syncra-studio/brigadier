@@ -29,6 +29,49 @@ export async function loadSettings(): Promise<void> {
 /** Shown at once; the caller says why one failed. */
 export const setSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => saveShown({ [key]: value }, ["settings", key, String(value)]);
 
+/** Typing in a box that saves itself is saved once it pauses this long. */
+const AUTOSAVE_MS = 800;
+const SAVED_MS = 2000;
+
+/** Each text's words not saved yet and why, kept past its page: a save that fails as it goes shows when it's back. */
+type Typed = { draft: string | null; error: string | null; saved: boolean };
+const NOT_TYPED: Typed = { draft: null, error: null, saved: false };
+const typed = store<Record<string, Typed>>({});
+const typedOf = (key: string) => typed.get()[key] ?? NOT_TYPED;
+const putTyped = (key: string, change: Partial<Typed>) => typed.set({ ...typed.get(), [key]: { ...typedOf(key), ...change } });
+
+function saveTyped(key: string, send: (text: string) => Promise<unknown>) {
+  const { draft } = typedOf(key);
+  if (draft === null) return;
+  putTyped(key, { error: null });
+  send(draft).then(
+    // Typing on while it saves keeps what's typed since.
+    () => putTyped(key, { saved: true, error: null, ...(typedOf(key).draft === draft && { draft: null }) }),
+    (cause) => putTyped(key, { error: errorText(cause) }),
+  );
+}
+
+/** A text as typed over `kept`, saved with `send` as its page goes, on `save`, and with `autosave` once typing pauses; `saved` for a moment after. */
+export function useTyped(key: string, kept: string, send: (text: string) => Promise<unknown>, autosave = false) {
+  const { draft, error, saved } = typed.use()[key] ?? NOT_TYPED;
+  const save = () => saveTyped(key, send);
+  useEffect(() => {
+    if (draft === null) return;
+    putTyped(key, { saved: false });
+    if (!autosave) return;
+    const timer = setTimeout(save, AUTOSAVE_MS);
+    return () => clearTimeout(timer);
+  }, [draft]);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => putTyped(key, { saved: false }), SAVED_MS);
+    return () => clearTimeout(timer);
+  }, [saved]);
+  // Leaving the page saves what was typed.
+  useEffect(() => save, []);
+  return { text: draft ?? kept, typing: draft !== null, type: (draft: string) => putTyped(key, { draft }), save, undo: () => putTyped(key, NOT_TYPED), saved, error };
+}
+
 export const setChatLayout = (mode: Settings["message_layout"]) => saveShown(chatLayout(mode), ["settings", "chat-layout", mode]);
 
 addEventListener("storage", (event) => event.key === "settingsSaved" && void loadSettings());

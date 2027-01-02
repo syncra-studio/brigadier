@@ -79,6 +79,7 @@ line_bytes="$(wc -c <"$AGENT_LINE")"
 # The standing text each agent gets, as agent::standing joins its parts [D527, D529]: a lead's is
 # the commit style, the line and the lead prompt, held at its measured size (D58, D36, D143, D33).
 S="crates/core/src/standing"
+A="crates/core/src/adapters" # each provider's own line after it
 # Every extension on: its words from extensions.txt, each in its {place}.
 size() {
   perl -0pe 'BEGIN { open F, shift; /\|(.*?)\|(.*)/ and $t{$1} .= $2 for split /\n/, <F> }
@@ -89,9 +90,9 @@ base=$(($(size "$S"/commits.txt "$S"/lead.txt) + $(tr -d '\n' <"$AGENT_LINE" | w
 # A worker's is its own text instead of the lead's (D59; owner, D139).
 worker=$(($(size "$S"/commits.txt "$S"/worker.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 4))
 for budget in "base $base 3080" "worker $worker 2050" \
-  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 3187" \
-  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 3332" "OpenCode $base 3080" \
-  "Antigravity $((base + 2 + 103 + $(size "$S"/antigravity-ask.txt))) 3317"; do
+  "Claude $((base + 2 + $(size "$A"/claude/todo.txt))) 3187" \
+  "Codex $((base + 2 + 36 + $(size "$A"/codex/ask.txt))) 3332" "OpenCode $base 3080" \
+  "Antigravity $((base + 2 + 103 + $(size "$A"/antigravity/ask.txt))) 3317"; do
   set -- $budget
   [ "$2" -gt "$3" ] && fail "the standing text for $1 is $2 bytes, the limit is $3: shorten what you add; never another rule, ask the owner"
   # A folder chat's adds its repos rule, up to 300 B more; its map isn't counted [D494, D544].
@@ -102,7 +103,7 @@ done
 # held at its measured size (D11), with slack on purpose so a new command doesn't trip it (owner, D91).
 for budget in "help.txt 3100" "help-worker.txt 2400"; do
   set -- $budget
-  list=$({ cat "$S/$1"; sed -n 's/^[^|]*|command|//p' "$S"/extensions.txt; } | grep '^  brigadier ' | wc -c)
+  list=$({ cat "$S/$1"; sed -nE 's/^[^|]*\|(command|chat)\|//p' "$S"/extensions.txt; } | grep '^  brigadier ' | wc -c)
   [ "$list" -gt "$2" ] && fail "$1's command lines are $list bytes, the limit is $2: shorten a line; never another rule, ask the owner"
 done
 
@@ -112,7 +113,7 @@ found="$(perl -0ne 'BEGIN { open F, shift; /\|(.*?)\|/ and $t{$1} = 1 for split 
   if ($ARGV =~ /\.rs$/) { $_ = join "\n", /const (?:HELP|LINE): &str = "((?:[^"\\]|\\.)*)"/gs or print "$ARGV: no HELP or LINE\n" }
   s/\{(\w+)\}/$t{$1} ? "" : $&/ge;
   /\b(computer|sims?|simulators?|emulators?|mockups?|dictation|voice|phones?)\b/i and print "$ARGV: $_\n" for split /\n/' \
-  "$S"/extensions.txt "$AGENT_LINE" $(ls "$S"/*.txt | grep -v /extensions.txt) crates/cli/src/agent/*.txt \
+  "$S"/extensions.txt "$AGENT_LINE" $(ls "$S"/*.txt "$A"/*/*.txt | grep -v /extensions.txt) crates/cli/src/agent/*.txt \
   crates/cli/src/offer/help.txt crates/cli/src/relay/{show,context}.rs)"
 [ -n "$found" ] && {
   fail "an extension's words outside extensions.txt: agents read them while it's off"

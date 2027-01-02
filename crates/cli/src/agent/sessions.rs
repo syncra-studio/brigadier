@@ -1,10 +1,10 @@
 //! `brigadier sessions`: the caller's own state in one line, its workers counted and each one's
 //! outcome, then the other sessions; a reviewer is a line under its worker [B-2, D23, D29, D46, D48].
 
-use super::{CAP, LIMIT_MOST, ago, str_of};
+use super::{LIMIT_MOST, ago, cap_for, str_of};
 use brigadier_core as core;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub(super) fn sessions(
@@ -54,11 +54,46 @@ pub(super) fn sessions(
             .as_ref()
             .is_none_or(|s| r["space"] == *s || r["id"] == me)
     });
-    // How many it started, run now, are in review or wait, whatever the limit lists [D18].
+    // How many it started, run now, are in review, wait, or ended with something left [D18].
     let count = |p: &str| mine.values().filter(|w| w.starts_with(p)).count();
     let (running, review, waiting) = (count("running"), count("in review"), count("waiting"));
-    let counts =
-        json!({"started": mine.len(), "running": running, "in_review": review, "waiting": waiting});
+    let is_active_worker = |wid: &str, kind: &str| {
+        matches!(kind, "working" | "needsYou" | "limit" | "paused")
+            || mine.get(wid).is_some_and(|st| {
+                [
+                    "running",
+                    "queued",
+                    "in review",
+                    "reviewing",
+                    "waiting",
+                    "paused",
+                    "result pending",
+                    "result on its way",
+                    "result uncertain",
+                    "result dropped",
+                ]
+                .iter()
+                .any(|p| st.starts_with(p))
+            })
+    };
+    let active_ids: HashSet<String> = rows
+        .iter()
+        .filter_map(|r| {
+            let wid = str_of(r, "id");
+            let kind = r["worker"]["kind"].as_str().unwrap_or("");
+            (mine.contains_key(wid) && is_active_worker(wid, kind)).then(|| wid.to_string())
+        })
+        .collect();
+    let left_after = if mine.is_empty() {
+        HashMap::new()
+    } else {
+        core::handoff::ended_with_left(&core::session_dir(data, me), &active_ids)
+    };
+    let ended_left = left_after
+        .keys()
+        .filter(|wid| mine.contains_key(wid.as_str()))
+        .count();
+    let counts = json!({"started": mine.len(), "running": running, "in_review": review, "waiting": waiting, "ended_with_left": ended_left});
     let rank = |r: &Value| (r["id"] != me, !mine.contains_key(str_of(r, "id")));
     let newest = |r: &Value| std::cmp::Reverse(r["updated"].as_u64().unwrap_or(0));
     rows.sort_by_key(|r| (rank(r), newest(r)));
@@ -98,21 +133,35 @@ pub(super) fn sessions(
                     s["review"] = format!("by {by}, {at}; `brigadier read {by}` has its findings").into();
                 }
                 // Merged or not, where its word doesn't say: one that failed may still have merged.
-                let dir = core::session_dir(data, str_of(r, "id"));
+                let wid = str_of(r, "id");
+                let dir = core::session_dir(data, wid);
                 let last = link.map(|l| l.last);
                 s["merged"] = match last.as_ref().map(|l| (&l["merged"], &l["landed"])) {
                     Some((Value::Bool(true), _)) => core::worktrees::base(&dir).unwrap_or_default().into(),
                     Some((_, Value::Bool(false))) => false.into(),
                     _ => Value::Null,
                 };
+                if let Some((reason, check_line)) = left_after.get(wid) {
+                    s["left"] = reason.clone().into();
+                    if let Some(line) = check_line {
+                        s["checks"] = line.clone().into();
+                    }
+                }
             }
             s
         })
         .collect();
     let mut head = you["text"].as_str().unwrap_or("").to_string();
     if !mine.is_empty() {
-        let more = [(review, "in review"), (waiting, "waiting")]
-            .map(|(n, w)| (n > 0).then(|| format!(", {n} {w}")));
+        let more = [
+            (review, "in review"),
+            (waiting, "waiting"),
+            (
+                ended_left,
+                "ended with something left (check whether you dealt with it since)",
+            ),
+        ]
+        .map(|(n, w)| (n > 0).then(|| format!(", {n} {w}")));
         head += &format!(
             "Your workers: {} started, {running} running{}\n",
             mine.len(),
@@ -151,7 +200,7 @@ pub(super) fn sessions(
     own.sort();
     head += &own.concat();
     // The cap cuts from the start: rows that don't fit go, never your line and the counts.
-    let (mut room, mut text) = (CAP.saturating_sub(head.len() + 300), head);
+    let (mut room, mut text) = (cap_for(data, me).saturating_sub(head.len() + 300), head);
     let mut cut = 0;
     // A chat's space shows once there's more than one.
     let names: HashMap<&str, &str> = (saved.spaces.iter())
@@ -200,6 +249,13 @@ fn line(s: &Value, spaces: &HashMap<&str, &str>) -> String {
             _ => {}
         }
     }
+    if s["checks"]
+        .as_str()
+        .is_some_and(|c| c.starts_with("Checks: FAILED"))
+        && !outcome.contains("check failed")
+    {
+        outcome += " · check failed";
+    }
     let mut age = (s["updated"].as_u64()).map_or(String::new(), |ms| format!(" · {}", ago(ms)));
     if let Some(name) = s["space"].as_str().and_then(|id| spaces.get(id)) {
         age += &format!(" · in {name}");
@@ -212,6 +268,9 @@ fn line(s: &Value, spaces: &HashMap<&str, &str>) -> String {
         [str_of(s, "agent"), str_of(s, "model")].join(" ").trim(),
         str_of(s, "state"),
     );
+    if let Some(c) = s["checks"].as_str() {
+        line += &format!("    {c}\n");
+    }
     if let Some(r) = s["receipt"].as_str() {
         let r = r.trim_start_matches("Ran on ");
         line += &format!("    Ran on {r}, {}\n", str_of(s, "why"));

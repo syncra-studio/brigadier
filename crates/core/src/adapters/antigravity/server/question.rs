@@ -102,7 +102,6 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String, retryable: b
             params,
             Pending::Prompt {
                 cid,
-                compact: false,
                 turn,
                 retry,
                 steers,

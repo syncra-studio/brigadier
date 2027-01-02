@@ -209,15 +209,8 @@ pub(super) fn models(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
     if !brigadier_core::adapters::get(provider).is_some_and(|a| a.accounts().is_some()) {
         return Err(REFUSED);
     }
-    if !id.is_empty() {
-        let raw = std::fs::read_to_string(cx.data.join("accounts.json")).map_err(|_| REFUSED)?;
-        let accounts = json_of(&raw)?;
-        if !accounts["accounts"].as_array().is_some_and(|rows| {
-            rows.iter()
-                .any(|row| row["agent"] == *provider && row["id"] == id)
-        }) {
-            return Err(REFUSED);
-        }
+    if !id.is_empty() && !brigadier_core::account::listed(cx.data, provider, id) {
+        return Err(REFUSED);
     }
     Ok(())
 }
