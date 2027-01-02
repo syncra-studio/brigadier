@@ -68,14 +68,14 @@ export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggl
 }
 
 /** The memory refreshes of a turn's work, one row under its header: opened, when each came and what the agent was at, which goes there. */
-export function RefreshesRow({ keep, refreshes }: { keep: string; refreshes: readonly Refresh[] }) {
+export function RefreshesRow({ keep, refreshes, partial }: { keep: string; refreshes: readonly Refresh[]; partial?: boolean }) {
   const [open, setOpen] = useKept(keep);
   const session = useContext(SessionOfThread)?.id;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col pt-3">
       <CollapsibleTrigger className={cx(ROW, TOGGLE)}>
         <StepIcon icon={TextShorterConcise} />
-        <Words verb={REFRESHED} object={refreshCount(refreshes.length)} />
+        <Words verb={REFRESHED} object={refreshCount(refreshes.length, partial)} />
         <Chevron />
       </CollapsibleTrigger>
       <CollapsibleContent>

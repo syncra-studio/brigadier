@@ -14,7 +14,7 @@ import { TextShorterConcise } from "../../../../app/ui/src/icons";
 import { haptic } from "../../haptics";
 import { pauseClock, useSecond } from "../../../../app/shared/thread-rows";
 import { st as cs } from "../../compose/parts";
-import { lists } from "../../mac/mac";
+import { lists, thread } from "../../mac/mac";
 import { findGoTo } from "../Find";
 import { useThreadSession } from "../session-context";
 import { color, space } from "../../theme";
@@ -54,13 +54,13 @@ export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggl
 }
 
 /** The memory refreshes of a turn's work, as the desktop's: one row under its header, opening to when each came and what the agent was at. */
-export function RefreshesRow({ keep, refreshes }: { keep: string; refreshes: readonly Refresh[] }) {
+export function RefreshesRow({ keep, refreshes, partial }: { keep: string; refreshes: readonly Refresh[]; partial?: boolean }) {
   const [open, setOpen] = useKept(keep);
   const { id: session } = useThreadSession();
-  const count = refreshCount(refreshes.length);
+  const count = refreshCount(refreshes.length, partial);
   return (
     <View style={st.refreshes}>
-      <Toggle open={open} label={`${REFRESHED} ${count}`} onPress={() => setOpen(!open)}>
+      <Toggle open={open} label={`${REFRESHED} ${count}`.trim()} onPress={() => setOpen(!open)}>
         <StepIcon icon={TextShorterConcise} />
         <Words verb={REFRESHED} object={count} />
       </Toggle>
@@ -74,7 +74,8 @@ export function RefreshesRow({ keep, refreshes }: { keep: string; refreshes: rea
                 {during ? <Text style={[s.row, s.shrink]} numberOfLines={1}>{during}</Text> : null}
               </Line>
             );
-            if (!row) return <View key={id}>{words}</View>;
+            // Only the open thread can go to a row: a worker's sheet over it has no such jump.
+            if (!row || thread.get()?.id !== session) return <View key={id}>{words}</View>;
             return (
               <Pressable key={id} accessibilityRole="button" onPress={() => (haptic.soft(), findGoTo.set({ id: session, item: row.id, turn: row.turnId, at: Date.now() }))} hitSlop={6} style={({ pressed }) => pressed && { opacity: 0.6 }}>
                 {words}

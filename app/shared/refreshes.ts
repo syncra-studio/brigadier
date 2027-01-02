@@ -21,13 +21,44 @@ function saidIn(item: Item): string | null | undefined {
   return (line?.match(/^.*?[.!?:](?=\s|$)/)?.[0] ?? line)?.replace(/[.:]$/, "");
 }
 
+/**
+ * The nearest words of the agent's from `at` up or down, else the nearest step, with the row to go to. `within`: false past
+ * the work's end, undefined for a row that isn't drawn.
+ */
+function near(items: readonly Item[], at: number, by: 1 | -1, within: (item: Item) => boolean | undefined): Pick<Refresh, "during" | "row"> | undefined {
+  let step: Item | undefined;
+  let thought: string | undefined;
+  for (let next = at + by; items[next]; next += by) {
+    const item = items[next]!;
+    const its = within(item);
+    if (its === false) break;
+    if (its === undefined || item.hidden) continue;
+    const during = saidIn(item);
+    // A thought may not be drawn: it gives the words, the nearest step or reply the row.
+    if (during && item.kind !== "reasoning") return { during: thought ?? during, row: item };
+    if (during) thought ??= during;
+    if (item.kind === "tool" || item.kind === "fileChange" || item.kind === "childAgent") step ??= item;
+    if (thought && step) return { during: thought, row: step };
+  }
+  return thought ? { during: thought } : step && { during: groupWords([step]), row: step };
+}
+
+const refreshAt = (items: readonly Item[], at: number, within: (item: Item) => boolean | undefined): Refresh => {
+  const item = items[at] as Extract<Item, { kind: "compaction" }>;
+  return { id: item.id, at: item.endedAt, ...(near(items, at, -1, within) ?? near(items, at, 1, within)) };
+};
+
+/** Every refresh of a thread, for a view with one header over all its work (a worker's). */
+export const refreshesOf = (items: readonly Item[], turns: ReadonlyMap<string, Turn>): Refresh[] =>
+  items.flatMap((item, at) => (refreshed(item) ? [refreshAt(items, at, (each) => (turns.get(each.turnId)?.quiet ? undefined : true))] : []));
+
 /** A function adding each open header's refreshes to it, the same line while they stay the same. */
 export function gatherer() {
-  let last: { rows: Line[]; out: Line[] } | undefined;
+  let last: { rows: Line[]; out: Line[]; older: boolean } | undefined;
   const made = new WeakMap<WorkLine, WorkLine>();
-  return (rows: Line[], items: readonly Item[], turns: ReadonlyMap<string, Turn>, open: ReadonlySet<string>): Line[] => {
-    if (last?.rows === rows) return last.out;
-    last = { rows, out: rows };
+  return (rows: Line[], items: readonly Item[], turns: ReadonlyMap<string, Turn>, open: ReadonlySet<string>, older: boolean, newer: boolean): Line[] => {
+    if (last?.rows === rows && last.older === older) return last.out;
+    last = { rows, out: rows, older };
     const found = items.flatMap((item, at) => (refreshed(item) ? [at] : []));
     if (!found.length) return rows;
     const askOf = (item: Item) => {
@@ -46,21 +77,7 @@ export function gatherer() {
         break;
       }
     }
-    // The nearest words of the agent's in its ask, from `at` up or down, else the nearest step.
-    const near = (ask: string, at: number, by: 1 | -1): Pick<Refresh, "during" | "row"> | undefined => {
-      let step: Item | undefined;
-      for (let next = at + by; items[next]; next += by) {
-        const item = items[next]!;
-        const its = askOf(item);
-        if (its !== undefined && its !== ask) break;
-        if (its === undefined || item.hidden) continue;
-        const during = saidIn(item);
-        // A thought may not be drawn: the step it led to is.
-        if (during) return { during, row: item.kind === "reasoning" ? (step ?? item) : item };
-        if (item.kind === "tool" || item.kind === "fileChange" || item.kind === "childAgent") step ??= item;
-      }
-      return step && { during: groupWords([step]), row: step };
-    };
+    const asks = [...headers.keys()];
     const out = [...rows];
     for (const [ask, ats] of gathered) {
       const at = headers.get(ask)!;
@@ -68,16 +85,18 @@ export function gatherer() {
       if (row.open === false) continue;
       // Over work that folds nothing else, the header opens and shuts these alone.
       const shown = row.open ?? (row.fold && row.toggleKey ? row.toggleKey.startsWith("shut:") !== open.has(row.toggleKey) : null);
-      const refreshes = shown === false ? undefined : ats.map((each): Refresh => {
-        const item = items[each] as Extract<Item, { kind: "compaction" }>;
-        return { id: item.id, at: item.endedAt, ...(near(ask, each, -1) ?? near(ask, each, 1)) };
-      });
+      const refreshes = shown === false ? undefined : ats.map((each) => refreshAt(items, each, (item) => {
+        const its = askOf(item);
+        return its === undefined ? undefined : its === ask;
+      }));
+      // Work whose other rows aren't loaded may hold more refreshes, so it gives no count.
+      const partial = (older && ask === asks[0]) || (newer && ask === asks.at(-1));
       const was = made.get(row);
-      const same = was && was.open === shown && was.refreshes?.length === refreshes?.length && (refreshes ?? []).every((each, i) => {
+      const same = was && was.open === shown && was.partial === partial && was.refreshes?.length === refreshes?.length && (refreshes ?? []).every((each, i) => {
         const old = was.refreshes![i]!;
         return old.id === each.id && old.at === each.at && old.during === each.during && old.row?.id === each.row?.id;
       });
-      const line = same ? was : { ...row, open: shown, refreshes };
+      const line = same ? was : { ...row, open: shown, refreshes, partial };
       made.set(row, line);
       out[at] = line;
     }

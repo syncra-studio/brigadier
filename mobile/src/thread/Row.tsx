@@ -34,7 +34,7 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         ) : line.type === "work" ? (
           <>
             <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} waiting={line.waiting} open={line.open} onToggle={onToggle} />
-            {line.refreshes && <RefreshesRow keep={`${line.id}:refreshes`} refreshes={line.refreshes} />}
+            {line.refreshes && <RefreshesRow keep={`${line.id}:refreshes`} refreshes={line.refreshes} partial={line.partial} />}
           </>
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />

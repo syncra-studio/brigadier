@@ -53,7 +53,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       ) : props.type === "work" ? (
         <>
           <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} waiting={props.waiting} open={props.open} onToggle={props.onToggle} />
-          {props.refreshes && <RefreshesRow keep={`${props.id}:refreshes`} refreshes={props.refreshes} />}
+          {props.refreshes && <RefreshesRow keep={`${props.id}:refreshes`} refreshes={props.refreshes} partial={props.partial} />}
         </>
       ) : props.type === "group" ? (
         <GroupLine {...props} />

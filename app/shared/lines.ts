@@ -33,8 +33,8 @@ export type Line =
   | { type: "group"; id: string; gap: Gap; item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: Item[] }
   /** "Working for 12s" over a running turn's work, then each of its folds' ("Worked for 3m 4s"); `open` null: nothing to
    * fold; `toggleKey`: what a click toggles in the opened set; `drawn`: rows it folds that still show, by `n`; `waiting`: the latest, ended with no reply;
-   * `parts`: over a block of several turns, what each folds, `turn` the last one's under the block's id; `refreshes`: the memory refreshes it gathers, open. */
-  | { type: "work"; id: string; gap: Gap; turn: Turn; work: Work | undefined; open: boolean | null; fold?: WorkFold; toggleKey?: string; drawn?: number[]; waiting?: boolean; parts?: readonly Part[]; refreshes?: readonly Refresh[] };
+   * `parts`: over a block of several turns, what each folds, `turn` the last one's under the block's id; `refreshes`: the memory refreshes it gathers, open; `partial`: some of its rows aren't loaded. */
+  | { type: "work"; id: string; gap: Gap; turn: Turn; work: Work | undefined; open: boolean | null; fold?: WorkFold; toggleKey?: string; drawn?: number[]; waiting?: boolean; parts?: readonly Part[]; refreshes?: readonly Refresh[]; partial?: boolean };
 
 type GroupLine = Extract<Line, { type: "group" }>;
 type WorkLine = Extract<Line, { type: "work" }>;
@@ -140,13 +140,14 @@ function latestTurn(items: readonly Item[], turns: ReadonlyMap<string, Turn>): s
  * stays closed. It walks again only from the turn where the items first differ from last time, so a streaming
  * update costs the last turn plus one pass of reference checks; a change to turns, work or `open` walks it all.
  * `hasNewer`: an island far up, whose newest turn isn't the thread's, so nothing opens as the latest.
+ * `hasOlder`: rows before these aren't loaded.
  * `reading`: the reader has scrolled up, so no row of the newest turns leaves the screen till they are back at the end.
  */
 export function lineMaker() {
   let last: (Walk & { turns: ReadonlyMap<string, Turn>; work: ReadonlyMap<string, Work>; open: ReadonlySet<string>; latest: string | undefined; blocks: ReadonlyMap<string, Block> }) | null = null;
   const blocksOf = blockMaker();
   const gather = gatherer();
-  return (items: readonly Item[], turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, hasNewer = false, reading = false): Line[] => {
+  return (items: readonly Item[], turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, hasNewer = false, reading = false, hasOlder = false): Line[] => {
     const latest = hasNewer ? undefined : latestTurn(items, turns);
     const blocks = blocksOf(turns, work);
     let from = 0;
@@ -160,7 +161,7 @@ export function lineMaker() {
       const shared = Math.min(items.length, was.items.length);
       let same = 0;
       while (same < shared && items[same] === was.items[same]) same++;
-      if (sameMaps && was.latest === latest && same === items.length && same === was.items.length) return gather(was.out, items, turns, open);
+      if (sameMaps && was.latest === latest && same === items.length && same === was.items.length) return gather(was.out, items, turns, open, hasOlder, hasNewer);
       // Back to the start of the turn holding the first change, where the walk holds no state.
       let at = was.starts.length;
       while (at > 0 && was.starts[at - 1]! > same) at--;
@@ -192,7 +193,7 @@ export function lineMaker() {
     }
     lines(walk, from > 0 ? last!.starts[from]! : 0, turns, work, blocks, open, latest, hasNewer);
     last = { ...walk, turns, work, blocks, open, latest };
-    return gather(walk.out, items, turns, open);
+    return gather(walk.out, items, turns, open, hasOlder, hasNewer);
   };
 }
 
