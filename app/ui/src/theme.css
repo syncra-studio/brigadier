@@ -3028,6 +3028,10 @@
   border-radius: var(--full-radius) 0 0 var(--full-radius);
   clip-path: inset(0 round var(--full-radius) 0 0 var(--full-radius));
 }
+/* New chat's, with no tabs: what it holds stays below the titlebar row, which has its "+". */
+.content-card[data-full="bar"] {
+  padding-top: var(--card-top);
+}
 /* Its breadcrumb: past the window's lights and titlebar-nav while the sidebar is folded, where the tabs start. */
 .settings-top,
 .settings-lead {
