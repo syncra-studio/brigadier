@@ -17,7 +17,10 @@ fn text(list: &[keeps::Line]) -> String {
     match list.is_empty() {
         true => "Nothing kept yet.\n".into(),
         false => (list.iter().enumerate())
-            .map(|(k, l)| format!("{}. {}\n", k + 1, l.text))
+            .map(|(k, l)| match l.from.as_str() {
+                "" => format!("{}. {}\n", k + 1, l.text),
+                from => format!("{}. {} ({from})\n", k + 1, l.text),
+            })
             .collect(),
     }
 }
@@ -54,6 +57,7 @@ pub(super) fn run(
             None => return refuse(format!("No kept line {k}: `brigadier keep` lists them.")),
         },
     };
+    let from = keeps::newest(&spec.dir, me);
     // Judged and written at one log length, so two keeps at once can't both pass the size check.
     for _ in 0..40 {
         let Ok(ping) = owner::call(data, me, json!({"op": "ping"})) else {
@@ -88,7 +92,7 @@ pub(super) fn run(
         {
             return refuse(why);
         }
-        let note = json!({"event": "kept", "op": op, "id": id, "text": words});
+        let note = json!({"event": "kept", "op": op, "id": id, "text": words, "from": from});
         let reply = owner::call(
             data,
             me,

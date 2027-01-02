@@ -329,12 +329,8 @@ pub(super) fn commands(spec: &Spec) -> Vec<(String, String)> {
 type Left = (String, i32, u64);
 
 /// What its turns started in the background and left running [A-3]; and what of it ends with the
-/// hand-off, nothing in a live `view`: (label, its CLI's id).
-pub(super) fn jobs(
-    spec: &Spec,
-    f: &fold::Fold,
-    view: bool,
-) -> (Vec<Left>, Vec<(String, Option<String>)>) {
+/// hand-off, nothing in a live `view`.
+pub(super) fn jobs(spec: &Spec, f: &fold::Fold, view: bool) -> (Vec<Left>, Vec<String>) {
     // A child still running is replaced, which ends its process groups (Runner::stop "handoff"):
     // only what left them, as a daemon does, outlives the hand-off.
     let all = procs::all();
@@ -354,7 +350,7 @@ pub(super) fn jobs(
             left.push((j.label, j.pid, j.start_us));
             continue;
         }
-        ended.push((j.label, j.task));
+        ended.push(j.label);
         let tree = procs::descendants(&all, j.pid);
         let gone: Vec<i32> = (tree.iter()).filter(|p| ending(p)).map(|p| p.pid).collect();
         for p in tree
