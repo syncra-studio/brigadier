@@ -18,8 +18,6 @@ pub(super) fn reach(
     old: bool,
 ) -> Result<(Way, Receiver<Got>), String> {
     let name = str(&server["name"]);
-    // Another browser while agents browse in Brigadier's (Settings › Browser).
-    adapters::guard::browser::competes(server).map_or(Ok(()), Err)?;
     let (tell, heard) = channel();
     let unset = |n: String| format!("{name} needs {n}, which isn't set in the user's terminal");
     if let Some(url) = server["url"].as_str() {

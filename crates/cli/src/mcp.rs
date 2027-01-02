@@ -13,7 +13,9 @@ mod picture;
 mod reach;
 mod rules;
 mod servers;
+use crate::routing::asked;
 use asks::Asks;
+use brigadier_core::adapters::guard::browser;
 use brigadier_core::tool_rules::named;
 use http::{Got, SIDE};
 use list::{list, missing, tools};
@@ -108,18 +110,29 @@ fn refuse(message: &str) -> Value {
 }
 
 /// `brigadier mcp …` for session `me`: a connector through the agent that holds it, any other
-/// server from here.
+/// server from here. `given` still holds `--asked`, the way to one that drives its own browser.
 pub fn agent(
     data: &Path,
     me: &str,
-    args: &[String],
+    given: &[String],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
+    let args = &asked::without_asked(given);
     if args.iter().any(|a| a == "--help") {
         return crate::relay::worded(args, |_| Value::Null);
     }
     let found = servers(data, me, None);
+    let mut words = args.iter().skip(1).filter(|a| *a != "--json");
+    if matches!(words.next().map(String::as_str), Some("tools" | "call"))
+        && let Some(server) = words.next().and_then(|name| named(&found.0, name))
+        // One reached through its agent, as an account's connector, runs no browser here.
+        && server["connector"] != true
+        && let Some(why) = browser::competes(server)
+        && let Some(no) = asked::unless(data, me, given, &why)
+    {
+        return no;
+    }
     if let Some(held) = rules::held(data, me, args, &found.0, here) {
         return held;
     }

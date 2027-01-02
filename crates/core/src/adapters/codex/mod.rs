@@ -50,6 +50,9 @@ impl Adapter for Codex {
     fn cheap(&self, current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
         self.glance(current, models)
     }
+    fn small(&self, model: &str) -> bool {
+        ["luna", "terra"].iter().any(|f| model.contains(f))
+    }
 
     fn draws_first(&self) -> bool {
         true

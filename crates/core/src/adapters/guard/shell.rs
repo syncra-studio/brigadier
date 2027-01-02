@@ -2,7 +2,7 @@
 //! the user's own apps, browsers, devices, accounts or processes. Each has the one way through,
 //! `# --asked` with the user's own words (`asked`).
 
-use super::{SHELLS, asked, browser, device, kills, line, said, started, steer};
+use super::{SHELLS, asked, browser, credit, device, kills, line, said, started};
 use crate::standing::extensions::{no_driving, on};
 use std::path::Path;
 
@@ -26,7 +26,7 @@ fn judged(command: &str, data: &Path) -> Option<String> {
         .or_else(|| starts_agent(command))
         .or_else(|| device::drives(command).filter(|_| crate::mods::simulators_on(data)))
         .or_else(|| kills::kills(command))
-        .or_else(|| steer::attribution(command))
+        .or_else(|| credit::attribution(command))
 }
 
 /// Why a command that drives the user's apps is refused: only while computer use is on, which does

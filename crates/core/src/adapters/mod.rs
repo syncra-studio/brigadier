@@ -403,6 +403,10 @@ pub trait Adapter: Sync {
     fn cheap(&self, _current: Option<&str>, _models: &[ModelInfo]) -> Option<String> {
         None
     }
+    /// Whether `model` is one of its small, fast ones, which lead other agents last.
+    fn small(&self, _model: &str) -> bool {
+        false
+    }
     /// The cheapest of `models` for a review's quick look, a one-shot whose launch with the
     /// `sealed` opt blocks every tool, its CLI's own too. None: it can't, so there is no quick
     /// look and the change gets a full review [beat-competitors D56]. `current` as for `cheap`.

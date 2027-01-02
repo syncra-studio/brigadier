@@ -317,20 +317,6 @@ pub fn plain(t: &str) -> String {
         .to_lowercase()
 }
 
-/// Whether `quote` is three or more words in a row of one of `said`, case, punctuation and
-/// apostrophes aside: "drive it yourself" in "Drive it, yourself!".
-pub fn quoted(said: &[String], quote: &str) -> bool {
-    let words = |t: &str| -> Vec<String> {
-        let t = t.to_lowercase().replace(['\'', '\u{2019}', '\u{2018}'], "");
-        (t.split(|c: char| !c.is_alphanumeric()))
-            .filter(|w| !w.is_empty())
-            .map(String::from)
-            .collect()
-    };
-    let q = words(quote);
-    q.len() >= 3 && (said.iter()).any(|t| words(t).windows(q.len()).any(|w| w == q))
-}
-
 /// An answer or an Overnight decision, from the log or a fork's copy, by the reference a hand-off
 /// gives it, as the user's entry or the one who gave it. Nothing
 /// indexes it; only the log keeps it.

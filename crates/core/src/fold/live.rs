@@ -14,7 +14,7 @@ pub use copy::in_copy;
 use copy::{copy_of, data_env};
 use history::note_jobs;
 pub use history::{HISTORY, evict as evict_history, history, note_stop, repeats};
-use own::{call_label, console, mcp_lines, runs, server};
+use own::{call_label, console, mcp, mcp_lines, server};
 
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Child {
@@ -196,12 +196,7 @@ fn left_running(
     let started = |p: &procs::Proc| {
         own(p)
             || ((cli.contains(&p.ppid) || orphan(p))
-                && (procs::stdio(p.pid).is_some() || !procs::STDIO_KNOWN)
-                && {
-                    let argv = procs::argv(p.pid).unwrap_or_default();
-                    let lines = lines.get_or_init(|| mcp_lines(dir, fold, backend));
-                    lines.iter().any(|l: &Vec<String>| runs(&argv, l))
-                })
+                && mcp(p, lines.get_or_init(|| mcp_lines(dir, fold, backend))))
     };
     // One of those, or what it handed its own pipes to, as a launcher does to the program it runs.
     // shortcut: a job an MCP server starts on its very stdin and stdout passes too, as nothing seen

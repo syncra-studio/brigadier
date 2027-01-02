@@ -58,6 +58,12 @@ impl Adapter for Antigravity {
         models::cheap(models)
     }
 
+    fn small(&self, model: &str) -> bool {
+        ["hydrogen", "helium", "flash"]
+            .iter()
+            .any(|f| model.contains(f))
+    }
+
     fn glance(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         models::cheap(models)
     }

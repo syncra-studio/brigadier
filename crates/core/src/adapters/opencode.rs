@@ -400,6 +400,9 @@ impl Adapter for OpenCode {
     fn cheap(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         models::cheap(current, models, None)
     }
+    fn small(&self, model: &str) -> bool {
+        models::small(model)
+    }
     fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         models::cheap(current, models, Some(models::maker(current?)?))
     }
