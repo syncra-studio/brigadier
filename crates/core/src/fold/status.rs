@@ -153,7 +153,7 @@ pub fn mark(
     let (state, _) = state(fold, live);
     // A summary turn whose host died is no failure either: the next host ends it [rev 3 §2.2].
     let lost = state == "interrupted" && summarizing(fold);
-    let state = if quiet(fold, state) || lost {
+    let state = if quiet(fold, state, live.now) || lost {
         "idle"
     } else {
         state
@@ -207,8 +207,9 @@ pub fn mark(
 }
 
 /// Whether a quiet turn runs, its parent handling a worker's ask: it shows as idle [D119].
-pub fn quiet(fold: &Fold, state: &str) -> bool {
+pub fn quiet(fold: &Fold, state: &str, now: u64) -> bool {
     fold.turn.as_ref().is_some_and(|t| t.quiet)
+        && !fold.lasts(now)
         && matches!(
             state,
             "logged"

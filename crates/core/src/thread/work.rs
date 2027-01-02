@@ -86,6 +86,14 @@ impl Thread {
         on
     }
 
+    /// The turn of a worker's ask that runs long shows, whole, by the clock alone.
+    pub fn lasting(&mut self, now: u64) {
+        if self.fold.lasting(now) {
+            self.quieten_live();
+            self.project_live();
+        }
+    }
+
     /// Shows quiet block `o`, its rows hidden by quietness alone with it. Any held block settles, so
     /// only one is live.
     pub(super) fn show_quiet(&mut self, o: &mut Open) {

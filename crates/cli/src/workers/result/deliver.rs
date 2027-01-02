@@ -315,8 +315,8 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         }
         return Ok(Duration::from_secs(1));
     };
-    // A busy lead takes it into the turn it runs [D48].
-    if !TAKES.contains(&state) {
+    // A busy lead takes it into the turn it runs [D48], one its row calls idle too: a quiet one.
+    if !TAKES.contains(&state) || f.turn.as_ref().is_some_and(|t| t.quiet) {
         into::give(data, pid)?;
         return Ok(Duration::from_secs(1));
     }
