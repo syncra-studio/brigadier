@@ -82,11 +82,14 @@ pub(super) fn render_whole(
     Ok((full, payload["running"]["stopped"].take()))
 }
 
+/// Who reads the page, and whether a text fits them.
+type Reader<'a> = (super::Target<'a>, &'a dyn Fn(&str) -> bool);
+
 fn render_full(
     spec: &Spec,
     f: &Fold,
     page_bytes: usize,
-    to: Option<(super::Target<'_>, &dyn Fn(&str) -> bool)>,
+    to: Option<Reader<'_>>,
     skip_cid: Option<&str>,
 ) -> io::Result<(String, Value)> {
     let p = super::past(spec, skip_cid)?;
