@@ -359,8 +359,8 @@ impl Thread {
         let rebirth = matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")) && !silent;
         if let Some(at) = self.cutting.take_if(|_| !rebirth && !t.quiet) {
             let picked = t.switch["fresh"] == true;
-            self.items[at]["progress"] = if picked { "done" } else { "failed" }.into();
-            self.changed_items.insert(at);
+            let progress = if picked { "done" } else { "failed" };
+            self.divider_ended(at, progress, self.dirty_proj.ts);
         }
         if rebirth {
             self.end_limit();

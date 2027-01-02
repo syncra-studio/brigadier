@@ -7,6 +7,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ProviderMark } from "../components/composer/model-picker";
 import { ArrowLeft, ChevronRight, InfoCircle, Spinner, X } from "../icons";
 import { Button } from "../components/button";
+import { RefreshesRow } from "../components/thread/work";
 import { STEPS } from "../components/thread/activity-row";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Body } from "../components/thread/body";
@@ -29,6 +30,7 @@ import { useProviderMark } from "../session/model";
 import { AgentKindTag, finished, onHand, waiting, type Worker } from "./chip";
 import { liveLine } from "../../../shared/session/turn";
 import { useWorkWord } from "../../../shared/thread-rows";
+import { refreshesOf } from "../../../shared/refreshes";
 import { reviewerModel, reviewTime, reviewWork } from "../../../shared/workers";
 
 /*
@@ -245,16 +247,20 @@ function useShown(items: readonly Item[], turns: readonly Turn[]) {
   const lines = useMemo(lineMaker, []);
   const byId = useMemo(() => new Map(turns.map((turn) => [turn.id, { ...turn, liveFolds: false }])), [turns]);
   const rows = useMemo(() => lines(items, byId, NO_WORK, opened).filter((line): line is Shown => line.type === "item" || line.type === "group"), [lines, items, byId, opened]);
-  return { rows, toggle };
+  // Gathered under its own header, as the thread's are.
+  const refreshes = useMemo(() => refreshesOf(items, byId), [items, byId]);
+  return { rows, toggle, refreshes };
 }
 
 /** A review in its worker's timeline: one in the worker's own thread, at its start [option A]. */
 export type TimelineReview = { id: string; at: number; live: boolean; node: ReactNode };
 
-export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO_REVIEWS }: {
+export function WorkerThread({ worker, items, turns, partial, setup, footer, reviews = NO_REVIEWS }: {
   worker: Worker;
   items: readonly Item[];
   turns: readonly Turn[];
+  /** Its earlier rows aren't loaded. */
+  partial?: boolean;
   setup?: Setup | null;
   /** Messages on their way, under its last row [D108]. */
   footer?: ReactNode;
@@ -262,7 +268,7 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
   reviews?: readonly TimelineReview[];
 }) {
   const [open, setOpen] = useState(false);
-  const { rows, toggle } = useShown(items, turns);
+  const { rows, toggle, refreshes } = useShown(items, turns);
   // Each review before the first row of a turn begun after it, else after its last.
   const place = reviews.map((review) => {
     const at = rows.findIndex((line) => (line.turn?.startedAt ?? 0) > review.at);
@@ -330,7 +336,10 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
               <div key={HEAD} className="flex flex-col gap-4 pt-5 pb-4">
                 {worker.brief && <WorkerBrief id={worker.id} text={worker.brief} />}
                 {worker.receipt && <p data-slot="worker-picked" className="text-sm text-muted-foreground">{worker.receipt}</p>}
-                <WorkHeader worker={worker} turns={turns} />
+                <div>
+                  <WorkHeader worker={worker} turns={turns} />
+                  {refreshes.length > 0 && <RefreshesRow keep={`${worker.id}:refreshes`} refreshes={refreshes} partial={partial} />}
+                </div>
                 {/* Its worktree, first in its work as in the thread [D70]. */}
                 {setup && <SetupRow keep={`${worker.id}:setup`} setup={setup} />}
                 {count > 0 && (
@@ -373,10 +382,10 @@ const HEAD = "head" as const;
  * A review in its worker's timeline [option A]: "Review by ‹model› · Reviewing for 1m 2s" and End review while it
  * runs, then how it went; under it, on the thread's step rule, the reviewer's own rows, its findings streaming in.
  */
-export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worker; items: readonly Item[]; turns: readonly Turn[]; onEnd: () => Promise<unknown> | void }) {
+export function ReviewBlock({ reviewer, items, turns, partial, onEnd }: { reviewer: Worker; items: readonly Item[]; turns: readonly Turn[]; partial?: boolean; onEnd: () => Promise<unknown> | void }) {
   // Its brief is the review's ask, not its work.
   const work = useMemo(() => reviewWork(items), [items]);
-  const { rows, toggle } = useShown(work, turns);
+  const { rows, toggle, refreshes } = useShown(work, turns);
   const live = onHand(reviewer);
   const word = useLiveLine(reviewer.kind === "working", reviewer, rows);
   const now = useSecond(live);
@@ -401,8 +410,10 @@ export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worke
           </Button>
         )}
       </div>
-      {(rows.length > 0 || live) && (
+      {(rows.length > 0 || refreshes.length > 0 || live) && (
         <div className={STEPS}>
+          {/* Its rows are in its worker's thread, which goes to none of them. */}
+          {refreshes.length > 0 && <RefreshesRow keep={`${reviewer.id}:refreshes`} refreshes={refreshes.map(({ row, ...rest }) => rest)} partial={partial} />}
           {rows.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}
           {word && <LiveLine line={word} turn={turns.at(-1)?.id} />}
         </div>

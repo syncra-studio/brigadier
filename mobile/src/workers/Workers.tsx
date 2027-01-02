@@ -279,12 +279,12 @@ function Sent(props: { id: string; session: Session | null; tail?: RowLine }) {
 }
 
 /** A thread's rows as the sheet draws them, each group opening on its own. shortcut: the rows the phone holds (the newest page). */
-function useLines(items: readonly Item[], session: Pick<Session, "turns" | "work"> | null) {
+function useLines(items: readonly Item[], session: Pick<Session, "turns" | "work" | "before"> | null) {
   const make = useMemo(lineMaker, []);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const turns = useMemo(() => new Map((session?.turns ?? []).map((turn) => [turn.id, turn])), [session?.turns]);
   const work = useMemo(() => new Map((session?.work ?? []).map((each) => [each.turnId, each])), [session?.work]);
-  const lines: RowLine[] = make(items as Item[], turns, work, opened);
+  const lines: RowLine[] = make(items as Item[], turns, work, opened, false, false, session?.before != null);
   const toggle = useCallback((id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id))), []);
   return { lines, toggle };
 }
