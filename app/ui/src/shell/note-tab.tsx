@@ -457,7 +457,7 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
 /** A line over the note: what happened, and what can be done about it. */
 function Banner({ text, tone = "warning", children }: { text: string; tone?: "warning" | "error"; children: React.ReactNode }) {
   return (
-    <div role={tone === "error" ? "alert" : "status"} data-tone={tone} className={`mx-auto flex w-full max-w-184 shrink-0 items-center gap-2 rounded-alert px-3 py-1.5 text-label ${tone === "error" ? "bg-destructive-wash" : "bg-warning-wash"}`}>
+    <div role={tone === "error" ? "alert" : "status"} data-tone={tone} className={`mx-9 flex shrink-0 items-center gap-2 rounded-alert px-3 py-1.5 text-label ${tone === "error" ? "bg-destructive-wash" : "bg-warning-wash"}`}>
       <span className="min-w-0 flex-1">{text}</span>
       {children}
     </div>
