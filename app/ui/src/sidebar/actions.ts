@@ -18,8 +18,6 @@ const actions = sessionActions(
 export const { pin, place, join, archive, restore, rename, seen, snooze } = actions;
 /** Opens the open session's rename form: its `/rename` [D54]. */
 export const askRename = new EventTarget();
-/** Makes a new folder in the space showing, its name to type: ⌘K's New folder. */
-export const askFolder = new EventTarget();
 
 const moving = sentRows(goingOf);
 export const sendDropped = moving.dropped;

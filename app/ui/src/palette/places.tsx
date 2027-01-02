@@ -6,7 +6,7 @@ import { browserPage, useBrowserPages } from "../browser/pages";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
-import { Folder, FolderOpen, Globe, Mcp, PullRequestOpen, ToolsSkills } from "../icons";
+import { Globe, Mcp, PullRequestOpen, ToolsSkills } from "../icons";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
@@ -30,7 +30,7 @@ import { openPrInPeek } from "../sidebar/live-pulls-filter";
 import { openAppPage, PageChip } from "../sidebar/pins";
 import { ProjectBadge } from "../sidebar/row";
 import { SpaceMark } from "../sidebar/space-mark";
-import { openFolder as unfold, useSpaces } from "../sidebar/spaces";
+import { foldLive, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { APP_PAGES } from "../../../shared/pins";
@@ -75,11 +75,11 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   const here = activeSpace();
 
   const openFolder = (folder: (typeof spaces.folders)[number]) => {
-    // Its space, with it and the folders it's in open, as its tile opens it.
+    // Its space, with it open, as its tile opens it.
     // Settings have their list in the sessions' place: left for that space's last chat.
     const covered = listedAt(window.location.hash) !== null;
     (covered ? goSpace : setSpaceHere)(folder.space);
-    for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) unfold(at, true);
+    foldLive(folder.id, true);
     if (!covered) return showSidebar();
     addEventListener("hashchange", () => requestAnimationFrame(showSidebar), { once: true });
     closePanel();
@@ -157,7 +157,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
       id: `folder:${folder.id}`,
       title: folder.name,
       also: "folder",
-      icon: folder.live ? <LiveIcon live={folder.live} /> : folder.open ? <FolderOpen /> : <Folder />,
+      icon: <LiveIcon live={folder.live} />,
       place: (folder.project && projectOf.get(folder.project)?.name) || (spaces.list.find((each) => each.id === folder.space)?.name ?? "Folder"),
       typed: true,
       run: () => openFolder(folder),

@@ -104,12 +104,11 @@ impl<'a> View<'a> {
 
     fn folder_json(&self, f: &Folder) -> Value {
         let live = match &f.live {
-            None => Value::Null,
-            Some(Live::Pulls) => "pulls".into(),
-            Some(Live::Runs { schedule }) => format!("runs of {schedule}").into(),
+            Live::Pulls => "pulls".to_string(),
+            Live::Runs { schedule } => format!("runs of {schedule}"),
         };
         let chats = self.chats(&f.space, |r| r["within"].as_str() == Some(&f.id));
-        json!({"id": f.id, "name": f.name, "project": f.project, "parent": f.parent, "open": f.open,
+        json!({"id": f.id, "name": f.name, "project": f.project, "open": f.open,
             "pinned": f.pinned.is_some(), "live": live, "chats": chats})
     }
 
@@ -174,15 +173,14 @@ impl<'a> View<'a> {
     }
 
     fn folder_line(&self, f: &Value) -> String {
-        let mut line = format!("folder {} ({})", str_of(f, "name"), str_of(f, "id"));
-        if let Some(l) = f["live"].as_str() {
-            line += &format!(" · live: {l}");
-        }
+        let mut line = format!(
+            "folder {} ({}) · live: {}",
+            str_of(f, "name"),
+            str_of(f, "id"),
+            str_of(f, "live")
+        );
         if let Some(p) = f["project"].as_str() {
             line += &format!(" · in project {p}");
-        }
-        if let Some(p) = f["parent"].as_str() {
-            line += &format!(" · inside {p}");
         }
         if f["pinned"] == true {
             line += " · pinned";
@@ -206,8 +204,12 @@ impl<'a> View<'a> {
             str_of(&s, "id"),
             icon(&s)
         );
-        let folders = s["folders"].as_array().cloned().unwrap_or_default();
-        text += &self.tree(&folders, None, 1);
+        for f in s["folders"].as_array().into_iter().flatten() {
+            text += &format!("  {}\n", self.folder_line(f));
+            for c in f["chats"].as_array().into_iter().flatten() {
+                text += &format!("    {}\n", chat_line(c));
+            }
+        }
         for p in s["projects"].as_array().into_iter().flatten() {
             let folded = if p["folded"] == true {
                 " · folded"
@@ -229,20 +231,6 @@ impl<'a> View<'a> {
             text += &format!("    {}\n", chat_line(c));
         }
         Ok(json!({"ok": true, "here": self.here(), "space": s, "text": text}))
-    }
-
-    /// The folders under `parent`, each with its chats, nested.
-    fn tree(&self, folders: &[Value], parent: Option<&str>, depth: usize) -> String {
-        let pad = "  ".repeat(depth);
-        let mut text = String::new();
-        for f in (folders.iter()).filter(|f| f["parent"].as_str() == parent) {
-            text += &format!("{pad}{}\n", self.folder_line(f));
-            text += &self.tree(folders, f["id"].as_str(), depth + 1);
-            for c in f["chats"].as_array().into_iter().flatten() {
-                text += &format!("{pad}  {}\n", chat_line(c));
-            }
-        }
-        text
     }
 }
 

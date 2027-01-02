@@ -147,7 +147,7 @@ fn refresh(data: &Path, state: &Shared, wrote: bool) -> std::io::Result<u32> {
     let mut active: Vec<(&str, &str)> = Vec::new();
     let mut kept_spaces: HashSet<&str> = HashSet::new();
     // Saved (including favorited) live Pulls folders stay active regardless of auto-folder settings.
-    for folder in (saved.folders.iter()).filter(|f| f.live == Some(spaces::Live::Pulls)) {
+    for folder in (saved.folders.iter()).filter(|f| f.live == spaces::Live::Pulls) {
         kept_spaces.insert(folder.space.as_str());
         active.push((folder.id.as_str(), folder.space.as_str()));
     }

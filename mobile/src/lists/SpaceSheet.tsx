@@ -1,5 +1,5 @@
 // Mobile-friendly Space management sheets matching desktop space-menu.tsx, space-look.tsx & create-space.tsx:
-// Space Options (New chat, New folder, Add project, Inbox or Projects view, Rename, Change icon & colour, Reorder, Delete),
+// Space Options (New chat, Add project, Inbox or Projects view, Rename, Change icon & colour, Reorder, Delete),
 // Look Editor, and Create Space.
 import { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
@@ -7,7 +7,7 @@ import { PROJECT_ICONS } from "../../../app/shared/projects";
 import { deleteSpaceWords, deleteTarget, nextProjectTint } from "../../../app/shared/sidebar";
 import type { Space } from "../../../app/shared/spaces";
 import {
-  Check, ChevronLeft, ChevronRight, ComposeEditSquare, Folder, FolderPlus, Folders, Pencil, Sparkles, Trash, Tray,
+  Check, ChevronLeft, ChevronRight, ComposeEditSquare, FolderPlus, Folders, Pencil, Sparkles, Trash, Tray,
 } from "../../../app/ui/src/icons";
 import { askText } from "../ask";
 import { DialogButton } from "../Button";
@@ -19,7 +19,7 @@ import { color, fontWeight, space as sp, touch } from "../theme";
 import { TAG_COLORS, tintOf } from "./ground";
 import { ProjectBadge } from "./rows";
 import { SPACE_GLYPHS, SpaceMark } from "./SpaceMark";
-import { addFolder, addSpace, deleteSpace, editSpace, orderSpaces, putProjectInSpace, type SpaceSheetReq } from "./spaces";
+import { addSpace, deleteSpace, editSpace, orderSpaces, putProjectInSpace, type SpaceSheetReq } from "./spaces";
 
 /** A space's two views, as the desktop's space menu has them. */
 const VIEWS = [
@@ -250,10 +250,6 @@ export function SpaceSheet({
             <Pressable accessibilityRole="button" onPress={() => shutThen(() => onNewChat(live))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <ComposeEditSquare width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>New chat</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => shutThen(() => void askText("New folder", "", { confirm: "Create" }).then((name) => name?.trim() && void addFolder(live.mac, name, { space: live.id, project: null, parent: null, place: Date.now() })))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
-              <Folder width={18} height={18} color={color.foreground} />
-              <Text style={st.rowText}>New folder</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={() => shutThen(() => onAddProject(live))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <FolderPlus width={18} height={18} color={color.foreground} />

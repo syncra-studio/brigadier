@@ -13,7 +13,7 @@ import { FIRST_SPACE, type Folder, type FolderSpot, type Live, newFolderId, newS
 import type { Split } from "../../../shared/splits";
 
 /*
- * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
+ * The user's spaces and live folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
  * each shows at once; a change goes when its reply comes, the list frame with it having come first. Rust alone decides
  * what is where: these only guess the same till then.
  */
@@ -76,7 +76,7 @@ export function useSpaces(): Spaces {
     const { ofProject, ofRow } = placing(list, projects, at, moved);
     return {
       list,
-      folders: held.map((each) => (each.live ? { ...each, open: opened.includes(each.id) } : each)),
+      folders: held.map((each) => ({ ...each, open: opened.includes(each.id) })),
       pullPrefs: pulls,
       splits: side,
       ofProject,
@@ -194,16 +194,14 @@ export function keepDraft(): Promise<boolean> {
   return keeping;
 }
 
-/** The folder whose name shows as a field, selected to type over: one just made, or Rename's. */
+/** The folder whose name shows as a field, selected to type over: Rename's. */
 export const namingFolder = store<string | null>(null);
 
-/** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected; a live one named already. */
-export function newFolder(spot: FolderSpot, chats: string[], made?: { id?: string; name: string; live: Live; prefs?: PullFolderPrefs }) {
-  const { prefs, id: given, ...meta } = made ?? {};
-  const folder: Folder = { id: given ?? newFolderId(), name: "Untitled", ...spot, open: true, ...meta };
-  if (made) foldLive(folder.id, true);
-  else namingFolder.set(folder.id);
-  const [args, what] = spaceCommands.addFolder(folder, chats, prefs);
+/** A new live folder at `spot`, showing at once, open. */
+export function newFolder(spot: FolderSpot, { prefs, id = newFolderId(), ...made }: { id?: string; name: string; live: Live; prefs?: PullFolderPrefs }) {
+  const folder: Folder = { id, ...spot, open: true, ...made };
+  foldLive(id, true);
+  const [args, what] = spaceCommands.addFolder(folder, prefs);
   // On a new space not kept yet, kept first: the folder is its first change.
   const kept = draftSpace.get()?.id === spot.space ? keepDraft() : Promise.resolve(true);
   return kept.then(
@@ -213,15 +211,10 @@ export function newFolder(spot: FolderSpot, chats: string[], made?: { id?: strin
   );
 }
 
-/** Opens or folds a folder: a live one in this window only, till the app restarts. */
-export const openFolder = (folder: Folder, open: boolean) => void (folder.live ? foldLive(folder.id, open) : editFolder(folder.id, { open }));
-
-export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) => change(...spaceCommands.editFolder(id, part), "Couldn't change the folder");
+export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "pinned">>) => change(...spaceCommands.editFolder(id, part), "Couldn't change the folder");
 export const moveFolder = (id: string, spot: FolderSpot) => change(...spaceCommands.moveFolder(id, spot), "Couldn't move the folder");
-/** Its chats (`chats`, those right in it) and folders go up a level. */
-export const deleteFolder = (folder: Folder, chats: string[]) => change(...spaceCommands.deleteFolder(folder, chats), "Couldn't delete the folder");
-/** Chats into a folder, or (null) out to their level's list. */
-export const putInFolder = (folder: string | null, chats: string[]) => change(...spaceCommands.putInFolder(folder, chats), "Couldn't move the chat");
+/** Its chats (`chats`) stay, in no folder. */
+export const deleteFolder = (id: string, chats: string[]) => change(...spaceCommands.deleteFolder(id, chats), "Couldn't delete the folder");
 
 /** A pull requests folder's own filter, drafts and dismissed ones: by its id, or its space's for the one that shows by itself. */
 const changePulls = (command: SpaceCommand) => change(...command, "Couldn't change the folder");

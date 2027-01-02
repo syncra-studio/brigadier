@@ -36,7 +36,7 @@ import { PAGE_LOOKS, pageIcon, SETTINGS_INKS, tabIcon } from "./pins-look";
 import { heldAs } from "./held";
 import { SPRINGS, spring } from "./motion";
 import { pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
-import { openFolder, useSpaces } from "./spaces";
+import { foldLive, useSpaces } from "./spaces";
 import { type SessionRow, useStatusWords } from "./words";
 import { useMark } from "../session/turn";
 
@@ -201,7 +201,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
       : (pin.kind === "note" || pin.kind === "tab") && pin.project
         ? !every.projects || every.projects.some((project) => project.id === pin.project)
         : pin.kind === "folder"
-          ? !every.folders || spaces.folders.some((folder) => folder.id === pin.folder && folder.live)
+          ? !every.folders || spaces.folders.some((folder) => folder.id === pin.folder)
           : true,
   );
   const hash = useHash();
@@ -267,11 +267,11 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     else if (pin.kind === "settings") openSettingsRoute(pin.route);
     else if (pin.kind === "device") (bootOnShow.add(pin.device), toPanel(pin.device));
     else {
-      // Its space, with it and the folders it's in open.
+      // Its space, with it open.
       const folder = spaces.folders.find((each) => each.id === pin.folder);
       if (!folder) return;
       setSpaceHere(folder.space);
-      for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) openFolder(at, true);
+      foldLive(folder.id, true);
     }
   };
 
@@ -325,7 +325,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     >
       {/* One taken off the grid stays, hidden, so its drag's end still comes. */}
       {(out ? [...laid, out] : laid).map((pin) => {
-        const liveFolder = pin.kind === "folder" ? spaces.folders.find((each) => each.id === pin.folder && each.live) : undefined;
+        const liveFolder = pin.kind === "folder" ? spaces.folders.find((each) => each.id === pin.folder) : undefined;
         if (pin.kind === "folder" && liveFolder) {
           return (
             <LiveFolderTile

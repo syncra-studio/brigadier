@@ -1,7 +1,7 @@
 import { memo, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { SidebarPanel, useSidebar } from "../components/sidebar";
+import { SidebarPanel } from "../components/sidebar";
 import { type Project, useLeaving } from "../projects/projects";
 import { clearPicked, clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { ScheduleDeleteAsk } from "../scheduled/delete";
@@ -10,11 +10,9 @@ import { matches, pressOf } from "../shortcuts";
 import { copyCurrent } from "../shell/copy-current";
 import { useCommandHeld } from "../shell/tab-keys";
 import { blocked, tabsBlocked } from "../shell/titlebar";
-import { askFolder, askRename, pin, rename, useShown } from "./actions";
-import { activeSpace } from "./active";
+import { askRename, pin, rename, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
 import { type DropZone, useDropZones } from "./drop";
-import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
 import { LivePullsEditor } from "./live";
@@ -27,12 +25,12 @@ import { type Lay, lay, Slide } from "./slide";
 import { lookOf, nextLook, wear } from "./look";
 import { finished, type Space, TopPill } from "./space";
 import { DeleteSpaceAsk } from "./space-menu";
-import { draftPicks, draftSpace, keepDraft, newFolder, newSpace, putChat, putProject, type Spaces, useSpaces } from "./spaces";
+import { draftPicks, draftSpace, keepDraft, newSpace, putChat, putProject, type Spaces, useSpaces } from "./spaces";
 import { glideSoon, press, SPRINGS } from "./motion";
 import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import { sameSidebarRow, type SessionRow } from "./words";
-import { closePanel, useSettingsView } from "../settings-panel/store";
+import { useSettingsView } from "../settings-panel/store";
 import { useWarmProjects } from "../projects/adding";
 import { spaceSlides } from "../../../shared/sidebar";
 import type { Look } from "../../../shared/spaces";
@@ -40,7 +38,7 @@ import { chatsOf, isGroup } from "../../../shared/splits";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
- * (slide.tsx), each walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, an icon
+ * (slide.tsx), each walled: its own projects, live folders and chats. The foot has Settings, Keep awake, Usage, an icon
  * per space and + (bottom.tsx). Two fingers across the list, ⌃1–9 or an icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
  * the space showing, width and fold are this window's.
  */
@@ -148,7 +146,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const settings = useSettingsView()?.kind === "space" && !draft;
   const more = expanded.use();
   // The user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
-  // A schedule's run is the Scheduled page's, unless pinned or put in a folder; the phone, with no such page, lists it.
+  // A schedule's run is the Scheduled page's, unless pinned or in its schedule's folder; the phone, with no such page, lists it.
   // A favorite chat lives in the grid alone, leaving its list (the phone still lists it).
   const pins = usePins();
   const slides = useMemo<Space[]>(() => {
@@ -241,7 +239,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     if (el) glideSoon({ list: el, id: current.id });
   }, [glideKey]);
 
-  const { setOpen } = useSidebar();
   const { focusRows, walk } = useWalk(pickedList.length > 0);
 
   // Holding ⌘: the first nine rows' ⌘1–9.
@@ -335,21 +332,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     return () => askRename.removeEventListener("ask", open);
   }, []);
 
-  // ⌘K's New folder: the sidebar shown, and the page whose list is in the sessions' place left first.
-  useEffect(() => {
-    const add = () => {
-      if (latestRef.current.covered) {
-        addEventListener("hashchange", () => requestAnimationFrame(() => askFolder.dispatchEvent(new Event("ask"))), { once: true });
-        return closePanel();
-      }
-      setOpen(true);
-      void newFolder({ space: activeSpace(), project: null, parent: null, place: Date.now() }, []);
-    };
-    askFolder.addEventListener("ask", add);
-    return () => askFolder.removeEventListener("ask", add);
-  }, [setOpen]);
-
-  useNewChatInFolder(active, seen.ofRow);
   const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
     const cur = latestRef.current;
     clickRow(event, each, cur.order, cur.active, cur.onOpen);

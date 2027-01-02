@@ -227,7 +227,7 @@ impl Saved {
     /// Whether `id` can keep these: a space, or a kept pull requests folder.
     fn has_pulls(&self, id: &str) -> bool {
         self.spaces.iter().any(|s| s.id == id)
-            || (self.folders.iter()).any(|f| f.id == id && f.live == Some(Live::Pulls))
+            || (self.folders.iter()).any(|f| f.id == id && f.live == Live::Pulls)
     }
 
     /// `folder pulls <id> …`: the change `words` ask for.

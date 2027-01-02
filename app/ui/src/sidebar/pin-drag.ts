@@ -32,8 +32,8 @@ export const pinOut = {
     const here = spaceHere();
     if (heldPin.folder && here) {
       const folder = view.folders?.find((each) => each.id === heldPin.folder);
-      if (folder?.live?.kind === "pulls" && folder.space !== here) {
-        void moveFolder(folder.id, { space: here, project: null, parent: null, place: Date.now() });
+      if (folder?.live.kind === "pulls" && folder.space !== here) {
+        void moveFolder(folder.id, { space: here, project: null, place: Date.now() });
       }
     }
     unpin(heldPin.id);
@@ -51,7 +51,7 @@ export const pinOut = {
 export function usePinDrag(pins: Pin[]) {
   const spaces = useSpaces();
 
-  // What's held, as a place a tile could stand for. Plain folders and projects never become tiles.
+  // What's held, as a place a tile could stand for. A project never becomes a tile.
   const heldPlace = (types: readonly string[]): Place | null => {
     if (types.includes(ROW_DRAG)) {
       const row = view.rows?.find((each) => each.id === held.id);
@@ -59,7 +59,7 @@ export function usePinDrag(pins: Pin[]) {
     }
     if (types.includes(FOLDER_DRAG)) {
       if (heldFolder.autoSpace) return { kind: "folder", folder: heldFolder.id, label: "Pull requests" };
-      const folder = spaces.folders.find((each) => each.id === heldFolder.id && each.live);
+      const folder = spaces.folders.find((each) => each.id === heldFolder.id);
       return folder ? { kind: "folder", folder: folder.id, label: folder.name } : null;
     }
     return null;

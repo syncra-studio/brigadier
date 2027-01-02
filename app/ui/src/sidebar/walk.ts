@@ -29,7 +29,7 @@ export function useWalk(picking: boolean) {
       (all.find((each) => each.ariaCurrent === "page") ?? all[0])?.focus();
     });
   }, [setOpen]);
-  // Up and Down go row to row; Left folds a folder or group, else goes to the one it's in; Right opens it, else goes in.
+  // Up and Down go row to row; Left folds a folder or group, or from in one goes to it; Right opens it, else goes in.
   const walk = (event: KeyPress<HTMLElement>) => {
     const all = navRows();
     const at = all.indexOf(event.target as HTMLElement);
@@ -42,9 +42,7 @@ export function useWalk(picking: boolean) {
       const left = event.key === "ArrowLeft";
       if (row.ariaExpanded && open === left) row.click();
       else if (left) {
-        const headOf = (box?: Element | null) => box?.querySelector<HTMLElement>("[data-nav-row]");
-        const box = row.closest(HOLDS_ROWS);
-        (headOf(box) === row ? headOf(box!.parentElement!.closest(HOLDS_ROWS)) : headOf(box))?.focus();
+        row.closest(HOLDS_ROWS)?.querySelector<HTMLElement>("[data-nav-row]")?.focus();
       } else if (open) all[at + 1]?.focus();
     } else if (!(event.key === "Escape" && !picking && giveBack())) return;
     event.preventDefault();

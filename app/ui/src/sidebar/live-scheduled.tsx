@@ -19,7 +19,7 @@ import { atWords, flagValue, runTitle, runTime, runWords, SCHEDULE_WORDS, whenWo
 import type { Schedule } from "../../../shared/schedules";
 import type { Folder } from "../../../shared/spaces";
 
-/* Scheduled, there by itself while a run has news; and a schedule's runs kept in a folder of their own, from when one could be made. */
+/* Scheduled, there by itself while a run has news; and a schedule's chats kept in a folder of their own, made from the sidebar's menu. */
 
 /** "Next run tomorrow at 09:00 · Weekdays", or "Paused · Weekdays". */
 const nextWords = (schedule: Schedule) => {
@@ -54,10 +54,10 @@ function ScheduleItems({ schedule, latest }: { schedule: Schedule; latest?: Row 
   );
 }
 
-/** A schedule's kept runs folder, as `useLive` takes it: its chats, and quiet lines for runs that started none, newest first. */
+/** A schedule's kept runs folder, as `useLive` takes it: its chats, and quiet lines for runs that started none, newest first; before its first, one that says so. */
 export function useKeptRuns(folder: Folder, rows: SessionRow[], row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode, depth: number) {
   const { schedules } = useScheduled();
-  if (folder.live?.kind !== "runs") return null;
+  if (folder.live.kind !== "runs") return null;
   const id = folder.live.schedule;
   const schedule = schedules?.find((each) => each.id === id);
   // Short ("Skipped") with the reason on resting; a late one's chat says enough.
@@ -67,24 +67,31 @@ export function useKeptRuns(folder: Folder, rows: SessionRow[], row: (each: Sess
   });
   const items = [...lines, ...rows.map((each) => ({ at: placeOf(each), node: row(each, folder.project === null, depth) }))].sort((a, b) => b.at - a.at).map((each) => each.node);
   const latest = rows.toSorted((a, b) => b.sent - a.sent)[0] as Row | undefined;
-  return { count: rows.length, tip: schedule && nextWords(schedule), items, menu: schedule && <ScheduleItems schedule={schedule} latest={latest} />, mark: null, gone: "The schedule stays, and its chats go up a level." };
+  if (!items.length) items.push(<QuietLine key="none" id={`empty:${folder.id}`} depth={depth}>{SCHEDULE_WORDS.noRuns}</QuietLine>);
+  return { count: rows.length, tip: schedule && nextWords(schedule), items, menu: schedule && <ScheduleItems schedule={schedule} latest={latest} />, mark: null, gone: "The schedule stays, and its chats are still in it." };
 }
 
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const RANK = { needs: 0, working: 1, new: 2 };
 
-/** The space's schedules with news: one works, waits for you, or ended and wasn't opened yet. Read, its row leaves; with none, so does the folder. */
-export function ScheduledFolder({ space }: { space: string }) {
-  const briefs = useBriefs();
+/** Whether a schedule is `space`'s: its project's space, else the loose one's own. */
+export function useInside(space: string): (brief: Brief) => boolean {
   const projects = useDaemonProjects();
   const { list, ofProject } = useSpaces();
-  const own = list.find((one) => one.id === space);
-  const inside = ({ each, project }: Brief) => {
+  return ({ each, project }) => {
     const at = projects?.find((one) => one.id === project);
     if (at) return ofProject(at) === space;
     const kept = flagValue(each.start, "--space");
     return (list.some((one) => one.id === kept) ? kept : list[0]?.id) === space;
   };
+}
+
+/** The space's schedules with news: one works, waits for you, or ended and wasn't opened yet. Read, its row leaves; with none, so does the folder. */
+export function ScheduledFolder({ space }: { space: string }) {
+  const briefs = useBriefs();
+  const projects = useDaemonProjects();
+  const own = useSpaces().list.find((one) => one.id === space);
+  const inside = useInside(space);
   const shown = projects
     ? (briefs ?? [])
         .filter((brief) => !brief.each.archived && brief.news?.ran.row && inside(brief))

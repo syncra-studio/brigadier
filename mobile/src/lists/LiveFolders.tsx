@@ -120,12 +120,12 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
         done.set(all, read);
         return read;
       },
-      auto: (ats) => ats.filter((at) => about.get()[at.mac]?.auto && !folders.some((each) => each.mac === at.mac && each.live?.kind === "pulls" && each.space === at.space)),
+      auto: (ats) => ats.filter((at) => about.get()[at.mac]?.auto && !folders.some((each) => each.mac === at.mac && each.live.kind === "pulls" && each.space === at.space)),
     };
     return { reads, queryOf };
   }, [rev, rows, projects, folders, pullPrefs, spaceKeyOfRow, spaceKeyOfProject]);
 
-  const kept = folders.filter((each) => each.live?.kind === "pulls" && `${each.mac}:${each.space}` === slide).map(keptAt);
+  const kept = folders.filter((each) => each.live.kind === "pulls" && `${each.mac}:${each.space}` === slide).map(keptAt);
   const auto = slideSpace?.hidden_live?.includes("pulls") ? [] : reads.auto(autoAt(slideSpace));
   // One you changed that has some again is as any other: it goes once they're done.
   const some = auto.filter((at) => touched.get().has(keyOf(at)) && reads.pulls([at]).pulls.length).map(keyOf).join();

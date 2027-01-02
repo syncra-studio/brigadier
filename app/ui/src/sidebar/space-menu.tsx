@@ -12,11 +12,10 @@ import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { openSpace } from "../settings-panel/store";
 import { keysOf } from "../shortcuts";
-import { NewFolderItem } from "./folders";
 import { keepLeft, setSpaceHere, spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
-import { deleteSpace, editSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
+import { deleteSpace, editSpace, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
 import { deleteSpaceWords, deleteTarget } from "../../../shared/sidebar";
 import type { Space } from "../../../shared/spaces";
 
@@ -44,10 +43,14 @@ export const AddProjectItem = ({ space }: { space?: string }) => (
   </DropdownMenuItem>
 );
 
-/** What you write first (a chat, a window), then what makes the sidebar (a space, a project, a folder, a live one), in the sidebar's right-click; `space`: the one showing. */
+/** What you start (a space, a chat, a window), then what fills the sidebar (a project, a live folder), in the sidebar's right-click; `space`: the one showing. */
 export function NewItems({ space, onNewSpace }: { space?: Space; onNewSpace: () => void }) {
   return (
     <>
+      <DropdownMenuItem onClick={onNewSpace}>
+        <SquarePlus />
+        New space
+      </DropdownMenuItem>
       <DropdownMenuItem onClick={newChat}>
         <ChatCompose />
         New chat
@@ -61,17 +64,8 @@ export function NewItems({ space, onNewSpace }: { space?: Space; onNewSpace: () 
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={onNewSpace}>
-        <SquarePlus />
-        New space
-      </DropdownMenuItem>
       <AddProjectItem space={space?.id} />
-      {space && (
-        <>
-          <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
-          <LiveFolderItems space={space.id} />
-        </>
-      )}
+      {space && <LiveFolderItems space={space.id} />}
     </>
   );
 }

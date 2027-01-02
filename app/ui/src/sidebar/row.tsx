@@ -153,7 +153,7 @@ function glyphOf(mark: Mark, row?: SessionRow) {
 }
 
 export const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
-/** A row `depth` steps into a space's list (a group's chats one, a folder's in it two): its start (theme.css), its fill still the list's width. */
+/** A row `depth` steps into a space's list (a group's chats one): its start (theme.css), its fill still the list's width. */
 export const stepIn = (depth: number) => ({ "data-step-in": depth || undefined });
 /** A row's Pin, or Unpin once pinned, over its end: a chat's, a folder's, a project's. */
 export function PinAction({ pinned, onClick }: { pinned: boolean; onClick: () => void }) {
@@ -195,7 +195,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   project: Project | undefined;
   active: boolean;
   badged?: boolean;
-  /** Steps in, under its group's name and its folders'. */
+  /** Steps in, under its group's name. */
   indent?: number;
   /** The daemon is gone: the mark is its last known one, dimmed. */
   offline?: boolean;

@@ -10,10 +10,10 @@ import { answering, answerOf, overlay } from "../../../app/shared/cards-state";
 import { closed } from "../../../app/shared/session/actions";
 import { snoozedWords } from "../../../app/shared/snooze";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, CheckCircle, ChevronDown, Folder, FolderPlus, HandRaised, Pin, Plus, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner } from "../../../app/ui/src/icons";
+import { Chat, CheckCircle, ChevronDown, FolderPlus, HandRaised, Pin, Plus, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/icons/source";
 import { Spin } from "../compose/motion";
-import { computers, type Listed, type ListedSpace, type ListedFolder, thread, threadMacNow } from "../mac/mac";
+import { computers, type Listed, type ListedSpace, thread, threadMacNow } from "../mac/mac";
 import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { ARCHIVE_KINDS, ARCHIVE_ORDERS, type ArchiveFilter, archiveFilter, type Choice, leftWords, type Opens, rowChoices } from "./actions";
@@ -219,7 +219,7 @@ export const ProjectRow = memo(function ProjectRow({ project, computer, count, o
  */
 type ChatProps = {
   row: Listed; badged?: boolean; project?: Project; computer?: string; named?: boolean; indent: number; snippet?: string; mac?: string;
-  labels?: readonly string[]; spaces: ListedSpace[]; folders: ListedFolder[]; picked?: boolean;
+  labels?: readonly string[]; spaces: ListedSpace[]; picked?: boolean;
   /** Selecting, whether the chats picked are archived ones: only their like is picked with them, as on the desktop. */
   pickedClosed?: boolean;
   onOpen: (row: Listed) => void; onFork: (row: Listed) => void; projectSettings: (row: Listed) => void; pick: (row: Listed) => void;
@@ -228,7 +228,7 @@ type ChatProps = {
 // The card lives in the menu overlay. Keep its height out of the list cell's Yoga layout.
 const previewHost = { matchContents: true, style: { position: "absolute" } } as const;
 
-export const SessionRow = memo(function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, labels, spaces, folders, onOpen, onFork, projectSettings, picked, pickedClosed, pick }: ChatProps) {
+export const SessionRow = memo(function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, labels, spaces, onOpen, onFork, projectSettings, picked, pickedClosed, pick }: ChatProps) {
   // iOS needs the trigger immediately, but the menu and card only when a finger lands.
   const [touched, setTouched] = useState(false);
   const opens: Opens = { fork: () => onFork(row), projectSettings: () => projectSettings(row) };
@@ -240,7 +240,7 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
   const kept = mac !== undefined || hasCached(row.mac, `thread:${row.id}`);
   const onPress = picking ? (pickable ? picking.toggle : undefined) : kept ? () => (haptic.soft(), onOpen(row)) : undefined;
-  const choices = (at: string): Choice[] => [{ label: "Select", icon: "CheckCircle", run: onSelect }, ...rowSpaceChoices(row, spaces, folders), ...rowChoices(row, at, opens, labels)];
+  const choices = (at: string): Choice[] => [{ label: "Select", icon: "CheckCircle", run: onSelect }, ...rowSpaceChoices(row, spaces), ...rowChoices(row, at, opens, labels)];
   const title = row.title || SIDEBAR_WORDS.untitled;
   const marked = useMark(row);
   const staleWorking = mac === undefined && marked === "working";
@@ -317,12 +317,12 @@ export const Held = ({ menu, children }: { menu?: Choice[]; children: ReactNode 
     </Host>
   );
 
-/** A folder row inside a Space or Project (matching desktop `sidebar/folders.tsx`), with native iOS context menu; a live one has its own `icon` and `end`. */
-export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0, pinned, icon, end, onToggle, menu }: { name: string; open: boolean; count: number | string | null; indent?: number; pinned?: boolean; icon?: ReactNode; end?: ReactNode; onToggle: () => void; menu?: Choice[] }) {
+/** A live folder's row inside a Space (matching desktop `sidebar/folders.tsx`), with native iOS context menu. */
+export const FolderRow = memo(function FolderRow({ name, open, count, pinned, icon, end, onToggle, menu }: { name: string; open: boolean; count: number | string | null; pinned?: boolean; icon: ReactNode; end?: ReactNode; onToggle: () => void; menu?: Choice[] }) {
   return (
     <Held menu={menu}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle())} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed]}>
-        <Tilt open={open}>{icon ?? <Folder width={17} height={17} color={color.mutedForeground} />}</Tilt>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle())} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+        <Tilt open={open}>{icon}</Tilt>
         <Text style={[st.title, { fontWeight: fontWeight.medium }]} numberOfLines={1}>{name}</Text>
         <Fold open={open} />
         <View style={{ flex: 1 }} />

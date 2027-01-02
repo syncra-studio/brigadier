@@ -1,18 +1,21 @@
-//! `space` and `folder` (app/shared/spaces.ts): the user's spaces and folders, kept and settled by
-//! core's spaces.rs. Each answers `{ok, rev}`; the daemon pushes the lists before it.
+//! `space` and `folder` (app/shared/spaces.ts): the user's spaces and live folders, kept and settled
+//! by core's spaces.rs. Each answers `{ok, rev}`; the daemon pushes the lists before it.
 
 pub mod splits;
 
 use crate::arg;
 use brigadier_core::projects::{self, Roots};
-use brigadier_core::spaces::{self, Folder, Live, Saved, Space, Spot, err};
+use brigadier_core::spaces::{self, Folder, Live, Space, Spot, err};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-const USAGE: &str = "usage: space add <json> [project…]|edit|order|icon|delete|put|fold …, folder add|edit|move|delete|put|pulls …";
+const USAGE: &str = "usage: space add <json> [project…]|edit|order|icon|delete|put|fold …, folder add|edit|move|delete|pulls …";
+
+/// What a phone app from before folders only filled themselves gets when it makes or fills one.
+pub const NO_PLAIN: &str = "Folders you fill yourself are gone. Update the app.";
 
 fn parse<T: DeserializeOwned>(raw: &str, what: &str) -> io::Result<T> {
     serde_json::from_str(raw).map_err(|e| io::Error::other(format!("bad {what}: {e}")))
@@ -40,23 +43,6 @@ fn chats(data: &Path, ids: &[String]) -> io::Result<Vec<(String, Option<String>)
             }
         })
         .collect()
-}
-
-/// Puts the chats in `f`, each one it takes; one it doesn't refuses them all.
-fn put(s: &mut Saved, f: &Folder, chats: &[(String, Option<String>)]) -> io::Result<()> {
-    if f.live.is_some() && !chats.is_empty() {
-        return err("A live folder fills itself.");
-    }
-    if let Some((id, _)) = chats.iter().find(|(id, p)| !s.reaches(f, id, p.as_deref())) {
-        return err(format!(
-            "{id} can't go in \"{}\": it's in another space or project.",
-            f.name
-        ));
-    }
-    for (id, _) in chats {
-        s.within.insert(id.clone(), f.id.clone());
-    }
-    Ok(())
 }
 
 /// An `image:<path>` icon picked: copied into the space's own folder, the icon then names the copy.
@@ -302,19 +288,20 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 prefs: Option<spaces::PullFolderPrefs>,
             }
             let mut new: New = parse(arg(args, 2)?, "folder")?;
+            let Some(live) = new.live else {
+                return err(NO_PLAIN);
+            };
             spaces::check_id(&new.id)?;
             let name = spaces::name(&new.name, "folder")?;
-            let held = chats(data, &args[3..])?;
             // A schedule's runs: in its project's group, its runs so far in it.
             let mut runs = vec![];
-            if let Some(Live::Runs { schedule }) = &new.live {
+            if let Live::Runs { schedule } = &live {
                 (new.spot.project, runs) = crate::schedules::runs_of(data, schedule)?;
-                new.spot.parent = None;
             }
             if let Some(p) = &new.spot.project {
                 projects::get(data, p)?;
             }
-            let mut prefs = new.prefs.filter(|_| new.live == Some(Live::Pulls));
+            let mut prefs = new.prefs.filter(|_| live == Live::Pulls);
             if let Some(p) = &mut prefs {
                 p.clean()?;
             }
@@ -325,24 +312,20 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if let Some(p) = &new.spot.project {
                     new.spot.space = s.of_project(p).to_string();
                 }
-                if (s.folders.iter()).any(|f| {
-                    f.live.is_some() && f.live == new.live && new.live != Some(Live::Pulls)
-                }) {
+                if live != Live::Pulls && s.folders.iter().any(|f| f.live == live) {
                     return err("That live folder is there already.");
                 }
-                let spot = s.spot(new.spot)?;
+                s.check_spot(&new.spot)?;
                 let f = Folder {
                     id: new.id,
                     name,
-                    space: spot.space,
-                    project: spot.project,
-                    parent: spot.parent,
-                    place: spot.place,
+                    space: new.spot.space,
+                    project: new.spot.project,
+                    place: new.spot.place,
                     open: true,
                     pinned: None,
-                    live: new.live,
+                    live,
                 };
-                put(s, &f, &held)?;
                 for run in runs {
                     // A loose run goes to the folder's space, as later ones do.
                     if f.project.is_none() {
@@ -380,29 +363,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             let (list, mut roots) = (projects::list(data)?, Roots::default());
             spaces::change(data, |s| {
-                let spot = s.spot(spot)?;
-                let below = s.below(id);
-                if spot
-                    .parent
-                    .as_deref()
-                    .is_some_and(|p| p == id || below.contains(&p.into()))
-                {
-                    return err("A folder can't go inside itself.");
-                }
+                s.check_spot(&spot)?;
                 let f = s.folder_mut(id)?;
                 let from = std::mem::replace(&mut f.space, spot.space.clone());
-                (f.project, f.parent, f.place) = (spot.project.clone(), spot.parent, spot.place);
-                for b in &below {
-                    let b = s.folder_mut(b)?;
-                    (b.space, b.project) = (spot.space.clone(), spot.project.clone());
-                }
+                (f.project, f.place) = (spot.project.clone(), spot.place);
                 // To another space, the loose chats in it come along; the rest leave it.
-                let mut moved = below.clone();
-                moved.push(id.to_string());
                 let members: Vec<String> = (s.within.iter())
-                    .filter(|(_, f)| {
-                        from != spot.space && spot.project.is_none() && moved.contains(f)
-                    })
+                    .filter(|(_, f)| from != spot.space && spot.project.is_none() && *f == id)
                     .map(|(chat, _)| chat.clone())
                     .collect();
                 for chat in members {
@@ -415,46 +382,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 Ok(())
             })?
         }
-        // Its chats and folders go up a level.
+        // Its chats stay.
         ("folder", "delete") => {
             let id = arg(args, 2)?;
             let saved = spaces::change(data, |s| {
-                let up = s.folder_mut(id)?.parent.clone();
-                for f in s
-                    .folders
-                    .iter_mut()
-                    .filter(|f| f.parent.as_deref() == Some(id))
-                {
-                    f.parent = up.clone();
-                }
-                s.within.retain(|_, f| match &up {
-                    Some(up) if f == id => {
-                        *f = up.clone();
-                        true
-                    }
-                    _ => f != id,
-                });
+                s.folder_mut(id)?;
+                s.within.retain(|_, f| f != id);
                 s.folders.retain(|f| f.id != id);
                 Ok(())
             })?;
             drop_gone_folders(data)?;
             saved
-        }
-        ("folder", "put") if arg(args, 2)? == "--out" => {
-            let held = chats(data, &args[3..])?;
-            spaces::change(data, |s| {
-                for (id, _) in &held {
-                    s.within.remove(id);
-                }
-                Ok(())
-            })?
-        }
-        ("folder", "put") => {
-            let (id, held) = (arg(args, 2)?, chats(data, &args[3..])?);
-            spaces::change(data, |s| {
-                let f = s.folder_mut(id)?.clone();
-                put(s, &f, &held)
-            })?
         }
         ("folder", "pulls") => {
             let id = arg(args, 2)?;
