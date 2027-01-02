@@ -8,6 +8,7 @@ pub use begun::lent;
 mod held;
 pub mod secrets;
 pub mod skill;
+pub use skill::described;
 
 pub use held::{
     Hidden, hidden, plugin_key, plugin_name, plugin_word, plugins, removed, save_plugins,
@@ -240,30 +241,6 @@ pub fn on_for<'a>(data: &Path, at: impl Into<Place<'a>>) -> Vec<Value> {
         i["path"] = json!(skill_dir(data, i));
     }
     all
-}
-
-/// The `description:` of a SKILL.md's front matter, its lines joined, a `>` or `|` block's too.
-pub fn described(text: &str) -> String {
-    let mut lines = front(text).lines();
-    let Some(first) = lines.find_map(|l| l.strip_prefix("description:")) else {
-        return String::new();
-    };
-    let first = first.trim();
-    let block = first.starts_with(['>', '|']);
-    let rest = (lines.take_while(|l| l.starts_with([' ', '\t']))).map(str::trim);
-    let all = std::iter::once(first).filter(|_| !block).chain(rest);
-    let d = all.filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-    let d = match block {
-        true => d,
-        false => d.trim_matches(['"', '\'']).to_string(),
-    };
-    match d.char_indices().nth(200) {
-        Some((end, _)) => {
-            let cut = &d[..end];
-            format!("{}…", cut.rsplit_once(' ').map_or(cut, |(whole, _)| whole))
-        }
-        None => d,
-    }
 }
 
 fn front(text: &str) -> &str {

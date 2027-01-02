@@ -25,42 +25,19 @@ pub use files::{
     question, repeat, share, stopped, under, up_to_repo, user_hooks, who,
 };
 pub use model::{
-    Access, Check, Limit, ModelInfo, Rule, Say, Who, canonical_effort_rank, family, is_free_plan,
-    map_effort, mark_superseded, sort_efforts,
+    Access, Check, Limit, ModelInfo, Rule, Say, Seed, Who, canonical_effort_rank, family,
+    is_free_plan, map_effort, mark_superseded, sort_efforts,
 };
 pub use rewind::{Cut, Failed, Landing, Rewound};
-pub use setup::{Can, Launch, Timing, base_env, cli_home, memory, probe, probe_as, setup, version};
+pub use setup::{
+    Accounts, Can, Launch, Timing, base_env, cli_home, memory, probe, probe_as, setup, version,
+};
 pub use shell::{SHELL_TOOLS, shell_step};
 
 use crate::Run;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-
-/// How a CLI keeps more than one account apart [D51]: one home folder per extra account, named by
-/// its own variable, so each login stays in its own home and nothing is copied or shared.
-pub struct Accounts {
-    /// The variable that points the CLI at a home folder.
-    pub var: &'static str,
-    /// Its default home under HOME, the computer's own login.
-    pub home: &'static str,
-    /// Folders of the main setup linked into the home of each account added in Brigadier, its
-    /// history first, so a conversation resumes on any account; made there when missing.
-    pub links: &'static [&'static str],
-    /// The user's instructions, settings, hooks and plugins there, linked where they have them;
-    /// never a credential.
-    pub shared: &'static [&'static str],
-    /// The company whose terms the warning names.
-    pub vendor: &'static str,
-    /// The word its models' names start with, which alone names none of them.
-    pub family: &'static str,
-    /// Its own sign-in and sign-out, as arguments to its binary, run with `var` set.
-    pub sign_in: &'static [&'static str],
-    pub sign_out: &'static [&'static str],
-    /// Sign-in kinds (`Check::how`) the home keeps apart; any other is refused [D51].
-    pub kinds: &'static [&'static str],
-    pub trust: Option<crate::trust::Trust>,
-}
 
 /// How a control message reaches the agent: the adapter owns the channel; the host owns the
 /// delivery and its record. A server's HTTP channel is its adapter's helper, which reads these.
@@ -458,8 +435,7 @@ pub trait Adapter: Sync {
     fn has_begins(&self, _root: &Path) -> bool {
         false
     }
-    /// Whether its CLI may hold back a plugin's start commands unsaid, so another agent's copy of
-    /// them speaks here in their place.
+    /// Whether its CLI may hold back a plugin's start commands unsaid, so another's copy speaks.
     fn yields_begins(&self) -> bool {
         false
     }
@@ -488,8 +464,6 @@ pub trait Adapter: Sync {
     }
 }
 
-/// A default job's entry: (job id, model id or family, effort, rank where lower goes first).
-pub type Seed = (&'static str, &'static str, Option<&'static str>, u8);
 pub fn all() -> [&'static dyn Adapter; 5] {
     [
         &fake::Fake,

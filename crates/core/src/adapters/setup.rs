@@ -394,3 +394,28 @@ pub fn setup(spec: &crate::Run) -> serde_json::Value {
     }
     setup
 }
+
+/// How a CLI keeps more than one account apart [D51]: one home folder per extra account, named by
+/// its own variable, so each login stays in its own home and nothing is copied or shared.
+pub struct Accounts {
+    /// The variable that points the CLI at a home folder.
+    pub var: &'static str,
+    /// Its default home under HOME, the computer's own login.
+    pub home: &'static str,
+    /// Folders of the main setup linked into the home of each account added in Brigadier, its
+    /// history first, so a conversation resumes on any account; made there when missing.
+    pub links: &'static [&'static str],
+    /// The user's instructions, settings, hooks and plugins there, linked where they have them;
+    /// never a credential.
+    pub shared: &'static [&'static str],
+    /// The company whose terms the warning names.
+    pub vendor: &'static str,
+    /// The word its models' names start with, which alone names none of them.
+    pub family: &'static str,
+    /// Its own sign-in and sign-out, as arguments to its binary, run with `var` set.
+    pub sign_in: &'static [&'static str],
+    pub sign_out: &'static [&'static str],
+    /// Sign-in kinds (`Check::how`) the home keeps apart; any other is refused [D51].
+    pub kinds: &'static [&'static str],
+    pub trust: Option<crate::trust::Trust>,
+}
