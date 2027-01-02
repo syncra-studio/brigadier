@@ -23,6 +23,30 @@ pub fn text(run: Option<&Run>, name: &str, path: &Path, args: &str) -> Option<St
     ))
 }
 
+/// The `description:` of a SKILL.md's front matter, its lines joined, a `>` or `|` block's too.
+pub fn described(text: &str) -> String {
+    let mut lines = split(text).0.lines();
+    let Some(first) = lines.find_map(|l| l.strip_prefix("description:")) else {
+        return String::new();
+    };
+    let first = first.trim();
+    let block = first.starts_with(['>', '|']);
+    let rest = (lines.take_while(|l| l.starts_with([' ', '\t']))).map(str::trim);
+    let all = std::iter::once(first).filter(|_| !block).chain(rest);
+    let d = all.filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    let d = match block {
+        true => d,
+        false => d.trim_matches(['"', '\'']).to_string(),
+    };
+    match d.char_indices().nth(200) {
+        Some((end, _)) => {
+            let cut = &d[..end];
+            format!("{}…", cut.rsplit_once(' ').map_or(cut, |(whole, _)| whole))
+        }
+        None => d,
+    }
+}
+
 /// The tools the skill in the file `path` says run unasked while it's followed, each as its rule:
 /// `Bash(git add *)`, `Edit`.
 pub fn tools(run: &Run, path: &Path) -> Vec<String> {

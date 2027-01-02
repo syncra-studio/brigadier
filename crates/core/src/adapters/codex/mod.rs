@@ -361,6 +361,10 @@ impl Adapter for Codex {
     fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
         control::plugins(spec)
     }
+    /// It asks again at each update of the plugin, and runs none until then.
+    fn yields_begins(&self) -> bool {
+        true
+    }
     fn user_rules(&self) -> Vec<PathBuf> {
         let home = shell_home("CODEX_HOME", ".codex");
         Vec::from_iter(control::global_rules(&|f| home.join(f)))

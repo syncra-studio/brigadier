@@ -1,7 +1,10 @@
-//! `plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> |
-//! show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]`: Settings › Plugins [D2043, D2046]. Each prints the library's
-//! items, what the agents have on this machine among them [D721], and the projects; `signin` its URL, `browse` what it found.
+//! `plugins [add '<json>' | install <id> '<scope>' [client_id] ['<agents>'] | sync | ask | set <key> '<json>' |
+//! remove|restore <key> [part] | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]`:
+//! Add-ons [D2043, D2046]. Each prints the add-ons, the library's items, what the agents have on this machine among them
+//! [D721], and the projects; `signin` its URL, `browse` what it found. A key is an add-on's (`addon:<id>`) or, for the
+//! phone, one of its items' or plugins'.
 
+mod addons;
 mod brought;
 pub(crate) use brought::off;
 mod browse;
@@ -61,7 +64,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         verb @ ("add" | "install") => {
             let added = match verb {
                 "add" => add(data, json(2)?),
-                _ => catalog::install(data, arg(2), json(3)?, arg(4)),
+                _ => {
+                    let agents = if arg(5).is_empty() {
+                        Value::Null
+                    } else {
+                        json(5)?
+                    };
+                    catalog::install(data, arg(2), json(3)?, arg(4), agents)
+                }
             };
             let _ = std::fs::remove_dir_all(browse::incoming(data));
             let mut page = list(data);
@@ -69,10 +79,19 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             return Ok(page);
         }
         "set" => set(data, arg(2), json(3)?)?,
-        "remove" => remove(data, arg(2))?,
+        "remove" => {
+            remove(data, arg(2), arg(3))?;
+            // Once Undo is over; one this misses ends at the next `sync`.
+            let data = data.to_path_buf();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(addons::UNDO_MS));
+                addons::purge(&data);
+            });
+        }
+        "restore" => addons::restore(data, arg(2), arg(3))?,
         _ => {
             return Err(io::Error::other(
-                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
+                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] ['<agents>'] | sync | ask | set <key> '<json>' | remove|restore <key> [part] | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
             ));
         }
     }
@@ -84,6 +103,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 pub fn sync(data: &Path) {
     let data = data.to_path_buf();
     std::thread::spawn(move || {
+        addons::purge(&data);
         {
             let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
             // A failure leaves the library as it was.
@@ -120,59 +140,52 @@ fn str(v: &Value) -> &str {
 }
 
 fn list(data: &Path) -> Value {
-    let items = library::items(data);
+    let items = addons::items(data);
     let all = projects::list(data).unwrap_or_default();
     let agents: Vec<_> = crate::setup::available().into_iter().collect();
     let projects: Vec<Value> = (all.iter())
         .map(|p| json!({"id": p.id, "name": p.name}))
         .collect();
-    // A project's folder is read only once trusted, as the "/" menu's [D2098].
-    let folders: Vec<PathBuf> = (all.iter())
-        .filter(|p| p.trusted == Some(true))
-        .flat_map(folders_of)
-        .collect();
-    // Each agent's own copies at home, or in a project's folder [D2098].
-    let mut own: Vec<Value> = vec![];
-    for a in &agents {
-        for f in folders.iter().map(|f| Some(f.as_path())).chain([None]) {
-            let skills = a.fixed_commands(f, None).into_iter();
-            own.extend(skills.filter(|k| k["kind"] == "skill"));
-        }
-    }
-    // A plugin's server shows inside it alone: nowhere while the user's plugins are off.
-    let hooks = brigadier_core::adapters::user_hooks();
-    let shown: Vec<Value> = (items.iter().filter(|i| hooks || !i["plugin"].is_string()))
+    let shown: Vec<Value> = (items.iter())
         .map(|i| {
             let detail = match i["kind"] == "skill" {
                 true => json!(library::skill_dir(data, i)),
                 false => library::shown(i).into(),
             };
-            // The user's own folders of it, which Remove leaves as they are.
-            let mut own_folders: Vec<&Path> = (own.iter())
-                .filter(|k| i["kind"] == "skill" && found::is(k, str(&i["name"])))
-                .flat_map(|k| [&k["path"]].into_iter().chain(k["also"].as_array().into_iter().flatten()))
-                .filter_map(|p| Path::new(str(p)).parent())
-                .collect();
-            let added = i["added_from"].as_str().map(Path::new);
-            own_folders.extend(added.filter(|f| f.join("SKILL.md").is_file()));
-            own_folders.sort();
-            own_folders.dedup();
             let key = str(&i["key"]);
             let ours = i["sign_in"] == "brigadier";
+            let on = i["on"] == true && i["off"] != true && i["removed"] != true;
             let status = match ours {
-                true if i["on"] != true => json!("off"),
+                true if !on => json!("off"),
                 true => crate::signin::status(data, key).into(),
                 false => Value::Null,
             };
             let signed_in = ours.then(|| crate::signin::signed_in(data, key));
             let icon = i["icon"].as_str().and_then(|k| browse::icon_data(data, k));
-            json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": str(&i["description"]),
-                "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
-                "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "plugin": i["plugin"].as_str().map(|key| format!("plugin:{key}")), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+            json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "detail": detail, "on": on, "removed": i["removed"],
+                "status": status, "sign_in": i.get("sign_in"), "signed_in": signed_in, "icon": icon, "repo": found::repo(i)})
         })
         .collect();
-    json!({"ok": true, "items": shown, "projects": projects, "plugins": brought::page(data), "catalog": catalog::page(&items)})
+    let agents: Vec<Value> = (agents.iter())
+        .map(|a| json!({"id": a.name(), "name": a.label()}))
+        .collect();
+    let addons = addons::page(&brought::page(data), &items, &shown, &agents);
+    // The list a chat picks from, and the catalog, are of what's there.
+    let here = |all: Vec<Value>| -> Vec<Value> {
+        all.into_iter().filter(|v| v["removed"] != true).collect()
+    };
+    let mut catalog = catalog::page(&here(items));
+    // One the user has at another address is here too.
+    for e in catalog["entries"].as_array_mut().into_iter().flatten() {
+        let has = (addons.iter()).find(|a| a["catalog"] == e["id"] && a["removed"] != true);
+        if let Some(a) = has.filter(|_| e["installed"].is_null()) {
+            let mut parts = a["parts"].as_array().into_iter().flatten();
+            let item = parts.find(|p| p["removed"] != true && p["item"].is_string());
+            e["installed"] = item.map_or(a["key"].clone(), |p| p["item"].clone());
+        }
+    }
+    json!({"ok": true, "addons": addons, "agents": agents, "items": here(shown), "projects": projects,
+        "catalog": catalog})
 }
 
 fn refuse(why: &str) -> io::Error {
@@ -194,14 +207,14 @@ fn plain(name: &str) -> io::Result<()> {
 /// name stay as they are. Answers the first one's key.
 fn add_all(data: &Path, source: &str, v: &Value) -> io::Result<String> {
     let mut first = None;
-    let held = library::saved_items(data)?;
+    let held = held(data)?;
     for folder in browse::fetch(data, source, &[], v)? {
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         if !held
             .iter()
             .any(|i| i["kind"] == "skill" && i["name"] == *name)
         {
-            let one = json!({"kind": "skill", "folder": folder, "with": source, "on": v["on"], "scope": v["scope"]});
+            let one = json!({"kind": "skill", "folder": folder, "with": source, "on": v["on"], "scope": v["scope"], "agents": v["agents"]});
             let key = add(data, one)?;
             first.get_or_insert(key);
         }
@@ -212,9 +225,10 @@ fn add_all(data: &Path, source: &str, v: &Value) -> io::Result<String> {
 /// `{kind: "skill", folder}`, or with only `source` every skill there; `{kind: "skill", source, skill}` from Browse, its folder fetched from GitHub first;
 /// `{kind: "server", name, url, client_id?}`; `{kind: "server", name, command, args, env}`, its
 /// command shown in the install dialog first. An install is on where picked, `scope` [D571 D727],
-/// all projects without one; `on: false` keeps it off. Answers the new item's key.
+/// all projects without one, for `agents`, every one without; `on: false` keeps it off. Answers the new item's key.
 fn add(data: &Path, mut v: Value) -> io::Result<String> {
     let (on, scope) = (v["on"] != false, v["scope"].clone());
+    let agents = addons::agents_of(&v["agents"])?;
     let icon_key = v["icon_key"]
         .as_str()
         .filter(|k| browse::icon_data(data, k).is_some())
@@ -247,8 +261,14 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
     let name = name.unwrap_or_default();
     plain(&name)?;
     let key = format!("{}:{name}", if skill { "skill" } else { "server" });
-    if items.iter().any(|i| i["key"] == *key) {
+    if held(data)?.iter().any(|i| i["key"] == *key) {
         return Err(refuse(&format!("The library already has {name}.")));
+    }
+    // One removed before gives way to this one, with its sign-in and the keys it had.
+    if items.iter().any(|i| i["key"] == *key) {
+        crate::signin::replaced(data, &key);
+        forget(data, &key, &name)?;
+        items.retain(|i| i["key"] != *key);
     }
     let mut item = json!({"key": key, "kind": if skill { "skill" } else { "server" }, "name": name,
         "on": on, "scope": {"all": true}});
@@ -260,7 +280,10 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         item["icon"] = icon.into();
     }
     if !scope.is_null() {
-        item["scope"] = scope_of(&scope)?;
+        item["scope"] = addons::scope_of(&scope)?;
+    }
+    if !agents.is_null() {
+        item["agents"] = agents;
     }
     if skill {
         // A linked skill's own folder, so the copy outlives the link.
@@ -269,10 +292,6 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         let text = std::fs::read_to_string(from.join("SKILL.md"))
             .map_err(|_| refuse("That folder has no SKILL.md."))?;
         item["description"] = library::described(&text).into();
-        // The user's folder it's copied from; one fetched from Browse isn't theirs.
-        if !Path::new(str(&v["folder"])).starts_with(browse::incoming(data)) {
-            item["added_from"] = v["folder"].clone();
-        }
         let to = library::dir(data).join("skills");
         std::fs::create_dir_all(&to)?;
         // An earlier add's leftover, never listed.
@@ -344,6 +363,12 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
     Ok(key)
 }
 
+/// The items the library has, to be added to: those removed aren't in the way.
+fn held(data: &Path) -> io::Result<Vec<Value>> {
+    library::saved_items(data)?;
+    Ok(library::items(data))
+}
+
 /// Whether `key` names this item: its own, or `skillset:<id>` for each skill that came with `id`,
 /// or that was found in set `id` [D720].
 fn is(i: &Value, key: &str) -> bool {
@@ -352,46 +377,39 @@ fn is(i: &Value, key: &str) -> bool {
         || set.is_some_and(|w| i["kind"] == "skill" && (i["with"] == w || i["set"] == w))
 }
 
-/// `{all: true}` or `{projects: [<id>]}`.
-fn scope_of(s: &Value) -> io::Result<Value> {
-    match s {
-        s if s["all"] == true => Ok(json!({"all": true})),
-        s if s["projects"]
-            .as_array()
-            .is_some_and(|p| p.iter().all(Value::is_string)) =>
-        {
-            Ok(json!({"projects": s["projects"]}))
-        }
-        _ => Err(refuse(
-            "A scope is {\"all\": true} or {\"projects\": [ids]}.",
-        )),
-    }
-}
-
-/// `{on?, scope?: {all: true} | {projects: [<id>]}}`; `skillset:<id>` is every skill that came with
-/// the catalog's `id` [D580]; `plugin:<key>` an agent's plugin, whole.
+/// `{on?, scope?: {all: true} | {projects: [<id>]}, agents?: [<id>] | null}`; `skillset:<id>` is
+/// every skill that came with the catalog's `id` [D580]; an add-on's, an agent's plugin's or a
+/// plugin's server's key is the whole add-on.
 fn set(data: &Path, key: &str, v: Value) -> io::Result<()> {
-    if let Some(key) = key.strip_prefix("plugin:") {
-        return brought::set(data, key, &v);
-    }
     let mut items = library::saved_items(data)?;
+    let whole = key.starts_with("addon:") || key.starts_with("plugin:");
+    if whole || (items.iter()).any(|i| i["key"] == key && i["plugin"].is_string()) {
+        return addons::set(data, key, &v);
+    }
     let these: Vec<&mut Value> = items.iter_mut().filter(|i| is(i, key)).collect();
     if these.is_empty() {
         return Err(refuse("That item is no longer in the library."));
     }
     let scope = match v["scope"].is_null() {
         true => None,
-        false => Some(scope_of(&v["scope"])?),
+        false => Some(addons::scope_of(&v["scope"])?),
     };
+    let agents = v.get("agents").map(addons::agents_of).transpose()?;
     let keys: Vec<String> = these.iter().map(|i| str(&i["key"]).to_string()).collect();
     for item in these {
         if let Some(on) = v["on"].as_bool() {
             item["on"] = on.into();
             found::chose(item, "on");
+            if on && item["off"] == true {
+                item["off"] = false.into();
+                found::chose(item, "off");
+            }
         }
-        if let Some(scope) = &scope {
-            item["scope"] = scope.clone();
-            found::chose(item, "scope");
+        for (field, to) in [("scope", &scope), ("agents", &agents)] {
+            if let Some(to) = to {
+                item[field] = to.clone();
+                found::chose(item, field);
+            }
         }
     }
     library::save(data, &items)?;
@@ -402,57 +420,25 @@ fn set(data: &Path, key: &str, v: Value) -> io::Result<()> {
     Ok(())
 }
 
-fn remove(data: &Path, key: &str) -> io::Result<()> {
-    let mut items = library::saved_items(data)?;
-    let Some(at) = items.iter().position(|i| i["key"] == key) else {
+/// `remove <add-on> [part]`; an item's own key takes it out alone, a service's its skills too
+/// [D572], and a plugin's key the whole add-on.
+fn remove(data: &Path, key: &str, part: &str) -> io::Result<()> {
+    if key.starts_with("addon:") || key.starts_with("plugin:") {
+        let part = Some(part.to_string()).filter(|p| !p.is_empty());
+        return addons::remove(data, key, part.as_slice());
+    }
+    let items = library::items(data);
+    let Some(item) = items.iter().find(|i| i["key"] == key) else {
         return Ok(());
     };
-    if items[at]["kind"] == "skill" {
-        return remove_skill(data, items, at);
-    }
-    // It follows the agent's settings [D721].
-    if let Some(from) = items[at]["from"].as_str() {
-        return Err(refuse(&format!(
-            "{from}: remove it there, or switch it off here."
-        )));
-    }
-    // Signed out first, its grant revoked where the server offers that.
-    if items[at]["url"].is_string() {
-        crate::signin::run(data, &["signout", key]);
-    }
-    // A service's skills go with it [D572].
-    let with = catalog::id(&items[at]);
-    let server = items[at]["kind"] == "server" && !with.is_null();
-    let gone = |i: &Value| i["key"] == key || (server && i["kind"] == "skill" && i["with"] == with);
-    // Their folders and secrets first, so a failed cleanup stays listed to retry.
-    for i in items.iter().filter(|i| gone(i)) {
-        forget(data, str(&i["key"]), str(&i["name"]))?;
-    }
-    items.retain(|i| !gone(i));
-    library::save(data, &items)
-}
-
-/// A skill's Remove: Brigadier's own copy is deleted, the user's folders never are. Its key is kept
-/// as removed first, so `found::sync` leaves out any found by its name until it's added again.
-fn remove_skill(data: &Path, mut items: Vec<Value>, at: usize) -> io::Result<()> {
-    let item = items.remove(at);
-    let key = str(&item["key"]);
-    let mut gone = library::saved_removed(data)?;
-    // `found::sync` below reads them too: failing there, the skill would be gone already.
-    library::switches(data)?;
-    projects::list(data)?;
-    if !gone.iter().any(|k| k == key) {
-        gone.push(key.into());
-        library::save_removed(data, &gone)?;
-    }
-    // Failing, the old word stays unused: a removed key is never found, and `add` clears it.
-    let _ = found::forget(data, &[key]);
-    if item["found"].is_null() {
-        forget(data, key, str(&item["name"]))?;
-    }
-    library::save(data, &items)?;
-    // Those left of its set are grouped again [D720].
-    found::sync(data)
+    let with = catalog::id(item);
+    let server = item["kind"] == "server" && !with.is_null();
+    let gone =
+        |i: &&Value| i["key"] == key || (server && i["kind"] == "skill" && i["with"] == with);
+    let parts: Vec<String> = (items.iter().filter(gone))
+        .map(|i| str(&i["key"]).to_string())
+        .collect();
+    addons::remove(data, key, &parts)
 }
 
 /// Its skill folder and its secrets; the Keychain item goes with the last [D2043].

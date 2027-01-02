@@ -3,13 +3,12 @@ import { flushSync } from "react-dom";
 const root = document.documentElement;
 let running = 0;
 
-/** Names the rows seen whole, so only those glide: one cut by the page's edge or its search would be drawn over them. */
+/** Names the rows seen whole, so only those glide: one cut by the page's edge would be drawn over it. */
 function name() {
   for (const row of document.querySelectorAll<HTMLElement>("[data-row]")) {
-    const page = row.closest("[data-rows]");
     const at = row.getBoundingClientRect();
-    const top = page?.querySelector("[data-search]")?.getBoundingClientRect().bottom ?? 0;
-    if (page && at.top >= top && at.bottom <= page.getBoundingClientRect().bottom) row.dataset.glides = `row-${row.dataset.row!.replace(/[^\w-]/g, "-")}`;
+    const edge = row.closest("[data-rows]")?.getBoundingClientRect();
+    if (edge && at.top >= edge.top && at.bottom <= edge.bottom) row.dataset.glides = `row-${row.dataset.row!.replace(/[^\w-]/g, "-")}`;
     else delete row.dataset.glides;
   }
 }

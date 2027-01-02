@@ -10,7 +10,7 @@ import { failure } from "../../../shared/session/run";
 import { ask } from "../daemon";
 
 /**
- * A chat's `/mcp`: its MCP servers, each with the connection the chat uses, as Plugins lists a server's
+ * A chat's `/mcp`: its MCP servers, each with the connection the chat uses, as Add-ons lists a server's
  * connections: agent · profile, then host · source [D54, item 904]. Asked each time it opens.
  */
 export function ServersDialog({ owner, open, onClose }: { owner: string; open: boolean; onClose: () => void }) {

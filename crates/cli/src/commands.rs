@@ -107,7 +107,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     crate::plugins::sync_now(data);
     // The user's skills removed or not on for the project, whichever agent lists them; Brigadier's
     // own controls, whose CLI text never goes; servers, which are `/mcp`'s, not rows [D54].
-    let hidden = core::library::hidden(data, project.as_deref());
+    let at = core::library::Place {
+        project: project.as_deref(),
+        agent: Some(&backend),
+    };
+    let hidden = core::library::hidden(data, at);
     if let Some(l) = commands.as_array_mut() {
         l.retain(|each| {
             let name = each["name"].as_str().unwrap_or("");
@@ -117,8 +121,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // The library's skills on for the project, at once, before any CLI ran, under their own
     // heading [D409, D6]; then its servers, each with its sign-in as last known, never a slow
     // check [D58].
-    let reads = (run.as_ref()).map_or_else(Vec::new, |run| core::library::skills(run));
-    for i in core::library::on_for(data, project.as_deref()) {
+    let reads = (run.as_ref()).map_or_else(Vec::new, |run| core::library::skills(run, &backend));
+    for i in core::library::on_for(data, at) {
         let Some(l) = commands.as_array_mut() else {
             break;
         };
@@ -338,7 +342,11 @@ pub(crate) fn others_own(
         })
     });
     // The library's skills on for the project are the chat's own too, listed by its CLI or not yet.
-    let library = core::library::on_for(data, project);
+    let at = core::library::Place {
+        project,
+        agent: Some(me),
+    };
+    let library = core::library::on_for(data, at);
     if mine.is_none_or(|l| has(&l))
         || library
             .iter()

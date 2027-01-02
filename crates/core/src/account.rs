@@ -323,6 +323,7 @@ pub fn as_run(spec: impl Into<Ready>, f: &Fold, backend: &str, account: Option<&
     let spec = &spec.into();
     // Its account is set just below, from the log's.
     let mut run = Run::own_login(spec);
+    run.backend = backend.into();
     // A session saved as "pty" launches as chat like any other [D293, D295].
     run.mode = "pipe".into();
     let id = account.or_else(|| f.accounts.get(backend).map(String::as_str));

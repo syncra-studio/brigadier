@@ -7,6 +7,7 @@ import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
 import { Globe, Mcp, PullRequestOpen, ToolsSkills } from "../icons";
+import { Shapes } from "../icons/pins";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
@@ -66,7 +67,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   const spaces = useSpaces();
   const { schedules } = useScheduled();
   const agents = useAgents().list ?? [];
-  const { mods, items } = useExtensionNames();
+  const { mods, addons } = useExtensionNames();
   const mockupsOn = isModOn(mods, "mockups");
   const notes = useNotes(["", ...projects.map((each) => each.id)], "").rows ?? [];
   useBrowserPages();
@@ -114,7 +115,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     return { id: `pr:${url}`, title: title ? `${title} ${number}` : name, also: `${name} pull request pr`, icon: <PullRequestOpen />, place: "Pull request", typed: true, run: () => openPrInPeek(url) };
   };
 
-  const extension = (id: string, title: string, icon: ReactNode, also: string): Place => ({ id: `extension:${id}`, title, also, icon, place: "Plugins", typed: true, run: () => openExtensions({ detail: id }) });
+  const extension = (id: string, title: string, icon: ReactNode, also: string): Place => ({ id: `extension:${id}`, title, also, icon, place: "Add-ons", typed: true, run: () => openExtensions({ detail: id }) });
   const skill = <NavBadge icon={ToolsSkills} tone="bg-group-orange" />;
   const server = <NavBadge icon={Mcp} tone="bg-group-purple" />;
 
@@ -131,7 +132,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         { id: `project:${project.id}`, title: `${project.name} settings`, also: "project settings space folder remove", icon: badge(project), place: "Project", typed: project !== front, run: () => openProject(project.id) },
         ...PROJECT_SETTINGS.map(([field, title, also]) => ({ id: `project:${project.id}:${field}`, title, also: `project settings ${also}`, icon: badge(project), place: project.name, typed: true, run: () => openProject(project.id, field) })),
       ]),
-    // Plugins is listed with the app's pages, its filters with its plugins.
+    // Add-ons is listed with the app's pages, its filters with its add-ons.
     ...SETTINGS_PAGES.filter(({ id }) => id !== "plugins").map(({ id, label, formerly, icon, tone }) => ({
       id: `settings:${id}`,
       title: id === "general" ? "Settings" : label,
@@ -176,11 +177,11 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
       };
     }),
     ...(schedules ?? []).filter((each) => !each.archived).map((each) => ({ id: `schedule:${each.id}`, title: each.name, also: "schedule", icon: <PAGES.scheduled.icon className={PAGES.scheduled.ink} />, place: "Scheduled", typed: true, run: () => openScheduled(each.id) })),
-    { id: "extensions:skills", title: PLUGINS_ROWS.skill.label, also: "plugins extensions", icon: skill, place: "Plugins", typed: true, run: () => openExtensions({ show: "skill" }) },
-    { id: "extensions:servers", title: PLUGINS_ROWS.server.label, also: "plugins extensions", icon: server, place: "Plugins", typed: true, run: () => openExtensions({ show: "server" }) },
-    { id: "extensions:browse", title: "Browse plugins", also: "add install catalog extensions", icon: <NavBadge icon={Globe} tone="bg-group-teal" />, place: "Plugins", typed: true, run: () => openExtensions("browse") },
+    { id: "extensions:skills", title: PLUGINS_ROWS.skill.label, also: "plugins extensions", icon: skill, place: "Add-ons", typed: true, run: () => openExtensions({ show: "skill" }) },
+    { id: "extensions:servers", title: PLUGINS_ROWS.server.label, also: "plugins extensions", icon: server, place: "Add-ons", typed: true, run: () => openExtensions({ show: "server" }) },
+    { id: "extensions:browse", title: "Browse add-ons", also: "add install catalog extensions", icon: <NavBadge icon={Globe} tone="bg-group-teal" />, place: "Add-ons", typed: true, run: () => openExtensions("browse") },
     ...mods.map((mod) => extension(`mod:${mod.id}`, mod.name, <NavBadge {...modStyle(mod.id)} />, "extension")),
-    ...items.map((item) => extension(item.key, item.name, item.kind === "skill" ? skill : server, item.kind === "skill" ? "skill" : "server mcp")),
+    ...addons.map((each) => extension(each.key, each.name, each.kind === "skill" ? skill : each.kind === "server" ? server : <NavBadge icon={Shapes} tone="bg-group-orange" />, each.kind === "server" ? "server mcp" : each.kind)),
     ...tabs,
     ...pulls.map(pull),
   ];

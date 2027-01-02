@@ -179,7 +179,7 @@ export const CONFIGURATION_WORDS = {
   },
   account_connectors: {
     label: "Connectors from your agent accounts",
-    description: "Every agent can use the connectors, like mail or files, from the accounts your agents are signed in to. Your servers in Plugins work either way. A chat already running may need its agent to start again.",
+    description: "Every agent can use the connectors, like mail or files, from the accounts your agents are signed in to. Your servers in Add-ons work either way. A chat already running may need its agent to start again.",
     section: "What agents start with",
   },
 } as const;

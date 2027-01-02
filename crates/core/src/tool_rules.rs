@@ -23,10 +23,9 @@ impl Caller {
         let backend = crate::rebirth::next(spec, &f);
         let agent = adapters::get(backend).ok_or_else(|| io::Error::other("no such agent"))?;
         let mut run = crate::as_run(spec, &f, backend, None);
-        run.backend = backend.into();
         let level = crate::level(spec, agent, projects::held(data, spec));
         run.level = level.ok().flatten().map(String::from);
-        let main = projects::config_folder(data, library::scope(spec));
+        let main = projects::config_folder(data, library::scope(spec).project);
         let main = agent.mcp_servers(&run, &main);
         // A worktree's own settings come first, as its branch may have changed them.
         let here = match projects::trusted(data, spec) {

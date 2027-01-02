@@ -38,8 +38,9 @@ const PHASE_BEGAN = 1;
 const PHASE_CHANGED = 4;
 const PHASE_ENDED = 8;
 const PHASE_CANCELLED = 16;
-/** Where the app's own swipe goes: the main area. */
+/** Where the app's own swipe goes: the main area, and the sidebar while Settings' list stands in it, else its own swipe changes space. */
 const SWIPED = ".content-card";
+const SETTINGS_LIST = '[data-slot="sidebar-panel"]:has(nav[aria-label="Settings"])';
 /** What a two finger scroll moves every way itself, or has its own swipe: a web page, the tab strip, the Mockups tab, a device's screen. */
 const MOVES = 'webview, .brigadier-agent-frame, .session-tab-list, .board-stage, [data-pane="device"]';
 /** What's under the pointer inside `top`'s shadow root, where a diff's code scrolls, or `top`. */
@@ -140,7 +141,7 @@ export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: str
     });
     // Back with the fingers moving right, Forward moving left, as in browsers: the same step over the chat and over a
     // tab's page. The arrow shows only where there's somewhere to go [D3110 D926 D927].
-    // Only a fresh trackpad gesture over the chat, not the sidebar, a mouse or a flick's coasting, with macOS's swiping between
+    // Only a fresh trackpad gesture over the chat or Settings' list, not the sidebar's chats, a mouse or a flick's coasting, with macOS's swiping between
     // pages on. `side` is set once it's a swipe, and kept; `way` is the one last looked at for something that scrolls there,
     // which has the gesture to its end.
     let swipe: { at: Element; over: Element; dx: number; dy: number; way: -1 | 1 | 0; side: -1 | 1 | 0; off: boolean } | null = null;
@@ -150,7 +151,7 @@ export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: str
       if (phase & PHASE_BEGAN) {
         if (swipe?.side) release();
         const top = document.elementFromPoint(x, y);
-        const over = top?.closest(SWIPED);
+        const over = top?.closest(SWIPED) ?? (top?.closest(SETTINGS_LIST) && document.querySelector(SWIPED));
         swipe = pages && top && over && !top.closest(MOVES) && !trailBlocked() ? { at: within(top, x, y), over, dx: 0, dy: 0, way: 0, side: 0, off: false } : null;
       }
       if (!swipe || swipe.off) return;

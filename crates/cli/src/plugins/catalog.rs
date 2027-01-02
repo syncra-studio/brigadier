@@ -34,7 +34,7 @@ fn address(v: &Value) -> Option<String> {
     ))
 }
 
-/// A library item's name as the catalog and Settings › Plugins show it: "Slack" for `slack`.
+/// A library item's name as the catalog and Add-ons show it: "Slack" for `slack`.
 pub(crate) fn label(item: &Value) -> String {
     let name = entry(item).map_or(&item["name"], |e| &e["name"]);
     name.as_str().unwrap_or("").to_string()
@@ -43,6 +43,11 @@ pub(crate) fn label(item: &Value) -> String {
 /// The catalog's entry a library item is, if any.
 pub(crate) fn entry(item: &Value) -> Option<&'static Value> {
     entries().find(|e| is(item, e))
+}
+
+/// The entry of this id, if any.
+pub(super) fn by_id(id: &Value) -> Option<&'static Value> {
+    entries().find(|e| e["id"] == *id)
 }
 
 /// Whether a library item is this entry: a server at its address, a skill of its name.
@@ -66,7 +71,7 @@ pub(super) fn id(item: &Value) -> Value {
     }
 }
 
-/// What a card draws a library item's or an entry's own logo from, as Settings › Plugins does.
+/// What a card draws a library item's or an entry's own logo from, as Add-ons does.
 // shortcut: the icon goes whole into the card's note; keep its key alone if logs grow by it.
 pub(crate) fn mark(data: &Path, item: &Value) -> Value {
     let logo = match item["id"].is_string() {
@@ -99,18 +104,24 @@ pub(super) fn page(items: &[Value]) -> Value {
     c
 }
 
-/// Adds entry `id`, on in `scope`: a skill fetched from its repo; a service's server, then its
+/// Adds entry `id`, on in `scope` for `agents`: a skill fetched from its repo; a service's server, then its
 /// skills (all fetched first, so one that can't be leaves nothing added), each `with` it; skills
 /// the library already holds by name and an existing matching server are kept as they are, so a
 /// partial install can be retried; one that signs in only through the user's own app takes its
 /// `client` id [D591]. Answers the server's or skill's key.
-pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::Result<String> {
+pub(super) fn install(
+    data: &Path,
+    id: &str,
+    scope: Value,
+    client: &str,
+    agents: Value,
+) -> io::Result<String> {
     let e = (entries().find(|e| e["id"] == id))
         .ok_or_else(|| refuse("Brigadier doesn't offer that one."))?;
-    let scope = super::scope_of(&scope)?;
+    let scope = super::addons::scope_of(&scope)?;
     let client = client.trim();
     let pick = |mut v: Value| {
-        (v["on"], v["scope"]) = (true.into(), scope.clone());
+        (v["on"], v["scope"], v["agents"]) = (true.into(), scope.clone(), agents.clone());
         v
     };
     if e["kind"] == "skill" {
@@ -119,7 +130,7 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
             pick(json!({"source": e["source"], "skill": e["skill"]})),
         );
     }
-    let held = library::saved_items(data)?;
+    let held = super::held(data)?;
     if e["app"].is_object()
         && client.is_empty()
         && !held.iter().any(|i| is(i, e) && i["client_id"].is_string())
@@ -148,7 +159,7 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
         (Some(server), _) => str(&server["key"]).to_string(),
         (None, Some(server)) => {
             let key = str(&server["key"]).to_string();
-            let mut items = held.clone();
+            let mut items = library::saved_items(data)?;
             for i in items.iter_mut().filter(|i| i["key"] == key.as_str()) {
                 (i["client_id"], i["sign_in"]) = (client.trim().into(), "brigadier".into());
                 // The user's own now: no agent's listing removes it on a sync.

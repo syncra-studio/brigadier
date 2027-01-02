@@ -2,7 +2,7 @@
 // them, from the desktop's own icon files [D98, D99].
 import { SvgXml } from "react-native-svg";
 import { ArrowCurvedRight, Chat, CodeSquareSlash, Desktop, File, Folder, Globe, Mcp, StickyNote, ToolsSkills } from "../../../app/ui/src/icons";
-import { Plugin } from "../../../app/ui/src/icons/settings";
+import { Shapes } from "../../../app/ui/src/icons/pins";
 import { Grid, ImageSquare, Search } from "../../../app/ui/src/icons/tab";
 import { RobotHead, Terminal, Tools } from "../../../app/ui/src/icons/thread";
 import { TeamGlyph, WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
@@ -51,7 +51,7 @@ export function SectionSymbol({ id }: { id: string }) {
   return <Icon width={20} height={20} color={id === "note" ? color.warning : (COMMAND_TONES[id as Command["kind"]] ?? color.mutedForeground)} />;
 }
 
-const MENTION_ICONS: Partial<Record<Mention["type"], typeof File>> = { chat: Chat, tab: Globe, plugin: Plugin, folder: Folder, note: StickyNote };
+const MENTION_ICONS: Partial<Record<Mention["type"], typeof File>> = { chat: Chat, tab: Globe, plugin: Shapes, folder: Folder, note: StickyNote };
 /** A mention row's icon at iOS's size: a worker's own glyph, else its kind's (a chat, a tab, a note, a plugin, a folder or a file), a note's orange. */
 export function MentionSymbol({ item, size = 20 }: { item: Mention; size?: number }) {
   if (item.type === "worker" || item.type === "direct") return <WorkerGlyph id={item.id} />;

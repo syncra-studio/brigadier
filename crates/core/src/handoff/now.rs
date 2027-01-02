@@ -128,8 +128,9 @@ fn render_full(
         .map(|(i, _)| i);
 
     // (b) Decisions, rules, card answers, kept lines, user wishes & worker brief — NEVER cut/dropped.
+    let agent = to.map_or_else(|| crate::rebirth::backend(spec, f), |(t, _)| t.backend);
     let (dec_body, dec_whole_ats, dec_present_ats) = decisions_all(spec, &p);
-    let skill_block = skills::section(spec, &p);
+    let skill_block = skills::section(spec, agent, &p);
     let sec_b = format!(
         "## Decisions, rules, answers & kept lines\n{}{skill_block}",
         dec_body.trim_start_matches('\n')

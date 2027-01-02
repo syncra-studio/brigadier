@@ -7,16 +7,15 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
 import { Radio, RadioGroup } from "../components/radio";
-import { Segmented } from "../components/segmented";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { DotsHorizontal, Folder, Plus, Spinner, X } from "../icons";
 import { DeviceCode } from "../onboarding/agents";
 import { errorText } from "../onboarding/api";
 import { BrigadierMark } from "../onboarding/mark";
-import type { Device, Item, PluginActions, Scope } from "./plugins";
+import type { Device, PluginActions, Scope } from "./plugins";
 import { type App, OwnApp } from "./plugins-app";
 import { PluginMark } from "./plugins-marks";
-import type { Repo } from "./plugins-things";
+import { isAddress, type Own, type Repo } from "./plugins-things";
 
 /** What Add sends Rust: a skill's folder, a server at an address, or a command this computer runs [D2046]; on where picked [D727]. */
 export type Draft =
@@ -26,9 +25,7 @@ export type Draft =
   | { kind: "server"; name: string; url: string; headers?: Record<string, string>; icon_key?: string }
   | { kind: "server"; name: string; command: string; args: string[]; env: Record<string, string>; icon_key?: string };
 
-const KIND_LABEL = { server: "MCP server", skill: "Skill" } as const;
-
-/** The Plugins dialogs' shell, the old app's: the project dialog's width, a title with its close, a line. */
+/** The add-on dialogs' shell: the project dialog's width, a title with its close, a line. */
 function PluginDialog({ onClose, title, description, slot, children }: { onClose: () => void; title: string; description: ReactNode; slot: string; children: ReactNode }) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -52,7 +49,7 @@ function PluginDialog({ onClose, title, description, slot, children }: { onClose
 const VAULT = window.brigadier?.platform === "darwin" ? "Brigadier's Keychain item" : "your system's secure storage";
 
 /** One env value or header: its name, and its value hidden as it's typed. Values go to the system's secure storage, names to the library. */
-type ValueRow = { id: number; name: string; value: string };
+export type ValueRow = { id: number; name: string; value: string };
 /** The Add form as filled so far. */
 type AddForm = { kind: "skill" | "server"; remote: boolean; name: string; url: string; command: string; values: ValueRow[]; folder: string | null; from?: Repo; icon_key?: string };
 type Step = "form" | "install";
@@ -74,35 +71,39 @@ export function draftOf(part: Partial<AddForm>): Draft {
   return { kind: "server", name: form.name.trim(), command, args, env, ...icon };
 }
 
+/** The draft for what was pasted. */
+export function ownDraft(own: Own): Draft {
+  if (own.repo) return draftOf({ kind: "skill", from: own.repo });
+  if (own.kind === "skill") return draftOf({ kind: "skill", folder: own.text });
+  return draftOf({ kind: "server", remote: isAddress(own.text), name: own.name, url: own.text, command: own.text });
+}
+
 /**
- * Add: a skill's folder, or an MCP server by its command or its address; then Browse's own install
- * dialog, where it's on [D571 D726], which installs it on there [D727]. A local command is shown there, as it runs at
- * each session's start. `onAdd` answers the key to sign in to, or null.
+ * Add a server from the open lists: the values it asks for, then the install dialog, where it's on [D571 D726 D727]. A
+ * local command is shown there, as it runs at each session's start. `onAdd` answers the key to sign in to, or null.
  */
 export function AddDialog({
   projects,
-  pickFolder,
   onAdd,
   actions,
   onClose,
   first,
+  scope,
 }: {
   projects: { id: string; name: string }[];
-  pickFolder: () => Promise<string | null>;
   onAdd: (draft: Draft & { on: true; scope: Scope }) => Promise<string | null>;
   actions: Pick<PluginActions, "signIn" | "cancel">;
   onClose: () => void;
-  first?: AddFirst;
+  first: AddFirst;
+  /** Where it's on, as picked before this opened. */
+  scope?: Scope;
 }) {
   const id = useId();
-  const [form, setForm] = useState<AddForm>({ ...EMPTY, ...first?.form });
-  const [step, setStep] = useState<Step>(first?.step ?? "form");
-  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<AddForm>({ ...EMPTY, ...first.form });
+  const [step, setStep] = useState<Step>(first.step ?? "form");
   const edit = (change: Partial<AddForm>) => setForm((now) => ({ ...now, ...change }));
-  const local = form.kind === "server" && !form.remote;
-  const ready = form.kind === "skill" ? Boolean(form.folder) : Boolean(form.name.trim() && (form.remote ? form.url.trim() : form.command.trim()));
-  const choose = () => pickFolder().then((folder) => folder && edit({ folder }), (cause: unknown) => setError(errorText(cause)));
-  const shownName = form.kind === "skill" ? (form.from?.skill ?? form.folder?.split(/[\\/]/).filter(Boolean).pop() ?? "skill") : form.name.trim();
+  const local = !form.remote;
+  const ready = Boolean(form.name.trim() && (local ? form.command : form.url).trim());
 
   if (step === "install") {
     const draft = draftOf(form);
@@ -111,14 +112,15 @@ export function AddDialog({
       ? `Your agents start ${form.command.trim()} on this computer, with your permissions, in the projects you pick.${names.length ? ` With ${names.join(", ")} set; their values stay in ${VAULT}.` : ""}`
       : "Every agent gets it, in the projects you pick.";
     // Its maker's mark only from its own address, command or package: anyone can name a server "linear" [D437].
-    const mark = first?.mark ?? { detail: form.kind === "skill" ? "" : form.remote ? form.url : form.command };
+    const mark = first.mark ?? { detail: local ? form.command : form.url };
     return (
       <InstallDialog
-        name={shownName}
+        name={form.name.trim()}
         mark={<PluginMark item={{ kind: form.kind, name: "", ...mark }} exact large />}
         line={line}
         projects={projects}
-        install={(scope) => onAdd({ ...draft, on: true, scope })}
+        scope={scope}
+        install={(to) => onAdd({ ...draft, on: true, scope: to })}
         actions={actions}
         onClose={onClose}
       />
@@ -128,49 +130,13 @@ export function AddDialog({
   return (
     <PluginDialog slot="add" onClose={onClose} title="Add to your library" description="Every agent can use it, in all your projects or only some.">
       <div className="flex flex-col gap-4">
-        <Segmented
-          label="Kind"
-          value={form.kind}
-          options={[
-            { value: "skill", label: KIND_LABEL.skill },
-            { value: "server", label: KIND_LABEL.server },
-          ]}
-          onChange={(kind) => edit({ kind })}
-        />
-        {form.kind === "skill" ? (
-          <div className="flex items-center gap-3">
-            <span className="min-w-0 flex-1 truncate font-mono text-xs text-quiet-foreground">{form.folder ?? "A folder with a SKILL.md in it"}</span>
-            <Button variant="soft" size="sm" onClick={() => void choose()}>
-              Choose folder…
-            </Button>
-          </div>
-        ) : (
-          <>
-            <Segmented
-              label="Where it runs"
-              value={form.remote ? "remote" : "local"}
-              options={[
-                { value: "local", label: "On this computer" },
-                { value: "remote", label: "At an address" },
-              ]}
-              onChange={(where) => edit({ remote: where === "remote" })}
-            />
-            <Field id={`${id}-name`} label="Name">
-              <Input id={`${id}-name`} value={form.name} placeholder="linear" onChange={(event) => edit({ name: event.target.value })} className="h-8 font-mono text-xs" />
-            </Field>
-            {form.remote ? (
-              <Field id={`${id}-url`} label="Address">
-                <Input id={`${id}-url`} value={form.url} placeholder="https://mcp.example.com/mcp" onChange={(event) => edit({ url: event.target.value })} className="h-8 font-mono text-xs" />
-              </Field>
-            ) : (
-              <Field id={`${id}-command`} label="Command">
-                <Input id={`${id}-command`} value={form.command} placeholder="npx -y @example/mcp-server" onChange={(event) => edit({ command: event.target.value })} className="h-8 font-mono text-xs" />
-              </Field>
-            )}
-            <ValueRows label={form.remote ? "Headers" : "Environment"} rows={form.values} onChange={(values) => edit({ values })} />
-          </>
-        )}
-        <ErrorLine error={error} />
+        <Field id={`${id}-name`} label="Name">
+          <Input id={`${id}-name`} value={form.name} onChange={(event) => edit({ name: event.target.value })} />
+        </Field>
+        <Field id={`${id}-line`} label={local ? "Command" : "Address"}>
+          <Input id={`${id}-line`} value={local ? form.command : form.url} onChange={(event) => edit(local ? { command: event.target.value } : { url: event.target.value })} />
+        </Field>
+        <Values label={local ? "Values" : "Headers"} one={local ? "value" : "header"} rows={form.values} onChange={(values) => edit({ values })} />
       </div>
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
@@ -184,10 +150,10 @@ export function AddDialog({
   );
 }
 
-function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+export function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-3">
-      <label htmlFor={id} className="w-24 shrink-0 text-label text-quiet-foreground">
+      <label htmlFor={id} className="w-24 shrink-0 text-sm text-muted-foreground">
         {label}
       </label>
       {children}
@@ -195,42 +161,40 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
-/** A server's headers (at an address) or environment (a command), the old app's: name = value rows, each value hidden as it's typed. */
-function ValueRows({ label, rows, onChange }: { label: "Headers" | "Environment"; rows: ValueRow[]; onChange: (rows: ValueRow[]) => void }) {
-  const one = label === "Headers" ? "header" : "value";
+/** A command's environment values or an address's headers, each value hidden as it's typed. */
+export function Values({ label, one, rows, onChange }: { label: string; one: string; rows: ValueRow[]; onChange: (rows: ValueRow[]) => void }) {
   const set = (row: ValueRow, change: Partial<ValueRow>) => onChange(rows.map((each) => (each.id === row.id ? { ...each, ...change } : each)));
   return (
     <div className="flex items-start gap-3">
-      <span className="w-24 shrink-0 pt-1.5 text-label text-quiet-foreground">{label}</span>
+      <span className="w-24 shrink-0 pt-1.5 text-sm text-muted-foreground">{label}</span>
       <div role="group" aria-label={label} className="flex min-w-0 flex-1 flex-col gap-2">
         {rows.map((row) => (
           <div key={row.id} className="flex items-center gap-2">
-            <div className="w-36 shrink-0">
-              <Input aria-label={`${label} name`} value={row.name} placeholder="Name" onChange={(event) => set(row, { name: event.target.value })} className="h-8 font-mono text-xs" />
+            <div className="w-2/5 shrink-0">
+              <Input autoFocus={!row.name} spellCheck={false} aria-label={`${label} name`} value={row.name} placeholder="Name" onChange={(event) => set(row, { name: event.target.value })} />
             </div>
-            <span aria-hidden className="text-xs text-faint-foreground">
-              =
-            </span>
             <div className="min-w-0 flex-1">
-              <Input type="password" aria-label={`${row.name.trim() || "New"} value`} value={row.value} placeholder="Value" onChange={(event) => set(row, { value: event.target.value })} className="h-8 font-mono text-xs" />
+              <Input type="password" aria-label={`${row.name.trim() || "New"} value`} value={row.value} placeholder="Value" onChange={(event) => set(row, { value: event.target.value })} />
             </div>
             <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove ${row.name.trim() || one}`} onClick={() => onChange(rows.filter((each) => each.id !== row.id))}>
-              <X />
+              <X aria-hidden />
             </Button>
           </div>
         ))}
-        <Button variant="link-blue" size="inline" className="self-start" onClick={() => onChange([...rows, { id: Math.max(-1, ...rows.map((row) => row.id)) + 1, name: "", value: "" }])}>
-          <Plus />
-          Add a {one}
-        </Button>
-        <p className="text-xs text-faint-foreground">Values stay in {VAULT}; the library keeps only their names.</p>
+        <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
+          <Button variant="soft" size="sm" onClick={() => onChange([...rows, { id: Date.now(), name: "", value: "" }])}>
+            <Plus aria-hidden />
+            Add a {one}
+          </Button>
+          <span className="min-w-0 truncate text-xs text-faint-foreground">Kept in {VAULT}</span>
+        </div>
       </div>
     </div>
   );
 }
 
 /** Switching on a server a project's own file names: its command or address, shown first, as Add shows one [D418]. */
-export function StartDialog({ items, onStart, onClose }: { items: Item[]; onStart: () => void; onClose: () => void }) {
+export function StartDialog({ items, onStart, onClose }: { items: { name: string; detail: string }[]; onStart: () => void; onClose: () => void }) {
   return (
     <ConfirmDialog
       open
@@ -253,6 +217,7 @@ export function InstallDialog({
   mark,
   line,
   projects,
+  scope,
   install,
   app,
   actions,
@@ -262,6 +227,8 @@ export function InstallDialog({
   mark: ReactNode;
   line: string;
   projects: { id: string; name: string }[];
+  /** Where it's on, as picked before this opened. */
+  scope?: Scope;
   /** Installs it where picked, with `app`'s Client ID; answers the key to sign in to, or null when it needs none. */
   install: (scope: Scope, clientId: string) => Promise<string | null>;
   app?: App;
@@ -270,7 +237,7 @@ export function InstallDialog({
 }) {
   const autoInstall = projects.length === 0 && !app;
   const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(autoInstall ? "installing" : "choose");
-  const [some, setSome] = useState<string[] | null>(null);
+  const [some, setSome] = useState(scope && "projects" in scope ? scope.projects : null);
   const [clientId, setClientId] = useState("");
   const [device, setDevice] = useState<Device | null>(null);
   const [error, setError] = useState<string | null>(null);

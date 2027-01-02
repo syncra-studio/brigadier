@@ -3,14 +3,20 @@
 //! item. Every agent's start text lists those on for its project (`listed`), and `brigadier skill`
 //! and `brigadier mcp` reach them.
 
+mod begun;
+pub use begun::lent;
 mod held;
 pub mod secrets;
 pub mod skill;
+pub use skill::described;
 
-pub use held::{Hidden, hidden, plugin_key, plugin_name, plugin_word, plugins, save_plugins};
+pub use held::{
+    Hidden, hidden, plugin_key, plugin_name, plugin_word, plugins, removed, save_plugins,
+    save_removed, save_switches, saved_removed, switches,
+};
 
 use crate::Spec;
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -34,10 +40,23 @@ pub fn saved<T: Default + DeserializeOwned>(path: &Path) -> io::Result<T> {
 }
 
 /// Every item: `{key, kind: "server"|"skill", name, description, on, scope: {all}|{projects}}`, a
-/// server's `url` or `command` and `args`, and the names of its `secrets`; unknown fields kept. A
-/// plugin's server is on as its plugin is, and off with the user's switch for all of them [D43].
+/// server's `url` or `command` and `args`, and the names of its `secrets`; unknown fields kept.
+/// `agents` are those that may use it, all without; `off` turns this one off alone, its bundle's
+/// `on` kept. A plugin's server is on as its plugin is, and off with the user's switch for all of
+/// them [D43]. Those the user removed are left out.
 pub fn items(data: &Path) -> Vec<Value> {
+    let mut all = every(data);
+    all.retain(|i| i["removed"] != true);
+    all
+}
+
+/// `items`, and those the user removed, each `removed`.
+pub fn every(data: &Path) -> Vec<Value> {
     let mut all = saved_items(data).unwrap_or_default();
+    let gone = removed(data);
+    for i in &mut all {
+        i["removed"] = gone.iter().any(|k| i["key"] == **k).into();
+    }
     if all.iter().any(|i| i["plugin"].is_string()) {
         let words = plugins(data).unwrap_or_default();
         let plugins = crate::adapters::user_hooks();
@@ -46,7 +65,10 @@ pub fn items(data: &Path) -> Vec<Value> {
                 continue;
             };
             if let Some(is) = plugin_word(&words, key) {
-                (i["on"], i["scope"]) = (is["on"].clone(), is["scope"].clone());
+                for field in ["on", "scope", "agents"] {
+                    i[field] = is[field].clone();
+                }
+                i["removed"] = (i["removed"] == true || is["removed"] == true).into();
             }
             if !plugins {
                 i["on"] = false.into();
@@ -63,46 +85,32 @@ pub fn saved_items(data: &Path) -> io::Result<Vec<Value>> {
 }
 
 pub fn save(data: &Path, items: &[Value]) -> io::Result<()> {
+    keep(data, "items.json", &json!({ "items": items }))
+}
+
+fn keep(data: &Path, name: &str, what: &impl Serialize) -> io::Result<()> {
     fs::create_dir_all(dir(data))?;
-    let bytes = serde_json::to_vec_pretty(&json!({ "items": items }))?;
-    crate::write_atomic(&dir(data).join("items.json"), &bytes)
+    crate::write_atomic(&dir(data).join(name), &serde_json::to_vec_pretty(what)?)
 }
 
-/// The keys of the skills the user removed, left out though an agent has them [D721]: their own
-/// file, as `items` reads only what's in the library.
-pub fn removed(data: &Path) -> Vec<String> {
-    saved_removed(data).unwrap_or_default()
+/// Who asks for the library: a project and one of its agents. With no agent, any that may.
+#[derive(Clone, Copy)]
+pub struct Place<'a> {
+    pub project: Option<&'a str>,
+    pub agent: Option<&'a str>,
 }
 
-/// `removed`, to be changed and saved again.
-pub fn saved_removed(data: &Path) -> io::Result<Vec<String>> {
-    saved(&dir(data).join("removed.json"))
-}
-
-pub fn save_removed(data: &Path, keys: &[String]) -> io::Result<()> {
-    fs::create_dir_all(dir(data))?;
-    let bytes = serde_json::to_vec_pretty(keys)?;
-    crate::write_atomic(&dir(data).join("removed.json"), &bytes)
-}
-
-/// The user's switch and scope of found items no agent has right now, by where they were found
-/// [D721]: `{"<key> <found> <from>": {on?, scope?}}`. Read only to be changed and saved again.
-pub fn switches(data: &Path) -> io::Result<serde_json::Map<String, Value>> {
-    saved(&dir(data).join("switches.json"))
-}
-
-pub fn save_switches(data: &Path, kept: &serde_json::Map<String, Value>) -> io::Result<()> {
-    fs::create_dir_all(dir(data))?;
-    let bytes = serde_json::to_vec_pretty(kept)?;
-    crate::write_atomic(&dir(data).join("switches.json"), &bytes)
-}
-
-/// Whether an item is on for a session in `project`: switched on, for all projects or chosen ones
-/// [D2046 D727].
-pub fn on(item: &Value, project: Option<&str>) -> bool {
-    let chosen = item["scope"]["projects"].as_array();
-    let here = project.is_some_and(|p| chosen.is_some_and(|l| l.iter().any(|x| x == p)));
-    item["on"] == true && (item["scope"]["all"] == true || here)
+/// Whether an item is on for a session in this place: switched on, for all projects or chosen
+/// ones [D2046 D727], and for its agent.
+pub fn on(item: &Value, Place { project, agent }: Place) -> bool {
+    let has = |list: &Value, one: &str| (list.as_array().into_iter().flatten()).any(|x| x == one);
+    let here = project.is_some_and(|p| has(&item["scope"]["projects"], p));
+    let may = agent.is_none_or(|a| !item["agents"].is_array() || has(&item["agents"], a));
+    item["on"] == true
+        && item["off"] != true
+        && item["removed"] != true
+        && (item["scope"]["all"] == true || here)
+        && may
 }
 
 /// A library server's name in an agent's config.
@@ -141,11 +149,11 @@ pub fn unique(list: &mut Vec<Value>) {
     list.retain(|c| seen.insert(c["name"].to_string()));
 }
 
-/// The names of an agent's own servers the library found and holds off for `project`: off, or
-/// not on there, as Settings › Plugins says (owner, 2026-11-25).
-pub fn own_off(data: &Path, project: Option<&str>, own: &[Value]) -> Vec<String> {
-    let held: Vec<Value> = (items(data).into_iter())
-        .filter(|i| i["kind"] == "server" && i["found"].is_array() && !on(i, project))
+/// The names of an agent's own servers the library found and holds off in this place: off, or
+/// not on there, as Add-ons says (owner, 2026-11-25).
+pub fn own_off(data: &Path, at: Place, own: &[Value]) -> Vec<String> {
+    let held: Vec<Value> = (every(data).into_iter())
+        .filter(|i| i["kind"] == "server" && i["found"].is_array() && !on(i, at))
         .collect();
     (own.iter().filter(|o| held.iter().any(|i| same(o, i))))
         .filter_map(|o| o["name"].as_str().map(String::from))
@@ -161,7 +169,7 @@ pub fn detail(s: &Value) -> String {
     })
 }
 
-/// What Plugins shows of a server: a URL's scheme and host only, as its user, path or query can
+/// What Add-ons shows of a server: a URL's scheme and host only, as its user, path or query can
 /// hold a token [D112]; else its command line.
 pub fn shown(s: &Value) -> String {
     let Some(url) = s["url"].as_str() else {
@@ -218,45 +226,30 @@ pub fn skill_dir(data: &Path, item: &Value) -> PathBuf {
     }
 }
 
-/// The library items on for `project`, a skill's folder as its `path`.
-pub fn on_for(data: &Path, project: Option<&str>) -> Vec<Value> {
-    let mut all: Vec<Value> = (items(data).into_iter())
-        .filter(|i| on(i, project))
-        .collect();
+/// The library items on in this place, a skill's folder as its `path`.
+pub fn on_for(data: &Path, at: Place) -> Vec<Value> {
+    let mut all: Vec<Value> = (items(data).into_iter()).filter(|i| on(i, at)).collect();
     for i in all.iter_mut().filter(|i| i["kind"] == "skill") {
         i["path"] = json!(skill_dir(data, i));
     }
     all
 }
 
-/// The `description:` of a SKILL.md's front matter, on one line; a `>` or `|` block's lines joined.
-pub fn described(text: &str) -> String {
-    let mut lines = front(text).lines();
-    let Some(first) = lines.find_map(|l| l.strip_prefix("description:")) else {
-        return String::new();
-    };
-    let first = first.trim();
-    let d = match first.starts_with(['>', '|']) {
-        true => (lines
-            .take_while(|l| l.starts_with([' ', '\t']))
-            .map(str::trim))
-        .collect::<Vec<_>>()
-        .join(" "),
-        false => first.trim_matches(['"', '\'']).to_string(),
-    };
-    d.chars().take(200).collect()
-}
-
 fn front(text: &str) -> &str {
     skill::split(text).0
 }
 
-/// The skills `spec`'s session can read, each its `name` and `path`: the library's on for its
-/// project, then its folder's own and plugins', whichever `agent` keeps them, less those held off.
-pub fn skills(spec: &Spec) -> Vec<Value> {
-    let (data, project) = (crate::data_of(spec), scope(spec));
-    let hidden = hidden(&data, project);
-    let mut all: Vec<Value> = (on_for(&data, project).into_iter())
+/// The skills `spec`'s session can read on `agent`, each its `name` and `path`: the library's on
+/// for its project, then its folder's own and plugins', whichever `agent` keeps them, less those
+/// held off.
+pub fn skills(spec: &Spec, agent: &str) -> Vec<Value> {
+    let data = crate::data_of(spec);
+    let at = Place {
+        agent: Some(agent),
+        ..scope(spec)
+    };
+    let hidden = hidden(&data, at);
+    let mut all: Vec<Value> = (on_for(&data, at).into_iter())
         .filter(|i| i["kind"] == "skill")
         .collect();
     for i in &mut all {
@@ -309,7 +302,7 @@ pub fn skills(spec: &Spec) -> Vec<Value> {
 
 /// The folders of `skills`, whose other files a session reads without asking, as its text names them.
 pub fn skill_folders(spec: &Spec) -> std::collections::BTreeSet<String> {
-    (skills(spec).iter())
+    (skills(spec, &spec.backend).iter())
         .filter_map(|k| Path::new(k["path"].as_str()?).parent().map(PathBuf::from))
         .flat_map(|p| [brigadier_frames::canonical(&p).ok(), Some(p)])
         .flatten()
@@ -364,7 +357,7 @@ pub fn listed(spec: &Spec, has: &[Value]) -> String {
     }
     let data = crate::data_of(spec);
     let mut skills: Vec<(u8, String, String)> = vec![];
-    for k in self::skills(spec) {
+    for k in self::skills(spec, &spec.backend) {
         // Another agent's bundled ones run on it alone.
         if (k["bundled"] == true && k["agent"] != *spec.backend)
             || has.iter().any(|h| h["name"] == k["name"])
@@ -410,7 +403,7 @@ pub fn listed(spec: &Spec, has: &[Value]) -> String {
         let own = "\n\nThe user's own; use one that fits the task without being told.";
         text.insert_str(0, own);
     }
-    text
+    text + &begun::begun(spec)
 }
 
 /// A line for each of `all` with what it's for while `most` holds them, then the rest by name.
@@ -462,11 +455,13 @@ fn plain_str(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
 
-/// The project whose library `spec` reads: its own, else a skill run's caller's (`scope`) [D62].
-pub fn scope(spec: &Spec) -> Option<&str> {
-    spec.project
-        .as_deref()
-        .or(spec.opts.get("scope").map(String::as_str))
+/// Where `spec` reads the library: its own project, else a skill run's caller's (`scope`) [D62],
+/// and its agent, which a session's saved spec names as it started: one `as_run` made, as it runs.
+pub fn scope(spec: &Spec) -> Place<'_> {
+    Place {
+        project: (spec.project.as_deref()).or(spec.opts.get("scope").map(String::as_str)),
+        agent: Some(&spec.backend),
+    }
 }
 
 /// A link to a folder: a junction on Windows, which needs no Developer Mode.

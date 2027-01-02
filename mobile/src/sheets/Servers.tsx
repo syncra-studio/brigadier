@@ -1,5 +1,5 @@
 // A chat's `/mcp`, as the desktop's session/servers.tsx: its MCP servers, each with the connection the chat uses
-// (agent · profile, host · source), as Plugins lists a server's [D54, item 904]. Asked each time it opens.
+// (agent · profile, host · source), as Add-ons lists a server's [D54, item 904]. Asked each time it opens.
 import { useEffect, useState } from "react";
 import { Text } from "react-native";
 import { maskEmails } from "../../../app/shared/accounts";

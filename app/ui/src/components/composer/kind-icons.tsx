@@ -1,6 +1,6 @@
 import { Chat, CodeSquareSlash, File, FileDocument, FileImage, FilePresentation, FileSpreadsheet, Folder, Globe, Mcp, ToolsSkills } from "../../icons";
 import { cx } from "../cx";
-import { Plugin } from "../../icons/settings";
+import { Shapes } from "../../icons/pins";
 import { WorkerGlyph } from "../../icons/worker-glyphs";
 import { PAGES } from "../../shell/tab-kinds";
 import { ProviderMark } from "./model-picker";
@@ -60,7 +60,7 @@ export function MentionKindIcon({ type, id, label, className }: { type: "file" |
     return <PAGES.notes.icon aria-hidden className={cx(NOTE_TONE, className)} />;
   }
   if (type === "tab") return <Globe aria-hidden className={cx("text-muted-foreground", className)} />;
-  if (type === "plugin") return <Plugin aria-hidden className={cx("text-muted-foreground", className)} />;
+  if (type === "plugin") return <Shapes aria-hidden className={cx("text-muted-foreground", className)} />;
   if (type === "worker" || type === "direct") return <WorkerGlyph id={id ?? label} className={className} />;
   if (type === "chat") return <Chat aria-hidden className={cx("text-muted-foreground", className)} />;
   if (type === "folder") return <Folder aria-hidden className={cx("text-muted-foreground", className)} />;

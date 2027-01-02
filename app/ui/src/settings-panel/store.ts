@@ -11,7 +11,7 @@ import { cancelDraft, draftSpace } from "../sidebar/spaces";
 
 /*
  * Space, project and the app's own settings, a page in the main area by its own address, as Notes and Scheduled are:
- * `#space/<id>`, a new space's (draftSpace) too, `#project/<id>`, and `#settings/<page>`, Plugins among them. The window shows the space it's
+ * `#space/<id>`, a new space's (draftSpace) too, `#project/<id>`, and `#settings/<page>`, Add-ons among them. The window shows the space it's
  * about, so that space's colour is the one on screen. Leaving goes back to what the page was opened over.
  */
 
@@ -24,10 +24,10 @@ export function viewAt(hash: string): View | null {
   const [, kind, id] = /^#(space|project|settings)\/(.+)$/.exec(hash) ?? [];
   return kind ? { kind: kind as View["kind"], id: kind === "settings" ? id! : decodeURIComponent(id!) } : null;
 }
-/** The app's Settings' route at `hash`, whose list stands in the sidebar; null for any other page. */
+/** The app's Settings' route at `hash`, whose list stands in the sidebar; null for any other page, Add-ons too, which has the chats beside it. */
 export function listedAt(hash: string): string | null {
   const page = viewAt(hash);
-  return page?.kind === "settings" ? page.id : null;
+  return page?.kind === "settings" && page.id.split("/")[0] !== "plugins" ? page.id : null;
 }
 /** Whether `hash` is the settings of a space or project that's no longer there. */
 export function isGone(hash: string): boolean {
@@ -109,7 +109,7 @@ export function follow(space: string, home: string | undefined): void {
   if (now && !draftSpace.get() && (now.kind === "space" ? now.id : home) !== space) go(spaceHash(space));
 }
 
-/** Where a switch to `space` leads: `hash`, its last chat, or its settings while settings show (the app's own stay; Plugins, with the chats beside it, is left as a page is), that chat then under them. */
+/** Where a switch to `space` leads: `hash`, its last chat, or its settings while settings show (the app's own stay; Add-ons, with the chats beside it, is left as a page is), that chat then under them. */
 export function underSettings(hash: string, space: string): string {
   const now = viewNow();
   if (!now || draftSpace.get() || (now.kind === "settings" && listedAt(window.location.hash) === null)) return hash;

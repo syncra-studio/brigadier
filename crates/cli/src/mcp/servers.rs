@@ -15,12 +15,17 @@ pub(super) fn servers(
     on: connectors::On,
 ) -> (Vec<Value>, PathBuf, connectors::Listed) {
     let spec = core::load(data, me).ok();
+    let agent = spec.as_ref().map(core::rebirth::agent);
     let id = spec
         .as_ref()
-        .and_then(|s| core::library::scope(s).map(String::from));
+        .and_then(|s| core::library::scope(s).project.map(String::from));
+    let at = core::library::Place {
+        project: id.as_deref(),
+        agent: agent.as_deref(),
+    };
     let cwd = PathBuf::from(spec.as_ref().map(|s| s.cwd.clone()).unwrap_or_default());
     let folder = core::projects::config_folder(data, id.as_deref());
-    let mut all: Vec<Value> = (core::library::on_for(data, id.as_deref()).into_iter())
+    let mut all: Vec<Value> = (core::library::on_for(data, at).into_iter())
         .filter(|i| i["kind"] == "server")
         .map(|mut i| {
             i["agent"] = "library".into();
@@ -32,8 +37,8 @@ pub(super) fn servers(
     let runs = connectors::runs(data, spec.as_ref(), on);
     for a in adapters::all() {
         let own = connectors::own(&runs, a, &folder);
-        // One held off here stays out, as Settings › Plugins says.
-        let off = crate::plugins::off(data, id.as_deref(), a, &own);
+        // One held off here stays out, as Add-ons says.
+        let off = crate::plugins::off(data, at, a, &own);
         for mut s in own.into_iter().filter(|s| !off(s)) {
             s["agent"] = a.label().into();
             // One found on this machine runs as the agent has it, with its env [D721]; so does one

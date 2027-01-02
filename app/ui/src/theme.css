@@ -443,9 +443,6 @@
   --container-dialog: 24rem;
   /* Add project and Project settings: 65% of the window, at least 47.5rem (the old app's), inside its margins. */
   --container-wide-dialog: min(max(47.5rem, 65vw), calc(100vw - 2rem));
-  /* Plugins › View: the size of a file tab (the old app's Open). */
-  --container-plugin-file: min(96rem, calc(100vw - 4rem));
-  --spacing-plugin-file-height: min(64rem, calc(100dvh - 6rem));
   --container-project-dialog: 35rem;
   /* A plugin's install dialog: a step wider, Feedback's width, so its choices' lines don't crowd [D658]. */
   --container-install-dialog: 37.5rem;
@@ -1772,46 +1769,54 @@
   animation-duration: var(--default-transition-duration);
 }
 
-/* The Plugins page: what is open under a row slides in from it, a small arrow at its row's picture. */
-@keyframes tray-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
+/* The Add-ons wall: each panel as wide as what it holds, in step with its row. `--under` is the ground its tiles stand
+   on, which what sits over a picture is ringed in. */
+@utility wall-panel {
+  --under: color-mix(in srgb, var(--color-card) 65%, var(--color-background));
+  flex: attr(data-count type(<number>), 1) 1 attr(data-needs px, 190px);
+  max-width: attr(data-most px, none);
+  background-color: var(--under);
+}
+@utility wall-panel-hollow {
+  && {
+    --under: var(--color-background);
   }
 }
-@utility tray-in {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: tray-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+@utility wall-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 84px), 1fr));
+}
+@utility ring-under {
+  --tw-ring-color: var(--under);
+}
+@utility bg-under {
+  background-color: var(--under);
+}
+/* A solid button over a picture: it lets nothing through, hovered or busy. */
+@utility primary-over {
+  &&:is(:hover, :disabled) {
+    background-color: color-mix(in oklab, var(--color-primary) 90%, var(--color-background));
+    opacity: 1;
   }
 }
-@utility notch-yours-2 {
-  inset-inline-start: calc(50% + 1.75rem);
+@utility own-card {
+  flex: 1 1 attr(data-needs px, 240px);
+  min-width: min(100%, 240px);
+  max-width: attr(data-most px, none);
 }
-@utility notch-2of2 {
-  inset-inline-start: calc(50% + 1.25rem);
-}
-@utility notch-2of3 {
-  inset-inline-start: calc(33.9% + 0.875rem);
-}
-@utility notch-3of3 {
-  inset-inline-start: calc(67.9% + 0.875rem);
-}
-/* A shelf is one column of Browse: its rows leave every other line for what opens under them. */
-@utility shelf-cell {
-  grid-area: attr(data-line type(<integer>)) / attr(data-column type(<integer>));
-}
-@utility shelf-line {
-  grid-row: attr(data-line type(<integer>));
-}
-/* Plugins' page: its own margin at both sides, the scroll bar's width counted in the end one. */
-@utility plugins-inset {
-  padding-inline: --spacing(4) calc(--spacing(4) - var(--spacing-scrollbar));
-  @container (min-width: 46rem) {
-    padding-inline: --spacing(11) calc(--spacing(11) - var(--spacing-scrollbar));
+/* An add-on's page: what it is, and beside it, or under it where there's no room, who has it. */
+@utility addon-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: --spacing(10);
+  padding: --spacing(8) --spacing(6) --spacing(16);
+  @container (min-width: 52rem) {
+    grid-template-columns: minmax(0, 1fr) 272px;
+    gap: --spacing(16);
+    padding-inline: --spacing(16);
   }
 }
-@utility mods-grid {
-  grid-template-columns: repeat(5, auto);
+@utility max-w-ch-* {
+  max-width: calc(--value(integer) * 1ch);
 }
 /* Rows that change place glide there (plugins-glide.ts). Only they are pictures: the page under them stays live, so a
    click meanwhile still counts. */
@@ -3027,6 +3032,10 @@
   margin: 0;
   border-radius: var(--full-radius) 0 0 var(--full-radius);
   clip-path: inset(0 round var(--full-radius) 0 0 var(--full-radius));
+}
+/* New chat's, with no tabs: what it holds stays below the titlebar row, which has its "+". */
+.content-card[data-full="bar"] {
+  padding-top: var(--card-top);
 }
 /* Its breadcrumb: past the window's lights and titlebar-nav while the sidebar is folded, where the tabs start. */
 .settings-top,

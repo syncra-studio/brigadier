@@ -63,7 +63,7 @@ export const VOICE_WORDS = {
   denied: "Brigadier can't use the microphone",
   openSettings: "Open Settings",
   offline: "Voice needs your computer. The keyboard's mic still works.",
-  off: "Voice is turned off on your computer. Turn it on in Plugins.",
+  off: "Voice is turned off on your computer. Turn it on in Add-ons.",
   /** The same in a chat, over the button that puts up its setup card. */
   offHere: "Voice is turned off on your computer.",
   turnOn: "Turn it on",

@@ -53,7 +53,7 @@ export function DevicesTab({ owner, active }: { owner: string; active: boolean }
   if (on) return <DevicesPanel active={active && !covered} owner={owner} />;
   return (
     <div className="m-auto flex flex-col items-center">
-      <EmptyState variant="centered" icon={TAB_KINDS.device.icon} title="Simulators is off" detail="Turn it on in Settings to open devices here" />
+      <EmptyState variant="centered" icon={TAB_KINDS.device.icon} title="Simulators is off" detail="Turn it on in Add-ons to open devices here" />
       <Button size="sm" variant="outline" onClick={() => openSettings("simulators")}>
         Open Settings
       </Button>
