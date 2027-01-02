@@ -193,8 +193,8 @@ found="$(git log --format='%an <%ae>%n%cn <%ce>' | sort -u | awk 'NR == FNR { he
   echo "$found"
 }
 # Commit messages say the behaviour too, as the files do [D6, D23, D269].
-# Commit 376424260 is already in main's history (exempted by owner).
-found="$(git log --format='=== %H ===%n%h %B' | awk '/^=== 3764242606041864e4c47a4ae0aa362dec259f94 ===$/ { skip=1; next } /^=== / { skip=0; next } !skip' | grep -E '[Cc][Hh][Aa][Tt][ _-]?[Gg][Pp][Tt]|(^|[^a-zA-Z_])([I]ntent|[D]ia|[R]EA)([^a-zA-Z_]|$)|[T]3 ?[Cc]ode|[t]3code|(^|[^a-zA-Z0-9_])[T]3([^a-zA-Z0-9_:"]|$)')" && {
+# Commits 376424260 and 323cb9ad6 are already in main's history (exempted by owner).
+found="$(git log --format='=== %H ===%n%h %B' | awk '/^=== (3764242606041864e4c47a4ae0aa362dec259f94|323cb9ad67b7be89cf8267d43b7e977c8b9832de) ===$/ { skip=1; next } /^=== / { skip=0; next } !skip' | grep -E '[Cc][Hh][Aa][Tt][ _-]?[Gg][Pp][Tt]|(^|[^a-zA-Z_])([I]ntent|[D]ia|[R]EA)([^a-zA-Z_]|$)|[T]3 ?[Cc]ode|[t]3code|(^|[^a-zA-Z0-9_])[T]3([^a-zA-Z0-9_:"]|$)')" && {
   fail "a commit message names a product or another app: say what the behaviour or look is"
   echo "$found"
 }
