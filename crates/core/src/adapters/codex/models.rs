@@ -355,7 +355,8 @@ pub fn delete(spec: &Run, exe: &Path, cwd: &Path, thread: &str) -> Result<(), St
 /// A new thread holding `conv` up to its completed turn `turn`, inclusive; `conv` itself is left
 /// as it was, so the same message can be rewound to again [D384]. No answer can't say it wasn't made.
 pub fn fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Result<String, Failed> {
-    let params = json!({"threadId": conv, "lastTurnId": turn, "excludeTurns": true});
+    let params = json!({"threadId": conv, "lastTurnId": turn, "excludeTurns": true,
+        "config": {"memories.generate_memories": memory(spec)}});
     let fork = || {
         short_lived(spec, exe, cwd, 30, |call| {
             call("thread/fork", params.clone())
