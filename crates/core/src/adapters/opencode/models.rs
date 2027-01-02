@@ -313,6 +313,16 @@ pub(super) fn maker(id: &str) -> Option<&'static str> {
     found.all(|m| m == first).then_some(first)
 }
 
+/// Whether a model is small, by its family's word in its id, as a gateway lists many companies'.
+pub(super) fn small(id: &str) -> bool {
+    const SMALL: [&str; 9] = [
+        "haiku", "luna", "terra", "hydrogen", "helium", "flash", "mini", "nano", "lite",
+    ];
+    (id.to_ascii_lowercase()
+        .split(|c: char| !c.is_alphanumeric()))
+    .any(|w| SMALL.contains(&w))
+}
+
 /// The cheapest model its server lists on the session model's own provider, never a free one,
 /// which may keep what it's sent; None for a session on a free or local model [D1029]. `of`: only
 /// one that company made, as a gateway lists many companies' models.

@@ -75,7 +75,9 @@ so: `brigadier offer mcp <server>` asks the user to sign in again. Connectors fr
 accounts are off until the user turns them on (`brigadier offer connectors`); one (`list` says so) is
 called through a short child of its agent: slower, and what it prints is that child's reply.
 A server may ask the user something during a call, which then waits up to 10 minutes for them: give your
-shell call that long and don't stop it.",
+shell call that long and don't stop it.
+A server that drives its own browser is refused while agents browse in Brigadier's: if the user asked for
+it, add --asked \"<their words>\" to each `tools` and `call`.",
             &[],
             &[],
         ),

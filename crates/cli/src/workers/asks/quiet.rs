@@ -3,8 +3,8 @@
 //! on the same conversation. Never while anything would be lost or is waited on: a turn, a
 //! question, approval or sign-in, a queued or arriving message, what it runs in the background or in
 //! a terminal, the computer or the browser in its hands, a worker at work, a night of Overnight, or
-//! an MCP server of its agent's but Brigadier's own, whose state the stop of the agent's group would
-//! end.
+//! a program under its agent that isn't the agent's own: not its helpers, nor the MCP servers it
+//! started, which its next start brings back.
 
 use super::left::{CLOSING, GOING};
 use crate::control::enter;
@@ -120,7 +120,7 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
         || f.left_to_user()
         // Between its steps a night has no turn.
         || night(&dir)?
-        || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, &f, c.pid) > 0)
+        || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&dir, &all, &f, c.pid) > 0)
         || crate::tabs::terminal::running(data, id)
         || quiet.is_ok_and(|q| q < limit(core::fold::resumable(&f, state)));
     if held || live.child.is_some() && !stop(data, id)? {

@@ -384,7 +384,8 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     {
         return Ok(());
     }
-    if young(IDLE) && (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, &f, c.pid) > 0)
+    if young(IDLE)
+        && (live.child.as_ref()).is_some_and(|c| core::fold::beside(&dir, &all, &f, c.pid) > 0)
     {
         quiet::lock(&quiet::HELD).insert(wid.into(), Instant::now());
         return Ok(());

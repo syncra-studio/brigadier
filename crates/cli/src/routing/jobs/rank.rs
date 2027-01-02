@@ -99,6 +99,11 @@ pub(super) fn in_best_tier(rules: &[Value], groups: &[Value], job_id: &str, e: &
         && (job_id != QUICK_ID || rank_job(rules, groups, job_id).iter().any(same))
 }
 
+/// Whether `model` comes last for `job_id`: a small one, to lead other agents.
+pub(super) fn last(job_id: &str, agent: &str, model: &str) -> bool {
+    job_id == ORCHESTRATE_ID && adapters::get(agent).is_some_and(|a| a.small(model))
+}
+
 fn allowed_models<'a>(rules: &[Value], agent: &str, ms: &'a [Value]) -> Vec<&'a Value> {
     ms.iter()
         .filter(|m| !barred(rules, agent, str_of(m, "id")))
@@ -187,7 +192,8 @@ fn cmp_opt_score(a: (Option<f64>, bool, usize), b: (Option<f64>, bool, usize)) -
 /// catalog, skipping barred models and those their maker's own agent has here. Static adapter seeds
 /// (the test agent) keep their explicit order; real agents without a comparable score fall back to
 /// their allowed CLI default. `quick` compares only each agent's small fast model, and the defaults
-/// only where no agent has one.
+/// only where no agent has one. `orchestrate` takes an agent's small model only where it has no
+/// other, and puts it last whatever its score.
 pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<Value> {
     let board = load(&core::data_dir());
     let mut static_entries: Vec<(u8, usize, Value)> = Vec::new();
@@ -242,6 +248,11 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
             continue;
         }
         let mut live = current_models(&allowed);
+        let big = |m: &&Value| !last(job_id, a.name(), str_of(m, "id"));
+        if live.iter().any(big) {
+            live.retain(big);
+            allowed.retain(big);
+        }
         let mut def = (live.iter().chain(&allowed).copied())
             .find(|m| m["default"] == true)
             .or_else(|| live.first().copied());
@@ -306,6 +317,7 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
     dynamic.sort_by(|a, b| {
         cmp_opt_score((a.score, a.is_default, a.ai), (b.score, b.is_default, b.ai))
     });
+    dynamic.sort_by_key(|c| last(job_id, c.agent, &c.model));
 
     // For Review, prefer distinct model companies across multi-vendor agents so cross-company picks stay covered.
     if job_id == "review" {

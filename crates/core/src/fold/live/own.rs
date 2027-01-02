@@ -53,10 +53,16 @@ pub(super) fn mcp_lines(dir: &Path, fold: &super::Fold, backend: &str) -> Vec<Ve
     all
 }
 
+/// Whether `p`, which the CLI started, is an MCP server by one of its `lines`: on pipes of its own.
+pub(super) fn mcp(p: &procs::Proc, lines: &[Vec<String>]) -> bool {
+    let argv = procs::argv(p.pid).unwrap_or_default();
+    (procs::stdio(p.pid).is_some() || !procs::STDIO_KNOWN) && lines.iter().any(|l| runs(&argv, l))
+}
+
 /// Whether `argv` runs `line`, a program then its args, a program named by its path only there and
 /// a bare one wherever its PATH found it: as it is, or through the interpreter its script names.
 /// npx retitles itself `npm exec <its args from the package on>`, zeroing the rest.
-pub(super) fn runs(argv: &[String], line: &[String]) -> bool {
+fn runs(argv: &[String], line: &[String]) -> bool {
     let Some((program, args)) = line.split_first() else {
         return false;
     };
@@ -77,12 +83,12 @@ pub(super) fn runs(argv: &[String], line: &[String]) -> bool {
     direct || (base(program) == "npx" && argv[..] == [title.collect::<Vec<_>>().join(" ")])
 }
 
-/// What runs under the agent `child` but its CLI, the CLI's `spare_helpers` and Brigadier's own MCP
-/// server: its other MCP servers, a tool. Its stop ends them all, and what they held in memory.
+/// What runs under the agent `child` of session `dir` but its CLI, the CLI's `spare_helpers` and the
+/// MCP servers it started: a tool, a command, what an MCP server runs itself. Its stop ends them all.
 /// Never a `console`, which holds nothing. Brigadier's own is the very line its agent was given,
 /// the program beside this one by its path (the fake agent's stand-in too); where pipes can't be
 /// told apart, only the CLI itself is its.
-pub fn beside(all: &[procs::Proc], fold: &super::Fold, child: i32) -> usize {
+pub fn beside(dir: &Path, all: &[procs::Proc], fold: &super::Fold, child: i32) -> usize {
     let adapter = (fold.child.as_ref()).and_then(|c| crate::adapters::get(&c.backend));
     let spare = adapter.map_or(&[][..], |a| a.spare_helpers());
     let spared = |p: &procs::Proc| {
@@ -90,8 +96,8 @@ pub fn beside(all: &[procs::Proc], fold: &super::Fold, child: i32) -> usize {
         (argv.first()).is_some_and(|a| spare.contains(&procs::program_name(a)))
     };
     let cli = server(all, child);
-    let cli = cli
-        .into_iter()
+    let by_cli = |p: &procs::Proc| p.ppid == child || cli.contains(&p.ppid);
+    let itself = (cli.iter().copied())
         .filter(|&pid| procs::STDIO_KNOWN || all.iter().any(|p| p.pid == pid && p.ppid == child));
     let at = |name: &str| brigadier_frames::beside(name);
     let own = |p: &procs::Proc| {
@@ -105,10 +111,19 @@ pub fn beside(all: &[procs::Proc], fold: &super::Fold, child: i32) -> usize {
         }
     };
     let below = procs::descendants(all, child);
-    let mut skip: BTreeSet<i32> = cli.collect();
+    let mut skip: BTreeSet<i32> = itself.collect();
     for p in below.iter().filter(|p| own(p)) {
         skip.insert(p.pid);
         skip.extend(procs::descendants(all, p.pid).iter().map(|d| d.pid));
+    }
+    let lines = mcp_lines(dir, fold, adapter.map_or("", |a| a.name()));
+    for p in (below.iter()).filter(|p| by_cli(p) && mcp(p, &lines)) {
+        skip.insert(p.pid);
+        // With the program a launcher (npx) handed its own pipes to, as `left_running` has it.
+        let pipes = procs::stdio(p.pid);
+        let handed = |d: &&procs::Proc| pipes.is_some() && procs::stdio(d.pid) == pipes;
+        let under = procs::descendants(all, p.pid);
+        skip.extend(under.iter().filter(handed).map(|d| d.pid));
     }
     (below.iter())
         .filter(|p| !p.zombie && !skip.contains(&p.pid) && !console(p, fold) && !spared(p))

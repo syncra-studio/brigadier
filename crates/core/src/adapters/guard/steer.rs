@@ -3,8 +3,10 @@
 
 /// The refusal of a `git commit` or `gh pr create` or `edit` whose text credits an agent, while the
 /// user leaves such lines out (Settings › Git); a person's co-author line passes.
+/// A file (`-F msg`) is read as it is on disk, unless the line itself may change it first.
 /// shortcut: text from elsewhere on the line is read only when `cat`, `echo`, `printf`, `tee` or a
-/// variable gives it to the message, so a file (`-F msg`) only when the line writes it too.
+/// variable gives it to the message, and a file by a relative path only from the folder the agent runs
+/// in, not after a `cd`; upgrade if credits get through that way.
 pub fn attribution(command: &str) -> Option<String> {
     if !crate::writer::omit_coauthors() {
         return None;
@@ -66,11 +68,11 @@ pub fn attribution(command: &str) -> Option<String> {
         let (named, plain) = options(&words, takes);
         let own: Vec<&String> = named.iter().map(|(_, v)| v).chain(&plain).collect();
         let base = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
-        let mut files: Vec<String> = (named.iter())
+        let mut paths: Vec<&String> = (named.iter())
             .filter(|(n, _)| matches!(n.as_str(), "F" | "file" | "body-file"))
-            .map(|(_, v)| base(v))
+            .map(|(_, v)| v)
             .collect();
-        let fed = !files.is_empty() || ["$(", "`", "<("].iter().any(|w| said.contains(w));
+        let fed = !paths.is_empty() || ["$(", "`", "<("].iter().any(|w| said.contains(w));
         let seen = seen.borrow();
         // What prints text, each with the file it goes to, if any.
         let prints: Vec<(&Vec<String>, Option<String>)> = (seen.iter())
@@ -83,7 +85,22 @@ pub fn attribution(command: &str) -> Option<String> {
             .collect();
         // `--body "$(cat body.md)"` reads a file as `--body-file` does.
         let read = prints.iter().filter(|(_, to)| fed && to.is_none());
-        files.extend(read.flat_map(|(p, _)| p[1..].iter().map(|w| base(w))));
+        paths.extend(read.flat_map(|(p, _)| &p[1..]));
+        let files: Vec<String> = paths.iter().map(|p| base(p)).collect();
+        // Another program that names it, or a redirection to it, may write it before it's read.
+        let changed = |file: &String| {
+            let to = |t: &Option<String>| t.as_ref() == Some(file);
+            prints.iter().any(|(_, t)| to(t))
+                || (seen.iter())
+                    .filter(|p| !matches!(&*base(&p[0]), "git" | "gh" | "cat" | "eval"))
+                    // A shell's or `eval`'s script comes apart too, each command on its own.
+                    .filter(|p| !super::SHELLS.contains(&&*base(&p[0])))
+                    .any(|p| p.iter().any(|w| w.contains(file.as_str())))
+        };
+        let on_disk: Vec<String> = (paths.iter().zip(&files))
+            .filter(|(_, file)| !file.is_empty() && !changed(file))
+            .filter_map(|(path, _)| small_file(path))
+            .collect();
         let given = (prints.iter())
             .filter(|(_, to)| to.as_ref().map_or(fed, |to| files.contains(to)))
             .flat_map(|(p, _)| p.iter().map(String::as_str));
@@ -94,11 +111,26 @@ pub fn attribution(command: &str) -> Option<String> {
             })
             .map(|(_, text)| text);
         (own.iter().map(|w| w.as_str()).chain(given).chain(held))
+            .chain(on_disk.iter().map(String::as_str))
             .any(credited)
             .then(String::new)
     };
     super::scan(&said, &writes, Some(&see), 0, false)?;
     Some("Refused: the user keeps agents' co-author and generated-with lines out of commits and pull requests. Run it again without them.".into())
+}
+
+/// A message file's text, its path's leading variable filled in; None for a big one or no plain file.
+fn small_file(path: &str) -> Option<String> {
+    let path = match path.strip_prefix('$') {
+        Some(rest) => {
+            let (name, rest) = rest.split_once('/')?;
+            let name = name.trim_start_matches('{').trim_end_matches('}');
+            format!("{}/{rest}", std::env::var(name).ok()?)
+        }
+        None => path.to_string(),
+    };
+    let about = std::fs::metadata(&path).ok()?;
+    (about.is_file() && about.len() <= 64 << 10).then(|| std::fs::read_to_string(&path).ok())?
 }
 
 /// The search tools' options that take a value, short and long, then those that give the pattern, so

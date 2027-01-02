@@ -172,7 +172,6 @@ pub fn run(
             if let Some(no) = device_tool(data, me, args) {
                 return no;
             }
-            let args = &crate::routing::asked::without_asked(args);
             return crate::mcp::agent(data, me, args, rows, here);
         }
         Some("terminal") => return worded(args, |w| terminal::agent::run(data, me, w)),
