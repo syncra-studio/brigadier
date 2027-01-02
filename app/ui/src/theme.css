@@ -2549,8 +2549,8 @@
     color var(--duration-sidebar-strip),
     scale var(--duration-sidebar-press);
   & svg {
-    width: var(--spacing-icon-lg);
-    height: var(--spacing-icon-lg);
+    width: calc(var(--spacing) * 4.5);
+    height: calc(var(--spacing) * 4.5);
   }
   &[data-lit] {
     color: var(--color-foreground);
