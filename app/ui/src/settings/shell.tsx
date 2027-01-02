@@ -17,7 +17,7 @@ import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
 import { usePlugins } from "./plugins";
-import { pluginsAt, pluginsRoute, toBrowse } from "./plugins-nav";
+import { openExtensions, pluginsAt, pluginsRoute, type Show, toBrowse } from "./plugins-nav";
 import { PluginsPage } from "./plugins-page";
 
 /*
@@ -235,11 +235,11 @@ export function AppNav({ route }: { route: string }) {
 }
 
 /** A page under its breadcrumb; `list` beside it, or over it in a narrow window, where there's no sidebar to have it. */
-function SettingsFrame({ title, steps, list, children }: ComponentProps<typeof Crumbs> & { list?: ReactNode; children: ReactNode }) {
+function SettingsFrame({ title, onTitle, steps, list, children }: ComponentProps<typeof Crumbs> & { list?: ReactNode; children: ReactNode }) {
   return (
     <main aria-label={title} className="@container flex min-h-0 flex-1 flex-col">
       <div className="settings-top shrink-0 px-4.5">
-        <Crumbs title={title} steps={steps} />
+        <Crumbs title={title} onTitle={onTitle} steps={steps} />
       </div>
       <div className="settings-split flex min-h-0 flex-1 flex-col">
         {list && (
@@ -258,9 +258,13 @@ export function AppSettings({ route, listed = false }: { route: string; listed?:
   return pluginsAt(route) === null ? <PageAt route={route} list={listed && <SettingsNav current={route} />} /> : <AppPlugins route={route} />;
 }
 
+/** Plugins' filter as its breadcrumb's last step, never the page's own name again. */
+const SHOW_STEPS: Record<Show, string> = { all: "All", plugin: "Plugins only", skill: "Skills", server: "Servers" };
+
 function AppPlugins({ route }: { route: string }) {
+  const { show } = pluginsAt(route)!;
   return (
-    <SettingsFrame title="Plugins" steps={[]}>
+    <SettingsFrame title="Plugins" onTitle={show === "all" ? undefined : () => openExtensions()} steps={[{ name: SHOW_STEPS[show] }]}>
       <PluginsPage route={route} {...usePlugins()} />
     </SettingsFrame>
   );

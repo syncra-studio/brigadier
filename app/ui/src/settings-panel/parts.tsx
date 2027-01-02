@@ -25,10 +25,16 @@ export const Columns = ({ aside, label, children }: { aside: ReactNode; label: s
   </div>
 );
 
-/** Where you are, a step before it a press away. */
-export const Crumbs = ({ title = "Space settings", steps }: { title?: string; steps: { name: string; onOpen?: () => void }[] }) => (
+/** Where you are, a step before it a press away, the page's own name too with `onTitle`. */
+export const Crumbs = ({ title = "Space settings", onTitle, steps }: { title?: string; onTitle?: () => void; steps: { name: string; onOpen?: () => void }[] }) => (
   <nav aria-label="Breadcrumb" className="settings-lead app-drag flex h-14 shrink-0 items-center gap-1.5 text-sm">
-    <span className="shrink-0 font-medium">{title}</span>
+    {onTitle ? (
+      <button type="button" onClick={onTitle} className="app-no-drag shrink-0 cursor-pointer rounded-sm font-medium hover:underline focus-visible:focus-ring">
+        {title}
+      </button>
+    ) : (
+      <span className="shrink-0 font-medium">{title}</span>
+    )}
     {steps.map(({ name, onOpen }, i) => (
       <span key={i} className="flex min-w-0 items-center gap-1.5">
         <span aria-hidden className="text-faint-foreground">
