@@ -15,7 +15,6 @@ import { BrowserImportPickerDialog } from "../settings/browser-import";
 import { ProfileDeleteDialog, ProfileDialog } from "../settings/browser-profile-dialogs";
 import { AddDialog, InstallDialog } from "../settings/plugins-dialogs";
 import { PluginMark } from "../settings/plugins-marks";
-import { ViewDialog } from "../settings/plugins-view";
 import { JobDialog } from "../settings/routing-job";
 import { ImportCredentialsDialog } from "../settings/vault-guide";
 import { RenameDialog } from "../sidebar/menu";
@@ -135,14 +134,6 @@ const AddPlugin = ({ state }: Shown) => (
     }
   </Opens>
 );
-const SKILL = [{ name: "SKILL.md", path: "/srv/skills/release-notes/SKILL.md", text: "# Release notes\n\nWrite what changed for users, in plain words." }, { name: "words.txt", path: "/srv/skills/release-notes/words.txt", text: "Say “new”, not “added support for”." }];
-const ViewPlugin = ({ state }: Shown) => (
-  <Opens label="View">
-    {(open, setOpen) =>
-      open && <ViewDialog title="Release notes" kind="skill" read={async () => (await wait(), state === "fails" ? Promise.reject(new Error("Its folder is gone.")) : SKILL)} reveal={async () => {}} onClose={() => setOpen(false)} />
-    }
-  </Opens>
-);
 
 const WORK = { id: "p-work", name: "Work", hue: 4 };
 const JOB = { id: "job-1", name: "Charts", for: "Drawing and checking charts", instructions: "Look at every chart at two sizes.", entries: [], mode: "auto", own: null, on: "coding" } as unknown as Parameters<typeof JobDialog>[0]["job"];
@@ -201,9 +192,8 @@ export const forms: Group = {
     { name: "Clear browsing data", when: "In Settings, Browser, when you press Clear.", Show: () => <Opens label="Clear">{(open, setOpen) => <ClearBrowsingDataDialog open={open} onOpenChange={setOpen} />}</Opens> },
     { name: "Browser profile", when: "In Settings, Browser, when you add a profile or edit one.", states: [["new", "New"], ["edit", "Edit"]], Show: ({ state }) => <Opens label={state === "edit" ? "Edit Work" : "Add a profile"}>{(open, setOpen) => <ProfileDialog open={open} onOpenChange={setOpen} editing={state === "edit" ? WORK : undefined} />}</Opens> },
     { name: "Delete a browser profile", when: "In Settings, Browser. You type its name to go on.", Show: () => <Opens label="Delete Work">{(open, setOpen) => <ProfileDeleteDialog profile={WORK} open={open} onOpenChange={setOpen} />}</Opens> },
-    { name: "Install a plugin", when: "On the Plugins page, when you press Install.", states: [["plain", "No sign-in"], ["signin", "Signs in"]], Show: Install },
-    { name: "Add your own plugin", when: "On the Plugins page, when you press Add.", states: [["ok", "Works"], FAILS], Show: AddPlugin },
-    { name: "Read a skill", when: "On the Plugins page, when you press View.", states: [["ok", "Opens"], FAILS], Show: ViewPlugin },
+    { name: "Add an add-on", when: "On the Add-ons page, when you press Add.", states: [["plain", "No sign-in"], ["signin", "Signs in"]], Show: Install },
+    { name: "Add your own add-on", when: "On the Add-ons page, when you press Add.", states: [["ok", "Works"], FAILS], Show: AddPlugin },
     { name: "A job for your agents", when: "In Settings, Routing, when you add a job or edit one.", states: [["new", "New"], ["edit", "Edit"]], Show: ({ state }) => <Opens label={state === "edit" ? "Edit Charts" : "Add a job"}>{(open, setOpen) => <JobDialog open={open} job={state === "edit" ? JOB : null} taken={(name) => name === "Code"} onDone={() => setOpen(false)} onDelete={() => setOpen(false)} />}</Opens> },
     { name: "Add a project", when: "When you press Add project in the sidebar.", states: [["ok", "Works"], ["signin", "GitHub signed out"], ["plain", "A plain folder"], FAILS], Show: AddProject },
     { name: "Search everything", when: "When you press ⌘K.", Show: Search },

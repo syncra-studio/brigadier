@@ -45,7 +45,7 @@ export function useMenu(words$: { current: string }) {
   /** The `/` or `@` the caret is just after, at a word's start, and what's typed after it. */
   const look = (at: number) => {
     const hit = /(^|\s)([@/])([^\s@/]*)$/.exec(words$.current.slice(0, at));
-    // A `/` menu opening asks for the commands again: Settings › Plugins may have changed since.
+    // A `/` menu opening asks for the commands again: Add-ons may have changed since.
     if (hit?.[2] === "/" && menu?.kind !== "/") setOpened((times) => times + 1);
     setMenu(hit ? { kind: hit[2] as "/" | "@", query: hit[3]!, from: at - hit[3]!.length - 1 } : null);
   };

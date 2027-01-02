@@ -18,11 +18,11 @@ export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
   denied: { title: `Your computer didn't allow this iPhone`, body: `If that was a mistake, scan the code on your computer again and click Allow there.` },
   unreachable: {
     title: `Can't reach your computer`,
-    body: `Check that your computer is on with Brigadier open. On the same Wi-Fi, Brigadier needs the local network (Settings › Brigadier); away from it, your computer needs Away from home on (Plugins › Phone Connections).`,
+    body: `Check that your computer is on with Brigadier open. On the same Wi-Fi, Brigadier needs the local network (Settings › Brigadier); away from it, your computer needs Away from home on (Add-ons › Phone Connections).`,
   },
   noOffer: {
     title: `No computer is waiting for a code`,
-    body: `On your computer, open Brigadier › Plugins › Phone Connections, where the code shows. The first time, be on the same Wi-Fi as your computer.`,
+    body: `On your computer, open Brigadier › Add-ons › Phone Connections, where the code shows. The first time, be on the same Wi-Fi as your computer.`,
   },
   wrongCode: { title: "That code didn't match", body: `${REACH_WORDS.codeWhere} Then try again.` },
   notPaired: {
@@ -37,7 +37,7 @@ export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
   updateMac: { title: `Update Brigadier on your computer`, body: `This app is newer than your computer's Brigadier. Update Brigadier on your computer, then try again.` },
   lost: { title: "The connection was lost", body: "Try again in a moment." },
   keychain: { title: `Can't read your saved computers`, body: "The iPhone's Keychain didn't answer. Try again; if it keeps happening, restart the iPhone." },
-  badQr: { title: "That isn't a Brigadier code", body: `Scan the code in Brigadier › Plugins › Phone Connections on your computer.` },
+  badQr: { title: "That isn't a Brigadier code", body: `Scan the code in Brigadier › Add-ons › Phone Connections on your computer.` },
 };
 
 /** A whole-screen message with one way on, as pairing's first step has it: its mark up top, its title and words, the button at the foot. */

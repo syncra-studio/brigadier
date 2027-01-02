@@ -13,10 +13,10 @@ import { DotsHorizontal, Folder, Plus, Spinner, X } from "../icons";
 import { DeviceCode } from "../onboarding/agents";
 import { errorText } from "../onboarding/api";
 import { BrigadierMark } from "../onboarding/mark";
-import type { Device, Item, PluginActions, Scope } from "./plugins";
+import type { Device, PluginActions, Scope } from "./plugins";
 import { type App, OwnApp } from "./plugins-app";
 import { PluginMark } from "./plugins-marks";
-import type { Repo } from "./plugins-things";
+import { isAddress, type Own, type Repo } from "./plugins-things";
 
 /** What Add sends Rust: a skill's folder, a server at an address, or a command this computer runs [D2046]; on where picked [D727]. */
 export type Draft =
@@ -49,7 +49,7 @@ function PluginDialog({ onClose, title, description, slot, children }: { onClose
 }
 
 /** Where plugin values are kept: the Keychain on a Mac, DPAPI or the Secret Service elsewhere. */
-const VAULT = window.brigadier?.platform === "darwin" ? "Brigadier's Keychain item" : "your system's secure storage";
+export const VAULT = window.brigadier?.platform === "darwin" ? "Brigadier's Keychain item" : "your system's secure storage";
 
 /** One env value or header: its name, and its value hidden as it's typed. Values go to the system's secure storage, names to the library. */
 type ValueRow = { id: number; name: string; value: string };
@@ -74,6 +74,13 @@ export function draftOf(part: Partial<AddForm>): Draft {
   return { kind: "server", name: form.name.trim(), command, args, env, ...icon };
 }
 
+/** The draft for what was pasted. */
+export function ownDraft(own: Own): Draft {
+  if (own.repo) return draftOf({ kind: "skill", from: own.repo });
+  if (own.kind === "skill") return draftOf({ kind: "skill", folder: own.text });
+  return draftOf({ kind: "server", remote: isAddress(own.text), name: own.name, url: own.text, command: own.text });
+}
+
 /**
  * Add: a skill's folder, or an MCP server by its command or its address; then Browse's own install
  * dialog, where it's on [D571 D726], which installs it on there [D727]. A local command is shown there, as it runs at
@@ -86,6 +93,7 @@ export function AddDialog({
   actions,
   onClose,
   first,
+  scope,
 }: {
   projects: { id: string; name: string }[];
   pickFolder: () => Promise<string | null>;
@@ -93,6 +101,8 @@ export function AddDialog({
   actions: Pick<PluginActions, "signIn" | "cancel">;
   onClose: () => void;
   first?: AddFirst;
+  /** Where it's on, as picked before this opened. */
+  scope?: Scope;
 }) {
   const id = useId();
   const [form, setForm] = useState<AddForm>({ ...EMPTY, ...first?.form });
@@ -118,7 +128,8 @@ export function AddDialog({
         mark={<PluginMark item={{ kind: form.kind, name: "", ...mark }} exact large />}
         line={line}
         projects={projects}
-        install={(scope) => onAdd({ ...draft, on: true, scope })}
+        scope={scope}
+        install={(to) => onAdd({ ...draft, on: true, scope: to })}
         actions={actions}
         onClose={onClose}
       />
@@ -230,7 +241,7 @@ function ValueRows({ label, rows, onChange }: { label: "Headers" | "Environment"
 }
 
 /** Switching on a server a project's own file names: its command or address, shown first, as Add shows one [D418]. */
-export function StartDialog({ items, onStart, onClose }: { items: Item[]; onStart: () => void; onClose: () => void }) {
+export function StartDialog({ items, onStart, onClose }: { items: { name: string; detail: string }[]; onStart: () => void; onClose: () => void }) {
   return (
     <ConfirmDialog
       open
@@ -253,6 +264,7 @@ export function InstallDialog({
   mark,
   line,
   projects,
+  scope,
   install,
   app,
   actions,
@@ -262,6 +274,8 @@ export function InstallDialog({
   mark: ReactNode;
   line: string;
   projects: { id: string; name: string }[];
+  /** Where it's on, as picked before this opened. */
+  scope?: Scope;
   /** Installs it where picked, with `app`'s Client ID; answers the key to sign in to, or null when it needs none. */
   install: (scope: Scope, clientId: string) => Promise<string | null>;
   app?: App;
@@ -270,7 +284,7 @@ export function InstallDialog({
 }) {
   const autoInstall = projects.length === 0 && !app;
   const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(autoInstall ? "installing" : "choose");
-  const [some, setSome] = useState<string[] | null>(null);
+  const [some, setSome] = useState(scope && "projects" in scope ? scope.projects : null);
   const [clientId, setClientId] = useState("");
   const [device, setDevice] = useState<Device | null>(null);
   const [error, setError] = useState<string | null>(null);

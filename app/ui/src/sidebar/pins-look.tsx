@@ -3,14 +3,14 @@ import type { ComponentType, ReactNode } from "react";
 import type { AppPagePinId } from "../../../shared/pins";
 import { NavBadge } from "../components/nav";
 import { FileIcon } from "../icons/file-types";
-import { type IconProps, Plugin } from "../icons";
-import { PluginFilled } from "../icons/pins";
+import type { IconProps } from "../icons";
+import { Shapes } from "../icons/pins";
 import { PAGES, type TabKind, TAB_KINDS } from "../shell/tab-kinds";
 
 // How each kind of pin looks: its outline picture, in a theme group's colour on its tile.
 
 export function pageIcon(page: AppPagePinId, className?: string): ReactNode {
-  const Icon = page === "extensions" ? Plugin : PAGES[page].icon;
+  const Icon = page === "extensions" ? Shapes : PAGES[page].icon;
   return <Icon className={className} />;
 }
 
@@ -18,7 +18,7 @@ export function pageIcon(page: AppPagePinId, className?: string): ReactNode {
 export const PAGE_LOOKS: Record<AppPagePinId, { ink: string; icon: ComponentType<IconProps>; tone: string }> = {
   notes: PAGES.notes,
   scheduled: PAGES.scheduled,
-  extensions: { ink: "text-group-purple", icon: PluginFilled, tone: "bg-group-purple" },
+  extensions: { ink: "text-group-orange", icon: Shapes, tone: "bg-group-orange" },
 };
 
 // A Settings page's tone as its tile's picture's, each written out: Tailwind makes only the classes it sees.
@@ -26,7 +26,7 @@ export const SETTINGS_INKS: Record<string, string> = Object.fromEntries(
   ["text-group-blue", "text-group-brown", "text-group-cyan", "text-group-green", "text-group-grey", "text-group-indigo", "text-group-orange", "text-group-pink", "text-group-purple", "text-group-red", "text-group-teal"].map((each) => [each.replace("text-", "bg-"), each]),
 );
 
-/** An app page in ⌘K: Notes and Scheduled in their one outlined icon, Extensions its chip. */
+/** An app page in ⌘K: Notes and Scheduled in their one outlined icon, Add-ons its chip. */
 export const PageChip = ({ page }: { page: AppPagePinId }) => (page === "extensions" ? <NavBadge {...PAGE_LOOKS[page]} /> : pageIcon(page, PAGE_LOOKS[page].ink));
 
 // A tab kind's colour: Notes', Scheduled's and a bare web page's own where it is one of those, else the nearest
