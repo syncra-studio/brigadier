@@ -11,16 +11,24 @@ import { frontMain } from "./windows";
  * second launch hands its own to the first. The page takes them as ⇧⌘O's [D165, D2004], the front window's.
  */
 
-/** The folders this launch was given off macOS: a file manager gives them as file:// addresses, a shell as paths. */
-export const given = process.platform === "darwin" ? [] : process.argv.flatMap((arg) => {
+/** The folder an argument names: a file manager gives a file:// address, a shell a path. */
+function folderOf(arg: string): string | undefined {
   try {
     const at = arg.startsWith("file://") ? fileURLToPath(arg) : path.resolve(arg);
     // `electron .` names the app's own folder.
-    return statSync(at).isDirectory() && at !== app.getAppPath() ? [at] : [];
+    return statSync(at).isDirectory() && at !== app.getAppPath() ? at : undefined;
   } catch {
-    return [];
+    return undefined;
   }
-});
+}
+/** The folders this launch was given off macOS. */
+export const given = process.platform === "darwin" ? [] : process.argv.flatMap((arg) => folderOf(arg) ?? []);
+// A restart, an update's too, repeats this launch's arguments: without its folders, or one removed since is added again.
+if (given.length > 0) {
+  const relaunch = app.relaunch.bind(app);
+  const args = process.argv.slice(1).filter((arg) => !folderOf(arg));
+  app.relaunch = (options) => relaunch({ args, ...options });
+}
 
 /** Waiting for a page: one that launches the app comes before its window. */
 const waiting = [...given];
