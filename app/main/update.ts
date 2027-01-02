@@ -136,9 +136,17 @@ function notePoints(notes: UpdateInfo["releaseNotes"]): string[] {
 }
 /**
  * What the platform's updater fetches: on macOS the zip Squirrel.Mac takes, for this Mac's architecture as MacUpdater
- * picks it (an Apple silicon Mac, under Rosetta too, takes the arm64 one where there is one; an Intel Mac never does).
+ * picks it (an Apple silicon Mac, under Rosetta too, takes the arm64 one where there is one; an Intel Mac never does);
+ * on Linux the kind of package this copy was installed from, as electron-updater reads it.
  */
 function sizeOf({ files }: UpdateInfo) {
+  if (process.platform === "linux") {
+    let kind = "AppImage";
+    try {
+      kind = readFileSync(path.join(process.resourcesPath, "package-type"), "utf8").trim();
+    } catch {}
+    return files.find((file) => file.url.endsWith(`.${kind}`))?.size;
+  }
   if (process.platform !== "darwin") return files[0]?.size;
   const arm = process.arch === "arm64" || app.runningUnderARM64Translation;
   const armFile = (url: string) => url.includes("arm64");
