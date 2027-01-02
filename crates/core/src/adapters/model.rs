@@ -332,3 +332,6 @@ pub fn is_free_plan(plan: &str) -> bool {
     plan.split(|c: char| !c.is_ascii_alphanumeric())
         .any(|w| w.eq_ignore_ascii_case("free"))
 }
+
+/// A default job's entry: (job id, model id or family, effort, rank where lower goes first).
+pub type Seed = (&'static str, &'static str, Option<&'static str>, u8);

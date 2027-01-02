@@ -135,6 +135,12 @@ pub fn next_login<'a>(f: &'a Fold, backend: &str) -> Option<&'a str> {
     picked.filter(|p| p.backend == backend)?.account.as_deref()
 }
 
+/// `backend`, read from the session's log: as it started where that can't be.
+pub fn agent(spec: &Spec) -> String {
+    let f = crate::fold(&spec.dir, true).map(|f| f.fold);
+    f.map_or_else(|_| spec.backend.clone(), |f| backend(spec, &f).to_string())
+}
+
 /// The backend the session runs on now.
 pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
     match f.backend.as_str() {

@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 /// A skill fetched for the library: at most this many bytes and files [D436].
 const MAX_BYTES: u64 = 10 << 20;
 const MAX_FILES: usize = 200;
+/// A whole repo's: at most this many skills.
+const MAX_SKILLS: usize = 300;
 
 /// Each skill of `ids`, its folder from `source`'s default branch, into `incoming`: the folder named
 /// after it holding a SKILL.md, else the repo's only SKILL.md. Every path is checked, links and
@@ -67,10 +69,8 @@ pub(in crate::plugins) fn fetch(
         )
         .map_err(|_| gone())
     };
-    let all = api(&format!("git/trees/{sha}?recursive=1"))?["tree"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let tree = api(&format!("git/trees/{sha}?recursive=1"))?;
+    let all = tree["tree"].as_array().cloned().unwrap_or_default();
     let dirs: Vec<&str> = (all.iter())
         .filter_map(|e| str(&e["path"]).strip_suffix("SKILL.md"))
         .filter(|d| d.is_empty() || d.ends_with('/'))
@@ -84,25 +84,34 @@ pub(in crate::plugins) fn fetch(
         .filter(|name| plain(name).is_ok())
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
-        // shortcut: the first 50 by name; raise it if a repo worth adding whole holds more.
-        .take(50)
         .collect();
+    // Never a part of them in silence: GitHub cuts a huge repo's tree short too.
+    if ids.is_empty() && (tree["truncated"] == true || every.len() > MAX_SKILLS) {
+        return Err(refuse(&format!(
+            "{source} holds more than the {MAX_SKILLS} skills Brigadier adds at once. Paste the link to one skill's folder instead."
+        )));
+    }
     let ids = if ids.is_empty() { &every } else { ids };
     if ids.is_empty() {
         return Err(refuse("There are no skills in that repo."));
     }
     let _ = fs::remove_dir_all(incoming(data));
-    let mut fetched = vec![];
-    for id in ids {
-        fetched.push(copy(
-            data,
-            id,
-            source,
-            at["path"].as_str(),
-            &all,
-            &dirs,
-            &raw,
-        )?);
+    let one = |id: &str| copy(data, id, source, at["path"].as_str(), &all, &dirs, &raw);
+    let (one, mut fetched) = (&one, vec![]);
+    // Side by side too: a big repo holds a hundred.
+    for some in ids.chunks(8) {
+        let got: Vec<io::Result<PathBuf>> = std::thread::scope(|s| {
+            let each: Vec<_> = some.iter().map(|id| s.spawn(move || one(id))).collect();
+            (each.into_iter())
+                .map(|t| {
+                    t.join()
+                        .unwrap_or_else(|_| Err(io::Error::other("A copy failed.")))
+                })
+                .collect()
+        });
+        for each in got {
+            fetched.push(each?);
+        }
     }
     Ok(fetched)
 }

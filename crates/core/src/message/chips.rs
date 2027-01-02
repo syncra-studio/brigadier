@@ -227,21 +227,25 @@ fn skill(
     args: &str,
     to: Option<&str>,
 ) -> Option<String> {
+    let f = crate::fold(&spec.dir, true).ok()?.fold;
+    let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
     let path = match spec.opts.get("skill") {
         Some(own) => path.filter(|p| p == own)?.to_string(),
         None => {
-            let all = crate::library::skills(spec);
+            let all = crate::library::skills(spec, backend);
             let Some(k) = all.iter().find(|k| k["name"] == name) else {
                 let data = crate::data_of(spec);
-                let off = crate::library::hidden(&data, crate::library::scope(spec)).said(name)?;
+                let at = crate::library::Place {
+                    agent: Some(backend),
+                    ..crate::library::scope(spec)
+                };
+                let off = crate::library::hidden(&data, at).said(name)?;
                 return Some(format!("[{off} Tell the user, and don't use it.]"));
             };
             let theirs = k["bundled"] != true;
             theirs.then(|| k["path"].as_str().map(String::from))??
         }
     };
-    let f = crate::fold(&spec.dir, true).ok()?.fold;
-    let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
     let login = crate::rebirth::next_login(&f, backend);
     let run = crate::as_run(spec, &f, backend, login);
     let text = crate::library::skill::text(Some(&run), name, Path::new(&path), args)?;
@@ -264,7 +268,10 @@ pub(crate) fn followed(spec: &Spec, msg: &super::Message) -> Vec<PathBuf> {
         return vec![];
     }
     let theirs = |k: &&Value| k["bundled"] != true && names.iter().any(|n| k["name"] == *n);
-    let all = crate::library::skills(spec);
+    let Ok(f) = crate::fold(&spec.dir, true) else {
+        return vec![];
+    };
+    let all = crate::library::skills(spec, crate::rebirth::next(spec, &f.fold));
     let path = |k: &Value| k["path"].as_str().map(PathBuf::from);
     all.iter().filter(theirs).filter_map(path).collect()
 }

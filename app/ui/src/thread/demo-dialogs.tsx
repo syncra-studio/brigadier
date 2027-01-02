@@ -32,7 +32,6 @@ import { DeleteSpaceAsk, deleting } from "../sidebar/space-menu";
 import type { Run } from "../../../shared/actions";
 import type { PermissionLevel } from "../../../shared/session/composer";
 import type { Held } from "../../../shared/scheduled";
-import { type Item as Plugin, removeLine } from "../../../shared/plugins";
 import { onRun, putLists, putRow, useRun } from "./demo-daemon";
 import { type Entry, type Group, NOW, Opens, Press, Rows, type Shown, useChat, useStart } from "./demo-parts";
 import type { Item } from "./item";
@@ -161,14 +160,8 @@ function Rerun({ id, state }: Shown) {
   );
 }
 
-const plugin = (name: string, more: Partial<Plugin> = {}): Plugin =>
-  ({ key: name, kind: "server", name, description: "Reads and writes issues.", detail: "https://mcp.example.com", on: true, scope: "all", status: null, sign_in: null, signed_in: null, agents: ["Agent A"], ...more }) as Plugin;
-const RemovePlugin = ({ state }: Shown) => {
-  const item = state === "skill" ? plugin("Release notes", { kind: "skill", detail: "/srv/skills/release-notes", folders: ["~/skills/release-notes"] }) : plugin("Issue tracker");
-  return <Opens label="Remove">{(open, setOpen) => <ConfirmDialog open={open} onOpenChange={setOpen} title={`Remove ${item.name}?`} description={removeLine(item)} confirm="Remove" destructive onConfirm={() => setOpen(false)} />}</Opens>;
-};
 const StartPlugin = () => (
-  <Opens label="Switch it on">{(open, setOpen) => open && <StartDialog items={[plugin("Chart data", { detail: "node tools/chart-data.js", repo: true })]} onStart={() => setOpen(false)} onClose={() => setOpen(false)} />}</Opens>
+  <Opens label="Switch it on">{(open, setOpen) => open && <StartDialog items={[{ name: "Chart data", detail: "node tools/chart-data.js" }]} onStart={() => setOpen(false)} onClose={() => setOpen(false)} />}</Opens>
 );
 
 const PHONE = { id: "phone-1", name: "Sam’s iPhone", model: "iPhone 17", os: "iOS 26", paired: NOW - 9 * DAY, seen: NOW, learned: true, via: null } as Device;
@@ -258,8 +251,7 @@ export const confirms: Group = {
     { name: "Close all tabs", when: "When you pick Close all in a tab’s menu.", Show: CloseTabs },
     { name: "Run checks again", when: "On a run’s page in the Actions tab, when you press Re-run.", states: [["ok", "Works"], FAILS], Show: Rerun },
     { name: "Open a design’s link", when: "When you press a link inside a design an agent drew.", Show: ({ id }) => <Opens label="Press the link">{(open, setOpen) => <AskLink session={id} link={open ? "https://example.com/tides" : null} onDone={() => setOpen(false)} />}</Opens> },
-    { name: "Remove a plugin", when: "On the Plugins page, when you press Remove.", states: [["server", "A server"], ["skill", "A skill"]], Show: RemovePlugin },
-    { name: "Switch on a project’s own server", when: "On the Plugins page, when the server comes from the project’s files, not from you.", Show: StartPlugin },
+    { name: "Switch on a project’s own server", when: "On the Add-ons page, when the server comes from the project’s files, not from you.", Show: StartPlugin },
     { name: "Remove a phone", when: "In Settings, Connections, when you press Revoke beside a phone.", states: [["now", "Connected"], ["away", "Away"], FAILS], Show: Revoke },
     { name: "Change agent at a limit", when: "In the bulb’s menu at the foot of the sidebar, when you set At limit to change agent.", Show: () => <StatusButton /> },
     { name: "Remove an account", when: "On an agent’s page in Settings, Providers, when you remove one of its accounts.", wide: true, Show: () => <ProvidersPage detail="agent-a" /> },

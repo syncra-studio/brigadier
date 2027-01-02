@@ -19,7 +19,8 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
     let mine: Vec<Value> = (items.iter().filter(|i| i["found"].is_null()))
         .cloned()
         .collect();
-    let removed = library::saved_removed(data)?;
+    // Read only as something new is found.
+    let like = std::cell::LazyCell::new(|| super::addons::like(data));
     let mut want: Vec<Value> = vec![];
     let mut authors: Vec<String> = vec![];
     for o in own(data, &mine, &all)
@@ -31,10 +32,6 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
             continue;
         }
         let key = format!("{}:{name}", str(&o["kind"]));
-        // One the user removed stays out, wherever it's found, until it's added again.
-        if removed.contains(&key) {
-            continue;
-        }
         // One of its name in several projects is one item, on in each.
         if let Some(w) = want.iter_mut().find(|w| w["key"] == key) {
             let places = w["found"].as_array_mut().expect("found is a list");
@@ -89,7 +86,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
     let was = kept.clone();
     let gone = |i: &&Value| i["found"].is_array() && !want.iter().any(|w| w["key"] == i["key"]);
     for i in items.iter().filter(gone) {
-        let chose: Map<String, Value> = (["on", "scope"].into_iter())
+        let chose: Map<String, Value> = (["on", "scope", "agents", "off"].into_iter())
             .filter(|f| i["chosen"][*f] == true)
             .map(|f| (f.to_string(), i[f].clone()))
             .collect();
@@ -128,6 +125,12 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
                     true => json!({"all": true}),
                     false => json!({ "projects": places }),
                 };
+                // One of an add-on already here is as the user has that.
+                if w["plugin"].is_null() {
+                    for (field, is) in like(&w) {
+                        (w[&field], w["chosen"][&field]) = (is, true.into());
+                    }
+                }
                 // Back from where it was: off or a scope the user chose holds; their on doesn't
                 // overrule a repo's server arriving off.
                 if let Some(k) = kept.get(&source(&w)) {
@@ -136,6 +139,11 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
                     }
                     if k["scope"].is_object() {
                         (w["scope"], w["chosen"]["scope"]) = (k["scope"].clone(), true.into());
+                    }
+                    for field in ["agents", "off"] {
+                        if let Some(is) = k.get(field) {
+                            (w[field], w["chosen"][field]) = (is.clone(), true.into());
+                        }
                     }
                 }
                 items.push(w);
@@ -161,7 +169,7 @@ fn source(i: &Value) -> String {
     format!("{} {} {}", str(&i["key"]), i["found"], str(&i["from"]))
 }
 
-/// The user's word on `field` ("on" or "scope") of a found item, kept if it goes.
+/// The user's word on `field` ("on", "scope", "agents" or "off") of a found item, kept if it goes.
 pub(super) fn chose(i: &mut Value, field: &str) {
     if i["found"].is_array() {
         i["chosen"][field] = true.into();
@@ -240,11 +248,6 @@ fn author(text: &str) -> String {
 /// its CLI ships (`bundled`), which stays that CLI's own [D191, D192].
 fn ours(k: &Value) -> bool {
     k["path"].is_string() && !str(&k["name"]).contains(':') && k["bundled"] != true
-}
-
-/// Whether a listed skill is the user's own of this name in the library.
-pub(super) fn is(k: &Value, name: &str) -> bool {
-    ours(k) && library::key_name(str(&k["name"])) == name
 }
 
 /// Each skill (its folder) and server (its URL or command) in the agents' own settings, once

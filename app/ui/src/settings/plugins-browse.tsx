@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-import { Skeleton } from "../components/skeleton";
 import { errorText } from "../onboarding/api";
 import type { Kind, PluginActions } from "./plugins";
 import type { AddFirst } from "./plugins-dialogs";
@@ -60,20 +59,3 @@ export function useOpenLists(asked: string | null, browse: PluginActions["browse
   return state.asked === asked ? { found: state.found, loading: state.left > 0, error: state.error } : { found: [], loading: true, error: null };
 }
 
-/** Grey rows while a search is out: in the grid's two columns. */
-export function Loading({ rows = 6, label = "Searching" }: { rows?: number; label?: string }) {
-  return (
-    <div role="status" aria-label={label} className="grid grid-cols-1 gap-x-2 @reading:grid-cols-2">
-        {Array.from({ length: rows }, (_, at) => (
-          <div key={at} className="flex items-center gap-3 px-3 py-2.75">
-            <Skeleton className="size-9 shrink-0" />
-            <div className="flex flex-1 flex-col gap-1.5">
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className={at % 3 === 1 ? "h-3 w-56" : "h-3 w-44"} />
-            </div>
-            <Skeleton className="h-8 w-14 rounded-full" />
-          </div>
-        ))}
-    </div>
-  );
-}

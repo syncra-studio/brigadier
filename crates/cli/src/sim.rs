@@ -1,7 +1,7 @@
 //! `brigadier sim …`: agents drive iOS Simulators and Android emulators, as they drive the browser.
 //! iOS's lifecycle goes through `simctl`, its touch, keys and elements through Brigadier Simulator,
 //! a helper downloaded on first use (fetch.rs); Android's all through adb (android.rs).
-//! Plugins › Simulators sets them up (setup.rs). Each device is one session's at a time (holder.rs).
+//! Add-ons › Simulators sets them up (setup.rs). Each device is one session's at a time (holder.rs).
 
 mod act;
 mod alert;

@@ -264,7 +264,7 @@ fn fetched(part: &Path) -> Result<(), String> {
 
 fn transcribe(data: &Path, clip: &str) -> io::Result<Value> {
     if !is_on(data) {
-        return Ok(json!({"ok": false, "error": "Voice is switched off in Plugins."}));
+        return Ok(json!({"ok": false, "error": "Voice is switched off in Add-ons."}));
     }
     let root = dir(data);
     let model = root.join(FILE);

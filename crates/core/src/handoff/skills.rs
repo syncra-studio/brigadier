@@ -5,9 +5,9 @@ use super::{Past, records};
 use crate::{Spec, archive::Entry};
 
 /// The section, or nothing when no message invoked one.
-pub(super) fn section(spec: &Spec, p: &Past) -> String {
+pub(super) fn section(spec: &Spec, agent: &str, p: &Past) -> String {
     let id = spec.id.as_str();
-    let mut names: Vec<String> = (crate::library::skills(spec).iter())
+    let mut names: Vec<String> = (crate::library::skills(spec, agent).iter())
         .filter_map(|k| k["name"].as_str().map(String::from))
         .collect();
     names.sort();

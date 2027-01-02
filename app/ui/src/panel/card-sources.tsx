@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, D
 import { TooltipIconButton } from "../components/icon-button";
 import { threadOf } from "../daemon";
 import { Link, Mcp, Paperclip, Plus, ToolsSkills, X } from "../icons";
-import { Plugin } from "../icons/settings";
+import { Shapes } from "../icons/pins";
 import { run, store } from "../onboarding/api";
 import { attachInto, chipInto } from "../session/files";
 import type { Item as PluginItem } from "../settings/plugins";
@@ -78,7 +78,7 @@ function ReplySources({ owner, sources }: { owner: string; sources: readonly Pag
 
 /**
  * Sources [D146 D153 D154 D155]: a row a link, opening in a browser tab, and a row a plugin the session
- * called, opening Settings › Plugins; folded as Attachments [D139, D151]. Its + uses a plugin (an @ chip in the
+ * called, opening Add-ons; folded as Attachments [D139, D151]. Its + uses an add-on (an @ chip in the
  * composer) or attaches files through the composer's own attach. None when there's nothing to list.
  */
 export function SourcesCard({ owner }: { owner: string }) {
@@ -120,12 +120,12 @@ export function SourcesCard({ owner }: { owner: string }) {
       <DropdownMenuContent align="end">
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
-            <MenuRow icon={<Plugin />} title="Use plugins" />
+            <MenuRow icon={<Shapes />} title="Use add-ons" />
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             {plugins === null && <DropdownMenuItem disabled>Loading…</DropdownMenuItem>}
-            {plugins === "error" && <DropdownMenuItem disabled>Couldn’t load plugins</DropdownMenuItem>}
-            {Array.isArray(plugins) && plugins.length === 0 && <DropdownMenuItem disabled>No plugins on</DropdownMenuItem>}
+            {plugins === "error" && <DropdownMenuItem disabled>Couldn’t load add-ons</DropdownMenuItem>}
+            {Array.isArray(plugins) && plugins.length === 0 && <DropdownMenuItem disabled>No add-ons on</DropdownMenuItem>}
             {Array.isArray(plugins) &&
               plugins.map((each) => (
                 <DropdownMenuItem key={each.key} onClick={() => chipInto(owner, { kind: "mention", id: each.key, type: "plugin", label: each.name })}>

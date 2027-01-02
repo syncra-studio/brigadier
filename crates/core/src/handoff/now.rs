@@ -118,7 +118,8 @@ fn render_full(
     // (b) Decisions, rules, card answers, kept lines, user wishes & worker brief — NEVER cut/dropped.
     let empty = HashMap::new();
     let (dec_body, dec_whole_ats, dec_present_ats) = decisions_all(spec, &p, &empty);
-    let skill_block = skills::section(spec, &p);
+    let agent = target.map_or_else(|| crate::rebirth::backend(spec, f), |t| t.backend);
+    let skill_block = skills::section(spec, agent, &p);
     let sec_b = format!(
         "## Decisions, rules, answers & kept lines\n{}{skill_block}",
         dec_body.trim_start_matches('\n')

@@ -34,7 +34,7 @@ import { RowsHere } from "./session/thread";
 import { AppPage } from "./shell/app-page";
 import { TabBar } from "./shell/tab-bar";
 import { pageInFront, trackPage } from "./shell/page-place";
-import { HOME, isHome, ownerAt, pageAt, PAGES, runAt, setMoved, useChatInFront } from "./shell/tab-store";
+import { HOME, isHome, ownerAt, pageAt, PAGES, runAt, setMoved, useChatInFront, useStrip } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { WindowTabs } from "./shell/window-tabs";
 import { chatsOf, panesOf, tabOf } from "../../shared/splits";
@@ -300,6 +300,8 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
   );
   const shown = viewAt(hash);
   const home = active === null && !pageAt(hash) && !shown;
+  // New chat with no tabs fills the main area too, under its bar's "+".
+  const bare = useStrip(HOME).tabs.length === 0 && home;
   // Settings' list stands in the sidebar.
   const settings = listedAt(hash);
   const nav = useMemo(() => settings !== null && <AppNav route={settings} />, [settings]);
@@ -335,7 +337,7 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
           onOpen={openSession}
           nav={nav}
         />
-        <div data-full={shown !== null || pageAt(hash) !== null || undefined} className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
+        <div data-full={bare ? "bar" : shown !== null || pageAt(hash) !== null || undefined} className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <Bars hash={hash} active={active} offline={offline} space={space} kept={kept} settled={Boolean(listed && projects)} seen={seen} name={here?.name ?? ""} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour shows it. */}
@@ -411,7 +413,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
     stableTrail.current = rows;
   }
   const front = useChatInFront();
-  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: "Settings" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: listedAt(hash) === null ? "Add-ons" : "Settings" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       {/* A split's each have their own (splits/panes.tsx). */}

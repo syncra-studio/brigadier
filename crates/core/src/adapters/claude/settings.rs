@@ -135,12 +135,23 @@ pub(super) fn add(spec: &Run, settings: &mut Value) {
         let at = installed["plugins"][k][0]["installPath"].as_str();
         PathBuf::from(at.unwrap_or_default())
     };
+    let mut off = vec![];
     for k in (theirs.iter().chain([&user]))
         .filter_map(|t| t["enabledPlugins"].as_object())
         .flat_map(|all| all.keys())
-        .filter(|k| hidden.plugin(k, &root(k)))
     {
-        settings["enabledPlugins"][k] = false.into();
+        let (root, name) = (root(k), crate::library::plugin_name(k));
+        if hidden.plugin(k, &root) {
+            settings["enabledPlugins"][k] = false.into();
+        }
+        // `skillOverrides` doesn't reach a plugin's skill; a rule does.
+        off.extend((hidden.parts(k, &root)).map(|skill| format!("Skill({name}:{skill})")));
+    }
+    if !off.is_empty() {
+        let deny = settings["permissions"]["deny"].take();
+        let deny = deny.as_array().cloned().unwrap_or_default().into_iter();
+        let deny: Vec<Value> = deny.chain(off.into_iter().map(Value::from)).collect();
+        settings["permissions"]["deny"] = deny.into();
     }
     merge(settings, user);
 }

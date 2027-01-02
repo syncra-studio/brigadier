@@ -164,7 +164,27 @@ pub(in crate::adapters::codex) fn plugins(
     spec: &crate::Run,
 ) -> Vec<(String, PathBuf, &'static str)> {
     let home = crate::adapters::cli_home(spec, ".codex", "");
-    on(&crate::data_of(spec), &home, None)
+    let mut all = on(&crate::data_of(spec), &home, None);
+    // The Codex app's own tools, nothing the user added.
+    all.retain(|(id, ..)| crate::library::plugin_name(id) != "codex-app-tools");
+    all
+}
+
+/// The start hooks the user answered for of its plugins `lent` names, by the key Codex has them
+/// under: `<plugin id>:<its file>:session_start:<n>:<n>` (codex-rs `hook_key`).
+pub(super) fn lent_hooks(spec: &crate::Run, lent: &[String]) -> Vec<String> {
+    let home = crate::adapters::cli_home(spec, ".codex", "");
+    let doc = config(&crate::data_of(spec), &home.join("config.toml"));
+    let state = (doc.as_ref()).and_then(|d| d.get("hooks")?.get("state")?.as_table_like());
+    let ids: Vec<String> = (plugins(spec).into_iter())
+        .filter(|(id, root, _)| lent.contains(&crate::library::plugin_key(id, root)))
+        .map(|(id, ..)| format!("{id}:"))
+        .collect();
+    (state.into_iter().flat_map(|t| t.iter()))
+        .map(|(key, _)| key)
+        .filter(|k| k.contains(":session_start:") && ids.iter().any(|id| k.starts_with(id)))
+        .map(String::from)
+        .collect()
 }
 
 /// Whether the skill in this file is one it ships or its admin's.

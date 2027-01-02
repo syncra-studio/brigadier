@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 
 import { errorText } from "../onboarding/api";
-import type { Device, Item, PluginActions, Plugins, Scope } from "./plugins";
+import type { Addon } from "../../../shared/plugins";
+import type { Access, Device, PluginActions, Plugins } from "./plugins";
 import { glide } from "./plugins-glide";
-import { scopesOf, type Thing } from "./plugins-things";
 
 /** The user's library as the page shows it: each edit at once, then what Rust says; and the sign-ins going on. */
 export function useYours(value: Plugins | null, actions: PluginActions) {
@@ -32,36 +32,17 @@ export function useYours(value: Plugins | null, actions: PluginActions) {
       show(await actions.read());
     }
   };
-  /** Each in turn; Rust's last answer has them all. */
-  const inTurn = (keys: string[], send: (key: string) => Promise<Plugins>) => () => keys.slice(1).reduce((before, key) => before.then(() => send(key)), send(keys[0]!));
+  const edit = (key: string, next: (addon: Addon) => Addon, send: () => Promise<Plugins>) => shown && void change({ ...shown, addons: shown.addons.map((each) => (each.key === key ? next(each) : each)) }, send);
 
-  const set = (thing: Pick<Thing, "keys" | "items" | "plugin">, patch: { on?: boolean; scope?: Scope }) => {
-    if (!shown) return;
-    const held = new Set(thing.items.map((each) => each.key));
-    const next = {
-      ...shown,
-      items: shown.items.map((each) => (held.has(each.key) ? { ...each, ...patch } : each)),
-      plugins: shown.plugins?.map((each) => (each.key === thing.plugin?.key ? { ...each, ...patch } : each)),
-    };
-    void change(next, inTurn(thing.keys, (key) => actions.set(key, patch)));
-  };
-
-  /** Changes where it works; items that work in different places each keep their own. */
-  const rescope = (thing: Thing, to: (scope: Scope) => Scope) => {
-    if (!shown) return;
-    const next = scopesOf(thing).map(to);
-    if (next.every((each) => JSON.stringify(each) === JSON.stringify(next[0]))) return set(thing, { scope: next[0] });
-    const by = new Map(thing.items.map((each, at) => [each.key, next[at]!]));
-    void change({ ...shown, items: shown.items.map((each) => ({ ...each, scope: by.get(each.key) ?? each.scope })) }, inTurn([...by.keys()], (key) => actions.set(key, { scope: by.get(key) })));
-  };
-
-  /** Removing a service's server takes its skills with it; a set goes skill by skill. */
-  const remove = (thing: Thing) => {
-    if (!shown) return;
-    const held = new Set(thing.items.map((each) => each.key));
-    const servers = thing.items.filter((each) => each.kind === "server");
-    void change({ ...shown, items: shown.items.filter((each) => !held.has(each.key)) }, inTurn((servers.length ? servers : thing.items).map((each) => each.key), actions.remove));
-  };
+  /** Its one switch, or where and for whom it works. Turned on, what Rust had off in it comes back with its answer. */
+  const set = (addon: Addon, patch: { on?: boolean } & Partial<Access>) =>
+    edit(addon.key, (each) => ({ ...each, ...patch, parts: patch.on === undefined ? each.parts : each.parts.map((part) => ({ ...part, on: patch.on! })) }), () => actions.set(addon.key, patch));
+  /** One part's. Turned on in a bundle that is off, it comes on alone. */
+  const setPart = (addon: Addon, part: string, on: boolean) =>
+    edit(addon.key, (each) => ({ ...each, on: each.on || on, parts: each.parts.map((one) => (one.key === part ? { ...one, on } : each.on ? one : { ...one, on: false })) }), () => actions.set(addon.key, { part, on }));
+  /** All of it, or with `part` only that. */
+  const taken = (removed: boolean) => (addon: Addon, part?: string) =>
+    edit(addon.key, (each) => (part ? { ...each, parts: each.parts.map((one) => (one.key === part ? { ...one, removed } : one)) } : { ...each, removed }), () => (removed ? actions.remove : actions.restore)(addon.key, part));
 
   /** Shows what an add came back with; `also` changes with it, so the row is seen going up to yours. */
   const added = (back: Plugins, also: () => void) => {
@@ -85,14 +66,14 @@ export function useYours(value: Plugins | null, actions: PluginActions) {
     }
     if (tries.current[key] === mine) clear(key);
   };
-  const signIn = (item: Item, onDevice: () => void) => void work(item.key, "Finish in your browser", () => actions.signIn(item.key, (device) => (setDevices((now) => ({ ...now, [item.key]: device })), onDevice())));
+  const signIn = (key: string, onDevice: () => void) => void work(key, "Waiting for your browser", () => actions.signIn(key, (device) => (setDevices((now) => ({ ...now, [key]: device })), onDevice())));
   const cancel = (key: string) => {
     tries.current[key] = (tries.current[key] ?? 0) + 1;
     clear(key);
     void actions.cancel(key).catch(() => {});
   };
-  const retry = (item: Item) => void work(item.key, "Trying again", actions.refresh);
-  const signOut = (item: Item) => void work(item.key, "Signing out", () => actions.signOut(item.key));
+  const retry = (key: string) => void work(key, "Trying again", actions.refresh);
+  const signOut = (key: string) => void work(key, "Signing out", () => actions.signOut(key));
 
-  return { shown, failed, setFailed, busy, devices, set, rescope, remove, added, signIn, cancel, retry, signOut };
+  return { shown, failed, setFailed, busy, devices, set, setPart, remove: taken(true), restore: taken(false), added, signIn, cancel, retry, signOut };
 }

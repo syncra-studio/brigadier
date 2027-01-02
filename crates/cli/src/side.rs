@@ -165,7 +165,6 @@ pub(crate) fn next_run(src: &Spec, f: &Fold) -> core::Run {
     if let Some(p) = &f.picked {
         (run.model, run.effort, run.fast) = (Some(p.model.clone()), p.effort.clone(), p.fast);
     }
-    run.backend = backend;
     run
 }
 

@@ -6,7 +6,7 @@ import { BRAND_MARKS, brandOf } from "../../../../app/shared/brands";
 import type { Offer } from "../../../../app/shared/offer";
 import { Cursor, Globe, Grid, type IconProps, Lightbulb, Mcp, Moon, Phone, Plug, StickyNote, ToolsSkills } from "../../../../app/ui/src/icons";
 import { Mic } from "../../../../app/ui/src/icons/browser";
-import { PluginFilled } from "../../../../app/ui/src/icons/pins";
+import { Shapes } from "../../../../app/ui/src/icons/pins";
 import { Clock, PullRequestOpen } from "../../../../app/ui/src/icons/source";
 import { Sparkle } from "../../../../app/ui/src/icons/thread";
 import { COMMAND_TONES } from "../../compose/KindIcons";
@@ -31,7 +31,7 @@ const LOOKS: Record<string, Look> = {
   "browser-import": BROWSER,
   pin: BROWSER,
   peek: BROWSER,
-  extension: [PluginFilled, color.groupPurple!],
+  extension: [Shapes, color.groupOrange!],
   schedule: [Clock, color.groupTeal!],
   note: [StickyNote, color.groupYellow!],
   folder: [PullRequestOpen, color.groupPink!],
