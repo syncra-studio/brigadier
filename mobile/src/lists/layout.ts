@@ -77,10 +77,14 @@ export type LayoutParams = {
 const FALLBACK_SPACE = (mac: string): ListedSpace => ({ ...FIRST_SPACE, mac });
 /** A chat as the slides list it: live, not being deleted. */
 const listed = (row: Listed) => shown(row) && !deleting(row);
-/** A chat's folder; an older Mac's plain ones aren't among `folders`, and its chats show as in none. */
+/** A chat's folder; an older Mac's plain ones aren't among `folders`: a schedule's chat in one shows in its schedule's, as Rust's `tidy` puts it, any other in none. */
 const withinOf = (folders: ListedFolder[]) => {
   const known = new Set(folders.map((f) => `${f.mac}:${f.id}`));
-  return (row: Listed) => (row.within && known.has(`${row.mac}:${row.within}`) ? row.within : null);
+  return (row: Listed) => {
+    if (!row.within || known.has(`${row.mac}:${row.within}`)) return row.within ?? null;
+    const runs = folders.find((f) => f.mac === row.mac && f.live.kind === "runs" && f.live.schedule === row.schedule);
+    return runs && runs.space === row.space && (!runs.project || runs.project === row.project) ? runs.id : null;
+  };
 };
 
 export function buildSlides({ pc, activeKey, rows, projects, everyProjects, spaces, folders }: Pick<LayoutParams, "pc" | "activeKey" | "rows" | "projects" | "everyProjects" | "spaces" | "folders">) {

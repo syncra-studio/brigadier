@@ -81,13 +81,14 @@ export function LiveFolderItems({ space }: { space: string }) {
   );
 }
 
-/** The space's schedules with no folder yet, by name, paused ones too: picking one keeps its chats in a folder. */
+/** The space's schedules with no folder yet, by name, paused ones too, a project's while that's in the sidebar: picking one keeps its chats in a folder. */
 function ScheduledItems({ space }: { space: string }) {
   const briefs = useBriefs();
   const projects = useDaemonProjects();
   const { folders } = useSpaces();
   const inside = useInside(space);
-  const own = (briefs ?? []).filter((brief) => !brief.each.archived && inside(brief));
+  const shows = (id: string) => !id || projects?.some((project) => project.id === id && !project.out_of_sidebar);
+  const own = (briefs ?? []).filter((brief) => !brief.each.archived && shows(brief.project) && inside(brief));
   const free = own
     .filter(({ each }) => !folders.some(({ live }) => live.kind === "runs" && live.schedule === each.id))
     .sort((a, b) => a.name.localeCompare(b.name));

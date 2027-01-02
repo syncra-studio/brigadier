@@ -117,7 +117,7 @@ export function LaidGroup({ laid, under, className, ...level }: LevelProps & { l
   const project = laid.project?.id ?? null;
   return (
     <Group laid={laid} space={level.space} active={level.active} under={under} className={className}>
-      <ul {...level.drop(project ? `g:${project}` : "loose", laid.shown, false, (row) => row.project === project && !row.within)} data-indent="" className="sidebar-drop flex flex-col gap-px">
+      <ul {...level.drop(project ? `g:${project}` : "loose", laid.shown, false, (row) => laid.shown.includes(row) || (row.project === project && !row.within))} data-indent="" className="sidebar-drop flex flex-col gap-px">
         <Rows>{laid.shown.map((row) => level.row(row, false, 1))}</Rows>
       </ul>
     </Group>
