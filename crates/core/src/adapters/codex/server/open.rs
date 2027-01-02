@@ -1,6 +1,7 @@
 //! The thread's open: started or resumed with the session's setup, then its skills listed.
 
 use super::{Shared, call, reply, say};
+use crate::adapters::{codex::archive, files};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -18,7 +19,9 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
         st.cwd = o["cwd"].as_str().unwrap_or("").into();
         st.grants = c["grants"].as_array().cloned().unwrap_or_default();
     }
-    let method = if o["threadId"].is_string() {
+    let resumed = o["threadId"].as_str().map(String::from);
+    let method = if let Some(id) = &resumed {
+        archive::hold(id);
         "thread/resume"
     } else {
         "thread/start"
@@ -28,10 +31,20 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
     }
     let memory = o["config"]["memories.generate_memories"] == true;
     let told = o["developerInstructions"].as_str().map(String::from);
-    match call(state, method, o) {
+    let mut opened = call(state, method, o.clone());
+    if let (Err(e), Some(id)) = (&opened, &resumed)
+        && archive::hidden(e)
+        && back(state, id)
+    {
+        opened = call(state, method, o);
+    }
+    match opened {
         Ok(r) => {
             let thread = r["thread"]["id"].clone();
             state.lock().unwrap().thread = thread.as_str().unwrap_or("").into();
+            if resumed.is_none() {
+                archive::hold(thread.as_str().unwrap_or(""));
+            }
             // A resume keeps the thread's stored memory mode whatever its config says (codex-rs
             // `ThreadMetadataSync::for_resume`), so the switch is set on it too [D469].
             if method == "thread/resume" {
@@ -63,6 +76,18 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
             Err(format!("Codex refused {method}: {e}"))
         }
     }
+}
+
+/// Whether the archived thread `id` is back: by this server, or for an added account, whose server
+/// has a database of its own, by the main setup's.
+fn back(state: &Shared, id: &str) -> bool {
+    let var = |k| std::env::var_os(k).filter(|v| !v.is_empty());
+    let home = var("CODEX_SQLITE_HOME").or_else(|| var("CODEX_HOME"));
+    let own = !home.is_some_and(|h| files::added(Path::new(&h)))
+        && call(state, "thread/unarchive", json!({"threadId": id})).is_ok();
+    own || archive::restore(id)
+        .inspect_err(|e| eprintln!("Codex didn't bring thread {id} back: {e}"))
+        .is_ok()
 }
 
 /// Whether the last instructions in the thread's record at `path` are `told`. Its own compaction

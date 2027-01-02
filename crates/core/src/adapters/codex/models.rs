@@ -2,6 +2,7 @@
 //! documented list, paged, with each model's efforts; and its thread delete [D35].
 
 use super::super::{Adapter, Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
+use super::archive;
 use crate::Run;
 use brigadier_frames::spawn::{Tree, grouped, windowless};
 use serde_json::{Value, json};
@@ -15,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// The name Codex records as a thread's originator.
-const CLIENT: &str = "brigadier";
+pub(super) const CLIENT: &str = "brigadier";
 
 /// One request's result, or the server's error message; the same for no answer in time.
 type Call<'a> = &'a mut dyn FnMut(&str, Value) -> Result<Value, String>;
@@ -153,7 +154,7 @@ const IDLE: Duration = Duration::from_secs(5);
 
 /// One request to the pooled server for `spec`'s Codex and home, started if none is; one that
 /// stops answering is ended and the request tried once more on a fresh one. None when none would start.
-fn pooled(
+pub(super) fn pooled(
     spec: &Run,
     exe: &Path,
     cwd: &Path,
@@ -353,9 +354,19 @@ pub fn delete(spec: &Run, exe: &Path, cwd: &Path, thread: &str) -> Result<(), St
 /// as it was, so the same message can be rewound to again [D384]. No answer can't say it wasn't made.
 pub fn fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Result<String, Failed> {
     let params = json!({"threadId": conv, "lastTurnId": turn, "excludeTurns": true});
-    let made = short_lived(spec, exe, cwd, 30, |call| {
-        call("thread/fork", params).map_err(|e| (e.starts_with("Codex didn't answer"), e))
-    });
+    let fork = || {
+        short_lived(spec, exe, cwd, 30, |call| {
+            call("thread/fork", params.clone())
+                .map_err(|e| (e.starts_with("Codex didn't answer"), e))
+        })
+    };
+    let mut made = fork();
+    if matches!(&made, Some(Err((false, e))) if archive::hidden(e))
+        && archive::restore(conv).is_ok()
+    {
+        made = fork();
+        archive::again(conv);
+    }
     match made {
         Some(Ok(v)) => (v["thread"]["id"].as_str().map(String::from))
             .ok_or_else(|| Failed::Uncertain("Codex's fork named no thread".into())),
