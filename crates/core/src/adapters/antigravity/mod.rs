@@ -4,6 +4,7 @@
 mod control;
 mod events;
 pub mod hooks;
+mod leftovers;
 mod models;
 mod server;
 mod servers;
@@ -16,6 +17,7 @@ use super::{
 use crate::Run;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 pub struct Antigravity;
 
@@ -133,6 +135,10 @@ impl Adapter for Antigravity {
             kinds: &["Google account", "API key"],
             trust: None,
         })
+    }
+
+    fn tidy(&self, data: &Path, stop: &'static AtomicBool) {
+        leftovers::start(data.into(), stop);
     }
 
     fn warms(&self) -> bool {
