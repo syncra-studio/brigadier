@@ -5,7 +5,7 @@ import { AnswerMarks } from "../components/thread/message";
 import { Body, GroupLine } from "../components/thread/body";
 import { RewindContext } from "../components/thread/rewind";
 import { LiveTurn } from "../components/thread/swap";
-import { WorkHeader } from "../components/thread/work";
+import { RefreshesRow, WorkHeader } from "../components/thread/work";
 import { SwitchRow } from "../accounts/limit";
 import { SideLine } from "../session/side";
 import { BangRow } from "../session/bang-row";
@@ -51,7 +51,10 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       ) : props.type === "marks" ? (
         <AnswerMarks id={props.item.id} text={props.item.text} drew={props.item.drew} time={props.item.sentAt} turn={props.turn} fork={fork} older={props.older} />
       ) : props.type === "work" ? (
-        <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} waiting={props.waiting} open={props.open} onToggle={props.onToggle} />
+        <>
+          <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} waiting={props.waiting} open={props.open} onToggle={props.onToggle} />
+          {props.refreshes && <RefreshesRow keep={`${props.id}:refreshes`} refreshes={props.refreshes} />}
+        </>
       ) : props.type === "group" ? (
         <GroupLine {...props} />
       ) : props.item.kind === "switch" ? (

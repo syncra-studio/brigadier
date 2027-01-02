@@ -2,20 +2,24 @@
 import { useSyncExternalStore } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
-import { workHeaderWords } from "../../../../app/shared/words";
+import { REFRESHED, REFRESHED_NOTE, refreshCount } from "../../../../app/shared/compaction";
+import type { Refresh } from "../../../../app/shared/refreshes";
+import { sentAt, workHeaderWords } from "../../../../app/shared/words";
 import { headOf, idleWords } from "../../../../app/shared/blocks";
 import { workKey } from "../../../../app/shared/lines";
 import { type liveLine, REFRESHING_MEMORY, STILL_STARTING } from "../../../../app/shared/session/turn";
 import type { Row } from "../../../../app/shared/rows";
 import { waitsOnWorkers, workHeaderStats } from "../../../../app/shared/workers";
+import { TextShorterConcise } from "../../../../app/ui/src/icons";
 import { haptic } from "../../haptics";
 import { pauseClock, useSecond } from "../../../../app/shared/thread-rows";
 import { st as cs } from "../../compose/parts";
 import { lists } from "../../mac/mac";
+import { findGoTo } from "../Find";
 import { useThreadSession } from "../session-context";
-import { color } from "../../theme";
+import { color, space } from "../../theme";
 import { ThinkingLine } from "./message";
-import { Chevron, Live, s } from "./parts";
+import { Chevron, Line, Live, s, StepIcon, Toggle, useKept, Words } from "./parts";
 
 export { useSecond };
 // Paused while the app is away, as the desktop's while its window is hidden.
@@ -49,6 +53,41 @@ export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggl
   );
 }
 
+/** The memory refreshes of a turn's work, as the desktop's: one row under its header, opening to when each came and what the agent was at. */
+export function RefreshesRow({ keep, refreshes }: { keep: string; refreshes: readonly Refresh[] }) {
+  const [open, setOpen] = useKept(keep);
+  const { id: session } = useThreadSession();
+  const count = refreshCount(refreshes.length);
+  return (
+    <View style={st.refreshes}>
+      <Toggle open={open} label={`${REFRESHED} ${count}`} onPress={() => setOpen(!open)}>
+        <StepIcon icon={TextShorterConcise} />
+        <Words verb={REFRESHED} object={count} />
+      </Toggle>
+      {open && (
+        <View style={s.steps}>
+          {refreshes.map(({ id, at, during, row }) => {
+            if (!at && !during) return null;
+            const words = (
+              <Line>
+                {at ? <Text style={[s.row, s.object, st.time]}>{sentAt(at)}</Text> : null}
+                {during ? <Text style={[s.row, s.shrink]} numberOfLines={1}>{during}</Text> : null}
+              </Line>
+            );
+            if (!row) return <View key={id}>{words}</View>;
+            return (
+              <Pressable key={id} accessibilityRole="button" onPress={() => (haptic.soft(), findGoTo.set({ id: session, item: row.id, turn: row.turnId, at: Date.now() }))} hitSlop={6} style={({ pressed }) => pressed && { opacity: 0.6 }}>
+                {words}
+              </Pressable>
+            );
+          })}
+          <Text style={[s.row, s.object]}>{REFRESHED_NOTE}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
 /** The header of a turn on its way, there with its message so no line shows first [D85]; its clock starts with Rust's turn. */
 export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ id: cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />;
 
@@ -70,6 +109,8 @@ export function LastLine({ line, turn, cid, row }: { line: ReturnType<typeof liv
 }
 
 const st = StyleSheet.create({
+  refreshes: { marginTop: space(3) },
+  time: { fontVariant: ["tabular-nums"] },
   rule: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%" },
   label: { ...s.row, ...s.label, flexShrink: 1, color: color.faintForeground, fontVariant: ["tabular-nums"] },
 });

@@ -89,7 +89,15 @@ impl Thread {
             Some(why) if why == "rebirth" => "done",
             Some(_) => return,
         };
+        self.divider_ended(at, progress, self.dirty_proj.ts);
+    }
+
+    /// A divider's end at `ts`; a done one keeps the time, which its list under the turn's header says.
+    pub(super) fn divider_ended(&mut self, at: usize, progress: &str, ts: u64) {
         self.items[at]["progress"] = progress.into();
+        if progress == "done" {
+            self.items[at]["endedAt"] = ts.into();
+        }
         self.changed_items.insert(at);
     }
 

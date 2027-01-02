@@ -1,18 +1,26 @@
+import { type ReactNode, useContext } from "react";
+
+import { SessionOfThread } from "../../accounts/limit";
 import { useThreadId } from "../../daemon";
 import { useFamilyRows } from "../../daemon-hooks";
-import { Lightbulb, Mcp } from "../../icons";
+import { Lightbulb, Mcp, TextShorterConcise } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, isLive, workKey } from "../../thread/lines";
 import { headOf, idleWords } from "../../../../shared/blocks";
 import type { Row } from "../../../../shared/rows";
 import type { liveLine } from "../../../../shared/session/turn";
-import { workHeaderWords } from "../../../../shared/words";
+import { REFRESHED, REFRESHED_NOTE, refreshCount } from "../../../../shared/compaction";
+import type { Refresh } from "../../../../shared/refreshes";
+import { sentAt, workHeaderWords } from "../../../../shared/words";
 import { type GroupMeta, thoughtTitle } from "../../../../shared/thread-rows";
 import { useSecond } from "../../thread/words";
+import { useKept } from "../../thread/kept";
+import { showRow } from "../../thread/place";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
-import { Chevron, OpeningRow, ROW, StepIcon, SURFACE_ICONS, TOGGLE, Words } from "./activity-row";
+import { Chevron, OpeningRow, ROW, StepIcon, STEPS, SURFACE_ICONS, TOGGLE, Words } from "./activity-row";
 import { waitsOnWorkers, workHeaderStats } from "../../../../shared/workers";
 import { LiveLine, WorkingMark } from "./message";
 import { LiveTurn, SwapIcon } from "./swap";
@@ -56,6 +64,37 @@ export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggl
         <Chevron always small />
       </span>
     </button>
+  );
+}
+
+/** The memory refreshes of a turn's work, one row under its header: opened, when each came and what the agent was at, which goes there. */
+export function RefreshesRow({ keep, refreshes }: { keep: string; refreshes: readonly Refresh[] }) {
+  const [open, setOpen] = useKept(keep);
+  const session = useContext(SessionOfThread)?.id;
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col pt-3">
+      <CollapsibleTrigger className={cx(ROW, TOGGLE)}>
+        <StepIcon icon={TextShorterConcise} />
+        <Words verb={REFRESHED} object={refreshCount(refreshes.length)} />
+        <Chevron />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className={STEPS}>
+          {refreshes.map(({ id, at, during, row }) => {
+            const words: ReactNode = (
+              <>
+                {at && <span className="shrink-0 text-row-object tabular-nums">{sentAt(at)}</span>}
+                {during && <span className="min-w-0 truncate">{during}</span>}
+              </>
+            );
+            const n = row?.n;
+            if (session && n !== undefined) return <button key={id} type="button" onClick={() => showRow(session, n)} className={cx(ROW, TOGGLE)}>{words}</button>;
+            return at || during ? <p key={id} className={ROW}>{words}</p> : null;
+          })}
+          <p className="text-sm leading-5.25 text-row-object">{REFRESHED_NOTE}</p>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

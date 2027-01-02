@@ -12,7 +12,7 @@ import { AnswerMarks } from "./rows/message";
 import { ErrorState, s } from "./rows/parts";
 import { SetupRow } from "./rows/setup";
 import { GroupLine } from "./rows/body";
-import { WorkHeader } from "./rows/work";
+import { RefreshesRow, WorkHeader } from "./rows/work";
 
 // The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message, 24 over and under a steer.
 const GAPS: Record<Gap, number> = { first: space(8), input: space(8), steer: space(6), turn: space(3), part: space(3), step: space(1), stack: space(3) };
@@ -32,7 +32,10 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         ) : line.type === "marks" ? (
           <AnswerMarks time={line.item.sentAt} text={line.item.text} drew={line.item.drew} at={line.item.turnId} turn={line.turn} />
         ) : line.type === "work" ? (
-          <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} waiting={line.waiting} open={line.open} onToggle={onToggle} />
+          <>
+            <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} waiting={line.waiting} open={line.open} onToggle={onToggle} />
+            {line.refreshes && <RefreshesRow keep={`${line.id}:refreshes`} refreshes={line.refreshes} />}
+          </>
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />
         ) : line.item.kind === "drawing" ? (

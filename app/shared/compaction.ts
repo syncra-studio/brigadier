@@ -6,6 +6,11 @@ type CompactionSet = Record<Exclude<Progress, "pending">, string>;
 export const COMPACTION_TIP =
   "Nothing is lost. The whole chat is saved, and your rules, decisions and recent messages carry over. Older tool output is set aside, and the agent can look it up again.";
 
+/** The finished refreshes of a turn, one row under its header: how often, and what stands under the list of them. */
+export const REFRESHED = "Memory refreshed";
+export const refreshCount = (count: number) => (count === 1 ? "once" : `${count} times`);
+export const REFRESHED_NOTE = "Nothing is lost. Your rules, decisions and recent messages carry over.";
+
 const COMPACTION_SETS: readonly CompactionSet[] = [
   {
     running: "Refreshing memory…",

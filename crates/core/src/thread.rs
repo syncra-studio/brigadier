@@ -243,7 +243,7 @@ impl Thread {
         let open_before = self.fold.turn.as_ref().map(|t| t.id.clone());
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
-        self.reborn_shown(item, kind);
+        self.reborn_shown(item, kind, ts);
         self.switch_shown(kind);
         // Streamed text never changes a turn's shape, so it never projects it again.
         let streamed = kind.ends_with("_delta");
@@ -339,7 +339,7 @@ impl Thread {
 
     /// Ends the open turn. Every outcome the status fold knows maps to one of the view's [D64].
     fn close_turn(&mut self, outcome: &str, ts: u64) {
-        self.reborn_ended("failed");
+        self.reborn_ended("failed", ts);
         self.said(&Value::Null, "", ts);
         // A thought whose whole text never came ends as written.
         if let Some(at) = self.thinking.take().filter(|&at| at < self.items.len()) {
