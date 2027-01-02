@@ -156,6 +156,7 @@ export function useWorn(worn: Partial<Worn>): void {
     sideNow.set((worn["data-look"] as Side | undefined) ?? "dark");
     return () => (names.forEach((name) => root.removeAttribute(name)), sideNow.set("dark"));
   }, [key]);
+  useLayoutEffect(() => window.brigadier?.windowButtons(getComputedStyle(document.documentElement).getPropertyValue("--color-foreground").trim()), [worn["data-look"]]);
 }
 
 type Worded = Pick<Space, "name" | "colour" | "hue" | "intensity" | "depth" | "look">;

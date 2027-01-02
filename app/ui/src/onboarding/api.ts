@@ -166,6 +166,8 @@ declare global {
       platform: string;
       /** Moves macOS's traffic lights to x (their y stays on the tab bar's centre line), as the sidebar opens, strips or closes. */
       trafficLights(x: number): void;
+      /** Draws Windows' and Linux's own window buttons in this colour, the look's text colour (macOS: nothing). */
+      windowButtons(colour: string): void;
       /** A tap on the trackpad (macOS; nothing elsewhere): NSHapticFeedbackPattern's generic, alignment or level change. */
       haptic(pattern: "generic" | "alignment" | "level"): void;
     };
