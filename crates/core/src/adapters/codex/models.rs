@@ -1,7 +1,9 @@
 //! Requests to a short-lived app-server, or a pooled one for deletes: Codex's own model list [D128, D129], `model/list` being its
 //! documented list, paged, with each model's efforts; and its thread delete [D35].
 
-use super::super::{Adapter, Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
+use super::super::{
+    Adapter, Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded, memory,
+};
 use super::archive;
 use crate::Run;
 use brigadier_frames::spawn::{Tree, grouped, windowless};
@@ -365,10 +367,11 @@ pub fn fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Resul
         && archive::restore(conv).is_ok()
     {
         made = fork();
-        archive::again(conv);
+        archive::leave(conv, memory(spec));
     }
     match made {
         Some(Ok(v)) => (v["thread"]["id"].as_str().map(String::from))
+            .inspect(|id| archive::leave(id, memory(spec)))
             .ok_or_else(|| Failed::Uncertain("Codex's fork named no thread".into())),
         Some(Err((true, e))) => Err(Failed::Uncertain(e)),
         Some(Err((false, e))) => Err(Failed::Refused(e)),
@@ -381,14 +384,15 @@ pub fn fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Resul
 /// either way; a list that fails, or names no originator, can leave one fork, which nothing resumes.
 pub fn drop_fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, resume: &str, at: u64) {
     let found = short_lived(spec, exe, cwd, 30, |call| {
-        let page = call("thread/list", json!({"limit": 50})).ok()?;
-        let made = (page["data"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter())
-        .filter(|t| t["forkedFromId"] == conv && t["id"] != resume && t["originator"] == CLIENT)
-        .filter(|t| t["createdAt"].as_u64().is_some_and(|s| s >= at / 1000));
+        // One made just before a crash may be archived by now.
+        let mut all = vec![];
+        for archived in [false, true] {
+            let page = call("thread/list", json!({"limit": 50, "archived": archived})).ok()?;
+            all.extend(page["data"].as_array().cloned().unwrap_or_default());
+        }
+        let made = (all.into_iter())
+            .filter(|t| t["forkedFromId"] == conv && t["id"] != resume && t["originator"] == CLIENT)
+            .filter(|t| t["createdAt"].as_u64().is_some_and(|s| s >= at / 1000));
         for thread in made {
             let _ = call("thread/delete", json!({"threadId": thread["id"]}));
         }

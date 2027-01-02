@@ -4,18 +4,18 @@
 //! on an archived thread).
 
 use super::{Codex, models};
-use crate::adapters::{Adapter, cli_home, memory, setup};
+use crate::adapters::{Adapter, cli_home, setup};
 use crate::{Run, Spec, account};
-use brigadier_frames::{log::now_ms, take_lock};
+use brigadier_frames::{canonical, log::now_ms, take_lock};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
 /// A file per thread a chat opened, locked while its helper lives: the kernel frees it however that
-/// one ends, and the file tells a later start what a crash left.
+/// one ends, and the file tells a later start what a crash left. A byte in it: made with memory on.
 const OPEN: &str = "agents/codex-open";
 /// A thread free at two passes is archived: a restart opens it again sooner.
 const PASS: Duration = Duration::from_secs(60);
@@ -64,7 +64,7 @@ fn closed(data: &Path, seen: &HashSet<String>) -> HashSet<String> {
         }
         locked(&path, || {
             // Codex makes its memories of unarchived threads only: the sweep takes it after that.
-            if !memory(&Spec::default())
+            if !path.metadata().is_ok_and(|m| m.len() > 0)
                 && let Err(e) = ask("thread/archive", &id)
                 && !hidden(&e)
             {
@@ -159,27 +159,44 @@ fn old(run: &Run, exe: &Path) -> Result<Vec<String>, String> {
     }
 }
 
-/// Marks `thread` as open for as long as this process lives, waiting out an archive of it under way.
+/// Marks `thread` as open for as long as this process lives, waiting out an archive of it under way;
+/// a test copy's in the installed app's folder too, whose sweep goes over every copy's threads.
 /// A chat never fails on it: unmarked, its thread waits for the sweep.
-pub(super) fn hold(thread: &str) {
-    let dir = crate::data_dir().join(OPEN);
-    if crate::check_id(thread).is_err() || std::fs::create_dir_all(&dir).is_err() {
+pub(super) fn hold(thread: &str, memory: bool) {
+    if crate::check_id(thread).is_err() {
         return;
     }
-    let path = dir.join(thread);
-    for _ in 0..100 {
-        match take_lock(&path) {
-            // One archived meanwhile took its file along; the next try makes it anew.
-            Ok(Some(lock)) if path.exists() => return std::mem::forget(lock),
-            Ok(_) => sleep(Duration::from_millis(100)),
-            Err(_) => return,
+    let copies = [crate::data_dir(), crate::default_data_dir()];
+    let copies: BTreeSet<_> = copies.iter().filter_map(|d| canonical(d).ok()).collect();
+    for dir in copies.iter().map(|d| d.join(OPEN)) {
+        let path = dir.join(thread);
+        if std::fs::create_dir_all(&dir).is_err() {
+            continue;
+        }
+        for _ in 0..100 {
+            match take_lock(&path) {
+                // One archived meanwhile took its file along; the next try makes it anew.
+                Ok(Some(lock)) if path.exists() => {
+                    let _ = lock.set_len(memory.into());
+                    std::mem::forget(lock);
+                    break;
+                }
+                Ok(_) => sleep(Duration::from_millis(100)),
+                Err(_) => break,
+            }
         }
     }
 }
 
-/// Leaves `thread`, brought back for a fork, to be archived again.
-pub(super) fn again(thread: &str) {
-    let _ = take_lock(&crate::data_dir().join(OPEN).join(thread));
+/// Leaves `thread`, which a fork made or brought back, to be archived unless a chat opens it.
+pub(super) fn leave(thread: &str, memory: bool) {
+    let dir = crate::data_dir().join(OPEN);
+    if crate::check_id(thread).is_ok()
+        && std::fs::create_dir_all(&dir).is_ok()
+        && let Ok(Some(lock)) = take_lock(&dir.join(thread))
+    {
+        let _ = lock.set_len(memory.into());
+    }
 }
 
 /// Whether Codex refused a thread for being archived: an added account's own database, which still

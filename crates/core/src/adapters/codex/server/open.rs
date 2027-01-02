@@ -20,8 +20,9 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
         st.grants = c["grants"].as_array().cloned().unwrap_or_default();
     }
     let resumed = o["threadId"].as_str().map(String::from);
+    let memory = o["config"]["memories.generate_memories"] == true;
     let method = if let Some(id) = &resumed {
-        archive::hold(id);
+        archive::hold(id, memory);
         "thread/resume"
     } else {
         "thread/start"
@@ -29,7 +30,6 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
     if let Err(e) = hooks(state, &mut o) {
         eprintln!("Codex's own hooks stay as its settings have them: {e}");
     }
-    let memory = o["config"]["memories.generate_memories"] == true;
     let told = o["developerInstructions"].as_str().map(String::from);
     let mut opened = call(state, method, o.clone());
     if let (Err(e), Some(id)) = (&opened, &resumed)
@@ -43,7 +43,7 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
             let thread = r["thread"]["id"].clone();
             state.lock().unwrap().thread = thread.as_str().unwrap_or("").into();
             if resumed.is_none() {
-                archive::hold(thread.as_str().unwrap_or(""));
+                archive::hold(thread.as_str().unwrap_or(""), memory);
             }
             // A resume keeps the thread's stored memory mode whatever its config says (codex-rs
             // `ThreadMetadataSync::for_resume`), so the switch is set on it too [D469].
