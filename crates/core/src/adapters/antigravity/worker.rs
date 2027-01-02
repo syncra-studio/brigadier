@@ -199,6 +199,7 @@ fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
     };
     add(&mut settings["permissions"]["deny"], vec!["mcp(*)".into()]);
     if fences.is_empty() {
+        add(&mut settings["permissions"]["ask"], vec![direct()]);
         return Ok(settings);
     }
     settings["enableTerminalSandbox"] = false.into();
@@ -206,6 +207,22 @@ fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
     let ask = writes.chain(["command(*)".into()]).collect();
     add(&mut settings["permissions"]["ask"], ask);
     Ok(settings)
+}
+
+/// The ask rule for lines of only `brigadier` commands that start nothing else: agy's Auto has a
+/// model review each command that leaves its sandbox, seconds long, but one an ask rule names comes
+/// straight to `server/perm.rs`.
+pub(super) fn direct() -> String {
+    if !cfg!(windows) {
+        return "command(: brigadier)".into();
+    }
+    // Only what `guard::line::calls` lets through at Ask, or it would ask the user.
+    let verbs = crate::agent::COMMANDS.iter().copied();
+    let verbs: Vec<_> = verbs
+        .filter(|c| !["mcp", "mockup", "skill"].contains(c))
+        .collect();
+    let word = r#"([\w./-][\w./:=,-]*|"[ #&-?A-Z_a-z]*")"#;
+    format!("command(regex:brigadier ({})( {word})*)", verbs.join("|"))
 }
 
 /// Takes out what makes agy run any step without asking, wherever it is in one of its files: the
