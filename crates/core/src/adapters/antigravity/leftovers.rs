@@ -44,14 +44,18 @@ pub(super) fn start(data: PathBuf, stop: &'static AtomicBool) {
         loop {
             let now = now_ms();
             let before = UNIX_EPOCH + Duration::from_millis(first.min(now.saturating_sub(DAY)));
+            let mut whole = true;
             for app in apps(&data) {
-                sweep(&app, &data, before, stop);
+                whole &= sweep(&app, &data, before, stop);
             }
             if stop.load(Ordering::Relaxed) {
                 return;
             }
             if now >= first + DAY {
-                let _ = save(&mark, &json!({"first": first, "done": true}));
+                // What couldn't be reached or removed waits for the next start.
+                if whole {
+                    let _ = save(&mark, &json!({"first": first, "done": true}));
+                }
                 return;
             }
             let left = (first + DAY).saturating_sub(now_ms());
@@ -65,54 +69,62 @@ fn save(mark: &Path, v: &Value) -> std::io::Result<()> {
 }
 
 /// The agy folders the check wrote in: the computer's login's and each added account's. A test
-/// copy's are only those in its own data folder and a `GEMINI_HOME` passed to it, never the real ones.
+/// copy's are only those really inside its own data folder, whatever `GEMINI_HOME` it was passed.
 fn apps(data: &Path) -> Vec<PathBuf> {
-    let default = crate::default_data_dir();
-    let (own, linked) = match data == default {
-        true => (
-            Some(own_home(".gemini")),
-            account::linked_homes(data, "antigravity"),
-        ),
-        false => (
-            std::env::var_os("GEMINI_HOME")
-                .map(PathBuf::from)
-                .filter(|h| !h.starts_with(&default)),
-            vec![],
-        ),
-    };
+    let own = Some(own_home(".gemini")).filter(|h| h.symlink_metadata().is_ok());
     let slots = fs::read_dir(data.join("accounts"));
-    let slots = slots.into_iter().flatten().flatten().map(|e| e.path());
+    let slots = (slots.into_iter().flatten().flatten().map(|e| e.path())).filter(|p| p.is_dir());
+    let linked = account::linked_homes(data, "antigravity");
+    let real = data == crate::default_data_dir();
+    let inside = |app: &Path| {
+        let (chats, data) = (canonical(app.join("conversations")), canonical(data));
+        chats.is_ok_and(|c| data.is_ok_and(|d| c.starts_with(d)))
+    };
     (own.into_iter().map(|h| h.join("antigravity-cli")))
         .chain((slots.chain(linked)).map(|h| h.join("antigravity-acp")))
-        .filter(|app| app.join("conversations").is_dir())
+        .filter(|app| real || inside(app))
         .collect()
 }
 
-fn sweep(app: &Path, data: &Path, before: SystemTime, stop: &AtomicBool) {
+/// Whether every chat could be looked at, and each leftover removed.
+fn sweep(app: &Path, data: &Path, before: SystemTime, stop: &AtomicBool) -> bool {
     eprintln!("empty chats: looking in {}", app.display());
     let both = |p: PathBuf| [canonical(&p).unwrap_or_else(|_| p.clone()), p];
     let (homes, sessions) = (both(home_path("")), both(data.join("sessions")));
     let ours = |p: &PathBuf| homes.contains(p) || sessions.iter().any(|s| p.starts_with(s));
-    let mut removed = 0;
-    for e in (fs::read_dir(app.join("conversations"))
-        .into_iter()
-        .flatten())
-    .flatten()
-    {
+    let chats = match fs::read_dir(app.join("conversations")) {
+        Ok(chats) => chats,
+        // None were made, unless the whole home is away, as on a drive that's unplugged.
+        Err(e) => return e.kind() == NotFound && app.parent().is_some_and(Path::is_dir),
+    };
+    let (mut removed, mut whole) = (0, true);
+    for e in chats {
         if stop.load(Ordering::Relaxed) {
             break;
         }
+        let Ok(e) = e else {
+            whole = false;
+            continue;
+        };
         let name = e.file_name();
         let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".db")) else {
             continue;
         };
-        if leftover(app, id, before, ours) == Some(true) && fs::remove_file(e.path()).is_ok() {
-            worker::remove(app, id);
-            removed += 1;
+        if e.path().symlink_metadata().is_err() {
+            whole = false;
+        } else if leftover(app, id, before, ours) == Some(true) {
+            match fs::remove_file(e.path()) {
+                Ok(()) => {
+                    worker::remove(app, id);
+                    removed += 1;
+                }
+                Err(_) => whole = false,
+            }
         }
         std::thread::sleep(REST);
     }
     eprintln!("empty chats: removed {removed} from {}", app.display());
+    whole
 }
 
 /// Whether chat `id` has no message, no file and no change since `before`, and was opened in a
