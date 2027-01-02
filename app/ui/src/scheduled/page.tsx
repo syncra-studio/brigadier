@@ -22,7 +22,7 @@ import type { SessionRow } from "../sidebar/words";
 import { briefHeading, briefOf, lastDay, nextWords, runTitle, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, scheduleName, takes, textOf, withText } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { Asked, Story } from "./cards";
-import { ComingUp, Details, Failed, NewButton } from "./coming";
+import { ComingUp, Details, Failed } from "./coming";
 import { Editor } from "./editor";
 import { MenuArea, MenuButton, ScheduleItems } from "./menus";
 import { litSchedule, newSchedule, openRun, scheduleDraft, schedulePlace } from "./route";
@@ -38,7 +38,6 @@ const ROW = "flex cursor-pointer items-center gap-3 rounded-surface px-3 py-2 te
 const NAME = "w-48 shrink-0 cursor-pointer truncate rounded-control text-start font-medium focus-visible:focus-ring @max-card-one-row/brief:w-32";
 const FOLD = "flex cursor-pointer items-center rounded-control text-label hover:text-foreground focus-visible:focus-ring";
 
-const onNew = () => newSchedule();
 /** A row's start: its arrow, or as much room, so names line up under their project's. */
 const START = "-my-0.75 -ms-0.75 -me-1.75";
 const NO_ARROW = <span className="-me-1 w-4 shrink-0" />;
@@ -71,6 +70,8 @@ export function ScheduledPage() {
     return () => clearTimeout(timer);
   }, [lit]);
   const [details, setDetails] = useState<string | null>(null);
+  // A new one comes back to Coming up, lit there, not to the one looked at before it.
+  useEffect(() => void (fresh && setDetails(null)), [fresh]);
   const first = useFirstRun(fresh && takes.when(writing!.when) ? JSON.stringify(writing!.when) : null);
   const opened = writing ? undefined : briefs?.find((each) => each.each.id === details);
   // The brief comes back where it was left.
@@ -93,7 +94,7 @@ export function ScheduledPage() {
         {writing && <Editor key={writing.id} saved={writing} fresh={fresh} next={fresh ? first : writing.next} brief={briefs?.find((each) => each.each.id === writing.id)} />}
         {(live.length > 0 || writing) && (
           <aside className={cx("sticky top-14 w-72 shrink-0 self-start @max-settings/brief:static @max-settings/brief:w-full", opened && "@max-settings/brief:order-first", fresh && "@max-settings/brief:hidden")}>
-            {opened ? <Details key={opened.each.id} brief={opened} now={now} onClose={() => setDetails(null)} /> : <ComingUp briefs={live} writing={writing ? { each: writing, at: fresh ? first : writing.on && !writing.archived ? writing.next : null } : null} lit={lit} now={now} onNew={onNew} onOpen={(id) => (schedulePlace.set({}), setDetails(id))} />}
+            {opened ? <Details key={opened.each.id} brief={opened} now={now} onClose={() => setDetails(null)} /> : <ComingUp briefs={live} writing={writing ? { each: writing, at: fresh ? first : writing.on && !writing.archived ? writing.next : null } : null} lit={lit} now={now} onOpen={(id) => (schedulePlace.set({}), setDetails(id))} />}
           </aside>
         )}
       </div>
@@ -136,10 +137,7 @@ function List({ briefs, now, lit, onDetails }: { briefs: Brief[] | null; now: nu
   const head = briefHeading(live.map((each) => each.ran), asked.length, now);
   return (
     <div className="min-w-0 flex-1">
-      <div className="flex min-h-6 items-center justify-between">
-        <p className="text-base text-muted-foreground">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}</p>
-        {!none && <div className="hidden @max-settings/brief:block"><NewButton onNew={onNew} /></div>}
-      </div>
+      <p className="text-base text-muted-foreground">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}</p>
       <h1 className="mt-2 mb-7 text-hero font-semibold tracking-tight text-balance @max-card-one-row/brief:text-2xl">
         {briefs === null ? (
           error ? W.title : <Skeleton className="h-11 w-3/5" />
@@ -235,7 +233,7 @@ function Starters() {
   return (
     <>
       <p className="mb-4 max-w-reading text-base text-muted-foreground">An agent can do a task by itself, as often as you like. What it finds is here when you come back.</p>
-      <ul aria-label="Examples" className="-mx-3 mb-6 flex flex-col">
+      <ul aria-label="Examples" className="-mx-3 flex flex-col">
         {SCHEDULE_STARTERS.map((each) => (
           <li key={each.name}>
             <button type="button" onClick={() => start(each)} className={cx(ROW, "w-full text-start hover:bg-fill-faint focus-visible:focus-ring")}>
@@ -246,7 +244,6 @@ function Starters() {
           </li>
         ))}
       </ul>
-      <NewButton onNew={onNew} />
     </>
   );
 }
