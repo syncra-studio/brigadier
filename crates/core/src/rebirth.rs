@@ -126,7 +126,7 @@ pub fn unheard(f: &Fold, b: &str) -> bool {
         t["switch"]["fresh"] == true
             && t["backend"] == b
             && t["delivered"] == false
-            && t["began"] == false
+            && (t["printed"] == false || !f.resume.contains_key(b))
     })
 }
 
