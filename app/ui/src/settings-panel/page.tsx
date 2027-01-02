@@ -88,7 +88,7 @@ function OwnerSettings({ view }: { view: View }) {
   }, [field, id]);
 
   return (
-    <main ref={box} key={id} aria-label={draft ? "New space" : project ? "Project settings" : "Space settings"} className="@container min-h-0 flex-1 overflow-y-auto">
+    <main ref={box} key={id} aria-label={draft ? "New space" : project ? "Project settings" : "Space settings"} className="@container flex min-h-0 flex-1 flex-col">
       {shown && (
         <Owner value={{ id: shown.id, name: shown.name }}>
           {draft && <NewSpace draft={draft} />}

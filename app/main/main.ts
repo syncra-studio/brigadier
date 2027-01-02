@@ -27,6 +27,7 @@ import { type ScreensAddon, serveScreens } from "./screens";
 import { type PasskeyAddon, usePasskeyAddon } from "./browser/browserPasskeys";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
+import { given, openWaiting } from "./open-folders";
 import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
 import { askQuit, keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
@@ -77,7 +78,7 @@ const behind = process.env.BRIGADIER_BEHIND === "1";
 app.setPath("userData", browserData(dataDir));
 watchCrashes(dataDir);
 // macOS keeps one copy of the app itself; elsewhere a second launch shows the first one's window instead (tray.ts), one per data folder.
-if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
+if (process.platform !== "darwin" && !app.requestSingleInstanceLock({ given })) app.exit(0);
 else if (!hasUnsafeSwitch()) startDaemon();
 // mockup: one-file variants' pages, never on the app's origin (browser/mockupCheck.ts) [mockup-rebuild D14].
 protocol.registerSchemesAsPrivileged([
@@ -220,7 +221,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
 
   wire(window);
   window.webContents.once("did-finish-load", () => {
-    if (opened.length > 0) window.webContents.send("menu", "open-folders", opened.splice(0));
+    openWaiting(window.webContents);
   });
   window.webContents.once("did-finish-load", warmFolderPanel);
   // A crash leaves the window blank; reloading draws it again and reconnects to the daemon.
@@ -329,6 +330,10 @@ ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
 // The page puts the traffic lights at its x, on the tab bar's line [new-design, D48].
 ipcMain.on("traffic-lights", (event, x: number) => {
   if (process.platform === "darwin" && platform === "darwin") BrowserWindow.fromWebContents(event.sender)?.setWindowButtonPosition({ x, y: LIGHTS_Y });
+});
+// The system's window buttons follow the page's look, light or dark.
+ipcMain.on("window-buttons", (event, symbolColor: string) => {
+  if (process.platform !== "darwin") BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({ symbolColor });
 });
 // The trackpad's tap as the sidebar lands on a space, hides or snaps, or a row moves (NSHapticFeedbackPattern's: 0
 // generic, 1 alignment, 2 level change); macOS only.
@@ -459,16 +464,6 @@ function setMenu(): void {
     ]),
   );
 }
-
-// Folders opened with the app: Finder's Open With, the Dock, `open -a`; one that launches it comes before the window,
-// so it waits for the page. The page takes them as ⇧⌘O's [D165, D2004], the front window's.
-const opened: string[] = [];
-app.on("open-file", (event, file) => {
-  event.preventDefault();
-  const page = frontMain()?.webContents;
-  if (page && !page.isLoading()) page.send("menu", "open-folders", [file]);
-  else opened.push(file);
-});
 
 // The same app page and frame policy in the main window and a detached device window.
 function wire(window: BrowserWindow): void {

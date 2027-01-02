@@ -276,8 +276,7 @@ export function SpacePage({ space }: { space: Space }) {
   const change: Change = (part, field) => save(field, () => saveSpace(space.id, part));
   const uses = useUses(space);
   return (
-    <Columns label="Colour" aside={<Studio key={space.id} look={lookOf(space)} onLook={(look) => change(kept(look), "theme")} />}>
-      <Crumbs steps={[{ name: space.name }]} />
+    <Columns label="Colour" crumbs={<Crumbs steps={[{ name: space.name }]} />} aside={<Studio key={space.id} look={lookOf(space)} onLook={(look) => change(kept(look), "theme")} />}>
       <div className="flex items-center gap-4 pt-2 pb-7">
         <IconField space={space} onChange={(part) => change(part, "icon")} />
         <div className="min-w-0">
@@ -327,8 +326,7 @@ export function NewSpace({ draft }: { draft: Space }) {
   };
   return (
     <form className="contents" onSubmit={(event) => (event.preventDefault(), create())}>
-      <Columns label="Colour" aside={<Studio look={lookOf(draft)} onLook={(look) => change(kept(look))} />}>
-        <Crumbs title="New space" steps={[]} />
+      <Columns label="Colour" crumbs={<Crumbs title="New space" steps={[]} />} aside={<Studio look={lookOf(draft)} onLook={(look) => change(kept(look))} />}>
         <div data-tour="new-space" className="flex items-center gap-4 pt-2 pb-7">
           <IconField space={draft} onChange={change} />
           <input id="space-name" autoFocus aria-label="Space name" placeholder="Space name" maxLength={80} spellCheck={false} value={draft.name} onChange={(event) => change({ name: event.currentTarget.value })} className={NAME} />

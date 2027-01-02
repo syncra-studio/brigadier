@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   },
   recovered: (): Promise<boolean> => ipcRenderer.invoke("recovered"),
   trafficLights: (x: number) => ipcRenderer.send("traffic-lights", x),
+  windowButtons: (colour: string) => ipcRenderer.send("window-buttons", colour),
   haptic: (pattern: "generic" | "alignment" | "level") => ipcRenderer.send("haptic", pattern),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   pickFolders: (options?: { at?: string; multi?: boolean }) => ipcRenderer.invoke("pick-folders", options),

@@ -2,7 +2,7 @@
 // downloads one on the user's click and then offers "Restart to update" [D1]. The restart replaces only the app: the daemon and the hosts outlive it, and
 // the new app's `brigadierd --install` hands its build over to them (crates/daemon/src/install.rs) [D60].
 import { execFile } from "node:child_process";
-import { appendFile, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFile, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { app, autoUpdater as native, BrowserWindow, ipcMain } from "electron";
@@ -45,6 +45,8 @@ const LOG_MAX_BYTES = 512 * 1024;
 const LOG_KEEP_BYTES = 256 * 1024;
 
 let ready: string | null = null;
+/** The downloaded version a plain quit installs: still the last one while a newer one is offered or downloads. */
+let staged: string | null = null;
 /** Why the last restart to update failed, until the next try. */
 let restartError: string | undefined;
 /** A newer version found, until it's ready: downloading once the user asked. */
@@ -134,9 +136,17 @@ function notePoints(notes: UpdateInfo["releaseNotes"]): string[] {
 }
 /**
  * What the platform's updater fetches: on macOS the zip Squirrel.Mac takes, for this Mac's architecture as MacUpdater
- * picks it (an Apple silicon Mac, under Rosetta too, takes the arm64 one where there is one; an Intel Mac never does).
+ * picks it (an Apple silicon Mac, under Rosetta too, takes the arm64 one where there is one; an Intel Mac never does);
+ * on Linux the kind of package this copy was installed from, as electron-updater reads it.
  */
 function sizeOf({ files }: UpdateInfo) {
+  if (process.platform === "linux") {
+    let kind = "AppImage";
+    try {
+      kind = readFileSync(path.join(process.resourcesPath, "package-type"), "utf8").trim();
+    } catch {}
+    return files.find((file) => file.url.endsWith(`.${kind}`))?.size;
+  }
   if (process.platform !== "darwin") return files[0]?.size;
   const arm = process.arch === "arm64" || app.runningUnderARM64Translation;
   const armFile = (url: string) => url.includes("arm64");
@@ -163,11 +173,32 @@ function trimLog(file: string): void {
     writeFileSync(file, cut >= 0 ? tail.subarray(cut + 1) : tail);
   } catch {}
 }
+/**
+ * A plain quit no longer installs the downloaded version; the next one downloaded does again (`isReady`). On Windows and
+ * Linux electron-updater asks its flag as the app quits. On macOS Squirrel's helper already waits for that quit, can't be
+ * called off, and ends without installing when the app it unpacked is gone; a later update gives it a new one.
+ */
+function unstage(): void {
+  staged = null;
+  if (process.platform !== "darwin") {
+    autoUpdater.autoInstallOnAppQuit = false;
+    return;
+  }
+  try {
+    const plist = readFileSync(path.resolve(process.execPath, "../../Info.plist"), "utf8");
+    const id = /<key>CFBundleIdentifier<\/key>\s*<string>([\w.-]+)</.exec(plist)?.[1];
+    const dir = path.join(app.getPath("home"), "Library/Caches", `${id}.ShipIt`);
+    for (const name of readdirSync(dir)) if (name.startsWith("update.")) rmSync(path.join(dir, name), { recursive: true, force: true });
+  } catch (error) {
+    autoUpdater.logger?.error(`could not drop the downloaded update: ${String(error)}`);
+  }
+}
 function syncChannel(next: boolean): void {
   if (next === beta) return;
   applyChannel(next);
   if (!next) {
     // Drop any offered, downloading or staged pre-release once the user opts out of beta.
+    if (staged && isPrerelease(staged)) unstage();
     if (offer && isPrerelease(offer.version)) {
       if (offer.downloading) {
         downloadToken?.cancel();
@@ -300,25 +331,30 @@ export function serveUpdates(dataDir: string): void {
     });
     const isReady = (version: string) => {
       downloadToken = null;
-      ready = version;
+      ready = staged = version;
+      autoUpdater.autoInstallOnAppQuit = true;
       offer = null;
       tell();
       setStatus({ state: "ready", version });
     };
     // electron-updater says downloaded before Squirrel.Mac has fetched, unpacked and checked it from its local server
-    // (MacUpdater.js): on macOS only Squirrel's own event makes Restart quick [D9].
+    // (MacUpdater.js): on macOS only Squirrel's own event makes Restart quick [D9]. One cancelled or dropped too late to
+    // stop its download isn't installed.
     if (process.platform === "darwin") {
-      native.on("update-downloaded", () => offer && isReady(offer.version));
+      native.on("update-downloaded", () => (offer?.downloading ? isReady(offer.version) : unstage()));
       // Squirrel.Mac unpacks and checks the signature after it has fetched, past the download's own promise.
       native.on("error", downloadFailed);
-    } else autoUpdater.on("update-downloaded", ({ version }) => isReady(version));
+    } else autoUpdater.on("update-downloaded", ({ version }) => (offer?.downloading ? isReady(version) : unstage()));
     // Quiet: the log, the pill's row and Settings' row, no dialog; a failed restart can be tried again. Checks and downloads
     // take their own failures, so this one only ends a restart.
     autoUpdater.on("error", (error) => {
       write("error")(error.stack ?? error.message);
       if (!restarting || !ready) return;
       restarting = false;
-      restartError = firstLine(error);
+      // On Linux pkexec asks for the password, and ends with 126 when its box is closed.
+      restartError = /^Command pkexec exited with code 126$/.test(error.message)
+        ? "The update needs your password to install. Try again when you're ready"
+        : firstLine(error);
       tell();
       setStatus({ state: "ready", version: ready, error: restartError });
     });

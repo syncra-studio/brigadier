@@ -250,6 +250,24 @@ pub(super) fn holds(spec: &Run, conv: &str, entry: &str) -> bool {
     (dirs.into_iter().flatten().flatten()).any(|d| file_has(&d.path().join(&name)))
 }
 
+/// Whether its record holds another standing text than `standing`, which a resume would replay in
+/// its place: rules changed since. An unchanged one is left to the replay, so the cached prefix holds.
+/// shortcut: the record's shape is undocumented (Claude Code 2.1.358); one not found replays as before.
+pub(super) fn outdated(spec: &Run, resume: &str, standing: &str) -> bool {
+    use std::io::BufRead;
+    let Ok(file) = fs::File::open(transcript(spec, resume)) else {
+        return false;
+    };
+    let last = (io::BufReader::new(file).lines().map_while(Result::ok))
+        .filter(|l| l.contains("\"prompt_snapshot\""))
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(&l).ok())
+        .map(|mut v| v["attachment"].take())
+        .filter(|a| a["type"] == "prompt_snapshot")
+        .last();
+    (last.as_ref().and_then(|a| a["systemPrompt"].as_array()))
+        .is_some_and(|parts| !parts.iter().any(|p| p.as_str() == Some(standing)))
+}
+
 /// Its record's assistant texts and tool calls, as counted for a transcript's check.
 pub(super) fn counts(spec: &Run, resume: &str) -> Option<(u64, u64)> {
     let text = std::fs::read_to_string(transcript(spec, resume)).ok()?;

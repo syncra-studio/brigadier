@@ -16,6 +16,7 @@ import { Copy, DotsHorizontal, Play } from "../icons";
 import { Trash } from "../icons/thread";
 import { AtPageEnd } from "../shell/path-bar";
 import { PAGES } from "../shell/tab-kinds";
+import { pressOf } from "../shortcuts";
 import { nameOf, nextLine, projectOf, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, takes, textOf, toSend, type Unsent, withText } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { askDelete } from "./delete";
@@ -213,7 +214,7 @@ export function Editor({ saved, fresh, next, brief }: Props) {
                   Try it once now
                 </Button>
                 <Button disabled={!ready || !online} onClick={() => add(true)}>
-                  Schedule<Kbd>⌘↵</Kbd>
+                  Schedule<Kbd>{pressOf("CmdOrCtrl+Enter")}</Kbd>
                 </Button>
               </div>
             </div>

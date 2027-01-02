@@ -15,6 +15,11 @@ pub(super) const FOLDER: [&str; 5] = [
     "workingDir",
 ];
 
+/// A step that does nothing, put before a line of only `brigadier` commands for the chat's own ask
+/// rule to name (`worker::direct`): a rule for the commands would catch lines with others too.
+/// Not on Windows, where a rule is the whole line, and the user's own deny would miss a changed one.
+pub(super) const DIRECT: &str = ": brigadier; ";
+
 /// The `hooks.json` of a session whose account's `config` folder is `from`: Brigadier's hooks, then
 /// the user's own unless they're switched off.
 pub(super) fn file(from: &Path) -> Value {
@@ -168,7 +173,19 @@ fn tool(given: &Value, dir: Option<&Path>, refused: &Refused, notes: &Notes) -> 
     }
     // Only `brigadier` commands: they reach the daemon outside the sandbox. Whether one asks is the
     // helper's to say, by the level the turn runs on (`server/perm.rs`).
-    json!({"overwrite": {"BypassSandbox": true}})
+    let mut args = json!({"BypassSandbox": true});
+    // One that starts something else keeps agy's review, and a chat an older start set up has no rule.
+    let ruled = |dir| {
+        let at = crate::os::unindexed(dir, "antigravity").join("antigravity-acp/settings.json");
+        std::fs::read_to_string(at).is_ok_and(|s| s.contains(&super::worker::direct()))
+    };
+    if !cfg!(windows)
+        && crate::adapters::guard::line::calls(command, false)
+        && dir.is_some_and(ruled)
+    {
+        args["CommandLine"] = format!("{DIRECT}{}", command.trim_start()).into();
+    }
+    json!({"overwrite": args})
 }
 
 /// What waits in session `dir`, taken whole: moved aside first, so each line goes in once.

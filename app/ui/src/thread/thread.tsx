@@ -3,7 +3,7 @@ import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua"
 
 import type { Item, Session } from "./item";
 import { cameUnder, lastHeld } from "../../../shared/arrivals";
-import { lineMaker, numberOf, openedWith, threadActivity, threadSetup, toggleLine, withSetup, type Line } from "./lines";
+import { lineMaker, numberOf, openedWith, threadSetup, toggleLine, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
@@ -23,6 +23,7 @@ import { SessionOfThread } from "../accounts/limit";
 import { useOnItsWay } from "../session/sent";
 import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
+import { threadActivity } from "../../../shared/thread-activity";
 import { useWorkWord } from "../../../shared/thread-rows";
 
 /**

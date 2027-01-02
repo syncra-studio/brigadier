@@ -149,7 +149,7 @@ fn compact_window(spec: &Spec) -> u64 {
 
 /// TodoWrite is deferred; `ENABLE_TOOL_SEARCH=false` loads it but costs 16-31k tokens [D250].
 /// A resumed conversation keeps the text its record holds (its CLI's system prompt snapshot), so
-/// its cached prefix holds; a fresh one gets it rendered anew.
+/// its cached prefix holds, until this text differs from it (`cleanup::outdated`).
 pub fn standing(spec: &Run) -> Vec<String> {
     let load = concat!("\n\n", include_str!("todo.txt"));
     // Its `PostToolBatch` hook hands what waits in the strip over at each step's end [D49].

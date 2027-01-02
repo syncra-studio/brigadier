@@ -6,7 +6,7 @@ import { ErrorLine } from "../components/error-line";
 import { useOnline } from "../daemon";
 import { Branch, ChevronRight, Desktop, FolderPlus } from "../icons";
 import { Avatar } from "../landing/pr-parts";
-import type { Picked } from "../projects/adding";
+import { isPath, type Picked } from "../projects/adding";
 import { cloneUrl, folderFromUrl, folderProblem } from "../projects/clone";
 import { baseName, newProjectId, useProjects } from "../projects/projects";
 import type { FolderCheck, GitHub, GitIdentity, Source } from "../projects/store";
@@ -76,6 +76,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   onPicks?: (picks: Picked[]) => void;
 }) {
   const [where, setWhere] = useState<Where>("mac");
+  const mac = where === "mac";
   // Whether a source just shown takes the keyboard: not one walked to in the column, nor the sheet's first, whose dialog does.
   const [takes, setTakes] = useState(!onPicks);
   const [folded, setFolded] = useState(false);
@@ -124,7 +125,23 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
     };
   }, [online, daemon, source]);
 
-  const paths = found && [...byHand.filter((path) => !found.includes(path)), ...found].filter((path) => !added.includes(path));
+  // A path typed or pasted is looked up as the folder button's is, and is the first row (Windows copies one in quotes).
+  const asked = query.trim().replace(/^"|"$/g, "").replace(/(?<=[^\\/:])[\\/]+$/, "");
+  const path = mac && isPath.test(asked) ? asked : "";
+  const [read, setRead] = useState<{ path: string; check?: FolderCheck }>({ path: "" });
+  const looking = path !== "" && online && read.path !== path;
+  const there = path && !looking ? read.check : undefined;
+  // With no way to open one added already, it says so.
+  const addedAlready = !onExisting && there && "project_id" in there && there.project_id;
+  const at = addedAlready ? undefined : there?.kind === "repo" ? there.repo : there?.kind === "plain" || there?.kind === "folder" ? there.path : undefined;
+  useEffect(() => {
+    if (!path || !online) return;
+    let live = true;
+    const wait = setTimeout(() => source.check(path).catch(() => undefined).then((check) => live && setRead({ path, check })), 150);
+    return () => ((live = false), clearTimeout(wait));
+  }, [path, online, source]);
+  const listedPaths = found && [...byHand.filter((each) => !found.includes(each)), ...found].filter((each) => !added.includes(each));
+  const paths = listedPaths && at ? [at, ...listedPaths.filter((each) => each !== at)] : listedPaths;
   const apply = (check: FolderCheck) => {
     if (check.kind === "invalid") return setError(check.reason);
     if (check.kind === "missing") {
@@ -176,16 +193,18 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   const fresh = where === "new" ? name.trim() : "";
   const inits = [...folders.filter((path) => plain.includes(path)), ...(fresh && !madeDone ? [`${parent}${fresh}`] : [])];
   const words = query.trim().toLowerCase();
-  const shownPaths = (paths ?? []).filter((path) => path.toLowerCase().includes(words));
+  const shownPaths = (paths ?? []).filter((each) => each === at || each.toLowerCase().includes(words));
   // The sheet leaves out one already added, as ⌘K does: its first row is what Enter adds.
   const had = new Set(onPicks ? added.map((path) => baseName(path).toLowerCase()) : []);
   const mine = listed.filter((each) => `@${each.account ?? ""}` === where && !had.has(folderFromUrl(each.name).toLowerCase()));
   const shownRepos = mine.filter((each) => url || each.name.toLowerCase().includes(typed.toLowerCase()));
-  const mac = where === "mac";
   const flip = useCallback((path: string) => setChosen((all) => (all.includes(path) ? all.filter((each) => each !== path) : [...all, path])), []);
   const flipRepo = useCallback((next: string) => (setPicks(({ [next]: was, ...rest }) => (`@${was}` === where ? rest : { ...rest, [next]: where.slice(1) })), setError(null)), [where]);
   const typeIn = mac ? setQuery : (next: string) => (setRepo(next), setTypedOn(where), setError(null));
-  const rows = useRows(mac ? shownPaths : where === "new" ? [] : shownRepos.map((each) => each.name), mac ? flip : flipRepo, mac ? query : repo, typeIn);
+  // The looked-up one is taken as the folder button's is, till it's ticked.
+  const ticked = at !== undefined && chosen.includes(at);
+  const choose = useCallback((path: string) => (there && path === at && !ticked ? apply(there) : flip(path)), [there, ticked]);
+  const rows = useRows(mac ? shownPaths : where === "new" ? [] : shownRepos.map((each) => each.name), mac ? choose : flipRepo, mac ? query : repo, typeIn, path !== "");
   // The sheet with nothing picked adds the highlighted row.
   const bare = onPicks && !folders.length && !targets.length && !fresh ? rows.current : undefined;
   const goingFolders = bare !== undefined && mac ? [bare] : folders;
@@ -209,8 +228,9 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
     if (onPicks) {
       const problem = fresh ? folderProblem(fresh) : null;
       if (problem) return setError(problem);
+      if (bare !== undefined && bare === at && there && "project_id" in there && there.project_id) return onExisting?.(there.project_id);
       return onPicks([
-        ...goingFolders.map((folder): Picked => ({ folder, init: plain.includes(folder) ? "here" : undefined })),
+        ...goingFolders.map((folder): Picked => ({ folder, init: plain.includes(folder) || (folder === at && there?.kind === "plain") ? "here" : undefined })),
         ...goingRepos.map((each): Picked => ({ folder: `${parent}${folderFromUrl(each)}`, repo: each, github: byName(each.replace(/\.git$/, "")), account: accountOf(each) })),
         ...(fresh ? [{ folder: `${parent}${fresh}`, init: "new" } satisfies Picked] : []),
       ]);
@@ -317,7 +337,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
         {where === "new" ? (
           <NewProject name={name} onName={(next) => (setName(next), setError(null))} parent={parent} onParent={() => void pickParent()} busy={adding} takes={takes} />
         ) : mac ? (
-          <ThisMac query={query} onQuery={rows.type} rows={rows} paths={paths} shown={shownPaths} plain={plain} chosen={chosen} onChoose={flip} onPick={() => void pick()} picking={busy === "picking"} busy={adding || !online} takes={takes} />
+          <ThisMac query={query} onQuery={rows.type} rows={rows} paths={looking && !shownPaths.length ? null : paths} shown={shownPaths} none={addedAlready ? "Added already." : there?.kind === "invalid" ? there.reason : undefined} plain={at && there?.kind === "plain" ? [...plain, at] : plain} chosen={chosen} onChoose={choose} onPick={() => void pick()} picking={busy === "picking"} busy={adding || !online} takes={takes} />
         ) : (
           <Account
             key={where}
