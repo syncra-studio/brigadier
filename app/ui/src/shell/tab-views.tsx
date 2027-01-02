@@ -20,11 +20,11 @@ import { chatOf } from "../../../shared/splits";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
 import { DevicesTab, ProjectWatch } from "./project-tabs";
+import { NoteTab } from "./note-tab";
 import { SummarySlot } from "./summary-card";
 
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => ({ default: m.MockupsTab })));
-export const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
 import { CHAT, HOME, openFile, replaceTab, revealOf, type Tab, TAB_KINDS, useInStrip, useTabs } from "./tab-store";
 
@@ -165,7 +165,7 @@ export function TabContent({ owner, tab, active }: { owner: string; tab: Tab; ac
       ) : tab.kind === "device" ? (
         <DevicesTab owner={owner} active={active} />
       ) : tab.kind === "note" ? (
-        <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} active={active} />
+        <NoteTab key={tab.target} owner={owner} note={tab.target ?? ""} active={active} />
       ) : tab.kind === "browser" ? (
         <BrowserTab owner={owner} tab={tab} active={active} />
       ) : tab.kind === "workers" || tab.kind === "subagents" ? (

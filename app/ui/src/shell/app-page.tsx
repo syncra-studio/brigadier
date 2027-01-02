@@ -1,4 +1,4 @@
-import { Activity, type ReactNode, Suspense, use, useEffect, useRef, useState } from "react";
+import { Activity, type ReactNode, use, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { useOnline } from "../daemon";
@@ -24,11 +24,12 @@ import { useSameRow } from "../sidebar/words";
 import { NOTE_WORDS } from "../../../shared/notes";
 import { nameOf, runTime, SCHEDULE_WORDS as W, textOf } from "../../../shared/scheduled";
 import { useNoteTitle } from "../note/meta";
+import { NoteTab } from "./note-tab";
 import { stepUp } from "./page-place";
 import { PageEnd } from "./path-bar";
 import { TabBar } from "./tab-bar";
 import { CHAT, type Page, pageOwner, PAGES, runAt, stripOf } from "./tab-store";
-import { KeepsPlace, LazyNoteTab } from "./tab-views";
+import { KeepsPlace } from "./tab-views";
 import { blocked, tabsBlocked } from "./titlebar";
 
 /** One of the app's own pages at `at`: its list, or what's open in it over the list, which waits as it was left. */
@@ -97,9 +98,7 @@ function Notes({ open }: { open: OpenNote | null }) {
       </Activity>
       {open && (
         <div key={open.note} className="relative flex min-h-0 flex-1 flex-col">
-          <Suspense fallback={null}>
-            <LazyNoteTab owner={pageOwner("notes")} note={open.note} active />
-          </Suspense>
+          <NoteTab owner={pageOwner("notes")} note={open.note} active />
           <KeepsPlace id={open.note} active />
         </div>
       )}
@@ -169,7 +168,7 @@ function Run({ id }: { id: string }) {
           <Failed error={W.failed(failed)} action={W.dismiss} onAction={dismissFailed} />
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col px-2.5 pb-2.5">
+      <div data-tabs-on-page className="flex min-h-0 flex-1 flex-col px-2.5 pb-2.5">
         <TabBar owner={id} row={row} offline={offline} tools={null} />
         <SessionThread id={id} />
       </div>

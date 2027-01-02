@@ -3846,7 +3846,7 @@
     opacity: 1;
   }
   &[data-active]::after {
-    @apply space-tint;
+    background-color: var(--front-tab, var(--color-background));
   }
   &[data-fresh] {
     @starting-style {
@@ -3929,7 +3929,11 @@
   }
 }
 .session-tab-list[data-joined]:has(> .session-tab[data-active]) > .session-tab::after {
-  @apply space-tint;
+  background-color: var(--front-tab, var(--color-background));
+}
+/* On the page's own ground (a schedule's chat), where the page's colour can't show the tab in front. */
+[data-tabs-on-page] > .session-tab-bar {
+  --front-tab: var(--color-fill-active);
 }
 /* Too narrow for its title: its icon alone, centred, and no ×, so a click there only ever picks the tab. The front
    one stays wide and keeps its ×. */
