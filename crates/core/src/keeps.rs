@@ -11,31 +11,35 @@ use std::path::Path;
 pub const LINE: usize = 100;
 pub const ALL: usize = 6_000;
 
-/// One kept line: its immutable id, its words, and when they were written (ms; 0 unknown).
+/// One kept line: its immutable id, its words, when they were written (ms; 0 unknown), and the
+/// user's newest message then (`<session>#<n>`; empty on an old line).
 pub struct Line {
     pub id: String,
     pub text: String,
     pub ts: u64,
+    pub from: String,
 }
 
 fn apply(list: &mut Vec<Line>, item: &Value) {
     if item["kind"] != "note" || item["event"] != "kept" {
         return;
     }
-    let (id, text, ts) = (
+    let (id, text, ts, from) = (
         item["id"].as_str().unwrap_or(""),
         item["text"].as_str().unwrap_or(""),
         item["ts"].as_u64().unwrap_or(0),
+        item["from"].as_str().unwrap_or(""),
     );
     match item["op"].as_str() {
         Some("add") => list.push(Line {
             id: id.into(),
             text: text.into(),
             ts,
+            from: from.into(),
         }),
         Some("replace") => {
             if let Some(l) = list.iter_mut().find(|l| l.id == id) {
-                (l.text, l.ts) = (text.into(), ts);
+                (l.text, l.ts, l.from) = (text.into(), ts, from.into());
             }
         }
         Some("drop") => list.retain(|l| l.id != id),
@@ -51,6 +55,21 @@ pub fn list(dir: &Path) -> Vec<Line> {
     }
     let _ = crate::rewind::read_said(dir, |item| apply(&mut list, item));
     list
+}
+
+/// The user's newest message in session `me`, an answer to a card included, as `<session>#<n>`.
+pub fn newest(dir: &Path, me: &str) -> Option<String> {
+    let mut found = None;
+    let _ = crate::archive::each(dir, |item, at| {
+        if item["kind"] == "input"
+            && let Some(e) = crate::archive::entry(dir, item, at)
+            && e.from == "user"
+            && e.who.is_empty()
+        {
+            found = Some(format!("{me}#{}", e.at));
+        }
+    });
+    found
 }
 
 /// Why `text` can't go in as a new line, or in place of line `replacing`: past a limit.

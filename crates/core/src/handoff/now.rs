@@ -26,13 +26,17 @@ use super::text::{clock, head};
 use super::{note, pointers, skills};
 use crate::{Spec, fold::Fold};
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::io;
 
 /// Maximum earlier incoming messages listed before folding older ones into a count and range.
 const MAX_SINCE_MSGS: usize = 12;
 /// Standard unpaged render budget used when inlining the whole `now` page into a starting text.
 const INLINE_PAGE_BYTES: usize = 24_000;
+
+/// Steps, talk, worker report and results budgets, and the last reply's cap, for a next agent whose
+/// window is too small for the whole page.
+const TIGHT: [((usize, usize, usize, usize), usize); 2] =
+    [((1_000, 1_800, 900, 1_500), 6_000), ((0, 0, 400, 0), 2_000)];
 
 /// Builds the live factual `brigadier now` payload for 1-indexed `page` (`text` + JSON fields).
 pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
@@ -63,21 +67,25 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
     Ok(payload)
 }
 
-/// Renders the whole `brigadier now` page without shell pagination markers, addressed to `target`.
+/// Renders the whole `brigadier now` page without shell pagination markers, addressed to `target`,
+/// and what its start stops. Recent talk and steps shrink until it `fits`, as far as they go.
 pub(super) fn render_whole(
     spec: &Spec,
     f: &Fold,
     target: super::Target<'_>,
     skip_cid: Option<&str>,
-) -> io::Result<String> {
-    render_full(spec, f, INLINE_PAGE_BYTES, Some(target), skip_cid).map(|(full, _)| full)
+    fits: &dyn Fn(&str) -> bool,
+) -> io::Result<(String, Value)> {
+    let to = Some((target, fits));
+    let (full, mut payload) = render_full(spec, f, INLINE_PAGE_BYTES, to, skip_cid)?;
+    Ok((full, payload["running"]["stopped"].take()))
 }
 
 fn render_full(
     spec: &Spec,
     f: &Fold,
     page_bytes: usize,
-    target: Option<super::Target<'_>>,
+    to: Option<(super::Target<'_>, &dyn Fn(&str) -> bool)>,
     skip_cid: Option<&str>,
 ) -> io::Result<(String, Value)> {
     let p = super::past(spec, skip_cid)?;
@@ -93,7 +101,7 @@ fn render_full(
         .and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain))
         .filter(|w| *w != spec.cwd);
 
-    let (head_line, session_json) = identity_line(spec, f, &p, target);
+    let (head_line, session_json) = identity_line(spec, f, &p, to.map(|t| t.0));
 
     // Last reply that ended a `done` turn + any newer text written mid-turn.
     let last_turn_reply_idx = p
@@ -116,8 +124,7 @@ fn render_full(
         .map(|(i, _)| i);
 
     // (b) Decisions, rules, card answers, kept lines, user wishes & worker brief — NEVER cut/dropped.
-    let empty = HashMap::new();
-    let (dec_body, dec_whole_ats, dec_present_ats) = decisions_all(spec, &p, &empty);
+    let (dec_body, dec_whole_ats, dec_present_ats) = decisions_all(spec, &p);
     let skill_block = skills::section(spec, &p);
     let sec_b = format!(
         "## Decisions, rules, answers & kept lines\n{}{skill_block}",
@@ -208,29 +215,39 @@ fn render_full(
         }
     }
 
-    let (last_reply_line, last_reply_json) = if let Some(ri) = last_turn_reply_idx
-        && let Some(e) = p.entries.get(ri)
-    {
-        (
-            format!(
-                "Last reply that ended a turn: {id}#{} ({}; shown whole in Recent talk below)\n",
-                e.at,
-                clock(e.ts, p.end)
-            ),
-            json!({"ref": format!("{id}#{}", e.at), "ts": e.ts}),
-        )
-    } else {
-        (
-            "Last reply that ended a turn: none yet.\n".into(),
-            Value::Null,
-        )
+    let last_reply = |cap: usize| {
+        if let Some(ri) = last_turn_reply_idx
+            && let Some(e) = p.entries.get(ri)
+        {
+            let shown = match e.text.trim().chars().count() > cap {
+                true => format!(
+                    "over {cap} characters, so cut in Recent talk below; whole: `brigadier read {id}#{}`",
+                    e.at
+                ),
+                false => "shown whole in Recent talk below".into(),
+            };
+            (
+                format!(
+                    "Last reply that ended a turn: {id}#{} ({}; {shown})\n",
+                    e.at,
+                    clock(e.ts, p.end)
+                ),
+                json!({"ref": format!("{id}#{}", e.at), "ts": e.ts}),
+            )
+        } else {
+            (
+                "Last reply that ended a turn: none yet.\n".into(),
+                Value::Null,
+            )
+        }
     };
     let mid_reply_json = mid_turn_idx.and_then(|mi| p.entries.get(mi)).map_or(
         Value::Null,
         |e| json!({"ref": format!("{id}#{}", e.at), "ts": e.ts}),
     );
 
-    let build_sec_a = |newest_in_talk: bool, mid_in_talk: bool| -> String {
+    let last_reply_json = last_reply(0).1;
+    let build_sec_a = |newest_in_talk: bool, mid_in_talk: bool, reply_cap: usize| -> String {
         let mut s = String::from("## Status & messages\n");
         if let Some(m) = newest {
             let loc = if newest_whole_in_decisions {
@@ -253,7 +270,7 @@ fn render_full(
             s += "Newest message: none yet.\n";
         }
         s += &sec_a_since;
-        s += &last_reply_line;
+        s += &last_reply(reply_cap).0;
         if let Some(mi) = mid_turn_idx
             && let Some(e) = p.entries.get(mi)
         {
@@ -284,7 +301,7 @@ fn render_full(
         .to_string();
 
     // (e) Running & waiting, Git.
-    let (running_block, running_json) = state::render_running(spec, f, &p);
+    let (running_block, running_json) = state::render_running(spec, f, &p, to.is_some());
     let (git_block, git_json) = state::render_git(spec, &p, was.as_deref());
     let (earlier_replies, replies_json) = talk::render_earlier_replies(id, &p, last_turn_reply_idx);
 
@@ -298,7 +315,7 @@ fn render_full(
 
     // Fit into one page by yielding steps -> older talk -> long worker reports.
     let fixed_bytes = head_line.len()
-        + build_sec_a(true, true).len()
+        + build_sec_a(true, true, talk::LAST_REPLY_CAP).len()
         + sec_b.len()
         + sec_c.len()
         + earlier_replies.len()
@@ -330,9 +347,7 @@ fn render_full(
     let pin_newest_at = newest
         .filter(|_| !newest_in_decisions)
         .map(|m| m.at.as_str());
-    let mut first_render = None;
-    let mut chosen = None;
-    for &(s_cap, t_cap, w_cap, r_cap) in &try_budgets {
+    let draw = |(s_cap, t_cap, w_cap, r_cap): (usize, usize, usize, usize), reply_cap: usize| {
         let tr = talk::render_recent_talk(
             spec,
             &p,
@@ -344,11 +359,12 @@ fn render_full(
                 dec_whole_ats: &dec_whole_ats,
                 budget_bytes: t_cap,
                 worker_cap: w_cap,
+                reply_cap,
             },
         );
         let (res_block, res_json, res_omitted_json) =
             results::render(spec, &p, &tr.shown_ats, r_cap);
-        let sec_a = build_sec_a(tr.newest_in_talk, tr.mid_in_talk);
+        let sec_a = build_sec_a(tr.newest_in_talk, tr.mid_in_talk, reply_cap);
         let sec_res = if res_block.is_empty() {
             String::new()
         } else {
@@ -364,16 +380,26 @@ fn render_full(
         let sec_e = format!("## Steps, running & git\n{steps_block}\n{running_block}\n{git_block}");
         let full =
             format!("{head_line}\n{sec_a}\n{sec_b}\n{sec_c}{sec_res}\n{sec_d}\n{sec_e}\n{sec_f}");
-        if full.len() <= page_bytes {
-            chosen = Some((full, res_json, res_omitted_json, steps_json, earlier_json));
+        (full, res_json, res_omitted_json, steps_json, earlier_json)
+    };
+    let mut first = None;
+    let mut chosen = None;
+    for &budget in &try_budgets {
+        let made = draw(budget, talk::LAST_REPLY_CAP);
+        if made.0.len() <= page_bytes {
+            chosen = Some(made);
             break;
         }
-        if first_render.is_none() {
-            first_render = Some((full, res_json, res_omitted_json, steps_json, earlier_json));
-        }
+        first.get_or_insert(made);
     }
-    let (full, res_json, res_omitted_json, steps_json, earlier_json) =
-        chosen.or(first_render).unwrap();
+    let mut made = chosen.or(first).unwrap();
+    for (budget, reply_cap) in TIGHT {
+        if to.is_none_or(|(_, fits)| fits(&made.0)) {
+            break;
+        }
+        made = draw(budget, reply_cap);
+    }
+    let (full, res_json, res_omitted_json, steps_json, earlier_json) = made;
     Ok((
         full,
         json!({

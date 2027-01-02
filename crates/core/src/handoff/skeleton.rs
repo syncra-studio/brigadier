@@ -25,7 +25,6 @@ pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
 fn reason(why: &str, from: &str, ahead: bool) -> String {
     let base = match why {
         "rebirth" | "cut" => "its context was renewed".into(),
-        "compacted" => "its CLI compacted the context".into(),
         "unresumable" => {
             format!("{from} couldn't resume it on this account; this is a fresh conversation")
         }
@@ -47,16 +46,12 @@ fn reason(why: &str, from: &str, ahead: bool) -> String {
 
 /// How much of `brigadier now` is inlined into the starting text.
 pub(super) enum Inlined<'a> {
-    /// None (render failed, or even page 1 did not fit): ask the agent to run `brigadier now` first.
+    /// None (render failed, or nothing of it fit): ask the agent to run `brigadier now` first.
     None,
     /// The whole unpaginated page is below: no need to run `brigadier now` first.
     Whole(&'a str),
-    /// Pages 1..=`shown` of `total` are below: run `brigadier now --page {shown + 1}` first for the rest.
-    Partial {
-        body: &'a str,
-        shown: usize,
-        total: usize,
-    },
+    /// Page 1 of `total` is below: run `brigadier now --page 2` first for the rest.
+    Partial { body: &'a str, total: usize },
 }
 
 /// Renders the starting text for a fresh conversation: intro lines, then the inlined `now` body
@@ -95,15 +90,9 @@ pub(super) fn start(
             );
             out += body;
         }
-        Inlined::Partial { body, shown, total } => {
-            let range = if shown == 1 {
-                format!("Page 1 of {total} of `brigadier now` is below")
-            } else {
-                format!("Pages 1 to {shown} of {total} of `brigadier now` are below")
-            };
-            let next = shown + 1;
+        Inlined::Partial { body, total } => {
             out += &format!(
-                "\n{range}, taken at this moment; run `brigadier now --page {next}` first to read the rest.\n\
+                "\nPage 1 of {total} of `brigadier now` is below, taken at this moment; run `brigadier now --page 2` first to read the rest.\n\
                  {search_lines}\
                  Then carry on with the next step, as the same agent would have.\n\n"
             );
@@ -123,11 +112,11 @@ pub(super) fn start(
     out
 }
 
-/// Inlines `full` whole when intro + page + new message fit both the next adapter's prompt byte
-/// cap and the next model's renewal line (`rebirth::room_line`). Otherwise splits `full` into the
-/// next agent's standard pages, saves them for `--page N`, includes as many whole pages from page
-/// 1 as fit, and appends one explicit line naming the omitted pages and `brigadier now --page N`.
-/// When even page 1 does not fit, falls back to the standard `Inlined::None` intro.
+/// The starting text with the `brigadier now` page inlined, and what this start stops. The page goes
+/// in whole when intro + page + new message fit both the next adapter's prompt byte cap and the next
+/// model's renewal line (`rebirth::room_line`), its recent talk and steps shrunk first if need be.
+/// Otherwise page 1 is all that fits, the decisions first in it, and the rest is saved in the next
+/// agent's standard pages for `--page N`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fit_page(
     spec: &Spec,
@@ -138,64 +127,50 @@ pub(super) fn fit_page(
     pending: &str,
     ahead: bool,
     was: Option<&str>,
-    full: &str,
-) -> String {
-    let whole = start(spec, why, from, pending, ahead, was, Inlined::Whole(full));
+    skip_cid: Option<&str>,
+) -> std::io::Result<(String, serde_json::Value)> {
+    let text = |page: Inlined<'_>| start(spec, why, from, pending, ahead, was, page);
     let adapter = crate::adapters::get(to.backend);
     let max_bytes = adapter.and_then(|a| a.prompt_bytes());
     let shell_bytes = adapter.map_or(24_000, |a| a.shell_output_bytes());
     let line = crate::rebirth::room_line(spec, f, to.backend, to.model);
     let over = crate::adapters::overhead::floor(to.backend);
     let max_tok = (line * 4 / 5).saturating_sub(over) as usize;
-    let pending_len = if pending.is_empty() || ahead {
-        0
-    } else {
-        pending.len() + 2
-    };
-    let pending_tok = if pending.is_empty() || ahead {
-        0
-    } else {
-        super::estimate::tokens(pending)
+    let (pending_len, pending_tok) = match pending.is_empty() || ahead {
+        true => (0, 0),
+        false => (pending.len() + 2, super::estimate::tokens(pending)),
     };
     let fits = |text: &str| {
         let bytes_ok = max_bytes.is_none_or(|b| text.len() + pending_len <= b);
         let tok_ok = super::estimate::tokens(text) + pending_tok <= max_tok;
         bytes_ok && tok_ok
     };
-    if fits(&whole) {
-        return whole;
+    let whole_fits = |full: &str| fits(&text(Inlined::Whole(full)));
+    let (full, stopped) = super::now::render_whole(spec, f, to, skip_cid, &whole_fits)?;
+    if whole_fits(&full) {
+        return Ok((text(Inlined::Whole(&full)), stopped));
     }
 
-    let raw = super::now::split_pages(full, shell_bytes);
-    let total = raw.len();
-    for k in (1..total).rev() {
-        let left = total - k;
-        let noun = if left == 1 { "page" } else { "pages" };
-        let mut body: String = raw[..k].concat();
-        if !body.ends_with('\n') {
-            body.push('\n');
-        }
-        body += &format!(
-            "\n({left} more {noun} of {total} omitted to fit this conversation's limit; run `brigadier now --page {}` to read the rest.)\n",
-            k + 1
-        );
-        let cand = start(
-            spec,
-            why,
-            from,
-            pending,
-            ahead,
-            was,
-            Inlined::Partial {
-                body: &body,
-                shown: k,
-                total,
-            },
-        );
-        if fits(&cand) {
-            super::now::save_cached_pages(spec, shell_bytes, &super::now::add_banners(raw));
-            return cand;
-        }
+    // The most whole lines that fit.
+    let first = |at: usize| {
+        let (body, rest) = full.split_at(at);
+        let rest = super::now::split_pages(rest, shell_bytes);
+        (
+            body,
+            text(Inlined::Partial {
+                body,
+                total: rest.len() + 1,
+            }),
+            rest,
+        )
+    };
+    let ends: Vec<usize> = full.match_indices('\n').map(|(i, _)| i + 1).collect();
+    let n = ends.partition_point(|&at| at < full.len() && fits(&first(at).1));
+    if n == 0 {
+        return Ok((text(Inlined::None), stopped));
     }
-    start(spec, why, from, pending, ahead, was, Inlined::None)
+    let (body, seed, mut pages) = first(ends[n - 1]);
+    pages.insert(0, body.into());
+    super::now::save_cached_pages(spec, shell_bytes, &super::now::add_banners(pages));
+    Ok((seed, stopped))
 }

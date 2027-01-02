@@ -52,6 +52,10 @@ struct Past {
     /// Factual top-level tool steps in chronological order (for `brigadier now`).
     steps: Vec<now::steps::Step>,
     step_by_id: std::collections::HashMap<String, usize>,
+    /// Subagents with no end yet, by tool id.
+    agents: std::collections::BTreeSet<String>,
+    /// What the newest fresh start stopped, as its input recorded it, and the entries before it.
+    stopped: (Vec<String>, usize),
     /// Worker titles recorded on worker-start notes, by worker id.
     worker_titles: std::collections::HashMap<String, String>,
 }
@@ -72,6 +76,8 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
     let mut cutting = String::new();
     // A step's entry by its tool id, for merging changed file paths cleanly onto its entry.
     let mut steps = std::collections::HashMap::<String, usize>::new();
+    // A subagent's answer's entry, by its tool id.
+    let mut reports = std::collections::HashMap::<String, usize>::new();
     // In a summary turn; a compaction's agent and model, from the newest input with a setup.
     let (mut summary, mut on) = (false, String::new());
     let mut cards = std::collections::HashMap::new();
@@ -79,6 +85,12 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
     // A fork's past first, under its `i<n>` references, then its own log.
     archive::each(dir, |item, at| {
         let cid = item["cid"].as_str().unwrap_or("");
+        // One sent again counts too: its first try already stopped them.
+        if item["kind"] == "input" && item["switch"]["fresh"] == true {
+            let list = item["switch"]["stopped"].as_array().into_iter().flatten();
+            let list = list.filter_map(|s| s.as_str().map(String::from)).collect();
+            p.stopped = (list, p.entries.len());
+        }
         if item["kind"] == "input"
             && (withdrawn.cids.contains(cid) || skip_cid.is_some_and(|s| s == cid))
         {
@@ -114,6 +126,7 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
         }
         if item["kind"] == "stopped" && matches!(item["by"].as_str(), Some("user" | "lead")) {
             cutting = item["by"].as_str().unwrap_or("").into();
+            p.agents.clear();
         }
         // An old log's summary turn, the conversation's own before its renewal, is no record.
         if item["kind"] == "input" && c.is_null() {
@@ -181,18 +194,49 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
                     "" => ("cut", "handoff"),
                     _ => ("cut", cutting.as_str()),
                 };
+                if how == "stopped" {
+                    p.agents.clear();
+                }
                 records::end(&mut p.turns, &mut running, how, by, &mut carried);
                 asked = false;
             }
             Some("spawned") => {
                 agent = (item["pid"].as_i64(), cid("backend"));
+                p.agents.clear();
             }
             // One its CLI never ended: what else ends a turn in the fold ends it here.
             _ if let Some((how, by)) = records::ended(item, &agent).filter(|_| running) => {
                 records::end(&mut p.turns, &mut running, how, &by, &mut carried)
             }
             Some("tool_done") => {
+                let id = cid("id");
+                p.agents.remove(&id);
                 now::steps::record_done(&mut p.steps, &p.step_by_id, item, &at, &cutting);
+                // A subagent's answer, as the chat keeps it: its end may come twice, the later
+                // words standing, and a stopped one's say only that it was stopped.
+                let step = p.step_by_id.get(&id).map(|&i| &p.steps[i]);
+                let text = cid("output");
+                if let Some(step) = step.filter(|s| s.subagent)
+                    && !text.trim().is_empty()
+                    && (item["ok"] == true || cutting.is_empty())
+                {
+                    if let Some(old) = reports.insert(id, p.entries.len()) {
+                        p.entries[old].text.clear();
+                    }
+                    p.entries.push(Entry {
+                        at: at.clone(),
+                        from: "subagent",
+                        who: step.task(),
+                        text,
+                        ts,
+                        files: vec![],
+                        sent: vec![],
+                        out: String::new(),
+                        answer: false,
+                        asked: String::new(),
+                        pasted: vec![],
+                    });
+                }
             }
             _ => {}
         }
@@ -220,6 +264,9 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
             .and_then(|id| steps.get(id).copied());
         if item["kind"] == "tool" && item["parent"].is_null() {
             now::steps::record_step(&mut p.steps, &mut p.step_by_id, before, item, &at);
+            if item["step"] == "agent" && !at.starts_with('i') {
+                p.agents.extend(id.map(String::from));
+            }
         }
         if let (Some(idx), Some(e)) = (merge, entry.as_ref().filter(|e| e.from == "tool")) {
             let prev = &mut p.entries[idx];
@@ -264,15 +311,15 @@ pub fn renewal(spec: &Spec, f: &Fold, why: &str, from: &str) -> io::Result<Strin
         model,
         effort,
     };
-    Ok(build(spec, f, to, why, from, "", false, None))
+    Ok(build(spec, f, to, why, from, "", false, None).0)
 }
 
 /// Builds the starting text for a fresh conversation of session `spec` with fold `f`, addressed to
 /// `to` and inlining the whole `brigadier now` page when it fits both `to`'s prompt-byte cap and
-/// renewal line (or as many whole pages from page 1 as fit, with an explicit `--page N` pointer).
+/// renewal line (or as much of it as fits, with an explicit `--page N` pointer).
 /// If the page cannot be rendered, logs why and falls back to directing the agent to run
 /// `brigadier now` so the user's message is never held back. `skip_cid` excludes an unconfirmed
-/// message being resent so it stands once at the end.
+/// message being resent so it stands once at the end. Also what the start stops, for its `switch`.
 #[allow(clippy::too_many_arguments)]
 pub fn build(
     spec: &Spec,
@@ -283,36 +330,21 @@ pub fn build(
     pending: &str,
     ahead: bool,
     skip_cid: Option<&str>,
-) -> String {
+) -> (String, Value) {
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
-    match now::render_whole(spec, f, to, skip_cid) {
-        Ok(page) => skeleton::fit_page(
-            spec,
-            f,
-            to,
-            why,
-            from,
-            pending,
-            ahead,
-            was.as_deref(),
-            &page,
-        ),
+    let was = was.as_deref();
+    match skeleton::fit_page(spec, f, to, why, from, pending, ahead, was, skip_cid) {
+        Ok(built) => built,
         Err(e) => {
             eprintln!(
                 "brigadier handoff: couldn't build now page for {}: {e}",
                 spec.id
             );
-            skeleton::start(
-                spec,
-                why,
-                from,
-                pending,
-                ahead,
-                was.as_deref(),
-                skeleton::Inlined::None,
-            )
+            let none = skeleton::Inlined::None;
+            let text = skeleton::start(spec, why, from, pending, ahead, was, none);
+            (text, Value::Null)
         }
     }
 }

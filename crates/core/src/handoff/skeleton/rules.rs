@@ -1,17 +1,14 @@
 //! Section 1 of a hand-off: every authoritative user rule, decision, correction, card answer,
 //! kept line, opening goal, and worker brief — in any language, any phrasing, any length.
-//! Never drops any entry and never cuts silently: only when Section 1 alone exceeds the model's
-//! physical window ceiling are the longest entries water-filled with explicit inline pointers.
+//! Never drops or cuts an entry; only a large paste stands as its pointer.
 
 use super::super::text::{snap_head, snap_tail};
 use super::super::{Past, note, records};
 use super::blocks::{after_brief, peer_body, words};
 use crate::Spec;
 use crate::archive::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-/// Newest user messages always protected from any helper skip list.
-const LATEST: usize = 4;
 /// Pasted attachment size above which pasted text is replaced by an inline pointer right away
 /// so a large pasted log never crowds out Sections 2-3 or pushes the start budget up.
 const PASTE_SOFT: usize = 1_200;
@@ -32,33 +29,6 @@ fn end_quote(s: &str, max: usize) -> String {
     format!("…{}", snap_tail(&flat, max))
 }
 
-/// Cuts `s` to `max` chars snapped on both edges to word/run boundaries with a compact inline
-/// sign pointing to `tag`, returning `(text, cut)`. Never emits a half word or half value, never
-/// cuts silently, and never returns a string longer than `s` itself.
-fn cut_signed(s: &str, max: usize, tag: &str) -> (String, bool) {
-    let s = s.trim_end();
-    let n = s.chars().count();
-    if n <= max {
-        return (s.to_string(), false);
-    }
-    let a = (max * 2 / 3).max(20);
-    let b = (max / 3).min(n.saturating_sub(a + 1));
-    let start = snap_head(s, a);
-    let end = if b >= 14 { snap_tail(s, b) } else { "" };
-    let shown = start.chars().count() + end.chars().count();
-    let cut = n.saturating_sub(shown);
-    let candidate = match (start.is_empty(), end.is_empty()) {
-        (true, true) => format!("...[+{cut}c; {tag}]"),
-        (true, false) => format!("...[+{cut}c; {tag}]... {end}"),
-        (false, true) => format!("{start} ...[+{cut}c; {tag}]"),
-        (false, false) => format!("{start} ...[+{cut}c; {tag}]... {end}"),
-    };
-    if candidate.len() + 24 >= s.len() {
-        return (s.to_string(), false);
-    }
-    (candidate, true)
-}
-
 struct Item {
     at: String,
     prefix: String,
@@ -67,49 +37,33 @@ struct Item {
     typed: Option<String>,
     files: String,
     pointer: String,
-    tag: String,
-    kept: bool,
-    core: bool,
 }
 
 impl Item {
-    /// Returns `(rendered_line, any_cut, body_cut)` where `body_cut` tracks whether the entry's
-    /// body itself was truncated (paste trim or ceiling cut).
-    fn render(&self, q_lim: usize, body_lim: usize) -> (String, bool, bool) {
-        let mut any_cut = false;
-        let asked = if self.asked.is_empty() {
-            String::new()
-        } else {
-            let (q, cut) = cut_signed(&self.asked, q_lim, &self.tag);
-            any_cut |= cut;
-            format!(" ({q})")
+    /// Returns `(rendered_line, paste_cut)`.
+    fn render(&self) -> (String, bool) {
+        let asked = match self.asked.as_str() {
+            "" => String::new(),
+            q => format!(" ({q})"),
         };
-        let (raw, paste_cut) = match &self.typed {
+        let (body, cut) = match &self.typed {
             Some(t) if self.body.chars().count() > t.chars().count() + PASTE_SOFT => {
                 let extra = self.body.chars().count().saturating_sub(t.chars().count());
-                let base = t.trim_end();
-                let s = if base.is_empty() {
-                    format!(
-                        "{} ...[pasted text truncated ({extra} chars); full: {}]",
-                        snap_head(&self.body, PASTE_SOFT),
-                        self.pointer
-                    )
-                } else {
-                    format!(
-                        "{base} ...[pasted text truncated ({extra} chars); full: {}]",
-                        self.pointer
-                    )
+                let base = match t.trim_end() {
+                    "" => snap_head(&self.body, PASTE_SOFT),
+                    base => base,
                 };
+                let s = format!(
+                    "{base} ...[pasted text truncated ({extra} chars); full: {}]",
+                    self.pointer
+                );
                 (s, true)
             }
             _ => (self.body.clone(), false),
         };
-        let (body, cut) = cut_signed(&raw, body_lim, &self.tag);
-        any_cut |= cut;
         (
             format!("{}{asked} {body}{}\n", self.prefix, self.files),
-            any_cut,
-            paste_cut || cut,
+            cut,
         )
     }
 }
@@ -121,13 +75,10 @@ fn when_opt(ts: u64) -> String {
     }
 }
 
-struct Collected {
-    brief: Option<(String, String, Option<String>)>,
-    items: Vec<Item>,
-    superseded: Vec<(String, String)>,
-}
+/// The worker's brief: its heading's reference and time, its words, and that reference.
+type Brief = (String, String, Option<String>);
 
-fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Collected {
+fn collect(spec: &Spec, p: &Past) -> (Option<Brief>, Vec<Item>) {
     let id = spec.id.as_str();
     let (brief_raw, lead) = (note::brief(spec), note::lead(spec));
     let is_user = |e: &&Entry| e.from == "user" && e.who.is_empty();
@@ -180,27 +131,25 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
-                tag: format!("#{}", e.at),
-                kept: false,
-                core: true,
             },
         ));
     }
 
     for (idx, l) in crate::keeps::list(&spec.dir).into_iter().enumerate() {
+        let from = match l.from.as_str() {
+            "" => String::new(),
+            from => format!(" {from}"),
+        };
         ordered.push((
             (l.ts, 2, idx as u64),
             Item {
                 at: String::new(),
-                prefix: format!("- [kept{}]", when_opt(l.ts)),
+                prefix: format!("- [kept{from}{}]", when_opt(l.ts)),
                 asked: String::new(),
                 body: l.text.trim().to_string(),
                 typed: None,
                 files: String::new(),
                 pointer: "`brigadier keep`".into(),
-                tag: "keep".into(),
-                kept: true,
-                core: true,
             },
         ));
     }
@@ -211,19 +160,8 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
         .enumerate()
         .filter(|(_, e)| is_direct(e) && first.is_none_or(|f| f.at != e.at))
         .collect();
-    let latest_from = users.len().saturating_sub(LATEST);
-
-    let mut marked_sup: Vec<(String, String)> = Vec::new();
-    for (i, &(orig_idx, e)) in users.iter().enumerate() {
-        let is_latest = i >= latest_from;
+    for (orig_idx, e) in users {
         let is_peer = e.from == "peer";
-        if !is_latest
-            && !is_peer
-            && let Some(new_at) = superseded.get(&e.at)
-        {
-            marked_sup.push((e.at.clone(), new_at.clone()));
-            continue;
-        }
         let raw = words(&spec.dir, e);
         let said = if is_peer {
             match brief_bt {
@@ -288,9 +226,6 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
                 typed,
                 files,
                 pointer: format!("`brigadier read {id}#{}`", e.at),
-                tag: format!("#{}", e.at),
-                kept: false,
-                core: is_latest || is_peer,
             },
         ));
     }
@@ -316,93 +251,44 @@ fn collect(spec: &Spec, p: &Past, superseded: &HashMap<String, String>) -> Colle
                 typed: None,
                 files: String::new(),
                 pointer: format!("`brigadier read {id}#{at}`"),
-                tag: format!("#{at}"),
-                kept: true,
-                core: true,
             },
         ));
     }
 
     ordered.sort_by_key(|(ord, _)| *ord);
     let items = ordered.into_iter().map(|(_, item)| item).collect();
-    Collected {
-        brief,
-        items,
-        superseded: marked_sup,
-    }
+    (brief, items)
 }
 
-/// Renders decisions with ceilings `[q_lim, kept_lim, core_lim, user_lim]`, returning
-/// `(text, whole_ats, present_ats)` where `whole_ats` are refs shown whole and `present_ats`
-/// includes every ref represented under Decisions (whole, paste-cut with ref, or verbatim brief).
-fn render_with(
-    id: &str,
-    c: &Collected,
-    [q_lim, kept_lim, core_lim, user_lim]: [usize; 4],
-) -> (String, HashSet<String>, HashSet<String>) {
-    let mut out = String::new();
-    let mut whole_ats = HashSet::new();
-    let mut present_ats = HashSet::new();
-    if let Some((meta, b, at)) = &c.brief {
-        out += &format!("\nYour brief from your lead{meta}, verbatim:\n{b}\n");
-        if let Some(a) = at {
-            whole_ats.insert(a.clone());
-            present_ats.insert(a.clone());
-        }
-    }
-    out += HEAD_NOTE;
-    if c.items.is_empty() && c.superseded.is_empty() {
-        out += "(no user messages, card answers, or kept lines yet)\n";
-        return (out, whole_ats, present_ats);
-    }
-    let mut any_cut = false;
-    for p in &c.items {
-        let lim = if p.kept {
-            kept_lim
-        } else if p.core {
-            core_lim
-        } else {
-            user_lim
-        };
-        let (line, cut, body_cut) = p.render(q_lim, lim);
-        any_cut |= cut;
-        if !p.at.is_empty() {
-            present_ats.insert(p.at.clone());
-            if !body_cut {
-                whole_ats.insert(p.at.clone());
-            }
-        }
-        out += &line;
-    }
-    if any_cut {
-        out += &format!(
-            "- (Entries marked `[+Nc; #ref]` were shortened to stay under the context ceiling; read any whole with `brigadier read {id}#<n>` or `brigadier keep`.)\n"
-        );
-    }
-    if !c.superseded.is_empty() {
-        let refs: Vec<String> = c
-            .superseded
-            .iter()
-            .map(|(old, new)| format!("{id}#{old}->{id}#{new}"))
-            .collect();
-        out += &format!(
-            "- (Superseded messages omitted: {}; read any with `brigadier read {id}#<n>`)\n",
-            refs.join(", ")
-        );
-    }
-    (out, whole_ats, present_ats)
-}
-
-/// Renders decisions verbatim for typed words, card answers, and kept lines; shrinks large pasted
-/// attachments (> PASTE_SOFT) inline with their read pointer so pastes never crowd out Sections 2-3.
-/// Renders all standing decisions, rules, answers, kept lines, and user words whole, returning
-/// `(text, whole_ats, present_ats)` so `brigadier now` avoids duplicating user/peer messages
-/// already whole under Decisions and never emits false pointers.
+/// Renders all standing decisions, rules, answers, kept lines, and user words whole, a large paste
+/// (> PASTE_SOFT) as its read pointer, returning `(text, whole_ats, present_ats)`: the refs shown
+/// whole, and every ref represented here, so `brigadier now` repeats none and never points wrong.
 pub(in crate::handoff) fn render_all_with_refs(
     spec: &Spec,
     p: &Past,
-    superseded: &HashMap<String, String>,
 ) -> (String, HashSet<String>, HashSet<String>) {
-    let c = collect(spec, p, superseded);
-    render_with(&spec.id, &c, [usize::MAX; 4])
+    let (brief, items) = collect(spec, p);
+    let mut out = String::new();
+    let mut whole_ats = HashSet::new();
+    let mut present_ats = HashSet::new();
+    if let Some((meta, b, at)) = brief {
+        out += &format!("\nYour brief from your lead{meta}, verbatim:\n{b}\n");
+        whole_ats.extend(at.clone());
+        present_ats.extend(at);
+    }
+    out += HEAD_NOTE;
+    if items.is_empty() {
+        out += "(no user messages, card answers, or kept lines yet)\n";
+    }
+    for item in items {
+        let (line, cut) = item.render();
+        out += &line;
+        if !item.at.is_empty() {
+            if !cut {
+                whole_ats.insert(item.at.clone());
+            }
+            present_ats.insert(item.at);
+        }
+    }
+    (out, whole_ats, present_ats)
 }

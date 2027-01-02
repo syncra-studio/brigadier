@@ -119,8 +119,7 @@ pub(super) fn carry_input(
     }
 }
 
-/// Withdrawn inbox messages by command id and by log frame reference (`at`), shared across
-/// skeleton, Regime 1, and Regime 2 so deleted/edited queued messages never resurface anywhere.
+/// Withdrawn inbox messages by command id and by log frame reference (`at`), so deleted/edited queued messages never resurface anywhere.
 #[derive(Default)]
 pub(crate) struct Withdrawn {
     pub(crate) cids: std::collections::HashSet<String>,

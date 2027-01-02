@@ -142,13 +142,14 @@ fn check_dir_readable(path: &Path, label: &str) -> Option<String> {
     }
 }
 
-pub(super) fn render_running(spec: &Spec, f: &Fold, p: &Past) -> (String, Value) {
+/// `ending`: a fresh conversation is about to take over, which stops what the old agent still runs.
+pub(super) fn render_running(spec: &Spec, f: &Fold, p: &Past, ending: bool) -> (String, Value) {
     let mut out = String::from("Running & waiting:\n");
     let mut none_list: Vec<&str> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
 
     // 1. Background jobs
-    let (jobs, _) = open::jobs(spec, f, true);
+    let (jobs, ended) = open::jobs(spec, f, !ending);
     let job_lines: Vec<String> = jobs.iter().map(|j| open::job(j, p.end)).collect();
     if job_lines.is_empty() {
         none_list.push("background jobs");
@@ -175,16 +176,34 @@ pub(super) fn render_running(spec: &Spec, f: &Fold, p: &Past) -> (String, Value)
     }
 
     // 3. Subagents
-    let subs: Vec<String> = f
-        .agents
-        .iter()
-        .map(
-            |id| match f.calls.iter().rfind(|c| c["id"] == id.as_str()) {
-                Some(c) => head(c["description"].as_str().unwrap_or("a subagent"), 80),
-                None => format!("a subagent ({id})"),
-            },
-        )
-        .collect();
+    let task = |id: &String| match f.calls.iter().rfind(|c| c["id"] == id.as_str()) {
+        Some(c) if !ending => head(c["description"].as_str().unwrap_or("a subagent"), 80),
+        _ => (p.step_by_id.get(id).filter(|_| ending))
+            .map(|&i| p.steps[i].task())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| format!("a subagent ({id})")),
+    };
+    // The fold lets go of a failed or limited turn's own, which only the log still has.
+    let cut = ending && p.turns.last().is_some_and(|t| t.end != "done");
+    let agents = if cut { &p.agents } else { &f.agents };
+    let mut subs: Vec<String> = agents.iter().map(task).collect();
+    let mut stopped = vec![];
+    if ending {
+        // An agent that ran no step since, at its own limit say, never dealt with the last list.
+        let (told, at) = &p.stopped;
+        if !p.entries[*at..].iter().any(|e| e.from == "tool") {
+            stopped.clone_from(told);
+        }
+        let line = |l: &String| format!("`{}`", head(l.lines().next().unwrap_or(""), 200));
+        stopped.extend(ended.iter().map(line));
+        stopped.extend(subs.drain(..).map(|s| format!("subagent \"{s}\"")));
+    }
+    if !stopped.is_empty() {
+        out += &format!(
+            "- Stopped when you took over; restart what's still needed: {}\n",
+            stopped.join("; ")
+        );
+    }
     if subs.is_empty() {
         none_list.push("subagents");
     } else {
@@ -306,6 +325,7 @@ pub(super) fn render_running(spec: &Spec, f: &Fold, p: &Past) -> (String, Value)
         "background_jobs": job_lines,
         "user_commands": cmds.iter().map(|(l, t)| json!({"line": l, "terminal": t})).collect::<Vec<_>>(),
         "subagents": subs,
+        "stopped": stopped,
         "active_workers": active_w.iter().map(|r| json!({"id": r.wid, "title": r.title, "status": r.words})).collect::<Vec<_>>(),
         "ended_with_left_workers": left_w.iter().map(|r| json!({"id": r.wid, "title": r.title, "reason": r.open_reason, "status": r.words})).collect::<Vec<_>>(),
         "settled_workers": settled_n,
