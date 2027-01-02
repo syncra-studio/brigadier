@@ -52,7 +52,7 @@ export function EffortMenu({ groups, value, onChange, disabled, container, trigg
         render={trigger ?? <ComposerPill aria-label={`${MODEL_WORDS.effort}: ${word}${fast && level ? `, ${MODEL_WORDS.fast}` : ""}`} data-slot="effort-trigger" />}
       >
         {at >= 0 ? <EffortBars at={at} count={model.efforts.length} /> : <Bolt aria-hidden className={cx(fast && "text-glyph-5")} />}
-        <span className="truncate">{word}</span>
+        <span className="truncate @max-card-narrow/composer:hidden">{word}</span>
         {fast && at >= 0 && <Bolt aria-hidden className="size-icon-xs! text-glyph-5" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="bottom" align="end" container={container} data-slot="effort-menu" className="w-49 p-1.5">
