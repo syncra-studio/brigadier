@@ -270,12 +270,13 @@ impl Addon {
             (true, _) => "server",
         };
         let first = all.first().and_then(|p| p.item.as_ref());
-        let skills = || all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
+        let gone = self.removed();
+        let kept = || all.iter().filter(move |p| gone || !p.removed);
+        let skills = || kept().map(|p| p.name.as_str()).collect::<Vec<_>>();
+        // A set of skills says nothing of itself.
+        let set = servers == 0 && self.plugins.is_empty() && all.len() > 1;
         let line = match all.first() {
-            // A set of skills says nothing of itself.
-            Some(_) if servers == 0 && self.plugins.is_empty() && all.len() > 1 => {
-                skills().join(", ")
-            }
+            Some(_) if set => skills().join(", "),
             Some(p) if !p.line.is_empty() => p.line.clone(),
             _ => (first.and_then(|i| library::host(i["url"].as_str()?)))
                 .unwrap_or("")
@@ -284,7 +285,7 @@ impl Addon {
         let own = said("short").or(said("description")).map(sentence);
         let line = of("line").or(own).map_or(line, String::from);
         let about = said("description").or(of("about"));
-        let about = about.or(first.and_then(|i| i["description"].as_str()));
+        let about = about.or((first.filter(|_| !set)).and_then(|i| i["description"].as_str()));
         let parts: Vec<Value> = all.iter().map(|p| p.page(shown)).collect();
         let icon = (shown.iter())
             .find(|s| s["icon"].is_string() && self.items.iter().any(|i| i["key"] == s["key"]));

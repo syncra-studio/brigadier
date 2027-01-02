@@ -242,20 +242,20 @@ pub fn on_for<'a>(data: &Path, at: impl Into<Place<'a>>) -> Vec<Value> {
     all
 }
 
-/// The `description:` of a SKILL.md's front matter, on one line; a `>` or `|` block's lines joined.
+/// The `description:` of a SKILL.md's front matter, its lines joined, a `>` or `|` block's too.
 pub fn described(text: &str) -> String {
     let mut lines = front(text).lines();
     let Some(first) = lines.find_map(|l| l.strip_prefix("description:")) else {
         return String::new();
     };
     let first = first.trim();
-    let d = match first.starts_with(['>', '|']) {
-        true => (lines
-            .take_while(|l| l.starts_with([' ', '\t']))
-            .map(str::trim))
-        .collect::<Vec<_>>()
-        .join(" "),
-        false => first.trim_matches(['"', '\'']).to_string(),
+    let block = first.starts_with(['>', '|']);
+    let rest = (lines.take_while(|l| l.starts_with([' ', '\t']))).map(str::trim);
+    let all = std::iter::once(first).filter(|_| !block).chain(rest);
+    let d = all.filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    let d = match block {
+        true => d,
+        false => d.trim_matches(['"', '\'']).to_string(),
     };
     match d.char_indices().nth(200) {
         Some((end, _)) => {

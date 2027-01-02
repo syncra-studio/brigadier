@@ -10,7 +10,7 @@ import { hueOf } from "../sidebar/words";
 import type { Thing } from "./plugins-things";
 
 /*
- * The Plugins page's marks, the old app's: a well-known server maker's mark (Simple Icons, CC0, in the current colour),
+ * The Add-ons page's marks, the old app's: a well-known server maker's mark (Simple Icons, CC0, in the current colour),
  * else its kind's glyph in the composer's colour [D666], each on a neutral tile; and an agent's small tile.
  */
 
