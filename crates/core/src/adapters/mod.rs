@@ -35,6 +35,7 @@ pub use shell::{SHELL_TOOLS, shell_step};
 use crate::Run;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 /// How a CLI keeps more than one account apart [D51]: one home folder per extra account, named by
 /// its own variable, so each login stays in its own home and nothing is copied or shared.
@@ -461,6 +462,8 @@ pub trait Adapter: Sync {
     fn throttled(&self, _limit: &str) -> bool {
         false
     }
+    /// Starts removing, in the background and until `stop`, what older builds left in its CLI's own folders.
+    fn tidy(&self, _data: &Path, _stop: &'static AtomicBool) {}
     /// `host:port` of its API, whose reaching it again ends a wait to resume a turn the network cut [D339]; None: it waits its backoff alone.
     fn api_host(&self) -> Option<String> {
         None
