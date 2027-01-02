@@ -273,9 +273,9 @@ export function ProjectPage({ project }: { project: Project }) {
   const reveal = () => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }));
   const space = list.find((each) => each.id === home);
   return (
-    <Columns label="Project settings" aside={
+    <Columns label="Project settings" crumbs={<Crumbs steps={[...(space ? [{ name: space.name, onOpen: () => openSpace(space.id) }] : []), { name: project.name }]} />} aside={
         <>
-          <section className="pt-5 win:pt-14">
+          <section className="pt-5">
             <Title>New chats</Title>
             <div className={CARD}>
               <Row label="Model" title={PROJECT_WORDS.defaultModel.line} field="model" reset={Boolean(project.default_agent) && "Back to Automatic"} onReset={() => save("model", { default_agent: null, default_account: null, default_model: null, default_effort: null }, ["--default-agent", "null"])}>
@@ -354,7 +354,6 @@ export function ProjectPage({ project }: { project: Project }) {
         </>
       }
     >
-      <Crumbs steps={[...(space ? [{ name: space.name, onOpen: () => openSpace(space.id) }] : []), { name: project.name }]} />
       <div className="flex items-center gap-4 pt-2 pb-6">
         {/* An image shows once Rust has copied it in; an emoji at once [D30]. No colour to pick: its badge takes its name's, or one saved before. */}
         <IconPicker big hideColours id={project.id} name={project.name} icon={project.icon} colour={project.colour} onChange={(icon) => save("icon", icon.startsWith("image:") ? {} : { icon: icon || null }, ["--icon", icon])} />
