@@ -84,6 +84,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const items = session?.items;
   // Under an island find went to, the newest rows load as the view gets there.
   const after = session?.after ?? null;
+  const older = session?.before != null;
   const lines = useMemo(lineMaker, []);
   // A streaming reply changes no date: the last answer stays while the rows' ends are the same messages.
   const lastDated = useRef<{ items: readonly Item[]; dated: ReturnType<typeof datedMessages> }>(undefined);
@@ -94,7 +95,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     lastDated.current = { items: now, dated };
     return dated;
   }, [items]);
-  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null, away) : []), [lines, items, turns, work, open, after, away]);
+  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null, away, older) : []), [lines, items, turns, work, open, after, away, older]);
   const last = turnList?.at(-1);
   const running = (last?.status === "running" || Boolean(last?.held)) && !last?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;

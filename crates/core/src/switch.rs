@@ -108,7 +108,8 @@ pub fn switch(
     // resumed under another account's organisation loses its thinking [D98].
     let same = f.accounts.get(from).map_or("", String::as_str) == to.account;
     // So does one whose CLI's record is gone, which a resume would carry on empty (D87).
-    let lost = (f.resume.get(to.backend)).is_some_and(|r| a.lost(&run, r));
+    let lost = crate::rebirth::unheard(f, to.backend)
+        || (f.resume.get(to.backend)).is_some_and(|r| a.lost(&run, r));
     let fresh = to.backend != from || !same || why == "unresumable" || summary || lost;
     let began = std::time::Instant::now();
     let len = ping["len"].as_u64();
@@ -130,13 +131,15 @@ pub fn switch(
     if let Some(p) = pick {
         (run.effort, run.fast) = (p.effort.clone(), p.fast);
     }
+    let mut stopped = Value::Null;
     let (origin, text) = if fresh {
         let target = crate::handoff::Target {
             backend: to.backend,
             model: run.model.as_deref(),
             effort: run.effort.as_deref(),
         };
-        let packet = crate::handoff::build(
+        let packet;
+        (packet, stopped) = crate::handoff::build(
             spec,
             f,
             target,
@@ -192,6 +195,7 @@ pub fn switch(
     // A fresh one measures what its CLI adds from its first reading, as a renewal's does [§2.6].
     if fresh {
         switch["sent"] = crate::handoff::estimate::tokens(&text).into();
+        switch["stopped"] = stopped;
     }
     let mut ms = to.ms.clone();
     ms["handoff"] = (began.elapsed().as_millis() as u64).into();
@@ -280,11 +284,12 @@ pub fn picked(
         model: Some(model.as_str()),
         effort: p.effort.as_deref(),
     };
-    let seed = crate::handoff::build(spec, f, target, why, &from_label, text, alone, skip_cid);
+    let (seed, stopped) =
+        crate::handoff::build(spec, f, target, why, &from_label, text, alone, skip_cid);
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
         "to": {"backend": to, "account": account.unwrap_or(""), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
         "auto": false, "fresh": true, "why": "picked", "note": format!("Switched to {to_label} · {}", p.name),
-        "from_label": from_label, "to_label": to_label});
+        "from_label": from_label, "to_label": to_label, "stopped": stopped});
     // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D210].
     let sent = match text.is_empty() || alone {
         true => seed,
@@ -309,7 +314,7 @@ pub fn forked(
     let from = (source.as_ref().and_then(Value::as_str))
         .and_then(adapters::get)
         .map_or("the agent", |a| a.label());
-    let seed = crate::handoff::build(spec, f, to, "forked", from, text, alone, skip_cid);
+    let (seed, _) = crate::handoff::build(spec, f, to, "forked", from, text, alone, skip_cid);
     // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D219].
     if alone {
         seed

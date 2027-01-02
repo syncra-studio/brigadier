@@ -223,21 +223,20 @@ impl Thread {
     }
 
     /// A rebirth's divider: done once the fresh conversation names itself, failed if its turn ends first [D88, D112].
-    pub(super) fn reborn_shown(&mut self, item: &Value, kind: &str) {
+    pub(super) fn reborn_shown(&mut self, item: &Value, kind: &str, ts: u64) {
         match kind {
-            "resume_id" => self.reborn_ended("done"),
-            "turn_end" | "exited" | "stopped" | "failed" => self.reborn_ended("failed"),
+            "resume_id" => self.reborn_ended("done", ts),
+            "turn_end" | "exited" | "stopped" | "failed" => self.reborn_ended("failed", ts),
             "note" if matches!(s(item, &["event"]), "interrupted" | "spawn_failed") => {
-                self.reborn_ended("failed");
+                self.reborn_ended("failed", ts);
             }
             _ => {}
         }
     }
 
-    pub(super) fn reborn_ended(&mut self, progress: &str) {
+    pub(super) fn reborn_ended(&mut self, progress: &str, ts: u64) {
         if let Some(at) = self.reborn.take() {
-            self.items[at]["progress"] = progress.into();
-            self.changed_items.insert(at);
+            self.divider_ended(at, progress, ts);
         }
     }
 

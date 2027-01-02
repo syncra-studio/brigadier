@@ -6,6 +6,7 @@ mod events;
 pub mod hooks;
 mod leftovers;
 mod models;
+mod rules;
 mod server;
 mod servers;
 mod worker;
@@ -56,6 +57,12 @@ impl Adapter for Antigravity {
 
     fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         models::cheap(models)
+    }
+
+    fn small(&self, model: &str) -> bool {
+        ["hydrogen", "helium", "flash"]
+            .iter()
+            .any(|f| model.contains(f))
     }
 
     fn glance(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
@@ -179,7 +186,10 @@ impl Adapter for Antigravity {
     }
 
     fn retune(&self, last: &Run, next: &Run) -> Retune {
-        if last.effort != next.effort && next.effort.is_none() {
+        let unset = last.effort != next.effort && next.effort.is_none();
+        // Its compaction limit is read at start only.
+        let limit = |run: &Run| crate::rebirth::net(run, "antigravity");
+        if unset || (last.model != next.model && limit(last) != limit(next)) {
             return Retune::Restart;
         }
         Retune::InMessage

@@ -11,7 +11,7 @@ import { PROJECT_SPECTRUM } from "../../app/shared/projects";
 import { store } from "../../app/shared/store";
 import { BrigadierMark } from "./BrandMark";
 import { Shimmer, useStill } from "./compose/motion";
-import { mixHex } from "./lists/ground";
+import { GRAPHITE, mixHex } from "./lists/ground";
 import { color, colorOf, space } from "./theme";
 
 export { useStill };
@@ -26,9 +26,9 @@ const LOOP_S = 4.6;
 const SPLASH_HOLD_MS = 120;
 const SPLASH_REVEAL_MS = 220;
 
-// Graphite backdrop tones matching desktop #splash & Intro (derived from --color-ground-graphite & --color-ground).
-const BG_LIGHT = mixHex(color.groundGraphite, color.ground, 68);
-const BG_MID = mixHex(color.groundGraphite, color.ground, 34);
+// Graphite backdrop tones matching desktop #splash & Intro (GRAPHITE over --color-ground).
+const BG_LIGHT = mixHex(GRAPHITE, color.ground, 68);
+const BG_MID = mixHex(GRAPHITE, color.ground, 34);
 
 /** The 10 desktop project spectrum colours in hue order, mapped across the 15 columns. */
 export const SPECTRUM_COLORS: readonly string[] = PROJECT_SPECTRUM.map((name) => colorOf(`tile-${name.toLowerCase()}`));

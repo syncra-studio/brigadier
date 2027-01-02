@@ -254,7 +254,7 @@ pub(crate) fn plan(
     if let Some(entries) = order {
         flags.push(("job-order", json!(entries).to_string()));
     }
-    let over = json!({"retry": label, "failed": failed});
+    let over = json!({"retry": label, "failed": failed, "named": ran["named"]});
     let note = format!(
         "The last try ({id}) failed: {failed}. {}",
         left(data, &l, id)

@@ -67,9 +67,11 @@ pub(crate) fn next(
     let acc = accounts::load(data);
     let move_accounts = acc["move_accounts"] == true;
     let move_agents = acc["agents"] == true;
-    // With Routing off its job is kept for when it's on again; one asked for by name stays on it.
+    // With Routing off its job is kept for when it's on again; one the user named stays on it.
     let on = t["on"] == true;
-    let named = l.asked["model"].is_string() || l.asked["agent"].is_string();
+    // A worker from before `named` was kept: whatever its start named.
+    let named = (l.ran["named"].as_bool())
+        .unwrap_or_else(|| l.asked["model"].is_string() || l.asked["agent"].is_string());
     let mut list = match &default_order {
         _ if !on && move_agents && !named => {
             super::super::off::nexts(data, &groups, &rules, backend)
@@ -197,7 +199,7 @@ pub(crate) fn next(
                     "job_id": job_id, "name": name, "effort": effort,
                     "effort_source": effort_source, "asked_effort": asked_effort,
                     "label": kept["label"], "quota": kept["quota"], "capped": capped,
-                    "note": note
+                    "named": named, "note": note
                 });
                 if images {
                     ran["images"] = true.into();

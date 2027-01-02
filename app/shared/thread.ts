@@ -245,7 +245,7 @@ export type Item = Base &
         /** Its final answer, once done. */
         answer?: string | null;
       }
-    | { kind: "compaction"; summary: string | null; progress?: Progress }
+    | { kind: "compaction"; summary: string | null; progress?: Progress; /** Brigadier's own fresh start, not the CLI's compaction. */ fresh?: boolean; /** When it was done (ms). */ endedAt?: number }
     /**
      * An image the agent makes or made, kept in this session's attachments by `attachment` and `name` once done; a
      * worker's (`from`) shows in its parent's thread too [D289].

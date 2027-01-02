@@ -32,7 +32,7 @@ pub use rewind::{Cut, Failed, Landing, Rewound};
 pub use setup::{
     Accounts, Can, Launch, Timing, base_env, cli_home, memory, probe, probe_as, setup, version,
 };
-pub use shell::{SHELL_TOOLS, shell_step};
+pub use shell::{SHELL_TOOLS, shell_step, shell_works};
 
 use crate::Run;
 use serde_json::Value;
@@ -379,6 +379,10 @@ pub trait Adapter: Sync {
     /// the session's model. None: it can't tell, so the writer uses the session's model at its lowest effort (proposed, D1163) [D1029].
     fn cheap(&self, _current: Option<&str>, _models: &[ModelInfo]) -> Option<String> {
         None
+    }
+    /// Whether `model` is one of its small, fast ones, which lead other agents last.
+    fn small(&self, _model: &str) -> bool {
+        false
     }
     /// The cheapest of `models` for a review's quick look, a one-shot whose launch with the
     /// `sealed` opt blocks every tool, its CLI's own too. None: it can't, so there is no quick

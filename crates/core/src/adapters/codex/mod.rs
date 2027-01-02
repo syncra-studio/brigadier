@@ -8,6 +8,7 @@ use crate::Run;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+mod archive;
 mod control;
 mod events;
 mod grants;
@@ -49,6 +50,9 @@ impl Adapter for Codex {
     /// The message writer's and the queue judge's, as Claude's Haiku is [beat-competitors D78].
     fn cheap(&self, current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
         self.glance(current, models)
+    }
+    fn small(&self, model: &str) -> bool {
+        ["luna", "terra"].iter().any(|f| model.contains(f))
     }
 
     fn draws_first(&self) -> bool {
@@ -293,9 +297,12 @@ impl Adapter for Codex {
             .into_iter()
             .flat_map(|f| f.as_array().cloned().unwrap_or_default()))
         .filter_map(|f| f.as_str().map(String::from));
-        let open = json!({"open": open, "grants": spec.grants, "id": spec.cid});
-        let lines = [Some(open), text.map(|t| control::turn(spec, t))];
         let mut env = base_env(spec, &exe, &self.login_keys(spec));
+        // The helper can't find it: its own `CODEX_HOME` is the account's.
+        let main = super::own_home(".codex").join("rules");
+        let rules = rules::share(spec, &main).err().map(|e| e.to_string());
+        let open = json!({"open": open, "grants": spec.grants, "id": spec.cid, "rules": rules, "main": main});
+        let lines = [Some(open), text.map(|t| control::turn(spec, t))];
         if let Err(e) = home::own(spec, &mut env) {
             eprintln!("Codex reads its own AGENTS.md, as it got no home of its own: {e}");
         }
@@ -364,6 +371,10 @@ impl Adapter for Codex {
     }
     fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
         control::SETTING_NOTES
+    }
+
+    fn tidy(&self, data: &Path, stop: &'static std::sync::atomic::AtomicBool) {
+        archive::start(data.into(), stop);
     }
 
     fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {

@@ -13,7 +13,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { store } from "../../app/shared/store";
 import { haptic } from "./haptics";
 import { SPECTRUM_COLORS, SPLASH_MARK_SIZE, SpectrumMark, useStill } from "./Loader";
-import { mixHex } from "./lists/ground";
+import { GRAPHITE, mixHex } from "./lists/ground";
 import { color, fontWeight, space } from "./theme";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -62,12 +62,12 @@ const T = {
   end: 11.0,
 } as const;
 
-// Graphite pool & feathered orb tones derived from desktop theme tokens (--color-ground, --color-ground-graphite, --color-foreground).
-const BG_LIGHT = mixHex(color.groundGraphite, color.ground, 68);
-const BG_MID = mixHex(color.groundGraphite, color.ground, 34);
-const ORB_CORE = mixHex(color.foreground, color.groundGraphite, 88);
-const ORB_MID = mixHex(color.foreground, color.groundGraphite, 42);
-const ORB_EDGE = mixHex(color.groundGraphite, color.ground, 62);
+// Graphite pool & feathered orb tones derived from desktop theme tokens (GRAPHITE, --color-ground, --color-foreground).
+const BG_LIGHT = mixHex(GRAPHITE, color.ground, 68);
+const BG_MID = mixHex(GRAPHITE, color.ground, 34);
+const ORB_CORE = mixHex(color.foreground, GRAPHITE, 88);
+const ORB_MID = mixHex(color.foreground, GRAPHITE, 42);
+const ORB_EDGE = mixHex(GRAPHITE, color.ground, 62);
 
 function seg(t: number, a: number, b: number): number {
   "worklet";

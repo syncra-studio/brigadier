@@ -95,11 +95,21 @@ fn ranked(rules: &[Value], groups: &[Value], id: &str, skip: &[Value]) -> Vec<Va
     list
 }
 
-/// Whether `to` is clearly better than `from`: never without a score for both.
-fn clear(groups: &[Value], id: &str, from: &Value, to: &Value) -> bool {
+/// Whether `to` is rated clearly higher than `from`: never without a score for both.
+fn rated(groups: &[Value], id: &str, from: &Value, to: &Value) -> bool {
     let points = |e| rank::points(groups, id, e);
     // A hair under: 1520.1 - 1500.1 isn't quite 20 in floats.
     matches!((points(from), points(to)), (Some(a), Some(b)) if b - a >= CLEAR - 1e-6)
+}
+
+/// Whether `to` is clearly better than `from`: by its rating, but a job's `last` models always give way.
+fn clear(groups: &[Value], id: &str, from: &Value, to: &Value) -> bool {
+    let last = |e| rank::last(id, str_of(e, "agent"), str_of(e, "model"));
+    match (last(from), last(to)) {
+        (true, false) => true,
+        (false, true) => false,
+        _ => rated(groups, id, from, to),
+    }
 }
 
 /// Every model clearly better than `than`, which the user chose over.
@@ -185,7 +195,7 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
             let skip = [listed_in(&rec, "back"), listed_in(&rec, "dismissed")].concat();
             if let (Some(on), Some(first)) = (judged(&id), own.first())
                 && let Some(best) = ranked(&rules, groups, &id, &skip).first()
-                && clear(groups, &id, first, best)
+                && rated(groups, &id, first, best)
             {
                 offers.push(json!({"job": id, "entry": best, "on": on}));
             }

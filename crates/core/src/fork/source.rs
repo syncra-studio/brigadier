@@ -5,6 +5,7 @@ use super::record;
 use crate::fold::Fold;
 use crate::{archive, write_atomic};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::Path;
 use std::{fs, io};
 
@@ -71,6 +72,7 @@ fn end(items: &[Value], at: &str) -> Option<(usize, Vec<String>)> {
 /// found is an error, never the whole chat.
 pub(super) fn keep(src: &Path, fork: &Path, at: &str) -> io::Result<Vec<Value>> {
     let mut past: Vec<Value> = before(src)?.into_iter().map(|(_, item)| item).collect();
+    let held = past.len();
     let mut own = vec![];
     crate::rewind::read_active(src, |item| own.push(item.clone()))?;
     let waiting = if let Some((to, waiting)) = end(&own, at) {
@@ -93,7 +95,33 @@ pub(super) fn keep(src: &Path, fork: &Path, at: &str) -> io::Result<Vec<Value>> 
         waiting
     };
     // One that waited for the turn's end is the next turn's.
-    past.retain(|i| i["kind"] != "input" || !waiting.iter().any(|c| i["cid"] == c.as_str()));
+    let waits = |i: &Value| i["kind"] == "input" && waiting.iter().any(|c| i["cid"] == c.as_str());
+    let (ats, mut past): (Vec<String>, Vec<Value>) = (past.into_iter().enumerate())
+        .filter(|(_, item)| !waits(item))
+        .map(|(n, item)| match n < held {
+            true => (format!("i{n}"), item),
+            false => (archive::at(&item), item),
+        })
+        .unzip();
+    // A kept line's message is named by its copy here, which outlives the source.
+    let id = |dir: &Path| {
+        dir.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let (from, to) = (format!("{}#", id(src)), id(fork));
+    let inputs: HashMap<String, usize> = (ats.into_iter().enumerate())
+        .filter(|(n, _)| past[*n]["kind"] == "input")
+        .map(|(n, at)| (at, n))
+        .collect();
+    for item in past.iter_mut().filter(|i| i["event"] == "kept") {
+        let at = item["from"].as_str().and_then(|r| r.strip_prefix(&from));
+        if let Some(at) = at {
+            let here = inputs.get(at).map(|n| format!("{to}#i{n}"));
+            item["from"] = here.into();
+        }
+    }
     let lines: String = past.iter().map(|item| format!("{item}\n")).collect();
     write_atomic(&fork.join(KEPT), lines.as_bytes())?;
     Ok(past)

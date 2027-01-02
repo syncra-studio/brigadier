@@ -16,6 +16,10 @@ const REPLY_SENTENCE_CAP: usize = 200;
 /// Per-message byte caps in Recent talk (user/peer, agent, worker report).
 const TALK_USER_CAP: usize = 4_000;
 const TALK_AGENT_CAP: usize = 4_000;
+/// The last turn-ending reply's own cap, about 5k tokens: past it the status line says it's cut.
+pub(super) const LAST_REPLY_CAP: usize = 20_000;
+/// The newest incoming message's, where it isn't under Decisions.
+const NEWEST_CAP: usize = 6_000;
 pub(super) const TALK_WORKER_CAP: usize = 2_400;
 /// Bytes reserved for top + bottom page banners when paginating across multiple pages.
 const PAGE_BANNER_RESERVE: usize = 192;
@@ -275,7 +279,7 @@ fn format_entry(
     spec: &Spec,
     e: &Entry,
     end_ts: u64,
-    whole: bool,
+    whole: Option<usize>,
     worker_cap: usize,
     dec_whole_ats: &HashSet<String>,
 ) -> Option<String> {
@@ -295,6 +299,11 @@ fn format_entry(
         "worker" => (
             format!("Worker {}", e.who),
             strip_worker_boilerplate(&e.text),
+            worker_cap,
+        ),
+        "subagent" => (
+            format!("Subagent \"{}\"", e.who),
+            e.text.clone(),
             worker_cap,
         ),
         "agent" => {
@@ -319,11 +328,7 @@ fn format_entry(
             e.at
         ));
     }
-    let shown = if whole {
-        clip_talk(id, &e.at, trimmed, cap.max(6_000))
-    } else {
-        clip_talk(id, &e.at, trimmed, cap)
-    };
+    let shown = clip_talk(id, &e.at, trimmed, whole.unwrap_or(cap));
     let suffix = if e.from == "worker" && !e.who.is_empty() {
         format!(" [ref: `brigadier read {}`]", e.who)
     } else {
@@ -354,12 +359,13 @@ pub(super) struct TalkArgs<'a> {
     pub dec_whole_ats: &'a HashSet<String>,
     pub budget_bytes: usize,
     pub worker_cap: usize,
+    pub reply_cap: usize,
 }
 
 /// Renders `(d) Recent talk (words only)` within `args.budget_bytes`:
 /// - Zero tool calls, zero `NO_REPLY`, zero worker furniture or wake footers.
-/// - Shows the last turn-ending reply WHOLE (pinned before recent tail if older), plus the newest
-///   talk entries.
+/// - Shows the last turn-ending reply whole up to `args.reply_cap` (pinned before recent tail if
+///   older), plus the newest talk entries.
 /// - If `pin_newest_at` is `Some(at)` (newest incoming message is NOT already under Decisions) and
 ///   it fell out of the tail, pins it whole (or cut with its ref) in chronological place so it
 ///   never disappears from the page.
@@ -372,6 +378,7 @@ pub(super) fn render_recent_talk(spec: &Spec, p: &Past, args: &TalkArgs<'_>) -> 
         dec_whole_ats,
         budget_bytes,
         worker_cap,
+        reply_cap,
     } = *args;
     let id = spec.id.as_str();
     let talk: Vec<(usize, &Entry)> = p
@@ -379,7 +386,7 @@ pub(super) fn render_recent_talk(spec: &Spec, p: &Past, args: &TalkArgs<'_>) -> 
         .iter()
         .enumerate()
         .filter(|(_, e)| {
-            matches!(e.from, "user" | "peer" | "worker")
+            matches!(e.from, "user" | "peer" | "worker" | "subagent")
                 || (e.from == "agent" && !crate::fold::no_words(&e.text))
         })
         .collect();
@@ -394,16 +401,15 @@ pub(super) fn render_recent_talk(spec: &Spec, p: &Past, args: &TalkArgs<'_>) -> 
 
     let last_reply_block = last_reply_idx
         .and_then(|ri| p.entries.get(ri))
-        .and_then(|e| format_entry(spec, e, p.end, true, worker_cap, dec_whole_ats));
+        .and_then(|e| format_entry(spec, e, p.end, Some(reply_cap), worker_cap, dec_whole_ats));
     let reserve = last_reply_block.as_ref().map_or(0, |s| s.len() + 96);
     let tail_budget = budget_bytes.saturating_sub(reserve.min(budget_bytes / 2));
 
     let mut kept: Vec<(usize, &Entry, String)> = Vec::new();
     let mut used = 0usize;
     for &(idx, e) in talk.iter().rev() {
-        let is_last_rep = last_reply_idx == Some(idx);
-        let Some(block) = format_entry(spec, e, p.end, is_last_rep, worker_cap, dec_whole_ats)
-        else {
+        let whole = (last_reply_idx == Some(idx)).then_some(reply_cap);
+        let Some(block) = format_entry(spec, e, p.end, whole, worker_cap, dec_whole_ats) else {
             continue;
         };
         if !kept.is_empty() && used + block.len() > tail_budget {
@@ -420,7 +426,7 @@ pub(super) fn render_recent_talk(spec: &Spec, p: &Past, args: &TalkArgs<'_>) -> 
             return None;
         }
         let &(idx, e) = talk.iter().rev().find(|(_, e)| e.at == at)?;
-        let block = format_entry(spec, e, p.end, true, worker_cap, dec_whole_ats)?;
+        let block = format_entry(spec, e, p.end, Some(NEWEST_CAP), worker_cap, dec_whole_ats)?;
         Some((idx, e.at.clone(), block))
     });
 
@@ -445,7 +451,7 @@ pub(super) fn render_recent_talk(spec: &Spec, p: &Past, args: &TalkArgs<'_>) -> 
         && ri < first_kept_idx
         && let Some(block) = last_reply_block
     {
-        pinned.push((ri, "(Last reply that ended a turn, whole:)\n", block));
+        pinned.push((ri, "(Last reply that ended a turn:)\n", block));
     }
     if let Some((ni, _, block)) = pin_newest.as_ref() {
         pinned.push((*ni, "(Newest incoming message:)\n", block.clone()));

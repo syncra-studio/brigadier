@@ -51,7 +51,7 @@ export const STARTING_CONVERSATION = "Starting the conversation";
 
 /** Its words in Thinking's place, as the session's hover card says them [D148]. */
 export const STILL_STARTING = "Still starting";
-/** Shown only when a hand-off actually waits > 500 ms (never flickers on instant pre-indexed renewals). */
+/** Shown while the session's memory is refreshed or its agent compacts. */
 export const REFRESHING_MEMORY = "Refreshing memory…";
 
 /**

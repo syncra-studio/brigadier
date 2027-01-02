@@ -40,12 +40,24 @@ pub(in crate::handoff) struct Step {
     pub done_at: Option<String>,
     pub ts: u64,
     pub tool: String,
+    pub subagent: bool,
     pub description: String,
     pub command: String,
     pub state: StepState,
     pub output_lines: Vec<String>,
     pub total_output_lines: usize,
     pub output_truncated: bool,
+}
+
+impl Step {
+    /// What a subagent was asked, on one short line.
+    pub(in crate::handoff) fn task(&self) -> String {
+        let said = match self.description.as_str() {
+            "" => &self.command,
+            said => said,
+        };
+        head(said.lines().next().unwrap_or(""), 80)
+    }
 }
 
 fn clean_one_line(s: &str) -> String {
@@ -147,6 +159,7 @@ pub(in crate::handoff) fn record_step(
         done_at: None,
         ts: item["ts"].as_u64().unwrap_or(0),
         tool,
+        subagent: s("step") == "agent",
         description,
         command,
         state: StepState::Running,

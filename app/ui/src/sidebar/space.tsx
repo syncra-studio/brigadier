@@ -62,8 +62,8 @@ export function useSpaceDrag(spaces: Space[]) {
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-/** What a switcher row says it holds: its projects and loose chats. */
-const holds = (each: Space) => `${plural(each.projects?.length ?? 0, "project")} · ${plural(each.rows.filter((row) => !row.project).length, "chat")}`;
+/** What a switcher row says it holds: its projects, and its chats in and outside them. */
+const holds = (each: Space) => `${plural(each.projects?.length ?? 0, "project")} · ${plural(each.rows.length, "chat")}`;
 
 /** The switcher's spaces, each dragged to its place. */
 function SpaceRows({ spaces, current, active, field, onSpace }: { spaces: Space[]; current: Space; active: string | null; field: RefObject<HTMLInputElement | null>; onSpace: (id: string) => void }) {

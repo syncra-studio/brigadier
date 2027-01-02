@@ -88,8 +88,11 @@ function shadeHex(hex: string, pct: number): string {
 
 type Tinted = Pick<Space, "name" | "colour" | "intensity"> & Partial<Pick<Space, "hue" | "depth">> | null | undefined;
 
+/** The grey of a ground with no space's colour, the splash and the intro. */
+export const GRAPHITE = mixHex(color.foreground, color.ground, 55);
+
 /** The desktop's --tint: graphite with none, else the space's colour eased into the ground, 45% of it at full intensity. */
-const groundTint = (space: Tinted) => (space ? mixHex(shadeOf(space), color.ground, 0.45 * (space.intensity ?? 100)) : color.groundGraphite);
+const groundTint = (space: Tinted) => (space ? mixHex(shadeOf(space), color.ground, 0.45 * (space.intensity ?? 100)) : GRAPHITE);
 
 /** frame-ground's gradient, top to foot, and where each colour falls. */
 export function groundStops(space: Tinted) {

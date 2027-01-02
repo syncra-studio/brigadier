@@ -388,6 +388,9 @@ impl Adapter for Claude {
         .or_else(|| models.iter().filter(|m| of(m).is_some()).max_by_key(of))
         .map(|m| m.id.clone())
     }
+    fn small(&self, model: &str) -> bool {
+        model.contains("haiku")
+    }
     fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         self.cheap(current, models)
     }

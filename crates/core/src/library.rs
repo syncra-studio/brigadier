@@ -400,7 +400,7 @@ pub fn listed(spec: &Spec, has: &[Value]) -> String {
         text += &rows(&servers, SERVERS, "brigadier mcp list");
     }
     if !text.is_empty() {
-        let own = "\n\nThe user's own; use one that fits the task without being told.";
+        let own = "\n\nThe user's own. Before you answer or start, a quick question too, look for one whose line names what's asked: read that skill first, or use that server, without being told.";
         text.insert_str(0, own);
     }
     text + &begun::begun(spec)

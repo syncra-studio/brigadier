@@ -13,8 +13,9 @@ mod signs;
 
 use crate::agent::form::taught;
 use crate::agent::refuse;
+use brigadier_core as core;
+use brigadier_core::adapters::guard::asked;
 use brigadier_core::offer::{self, Feature, Field, find};
-use brigadier_core::{self as core, archive};
 use go::{At, Job};
 pub(crate) use guide::{features, help};
 use log::Card;
@@ -266,10 +267,10 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         .filter_map(|n| n["made"]["said"].as_u64())
         .max();
     if no_here.is_some() || offer::declined(data, f.id) {
-        let said = core::adapters::guard::asked::user_said(&spec.dir);
+        let said = asked::said(&spec.dir, true);
         let since = said.get(no_here.unwrap_or(0) as usize..).unwrap_or(&[]);
-        if !archive::quoted(since, quote) {
-            return Err("The user said Not now to this. Go on without it and don't offer it again. Only if they ask for it since: add `--asked \"<three or more words in a row from their message>\"`.".into());
+        if !asked::quoted(since, quote) {
+            return Err("The user said Not now to this. Go on without it and don't offer it again. Only if they ask for it since: add `--asked \"<three or more words in a row from their message, or all of a two-word one>\"`.".into());
         }
     }
     if !f.setup

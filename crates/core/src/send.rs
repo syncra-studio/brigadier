@@ -250,7 +250,7 @@ fn sent(
                 model: run.model.as_deref(),
                 effort: run.effort.as_deref(),
             };
-            let seed =
+            let (seed, stopped) =
                 crate::handoff::build(spec, f, to, reason, a.label(), after, ahead, skip_cid);
             let sent = match after.is_empty() || ahead {
                 true => seed,
@@ -258,6 +258,7 @@ fn sent(
             };
             crate::handoff::skeleton::dump(spec, f, &sent);
             let mut change = crate::rebirth::record(spec, f, why, &sent);
+            change["stopped"] = stopped;
             change["quiet"] = (!cut && (after.is_empty() || ahead)).into(); // its reply kept out, as a summary's (proposed) [D76]
             (Some(change), sent)
         }

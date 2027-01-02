@@ -48,10 +48,8 @@ pub fn config(spec: &Run, style: &std::path::Path, env: &mut Vec<(String, String
         // shortcut: a model picked live keeps the buffer its launch's window gave (OpenCode's
         // config is read at start); one with a smaller window ignores a buffer it can't leave
         // and keeps OpenCode's own 15%. Upgrade once OpenCode takes config changes live.
-        let window = spec
-            .model
-            .as_deref()
-            .and_then(|m| crate::rebirth::window(spec, "opencode", m));
+        let model = spec.model.as_deref().unwrap_or_default();
+        let window = crate::rebirth::window(spec, "opencode", model);
         let buffer = window.map_or(json!("10%"), |w| {
             json!(w - crate::rebirth::ceiling(Some(w)))
         });

@@ -43,7 +43,7 @@ impl Left {
 
 /// How long a finished worker's worktree stays with nothing in its log, and the build output of a
 /// failed one or of one its lead's next worker may take.
-const IDLE: Duration = Duration::from_secs(65 * 60);
+pub(super) const IDLE: Duration = Duration::from_secs(65 * 60);
 /// One closes at a time, the rest waiting their turn: many gone quiet at once go one after another.
 pub(super) static CLOSING: Mutex<()> = Mutex::new(());
 /// Those closing or waiting to, by id: a later pass starts no second wait for one.
@@ -384,7 +384,9 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     {
         return Ok(());
     }
-    if young(IDLE) && (live.child.as_ref()).is_some_and(|c| core::fold::beside(&all, &f, c.pid) > 0)
+    if young(IDLE)
+        && (live.child.as_ref())
+            .is_some_and(|c| core::fold::beside(&dir, &all, &f, c.pid, true) > 0)
     {
         quiet::lock(&quiet::HELD).insert(wid.into(), Instant::now());
         return Ok(());

@@ -1,4 +1,4 @@
-//! Worker results summary for `brigadier now`: one rule by record author (`e.from == "worker"`),
+//! Workers' and subagents' results for `brigadier now`: one rule by record author (`e.from`),
 //! skipping results already shown in Recent talk, single-pass newest-to-oldest within budget,
 //! folding older results into a count and `brigadier read` range.
 
@@ -59,7 +59,7 @@ fn indent_block(prefix: &str, body: &str) -> String {
     format!("{prefix}\n{}\n", lines.join("\n"))
 }
 
-/// Renders worker results (`e.from == "worker"`) not already in `talk_shown_ats`, oldest first,
+/// Renders workers' and subagents' results not already in `talk_shown_ats`, oldest first,
 /// newest-to-oldest single pass within `budget_bytes`, folding older entries to a read range.
 pub(super) fn render(
     spec: &Spec,
@@ -78,18 +78,18 @@ pub(super) fn render(
         }
     }
 
-    let mut total_workers = 0usize;
+    let mut total = 0usize;
     let mut in_talk_json: Vec<Value> = Vec::new();
     let mut entries: Vec<(&str, String, Value)> = Vec::new();
     for e in &p.entries {
-        if e.from != "worker" {
+        if !matches!(e.from, "worker" | "subagent") {
             continue;
         }
         let cleaned = strip_worker_boilerplate(&e.text);
         if cleaned.is_empty() {
             continue;
         }
-        total_workers += 1;
+        total += 1;
         let name = titles.get(&e.who).cloned();
         let (shown, cut) = clip_body(id, &e.at, &cleaned, ENTRY_CAP);
         let mut obj = json!({
@@ -108,7 +108,9 @@ pub(super) fn render(
             in_talk_json.push(obj);
             continue;
         }
-        let label = if e.who.is_empty() {
+        let label = if e.from == "subagent" {
+            format!("subagent \"{}\"", e.who)
+        } else if e.who.is_empty() {
             "board".into()
         } else if let Some(ref t) = name {
             format!("{t} ({})", e.who)
@@ -126,11 +128,9 @@ pub(super) fn render(
 
     let in_talk = in_talk_json.len();
     let heading = if in_talk > 0 {
-        format!(
-            "## Worker results ({total_workers} total, oldest first; {in_talk} newest in Recent talk below)\n"
-        )
+        format!("## Results ({total} total, oldest first; {in_talk} newest in Recent talk below)\n")
     } else {
-        format!("## Worker results ({total_workers} total, oldest first)\n")
+        format!("## Results ({total} total, oldest first)\n")
     };
 
     let mut kept = 0usize;

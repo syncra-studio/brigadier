@@ -6,7 +6,7 @@ Quick start:
   3. brigadier sim run 'tap "Sign in" --expect "Welcome"' 'type "Email" "a@b.co"' 'wait "Inbox"'
   4. brigadier sim shutdown                            what you booted, once you're done; its view closes too
 
-Use the devices the user already has. --asked "<words>" quotes three or more words in a row from the user's message, or from a question card they said yes to.
+Use the devices the user already has. --asked "<words>" quotes three or more words in a row from the user's message, all of a two-word message, sentence or line of theirs, or words from a question card they answered "Yes, …".
 Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
 
 Devices:

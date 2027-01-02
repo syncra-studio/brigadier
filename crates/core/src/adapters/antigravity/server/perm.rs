@@ -3,7 +3,7 @@
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::antigravity::{hooks, worker as folder};
+use crate::adapters::antigravity::{hooks, rules, worker as folder};
 use crate::adapters::{Rule, Say, guard};
 use brigadier_frames::commands::asked_line;
 use brigadier_frames::system::s;
@@ -48,6 +48,7 @@ fn handle_request(st: &mut State, v: Value) {
     let title = s(tc, &["title"]).split('(').next().unwrap_or("");
     let tool = tc["name"].as_str().unwrap_or(title);
     let mcp = tc["_meta"]["mcpServerName"].is_string();
+    let ruled = ruled(st, tc, cmd);
     // Its reason goes with agy's next step, as a user's deny's does: the reply here takes none.
     let why = match cmd.is_empty() {
         true => (guard::device::mcp(tool).filter(|_| mcp && crate::mods::simulators_on(data)))
@@ -68,6 +69,12 @@ fn handle_request(st: &mut State, v: Value) {
             let files = guard::worker::files(kind, &input);
             crate::folder::edit_refused(&files, cwd.unwrap_or(Path::new("/")), &st.session_dir)
         })
+    })
+    // Not a line of `brigadier`'s own that runs nothing else, where words in a message aren't commands:
+    // agy has held the user's denies to that one already.
+    .or_else(|| {
+        let denied = ruled == Some("deny") && !guard::line::calls(cmd, false);
+        denied.then(|| DENIED.into())
     });
     if let Some(why) = why {
         emit("brigadier.denied", json!({}));
@@ -94,7 +101,6 @@ fn handle_request(st: &mut State, v: Value) {
     // and agy isn't planning.
     let fences = !st.fences.is_empty();
     let worker = fences && !cmd.is_empty() && !relays(cmd);
-    let ruled = ruled(st, tc, cmd);
     let card = || crate::adapters::antigravity::events::approval(&json!({"toolCall": tc}));
     if st.level == "full"
         || (st.level == "auto" && worker && ruled != Some("ask"))
@@ -215,8 +221,12 @@ pub(super) fn rid_str(rid: &Value) -> String {
     rid.as_str().map_or_else(|| rid.to_string(), String::from)
 }
 
-/// What the user's own rules say of a step agy asks for: "ask" for a command, a server's tool or a
-/// written file one names anywhere in it, else "allow" for the one command it is.
+const DENIED: &str =
+    "The user's own rules forbid this, so it wasn't run; don't reach it another way.";
+
+/// What the user's own rules say of a step agy asks for: "deny" or "ask" for a command or a server's
+/// tool one names anywhere in it, "ask" for a written file, else "allow" for the one command it is.
+/// agy itself refuses what it reads a deny in; this is for one in a part of a line it passed.
 /// (antigravity.google/docs/permissions)
 fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
     let (dir, fences) = (&st.session_dir, &st.fences);
@@ -226,31 +236,40 @@ fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
     let rules = |key: &str, kind: &str| -> Vec<&str> {
         let own = own["permissions"][key].as_array();
         let own = own.map_or(&[][..], Vec::as_slice);
-        // A worker's last asks are Brigadier's own: one a fence, then its commands' (`settings`).
-        let added = usize::from(key == "ask" && !fences.is_empty()) * (fences.len() + 1);
+        // The last ones are Brigadier's own (`worker::settings`): every server's tool denied, and
+        // asks for a worker's fences, one each, then for its commands, or for `brigadier`'s.
+        let added = match key {
+            "deny" => 1,
+            "ask" => fences.len() + 1,
+            _ => 0,
+        };
         let shared = shared["globalPermissionGrants"][key].as_array();
         let own = own[..own.len().saturating_sub(added)].iter();
         said(own.chain(shared.into_iter().flatten()), kind)
     };
-    let any = |rules: &[&str], words: &[String]| {
-        rules.iter().any(|r| {
-            let (regex, r) = r.strip_prefix("regex:").map_or((false, *r), |r| (true, r));
-            let is = |p: &str, w: &str| match regex {
-                true => regex::Regex::new(&format!("^(?:{p})$")).is_ok_and(|p| p.is_match(w)),
-                false => p == w,
-            };
-            let r: Vec<&str> = r.split_whitespace().collect();
-            r.concat() == "*"
-                || (!r.is_empty() && r.len() <= words.len())
-                    && r.iter().zip(words).all(|(p, w)| is(p, w))
-        })
-    };
-    let (asks, tools) = (rules("ask", "command"), rules("ask", "mcp"));
     let direct = crate::adapters::antigravity::servers::server_tool(tc);
-    if (direct.as_deref().and_then(|t| t.split_once('/')))
-        .is_some_and(|(s, t)| names(&tools, s, t).is_some())
-    {
-        return Some("ask");
+    let direct = direct.as_deref().and_then(|t| t.split_once('/'));
+    let named = |key: &str| {
+        if direct.is_some_and(|(s, t)| names(&rules(key, "mcp"), s, t).is_some()) {
+            return true;
+        }
+        let mine = rules(key, "command");
+        // What a deny may mean without agy reading it so asks: a regex that can't be read, and on
+        // Windows, where agy holds a rule to the whole line, the command with more words.
+        let maybe = match key {
+            "ask" => rules("deny", "command"),
+            _ => vec![],
+        };
+        let found = |file: &str, words: std::vec::IntoIter<String>| {
+            let words: Vec<String> = [file.to_string()].into_iter().chain(words).collect();
+            let whole = cfg!(windows) && key == "deny";
+            let fits = |r: &&str| rules::covers(r, &words, whole).unwrap_or(key == "ask");
+            mine.iter().chain(&maybe).any(fits).then(String::new)
+        };
+        !cmd.is_empty() && guard::started(cmd, &found, 0, cfg!(windows)).is_some()
+    };
+    if let Some(key) = ["deny", "ask"].into_iter().find(|key| named(key)) {
+        return Some(key);
     }
     if cmd.is_empty() {
         let spec = (dir.ancestors().nth(2).zip(dir.file_name()))
@@ -265,15 +284,12 @@ fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
         });
         return asked.then_some("ask");
     }
-    let found = |file: &str, words: std::vec::IntoIter<String>| {
-        let words: Vec<String> = [file.to_string()].into_iter().chain(words).collect();
-        any(&asks, &words).then(String::new)
-    };
-    if guard::started(cmd, &found, 0, cfg!(windows)).is_some() {
-        return Some("ask");
-    }
     let words = crate::agent::plain_words(cmd)?;
-    any(&rules("allow", "command"), &words).then_some("allow")
+    // On Windows agy holds an allow to the whole line.
+    let whole = cfg!(windows);
+    (rules("allow", "command").iter())
+        .any(|r| rules::covers(r, &words, whole) == Some(true))
+        .then_some("allow")
 }
 
 /// What each rule of a `kind` names: `github/*` of `mcp(github/*)`.
@@ -298,7 +314,14 @@ pub(in crate::adapters::antigravity) fn tool_rule(
     servers: &[Value],
     tool: &str,
 ) -> Option<Rule> {
-    let [own, shared] = folder::rules(spec);
+    let [own, shared] = match rules::rules(spec) {
+        Ok(both) => both,
+        // No session starts on such a file either: what it denies can't be told.
+        Err(text) => {
+            let say = Say::Deny;
+            return Some(Rule { say, text });
+        }
+    };
     let full = spec.level.as_deref() == Some("full");
     [
         ("deny", Say::Deny),

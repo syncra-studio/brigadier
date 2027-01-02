@@ -58,7 +58,7 @@ function useNamed(ids: readonly string[]): Worker[] {
 }
 
 /** The user's End, Pause and Resume: Rust does each and logs "You ended …", "Paused …" or "Resumed …" in the parent [D3011, D3041]. */
-const act = (parent: string) => (how: "stop" | "pause" | "resume" | "land" | "retry" | "reset", ids: readonly string[]) => run(["workers", parent, how, ...ids]);
+const act = (parent: string) => (how: "stop" | "pause" | "resume", ids: readonly string[]) => run(["workers", parent, how, ...ids]);
 
 /** The user's Stop them: as End, its failure a toast. */
 const stop = (parent: string, ids: readonly string[]) =>
@@ -317,7 +317,7 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
             <WorkerDetails worker={worker} />
           ) : (
             // Its own folder, where its images are kept [D289].
-            <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} setup={shown?.setup} reviews={reviews} footer={<><LiveError source={source} gone="This worker is no longer on your computer." failed="Couldn’t open this worker" />{(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>}</>} />
+            <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} partial={shown?.before != null} setup={shown?.setup} reviews={reviews} footer={<><LiveError source={source} gone="This worker is no longer on your computer." failed="Couldn’t open this worker" />{(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>}</>} />
           )}
         </ParentName>
         {!details && <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker isolated />}
@@ -338,7 +338,7 @@ function TimelineReview({ reviewer, owner, follow }: { reviewer: Worker; owner: 
   const session = useSyncExternalStore(source.subscribe, source.get);
   return (
     <>
-      <ReviewBlock reviewer={reviewer} items={session?.items ?? NO_ITEMS} turns={session?.turns ?? NO_TURNS} onEnd={() => stop(owner, [reviewer.id])} />
+      <ReviewBlock reviewer={reviewer} items={session?.items ?? NO_ITEMS} turns={session?.turns ?? NO_TURNS} partial={session?.before != null} onEnd={() => stop(owner, [reviewer.id])} />
       <LiveError source={source} gone="This review is no longer on your computer." failed="Couldn’t load this review" />
     </>
   );

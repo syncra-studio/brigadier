@@ -3,7 +3,7 @@
 //! command, or a comment at the end of any other. Brigadier can't judge intent; the refusal says
 //! when to use it.
 
-use crate::archive::{each, plain, quoted};
+use crate::archive::{each, plain};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,12 +13,12 @@ pub const SHELL: &str = "end the command with `# --asked`";
 pub const FLAG: &str = "add `--asked`";
 pub const TOOL: &str = "do it in the shell instead, ending the command with `# --asked`";
 /// The start of a refusal whose `--asked` quoted something else.
-pub const NOT_QUOTED: &str = "What `--asked` quotes isn't three or more words the user wrote in this chat, or in the chat you're a worker of. ";
+pub const NOT_QUOTED: &str = "What `--asked` quotes isn't three or more words the user wrote in this chat, or in the chat you're a worker of, nor all of a two-word message, sentence or line of theirs that names something. For a sentence after a full stop, quote the word before it too. ";
 
 /// The way through a refusal of `what`: `--asked`, which goes in as `add` says.
 pub fn way(what: &str, add: &str) -> String {
     format!(
-        "Only if the user asked for {what}, {add} and, in quotes, three or more words in a row copied from their message (a worker's lead's chat counts too), or from a question card they said yes to."
+        "Only if the user asked for {what}, {add} and, in quotes, three or more words in a row copied from their message, or all of a two-word message, sentence or line (a worker's lead's chat counts too), or from a question card they said yes to. On a card, name that option \"Yes, …\": another name doesn't count as a yes."
     )
 }
 
@@ -49,9 +49,8 @@ pub fn quotes(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether `quote` is three or more words in a row the user wrote in session `dir`, or of a
-/// question card they said yes to; in a worker's, in the chats it works under too. What the lead
-/// wrote its worker isn't the user's.
+/// Whether `quote` is the user's own (`quoted`) in session `dir`, or of a question card they said yes
+/// to; in a worker's, in the chats it works under too. What the lead wrote its worker isn't the user's.
 pub fn user_asked(dir: &Path, quote: &str) -> bool {
     let over = |d: &PathBuf| {
         let link = std::fs::read(d.join("worker.json")).ok()?;
@@ -59,7 +58,45 @@ pub fn user_asked(dir: &Path, quote: &str) -> bool {
         Some(d.with_file_name(link["parent"].as_str()?))
     };
     (std::iter::successors(Some(dir.to_path_buf()), over).take(8))
-        .any(|d| quoted(&[user_wrote(&d), confirmed_questions(&d)].concat(), quote))
+        .any(|d| quoted(&[said(&d, false), confirmed_questions(&d)].concat(), quote))
+}
+
+/// Words that name nothing, so a two-word quote with one of them ("do it", "yes sure") is no ask.
+const BARE: &str = "yes yeah yep yup no not dont sure ok okay go ahead on do did it its this that \
+    thats them these those one all sounds looks good great nice fine perfect cool right correct thanks \
+    thank you continue proceed confirm confirmed approve approved agree agreed now again next keep going \
+    carry and so then just";
+/// Words that ask but name nothing: the other word must ("try playwright", never "please try").
+const ASKING: [&str; 2] = ["try", "please"];
+
+/// Whether `quote` is three or more words in a row of one of `said`, case, punctuation and
+/// apostrophes aside: "drive it yourself" in "Drive it, yourself!"; or the two words that are all of
+/// one, or of a line or sentence of it, and name something: "kill chrome" in "Kill Chrome.", never in
+/// "don't kill chrome", nor after a full stop on its line, which may be an abbreviation's ("e.g.").
+/// shortcut: `BARE` is English; upgrade if another language's "yes, sure" is ever quoted as an ask.
+pub fn quoted(said: &[String], quote: &str) -> bool {
+    let words = |t: &str| -> Vec<String> {
+        let t = t.to_lowercase().replace(['\'', '\u{2019}', '\u{2018}'], "");
+        (t.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(String::from)
+            .collect()
+    };
+    let q = words(quote);
+    match q.len() {
+        0 | 1 => false,
+        2 if q.iter().any(|w| BARE.split(' ').any(|b| b == w))
+            || q.iter().all(|w| ASKING.contains(&w.as_str())) =>
+        {
+            false
+        }
+        2 => (said.iter().flat_map(|t| t.lines())).any(|line| {
+            // A sentence ends at its mark and a space: the dot in `app.rs` ends none.
+            (line.split("! ").flat_map(|p| p.split("? ")))
+                .any(|p| p.split(". ").next().is_some_and(|first| words(first) == q))
+        }),
+        n => said.iter().any(|t| words(t).windows(n).any(|w| w == q)),
+    }
 }
 
 /// `item`'s answer to a card, if the user gave it themselves: not the night, a parent or a reviewer.
@@ -106,19 +143,15 @@ pub fn confirmed_questions(dir: &Path) -> Vec<String> {
     confirmed
 }
 
-/// What the user wrote themselves in session `dir`, as `plain` text: their messages and the
-/// answers they typed. A card option they picked is left out, as its words are the agent's; so is
-/// an answer given for them (`control.by`).
-pub fn user_wrote(dir: &Path) -> Vec<String> {
-    said(dir, false)
-}
-
-/// The same with the card options they picked: what they chose, in an agent's words.
+/// `said` with their picks, as `plain` text.
 pub fn user_said(dir: &Path) -> Vec<String> {
-    said(dir, true)
+    said(dir, true).iter().map(|t| plain(t)).collect()
 }
 
-fn said(dir: &Path, picks: bool) -> Vec<String> {
+/// What the user wrote themselves in session `dir`, line by line as they did: their messages and the
+/// answers they typed, never one given for them (`control.by`). With `picks`, the card options they
+/// picked too: what they chose, in an agent's words.
+pub fn said(dir: &Path, picks: bool) -> Vec<String> {
     let key = |t: &str| {
         let t = t.to_lowercase().replace("(recommended)", "");
         (t.split(|c: char| !c.is_alphanumeric()))
@@ -153,14 +186,13 @@ fn said(dir: &Path, picks: bool) -> Vec<String> {
                             || !picked.is_some_and(|p| {
                                 p.contains(&key(t)) || t.split(", ").all(|o| p.contains(&key(o)))
                             })
-                    })
-                    .map(|t| plain(&t)),
+                    }),
             );
         } else if i["kind"] == "input" && i["origin"] == "user" && i["control"]["by"].is_null() {
             all.extend(message(i).iter().map(|t| {
                 // A line they quote is another's.
                 let own = t.lines().filter(|l| !l.trim_start().starts_with("> "));
-                plain(&own.collect::<Vec<_>>().join("\n"))
+                own.collect::<Vec<_>>().join("\n")
             }));
         }
     });
