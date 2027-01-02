@@ -11,9 +11,10 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// The command line a tool's raw input names, if any.
+/// The command line a tool's raw input names, if any, as the agent wrote it.
 fn command(raw: &Value) -> Option<&str> {
-    hooks::COMMAND.iter().find_map(|k| raw[*k].as_str())
+    let line = hooks::COMMAND.iter().find_map(|k| raw[*k].as_str())?;
+    Some(line.strip_prefix(hooks::DIRECT).unwrap_or(line))
 }
 
 fn handle_request(st: &mut State, v: Value) {
