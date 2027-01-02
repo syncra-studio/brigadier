@@ -4,6 +4,7 @@
 //! and `brigadier mcp` reach them.
 
 mod begun;
+pub use begun::lent;
 mod held;
 pub mod secrets;
 pub mod skill;
@@ -256,7 +257,13 @@ pub fn described(text: &str) -> String {
         .join(" "),
         false => first.trim_matches(['"', '\'']).to_string(),
     };
-    d.chars().take(200).collect()
+    match d.char_indices().nth(200) {
+        Some((end, _)) => {
+            let cut = &d[..end];
+            format!("{}…", cut.rsplit_once(' ').map_or(cut, |(whole, _)| whole))
+        }
+        None => d,
+    }
 }
 
 fn front(text: &str) -> &str {

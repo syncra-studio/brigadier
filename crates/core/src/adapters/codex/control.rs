@@ -144,6 +144,10 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
     super::plugins::add(spec, &mut open["config"]);
     if tools {
         veto::add(spec, &mut open, &me);
+        // What another agent's copy of a plugin says at the start is in the start text already.
+        for key in mcp::lent_hooks(spec, &crate::library::lent(spec)) {
+            open["config"]["hooks"]["state"][key] = json!({"enabled": false});
+        }
     }
     // Its memory as the switch says; `generate_memories` off keeps the thread out of its later
     // extraction too (codex-rs `thread_persistence_metadata`) [D2049].

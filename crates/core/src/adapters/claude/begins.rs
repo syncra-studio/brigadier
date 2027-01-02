@@ -29,7 +29,7 @@ pub(super) fn begins(run: &Run, id: &str, root: &Path) -> Vec<String> {
 }
 
 /// Its commands for a fresh conversation, in its `hooks/hooks.json` and what its manifest names.
-fn hooks(root: &Path) -> Vec<Value> {
+pub(super) fn hooks(root: &Path) -> Vec<Value> {
     let read = |path: PathBuf| -> Value {
         serde_json::from_slice(&std::fs::read(path).unwrap_or_default()).unwrap_or_default()
     };

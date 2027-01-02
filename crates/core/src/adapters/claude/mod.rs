@@ -445,6 +445,9 @@ impl Adapter for Claude {
     fn begins_on(&self) -> Option<&'static str> {
         Some(begins::EVENT)
     }
+    fn has_begins(&self, root: &Path) -> bool {
+        !begins::hooks(root).is_empty()
+    }
     fn begins(&self, spec: &Run, id: &str, root: &Path) -> Vec<String> {
         begins::begins(spec, id, root)
     }

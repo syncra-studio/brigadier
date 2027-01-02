@@ -97,9 +97,14 @@ const WHEN: Record<string, string> = {
 /** When a hook runs, in plain words; one Brigadier doesn't know keeps its own. */
 export const whenOf = (event: string) => WHEN[event] ?? event;
 
-/** Each of its hooks once, and the agents it runs in where not in all of them. */
+/** Each of its hooks once, as two agents' copies of it can word its command apart, and the agents it runs in where not in all of them. */
 export function hooksOf(thing: Thing): { event: string; command: string; only: string | null }[] {
-  const same = Map.groupBy(thing.hooks, (hook) => `${hook.event} ${hook.command}`);
+  const nth = new Map<string, number>();
+  const same = Map.groupBy(thing.hooks, (hook) => {
+    const own = `${hook.event} ${hook.agent}`;
+    nth.set(own, (nth.get(own) ?? 0) + 1);
+    return `${hook.event} ${nth.get(own)}`;
+  });
   return [...same.values()].map((each) => ({ event: each[0]!.event, command: each[0]!.command, only: each.some((hook) => hook.everywhere) ? null : [...new Set(each.map((hook) => hook.agent))].join(" and ") }));
 }
 

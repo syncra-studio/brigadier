@@ -454,6 +454,15 @@ pub trait Adapter: Sync {
     fn begins_on(&self) -> Option<&'static str> {
         None
     }
+    /// Whether a plugin's copy has commands `begins` runs.
+    fn has_begins(&self, _root: &Path) -> bool {
+        false
+    }
+    /// Whether its CLI may hold back a plugin's start commands unsaid, so another agent's copy of
+    /// them speaks here in their place.
+    fn yields_begins(&self) -> bool {
+        false
+    }
     /// What a plugin's own commands print as a conversation starts, for one on another agent; none
     /// where its CLI's format has no such command.
     fn begins(&self, _spec: &Run, _id: &str, _root: &Path) -> Vec<String> {
