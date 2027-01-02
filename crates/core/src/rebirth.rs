@@ -114,8 +114,20 @@ pub fn renews(spec: &Spec, f: &Fold) -> bool {
 /// `to`: the agent launched, else the session's.
 pub fn lost(spec: &Spec, f: &Fold, to: Option<&str>) -> bool {
     let b = to.unwrap_or(backend(spec, f));
-    (f.resume.get(b).zip(adapters::get(b)))
-        .is_some_and(|(r, a)| a.lost(&as_run(spec, f, b, None), r))
+    unheard(f, b)
+        || (f.resume.get(b).zip(adapters::get(b)))
+            .is_some_and(|(r, a)| a.lost(&as_run(spec, f, b, None), r))
+}
+
+/// Whether `b`'s fresh conversation never got the hand-off it was to begin from: the input that
+/// carried it ended before the agent read it, so the next one carries it again.
+pub fn unheard(f: &Fold, b: &str) -> bool {
+    f.last.as_ref().is_some_and(|t| {
+        t["switch"]["fresh"] == true
+            && t["backend"] == b
+            && t["delivered"] == false
+            && t["began"] == false
+    })
 }
 
 /// A lost conversation's record when no hand-off could be built: it starts fresh with `sent`

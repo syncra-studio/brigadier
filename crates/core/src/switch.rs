@@ -108,7 +108,8 @@ pub fn switch(
     // resumed under another account's organisation loses its thinking [D98].
     let same = f.accounts.get(from).map_or("", String::as_str) == to.account;
     // So does one whose CLI's record is gone, which a resume would carry on empty (D87).
-    let lost = (f.resume.get(to.backend)).is_some_and(|r| a.lost(&run, r));
+    let lost = crate::rebirth::unheard(f, to.backend)
+        || (f.resume.get(to.backend)).is_some_and(|r| a.lost(&run, r));
     let fresh = to.backend != from || !same || why == "unresumable" || summary || lost;
     let began = std::time::Instant::now();
     let len = ping["len"].as_u64();

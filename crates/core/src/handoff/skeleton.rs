@@ -29,7 +29,7 @@ fn reason(why: &str, from: &str, ahead: bool) -> String {
             format!("{from} couldn't resume it on this account; this is a fresh conversation")
         }
         "lost" => format!(
-            "{from}'s own record of it is gone, so it couldn't be resumed; this is a fresh conversation"
+            "{from} holds no record of it, so it couldn't be resumed; this is a fresh conversation"
         ),
         "picked" | "switched" => format!("the user picked you to carry on from {from}"),
         "forked" => {
