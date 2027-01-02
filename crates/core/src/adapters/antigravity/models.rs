@@ -161,8 +161,8 @@ fn probe_acp(
         .arg(home.join(".gemini"))
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
-        // No sign-in of its own may open a browser.
-        .env("SSH_CONNECTION", "127.0.0.1 0 127.0.0.1 0")
+        // No sign-in of its own may open a browser: agy finds the system's opener on the PATH.
+        .env("PATH", "")
         .current_dir(home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
