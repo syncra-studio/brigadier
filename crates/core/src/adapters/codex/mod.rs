@@ -8,6 +8,7 @@ use crate::Run;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+mod archive;
 mod control;
 mod events;
 mod grants;
@@ -363,6 +364,10 @@ impl Adapter for Codex {
     }
     fn setting_notes(&self) -> &'static [(&'static str, &'static str)] {
         control::SETTING_NOTES
+    }
+
+    fn tidy(&self, data: &Path, stop: &'static std::sync::atomic::AtomicBool) {
+        archive::start(data.into(), stop);
     }
 
     fn external(&self, spec: &Run, resume: &str) -> Vec<PathBuf> {

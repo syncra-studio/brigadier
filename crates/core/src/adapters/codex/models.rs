@@ -1,7 +1,10 @@
 //! Requests to a short-lived app-server, or a pooled one for deletes: Codex's own model list [D128, D129], `model/list` being its
 //! documented list, paged, with each model's efforts; and its thread delete [D35].
 
-use super::super::{Adapter, Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
+use super::super::{
+    Adapter, Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded, memory,
+};
+use super::archive;
 use crate::Run;
 use brigadier_frames::spawn::{Tree, grouped, windowless};
 use serde_json::{Value, json};
@@ -15,7 +18,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// The name Codex records as a thread's originator.
-const CLIENT: &str = "brigadier";
+pub(super) const CLIENT: &str = "brigadier";
 
 /// One request's result, or the server's error message; the same for no answer in time.
 type Call<'a> = &'a mut dyn FnMut(&str, Value) -> Result<Value, String>;
@@ -153,7 +156,7 @@ const IDLE: Duration = Duration::from_secs(5);
 
 /// One request to the pooled server for `spec`'s Codex and home, started if none is; one that
 /// stops answering is ended and the request tried once more on a fresh one. None when none would start.
-fn pooled(
+pub(super) fn pooled(
     spec: &Run,
     exe: &Path,
     cwd: &Path,
@@ -353,11 +356,22 @@ pub fn delete(spec: &Run, exe: &Path, cwd: &Path, thread: &str) -> Result<(), St
 /// as it was, so the same message can be rewound to again [D384]. No answer can't say it wasn't made.
 pub fn fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Result<String, Failed> {
     let params = json!({"threadId": conv, "lastTurnId": turn, "excludeTurns": true});
-    let made = short_lived(spec, exe, cwd, 30, |call| {
-        call("thread/fork", params).map_err(|e| (e.starts_with("Codex didn't answer"), e))
-    });
+    let fork = || {
+        short_lived(spec, exe, cwd, 30, |call| {
+            call("thread/fork", params.clone())
+                .map_err(|e| (e.starts_with("Codex didn't answer"), e))
+        })
+    };
+    let mut made = fork();
+    if matches!(&made, Some(Err((false, e))) if archive::hidden(e))
+        && archive::restore(conv).is_ok()
+    {
+        made = fork();
+        archive::leave(conv, memory(spec));
+    }
     match made {
         Some(Ok(v)) => (v["thread"]["id"].as_str().map(String::from))
+            .inspect(|id| archive::leave(id, memory(spec)))
             .ok_or_else(|| Failed::Uncertain("Codex's fork named no thread".into())),
         Some(Err((true, e))) => Err(Failed::Uncertain(e)),
         Some(Err((false, e))) => Err(Failed::Refused(e)),
@@ -370,14 +384,15 @@ pub fn fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, turn: &str) -> Resul
 /// either way; a list that fails, or names no originator, can leave one fork, which nothing resumes.
 pub fn drop_fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, resume: &str, at: u64) {
     let found = short_lived(spec, exe, cwd, 30, |call| {
-        let page = call("thread/list", json!({"limit": 50})).ok()?;
-        let made = (page["data"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter())
-        .filter(|t| t["forkedFromId"] == conv && t["id"] != resume && t["originator"] == CLIENT)
-        .filter(|t| t["createdAt"].as_u64().is_some_and(|s| s >= at / 1000));
+        // One made just before a crash may be archived by now.
+        let mut all = vec![];
+        for archived in [false, true] {
+            let page = call("thread/list", json!({"limit": 50, "archived": archived})).ok()?;
+            all.extend(page["data"].as_array().cloned().unwrap_or_default());
+        }
+        let made = (all.into_iter())
+            .filter(|t| t["forkedFromId"] == conv && t["id"] != resume && t["originator"] == CLIENT)
+            .filter(|t| t["createdAt"].as_u64().is_some_and(|s| s >= at / 1000));
         for thread in made {
             let _ = call("thread/delete", json!({"threadId": thread["id"]}));
         }
