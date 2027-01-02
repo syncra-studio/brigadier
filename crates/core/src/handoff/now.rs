@@ -68,7 +68,7 @@ pub fn now(spec: &Spec, f: &Fold, page: usize) -> io::Result<Value> {
 }
 
 /// Renders the whole `brigadier now` page without shell pagination markers, addressed to `target`,
-/// and what its start stops. Recent talk and steps shrink until it `fits`, as far as they go.
+/// and what its start stops. Recent talk and steps shrink if it then `fits`.
 pub(super) fn render_whole(
     spec: &Spec,
     f: &Fold,
@@ -382,22 +382,26 @@ fn render_full(
             format!("{head_line}\n{sec_a}\n{sec_b}\n{sec_c}{sec_res}\n{sec_d}\n{sec_e}\n{sec_f}");
         (full, res_json, res_omitted_json, steps_json, earlier_json)
     };
+    // What a long last reply adds to a start takes nothing from its steps and talk.
+    let long = last_turn_reply_idx.map_or(0, |i| p.entries[i].text.len().saturating_sub(6_000));
+    let room = page_bytes + if to.is_some() { long } else { 0 };
     let mut first = None;
     let mut chosen = None;
     for &budget in &try_budgets {
         let made = draw(budget, talk::LAST_REPLY_CAP);
-        if made.0.len() <= page_bytes {
+        if made.0.len() <= room {
             chosen = Some(made);
             break;
         }
         first.get_or_insert(made);
     }
     let mut made = chosen.or(first).unwrap();
-    for (budget, reply_cap) in TIGHT {
-        if to.is_none_or(|(_, fits)| fits(&made.0)) {
-            break;
-        }
-        made = draw(budget, reply_cap);
+    // One that fits at no size is paged as it is: its later pages have room for all of it.
+    if let Some((_, fits)) = to
+        && !fits(&made.0)
+        && let Some(small) = (TIGHT.into_iter().map(|(b, cap)| draw(b, cap))).find(|m| fits(&m.0))
+    {
+        made = small;
     }
     let (full, res_json, res_omitted_json, steps_json, earlier_json) = made;
     Ok((

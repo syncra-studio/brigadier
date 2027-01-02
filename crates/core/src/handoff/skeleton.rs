@@ -97,6 +97,9 @@ pub(super) fn start(
                  Then carry on with the next step, as the same agent would have.\n\n"
             );
             out += body;
+            out += &format!(
+                "\n(Page 1 of {total} ends here; run `brigadier now --page 2` to read the rest.)\n"
+            );
         }
         Inlined::None => {
             out += &format!(

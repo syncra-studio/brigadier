@@ -76,8 +76,8 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
     let mut cutting = String::new();
     // A step's entry by its tool id, for merging changed file paths cleanly onto its entry.
     let mut steps = std::collections::HashMap::<String, usize>::new();
-    // A subagent's answer's entry, by its tool id.
-    let mut reports = std::collections::HashMap::<String, usize>::new();
+    // Each subagent's answers, by its tool id.
+    let mut reports = std::collections::HashSet::<(String, String)>::new();
     // In a summary turn; a compaction's agent and model, from the newest input with a setup.
     let (mut summary, mut on) = (false, String::new());
     let mut cards = std::collections::HashMap::new();
@@ -86,7 +86,7 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
     archive::each(dir, |item, at| {
         let cid = item["cid"].as_str().unwrap_or("");
         // One sent again counts too: its first try already stopped them.
-        if item["kind"] == "input" && item["switch"]["fresh"] == true {
+        if item["kind"] == "input" && item["switch"]["fresh"] == true && !at.starts_with('i') {
             let list = item["switch"]["stopped"].as_array().into_iter().flatten();
             let list = list.filter_map(|s| s.as_str().map(String::from)).collect();
             p.stopped = (list, p.entries.len());
@@ -212,17 +212,15 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
                 let id = cid("id");
                 p.agents.remove(&id);
                 now::steps::record_done(&mut p.steps, &p.step_by_id, item, &at, &cutting);
-                // A subagent's answer, as the chat keeps it: its end may come twice, the later
-                // words standing, and a stopped one's say only that it was stopped.
+                // A subagent's answer: its end may come twice, with the same words or more, and a
+                // stopped one's say only that it was stopped.
                 let step = p.step_by_id.get(&id).map(|&i| &p.steps[i]);
                 let text = cid("output");
                 if let Some(step) = step.filter(|s| s.subagent)
                     && !text.trim().is_empty()
                     && (item["ok"] == true || cutting.is_empty())
+                    && reports.insert((id, text.clone()))
                 {
-                    if let Some(old) = reports.insert(id, p.entries.len()) {
-                        p.entries[old].text.clear();
-                    }
                     p.entries.push(Entry {
                         at: at.clone(),
                         from: "subagent",

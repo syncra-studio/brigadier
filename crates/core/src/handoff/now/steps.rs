@@ -201,11 +201,7 @@ pub(in crate::handoff) fn record_done(
             },
         };
     }
-    // A subagent's answer stands with the results.
-    let out = item["output"]
-        .as_str()
-        .filter(|_| !st.subagent)
-        .unwrap_or("");
+    let out = item["output"].as_str().unwrap_or("");
     let all: Vec<&str> = out
         .lines()
         .map(str::trim_end)
