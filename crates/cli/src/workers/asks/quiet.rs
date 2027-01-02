@@ -3,10 +3,10 @@
 //! on the same conversation. Never while anything would be lost or is waited on: a turn, a
 //! question, approval or sign-in, a queued or arriving message, what it runs in the background or in
 //! a terminal, the computer or the browser in its hands, a worker at work, a night of Overnight, or
-//! a program under its agent that isn't the agent's own: not its helpers, nor the MCP servers it
-//! started, which its next start brings back.
+//! a program under its agent that isn't the agent's own. An MCP server the agent started holds it for
+//! `IDLE`, as a worker's does, since its state ends with it; the next start brings the server back.
 
-use super::left::{CLOSING, GOING};
+use super::left::{CLOSING, GOING, IDLE};
 use crate::control::enter;
 use crate::workers::{busy, over, records, result};
 use crate::{owner, queue};
@@ -105,6 +105,7 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
     let status = core::fold::status(&f, &live);
     let state = status["state"].as_str().unwrap_or("");
     let quiet = fs::metadata(dir.join("log"))?.modified()?.elapsed();
+    let young = |limit: Duration| quiet.as_ref().is_ok_and(|q| *q < limit);
     let coming = |r: &result::Res| matches!(r.state.as_str(), "written" | "sent" | "sending");
     let held = !CALM.contains(&state)
         || !f.turn.is_none()
@@ -120,9 +121,9 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
         || f.left_to_user()
         // Between its steps a night has no turn.
         || night(&dir)?
-        || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&dir, &all, &f, c.pid) > 0)
+        || (live.child.as_ref()).is_some_and(|c| core::fold::beside(&dir, &all, &f, c.pid, young(IDLE)) > 0)
         || crate::tabs::terminal::running(data, id)
-        || quiet.is_ok_and(|q| q < limit(core::fold::resumable(&f, state)));
+        || young(limit(core::fold::resumable(&f, state)));
     if held || live.child.is_some() && !stop(data, id)? {
         return Ok(false);
     }

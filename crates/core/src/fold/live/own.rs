@@ -83,12 +83,19 @@ fn runs(argv: &[String], line: &[String]) -> bool {
     direct || (base(program) == "npx" && argv[..] == [title.collect::<Vec<_>>().join(" ")])
 }
 
-/// What runs under the agent `child` of session `dir` but its CLI, the CLI's `spare_helpers` and the
-/// MCP servers it started: a tool, a command, what an MCP server runs itself. Its stop ends them all.
+/// What runs under the agent `child` of session `dir` but its CLI, the CLI's `spare_helpers` and
+/// Brigadier's own MCP server: a tool, a command, what another MCP server runs itself, and with
+/// `servers` those it started too. Its stop ends them all, and what they held in memory.
 /// Never a `console`, which holds nothing. Brigadier's own is the very line its agent was given,
 /// the program beside this one by its path (the fake agent's stand-in too); where pipes can't be
 /// told apart, only the CLI itself is its.
-pub fn beside(dir: &Path, all: &[procs::Proc], fold: &super::Fold, child: i32) -> usize {
+pub fn beside(
+    dir: &Path,
+    all: &[procs::Proc],
+    fold: &super::Fold,
+    child: i32,
+    servers: bool,
+) -> usize {
     let adapter = (fold.child.as_ref()).and_then(|c| crate::adapters::get(&c.backend));
     let spare = adapter.map_or(&[][..], |a| a.spare_helpers());
     let spared = |p: &procs::Proc| {
@@ -116,7 +123,10 @@ pub fn beside(dir: &Path, all: &[procs::Proc], fold: &super::Fold, child: i32) -
         skip.insert(p.pid);
         skip.extend(procs::descendants(all, p.pid).iter().map(|d| d.pid));
     }
-    let lines = mcp_lines(dir, fold, adapter.map_or("", |a| a.name()));
+    let lines = match servers {
+        true => vec![],
+        false => mcp_lines(dir, fold, adapter.map_or("", |a| a.name())),
+    };
     for p in (below.iter()).filter(|p| by_cli(p) && mcp(p, &lines)) {
         skip.insert(p.pid);
         // With the program a launcher (npx) handed its own pipes to, as `left_running` has it.
