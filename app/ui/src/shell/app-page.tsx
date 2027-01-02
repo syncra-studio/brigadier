@@ -3,7 +3,7 @@ import { Activity, type ReactNode, use, useEffect, useRef, useState } from "reac
 import { Button } from "../components/button";
 import { useOnline } from "../daemon";
 import { useSessionDevices } from "../device/views";
-import { ArrowRight } from "../icons";
+import { ArrowRight, Plus } from "../icons";
 import { NO_PROJECT } from "../note/top-bar";
 import { NotesPage } from "../notes/page";
 import { notesPageOf, type OpenNote, peekStartProject, setStartProject, shownProject } from "../notes/route";
@@ -12,13 +12,14 @@ import { ScheduleTools } from "../scheduled/bar";
 import { Failed } from "../scheduled/coming";
 import { MenuButton, RunItems } from "../scheduled/menus";
 import { ScheduledPage, useWriting } from "../scheduled/page";
-import { backToSchedules, editInPage, openRun } from "../scheduled/route";
+import { backToSchedules, editInPage, newSchedule, openRun } from "../scheduled/route";
 import { useBriefs } from "../scheduled/state";
 import { dismissFailed, useScheduled } from "../scheduled/store";
 import { RowsHere, SessionThread } from "../session/thread";
 import { SettingsFrame } from "../settings/shell";
 import { Crumbs } from "../settings-panel/parts";
 import { useShown } from "../sidebar/actions";
+import { PinButton } from "../sidebar/pin-menu";
 import { pageIcon } from "../sidebar/pins-look";
 import { useSameRow } from "../sidebar/words";
 import { NOTE_WORDS } from "../../../shared/notes";
@@ -75,11 +76,30 @@ function useStepUp(run: string | null): void {
   }, [run === null]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** A page under its breadcrumb; with something `open` its name goes back to the list, and the row's end has that one's tools (PageEnd). */
-function Frame({ page, step, open, children }: { page: Page; step: string; open: boolean; children: ReactNode }) {
+/**
+ * A page under its breadcrumb. The row's end, which never scrolls away, has the list's star and `tools`; with something
+ * `open` the page's name goes back to the list, and the end has that one's tools (PageEnd).
+ */
+function Frame({ page, step, open, tools, children }: { page: Page; step: string; open: boolean; tools?: ReactNode; children: ReactNode }) {
   const [end, setEnd] = useState<HTMLElement | null>(null);
+  const row = "app-no-drag ms-auto flex shrink-0 items-center gap-1.5";
   return (
-    <SettingsFrame title={PAGES[page].name} icon={pageIcon(page, PAGES[page].ink)} onTitle={open ? stepUp : undefined} steps={[{ name: step }]} end={open && <div ref={setEnd} className="app-no-drag ms-auto flex shrink-0 items-center gap-1.5" />}>
+    <SettingsFrame
+      title={PAGES[page].name}
+      icon={pageIcon(page, PAGES[page].ink)}
+      onTitle={open ? stepUp : undefined}
+      steps={[{ name: step }]}
+      end={
+        open ? (
+          <div key="open" ref={setEnd} className={row} />
+        ) : (
+          <div key="list" className={row}>
+            <PinButton place={{ kind: "page", page }} />
+            {tools}
+          </div>
+        )
+      }
+    >
       <PageEnd value={end}>{children}</PageEnd>
     </SettingsFrame>
   );
@@ -109,7 +129,17 @@ function Notes({ open }: { open: OpenNote | null }) {
 function Schedules() {
   const { writing, fresh } = useWriting();
   return (
-    <Frame page="scheduled" open={writing !== undefined} step={!writing ? "All schedules" : fresh ? W.new : writing.name.trim() || nameOf(textOf(writing.start)) || W.new}>
+    <Frame
+      page="scheduled"
+      open={writing !== undefined}
+      step={!writing ? "All schedules" : fresh ? W.new : writing.name.trim() || nameOf(textOf(writing.start)) || W.new}
+      tools={
+        <Button size="sm" onClick={newSchedule}>
+          <Plus />
+          {W.new}
+        </Button>
+      }
+    >
       <ScheduledPage />
     </Frame>
   );

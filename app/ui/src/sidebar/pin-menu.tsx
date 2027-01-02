@@ -1,4 +1,5 @@
 import { PIN_WORDS, type Place, findPin } from "../../../shared/pins";
+import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenuItem } from "../components/menu";
 import { Star, StarFilled } from "../icons/composer";
 import { togglePin, usePins } from "./pin-store";
@@ -12,5 +13,15 @@ export function PinMenuItem({ place }: { place: Place }) {
       {pinned ? <StarFilled /> : <Star />}
       {pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites}
     </DropdownMenuItem>
+  );
+}
+
+/** The same as a star on the place's own page. */
+export function PinButton({ place }: { place: Place }) {
+  const pinned = findPin(usePins(), place);
+  return (
+    <TooltipIconButton tooltip={pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites} pressed={!!pinned} onClick={() => togglePin(place)}>
+      {pinned ? <StarFilled aria-hidden /> : <Star aria-hidden />}
+    </TooltipIconButton>
   );
 }

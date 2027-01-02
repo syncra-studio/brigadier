@@ -30,7 +30,7 @@ import { WhenSentence } from "./when";
 type Props = { saved: Schedule; fresh: boolean; /** When it runs next, as Rust says. */ next: number | null; brief: Brief | undefined };
 type Change = Partial<Given & Pick<Schedule, "on">>;
 
-const EXAMPLES = SCHEDULE_STARTERS.filter((each) => each.when);
+const EXAMPLES = SCHEDULE_STARTERS.slice(0, 3);
 const SAME_STEP = 2000;
 
 /** One schedule, changed right in the page: each change is saved as it's made; a new one once it's scheduled. */

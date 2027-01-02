@@ -24,7 +24,7 @@ type Change = Partial<Given & Pick<Schedule, "on">>;
 type Row = { id: string; title: string };
 type Props = { pc: string; all: ReturnType<typeof useScheduled>; saved: Schedule; fresh: boolean; ran: (Ran & { row?: Row })[]; onOpen: (id: string) => void; onChat: (id: string, title: string) => void; onBack: () => void };
 
-const EXAMPLES = SCHEDULE_STARTERS.filter((each) => each.when);
+const EXAMPLES = SCHEDULE_STARTERS.slice(0, 3);
 const DASHES = "A message can't start with --";
 
 /** When a schedule not saved yet would first run, as Rust says; asked again once that passes. */

@@ -7,7 +7,7 @@ import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Switch } from "../components/switch";
 import { useOnline } from "../daemon";
-import { ChevronRightAlt, Pencil, Play, Plus, Trash, X } from "../icons";
+import { ChevronRightAlt, Pencil, Play, Trash, X } from "../icons";
 import { useProjects } from "../projects/projects";
 import { daemonRun } from "../session/composer";
 import { dayWords, flagValue, SCHEDULE_WORDS as W, scheduleName, projectOf, textOf, timeWords, whenWords } from "../../../shared/scheduled";
@@ -42,7 +42,7 @@ function useSlides(order: string) {
 }
 
 /** What runs now and next, by day; the schedule being written has its place there already. */
-export function ComingUp({ briefs, writing, lit, now, onNew, onOpen }: { briefs: Brief[]; /** The one being written or changed, and when it runs. */ writing: { each: Schedule; at: number | null } | null; lit: string | null; now: number; onNew: () => void; onOpen: (id: string) => void }) {
+export function ComingUp({ briefs, writing, lit, now, onOpen }: { briefs: Brief[]; /** The one being written or changed, and when it runs. */ writing: { each: Schedule; at: number | null } | null; lit: string | null; now: number; onOpen: (id: string) => void }) {
   const [more, setMore] = useState(false);
   const lines = briefs.flatMap((brief): Line[] => {
     const { each, name, project, news } = brief;
@@ -57,10 +57,7 @@ export function ComingUp({ briefs, writing, lit, now, onNew, onOpen }: { briefs:
   const box = useSlides(soon.map((line) => line.id + line.day).join());
   return (
     <div ref={box}>
-      <div className="flex h-8 items-center justify-between">
-        <h3 className="text-lg font-semibold">{W.comingUp}</h3>
-        {!writing && <NewButton onNew={onNew} className="@max-settings/brief:hidden" />}
-      </div>
+      <h3 className="flex h-8 items-center text-lg font-semibold">{W.comingUp}</h3>
       {days.map((day) => (
         <section key={day} className="mt-6">
           <h4 data-slide={day} className="text-label text-muted-foreground">
@@ -105,13 +102,6 @@ export function ComingUp({ briefs, writing, lit, now, onNew, onOpen }: { briefs:
     </div>
   );
 }
-
-export const NewButton = ({ onNew, className }: { onNew: () => void; className?: string }) => (
-  <Button size="sm" variant="outline" onClick={onNew} className={className}>
-    <Plus />
-    {W.new}
-  </Button>
-);
 
 /** What a schedule's chats are made with, as rows of a list. */
 function useFacts(each: Schedule): [string, string][] {

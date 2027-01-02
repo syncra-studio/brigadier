@@ -5,14 +5,12 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { TooltipIconButton } from "../components/icon-button";
 import { ProgressLine } from "../components/progress-line";
 import { Switch } from "../components/switch";
-import { ChevronDown, Pin, PinFilled, Spinner, Trash } from "../icons";
+import { ChevronDown, Spinner, Trash } from "../icons";
 import { errorText, run } from "../onboarding/api";
-import { togglePin, usePins } from "../sidebar/pin-store";
+import { PinButton } from "../sidebar/pin-menu";
 import { type ModItem, type ModsPageData, modSizeText } from "../../../shared/mods";
-import { findPin, PIN_WORDS, type Place } from "../../../shared/pins";
 import { ComputerUsePage } from "./computer-use";
 import { ConnectionsPage } from "./connections";
 import { modStyle } from "./plugins-nav";
@@ -149,15 +147,5 @@ function ModTray({ mod, error, onDownload, onReveal, onRemove }: { mod: ModItem;
         </div>
       )}
     </div>
-  );
-}
-
-/** The page's own Add to favorites, as its row's menu offers it. */
-function PinButton({ place }: { place: Place }) {
-  const pinned = findPin(usePins(), place);
-  return (
-    <TooltipIconButton tooltip={pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites} pressed={!!pinned} onClick={() => togglePin(place)}>
-      {pinned ? <PinFilled aria-hidden /> : <Pin aria-hidden />}
-    </TooltipIconButton>
   );
 }

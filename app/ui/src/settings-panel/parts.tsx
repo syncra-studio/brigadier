@@ -45,7 +45,7 @@ export function Crumbs({ title = "Space settings", icon = <SettingsCog className
     </>
   );
   return (
-    <div className={cx("settings-lead app-drag flex h-14 shrink-0 items-center gap-2 text-sm", Boolean(end) && "win:pe-caption")}>
+    <div className="settings-lead app-drag flex h-14 shrink-0 items-center gap-2 text-sm win:pe-caption">
       <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
         {onTitle ? (
           <button type="button" onClick={onTitle} className="app-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm font-medium hover:underline focus-visible:focus-ring">
