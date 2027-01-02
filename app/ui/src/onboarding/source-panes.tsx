@@ -157,12 +157,14 @@ export function Account({ github, any, shown, repo, rows, typed, picked, current
 }
 
 /** Folders on this computer: every project found to search, or any folder through the picker. */
-export function ThisMac({ query, onQuery, rows, paths, shown, plain, chosen, onChoose, onPick, picking, busy, takes }: {
+export function ThisMac({ query, onQuery, rows, paths, shown, none = "No folder matches.", plain, chosen, onChoose, onPick, picking, busy, takes }: {
   query: string;
   onQuery: (query: string) => void;
   rows: Rows;
   paths: readonly string[] | null;
   shown: readonly string[];
+  /** Said when none is shown: why the folder typed can't be one. */
+  none?: string;
   plain: readonly string[];
   chosen: readonly string[];
   onChoose: (path: string) => void;
@@ -183,10 +185,10 @@ export function ThisMac({ query, onQuery, rows, paths, shown, plain, chosen, onC
       <List id={rows.id} label={shown.length > 0 && "Folders"}>
         {paths === null ? (
           <Note>Looking for your projects…</Note>
-        ) : paths.length === 0 ? (
+        ) : paths.length === 0 && !query ? (
           <Note>No other projects found on {HERE}. Choose any folder with the folder button.</Note>
         ) : shown.length === 0 ? (
-          <Note>No folder matches.</Note>
+          <Note>{none}</Note>
         ) : (
           shown.map((path, index) => <FolderRow key={path} id={`${rows.id}-${index}`} path={path} on={chosen.includes(path)} here={index === rows.here} plain={plain.includes(path)} busy={busy} onToggle={onChoose} />)
         )}

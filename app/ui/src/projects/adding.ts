@@ -75,7 +75,8 @@ export function nextProjectTint(projects: readonly Pick<Project, "name" | "colou
 }
 
 const isUrl = /^(https?:\/\/|git@|ssh:\/\/)|github\.com[/:]/i;
-const isPath = /^(~|\/)/;
+/** A folder's path: a home one, or a full one as any system writes it. */
+export const isPath = /^(~|\/|\\\\|[a-z]:[\\/])/i;
 const parentName = (path: string) => baseName(path.replace(/[\\/][^\\/]+[\\/]*$/, ""));
 
 /** What a typed URL or path adds, offered first. */
