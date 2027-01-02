@@ -72,8 +72,10 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
 }
 
 /// Codex's own hint on subagents comes after the start text and else holds a session back from its
-/// own and from starting workers too, so this one frees the first and tells them apart.
-const HINT: &str = "Spawn sub-agents with `spawn_agent` whenever you see fit, code included. Asked for a sub-agent, call `spawn_agent`, never `brigadier start`. Brigadier's workers are not sub-agents: start one with `brigadier start` whenever your developer instructions say to, without asking.";
+/// own and from starting workers too, so this one frees the first, a worker's too, and tells a lead
+/// them apart.
+const OWN: &str = "Spawn sub-agents with `spawn_agent` whenever you see fit, code included.";
+const LEAD: &str = " Asked for a sub-agent, call `spawn_agent`, never `brigadier start`. Brigadier's workers are not sub-agents: start one with `brigadier start` whenever your developer instructions say to, without asking.";
 
 /// A code-mode-only model (gpt-6.2-sol) otherwise gets the blocking question tool only inside
 /// `exec`, and its async one top-level, which asks in text and sleeps (0.177.4). Only a Codex known
@@ -84,8 +86,12 @@ pub(super) fn direct(spec: &Spec, open: &mut Value) {
     if brigadier_frames::system::newer("0.150.0", &v) || !brigadier_frames::system::newer(&v, "0") {
         return;
     }
-    if !spec.naked && !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed") {
-        open["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"] = HINT.into();
+    // A helper that only writes or makes one call starts none.
+    let helper = ["no_tools", "sealed", "connector"];
+    if !helper.iter().any(|k| spec.opts.contains_key(*k)) {
+        let lead = if spec.naked { "" } else { LEAD };
+        open["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"] =
+            format!("{OWN}{lead}").into();
     }
     let mut launch = open["launch"].as_array().cloned().unwrap_or_default();
     launch.extend(

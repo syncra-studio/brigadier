@@ -455,8 +455,9 @@ search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and 
 - **A tool's own page.** A connected tool that has a page of its own shows it live in the chat.
 - **Short, tidy answers.** Long tables, code, formulas and diagrams show a short part first, with **Full view**. An answer
   can end with up to three suggested replies. Select words in it to ask about them.
-- **Queue or steer.** Enter queues a message while the agent works; ⌘Enter (Ctrl+Enter) steers it into
-  the running turn. Edit, reorder or delete what's queued.
+- **Queue or steer.** While the agent works, Enter does what it does in that agent's own CLI: the message
+  goes into the running turn, or waits its turn. ⌘Enter (Ctrl+Enter) always steers it in. Edit, reorder or delete
+  what's queued.
 - **Fork and rewind.** Fork from any answer into a new worktree with the files as they were then, where
   Brigadier recorded them, or onto another agent. Edit an earlier message to rewind, and keep your
   files or undo the agent's changes Brigadier recorded, with Redo to put them back. A rewind also stops

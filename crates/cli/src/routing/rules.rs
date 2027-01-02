@@ -113,7 +113,7 @@ pub(super) fn lines(data: &Path) -> Vec<String> {
 /// Every launch's check, as `Spec::rules` [D376, D388 Q9 Q10, D392 P9]: a model a "never use" rule
 /// bars is refused in the rule's words, so the user picks another; an effort above a cap runs at
 /// the cap. Not a worker's whole `allowed`: a session keeps a model hidden or no longer listed.
-pub(crate) fn launch(
+pub fn launch(
     data: &Path,
     cwd: &str,
     agent: &str,

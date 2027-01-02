@@ -27,7 +27,7 @@ import { ago, pauseResumeTargets, reviewingWords, stripWords } from "../../../sh
  */
 
 /** The user's End, Pause or Resume of workers: Rust's `workers <id> stop|pause|resume`, rejecting with its error. */
-type Act = (how: "stop" | "pause" | "resume" | "land" | "retry" | "reset", ids: readonly string[]) => Promise<unknown>;
+type Act = (how: "stop" | "pause" | "resume", ids: readonly string[]) => Promise<unknown>;
 
 /** Runs a daemon request from a button and keeps its error to show next to it, as the old app's useAction. */
 function useAction() {

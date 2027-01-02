@@ -100,6 +100,26 @@ fn edits(tool: &str) -> bool {
     tools.contains(&tool.to_lowercase().as_str())
 }
 
+/// Why a subagent's own model, where its start names one, is refused: a rule of the user's bars it
+/// for `agent` [D376].
+fn barred(input: &Value, agent: &str, cwd: &Path) -> Option<String> {
+    let tool = input["tool_name"].as_str()?;
+    // `spawn_agent` may come with its namespace in front.
+    let starts = matches!(tool, "subagent" | "task")
+        || (tool.ends_with("spawn_agent") && !tool.starts_with("mcp__"));
+    let model = input["tool_input"]["model"].as_str().filter(|_| starts)?;
+    // A `#` starts the effort.
+    let model = model.split('#').next().filter(|m| !m.is_empty())?;
+    brigadier::routing::launch(
+        &session_data(),
+        &cwd.to_string_lossy(),
+        agent,
+        Some(model),
+        None,
+    )
+    .err()
+}
+
 /// The guards before a tool call, on an agent whose hook refuses by exit 2.
 fn drive(agent: &str) {
     let input = input();
@@ -119,6 +139,7 @@ fn drive(agent: &str) {
         .unwrap_or_default();
     let why = hooks::no_skill(&input, &session_data())
         .or_else(|| hooks::skill_off(&input, &session()?))
+        .or_else(|| barred(&input, agent, &cwd))
         .or_else(|| refused(&input, &command, &cwd));
     if let Some(why) = why {
         hooks::refuse(&input, &why);

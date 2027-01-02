@@ -36,10 +36,11 @@ pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, rooms, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
 pub(crate) use retry::plan as retry;
+pub use rules::launch;
+pub(crate) use rules::picks;
 use rules::{
     FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, rules_of, unusable, why_off,
 };
-pub(crate) use rules::{launch, picks};
 pub(crate) use sync::{on_start_note, record_launch, updated as jobs_updated};
 pub use sync::{pass, stamp};
 pub(crate) use words::said;
@@ -239,7 +240,10 @@ pub fn told(data: &Path, spec: &Spec) -> Ready {
     if !spec.naked {
         let t = current(data);
         let all = (t["jobs"].as_array().filter(|_| t["on"] == true)).map_or(&[][..], Vec::as_slice);
-        spec.lookups = lookups(data, all);
+        // With Routing off its own look-ups stay as its CLI has them.
+        if t["on"] == true {
+            spec.lookups = lookups(data, all);
+        }
         spec.told.jobs = jobs::for_lead(all);
         spec.told.rule_lines = rules::lines(data);
         sync::seed_told(data, &spec.id, all);

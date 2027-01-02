@@ -58,7 +58,7 @@ function useNamed(ids: readonly string[]): Worker[] {
 }
 
 /** The user's End, Pause and Resume: Rust does each and logs "You ended …", "Paused …" or "Resumed …" in the parent [D3011, D3041]. */
-const act = (parent: string) => (how: "stop" | "pause" | "resume" | "land" | "retry" | "reset", ids: readonly string[]) => run(["workers", parent, how, ...ids]);
+const act = (parent: string) => (how: "stop" | "pause" | "resume", ids: readonly string[]) => run(["workers", parent, how, ...ids]);
 
 /** The user's Stop them: as End, its failure a toast. */
 const stop = (parent: string, ids: readonly string[]) =>
