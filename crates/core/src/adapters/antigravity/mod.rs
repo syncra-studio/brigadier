@@ -6,6 +6,7 @@ mod events;
 pub mod hooks;
 mod leftovers;
 mod models;
+mod rules;
 mod server;
 mod servers;
 mod worker;

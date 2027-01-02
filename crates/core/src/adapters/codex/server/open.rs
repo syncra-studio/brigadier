@@ -13,6 +13,13 @@ const CHANGED: &str = "Your instructions have changed. These replace the ones th
 /// A failed open ends the helper with the first message's refusal: no turn runs on a setup that
 /// didn't take [D222].
 pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
+    // Nor on one without the main login's rules: one of them may forbid what it would run.
+    if let Some(e) = c["rules"].as_str() {
+        let e =
+            format!("Codex couldn't bring your main login's command rules to this account: {e}");
+        reply(c["id"].as_str().unwrap_or(""), Some(e.clone()));
+        return Err(e);
+    }
     let mut o = c["open"].clone();
     {
         let mut st = state.lock().unwrap();

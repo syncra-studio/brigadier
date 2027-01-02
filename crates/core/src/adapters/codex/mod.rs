@@ -297,9 +297,10 @@ impl Adapter for Codex {
             .into_iter()
             .flat_map(|f| f.as_array().cloned().unwrap_or_default()))
         .filter_map(|f| f.as_str().map(String::from));
-        let open = json!({"open": open, "grants": spec.grants, "id": spec.cid});
-        let lines = [Some(open), text.map(|t| control::turn(spec, t))];
         let mut env = base_env(spec, &exe, &self.login_keys(spec));
+        let rules = rules::share(spec).err().map(|e| e.to_string());
+        let open = json!({"open": open, "grants": spec.grants, "id": spec.cid, "rules": rules});
+        let lines = [Some(open), text.map(|t| control::turn(spec, t))];
         if let Err(e) = home::own(spec, &mut env) {
             eprintln!("Codex reads its own AGENTS.md, as it got no home of its own: {e}");
         }
