@@ -38,8 +38,7 @@ export const shownOf = (owner: string): Tabs => viewOf(owner).shown;
 export const inStrip = (owner: string): Tabs => viewOf(owner).plain;
 export const useInStrip = (owner: string): Tabs => useSyncExternalStore(subscribe, () => inStrip(owner));
 
-/** The tabs `owner`'s strip shows, those joined with the chat first. */
-/** What `owner`'s bar shows: in Scheduled its chat is alone, so without those joined, which stand in its split. */
+/** The tabs `owner`'s strip shows, those joined with the chat first; in Scheduled its chat is alone, so without those, which stand in its split. */
 export const stripOf = (owner: string): Tabs => (runAt(window.location.hash) === owner ? inStrip(owner) : viewOf(owner).strip);
 export const useStrip = (owner: string): Tabs => useSyncExternalStore(subscribe, () => stripOf(owner));
 
