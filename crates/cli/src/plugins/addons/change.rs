@@ -1,7 +1,7 @@
 //! The user's changes of an add-on: its switch, place and agents, its parts alone, and taking it
 //! out and putting it back.
 
-use super::super::{LOCK, brought, forget, found, refuse, scope_of, str};
+use super::super::{LOCK, brought, forget, found, refuse, str};
 use super::{Addon, Part, find, gather, has, items, part_key, word};
 use brigadier_core::library;
 use brigadier_frames::log::now_ms;
@@ -106,6 +106,22 @@ impl Saved {
             (i["gone"], i["whole"]) = (Value::Null, Value::Null);
         }
         self.gone.retain(|k| k != part);
+    }
+}
+
+/// `{all: true}` or `{projects: [<id>]}`.
+pub(in super::super) fn scope_of(s: &Value) -> io::Result<Value> {
+    match s {
+        s if s["all"] == true => Ok(json!({"all": true})),
+        s if s["projects"]
+            .as_array()
+            .is_some_and(|p| p.iter().all(Value::is_string)) =>
+        {
+            Ok(json!({"projects": s["projects"]}))
+        }
+        _ => Err(refuse(
+            "A scope is {\"all\": true} or {\"projects\": [ids]}.",
+        )),
     }
 }
 

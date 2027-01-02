@@ -306,7 +306,7 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         item["icon"] = icon.into();
     }
     if !scope.is_null() {
-        item["scope"] = scope_of(&scope)?;
+        item["scope"] = addons::scope_of(&scope)?;
     }
     if !agents.is_null() {
         item["agents"] = agents;
@@ -407,22 +407,6 @@ fn is(i: &Value, key: &str) -> bool {
         || set.is_some_and(|w| i["kind"] == "skill" && (i["with"] == w || i["set"] == w))
 }
 
-/// `{all: true}` or `{projects: [<id>]}`.
-fn scope_of(s: &Value) -> io::Result<Value> {
-    match s {
-        s if s["all"] == true => Ok(json!({"all": true})),
-        s if s["projects"]
-            .as_array()
-            .is_some_and(|p| p.iter().all(Value::is_string)) =>
-        {
-            Ok(json!({"projects": s["projects"]}))
-        }
-        _ => Err(refuse(
-            "A scope is {\"all\": true} or {\"projects\": [ids]}.",
-        )),
-    }
-}
-
 /// `{on?, scope?: {all: true} | {projects: [<id>]}, agents?: [<id>] | null}`; `skillset:<id>` is
 /// every skill that came with the catalog's `id` [D580]; an add-on's, an agent's plugin's or a
 /// plugin's server's key is the whole add-on.
@@ -438,7 +422,7 @@ fn set(data: &Path, key: &str, v: Value) -> io::Result<()> {
     }
     let scope = match v["scope"].is_null() {
         true => None,
-        false => Some(scope_of(&v["scope"])?),
+        false => Some(addons::scope_of(&v["scope"])?),
     };
     let agents = v.get("agents").map(addons::agents_of).transpose()?;
     let keys: Vec<String> = these.iter().map(|i| str(&i["key"]).to_string()).collect();

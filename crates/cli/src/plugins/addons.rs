@@ -3,7 +3,7 @@
 //! server inside to turn off or remove alone.
 
 mod change;
-pub(super) use change::{UNDO_MS, agents_of, purge, remove, restore, set};
+pub(super) use change::{UNDO_MS, agents_of, purge, remove, restore, scope_of, set};
 
 use super::{brought, catalog, refuse, str};
 use brigadier_core::library;
@@ -291,8 +291,9 @@ impl Addon {
         let hooks: Vec<&Value> = (self.plugins.iter())
             .flat_map(|p| p["hooks"].as_array().into_iter().flatten())
             .collect();
-        // One that only runs commands by itself runs in the agents that have it alone.
-        let only: Option<Vec<&Value>> = all.is_empty().then(|| {
+        // One that only runs commands by itself, none as a chat starts, runs in the agents that have it alone.
+        let here = all.is_empty() && !hooks.iter().any(|h| h["everywhere"] == true);
+        let only: Option<Vec<&Value>> = here.then(|| {
             let had = |a: &&Value| {
                 let in_it = |p: &Value| {
                     p["agents"]

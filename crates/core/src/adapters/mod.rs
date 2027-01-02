@@ -450,6 +450,15 @@ pub trait Adapter: Sync {
     fn user_rules(&self) -> Vec<PathBuf>;
     /// Its plugins on at `spec`'s home: id (`<plugin>@<marketplace>`), folder, manifest in it.
     fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)>;
+    /// The hook `begins` runs, by its name in a plugin.
+    fn begins_on(&self) -> Option<&'static str> {
+        None
+    }
+    /// What a plugin's own commands print as a conversation starts, for one on another agent; none
+    /// where its CLI's format has no such command.
+    fn begins(&self, _spec: &Run, _id: &str, _root: &Path) -> Vec<String> {
+        vec![]
+    }
     /// Whether its CLI keeps notes of its own between chats that the `memory` setting turns on and off.
     fn keeps_memory(&self) -> bool {
         true

@@ -118,7 +118,7 @@ pub(super) fn install(
 ) -> io::Result<String> {
     let e = (entries().find(|e| e["id"] == id))
         .ok_or_else(|| refuse("Brigadier doesn't offer that one."))?;
-    let scope = super::scope_of(&scope)?;
+    let scope = super::addons::scope_of(&scope)?;
     let client = client.trim();
     let pick = |mut v: Value| {
         (v["on"], v["scope"], v["agents"]) = (true.into(), scope.clone(), agents.clone());

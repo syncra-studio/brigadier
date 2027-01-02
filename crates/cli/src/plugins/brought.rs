@@ -14,6 +14,8 @@ pub(super) struct Plugin {
     key: String,
     root: PathBuf,
     manifest: &'static str,
+    /// The hook of its that runs for every agent.
+    begins_on: Option<&'static str>,
 }
 
 /// Each plugin of each agent's every account.
@@ -36,6 +38,7 @@ fn had(data: &Path, a: &dyn adapters::Adapter) -> Vec<Plugin> {
                     id,
                     root,
                     manifest,
+                    begins_on: a.begins_on(),
                 }),
         );
     }
@@ -63,6 +66,7 @@ pub(super) fn page(data: &Path) -> Vec<Value> {
         key,
         root,
         manifest,
+        begins_on,
     } in all(data)
     {
         // An agent's first account with it says what's inside.
@@ -111,7 +115,8 @@ pub(super) fn page(data: &Path) -> Vec<Value> {
             }
         }
         for (event, command) in hooks(&root, &m) {
-            let hook = json!({"agent": label, "event": event, "command": command});
+            let hook = json!({"agent": label, "event": event, "command": command,
+                "everywhere": begins_on == Some(&*event)});
             push(&mut p["hooks"], hook);
         }
     }

@@ -1,6 +1,7 @@
 //! Claude Code: one long-lived `claude -p` per session reading stream-json from stdin, with its
 //! control channel beside the messages [D159]. Frame names per its public CLI docs and observed output.
 
+mod begins;
 mod cleanup;
 mod commands;
 pub mod connector;
@@ -440,6 +441,12 @@ impl Adapter for Claude {
 
     fn plugins(&self, spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
         commands::plugins(&super::setup::setup_home(spec, ".claude"))
+    }
+    fn begins_on(&self) -> Option<&'static str> {
+        Some(begins::EVENT)
+    }
+    fn begins(&self, spec: &Run, id: &str, root: &Path) -> Vec<String> {
+        begins::begins(spec, id, root)
     }
     // shortcut: its words, until its stream marks a server throttle apart.
     fn throttled(&self, limit: &str) -> bool {

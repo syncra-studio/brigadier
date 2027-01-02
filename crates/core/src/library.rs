@@ -3,6 +3,7 @@
 //! item. Every agent's start text lists those on for its project (`listed`), and `brigadier skill`
 //! and `brigadier mcp` reach them.
 
+mod begun;
 mod held;
 pub mod secrets;
 pub mod skill;
@@ -426,7 +427,7 @@ pub fn listed(spec: &Spec, has: &[Value]) -> String {
         let own = "\n\nThe user's own; use one that fits the task without being told.";
         text.insert_str(0, own);
     }
-    text
+    text + &begun::begun(spec)
 }
 
 /// A line for each of `all` with what it's for while `most` holds them, then the rest by name.
