@@ -392,6 +392,11 @@ pub fn setup(spec: &crate::Run) -> serde_json::Value {
     if let Some(models) = &spec.ruled.models {
         setup["allowed"] = models.clone().into();
     }
+    // Its plugins held off load or don't at a launch alone, so a switch restarts an idle child.
+    let off = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec)).off();
+    if !off.is_empty() {
+        setup["off"] = off.into();
+    }
     setup
 }
 

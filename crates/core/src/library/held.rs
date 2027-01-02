@@ -176,6 +176,19 @@ impl Hidden {
         self.word(id, root).is_some_and(|w| w.whole.is_some())
     }
 
+    /// Every plugin held off whole, and each skill held off alone in one.
+    pub fn off(&self) -> Vec<String> {
+        let each = self.plugins.iter().flat_map(|(key, word)| {
+            let whole = word.whole.map(|_| key.clone());
+            let parts = word
+                .skills
+                .keys()
+                .map(move |skill| format!("{key}:{skill}"));
+            whole.into_iter().chain(parts)
+        });
+        each.collect()
+    }
+
     /// The skills held off alone in the plugin of this id, in the folder `root`.
     pub fn parts(&self, id: &str, root: &Path) -> impl Iterator<Item = &str> {
         let word = self.word(id, root).into_iter();

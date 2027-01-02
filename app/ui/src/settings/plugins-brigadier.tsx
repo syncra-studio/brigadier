@@ -91,9 +91,10 @@ function share(items: ModItem[], most: number): ModItem[][] {
   return Array.from({ length: count }, (_, i) => items.slice(Math.floor((i * items.length) / count), Math.floor(((i + 1) * items.length) / count)));
 }
 
-/** Each shown doing its job. What you don't have yet comes first, in full colour. */
+/** Each shown doing its job. What you don't have yet comes first, in full colour. Getting one doesn't move its card while you look. */
 export function OwnCards({ items, width, mods, onOpen }: { items: ModItem[]; width: number; mods: Mods; onOpen: (id: string) => void }) {
-  const order = [...items.filter((mod) => !mod.installed), ...items.filter((mod) => mod.installed)];
+  const [had] = useState(() => new Set(items.filter((mod) => mod.installed).map((mod) => mod.id)));
+  const order = [...items.filter((mod) => !had.has(mod.id)), ...items.filter((mod) => had.has(mod.id))];
   const rows = share(order, Math.max(1, Math.floor((width + 10) / (CARD + 10))));
   return (
     <div className="mt-5 flex flex-col gap-2.5">
@@ -101,7 +102,7 @@ export function OwnCards({ items, width, mods, onOpen }: { items: ModItem[]; wid
         <div key={row[0]!.id} className="flex gap-2.5">
           {row.map((mod) => (
             <section key={mod.id} data-row={`mod:${mod.id}`} data-needs={mod.installed || rows.length > 1 ? CARD : CARD + 24} data-most={items.length < 3 ? 360 : undefined} className="own-card group relative flex flex-col overflow-hidden rounded-overlay bg-card">
-              <Scene id={mod.id} lit={!mod.installed} />
+              <Scene id={mod.id} lit={!mod.installed || mod.status === "downloading"} />
               <div className="flex flex-1 items-center gap-2 py-3 ps-3.5 pe-3">
                 <button type="button" onClick={() => onOpen(mod.id)} className="min-w-0 flex-1 cursor-pointer text-start outline-none after:absolute after:inset-0 after:rounded-overlay focus-visible:after:focus-ring">
                   <span className={cx("block font-semibold", mod.installed ? "text-sm" : "text-base")}>{mod.name}</span>
@@ -127,7 +128,7 @@ export function ModPage({ mod, mods, onGone }: { mod: ModItem; mods: Mods; onGon
   return (
     <div className="addon-columns">
       <div className="flex min-w-0 flex-col">
-        <Scene id={mod.id} large lit={!mod.installed} />
+        <Scene id={mod.id} large lit={!mod.installed || mod.status === "downloading"} />
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <div className="min-w-0 flex-1 basis-60">
             <h1 className="truncate text-page-title font-semibold">{mod.name}</h1>

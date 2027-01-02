@@ -338,9 +338,11 @@ fn sent(
             (last.level, last.fast) = (text("level"), g["fast"] == true);
             last.ruled.models = serde_json::from_value(g["allowed"].clone()).unwrap_or_default();
             // Not known what it runs with, or launched before 0.2.0 for a summary turn, with its
-            // tool hook or no compaction net: started again, never taken as the default.
+            // tool hook or no compaction net: started again, never taken as the default. So is one
+            // whose plugins the user switched on or off since.
             let old = g["veto"] == true || g["summary"] == true;
-            let change = match g["unknown"] == true || old {
+            let plugins = g["off"] != setup["off"];
+            let change = match g["unknown"] == true || old || plugins {
                 true => Retune::Restart,
                 false => a.retune(&last, &run),
             };
