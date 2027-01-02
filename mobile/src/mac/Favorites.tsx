@@ -22,7 +22,7 @@ import { activeSpace } from "../lists/ground";
 import { liveIcon } from "../lists/LiveFolders";
 import { ProjectBadge, SidebarMark } from "../lists/rows";
 import { notesAsk } from "../lists/Sessions";
-import { editFolder, foldLive } from "../lists/spaces";
+import { foldLive } from "../lists/spaces";
 import { openPr } from "../prs/open";
 import { scheduledPage } from "../scheduled/open";
 import { sheet } from "../sheets/open";
@@ -87,12 +87,11 @@ function placeOf(pin: Pin, pk: string, navigation: Navigation): Place | null {
     return { label: pin.label, icon: <Icon className={`${ICON}text-group-blue`} />, open: () => (chat(row.id, row.title), openTab(pin, pk)) };
   }
   if (pin.kind === "folder") {
-    const folder = held.folders.find((each) => each.id === pin.folder && each.live);
-    if (!folder?.live) return null;
+    const folder = held.folders.find((each) => each.id === pin.folder);
+    if (!folder) return null;
     const open = () => {
       activeSpace.set(`${pk}:${folder.space}`);
       foldLive(`${pk}:${folder.id}`, true);
-      for (let at = held.folders.find((each) => each.id === folder.parent); at; at = held.folders.find((each) => each.id === at!.parent)) if (!at.open) void editFolder(pk, at.id, { open: true });
       navigation.closeDrawer();
     };
     return { label: folder.name || pin.label, icon: liveIcon(folder.live.kind), open };

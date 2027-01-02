@@ -25,13 +25,13 @@ export { LivePullsEditor } from "./live-pulls-filter";
  */
 
 /**
- * What a live folder shows (null for one that isn't): its `count`, the `tip` on resting, the `items` open, the `mark` it
+ * What a live folder shows: its `count`, the `tip` on resting, the `items` open, the `mark` it
  * rolls up closed, and its menu's own items before Rename. `row` draws a chat `depth` steps in.
  */
 export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode, depth: number) {
-  const pulls = useKeptPulls(folder.id, folder.space, folder.name, folder.live?.kind === "pulls", depth);
+  const pulls = useKeptPulls(folder.id, folder.space, folder.name, folder.live.kind === "pulls", depth);
   const runs = useKeptRuns(folder, rows, row, depth);
-  return pulls ?? runs;
+  return (pulls ?? runs)!;
 }
 
 /** The space right-click's Live folder submenu: creates a Pull requests folder with its own filters, shows the space's hidden one, or opens the filters that left it empty. */
@@ -41,7 +41,7 @@ export function LiveFolderItems({ space }: { space: string }) {
   const hidden = own?.hidden_live?.includes("pulls");
   const runsHidden = own?.hidden_live?.includes("runs");
   const prefs = pullPrefs[space] ?? PULL_PREFS;
-  const emptied = !autoShown.use().includes(`pulls:${space}`) && !folders.some((each) => each.live?.kind === "pulls" && each.space === space) && (isPullsFiltered(prefs) || Object.keys(prefs.dismissed).length > 0);
+  const emptied = !autoShown.use().includes(`pulls:${space}`) && !folders.some((each) => each.live.kind === "pulls" && each.space === space) && (isPullsFiltered(prefs) || Object.keys(prefs.dismissed).length > 0);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>

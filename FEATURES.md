@@ -74,7 +74,7 @@ browser tab live and take it over, type in its terminal, comment on diff lines a
 request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 [Connections and relay](https://brigadier.sh/docs/connections)
 
-- Swipe between colour-tinted **Spaces** with your projects, chats and nested folders. Start a chat in a new worktree, your checkout (switching its branch directly from the Local
+- Swipe between colour-tinted **Spaces** with your projects and chats. Start a chat in a new worktree, your checkout (switching its branch directly from the Local
   checkout pill) or an existing one; pick models, effort, Fast mode and accounts from the native iOS
   model sheet; type with the same / and @ menus as on the computer, paste clipboard images, or dictate on-device
   with Apple Speech, and follow workers live.
@@ -419,9 +419,8 @@ search and one filter: **Yours** (your plugins, **Skills** and **Servers**, and 
 - **Space settings.** They open beside the sidebar from the space's name: its look, its projects and each project's
   settings, and the GitHub account and browser profile its projects use.
 - **Favorites.** Pin chats, pages and sites as tiles at the top of the sidebar. Drag them into your order.
-- **Folders.** They sit at the top of a space, above its chats and projects, and take any chat of that space; one
-  tied to a project takes only that project's chats. Folders nest, and a live folder fills itself with the pull
-  requests you follow or a schedule's runs. A **Pull requests** folder shows by itself in each space while there are
+- **Live folders.** They sit at the top of a space, above its chats and projects, and fill themselves with the pull
+  requests you follow or a schedule's chats. A **Pull requests** folder shows by itself in each space while there are
   open ones, filtered to what waits on you, what you wrote or all; turn it off in **Settings › General**.
 - **A theme per space.** Each space has its own icon (an emoji, one of Brigadier's icons or your own
   image) and any colour you pick, and the colour tints the whole window as strongly as you set. Work and

@@ -40,7 +40,7 @@ type TileProps = {
 
 /** Dispatches to the Pull requests or Scheduled runs live folder tile. */
 export function LiveFolderTile(props: TileProps) {
-  if (props.folder.live?.kind === "pulls") return <PullsFolderTile {...props} />;
+  if (props.folder.live.kind === "pulls") return <PullsFolderTile {...props} />;
   return <RunsFolderTile {...props} />;
 }
 
@@ -83,7 +83,7 @@ function PullsFolderTile({ pin, folder, lifted, hidden, drag }: TileProps) {
                 />
               }
             >
-              <LiveIcon live={folder.live!} />
+              <LiveIcon live={folder.live} />
               {tileCount && <span ref={popIn} className="sidebar-tile-count">{tileCount}</span>}
             </TooltipTrigger>
             <TooltipContent side="bottom">{folder.name}</TooltipContent>
@@ -176,7 +176,7 @@ function RunsFolderTile({ pin, folder, lifted, hidden, drag, rows, row }: TilePr
                 />
               }
             >
-              <LiveIcon live={folder.live!} />
+              <LiveIcon live={folder.live} />
               {count > 0 && <span ref={popIn} className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
             </TooltipTrigger>
             <TooltipContent side="bottom">{folder.name}</TooltipContent>

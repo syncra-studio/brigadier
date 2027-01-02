@@ -196,6 +196,7 @@ pub use out::{heard, mask_json};
 pub use relay::mockup::Watch as MockupWatch;
 pub use settings::choices as setting_choices;
 pub use side::kept as side_kept;
+pub use spaces::NO_PLAIN;
 use start::start;
 pub use start::sweep_warm;
 pub use switching::{retryable, switch_settings, wants};

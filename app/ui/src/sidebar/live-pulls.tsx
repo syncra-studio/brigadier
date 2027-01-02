@@ -286,7 +286,7 @@ function PullFacts({ id, pull, pr, urls, place, again, close, onPicked }: { id: 
 
 /** Promotes the space's auto Pull requests folder into a kept folder (preserving its filters) so it can live in Favorites. */
 export async function materializeAutoPulls(space: string, prefs: PullFolderPrefs, id = newFolderId()): Promise<string | null> {
-  const ok = await newFolder({ space, project: null, parent: null, place: Date.now() }, [], { id, name: "Pull requests", live: { kind: "pulls" }, prefs });
+  const ok = await newFolder({ space, project: null, place: Date.now() }, { id, name: "Pull requests", live: { kind: "pulls" }, prefs });
   return ok ? id : null;
 }
 
@@ -324,14 +324,14 @@ export function useKeptPulls(id: string, space: string, name: string, on: boolea
 export function SessionPullsFolder({ space, here }: { space: string; here: boolean }) {
   const { folders, list } = useSpaces();
   const own = list.find((one) => one.id === space);
-  const on = Boolean(useSettings().value?.live_pr_folders) && !own?.hidden_live?.includes("pulls") && !folders.some((each) => each.live?.kind === "pulls" && each.space === space);
+  const on = Boolean(useSettings().value?.live_pr_folders) && !own?.hidden_live?.includes("pulls") && !folders.some((each) => each.live.kind === "pulls" && each.space === space);
   const read = usePulls(space, space, on, here);
   // Empty, it goes; not from under its open filters. The space's Live folder menu has them once it's gone.
   const filtering = useFiltering(space);
   const onDragStart = (event: DragEvent) => {
     const id = newFolderId();
     event.dataTransfer.setData(FOLDER_DRAG, id);
-    Object.assign(heldFolder, { id, space, project: null, parent: null, place: Date.now(), pinned: false, autoSpace: space });
+    Object.assign(heldFolder, { id, space, project: null, pinned: false, autoSpace: space });
   };
   return (
     <AutoFolder

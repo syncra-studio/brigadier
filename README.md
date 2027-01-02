@@ -78,7 +78,7 @@ We also timed the apps themselves on Windows, five times each. One rival app ope
 
 **An app you'll want to live in**
 
-- **Spaces.** Give work and side projects a space each, with its own icon and a colour that tints the whole window. Swipe between them, and sort chats into nested folders.
+- **Spaces.** Give work and side projects a space each, with its own icon and a colour that tints the whole window. Swipe between them.
 - **Designs before code.** Ask for mockups and see them in the chat. Open them live side by side, comment on one, then press Build.
 - **Answers you can use.** Agents build charts, tables, forms and small working tools in the chat, on the spot. When a job needs a sign-in or a setting, a card sets it up there.
 - **Schedules.** Have a chat run every hour, every weekday or once a month, and read what it found.

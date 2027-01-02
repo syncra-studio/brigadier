@@ -1,5 +1,5 @@
-//! Spaces and folders (app/shared/spaces.ts): the spaces the user made, each holding projects and
-//! chats, loose ones (in no project) too, and folders of chats inside them, kept in `spaces.json`.
+//! Spaces and live folders (app/shared/spaces.ts): the spaces the user made, each holding projects
+//! and chats, loose ones (in no project) too, and the folders that fill themselves, in `spaces.json`.
 //! Rust alone decides what is where; the daemon sends it with the lists, rows and projects marked.
 
 use crate::projects::{self, Roots};
@@ -69,8 +69,8 @@ pub enum View {
     Projects,
 }
 
-/// A folder of chats, inside `parent` or at the top of its space: of any of the space's chats
-/// (`project` None), or tied to one project, its chats only; `place` sorts it among its siblings.
+/// A live folder at the top of its space: of any of the space's chats (`project` None), or tied to
+/// one project, its chats only; `place` sorts it among the others.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Folder {
     pub id: String,
@@ -79,17 +79,14 @@ pub struct Folder {
     #[serde(default)]
     pub project: Option<String>,
     #[serde(default)]
-    pub parent: Option<String>,
-    #[serde(default)]
     pub place: u64,
     #[serde(default = "open")]
     pub open: bool,
     /// When it was pinned, its order among its space's pinned (high first); none: not pinned.
     #[serde(default)]
     pub pinned: Option<u64>,
-    /// What fills it, when it fills itself; nothing else goes in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub live: Option<Live>,
+    /// What fills it; nothing else goes in.
+    pub live: Live,
 }
 
 /// A live folder's filling: a schedule's runs, Rust putting each new one in; or its space's pull
@@ -112,8 +109,6 @@ pub struct Spot {
     #[serde(default)]
     pub project: Option<String>,
     #[serde(default)]
-    pub parent: Option<String>,
-    #[serde(default)]
     pub place: u64,
 }
 
@@ -130,7 +125,7 @@ pub struct Saved {
     pub folded: BTreeSet<String>,
     /// Each loose chat's space, as `projects`.
     pub chats: BTreeMap<String, String>,
-    /// The folder each chat is in.
+    /// The live folder each chat is in.
     pub within: BTreeMap<String, String>,
     /// What each pull requests folder lists, by its id or its space's.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -181,15 +176,39 @@ pub fn err<T>(message: impl Into<String>) -> io::Result<T> {
 
 /// The records as kept; none yet: Default alone.
 pub fn read(data: &Path) -> io::Result<Saved> {
-    let mut saved: Saved = match fs::read(data.join(FILE)) {
+    load(data).map(|(saved, _)| saved)
+}
+
+/// The records, and whether the folders in the file are still as an older build kept them.
+fn load(data: &Path) -> io::Result<(Saved, bool)> {
+    let mut kept: Value = match fs::read(data.join(FILE)) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Saved::default(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Value::Object(Default::default()),
         Err(e) => return Err(e),
     };
+    let old = kept.get_mut("folders").is_some_and(only_live);
+    let mut saved: Saved = serde_json::from_value(kept)?;
     if saved.spaces.is_empty() {
         saved.spaces.push(main_space());
     }
-    Ok(saved)
+    Ok((saved, old))
+}
+
+/// Drops the folders the user once filled by hand, and any that can't be read; a live one inside
+/// another is at the top of its space. Whether that changed anything.
+fn only_live(folders: &mut Value) -> bool {
+    let was = folders.take();
+    let mut left = was.as_array().cloned().unwrap_or_default();
+    left.retain(|f| serde_json::from_value::<Folder>(f.clone()).is_ok());
+    for f in left.iter_mut().filter_map(Value::as_object_mut) {
+        let inside = f.remove("parent").is_some_and(|p| !p.is_null());
+        // A pull requests folder took the project of the one it was in.
+        if inside && f["live"]["kind"] == "pulls" {
+            f.remove("project");
+        }
+    }
+    *folders = left.into();
+    *folders != was
 }
 
 /// Changes the records under `spaces.lock`, so the CLI and the daemon never lose each other's
@@ -197,11 +216,11 @@ pub fn read(data: &Path) -> io::Result<Saved> {
 /// anything, with the next rev.
 pub fn change(data: &Path, f: impl FnOnce(&mut Saved) -> io::Result<()>) -> io::Result<Saved> {
     let _lock = projects::lock(data, "spaces.lock")?;
-    let mut saved = read(data)?;
+    let (mut saved, old) = load(data)?;
     let before = saved.clone();
     f(&mut saved)?;
     tidy(data, &mut saved);
-    if saved != before || !data.join(FILE).exists() {
+    if old || saved != before || !data.join(FILE).exists() {
         saved.rev = before.rev + 1;
         write_atomic(&data.join(FILE), &serde_json::to_vec_pretty(&saved)?)?;
     }
@@ -248,6 +267,11 @@ impl Saved {
         }
     }
 
+    /// The folder keeping a schedule's runs.
+    fn runs_folder(&self, of: &str) -> Option<&Folder> {
+        (self.folders.iter()).find(|f| matches!(&f.live, Live::Runs { schedule } if schedule == of))
+    }
+
     /// Whether a chat may be in a folder: one of its space's, and where the folder is tied to a
     /// project, that project's.
     pub fn reaches(&self, f: &Folder, id: &str, project: Option<&str>) -> bool {
@@ -261,41 +285,8 @@ impl Saved {
         (!archived && self.reaches(f, id, project)).then_some(f.id.as_str())
     }
 
-    /// The folders inside `id`, at any depth.
-    pub fn below(&self, id: &str) -> Vec<String> {
-        let mut found: Vec<String> = vec![];
-        let mut next = vec![id.to_string()];
-        while let Some(at) = next.pop() {
-            for f in self
-                .folders
-                .iter()
-                .filter(|f| f.parent.as_deref() == Some(&at))
-            {
-                if !found.contains(&f.id) && f.id != id {
-                    found.push(f.id.clone());
-                    next.push(f.id.clone());
-                }
-            }
-        }
-        found
-    }
-
-    /// Checks where a folder would go, its space and project taken from its parent's when it has
-    /// one, as a folder sits with its parent.
-    pub fn spot(&self, spot: Spot) -> io::Result<Spot> {
-        if let Some(parent) = &spot.parent {
-            let Some(p) = self.folder(parent) else {
-                return err(format!("no folder {parent}"));
-            };
-            if p.live.is_some() {
-                return err("A live folder fills itself.");
-            }
-            return Ok(Spot {
-                space: p.space.clone(),
-                project: p.project.clone(),
-                ..spot
-            });
-        }
+    /// Checks where a folder would go.
+    pub fn check_spot(&self, spot: &Spot) -> io::Result<()> {
         if !self.has(&spot.space) {
             return err(format!("no space {}", spot.space));
         }
@@ -304,7 +295,7 @@ impl Saved {
         {
             return err("That project is in another space.");
         }
-        Ok(spot)
+        Ok(())
     }
 
     /// The row as sent: the space it shows in, and the folder it's in there.
@@ -341,24 +332,19 @@ pub fn project_of(
     }
 }
 
-/// What every change ends with: a project's folders follow it, a folder whose parent or space
-/// went is put at its space's top or in the first space, and a chat gone, or out of its folder's
-/// reach, leaves it.
+/// What every change ends with: a project's folders follow it, a folder whose space went is put in
+/// the first space, and a chat gone, or out of its folder's reach, leaves it.
 fn tidy(data: &Path, saved: &mut Saved) {
     let first = saved.first().to_string();
     let homes: Vec<Option<String>> = (saved.folders.iter())
         .map(|f| f.project.as_ref().map(|p| saved.of_project(p).to_string()))
         .collect();
-    let ids: Vec<String> = saved.folders.iter().map(|f| f.id.clone()).collect();
     let spaces: Vec<String> = saved.spaces.iter().map(|s| s.id.clone()).collect();
     for (f, home) in saved.folders.iter_mut().zip(homes) {
         if let Some(home) = home {
             f.space = home;
         } else if !spaces.contains(&f.space) {
             f.space = first.clone();
-        }
-        if f.parent.as_ref().is_some_and(|p| !ids.contains(p)) {
-            f.parent = None;
         }
     }
     saved.tidy_pulls();
@@ -369,7 +355,16 @@ fn tidy(data: &Path, saved: &mut Saved) {
     let mut roots = Roots::default();
     saved.tidy_splits(data, &list, &mut roots);
     let members: Vec<(String, String)> = saved.within.clone().into_iter().collect();
-    for (chat, folder) in members {
+    for (chat, mut folder) in members {
+        // Its folder was the user's own: a schedule's run is back in the one keeping its runs.
+        if saved.folder(&folder).is_none()
+            && let Ok(spec) = crate::load(data, &chat)
+            && let Some(schedule) = spec.opts.get("schedule")
+            && let Some(home) = saved.runs_folder(schedule)
+        {
+            folder = home.id.clone();
+            saved.within.insert(chat.clone(), folder.clone());
+        }
         let keep = match saved.folder(&folder) {
             None => false,
             Some(f) => match project_of(data, &chat, &list, &mut roots) {
@@ -420,12 +415,9 @@ pub fn begin(data: &Path, id: &str, space: Option<&str>) -> io::Result<()> {
 
 /// A schedule's new run goes in the folder keeping its runs, a loose one to that folder's space.
 pub fn land(data: &Path, chat: &str, schedule: &str) -> io::Result<()> {
-    let live = Some(Live::Runs {
-        schedule: schedule.into(),
-    });
     let loose = crate::load(data, chat)?.project.is_none();
     change(data, |s| {
-        if let Some(f) = s.folders.iter().find(|f| f.live == live).cloned() {
+        if let Some(f) = s.runs_folder(schedule).cloned() {
             if loose {
                 s.chats.insert(chat.into(), f.space);
             }

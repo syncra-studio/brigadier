@@ -57,7 +57,7 @@ function ScheduleItems({ schedule, latest }: { schedule: Schedule; latest?: Row 
 /** A schedule's kept runs folder, as `useLive` takes it: its chats, and quiet lines for runs that started none, newest first. */
 export function useKeptRuns(folder: Folder, rows: SessionRow[], row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode, depth: number) {
   const { schedules } = useScheduled();
-  if (folder.live?.kind !== "runs") return null;
+  if (folder.live.kind !== "runs") return null;
   const id = folder.live.schedule;
   const schedule = schedules?.find((each) => each.id === id);
   // Short ("Skipped") with the reason on resting; a late one's chat says enough.
@@ -67,7 +67,7 @@ export function useKeptRuns(folder: Folder, rows: SessionRow[], row: (each: Sess
   });
   const items = [...lines, ...rows.map((each) => ({ at: placeOf(each), node: row(each, folder.project === null, depth) }))].sort((a, b) => b.at - a.at).map((each) => each.node);
   const latest = rows.toSorted((a, b) => b.sent - a.sent)[0] as Row | undefined;
-  return { count: rows.length, tip: schedule && nextWords(schedule), items, menu: schedule && <ScheduleItems schedule={schedule} latest={latest} />, mark: null, gone: "The schedule stays, and its chats go up a level." };
+  return { count: rows.length, tip: schedule && nextWords(schedule), items, menu: schedule && <ScheduleItems schedule={schedule} latest={latest} />, mark: null, gone: "The schedule stays, and its chats are still in it." };
 }
 
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));

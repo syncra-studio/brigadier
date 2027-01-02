@@ -174,12 +174,9 @@ pub(super) fn space_or_folder(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
             }
         }
         ("space", "fold") if n == 4 && matches!(a(3)?, "on" | "off") => cx.project(a(2)?)?,
-        ("folder", "add") if n >= 3 => {
-            safe_json(a(2)?)?;
-            for id in rest(3) {
-                cx.visible(id)?;
-            }
-        }
+        ("folder", "add") if n == 3 => drop(safe_json(a(2)?)?),
+        // An older app still fills its folders by hand.
+        ("folder", "add" | "put") => return Err(brigadier::NO_PLAIN),
         ("folder", "edit" | "move") if n == 4 => {
             plain(a(2)?)?;
             safe_json(a(3)?)?;
@@ -222,14 +219,6 @@ pub(super) fn space_or_folder(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
             }
         }
         ("folder", "delete") if n == 3 => plain(a(2)?)?,
-        ("folder", "put") if n >= 4 => {
-            if a(2)? != "--out" {
-                plain(a(2)?)?;
-            }
-            for id in rest(3) {
-                cx.visible(id)?;
-            }
-        }
         _ => return Err(REFUSED),
     }
     Ok(())

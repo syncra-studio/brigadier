@@ -6,7 +6,7 @@ import { featureId, features } from "../../../shared/board";
 import { openDevices } from "../device/views";
 import { openFeedback } from "../feedback/state";
 import { spaceProject } from "../home/start";
-import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Tasks, Undo, Unpin, X } from "../icons";
+import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, Folder, FolderOpen, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Tasks, Undo, Unpin, X } from "../icons";
 import { Mic } from "../icons/browser";
 import { SquarePlus } from "../icons/note";
 import { useWholeBoard } from "../mockup/board";
@@ -24,7 +24,6 @@ import { useOpens } from "../shell/project-tabs";
 import { toggleSummary } from "../shell/summary-pane";
 import { CHAT, chatInFront, closeTab, currentOwner, HOME, openTab, PAGES, TAB_KINDS, tabsOf } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
-import { askFolder } from "../sidebar/actions";
 import { activeSpace } from "../sidebar/active";
 import { pinCommands, runPinCommand } from "../sidebar/pins";
 import { newSpace, spaceStep, useSpaces } from "../sidebar/spaces";
@@ -114,7 +113,6 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     press("forward", "Forward", <ArrowRight />),
     press("sidebar", "Toggle sidebar", <Sidebar />, "show hide left"),
     press("focus-sidebar", "Go to the sidebar", <Sidebar />, "focus keyboard"),
-    { id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) },
     // Not while Settings' list covers the chats: its key does nothing there.
     ...(listedAt(hash) !== null ? [] : [press("clear", "Clear finished chats", <ArrowDown />, "archive space")]),
     { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },

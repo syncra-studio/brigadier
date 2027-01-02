@@ -18,43 +18,12 @@ export const placeOf = (row: Pick<SideRow, "placed" | "sent">) => row.placed ?? 
 export const byLastSend = <R extends Pick<SideRow, "id" | "placed" | "sent">>(a: R, b: R) => placeOf(b) - placeOf(a) || b.id.localeCompare(a.id);
 export const byPin = <R extends Pick<SideRow, "id" | "placed" | "sent" | "pinned">>(a: R, b: R) => b.pinned! - a.pinned! || byLastSend(a, b);
 
-/** A list's chat, or a folder with what's in it (`rows`: every chat inside, however deep). */
-export type Entry<R> = { row: R; folder?: undefined } | { folder: Folder; entries: Entry<R>[]; rows: R[]; row?: undefined };
-export type FolderEntry<R> = Extract<Entry<R>, { folder: Folder }>;
+/** A folder with the chats in it. */
+export type FolderEntry<R> = { folder: Folder; rows: R[] };
 
-const keyOf = <R extends SideRow>(entry: Entry<R>) => (entry.folder ? entry.folder.place : placeOf(entry.row));
-const deep = <R>(entries: Entry<R>[]): R[] => entries.flatMap((each) => (each.folder ? each.rows : [each.row]));
-
-/** A space's `rows` in its `folders`, nested, each level newest first; at the top, the folders and the rows in none. */
-export function nest<R extends SideRow>(rows: R[], folders: Folder[], within: (row: R) => string | null): Entry<R>[] {
-  const ids = new Set(folders.map((each) => each.id));
-  const at = (id: string | null | undefined) => (id && ids.has(id) ? id : null);
-  const level = (parent: string | null): Entry<R>[] =>
-    [
-      ...folders.filter((each) => at(each.parent) === parent).map((folder): Entry<R> => {
-        const entries = level(folder.id);
-        return { folder, entries, rows: deep(entries).sort(byLastSend) };
-      }),
-      ...rows.filter((row) => at(within(row)) === parent).map((row): Entry<R> => ({ row })),
-    ].sort((a, b) => keyOf(b) - keyOf(a));
-  return level(null);
-}
-
-/** `entries` without their pinned folders, however deep: those go to `out`, for the pinned section. */
-export function pluck<R extends SideRow>(entries: Entry<R>[], out: FolderEntry<R>[]): Entry<R>[] {
-  return entries.flatMap((each): Entry<R>[] => {
-    if (!each.folder) return [each];
-    const inner = pluck(each.entries, out);
-    const kept = { ...each, entries: inner, rows: deep(inner).sort(byLastSend) };
-    if (!each.folder.pinned) return [kept];
-    out.push(kept);
-    return [];
-  });
-}
-
-/** The chats showing, top to bottom: an open folder's, and of a closed one only the open chat. */
-export const visible = <R extends SideRow>(entries: Entry<R>[], active: string | null): R[] =>
-  entries.flatMap((each) => (!each.folder ? [each.row] : each.folder.open ? visible(each.entries, active) : each.rows.filter((row) => row.id === active)));
+/** The folders' chats showing, top to bottom: an open one's, and of a closed one only the open chat. */
+export const visible = <R extends SideRow>(entries: FolderEntry<R>[], active: string | null): R[] =>
+  entries.flatMap(({ folder, rows }) => (folder.open ? rows : rows.filter((row) => row.id === active)));
 
 /** What's hidden in a closed folder or group, rolled into one mark: the first that needs you, failed, runs or is new. */
 export function rolledMark<R extends Pick<SideRow, "id" | "mark">>(rows: readonly R[], active: string | null): { top: R; hidden: number } | null {
@@ -104,18 +73,17 @@ export function lay<R extends SideRow, P extends SideProject>(each: Slide<R, P>,
   // A snoozed chat waits in Snoozed, the soonest back first; a pinned one stays pinned.
   const snoozed = unpinned.filter((row) => row.snoozed).sort((a, b) => a.snoozed! - b.snoozed!);
   const rest = unpinned.filter((row) => !row.snoozed);
-  // Every folder stands at the space's top, a pinned one, however deep, among the pinned; what's below has the chats in none.
-  const own = seen.folders.filter((folder) => ownedBy(each, folder));
-  const pinnedFolders: FolderEntry<R>[] = [];
-  const top = pluck(nest(rest, own, seen.within), pinnedFolders);
-  const folders = top.flatMap((entry) => (entry.folder ? [entry] : []));
-  const outside = top.flatMap((entry) => (entry.folder ? [] : [entry.row]));
+  // Every folder stands at the space's top, a pinned one among the pinned; what's below has the chats in none.
+  const own = seen.folders.filter((folder) => ownedBy(each, folder)).sort((a, b) => b.place - a.place);
+  const entries = own.map((folder): FolderEntry<R> => ({ folder, rows: rest.filter((row) => seen.within(row) === folder.id) }));
+  const folders = entries.filter(({ folder }) => !folder.pinned);
+  const outside = rest.filter((row) => !own.some((folder) => folder.id === seen.within(row)));
   const group = (key: string, project: P | null, open: boolean) => layGroup(key, project, outside.filter((row) => row.project === (project?.id ?? null)), open, active, more);
   const projects = (each.projects ?? []).map((project) => group(project.id, project, !seen.folded(project)));
   const pinned: Pinned<R, P>[] = [
     ...sorted.filter((row) => row.pinned).map((row) => ({ id: row.id, key: row.pinned!, row })),
     ...projects.filter((laid) => laid.project!.pinned).map((laid) => ({ id: laid.key, key: laid.project!.pinned!, group: laid })),
-    ...pinnedFolders.map((folder) => ({ id: folder.folder.id, key: folder.folder.pinned!, folder })),
+    ...entries.filter(({ folder }) => folder.pinned).map((entry) => ({ id: entry.folder.id, key: entry.folder.pinned!, folder: entry })),
   ].sort((a, b) => b.key - a.key);
   const first = pinned.flatMap((item) => ("row" in item ? [item.row] : "group" in item ? item.group.shown : visible([item.folder], active)));
   const loose = group(`chats:${each.id}`, null, !each.space?.folded);
