@@ -14,7 +14,7 @@ mod note;
 mod now;
 pub(crate) mod open;
 mod pointers;
-mod records;
+pub(crate) mod records;
 mod repos;
 pub use now::now;
 pub use open::{Standing, ended_with_left, settled, workers};
@@ -54,7 +54,7 @@ struct Past {
     step_by_id: std::collections::HashMap<String, usize>,
     /// Subagents with no end yet, by tool id.
     agents: std::collections::BTreeSet<String>,
-    /// What the newest fresh start stopped, as its input recorded it, and the entries before it.
+    /// What the newest fresh start stopped, as its stop or input recorded it, and the entries before it.
     stopped: (Vec<String>, usize),
     /// Worker titles recorded on worker-start notes, by worker id.
     worker_titles: std::collections::HashMap<String, String>,
@@ -85,11 +85,17 @@ fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
     // A fork's past first, under its `i<n>` references, then its own log.
     archive::each(dir, |item, at| {
         let cid = item["cid"].as_str().unwrap_or("");
-        // One sent again counts too: its first try already stopped them.
-        if item["kind"] == "input" && item["switch"]["fresh"] == true && !at.starts_with('i') {
-            let list = item["switch"]["stopped"].as_array().into_iter().flatten();
-            let list = list.filter_map(|s| s.as_str().map(String::from)).collect();
-            p.stopped = (list, p.entries.len());
+        // One sent again counts too: its first try already stopped them. So does a hand-off's stop
+        // whose new agent never started.
+        let ended = match item["kind"].as_str() {
+            Some("input") if item["switch"]["fresh"] == true => &item["switch"]["stopped"],
+            Some("stopped") => &item["stopped"],
+            _ => &serde_json::Value::Null,
+        };
+        if let Some(list) = ended.as_array().filter(|_| !at.starts_with('i')) {
+            let list = list.iter().filter_map(|s| s.as_str().map(String::from));
+            p.stopped = (list.collect(), p.entries.len());
+            p.agents.clear();
         }
         if item["kind"] == "input"
             && (withdrawn.cids.contains(cid) || skip_cid.is_some_and(|s| s == cid))
@@ -340,7 +346,7 @@ pub fn build(
                 "brigadier handoff: couldn't build now page for {}: {e}",
                 spec.id
             );
-            let none = skeleton::Inlined::None;
+            let none = skeleton::Inlined::None("");
             let text = skeleton::start(spec, why, from, pending, ahead, was, none);
             (text, Value::Null)
         }

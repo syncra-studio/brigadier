@@ -140,7 +140,7 @@ impl Norm {
                 }
                 emit(
                     self,
-                    json!({"kind": "stopped", "by": c["by"], "from": c["from"]}),
+                    json!({"kind": "stopped", "by": c["by"], "from": c["from"], "stopped": c["stopped"]}),
                 );
             }
             log::NOTE => {

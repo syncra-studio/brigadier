@@ -142,6 +142,20 @@ fn check_dir_readable(path: &Path, label: &str) -> Option<String> {
     }
 }
 
+/// What a start stopped, told to its agent; empty for nothing.
+pub(in crate::handoff) fn stopped_line(stopped: &Value) -> String {
+    let list: Vec<&str> = (stopped.as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    if list.is_empty() {
+        return String::new();
+    }
+    format!(
+        "- Stopped when you took over; restart what's still needed: {}\n",
+        list.join("; ")
+    )
+}
+
 /// `ending`: a fresh conversation is about to take over, which stops what the old agent still runs.
 pub(super) fn render_running(spec: &Spec, f: &Fold, p: &Past, ending: bool) -> (String, Value) {
     let mut out = String::from("Running & waiting:\n");
@@ -198,12 +212,8 @@ pub(super) fn render_running(spec: &Spec, f: &Fold, p: &Past, ending: bool) -> (
         stopped.extend(ended.iter().map(line));
         stopped.extend(subs.drain(..).map(|s| format!("subagent \"{s}\"")));
     }
-    if !stopped.is_empty() {
-        out += &format!(
-            "- Stopped when you took over; restart what's still needed: {}\n",
-            stopped.join("; ")
-        );
-    }
+    let stopped = json!(stopped);
+    out += &stopped_line(&stopped);
     if subs.is_empty() {
         none_list.push("subagents");
     } else {

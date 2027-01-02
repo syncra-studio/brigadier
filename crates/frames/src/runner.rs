@@ -200,6 +200,7 @@ impl Runner {
                 req["by"].as_str().unwrap_or("user"),
                 req["from"].as_str(),
                 req["grace_ms"].as_u64().unwrap_or(2000),
+                &Value::Null,
             ),
             "note" => self.noted(req),
             other => fail(format!("unknown op {other:?}")),

@@ -59,9 +59,11 @@ pub fn list(dir: &Path) -> Vec<Line> {
 
 /// The user's newest message in session `me`, an answer to a card included, as `<session>#<n>`.
 pub fn newest(dir: &Path, me: &str) -> Option<String> {
+    let withdrawn = crate::handoff::records::withdrawn(dir).ok()?;
     let mut found = None;
     let _ = crate::archive::each(dir, |item, at| {
         if item["kind"] == "input"
+            && !withdrawn.ats.contains(&at)
             && let Some(e) = crate::archive::entry(dir, item, at)
             && e.from == "user"
             && e.who.is_empty()

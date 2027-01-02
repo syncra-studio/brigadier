@@ -46,8 +46,9 @@ fn reason(why: &str, from: &str, ahead: bool) -> String {
 
 /// How much of `brigadier now` is inlined into the starting text.
 pub(super) enum Inlined<'a> {
-    /// None (render failed, or nothing of it fit): ask the agent to run `brigadier now` first.
-    None,
+    /// None (render failed, or nothing of it fit): ask the agent to run `brigadier now` first,
+    /// after the line of what this start stopped, which that page leaves out.
+    None(&'a str),
     /// The whole unpaginated page is below: no need to run `brigadier now` first.
     Whole(&'a str),
     /// Page 1 of `total` is below: run `brigadier now --page 2` first for the rest.
@@ -101,9 +102,9 @@ pub(super) fn start(
                 "\n(Page 1 of {total} ends here; run `brigadier now --page 2` to read the rest.)\n"
             );
         }
-        Inlined::None => {
+        Inlined::None(stopped) => {
             out += &format!(
-                "\nBefore anything else, run `brigadier now` — it holds where this session stands right now, the user's decisions, rules, answers and kept lines, your open to-dos, recent talk, and the last steps.\n\
+                "\n{stopped}Before anything else, run `brigadier now` — it holds where this session stands right now, the user's decisions, rules, answers and kept lines, your open to-dos, recent talk, and the last steps.\n\
                  {search_lines}\
                  Then carry on with the next step, as the same agent would have.\n"
             );
@@ -170,7 +171,8 @@ pub(super) fn fit_page(
     let ends: Vec<usize> = full.match_indices('\n').map(|(i, _)| i + 1).collect();
     let n = ends.partition_point(|&at| at < full.len() && fits(&first(at).1));
     if n == 0 {
-        return Ok((text(Inlined::None), stopped));
+        let line = super::now::stopped_line(&stopped);
+        return Ok((text(Inlined::None(&line)), stopped));
     }
     let (body, seed, mut pages) = first(ends[n - 1]);
     pages.insert(0, body.into());

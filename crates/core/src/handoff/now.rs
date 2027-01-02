@@ -15,6 +15,7 @@ mod state;
 mod status;
 pub(super) mod steps;
 mod talk;
+pub(super) use state::stopped_line;
 pub(super) use talk::{add_banners, save_cached_pages, split_pages};
 
 use self::status::{
@@ -221,7 +222,7 @@ fn render_full(
         {
             let shown = match e.text.trim().chars().count() > cap {
                 true => format!(
-                    "over {cap} characters, so cut in Recent talk below; whole: `brigadier read {id}#{}`",
+                    "over {cap} characters, so cut in Recent talk below; whole: `brigadier read {id}#{} --raw`",
                     e.at
                 ),
                 false => "shown whole in Recent talk below".into(),
