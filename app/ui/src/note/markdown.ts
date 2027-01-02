@@ -112,6 +112,9 @@ const UNDERLINE: TextMatchTransformer = {
   type: "text-match",
 };
 
+/** A quote's blank line loads as a bare `>`: Lexical trims the space its own QUOTE asks for. */
+const PAGE_QUOTE: ElementTransformer = { ...QUOTE, regExp: /^>(?:\s|$)/ };
+
 /** Links that never steal `[alt](url)` from external Markdown images `![alt](https://...)`. */
 const SAFE_LINK: TextMatchTransformer = {
   ...LINK,
@@ -258,7 +261,7 @@ const TABLE: MultilineElementTransformer = {
 
 /** Order matters: a checklist item before a bulleted one, the longer emphasis markers first. */
 export const PAGE_TRANSFORMERS: Transformer[] = [
-  HEADING, QUOTE, CHECK_LIST, UNORDERED_LIST, ORDERED_LIST, DIVIDER,
+  HEADING, PAGE_QUOTE, CHECK_LIST, UNORDERED_LIST, ORDERED_LIST, DIVIDER,
   CODE, TABLE,
   INLINE_CODE, BOLD_ITALIC_STAR, BOLD_ITALIC_UNDERSCORE, BOLD_STAR, BOLD_UNDERSCORE,
   ITALIC_STAR, ITALIC_UNDERSCORE, STRIKETHROUGH,
