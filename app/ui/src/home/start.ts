@@ -14,6 +14,7 @@ import { keepDraft as keepSpace } from "../sidebar/spaces";
 import { store } from "../onboarding/api";
 import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
+import type { Session } from "../thread/item";
 import { begun } from "../../../shared/rows";
 import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
@@ -400,6 +401,10 @@ export function discard(id: string): void {
   })();
 }
 
+/** The open thread has the start: its message's turn, or the line a fork opens with. */
+export const begunIn = (session: Session | null, entry: Starting): boolean =>
+  Boolean(session?.items.length && (entry.fork ? session.id === entry.id && session.items.some((item) => item.kind === "forked") : session.turns.some((turn) => turn.id === entry.cid)));
+
 const NOOP = () => () => {}, NO_TURN = () => false;
 /** Rust's rows with each start Rust has no row for yet [D30]; reopens the open thread when Rust's row arrives. */
 export function useStartingRows(open: string | null): Row[] | undefined {
@@ -409,7 +414,7 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   const openPending = open ? pending.get(open) : undefined;
   const watchOpen = openPending?.outcome === "delivered";
   // Subscribe to the live thread only while the open session is still starting, returning a boolean so streaming never re-renders App.
-  const openHasTurn = useSyncExternalStore(watchOpen ? threadSource.subscribe : NOOP, watchOpen ? () => { const s = threadSource.get(); return Boolean(s?.items.length && s.turns.some((turn) => turn.id === openPending.cid)); } : NO_TURN);
+  const openHasTurn = useSyncExternalStore(watchOpen ? threadSource.subscribe : NOOP, watchOpen ? () => begunIn(threadSource.get(), openPending) : NO_TURN);
   useEffect(() => { if (daemon) for (const entry of pending.values()) if (entry.unknown && !entry.asking) retry(entry.id); }, [daemon]);
   // Every Home draft's starts, once read: after a reload, its rows come from Rust's book and the app's copies [C65].
   const keys = [HOME_DRAFT, ...(projects ?? []).map((each) => keyOf(each.id))].join("\n");

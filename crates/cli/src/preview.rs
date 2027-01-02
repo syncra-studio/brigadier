@@ -187,14 +187,10 @@ pub(crate) fn hold_in(
         (true, Some(p)) if has("--restart") => p.command.clone(),
         _ => command,
     };
-    // A device run past `brigadier sim`, while Simulators is on.
-    let sims = dir
-        .parent()
-        .and_then(Path::parent)
-        .is_none_or(crate::mods::simulators_on);
+    // It runs outside the agent's shell, so its guards are asked here.
+    let root = dir.parent().and_then(Path::parent).unwrap_or(dir);
     if !has("--stop")
-        && sims
-        && let Some(why) = core::adapters::guard::device::refused(&command, Some(dir))
+        && let Some(why) = core::adapters::guard::shell::refused(&command, root, Some(dir))
     {
         return Err(io::Error::other(why));
     }

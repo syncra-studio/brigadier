@@ -305,8 +305,8 @@ impl Thread {
             self.items[at]["turnId"] = "".into();
             self.changed_items.insert(at);
         }
-        // An agent's or login's switch waits for the next input and runs on till the new one's
-        // first output, a model's for the next turn [D229; session-design-research D98, D99].
+        // An agent's or login's switch waits for the input that makes it and runs on till the new
+        // one's first output, a model's for the next turn [D229; session-design-research D98].
         let waits = |at: &usize| self.items[*at]["kind"] == "line" || self.fold.picked.is_some();
         let picked = self.pick_row.filter(|at| !cut && !waits(at));
         for at in self.switching.take().into_iter().chain(picked) {

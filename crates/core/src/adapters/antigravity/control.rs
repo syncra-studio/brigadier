@@ -1,21 +1,17 @@
 //! Antigravity CLI launch config, stdin commands for its ACP helper, and skills.
 
-use super::super::{Delivery, base_env, cli_home, denied, files, stopped};
+use super::super::setup::set_env;
+use super::super::{Adapter, Delivery, base_env, cli_home, denied, files, own_home, stopped};
 use crate::Run;
-use brigadier_frames::system::{home_path, s};
+use brigadier_frames::system::s;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// Environment for `agy acp`: disables background self-update, and keeps extra Brigadier accounts
 /// strictly in file-backed storage under `GEMINI_HOME` so they don't collide with the OS keyring
-/// or inherit the host shell's `GEMINI_API_KEY`.
+/// or take the terminal's `GEMINI_API_KEY`.
 pub fn env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
-    let keys: Vec<String> = if spec.account.is_some() {
-        vec!["GEMINI_HOME".into()]
-    } else {
-        vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
-    };
-    let mut env = base_env(spec, exe, &keys);
+    let mut env = base_env(spec, exe, &super::Antigravity.login_keys(spec));
     set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     // Its own compaction no later than ours, in tokens [D31].
     let cap = crate::rebirth::net(spec, "antigravity").to_string();
@@ -48,8 +44,13 @@ pub fn usage_env(spec: &Run, exe: &Path) -> Vec<(String, String)> {
         if let Some(parent) = dst.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Some(src) = token {
-            let _ = std::fs::copy(&src, &dst);
+        if let Some(new) = token.and_then(|src| std::fs::read(src).ok()) {
+            // Whole or not at all: another `agy` may be reading it.
+            if std::fs::read(&dst).ok().as_ref() != Some(&new) {
+                let id = brigadier_frames::system::uuid();
+                let tmp = dst.with_file_name(format!(".{id}.tmp"));
+                let _ = brigadier_frames::atomic::write_atomic_private(&dst, &tmp, &new);
+            }
         } else {
             let _ = std::fs::remove_file(&dst);
         }
@@ -71,14 +72,6 @@ pub(super) fn own(home: &Path, name: &str) -> Option<PathBuf> {
 
 fn has_env(env: &[(String, String)], key: &str) -> bool {
     env.iter().any(|(k, _)| k.eq_ignore_ascii_case(key))
-}
-
-fn set_env(env: &mut Vec<(String, String)>, key: &str, val: &str) {
-    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
-        *v = val.into();
-    } else {
-        env.push((key.into(), val.into()));
-    }
 }
 
 #[cfg(target_os = "linux")]
@@ -115,7 +108,7 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
     let tools = !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed");
     let standing = if tools {
         // Its own advice is to ask yes/no in plain text, so its question tool is named.
-        let ask = include_str!("../../standing/antigravity-ask.txt");
+        let ask = include_str!("ask.txt");
         let extra = format!("{}\n\n{ask}\n\n{UNBOXED}", rule_files(spec));
         // It loads the ones in the project's folders itself, and no flag stops it.
         let cwd = Path::new(&spec.cwd);
@@ -133,7 +126,7 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
         "dir": spec.dir.display().to_string(),
         "level": spec.level.as_deref().unwrap_or("ask"),
         "sealed": spec.opts.contains_key("sealed"),
-        // None here: `brigadier mcp` reaches them, and its own folder names the rest (`servers::direct`).
+        // None: `brigadier mcp` reaches them.
         "mcpServers": [],
     });
     if let Some(id) = resume {
@@ -261,17 +254,6 @@ pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
     Ok(Delivery::Stdin(format!("{line}\n")))
 }
 
-/// Instant slash commands routed through the helper.
-pub fn command(spec: &Run, name: &str) -> Result<Delivery, String> {
-    match name {
-        "compact" => Ok(Delivery::Stdin(format!(
-            "{}\n",
-            json!({"id": spec.cid, "compact": true})
-        ))),
-        _ => Err("This agent has no command by that name".into()),
-    }
-}
-
 /// Formats an approval or question answer for the ACP helper.
 fn answer(spec: &Run, msg: &Value) -> Result<Value, String> {
     let r = &msg["request"];
@@ -283,7 +265,7 @@ fn answer(spec: &Run, msg: &Value) -> Result<Value, String> {
     let allowed = decision != "deny";
     if cli["elicitation"] == true {
         let result = match allowed {
-            true => super::server::elicitation::content(cli, msg),
+            true => crate::elicitation::content(cli, msg),
             false => json!({"action": "decline"}),
         };
         return Ok(json!({"id": spec.cid, "answer": {"rid": cli["rid"], "result": result}}));
@@ -365,15 +347,9 @@ fn question_result(cli: &Value, msg: &Value) -> Value {
     }
 }
 
-/// Built-in commands + discovered skills from project and global Antigravity folders.
+/// The skills from project and global Antigravity folders.
 pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
-    let mut list = vec![json!({
-        "name": "compact",
-        "description": "Summarize the conversation to free up context",
-        "kind": "command",
-        "path": null,
-        "instant": true
-    })];
+    let mut list = vec![];
     let mut folders: Vec<(PathBuf, String)> = vec![];
     if let Some(dir) = cwd {
         for anc in files::up_to_repo(dir) {
@@ -382,7 +358,7 @@ pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Run>) -> Vec<Value> {
             folders.push((anc.join(".agent/skills"), String::new()));
         }
     }
-    let home = run.map_or_else(|| home_path(".gemini"), |sp| cli_home(sp, ".gemini", ""));
+    let home = run.map_or_else(|| own_home(".gemini"), |sp| cli_home(sp, ".gemini", ""));
     folders.push((home.join("config/skills"), String::new()));
     folders.push((home.join("antigravity-cli/skills"), String::new()));
     list.extend(files::skills_in(folders));

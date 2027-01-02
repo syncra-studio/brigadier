@@ -25,13 +25,8 @@ type Open = {
   session: Session | null;
   re: number;
   n: number | undefined;
-  itemAt: Map<string, number>;
-  // The `n` of the first row held, or null once the whole history is in; the older page asked for, if any [D97].
-  before: number | null;
+  // The older page asked for, if any [D97].
   olderRe: number;
-  // After find went to an island far up, the `n` of the first newer row not held, or null when the rows held reach the
-  // newest; those come a page at a time as the view scrolls down to them [D503].
-  after: number | null;
   // Bumped when the rows held start over (a snapshot, an island), so a page asked for before then is dropped.
   rowsRun: number;
   newerAsked: boolean;
@@ -87,10 +82,8 @@ function setThread(open: Open, next: ThreadState, nextSession = open.session, co
 /** A page or an island put with the rows held (app/shared/thread.ts). */
 function merge(open: Open, frame: Record<string, any>): void {
   if (!open.session) return;
-  const { session: next, touch } = mergePage(open.session, frame, open.before, open.after);
+  const { session: next, touch } = mergePage(open.session, frame);
   if (!touch) open.rowsRun++;
-  [open.before, open.after] = [next.before as number | null, next.after as number | null];
-  open.itemAt = new Map(next.items.map((item, at) => [item.id, at]));
   setThread(open, open.thread, next);
 }
 
@@ -165,10 +158,6 @@ function follow(id: string): void {
     session: kept,
     re: 0,
     n: undefined,
-    itemAt: new Map(),
-    // The kept rows' own, so a send before the snapshot leaves an island (`latest`).
-    before: kept?.before ?? null,
-    after: kept?.after ?? null,
     olderRe: 0,
     rowsRun: 0,
     newerAsked: false,
@@ -181,7 +170,7 @@ function follow(id: string): void {
 }
 
 /** Follows `ids`, the sessions the main area shows, `last` the one last used; any other's rows are kept and its watch ends. */
-export function openThreads(ids: readonly string[], last: string): void {
+export function openThreads(ids: readonly string[], last?: string): void {
   for (const [id, open] of opened) {
     if (ids.includes(id)) continue;
     if (open.thread.status === "ready" && open.session) keep(id, open.session);
@@ -233,11 +222,11 @@ export function applyOpen(frame: Record<string, any>): void {
   if (frame.error) return failed(open, frame.error);
   if (!open.session || open.n === undefined) return;
   if (frame.n !== open.n + 1) return watch(open, reachOf(open.session));
+  const next = applyThreadFrame(open.session, frame);
+  if (!next) return watch(open, reachOf(open.session));
   open.n = frame.n;
   if ("board" in frame) setBoard(id, frame.board);
   if (frame.tabs) syncTabs(id);
-  const next = applyThreadFrame(open.session, frame, open.before, open.after, open.itemAt);
-  if (!next) return watch(open, reachOf(open.session));
   setThread(open, open.thread, next, true);
 }
 
@@ -247,14 +236,10 @@ export function openReply(frame: Record<string, any>): boolean {
   for (const open of opened.values()) {
     if (frame.re === open.re) {
       if (!frame.ok) return failed(open, frame.error), true;
-      const next: Session = frame.session;
       setBoard(open.thread.id, frame.session.board ?? null);
-      open.itemAt = new Map(next.items.map((item, at) => [item.id, at]));
       open.n = frame.n;
-      open.before = frame.session.before;
-      open.after = next.after ?? null;
       open.rowsRun++;
-      setThread(open, { id: open.thread.id, status: "ready" }, next);
+      setThread(open, { id: open.thread.id, status: "ready" }, frame.session);
       if (open.newerLater) {
         open.newerLater = false;
         newer(open);
@@ -264,7 +249,7 @@ export function openReply(frame: Record<string, any>): boolean {
     if (open.session && frame.re === open.olderRe) {
       if (!frame.ok) return paging(open, { ok: false, error: frame.error }), true;
       merge(open, frame);
-      paging(open, { ok: true, before: open.before });
+      paging(open, { ok: true, before: open.session.before ?? null });
       return true;
     }
   }
@@ -279,15 +264,16 @@ function page(open: Open | undefined, request: object, done: (result: Paged) => 
     if (at(id) !== open || open.re !== re || open.rowsRun !== run) return done({ ok: false, error: "stale" });
     if (!frame.ok) return done({ ok: false, error: frame.error });
     merge(open, frame);
-    done({ ok: true, before: open.before });
+    done({ ok: true, before: open.session?.before ?? null });
   });
 }
 
 function newer(open: Open): void {
-  if (open.after === null || open.newerAsked) return;
+  const after = open.session?.after;
+  if (after == null || open.newerAsked) return;
   if (open.n === undefined) return void (open.newerLater = true);
   open.newerAsked = true;
-  page(open, { op: "thread_older", after: open.after }, () => (open.newerAsked = false));
+  page(open, { op: "thread_older", after }, () => (open.newerAsked = false));
 }
 
 export const showStop = (id: string) => {
@@ -314,11 +300,11 @@ const sourceOf = (which: () => string | undefined): OpenSource => ({
   get: () => asStopped(which(), at(which())?.session ?? null),
   older() {
     const open = at(which());
-    // `before` is only this session's once its snapshot is in.
     if (!open?.session || open.n === undefined) return Promise.resolve({ ok: false, error: "loading" });
-    if (open.before === null) return Promise.resolve({ ok: true, before: null });
+    const { before } = open.session;
+    if (before == null) return Promise.resolve({ ok: true, before: null });
     if (!open.olderRe && !isLinked()) return Promise.resolve({ ok: false, error: "disconnected" });
-    if (!open.olderRe) open.olderRe = send({ op: "thread_older", session: open.thread.id, before: open.before });
+    if (!open.olderRe) open.olderRe = send({ op: "thread_older", session: open.thread.id, before });
     return new Promise((done) => open.olderDone.push(done));
   },
   newer() {
@@ -327,10 +313,9 @@ const sourceOf = (which: () => string | undefined): OpenSource => ({
   },
   latest() {
     const open = at(which());
-    if (!open || open.after === null) return;
+    if (open?.session?.after == null) return;
     // The island goes at once, so a message sent from it shows under the rows while the newest come.
-    open.after = null;
-    if (open.session) setThread(open, open.thread, { ...open.session, after: null });
+    setThread(open, open.thread, { ...open.session, after: null });
     watch(open);
   },
   jump(n) {

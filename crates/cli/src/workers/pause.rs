@@ -2,12 +2,11 @@
 //! D3041, D3042]. Pause ends its turn as Stop does, holds what is sent to it, and reports nothing
 //! to its parent until Resume; Resume sends what was held, then "Continue where you stopped.",
 //! whose turn reports back as its brief's did. The parent's thread reads "Paused ‹name›" and
-//! "Resumed ‹name›". With them, the user's other actions on its workers (`run`): Stop, and its
-//! merge's Land, Retry and Reset (`merge`).
+//! "Resumed ‹name›". With them, the user's Stop of its workers (`run`).
 
 use super::{
-    below, busy, end, ended, family_lock, halt, link, make, merge, note, outcomes, place, record,
-    refuse, relink, relinked, working,
+    below, below_ids, busy, end_but, ended, family_lock, halt, link, make, merge, note, outcomes,
+    place, record, records, refuse, relink, relinked, result, working,
 };
 use crate::arg;
 use brigadier_core::{self as core};
@@ -22,38 +21,24 @@ const CONTINUE: &str = "Continue where you stopped.";
 
 /// `workers <id> [--json]`: its family below it with each one's outcomes; `workers <id> stop
 /// [<wid>…]`: the user's Stop them, every running one when none is named [D3009, D3011];
-/// `workers <id> pause|resume <wid>…`: the user's Pause and Resume [D3041]; `workers <id>
-/// land|retry|reset <wid>`: its merge now, a failed one carried on, or a rebase asked for.
+/// `workers <id> pause|resume <wid>…`: the user's Pause and Resume [D3041].
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = arg(args, 1)?;
     core::load(data, id)?;
     let fail = |e: &str| Err(io::Error::other(e.to_string()));
     let how = args.get(2).map_or("", String::as_str);
-    if matches!(how, "pause" | "resume" | "land" | "retry" | "reset") {
+    if matches!(how, "pause" | "resume") {
         arg(args, 3)?;
         // Each one named, whatever another's answer: one thread line for those it paused or resumed.
         let (mut done, mut failed) = (vec![], vec![]);
         for wid in &args[3..] {
-            let reply = match how {
-                "pause" | "resume" => one(data, id, how, wid),
-                _ if !below(data, id).iter().any(|r| &r.wid == wid) => {
-                    refuse(&format!("{wid} isn't a worker of {id}"))
-                }
-                "land" => merge::land(data, wid)
-                    .map_or_else(|e| refuse(&e), |s| json!({"ok": true, "merge": s.state})),
-                "reset" => {
-                    merge::reset(data, wid).map_or_else(|e| refuse(&e), |()| json!({"ok": true}))
-                }
-                _ => retry(data, wid),
-            };
+            let reply = one(data, id, how, wid);
             match reply["error"].as_str() {
                 Some(e) => failed.push(format!("{wid}: {e}")),
                 None => done.push(wid.clone()),
             }
         }
-        if matches!(how, "pause" | "resume") {
-            told(data, how, &done);
-        }
+        told(data, how, &done);
         return match (done.is_empty(), failed.join("; ")) {
             (_, e) if e.is_empty() => Ok(json!({"ok": true, "ids": done})),
             (true, e) => fail(&e),
@@ -104,38 +89,6 @@ pub(crate) fn end_each(data: &Path, id: &str, ids: &[String]) -> io::Result<()> 
         ended(data, id, ids, "user");
     }
     Ok(())
-}
-
-/// The user's Retry: a finished one's merge again, or one that failed or stopped carried on by
-/// its lead, where it stopped. A paused one goes on by Resume.
-fn retry(data: &Path, wid: &str) -> Value {
-    let Some(l) = link(data, wid) else {
-        return refuse("the worker hasn't started yet");
-    };
-    let dir = core::session_dir(data, wid);
-    if let Some(why) = core::session::retired(&dir) {
-        return refuse(why);
-    }
-    if super::rewound::cut_off(data, wid) {
-        return refuse("It was cut off by a rewind.");
-    }
-    if l.review["of"].is_string() {
-        return refuse("Reviews can't be retried this way.");
-    }
-    if l.paused {
-        return refuse("It's paused: Resume carries it on.");
-    }
-    if merge::working(data, wid) {
-        return refuse("It's still working.");
-    }
-    if l.last["how"] == "finished" {
-        return merge::land(data, wid)
-            .map_or_else(|e| refuse(&e), |s| json!({"ok": true, "merge": s.state}));
-    }
-    // Clear any queue pause left by an earlier stop so the retry turn drains at once.
-    let _ = crate::queue::release(&dir);
-    let row = json!({"id": wid, "archived": core::session::lifecycle(&dir).0});
-    crate::peers::send(data, &l.parent, &row, CONTINUE, None, &|| true)
 }
 
 /// `workers <id> pause|resume <wid>`, for the user, on a worker below `top`.
@@ -309,4 +262,49 @@ pub fn held(dir: &Path, mut queue: Value) -> Value {
         queue["paused"] = true.into();
     }
     queue
+}
+
+/// End `wid` and all its workers on hand.
+pub(super) fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
+    end_but(data, top, wid, by, &[])
+}
+
+/// The user is back mid-night, or the app quits (`by` "quit"): every worker still at it ends with its session's turn.
+pub(crate) fn end_all(data: &Path, id: &str, by: &str) -> io::Result<()> {
+    end_rest(data, id, by, &[])
+}
+
+/// A deleted schedule's run in `id` ends: its workers with it, but one in a turn of the user's own,
+/// and all below that one. What the kept one still owes the run wakes no lead (`report`).
+pub(crate) fn end_run(data: &Path, id: &str) -> io::Result<()> {
+    let users = |w: &String| {
+        core::fold(&core::session_dir(data, w), true).is_ok_and(|f| result::told::asking(&f.fold))
+    };
+    let theirs: Vec<String> = working(data, id).into_iter().filter(users).collect();
+    for w in &theirs {
+        relink(data, w, |l| {
+            l.unscheduled = brigadier_frames::log::now_ms();
+            true
+        })?;
+    }
+    let kept: Vec<String> = (theirs.into_iter())
+        .flat_map(|w| [below_ids(data, &w), vec![w]].concat())
+        .collect();
+    end_rest(data, id, "user", &kept)
+}
+
+fn end_rest(data: &Path, id: &str, by: &str, kept: &[String]) -> io::Result<()> {
+    let mut now = working(data, id);
+    now.retain(|w| !kept.contains(w));
+    let mine: Vec<String> = (records(data, id).into_iter().map(|r| r.wid))
+        .filter(|w| !kept.contains(w))
+        .filter(|w| now.contains(w) || below(data, w).iter().any(|r| now.contains(&r.wid)))
+        .collect();
+    for w in &mine {
+        end_but(data, id, w, by, kept)?;
+    }
+    if !mine.is_empty() {
+        ended(data, id, &mine, by);
+    }
+    Ok(())
 }

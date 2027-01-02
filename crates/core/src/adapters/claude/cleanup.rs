@@ -1,9 +1,7 @@
 //! Per-conversation files, recorded before removal so delete can retry after a failure.
 
-use super::Claude;
 use crate::adapters::setup::{first_field, newest};
-use crate::adapters::{Cut, Failed, Fork, Forked, Rewound, cli_home, drop_lines};
-use crate::fold::Boundary;
+use crate::adapters::{Cut, Failed, Rewound, cli_home, drop_lines};
 use crate::{Run, Spec};
 use brigadier_frames::log;
 use brigadier_frames::system::s;
@@ -204,10 +202,9 @@ pub(super) fn transcript(spec: &Run, resume: &str) -> PathBuf {
         .unwrap_or_else(|| project_dir(spec).join(name))
 }
 
-/// Whether its transcript is gone. A fork's first launch resumes its source, whose transcript is in
-/// the source's folder.
+/// Whether its transcript is gone.
 pub(super) fn lost(spec: &Run, resume: &str) -> bool {
-    !spec.branch && !transcript(spec, resume).exists()
+    !transcript(spec, resume).exists()
 }
 
 /// The folder each transcript was written in, from its first line, linked profiles' too.
@@ -251,43 +248,6 @@ pub(super) fn holds(spec: &Run, conv: &str, entry: &str) -> bool {
     }
     let dirs = std::fs::read_dir(projects);
     (dirs.into_iter().flatten().flatten()).any(|d| file_has(&d.path().join(&name)))
-}
-
-/// Its CLI makes a fork only on the fork's first launch, `--resume <conv>
-/// --resume-session-at=<entry> --fork-session` [D1089]: until then nothing is made, so there is
-/// nothing to list or remove, and `fork` hands back the source's own `conv`.
-impl Fork for Claude {
-    fn fork(
-        &self,
-        spec: &Run,
-        at: &Boundary,
-        _next: Option<&Boundary>,
-        _cwd: &Path,
-    ) -> Result<Forked, Failed> {
-        match &at.end {
-            Some(entry) if holds(spec, &at.conv, entry) => Ok(Forked {
-                conv: at.conv.clone(),
-                turns: 0,
-            }),
-            _ => Err(Failed::Refused(
-                "Claude's record of this conversation no longer has that point.".into(),
-            )),
-        }
-    }
-
-    fn forks(&self, _spec: &Run, _conv: &str) -> Option<Vec<String>> {
-        Some(vec![])
-    }
-
-    fn unfork(
-        &self,
-        _spec: &Run,
-        _conv: &str,
-        _before: &[String],
-        _owned: &BTreeSet<String>,
-    ) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 /// Its record's assistant texts and tool calls, as counted for a transcript's check.

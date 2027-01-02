@@ -125,7 +125,7 @@ pub fn check(url: &str) -> Result<(), String> {
 }
 
 /// `scheme://authority` and the path of a checked URL.
-fn parts(url: &str) -> (&str, &str) {
+pub fn parts(url: &str) -> (&str, &str) {
     let at = url.find("://").map_or(0, |i| i + 3);
     let end = url[at..].find(['/', '?']).map_or(url.len(), |i| at + i);
     let path = url[end..].split('?').next().unwrap_or("");

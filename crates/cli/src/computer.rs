@@ -27,7 +27,6 @@ pub use fetch::started;
 pub(crate) use start::start_guard;
 use start::{launch, relaunch};
 pub(crate) use status::grants;
-pub(crate) use verbs::asks::{answered, ours};
 pub use verbs::{ANY, gone, idle, pause, poked, shown, step_words, turn_ended};
 pub(crate) use verbs::{HELP, VERBS};
 
@@ -228,7 +227,11 @@ fn send(
             // Unanswered by `until`, never waited past: logged; a caller gone early leaves it.
             Err(e) => {
                 verbs::timed(&tool, start.elapsed().as_millis());
-                if Instant::now() >= until {
+                if Instant::now() >= until && verbs::holder::ends::taken() {
+                    // A look from outside the line (a card's picture) never ends the helper under
+                    // the call that has the computer: that one's own wait does.
+                    lock(&HUB.link).waiting.remove(&id);
+                } else if Instant::now() >= until {
                     give_up(id);
                 } else if e == mpsc::RecvTimeoutError::Timeout {
                     UNANSWERED.with_borrow_mut(|u| u.push((id, until)));
@@ -252,6 +255,8 @@ thread_local! {
     static BACKGROUND_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This thread's calls its caller left before their answer, and how long each may still take.
     static UNANSWERED: std::cell::RefCell<Vec<(u64, Instant)>> = const { std::cell::RefCell::new(vec![]) };
+    /// This thread puts back what its call cleared: a pause, which each Stop starts with, doesn't hold it.
+    static UNDOING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(crate) static BY: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 

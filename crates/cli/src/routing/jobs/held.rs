@@ -9,7 +9,8 @@ use serde_json::Map;
 /// How many points ahead another model has to be.
 const CLEAR: f64 = 20.0;
 
-/// The table as it stands: each job's own `mode` and `own` order, and in `entries` what it tries now.
+/// The table as it stands: each job's own `mode` and `own` order, in `entries` what it tries now, and
+/// in `picked` the first of the user's own that can run.
 pub(in crate::routing) struct Settled {
     pub jobs: Vec<Value>,
     pub held: Map<String, Value>,
@@ -155,7 +156,7 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
     let (mut held, mut moved, mut offers) = (Map::new(), vec![], vec![]);
     for j in &mut jobs {
         let id = str_of(j, "id").to_string();
-        j["on"] = judged(&id).into();
+        (j["on"], j["picked"]) = (judged(&id).into(), Value::Null);
         let mut rec = saved["held"][&id].clone();
         if !rec.is_object() {
             rec = json!({});
@@ -188,6 +189,9 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
             {
                 offers.push(json!({"job": id, "entry": best, "on": on}));
             }
+            // One nobody can tell of yet stays the user's pick.
+            let can = |e: &&Value| usable(&rules, groups, &id, e) != Some(false);
+            j["picked"] = own.iter().find(can).cloned().into();
             j["entries"] = own.into();
         }
         if rec.as_object().is_some_and(|o| !o.is_empty()) {
@@ -432,6 +436,7 @@ pub(in crate::routing) fn keep(saved: &mut Value, now: &Settled) {
     }
     for j in jobs.iter_mut().filter_map(Value::as_object_mut) {
         j.remove("on");
+        j.remove("picked");
     }
     saved["jobs"] = jobs.into();
     saved.as_object_mut().map(|o| o.remove("picks")); // each job's own `mode` says it now

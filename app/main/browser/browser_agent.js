@@ -1319,6 +1319,8 @@
       }
       case "secretFill": {
         // Privileged main-process fill by reference: allowed into password fields, never returns the value.
+        // Asked here too: the frame may have gone to another page since main looked.
+        if (!op.origins.includes(self.origin)) return { error: "The page changed before the fill." };
         const shows = (e) => {
           const r = e.getBoundingClientRect();
           const s = getComputedStyle(e);

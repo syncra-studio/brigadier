@@ -52,7 +52,9 @@ impl Adapter for Fake {
             var: "FAKE_ACCOUNT",
             home: ".brigadier-fake",
             links: &[],
+            shared: &[],
             vendor: "the fake agent's vendor",
+            family: "fake",
             sign_in: &["login"],
             sign_out: &["logout"],
             kinds: &["fake"],
@@ -62,7 +64,7 @@ impl Adapter for Fake {
 
     /// The servers a demo's login keeps, one name a line in its home's `servers` (the computer's
     /// login: `~/.brigadier-fake/servers`), so a move between logins shows what it changes [D225].
-    fn mcp_profile(&self, spec: &Run, _folder: Option<&Path>) -> Vec<Value> {
+    fn mcp_servers(&self, spec: &Run, _folder: &Path) -> Vec<Value> {
         let file = spec.account.as_ref().map_or_else(
             || brigadier_frames::system::home_path(".brigadier-fake/servers"),
             |(_, home)| home.join("servers"),
@@ -71,9 +73,6 @@ impl Adapter for Fake {
             .filter(|n| !n.trim().is_empty())
             .map(|n| serde_json::json!({"name": n.trim(), "command": "true"}))
             .collect()
-    }
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        self.mcp_profile(&Run::own_login(&Spec::default()), Some(folder))
     }
 
     fn check(&self, spec: &Run, exe: &Path, _cwd: &Path) -> Result<Check, String> {
@@ -293,6 +292,7 @@ impl Adapter for Fake {
                 id: s(&v, &["id"]).into(),
                 ok: v["ok"].as_bool().unwrap_or(true),
                 exit: v["exit"].as_i64(),
+                cut: v["cut"] == true,
                 output: s(&v, &["output"]).into(),
                 parent: v["parent"].as_str().map(String::from),
                 ..Default::default()
@@ -371,6 +371,9 @@ impl Adapter for Fake {
         20_000
     }
 
+    fn plugins(&self, _spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        vec![]
+    }
     fn user_rules(&self) -> Vec<PathBuf> {
         vec![]
     }

@@ -295,8 +295,6 @@ pub(super) fn facts(dir: &Path, l: &Link, kind: &str) -> Value {
         kind,
         "working" | "needsYou" | "limit" | "paused" | "doneNotMerged"
     ) && !l.review["of"].is_string()
-        // Nor a Mockups board's reviewer, which changes nothing of its own.
-        && l.asked["board"] != "reviewer"
         && !dir.join("archived").exists();
     let path = dir.join(FILE);
     let mine = live.then(|| read_json::<Touched>(&path)).flatten();

@@ -6,19 +6,6 @@ export type Scope = { all: true } | { projects: string[] };
 export type Kind = "server" | "skill";
 /** A remote server's standing; null for a skill or a local server. */
 export type Status = "signed_in" | "needs_sign_in" | "cant_reach" | "off";
-/** One profile of an agent that configures a server natively: its source file and host, never a secret. */
-export type Connection = {
-  agent: string;
-  profile: string;
-  source?: string | null;
-  host?: string | null;
-  provider: string;
-  account: string;
-  place: string;
-  name: string;
-  status: "off" | "unknown";
-};
-
 /** One item of the library, as Rust's `plugins` says it [D2043]. */
 export type Item = {
   key: string;
@@ -46,27 +33,38 @@ export type Item = {
   from?: string | null;
   /** Project ids where it was found; "" means at home, independent of where it is switched on. */
   found?: string[] | null;
-  connections?: Connection[] | null;
   /** A skill's folders of the user's own, which Remove leaves. */
   folders?: string[];
   set?: string | null;
+  /** The agent's plugin a found server came with, whose switch covers it (`AgentPlugin.key`). */
+  plugin?: string | null;
+};
+
+/** A plugin the agents have on this computer, with what is inside; one switch covers all of it. */
+export type AgentPlugin = {
+  /** `plugin:<name>@<maker>`: two makers' plugins of one name are two. */
+  key: string;
+  name: string;
+  description: string;
+  maker?: string | null;
+  version?: string | null;
+  on: boolean;
+  scope: Scope;
+  /** The agents that have it, by label: it works in those only. */
+  agents: string[];
+  skills: { name: string; line: string }[];
+  /** What it runs by itself, and in which agent. */
+  hooks: { agent: string; event: string; command: string }[];
 };
 
 /** The page's line. */
-export const PLUGINS_LINE = "What your agents can use, in every project or only some.";
+export const PLUGINS_LINE = "What your agents can use, in every chat you start.";
 
-/** The page's groups, for Settings search; the page and its sidebar draw these words. */
+/** The page's filters, for ⌘K. */
 export const PLUGINS_ROWS = {
   skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
   server: { label: "MCP servers", description: "MCP servers every agent can use, in every project or only some" },
 } as const;
-
-export const STATUS: Record<Status, { label: string; variant: "success" | "warning" | "destructive" | "secondary" }> = {
-  signed_in: { label: "Signed in", variant: "success" },
-  needs_sign_in: { label: "Needs sign-in", variant: "warning" },
-  cant_reach: { label: "Can't reach", variant: "destructive" },
-  off: { label: "Off", variant: "secondary" },
-};
 
 /** What removing one does, before it goes. */
 export function removeLine(item: Item): string {

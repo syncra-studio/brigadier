@@ -1,48 +1,75 @@
-import { LEVELS, PermissionPicker } from "../components/composer/pickers";
+import type { ReactNode } from "react";
+
+import { stateOf } from "../../../shared/accounts";
+import { AGENT_LINKS, AGENTS_START_LINE, CONFIGURATION_LINE, CONFIGURATION_WORDS, withNotes } from "../../../shared/settings";
+import { foundIn } from "../../../shared/settings-search";
+import { cx } from "../components/cx";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
-import { AGENTS_START_LINE, CONFIGURATION_LINE, CONFIGURATION_WORDS } from "../../../shared/settings";
-import { type Settings, setSetting, useSettings } from "./api";
+import { ChevronRight } from "../icons";
+import { useAgents } from "../onboarding/api";
+import { useProjects } from "../projects/projects";
+import { ProjectBadge } from "../sidebar/row";
+import { setSetting, useSettings } from "./api";
 import { SwitchRow, useSave } from "./general";
 import { SettingsPage, SettingsSection } from "./parts";
+import { AgentTile } from "./plugins-marks";
+import { Replies } from "./replies";
+import { RulesBox } from "./rules-box";
+import { openSettings } from "./shell";
 
-/** The Permissions page's rows, for the page and for Settings search. */
-export const CONFIGURATION_ROWS = {
-  permission: CONFIGURATION_WORDS.permission,
-  ...Object.fromEntries(LEVELS.map(({ level, label, detail }) => [level, { label, description: detail, section: "Default permission level" }])),
-  account_connectors: CONFIGURATION_WORDS.account_connectors,
-  global_rules: CONFIGURATION_WORDS.global_rules,
-  project_rules: CONFIGURATION_WORDS.project_rules,
-  memory: CONFIGURATION_WORDS.memory,
-  user_hooks: CONFIGURATION_WORDS.user_hooks,
-} as const;
+/** How many projects Project rules shows. */
+const BADGES = 5;
 
-/**
- * Settings › Permissions (formerly Configuration): default permission level and what agents start with
- * (rules, memory, hooks).
- */
+/** Settings › Behavior (formerly Permissions): the rules every agent reads, how they reply, and what else they start with. */
 export function ConfigurationPage() {
   const { value: settings, error } = useSettings();
-  const save = useSave();
-  const connectors = useSave();
-  const saves = { global_rules: useSave(), project_rules: useSave(), memory: useSave(), user_hooks: useSave() };
-  const pick = (level: Settings["default_level"]) => save.run(() => setSetting("default_level", level));
+  const all = useAgents().list ?? [];
+  const agents = all.filter((each) => each.enabled && each.memory && stateOf(each) !== "install");
+  const projects = useProjects() ?? [];
+  const saves = { project_rules: useSave(), memory: useSave(), user_hooks: useSave(), account_connectors: useSave() };
+  const marks: Partial<Record<keyof typeof saves, ReactNode>> = {
+    project_rules: projects.slice(0, BADGES).map((each) => (
+      <span key={each.id} role="img" aria-label={each.name} title={each.name}>
+        <ProjectBadge id={each.id} name={each.name} icon={each.icon} colour={each.colour} size="size-5 text-badge" />
+      </span>
+    )),
+    memory: agents.map((each) => <AgentTile key={each.name} agent={each.label} mark={each.mark} />),
+  };
   return (
-    <SettingsPage title="Permissions" description={CONFIGURATION_LINE}>
-      <SettingsCard>
-        <SettingsRow label={CONFIGURATION_ROWS.permission.label} description={settings ? CONFIGURATION_ROWS.permission.description : error ? undefined : "Loading…"} error={save.error ?? error}>
-          {settings && <PermissionPicker select={CONFIGURATION_ROWS.permission.label} value={settings.default_level} onChange={pick} />}
-        </SettingsRow>
-        {settings && <SwitchRow row={CONFIGURATION_ROWS.account_connectors} checked={settings.account_connectors} save={connectors} onChange={(on) => setSetting("account_connectors", on)} />}
-      </SettingsCard>
-      {settings && (
-        <SettingsSection title="What agents start with" description={AGENTS_START_LINE}>
-          <SettingsCard>
-            {(Object.keys(saves) as (keyof typeof saves)[]).map((key) => (
-              <SwitchRow key={key} row={CONFIGURATION_ROWS[key]} checked={settings[key]} save={saves[key]} onChange={(on) => setSetting(key, on)} />
-            ))}
-          </SettingsCard>
-        </SettingsSection>
+    <SettingsPage title="Behavior" description={CONFIGURATION_LINE}>
+      {!settings ? (
+        <SettingsCard>
+          <SettingsRow label="Settings" description={error ? undefined : "Loading…"} error={error} />
+        </SettingsCard>
+      ) : (
+        <>
+          <div className="@container">
+            <div className="grid gap-4 @card-one-row:settings-pair">
+              <RulesBox settings={settings} />
+              <Replies settings={settings} />
+            </div>
+          </div>
+          <SettingsSection title="What agents start with" description={AGENTS_START_LINE}>
+            <SettingsCard>
+              {(Object.keys(saves) as (keyof typeof saves)[]).map((key) => (
+                <SwitchRow key={key} row={withNotes(key, CONFIGURATION_WORDS[key], all)} checked={settings[key]} save={saves[key]} onChange={(on) => setSetting(key, on)}>
+                  {marks[key] && <span className={cx("me-2 flex gap-1 transition-opacity @max-card-narrow:hidden", !settings[key] && "opacity-disabled")}>{marks[key]}</span>}
+                </SwitchRow>
+              ))}
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection title={AGENT_LINKS.title}>
+            <SettingsCard>
+              {AGENT_LINKS.rows.map(({ page, label, row }) => (
+                <SettingsRow key={row.label} label={row.label} description={foundIn(label, row)} className="relative transition-colors hover:bg-fill-subtle">
+                  <button type="button" aria-label={`${row.label}: open it in ${label}`} onClick={() => openSettings(page, row.label)} className="absolute inset-0 cursor-pointer focus-visible:focus-ring" />
+                  <ChevronRight aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+                </SettingsRow>
+              ))}
+            </SettingsCard>
+          </SettingsSection>
+        </>
       )}
     </SettingsPage>
   );

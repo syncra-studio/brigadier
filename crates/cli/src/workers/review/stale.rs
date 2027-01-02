@@ -343,9 +343,7 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
                 return;
             }
             // A fix turn at a usage limit moves on or holds for the user's call, never stuck.
-            let ended_stop = l.last["how"] == "stopped"
-                && f.end(&fix_turn)
-                    .is_some_and(|e| l.last["at"].as_u64().is_some_and(|at| at >= e.at));
+            let ended_stop = (f.end(&fix_turn)).is_some_and(|e| result::stopped_since(&l, e.at));
             if f.hold.is_some()
                 || (!ended_stop
                     && f.limit.is_some()

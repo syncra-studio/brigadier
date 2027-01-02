@@ -28,7 +28,7 @@ fn level(spec: &Spec) -> (&'static str, &'static str, &'static str, &'static str
 
 /// Codex's own Default mode says to assume rather than ask, so its question tool is named, with its
 /// flag on [D16, D36].
-const ASK: &str = include_str!("../../standing/codex-ask.txt");
+const ASK: &str = include_str!("ask.txt");
 
 /// The rule files Codex doesn't load itself [D11]: it reads its home's AGENTS.override.md, else
 /// AGENTS.md, and each folder's AGENTS.override.md, else AGENTS.md, else the user's fallback names
@@ -54,7 +54,7 @@ fn rules(spec: &Run) -> (String, Vec<String>, Option<usize>) {
     let mut names = vec!["AGENTS.override.md", "AGENTS.md"];
     names.extend(fallbacks.iter().map(String::as_str));
     // Off, the project's files are left out and Codex reads none (`project_doc_max_bytes=0`); its
-    // global AGENTS.md it always reads, only the files it links are left out [D26].
+    // global AGENTS.md goes with the home it is started on (`home::own`) [D26].
     let on = crate::writer::switch;
     let own = match on("project_rules") {
         true => rules::project(&cwd, &names),
@@ -76,7 +76,14 @@ fn rules(spec: &Run) -> (String, Vec<String>, Option<usize>) {
     (text, fallbacks, cap)
 }
 
-fn global_rules(home: &dyn Fn(&str) -> PathBuf) -> Option<PathBuf> {
+/// Where a setting for every agent does less on Codex.
+pub(super) const SETTING_NOTES: &[(&str, &str)] = &[(
+    "global_rules",
+    "Codex still reads its own global AGENTS.md on Windows, or when it keeps its login in your keychain.",
+)];
+
+/// The one global rule file Codex reads: its home's override, else its AGENTS.md.
+pub(super) fn global_rules(home: &dyn Fn(&str) -> PathBuf) -> Option<PathBuf> {
     [home("AGENTS.override.md"), home("AGENTS.md")]
         .into_iter()
         .find(|p| p.is_file())
@@ -94,9 +101,14 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
     let executable = super::rules::exe().unwrap_or_else(|_| me.clone());
     let asks = if tools {
         // Exec-policy prefixes match literal argv, including its executable's resolved path.
+        // PowerShell takes a quoted path for text, and runs it only by `&`.
+        let call = match executable.display() {
+            path if !cfg!(windows) => json!(path.to_string()).to_string(),
+            path if super::rules::plain(&executable) => path.to_string(),
+            path => format!("& \"{path}\""),
+        };
         format!(
-            "\n\n{ASK}\nUse {} for every brigadier command.{}",
-            json!(executable),
+            "\n\n{ASK}\nUse {call} for every brigadier command.{}",
             crate::library::listed(spec, &[])
         )
     } else {
@@ -139,12 +151,8 @@ pub fn open(spec: &Run, resume: Option<&str>) -> Value {
     open["config"]["features.memories"] = memory.into();
     open["config"]["memories.generate_memories"] = memory.into();
     // Its compaction only past the ceiling of its model's window: Brigadier's rebirth comes
-    // first, and its own catches one turn that keeps growing [D7, D31]. A model whose window isn't
-    // known has none: it compacts at its model's own limit.
-    let m = spec.model.as_deref().unwrap_or_default();
-    if let Some(w) = crate::rebirth::window(spec, "codex", m) {
-        open["config"]["model_auto_compact_token_limit"] = crate::rebirth::ceiling(Some(w)).into();
-    }
+    // first, and its own catches one turn that keeps growing [D7, D31].
+    open["config"]["model_auto_compact_token_limit"] = crate::rebirth::net(spec, "codex").into();
     // Its plan tool, off unless asked for (codex-rs config `tools.update_plan`) [D104, D116].
     open["config"]["tools.update_plan.enabled"] = crate::rebirth::todo().into();
     // Where a rule names Codex, its subagents start on the session's model and capped effort; its
@@ -181,8 +189,8 @@ pub(super) const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// No MCP server for any thread [D2043, D62], its own or the library's, but one only it signs in to:
-/// each is reached only through `brigadier mcp` [D209].
+/// No MCP server for any thread [D2043, D62], its own or the library's: each is reached only
+/// through `brigadier mcp` [D209].
 fn library(spec: &Run, open: &mut Value) -> Value {
     let mut config = json!({});
     let (home, cwd) = (
@@ -190,31 +198,7 @@ fn library(spec: &Run, open: &mut Value) -> Value {
         Path::new(&spec.cwd),
     );
     skills_off(spec, open, &home, cwd);
-    // One only each agent signs in to stays Codex's own: brigadier reaches such a server only
-    // through Claude, never with Codex's sign-in [D209, wave4 D2045].
-    let data = crate::data_of(spec);
-    let theirs: Vec<Value> = (crate::library::on_for(&data, crate::library::scope(spec))
-        .into_iter())
-    .filter(|i| i["kind"] == "server" && i["sign_in"] == "cli")
-    .collect();
-    let all = servers(spec);
-    let own: Vec<Value> = (all.iter())
-        .filter(|s| !theirs.iter().any(|i| crate::library::same(s, i)))
-        .cloned()
-        .collect();
-    naked(&mut config, &own, &data);
-    // One with no copy of Codex's own that stays on (its plugins' are off): Codex signs in to it
-    // at its url, as before.
-    let kept = |s: &&Value| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:"));
-    for i in theirs
-        .iter()
-        .filter(|i| !all.iter().filter(kept).any(|s| crate::library::same(s, i)))
-    {
-        if let Some(url) = i["url"].as_str() {
-            let name = crate::library::named(i["name"].as_str().unwrap_or(""));
-            config[format!("mcp_servers.{name}.url")] = url.into();
-        }
-    }
+    naked(&mut config, &servers(spec), &crate::data_of(spec));
     config
 }
 
@@ -259,7 +243,7 @@ pub(super) mod mapped;
 mod mcp;
 use mcp::naked;
 pub(super) mod veto;
-pub(super) use mcp::skills;
+pub(super) use mcp::{bundled, plugins, skills, tool_rule};
 
 /// Its servers in `spec`'s home and folder, including ones that run only inside Codex.
 pub fn servers(spec: &Run) -> Vec<Value> {
@@ -269,10 +253,9 @@ pub fn servers(spec: &Run) -> Vec<Value> {
 
 /// Its servers but those that work only inside Codex, not shared with other agents: its bundled
 /// plugins' (codex_app, cua_repl) and the ChatGPT app's (node_repl) [D722].
-/// Without a folder, the home's only.
-pub fn shared(spec: &Run, folder: Option<&Path>) -> Vec<Value> {
+pub fn shared(spec: &Run, folder: &Path) -> Vec<Value> {
     let home = super::super::cli_home(spec, ".codex", "");
-    let mut all = mcp::read(&crate::data_of(spec), &home, folder);
+    let mut all = mcp::read(&crate::data_of(spec), &home, Some(folder));
     let app = |c: &str| c.contains("/ChatGPT.app/") || c.contains("/Codex.app/");
     all.retain(|s| {
         let source = s["source"].as_str().unwrap_or("");
@@ -354,17 +337,6 @@ pub fn control(spec: &Run, msg: &Value) -> Result<Delivery, String> {
         _ => return Err("Codex takes no such control message.".into()),
     };
     Ok(Delivery::Stdin(format!("{line}\n")))
-}
-
-/// A command that runs at once: its compact, as `thread/compact/start` on the live thread [D2011].
-pub fn command(spec: &Run, name: &str) -> Result<Delivery, String> {
-    match name {
-        "compact" => Ok(Delivery::Stdin(format!(
-            "{}\n",
-            json!({"id": spec.cid, "compact": true})
-        ))),
-        _ => Err("This agent has no command by that name".into()),
-    }
 }
 
 /// The folders a workspace-write sandbox may write besides its own: a folder chat's copies commit
@@ -464,14 +436,4 @@ fn answers(cli: &Value, msg: &Value) -> Value {
         }
     }
     json!({"answers": out})
-}
-
-/// A reload ahead of the message when the session's proxy couldn't connect Codex to a server: it
-/// never dials a failed one again itself, and a reload dials them all.
-pub fn redial(spec: &Spec) -> &'static str {
-    if crate::library::unreached(spec).is_empty() {
-        ""
-    } else {
-        "{\"redial\":true}\n"
-    }
 }

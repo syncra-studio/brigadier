@@ -9,9 +9,8 @@ import { listOf } from "../session/model";
 import type { Reset } from "../sidebar/words";
 import type { Item } from "../thread/item";
 import type { Connections } from "../../../shared/words";
-import { accountId } from "../../../shared/accounts";
+import { switchTargets } from "../../../shared/thread-rows";
 import { lookSwitch, switchSession, useAccounts } from "./api";
-import { maskEmails } from "./parts";
 import { agentHref } from "./providers";
 
 /** The session a thread shows, for its switch row's one click; none outside a session. `asking`: a page in it waits on the user, said by a view beside the open chat. */
@@ -35,18 +34,7 @@ export function SwitchRow({ item }: { item: Switch }) {
   const live = (item.state === "limit" || item.state === "failed") && session !== null;
 
   const agent = agents?.find((a) => a.name === item.backend);
-  const label = agent?.label ?? item.backend ?? "";
-  const list = agent?.accounts?.list ?? [];
-  const name = (id: string) => {
-    const account = list.find((a) => a.id === id);
-    // The login by its email too, as the model menu names it, half hidden [D129, D133].
-    return account?.name ? maskEmails(account.name) : account?.check.email ? maskEmails(account.check.email) : id === "" ? "this computer's login" : "another account";
-  };
-  // Named as Rust names a side once switched: the account and its agent, or the agent alone with one login.
-  const named = (id: string) => (agent?.accounts ? `${name(id)} (${label})` : label);
-  // Never the login it's on: the computer's login is the row Providers merged it into (`own_login`).
-  const on = (a: (typeof list)[number]) => a.id === accountId(agent, item.account ?? "");
-  const others = list.filter((a) => !on(a) && a.check.signed_in === true && a.check.kept_apart !== false);
+  const { name, named, others } = switchTargets(agent, item);
   // Only the newest choice's look counts; an older one's late reply is dropped.
   const looked = useRef(0);
   // Rust's row moved on (switching, failed, back to limit): its state is the truth, and a click's late reply is dropped.

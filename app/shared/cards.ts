@@ -28,6 +28,8 @@ export type PendingApproval = {
   to?: string;
   /** What "Allow for this session" covers: a command prefix, a folder, a host. */
   grant?: { scope: "command" | "edits" | "network" | "tool" | "site"; pattern: string } | null;
+  /** What "Allow in this project" covers: a whole command, a folder, a host, a tool; none: it can't be allowed there. */
+  lasting?: Covers | null;
   /** The subagent that asks, by its title. */
   agent?: string;
   /** A plan its adversarial review holds: the reviewer, a worker, and its model's name (§6). */
@@ -42,7 +44,10 @@ export type PendingApproval = {
   outlives?: boolean;
 };
 
-export type ApprovalDecision = "allow" | "allowSession" | "deny";
+/** What a project's yes covers, as Rust says it. */
+export type Covers = { scope: "command" | "edits" | "network" | "tool"; pattern: string };
+
+export type ApprovalDecision = "allow" | "allowSession" | "allowProject" | "deny";
 
 /** A secure-form pause: the user types a secret straight into Brigadier's Keychain-sealed store, never the chat. */
 export type SecureMeta = { secureForm: true; kind?: "login" | "secret" | "card"; origin?: string; label?: string };
@@ -155,6 +160,7 @@ export const APPROVAL_WORDS = {
   allowOnce: "Allow once",
   deny: "Deny",
   allowSession: "Allow for this chat",
+  allowProject: "Allow in this project",
   allowThis: "Allow this?",
   send: "Send",
   sendInstead: "Send instead",
@@ -175,8 +181,19 @@ export const ASKED = {
   host: (host: string) => `${host} isn’t on this chat’s list of allowed sites.`,
 };
 
+/** What a project's yes covers, in words: its settings list each so. */
+export const coversWords = ({ scope, pattern }: Covers) => (scope === "edits" ? `File changes inside ${pattern}` : scope === "network" ? `Connections to ${pattern}` : pattern);
+
+/** The card's middle button: a yes for the whole project, else (no project, or not allowed there) for this chat; null for neither. */
+export function lastingYes({ lasting, grant }: PendingApproval, project: boolean): { decision: ApprovalDecision; label: string; tip: string } | null {
+  if (!project || !lasting) return grant ? { decision: "allowSession", label: APPROVAL_WORDS.allowSession, tip: grantTip(grant) } : null;
+  const what = lasting.scope === "command" ? "This exact command, in this folder," : coversWords(lasting);
+  const edge = lasting.scope === "command" ? " Anything added to it still asks." : lasting.scope === "edits" ? " Hidden files and changes outside it still ask." : "";
+  return { decision: "allowProject", label: APPROVAL_WORDS.allowProject, tip: `${what} won't ask again in this project, on any agent.${edge} Take it back in the project's settings.` };
+}
+
 /** The "Allow for this session" button's tip, from what the grant covers (D177); its words never change [D167]. */
-export function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"]>): string {
+function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"]>): string {
   const kept = "Not saved across chats.";
   if (scope === "edits") return `Allow file changes inside ${pattern} in this chat. Edits outside it still ask. ${kept}`;
   if (scope === "tool") return `Allow ${pattern} in this chat. ${kept}`;

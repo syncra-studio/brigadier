@@ -103,7 +103,7 @@ export function ForkMenu({
     const held = picked.current;
     hold(null);
     if (cancelled || !held) return;
-    // The same agent forks natively; another vendor's agent asks first [D1081, D90].
+    // Another vendor's agent asks first [D1081, D90].
     if (held.provider === current) onPick({ to: held });
     else setVendor({ choice: held, label: agents?.find((group) => group.provider === held.provider)?.label ?? held.provider });
   };

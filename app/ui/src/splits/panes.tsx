@@ -2,7 +2,6 @@ import { createContext, type KeyboardEvent, memo, type PointerEvent, type RefObj
 import { createPortal } from "react-dom";
 
 import { typing } from "../browser/focus-guard";
-import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { TitlebarTips } from "../components/tooltip";
 import { openThreads, PaneHere, PaneRests, useDaemonStatus } from "../daemon";

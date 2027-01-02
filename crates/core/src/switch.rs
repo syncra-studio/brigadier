@@ -23,6 +23,12 @@ fn carry_on(moved: &str, next: bool) -> String {
 /// What the same agent is told when a stricter level stopped its running step [D17, D70].
 pub const STRICTER: &str = "[The permission level became stricter, so the running step was stopped. A step that stop cut may read as refused or rejected; nobody refused it: redo it under the new level if still needed. Carry on from where you stopped: a reply cut off goes on from its last word, none of it repeated. Don't redo anything you already did.]";
 
+/// What the working agent is told, once, when another agent or account is picked for its chat.
+pub const HAND_OVER: &str = "[The user picked another agent or account for this chat, so it takes over from here. Run no further command and make no further edit, even if only one small thing is left: the new agent does it. Only wait for any command or subagent of yours still running, or stop it if it never ends by itself, such as a server, and name it. Then say in a few lines what is done, what is left and what comes next, and end your turn. The new agent reads this chat and carries on by itself.]";
+
+/// What it's told when the user picked it again after it handed over, before the other took it.
+pub const BACK: &str = "[The user switched back before the other agent took over, so this chat stays yours. Carry on from where you stopped; don't redo anything already done. If all of it is done, say so in one line.]";
+
 /// Where the session goes: a backend, its account ("" is the computer's login), and its model
 /// when it changes; `label` and `from` name both sides (the model apart) for the thread's row.
 pub struct Target<'a> {
@@ -114,39 +120,33 @@ pub fn switch(
         && last["began"] == false
         && (last_origin == "user" || last_origin.starts_with("peer:"));
     let same_model = !fresh && to.model.is_none_or(|m| run.model.as_deref() == Some(m));
+    if let Some(m) = to.model {
+        run.model = Some(m.into());
+    }
+    // An automatic move to another agent's model never takes the effort last used there.
+    if to.effort.is_some() || auto && to.backend != from {
+        run.effort = to.effort.map(String::from);
+    }
+    if let Some(p) = pick {
+        (run.effort, run.fast) = (p.effort.clone(), p.fast);
+    }
     let (origin, text) = if fresh {
-        match crate::handoff::build(
+        let target = crate::handoff::Target {
+            backend: to.backend,
+            model: run.model.as_deref(),
+            effort: run.effort.as_deref(),
+        };
+        let packet = crate::handoff::build(
             spec,
             f,
+            target,
             why,
-            &last,
             to.from,
-            to.backend,
-            to.model,
             to.next.unwrap_or(""),
             to.next.is_some(),
-        ) {
-            Ok(t) => {
-                let out = crate::handoff::helper::enhance(
-                    spec,
-                    f,
-                    a,
-                    &run,
-                    Some(to.account),
-                    to.model,
-                    t,
-                    why,
-                    to.next.unwrap_or(""),
-                );
-                if out.stopped {
-                    return json!({"ok": false, "error": "stopped", "message": "Stopped."});
-                }
-                ("system", out.packet)
-            }
-            Err(e) => {
-                return json!({"ok": false, "error": format!("couldn't start the new conversation: {e}")});
-            }
-        }
+            None,
+        );
+        ("system", packet)
     } else if proof {
         (last_origin, last["text"].as_str().unwrap_or("").to_string())
     } else if same_model {
@@ -196,15 +196,6 @@ pub fn switch(
     let mut ms = to.ms.clone();
     ms["handoff"] = (began.elapsed().as_millis() as u64).into();
     let began = std::time::Instant::now();
-    if let Some(m) = to.model {
-        run.model = Some(m.into());
-    }
-    if let Some(e) = to.effort {
-        run.effort = Some(e.into());
-    }
-    if let Some(p) = pick {
-        (run.effort, run.fast) = (p.effort.clone(), p.fast);
-    }
     // The effort and Fast it ran with go on, unless the move names an effort: the fold takes a
     // switch's own, so one left out would drop the user's pick.
     (switch["to"]["effort"], switch["to"]["fast"]) = (run.effort.clone().into(), run.fast.into());
@@ -241,10 +232,10 @@ pub fn switch(
     if let Some(parts) = replay.map(|m| m.parts).filter(|p| !p.is_null()) {
         req["parts"] = parts;
     }
-    crate::rewind::records::switched(spec, f, &cid);
     if !still() {
         return json!({"ok": false, "error": "off", "message": "Automatic switching was turned off."});
     }
+    crate::rewind::records::switched(spec, f, &cid);
     let mut reply =
         crate::host::accounts::launch(&run, call, req).unwrap_or_else(crate::send::unanswered);
     if reply["error"] == "changed" {
@@ -253,20 +244,18 @@ pub fn switch(
     reply
 }
 
-/// The user's next message after picking another agent (`to`, its model and effort) [D90, D129]:
-/// the input's `switch` and what the CLI is sent, the hand-off and then the user's own words. The
+/// The first input after picking another agent (`to`, its model and effort) [D90, D129]: its
+/// `switch` and what the CLI is sent, the hand-off and then the user's own words, if any. The
 /// log keeps only the words. A new conversation on `to`'s current account; its row says so.
-#[allow(clippy::too_many_arguments)]
 pub fn picked(
     spec: &Spec,
     f: &Fold,
-    a: &dyn adapters::Adapter,
-    run: &crate::Run,
     to: &str,
     p: &crate::fold::Picked,
     text: &str,
     alone: bool,
-) -> std::io::Result<(Value, String)> {
+    skip_cid: Option<&str>,
+) -> (Value, String) {
     let model = &p.model;
     let from = if f.backend.is_empty() {
         spec.backend.as_str()
@@ -280,84 +269,51 @@ pub fn picked(
         (from_label, to_label) = (p.from_label.clone(), p.to_label.clone());
     }
     let account = (p.account.as_deref()).or(f.accounts.get(to).map(String::as_str));
-    // None of the user's words: picked mid-turn, it takes over right after that turn ended [D98].
+    // None of the user's words: picked mid-turn, it takes over once that turn ended [D98].
     let why = if text.is_empty() {
         "switched"
     } else {
         "picked"
     };
-    // The turn a held renewal serves, not its summary turn.
-    let last = (crate::summary::served(f).or(f.last.clone())).unwrap_or_default();
-    let seed = crate::handoff::build(
-        spec,
-        f,
-        why,
-        &last,
-        &from_label,
-        to,
-        Some(model),
-        text,
-        alone,
-    )?;
-    let out = crate::handoff::helper::enhance(
-        spec,
-        f,
-        a,
-        run,
-        account,
-        Some(model.as_str()),
-        seed,
-        why,
-        text,
-    );
-    if out.stopped {
-        return Err(std::io::Error::other("stopped"));
-    }
-    let seed = out.packet;
+    let target = crate::handoff::Target {
+        backend: to,
+        model: Some(model.as_str()),
+        effort: p.effort.as_deref(),
+    };
+    let seed = crate::handoff::build(spec, f, target, why, &from_label, text, alone, skip_cid);
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
         "to": {"backend": to, "account": account.unwrap_or(""), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
         "auto": false, "fresh": true, "why": "picked", "note": format!("Switched to {to_label} · {}", p.name),
-        "from_label": from_label, "to_label": to_label,
-        // Only the reply to a hand-off after a turn ended done is kept out; one that carries on
-        // unfinished work owes the user its answer [D76].
-        "quiet": text.is_empty() && last["outcome"] == "done"});
+        "from_label": from_label, "to_label": to_label});
     // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D210].
     let sent = match text.is_empty() || alone {
         true => seed,
         false => format!("{seed}\n\n{text}"),
     };
     switch["sent"] = crate::handoff::estimate::tokens(&sent).into();
-    Ok((switch, sent))
+    (switch, sent)
 }
 
-/// A fork's first message with no conversation of its own: the hand-off from its inherited copy,
-/// then the user's own words, which alone the log keeps [D90, D1063].
+/// A fork's first message with no conversation of its own: the hand-off from what it keeps of its
+/// source, then the user's own words, which alone the log keeps [D90, D1063].
 pub fn forked(
     spec: &Spec,
     f: &Fold,
-    a: &dyn adapters::Adapter,
-    run: &crate::Run,
+    to: crate::handoff::Target<'_>,
     text: &str,
     alone: bool,
-) -> std::io::Result<String> {
+    skip_cid: Option<&str>,
+) -> String {
     // The agent the thread came from, which a fork to another agent doesn't run on [D1081].
     let source = crate::fork::record(&spec.dir).map(|r| r["backend"].clone());
     let from = (source.as_ref().and_then(Value::as_str))
         .and_then(adapters::get)
         .map_or("the agent", |a| a.label());
-    let last = (f.last.clone()).unwrap_or_else(|| json!({"ts": brigadier_frames::log::now_ms()}));
-    let to = crate::rebirth::backend(spec, f);
-    let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text, alone)?;
-    let account = f.accounts.get(to).map(String::as_str);
-    let out = crate::handoff::helper::enhance(spec, f, a, run, account, None, seed, "forked", text);
-    if out.stopped {
-        return Err(std::io::Error::other("stopped"));
-    }
-    let seed = out.packet;
+    let seed = crate::handoff::build(spec, f, to, "forked", from, text, alone, skip_cid);
     // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D219].
-    Ok(if alone {
+    if alone {
         seed
     } else {
         format!("{seed}\n\n{text}")
-    })
+    }
 }

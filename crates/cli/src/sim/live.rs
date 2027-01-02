@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
-use std::time::{Duration, Instant};
 use takeover::pause;
 pub(super) use takeover::{held, owner_pressed, taken, wait_for_owner};
 
@@ -104,7 +103,7 @@ pub(super) fn viewed() -> Vec<String> {
 pub(super) fn other_ios_viewed(udid: &str) -> bool {
     (lock(&WATCHES).iter())
         .flat_map(|all| all.values())
-        .any(|w| w.udid != udid && !w.target["grpc"].is_string())
+        .any(|w| w.udid != udid && w.target.get("grpc").is_none())
 }
 
 /// Every view of `udid` hears `frame`.
@@ -120,14 +119,6 @@ fn state(udid: &str) -> Value {
         (false, Some(driver)) => json!({"kind": "live", "driver": driver}),
         (false, None) => json!({"kind": "live"}),
     }
-}
-
-/// The last device list a view read, and when: `watch` starts from it (agents always read afresh).
-static SEEN: Mutex<Option<(Instant, Vec<super::simctl::Device>)>> = Mutex::new(None);
-fn listed() -> Result<Vec<super::simctl::Device>, String> {
-    let all = verbs::devices()?;
-    *lock(&SEEN) = Some((Instant::now(), all.clone()));
-    Ok(all)
 }
 
 /// `{"op": "sim_devices", "session"?}`: every real simulator and emulator on the machine, with
@@ -147,7 +138,7 @@ pub fn devices(data: &Path, session: Option<&str>) -> Value {
             "used": d.used,
         })
     };
-    match listed() {
+    match verbs::devices() {
         Ok(all) => json!({"ok": true, "devices": all.iter().map(row).collect::<Vec<_>>()}),
         Err(e) => json!({"ok": false, "error": e}),
     }
@@ -202,15 +193,12 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
     };
     // A view switched back to starts at once from a list read in the last 10 s (the page polls every
     // 5) that showed the device booted; one that stopped since fails at the helper's start.
-    let recent = match lock(&SEEN).as_ref() {
-        Some((at, all)) if !again && at.elapsed() < Duration::from_secs(10) => {
-            all.iter().find(|d| d.udid == device && d.booted).cloned()
-        }
-        _ => None,
-    };
+    let up = |d: &super::simctl::Device| d.udid == device && d.booted;
+    let recent = (!again).then(verbs::known).and_then(Result::ok);
+    let recent = recent.and_then(|all| all.into_iter().find(up));
     let d = match recent {
         Some(d) => d,
-        None => match listed() {
+        None => match verbs::devices() {
             Ok(all) => match all.into_iter().find(|d| d.udid == device) {
                 Some(d) => d,
                 None => {
@@ -476,11 +464,16 @@ pub(super) fn codec_changed(data: &Path) {
         lock(&LAST).get_or_insert_default().remove(&stream);
         req["watch"] = stream.as_str().into();
         req["op"] = "unwatch".into();
-        let result =
-            helper::call(data, &|| true, req.clone(), Duration::from_secs(20)).and_then(|_| {
-                req["op"] = "watch".into();
-                helper::call(data, &|| true, req, Duration::from_secs(20))
-            });
+        let result = helper::call(
+            data,
+            &|| true,
+            req.clone(),
+            std::time::Duration::from_secs(20),
+        )
+        .and_then(|_| {
+            req["op"] = "watch".into();
+            helper::call(data, &|| true, req, std::time::Duration::from_secs(20))
+        });
         if let Err(error) = result {
             event(json!({"ev": "ended", "watch": stream, "error": error}));
         } else if !lock(&WATCHES)

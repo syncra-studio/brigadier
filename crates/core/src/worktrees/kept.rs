@@ -36,7 +36,12 @@ pub(super) fn keeps(dir: &Path, owned: &Owned, branch: &str) -> Option<&'static 
 
 /// Whether another session's record names the branch too.
 pub(super) fn shared(dir: &Path, owned: &Owned, branch: &str) -> bool {
-    others(dir).any(|o| o.repo == owned.repo && o.branch.as_deref() == Some(branch))
+    others(dir).any(|o| same_repo(&o, owned) && o.branch.as_deref() == Some(branch))
+}
+
+/// Whether both work on one repo, however each record spells its path.
+pub(super) fn same_repo(a: &Owned, b: &Owned) -> bool {
+    crate::os::same_path(Path::new(&a.repo), Path::new(&b.repo))
 }
 
 /// `keeps` for delete's confirm: the session's branch and why delete leaves it, if it does.

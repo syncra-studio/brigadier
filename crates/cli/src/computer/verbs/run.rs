@@ -109,7 +109,6 @@ pub(super) fn run(
     #[cfg(not(windows))]
     let mut typed = None;
     for (i, step) in steps.iter().enumerate() {
-        // Stop ends a run between steps: the one under way goes on to its end.
         if !here() {
             lines.push(format!("Stopped before step {}.", i + 1));
             break;
@@ -139,8 +138,8 @@ pub(super) fn run(
                     .zip(Some(text.to_string()));
             }
         }
-        // A step's calls take what is left of the deadline; Stop waits for the step's end.
-        let left = || std::time::Instant::now() < until;
+        // A step's calls take what is left of the deadline, and Stop ends them.
+        let left = || here() && std::time::Instant::now() < until;
         let done = words(&args).and_then(|sw| verb(data, me, &sw, rows, &left));
         match done {
             Ok(text) => lines.push(text.lines().next().unwrap_or("").to_string()),

@@ -131,11 +131,9 @@ fn audit(spec: &Spec) -> io::Result<Sections> {
             "context" => {
                 ctx = item["used"].as_u64().unwrap_or(0);
                 convs.get_mut(cur).into_iter().for_each(|c| c.ctx.push(ctx));
-                starts
-                    .last_mut()
-                    .filter(|st| st.ctx.is_none())
-                    .into_iter()
-                    .for_each(|st| st.ctx = Some(ctx));
+                if let Some(st) = starts.last_mut() {
+                    st.ctx.get_or_insert(ctx);
+                }
             }
             "usage" => {
                 used = item["usage"].clone();
@@ -279,7 +277,9 @@ fn audit(spec: &Spec) -> io::Result<Sections> {
             }
             _ => {}
         }
-        if let Some(e) = archive::entry(item, archive::at(item)).filter(|e| e.from == "user") {
+        if let Some(e) =
+            archive::entry(&spec.dir, item, archive::at(item)).filter(|e| e.from == "user")
+        {
             let plain = e.text.to_lowercase().replace(['\'', '’'], "");
             if CORRECTIONS.split('|').any(|c| plain.contains(c)) {
                 fixes.push(format!("{} #{} {}", clock(e.ts), e.at, short(&e.text, 120)));
@@ -380,7 +380,7 @@ fn checklist(spec: &Spec) -> io::Result<Sections> {
             }
             return;
         }
-        let entry = archive::entry(item, archive::at(item));
+        let entry = archive::entry(&spec.dir, item, archive::at(item));
         let Some(e) = entry.filter(|e| matches!(e.from, "user" | "agent")) else {
             return;
         };
@@ -487,14 +487,12 @@ fn short(s: &str, max: usize) -> String {
 
 /// The token counts a CLI reported, under its own names.
 fn tokens(u: &Value) -> String {
-    let counts = u
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(name, n)| Some((name, n.as_u64()?)));
-    counts
-        .filter(|(_, n)| *n > 0)
-        .map(|(name, n)| format!("{name} {}", k(n)))
+    (u.as_object().into_iter().flatten())
+        .filter_map(|(name, v)| {
+            v.as_u64()
+                .filter(|&n| n > 0)
+                .map(|n| format!("{name} {}", k(n)))
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }

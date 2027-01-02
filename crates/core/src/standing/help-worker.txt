@@ -1,19 +1,20 @@
 brigadier: your tools for your own task, the other sessions in Brigadier, the user's apps and your models.
 
+  brigadier now  where this session stands now
   brigadier sessions  where your lead and the other sessions stand
   brigadier read <id>[#n]  a session in your own tree's last messages, or around one reference; --user: only the user's words
   brigadier send <id> "…"  message your lead or its other workers
-  brigadier wait <id>  wait until a session stops working, up to a timeout, then by message
+  brigadier wait <id>  until a session stops working, up to a timeout, then by message
   brigadier models  the agents, models and efforts you may use
-  brigadier skill [name]  the user's skills and the agents' own commands, or one whole
+  brigadier skill [name] [args]  user skills and agent commands, or one to follow with args filled; skill run <name> runs one
   brigadier search "…"  your own session tree's messages, tool calls and errors
   brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
   brigadier preview <name>  take a turn on your lead's running dev server or test app (only your lead can start it: ask for that with your question tool; start your own, `-- <cmd>`, only {build}to try an Overnight result or work outside your lead's project)
-  brigadier browser open <url>  your own tab, for every web or local page, screenshot and UI check, unless the user asks for another browser
+  brigadier browser open <url>  your own tab for web/local pages, screenshots and UI checks, unless asked otherwise
 {command}
-  brigadier instructions  the user's global rules and this project's rule files
+  brigadier instructions  the user's and this project's rule files
   brigadier keep "<line>"  a goal change or decision that every fresh conversation must start with
-  brigadier repo <name>  your own copy of a repo before your first edit, in a chat on a folder of repos
+{chat}
   brigadier draw start "<title>"  a chart, table or tool in your reply, when seeing or trying beats reading
   brigadier show, context, terminal  a file, url or tab behind what the user has open; what they see; their terminal tabs and ! commands
   brigadier notes, schedule, spaces  read the user's notes, scheduled chats, projects and chats

@@ -1,14 +1,14 @@
 //! Handles incoming ACP requests: `elicitation/create` forms go to their own module, and
-//! `session/request_permission`: sealed veto, D28
-//! computer-use, agent-spawn, device and kill-by-name guards, native `interaction_*` questions, live Full/Auto grants,
+//! `session/request_permission`: sealed veto, the guards on a command or device tool, native `interaction_*` questions, live Full/Auto grants,
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
-use crate::adapters::{antigravity::hooks, claude, guard};
+use crate::adapters::antigravity::{hooks, worker as folder};
+use crate::adapters::{Rule, Say, guard};
 use brigadier_frames::commands::asked_line;
 use brigadier_frames::system::s;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// The command line a tool's raw input names, if any.
@@ -39,12 +39,9 @@ fn handle_request(st: &mut State, v: Value) {
         respond_perm(st, rid, deny_id);
         return;
     }
-    // Computer-use (osascript/cliclick) and raw agent CLI spawn guards.
     let cmd = command(&tc["rawInput"]).unwrap_or("");
-    // A device opened, booted or driven past `brigadier sim`, while Simulators is on and the user
-    // didn't ask for it; a kill by name.
     let data = st.session_dir.parent().and_then(|p| p.parent());
-    let sims = || data.is_none_or(crate::mods::simulators_on);
+    let data = data.unwrap_or(Path::new(""));
     // An MCP tool that runs a device outside Brigadier: by ACP's `name`, else its title's
     // (`boot_sim(simulatorId: …)`). Only an MCP server's: a question's or a file's title is prose.
     let title = s(tc, &["title"]).split('(').next().unwrap_or("");
@@ -52,13 +49,10 @@ fn handle_request(st: &mut State, v: Value) {
     let mcp = tc["_meta"]["mcpServerName"].is_string();
     // Its reason goes with agy's next step, as a user's deny's does: the reply here takes none.
     let why = match cmd.is_empty() {
-        true => mcp
-            .then(|| guard::device::mcp(tool, guard::device::SHELL))
-            .flatten(),
-        false => guard::device::refused(cmd, Some(&st.session_dir)),
+        true => (guard::device::mcp(tool).filter(|_| mcp && crate::mods::simulators_on(data)))
+            .and_then(|why| guard::asked::unless(&why, &[], guard::asked::TOOL, None)),
+        false => guard::shell::refused(cmd, data, Some(&st.session_dir)),
     }
-    .filter(|_| sims())
-    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd, data)).flatten())
     .or_else(|| {
         // A worker's destructive git, or a change to a worktree not its own: ACP's kind names a
         // file's edit, delete or move.
@@ -94,14 +88,20 @@ fn handle_request(st: &mut State, v: Value) {
     }
     // Live Full level, pure `brigadier` CLI calls (on Ask only those that run nothing else), in Auto
     // a worker's own edit or any command the guards passed (its agy asks for every command and each
-    // fenced edit) but a tool call through `brigadier mcp`, which asks as a direct one does, or a
-    // session grant.
-    let worker = !st.fences.is_empty() && !relays(cmd);
+    // fenced edit) but a tool call through `brigadier mcp`, which asks as a direct one does, a
+    // session grant, the user's own rule, or a yes for the whole project where no rule of theirs asks
+    // and agy isn't planning.
+    let fences = !st.fences.is_empty();
+    let worker = fences && !cmd.is_empty() && !relays(cmd);
+    let ruled = ruled(st, tc, cmd);
+    let card = || crate::adapters::antigravity::events::approval(&json!({"toolCall": tc}));
     if st.level == "full"
-        || (st.level == "auto" && !cmd.is_empty() && worker)
+        || (st.level == "auto" && worker && ruled != Some("ask"))
+        || (worker && ruled == Some("allow"))
         || guard::line::calls(cmd, st.level == "auto")
-        || (st.level == "auto" && fenced(&st.fences, tc))
+        || (st.level == "auto" && ruled != Some("ask") && fenced(&st.fences, tc))
         || grant_covers(&st.grants, tc, cmd)
+        || (ruled != Some("ask") && st.current_mode != "plan" && crate::allowed::given(card()))
     {
         respond_perm(st, rid, allow_id);
         return;
@@ -112,7 +112,7 @@ fn handle_request(st: &mut State, v: Value) {
     let cli = json!({"rid": rid, "allow_id": allow_id, "deny_id": deny_id});
     emit(
         "brigadier.approval",
-        json!({"id": id, "toolCall": tc, "options": opts, "cli": cli}),
+        json!({"id": id, "toolCall": tc, "options": opts, "cli": cli, "always": ruled == Some("ask")}),
     );
 }
 
@@ -192,17 +192,6 @@ pub(super) fn cancel(st: &mut State) {
     }
 }
 
-/// A shell command another guard refuses, with its reason: the user's apps driven in front of
-/// them, an agent's CLI started, a kill by name, a page opened in another browser, a commit that
-/// credits an agent.
-fn guarded(cmd: &str, data: Option<&Path>) -> Option<String> {
-    (claude::hooks::drives(cmd).then(|| claude::hooks::refusal(data.unwrap_or(Path::new("")))))
-        .or_else(|| guard::starts_agent(cmd).map(|cli| guard::refusal(&cli)))
-        .or_else(|| guard::steer::kills(cmd))
-        .or_else(|| guard::browser::opens(cmd))
-        .or_else(|| guard::steer::attribution(cmd))
-}
-
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {
     for k in kinds {
         if let Some(id) = opts
@@ -225,11 +214,125 @@ pub(super) fn rid_str(rid: &Value) -> String {
     rid.as_str().map_or_else(|| rid.to_string(), String::from)
 }
 
+/// What the user's own rules say of a step agy asks for: "ask" for a command, a server's tool or a
+/// written file one names anywhere in it, else "allow" for the one command it is.
+/// (antigravity.google/docs/permissions)
+fn ruled(st: &State, tc: &Value, cmd: &str) -> Option<&'static str> {
+    let (dir, fences) = (&st.session_dir, &st.fences);
+    let home = crate::os::unindexed(dir, "antigravity");
+    let saved = ["antigravity-acp/settings.json", "config/config.json"].map(|f| home.join(f));
+    let [own, shared] = saved.map(|f| folder::json_file(&f).unwrap_or_default());
+    let rules = |key: &str, kind: &str| -> Vec<&str> {
+        let own = own["permissions"][key].as_array();
+        let own = own.map_or(&[][..], Vec::as_slice);
+        // A worker's last asks are Brigadier's own: one a fence, then its commands' (`settings`).
+        let added = usize::from(key == "ask" && !fences.is_empty()) * (fences.len() + 1);
+        let shared = shared["globalPermissionGrants"][key].as_array();
+        let own = own[..own.len().saturating_sub(added)].iter();
+        said(own.chain(shared.into_iter().flatten()), kind)
+    };
+    let any = |rules: &[&str], words: &[String]| {
+        rules.iter().any(|r| {
+            let (regex, r) = r.strip_prefix("regex:").map_or((false, *r), |r| (true, r));
+            let is = |p: &str, w: &str| match regex {
+                true => regex::Regex::new(&format!("^(?:{p})$")).is_ok_and(|p| p.is_match(w)),
+                false => p == w,
+            };
+            let r: Vec<&str> = r.split_whitespace().collect();
+            r.concat() == "*"
+                || (!r.is_empty() && r.len() <= words.len())
+                    && r.iter().zip(words).all(|(p, w)| is(p, w))
+        })
+    };
+    let (asks, tools) = (rules("ask", "command"), rules("ask", "mcp"));
+    let direct = crate::adapters::antigravity::servers::server_tool(tc);
+    if (direct.as_deref().and_then(|t| t.split_once('/')))
+        .is_some_and(|(s, t)| names(&tools, s, t).is_some())
+    {
+        return Some("ask");
+    }
+    if cmd.is_empty() {
+        let spec = (dir.ancestors().nth(2).zip(dir.file_name()))
+            .and_then(|(data, id)| crate::load(data, id.to_str()?).ok());
+        let cwd = PathBuf::from(spec.unwrap_or_default().cwd);
+        let real = |p: &str| guard::worker::real(&cwd.join(p));
+        let asked = rules("ask", "write_file").into_iter().any(|r| {
+            let at = real(r.trim_end_matches("/*"));
+            files(tc)
+                .iter()
+                .any(|f| r == "*" || real(f).starts_with(&at))
+        });
+        return asked.then_some("ask");
+    }
+    let found = |file: &str, words: std::vec::IntoIter<String>| {
+        let words: Vec<String> = [file.to_string()].into_iter().chain(words).collect();
+        any(&asks, &words).then(String::new)
+    };
+    if guard::started(cmd, &found, 0, cfg!(windows)).is_some() {
+        return Some("ask");
+    }
+    let words = crate::agent::plain_words(cmd)?;
+    any(&rules("allow", "command"), &words).then_some("allow")
+}
+
+/// What each rule of a `kind` names: `github/*` of `mcp(github/*)`.
+fn said<'a>(rules: impl Iterator<Item = &'a Value>, kind: &str) -> Vec<&'a str> {
+    rules
+        .filter_map(|r| r.as_str()?.trim().strip_prefix(kind)?.strip_prefix('('))
+        .filter_map(|r| Some(r.strip_suffix(')')?.trim()))
+        .collect()
+}
+
+/// The one of these `mcp` rules that names a server's tool.
+fn names<'a>(rules: &[&'a str], server: &str, tool: &str) -> Option<&'a str> {
+    let named = ["*", &format!("{server}/*"), &format!("{server}/{tool}")].map(String::from);
+    rules.iter().copied().find(|r| named.iter().any(|n| n == r))
+}
+
+/// The user's rule for a server's tool, in the account's own files, less what every chat's copy of
+/// them leaves out: a deny first, then an ask, which Full access never does, then an allow.
+/// (antigravity.google/docs/permissions)
+pub(in crate::adapters::antigravity) fn tool_rule(
+    spec: &crate::Run,
+    servers: &[Value],
+    tool: &str,
+) -> Option<Rule> {
+    let [own, shared] = folder::rules(spec);
+    let full = spec.level.as_deref() == Some("full");
+    [
+        ("deny", Say::Deny),
+        ("ask", Say::Ask),
+        ("allow", Say::Allow),
+    ]
+    .into_iter()
+    .filter(|(_, say)| *say != Say::Ask || !full)
+    .find_map(|(key, say)| {
+        let all = [
+            &own["permissions"][key],
+            &shared["globalPermissionGrants"][key],
+        ];
+        let all = said(all.into_iter().filter_map(Value::as_array).flatten(), "mcp");
+        let name = |s: &Value| names(&all, s["name"].as_str().unwrap_or(""), tool);
+        let text = format!("mcp({})", servers.iter().find_map(name)?);
+        Some(Rule { say, text })
+    })
+}
+
 /// An edit, delete or move whose every file is in a worker's fences.
-fn fenced(fences: &[std::path::PathBuf], tc: &Value) -> bool {
+fn fenced(fences: &[PathBuf], tc: &Value) -> bool {
     if !matches!(tc["kind"].as_str(), Some("edit" | "delete" | "move")) {
         return false;
     }
+    let mut files = files(tc).into_iter().peekable();
+    files.peek().is_some()
+        && files.all(|f| {
+            let p = guard::worker::real(Path::new(f));
+            fences.iter().any(|d| p.starts_with(d))
+        })
+}
+
+/// The files a step names.
+fn files(tc: &Value) -> Vec<&str> {
     let raw = &tc["rawInput"];
     let keys = [
         "Path",
@@ -243,12 +346,7 @@ fn fenced(fences: &[std::path::PathBuf], tc: &Value) -> bool {
     let named = keys.iter().filter_map(|k| raw[*k].as_str());
     let located =
         (tc["locations"].as_array().into_iter().flatten()).filter_map(|l| l["path"].as_str());
-    let mut files = named.chain(located).peekable();
-    files.peek().is_some()
-        && files.all(|f| {
-            let p = guard::worker::real(Path::new(f));
-            fences.iter().any(|d| p.starts_with(d))
-        })
+    named.chain(located).collect()
 }
 
 fn grant_covers(grants: &[Value], tc: &Value, cmd: &str) -> bool {

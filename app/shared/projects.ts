@@ -1,7 +1,8 @@
 import { type Agent, accountChoices, INHERIT_ACCOUNT, type SwitchAgent } from "./accounts";
 // A project's settings, the words both apps say of them: the desktop's (settings-panel/project.tsx) and the phone's
 // (mobile/src/settings/Projects.tsx) [D103].
-import type { Followed, Project } from "./rows";
+import { ASKED, coversWords } from "./cards";
+import type { Allowed, Followed, Project } from "./rows";
 
 export const PROJECT_WORDS = {
   name: { label: "Name", line: "What the sidebar calls it" },
@@ -11,6 +12,11 @@ export const PROJECT_WORDS = {
   defaultModel: { label: "Default model", line: "New chats in this project start on it; Automatic is its last model" },
   workIn: { label: "Work in", line: "Where new chats here start; picking another on a new chat changes it" },
   browserProfile: { label: "Browser profile", line: "Its chats' browser tabs open signed in as this profile; a tab can still switch" },
+  allowed: {
+    label: "Allowed without asking",
+    line: "What you said yes to here with Allow in this project; removed, it asks again from the next step on, in running chats too",
+    none: "Nothing yet",
+  },
   secrets: { label: "Secret files", line: "Git-ignored files, such as .env.local, copied into every new chat's worktree and never shown", placeholder: ".env.local", add: "Add file" },
   setup: { label: "Setup script", line: "Runs in each new worktree before its first turn, only while the folder is trusted", placeholder: "pnpm install" },
   minutes: { label: "Time limit", line: "How long the setup script may run; past it the script is stopped, and the agent starts", unit: "minutes", default: 15 },
@@ -21,6 +27,13 @@ export const PROJECT_WORDS = {
   },
   remove: { label: "Remove project", line: (folder: boolean) => `Takes it and its chats out of Brigadier; the folder${folder ? " and its repositories stay" : " stays"}, with branches that hold unmerged work asked about first` },
 } as const;
+
+/** What the user allowed in a project, as its settings list it: a folder by its path from the project's. */
+export function allowedWords(project: Project, { scope, pattern, folder }: Allowed): string {
+  const short = (path: string) => (path === project.folder ? "this project" : path.startsWith(project.folder) && /^[/\\]/.test(path.slice(project.folder.length)) ? path.slice(project.folder.length + 1) : path);
+  if (scope === "edits") return coversWords({ scope, pattern: short(pattern) });
+  return coversWords({ scope, pattern }) + (folder && folder !== project.folder ? ` ${ASKED.cwd(short(folder))}` : "");
+}
 
 /** Beside a picker's first option, what the project gets with no pick of its own: where that comes from. */
 export const followWords = (followed: Followed | undefined) => (followed?.space ? "From space" : "Default");

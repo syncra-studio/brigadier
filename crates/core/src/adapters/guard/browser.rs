@@ -3,8 +3,8 @@
 //! sees the page and their own browsers stay theirs. Test runs (`playwright test`, `vitest`,
 //! `cypress run`) and plain requests (`curl`, `wget`) stay the agent's.
 
-/// Browsers by their program's or app's name, lowercased.
-pub const BROWSERS: [&str; 20] = [
+/// Each browser's own program or app, by its whole name, lowercased.
+pub const PROGRAMS: [&str; 20] = [
     "safari",
     "google chrome",
     "google-chrome",
@@ -27,6 +27,33 @@ pub const BROWSERS: [&str; 20] = [
     "vivaldi",
 ];
 
+/// A word of each browser's name, lowercased.
+const BROWSERS: [&str; 13] = [
+    "chrome", "chromium", "safari", "firefox", "edge", "msedge", "brave", "arc", "dia", "opera",
+    "vivaldi", "helium", "zen",
+];
+
+fn words(name: &str) -> impl Iterator<Item = String> {
+    let words = name.split(|c: char| !c.is_alphanumeric());
+    words.filter(|w| !w.is_empty()).map(str::to_lowercase)
+}
+
+/// Whether `app`, an app's name, path or bundle id, is a browser's.
+// shortcut: browsers by name; upgrade if one it doesn't know matters.
+pub fn named(app: &str) -> bool {
+    let app = app.trim_end_matches('/').rsplit(['/', '\\']).next();
+    words(app.unwrap_or("")).any(|w| BROWSERS.contains(&w.as_str()))
+}
+
+/// Whether `file` is a browser's own program (`google-chrome-stable`), not one named after it
+/// (`chrome-launcher`). Some names are other programs' too: their apps go through `open -a`.
+fn is_program(file: &str) -> bool {
+    let rest = ["google", "microsoft", "browser", "stable"];
+    named(file)
+        && words(file).all(|w| [&BROWSERS[..], &rest].concat().contains(&w.as_str()))
+        && !matches!(file, "arc" | "dia" | "zen" | "edge" | "helium")
+}
+
 /// Whether agents browse in Brigadier's browser: so unless the user set it to their default one.
 pub fn ours() -> bool {
     crate::writer::git_setting("agent_browser").as_deref() != Some("system")
@@ -36,26 +63,15 @@ pub fn ours() -> bool {
 pub fn opens(command: &str) -> Option<String> {
     let what = super::started(command, &program, 0, cfg!(windows)).filter(|_| ours())?;
     Some(format!(
-        "Refused: `{what}` opens a page outside Brigadier's browser, which Settings › Browser has agents use. Use `brigadier browser` (`brigadier help browser`); test runs and curl stay yours. If the user asked for another browser, ask them to set Agents browse in to their default browser."
+        "Refused: `{what}` opens a page outside Brigadier's browser, which Settings › Browser has agents use. Use `brigadier browser` (`brigadier help browser`); test runs and curl stay yours."
     ))
-}
-
-fn browser(name: &str) -> bool {
-    let name = name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(name)
-        .to_lowercase();
-    let name = name.trim_end_matches(".app").trim_end_matches(".exe");
-    BROWSERS.contains(&name)
 }
 
 fn url(word: &str) -> bool {
     word.starts_with("http://") || word.starts_with("https://")
 }
 
-fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
-    let mut words = words.filter(|w| super::redirection(w).is_none());
+fn program(file: &str, mut words: std::vec::IntoIter<String>) -> Option<String> {
     let file = file.to_lowercase();
     match file.trim_end_matches(".exe") {
         "open" | "xdg-open" | "gio" | "sensible-browser" | "x-www-browser" => {
@@ -64,10 +80,14 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
                 let app = matches!(w.as_str(), "-a" | "-b")
                     .then(|| words.next())
                     .flatten();
-                opens |= url(&w) || app.is_some_and(|a| browser(&a) || a.contains("browser"));
+                opens |= url(&w) || app.is_some_and(|a| named(&a) || a.contains("browser"));
             }
             opens.then(|| format!("{file} <a browser or URL>"))
         }
+        // PowerShell's `open`, of an address or a browser's own program; what it hands that isn't.
+        "start-process" => started(words)
+            .filter(|w| url(w) || is_program(&super::line::program(w, true)))
+            .map(|_| "Start-Process <a browser or URL>".into()),
         // A runner's package, as `npx playwright open` names it.
         "npx" | "bunx" | "pnpx" | "pnpm" | "yarn" | "bun" => {
             let mut rest = words
@@ -82,10 +102,35 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
                 .contains(&verb.as_str())
                 .then(|| format!("playwright {verb}"))
         }
-        // These browsers' names are other programs' too: their apps go through `open -a`.
-        f if browser(f) && !matches!(f, "arc" | "dia" | "zen") => Some(f.to_string()),
+        f if is_program(f) && words.as_slice() != ["--version"] => Some(f.to_string()),
         _ => None,
     }
+}
+
+/// What `Start-Process` (cmd's `start` too) starts: `-FilePath`'s value, else its first word that is
+/// no option or an option's value.
+fn started(mut words: std::vec::IntoIter<String>) -> Option<String> {
+    const SWITCHES: [&str; 5] = [
+        "-wait",
+        "-passthru",
+        "-nonewwindow",
+        "-usenewenvironment",
+        "-loaduserprofile",
+    ];
+    let mut first = None;
+    while let Some(word) = words.next() {
+        let w = word.to_lowercase();
+        let is = |p: &str| w.len() > 1 && p.starts_with(&w);
+        if is("-filepath") {
+            return words.next();
+        } else if w == "/d" || w.starts_with('-') && !SWITCHES.iter().any(|s| is(s)) {
+            // Its value, a list's every word (`'a', 'b'`).
+            while words.next().is_some_and(|v| v.ends_with(',')) {}
+        } else if !w.starts_with(['-', '/']) {
+            first.get_or_insert(word);
+        }
+    }
+    first
 }
 
 /// A library MCP server's refusal while agents browse in Brigadier's and it drives a browser of

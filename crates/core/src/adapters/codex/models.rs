@@ -1,7 +1,7 @@
 //! Requests to a short-lived app-server, or a pooled one for deletes: Codex's own model list [D128, D129], `model/list` being its
 //! documented list, paged, with each model's efforts; and its thread delete [D35].
 
-use super::super::{Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
+use super::super::{Adapter, Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
 use crate::Run;
 use brigadier_frames::spawn::{Tree, grouped, windowless};
 use serde_json::{Value, json};
@@ -37,7 +37,7 @@ impl Server {
         command
             .args(["app-server"])
             .env_clear()
-            .envs(base_env(spec, exe, &[]))
+            .envs(base_env(spec, exe, &super::Codex.login_keys(spec)))
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -386,20 +386,6 @@ pub fn drop_fork(spec: &Run, exe: &Path, cwd: &Path, conv: &str, resume: &str, a
     if found.flatten().is_none() {
         eprintln!("Codex: couldn't list threads to clear a fork of {conv}");
     }
-}
-
-/// The threads forked from `conv` that Brigadier made, on Codex's newest page.
-pub fn forks(spec: &Run, exe: &Path, cwd: &Path, conv: &str) -> Option<Vec<String>> {
-    short_lived(spec, exe, cwd, 30, |call| {
-        let page = call("thread/list", json!({"limit": 50})).ok()?;
-        let all = page["data"].as_array()?.iter();
-        let mine = all.filter(|t| t["forkedFromId"] == conv && t["originator"] == CLIENT);
-        Some(
-            mine.filter_map(|t| t["id"].as_str().map(String::from))
-                .collect(),
-        )
-    })
-    .flatten()
 }
 
 fn info(m: &Value) -> ModelInfo {

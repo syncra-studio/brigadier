@@ -19,7 +19,9 @@ export type Agent = {
   /** Its release notes page, the update menu's "What's new". */
   changelog?: string | null;
   /** Off: left out of new sessions, onboarding and switching; its sessions keep working [D2079]. */
-  enabled: boolean;
+  enabled: boolean; /** It keeps notes of its own between chats. */ memory?: boolean;
+  /** Where a setting for every agent does less on this one: its words, by the setting's key. An older computer sends none. */
+  notes?: Record<string, string> | null;
   /** The command its Update runs, as typed; none: it can't be updated from here [D2082]. */
   update: string | null;
   /** Its models hidden from new sessions' pickers [D2082]. */
@@ -186,11 +188,6 @@ export const hasRoom = (account: Account | undefined, now = Date.now(), model?: 
   const general = activeLimits(limitsOf(account), now).filter((limit) => !limit.scoped);
   return general.every((limit) => limit.used < 100);
 };
-
-/** The account new work on `agent` starts on, with `model` where known: Rust's routing's word, `nowOn`, never ranked here. */
-export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, _now?: number, _allowSwitch?: boolean): string | undefined {
-  return nowOn(agent, model);
-}
 
 /** Whether a provider has a usable account (or its single login) with room left, on `model` where known. */
 export function providerHasRoom(agent: SwitchAgent | undefined, now = Date.now(), model?: string | null): boolean {
@@ -359,7 +356,7 @@ export const AT_LIMIT = {
   options: {
     wait: { label: "Wait for the reset", hint: "Carries on by itself a minute after the limit resets" },
     accounts: { label: "Move to my other accounts", hint: "Carries on with the agent's other signed-in accounts, in a new conversation, and starts new work on them too" },
-    switch: { label: "Other accounts, then the next agent", hint: "Once all accounts are at their limit, leads follow Plan & orchestrate in Routing and workers follow their own job" },
+    switch: { label: "Other accounts, then the next agent", hint: "Once all accounts are at their limit, leads follow Plan & orchestrate in Routing and workers follow their own job. With Routing off, the next agent's default model is used" },
   },
 } as const;
 

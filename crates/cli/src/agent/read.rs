@@ -2,7 +2,7 @@
 //! in pages under the reply cap, each ending with the command for the next, and any record whole to
 //! a file of the reader's own.
 
-use super::{CAP, Call, LAST_MOST, refuse};
+use super::{Call, LAST_MOST, cap_for, refuse};
 use crate::relay::{archive, opened, sender};
 use brigadier_core::{self as core, archive::Entry};
 use serde_json::{Value, json};
@@ -18,25 +18,48 @@ pub(crate) fn files(data: &Path, id: &str, e: &Entry) -> Vec<String> {
     e.files.iter().cloned().chain(sent).collect()
 }
 
-pub(crate) fn shown(data: &Path, id: &str, e: &Entry) -> String {
+/// Renders one archive entry; when `!full_steps`, tool calls and tool errors collapse to one
+/// compact line each, and uniform worker report furniture is stripped on worker/peer entries.
+pub(crate) fn shown_entry(data: &Path, id: &str, e: &Entry, full_steps: bool) -> String {
     let files = files(data, id, e);
-    let files = match files.is_empty() {
-        true => String::new(),
-        false => format!("\n(files: {})", files.join(", ")),
-    };
     let at = match e.ts {
         0 => String::new(),
         ts => format!(" · {}", when(ts)),
+    };
+    if !full_steps && matches!(e.from, "tool" | "output" | "error") {
+        let flat = e.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let preview = match flat.char_indices().nth(140) {
+            Some((cut, _)) => format!("{}…", &flat[..cut]),
+            None => flat,
+        };
+        let ftag = match files.is_empty() {
+            true => String::new(),
+            false => format!(" (files: {})", files.join(", ")),
+        };
+        return format!("[{id}#{} {}{at}] {preview}{ftag}\n", e.at, sender(e));
+    }
+    let files = match files.is_empty() {
+        true => String::new(),
+        false => format!("\n(files: {})", files.join(", ")),
     };
     let asked = match e.asked.is_empty() {
         true => String::new(),
         false => format!("{}\nAnswered:\n", e.asked),
     };
+    let cleaned = if matches!(e.from, "worker" | "peer") {
+        let s = core::handoff::strip_worker_boilerplate(&e.text);
+        if s.is_empty() {
+            e.text.trim_end().to_string()
+        } else {
+            s
+        }
+    } else {
+        e.text.trim_end().to_string()
+    };
     format!(
-        "[{id}#{} {}{at}]\n{asked}{}{files}\n\n",
+        "[{id}#{} {}{at}]\n{asked}{cleaned}{files}\n\n",
         e.at,
-        sender(e),
-        e.text.trim_end()
+        sender(e)
     )
 }
 
@@ -57,6 +80,58 @@ pub(crate) fn when(ms: u64) -> String {
     format!("{day}{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
+pub(super) fn run_all(
+    data: &Path,
+    me: &str,
+    id: &str,
+    at: Option<&str>,
+    call: &Call,
+    rows: &[Value],
+) -> Result<Value, Value> {
+    let cap = cap_for(data, me);
+    if call.extra.is_empty() {
+        let row = rows
+            .iter()
+            .find(|r| r["id"] == id)
+            .cloned()
+            .unwrap_or_default();
+        return run(data, me, id, at, call, &row, cap);
+    }
+    if call.value("--to").is_some() || call.has("--raw") || call.has("--note") {
+        return Err(refuse("Pass one reference with --to, --raw or --note."));
+    }
+    let first = match at {
+        Some(a) => format!("{id}#{a}"),
+        None => id.to_string(),
+    };
+    let mut specs = vec![first];
+    specs.extend(call.extra.iter().map(|s| (*s).to_string()));
+    let mut flag_tail = String::new();
+    for k in ["--around", "--last", "--limit"] {
+        if let Some(v) = call.value(k) {
+            flag_tail += &format!(" {k} {v}");
+        }
+    }
+    for k in ["--user", "--steps"] {
+        if call.has(k) {
+            flag_tail += &format!(" {k}");
+        }
+    }
+    crate::relay::pack_many(&specs, &flag_tail, cap, |tid, tat| {
+        if core::check_id(tid).is_err() {
+            return Err(refuse(&format!(
+                "No session {tid:?}. `brigadier sessions` lists them."
+            )));
+        }
+        let Some(row) = rows.iter().find(|r| r["id"] == tid) else {
+            return Err(refuse(&format!(
+                "No session {tid:?}. `brigadier sessions` lists them."
+            )));
+        };
+        run(data, me, tid, tat, call, row, cap)
+    })
+}
+
 pub(super) fn run(
     data: &Path,
     me: &str,
@@ -64,15 +139,16 @@ pub(super) fn run(
     at: Option<&str>,
     call: &Call,
     row: &Value,
+    cap: usize,
 ) -> Result<Value, Value> {
     // A worker reads only its own session tree [D65 Q6].
     if let Some(no) = crate::workers::outside(data, me, id) {
         return Err(no);
     }
-    let user = call.has("--user");
+    let (user, steps) = (call.has("--user"), call.has("--steps"));
     let reply = match (at, call.value("--to"), call.has("--raw")) {
-        (None, None, false) if call.has("--note") => note(data, me, id),
-        (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user)),
+        (None, None, false) if call.has("--note") => note(data, me, id, cap),
+        (Some(at), Some(to), false) => Ok(range(data, id, row, (at, to), call, cap)),
         (Some(at), None, true) => Ok(raw(data, me, id, at)),
         (None, Some(_), _) => Err(refuse(
             "--to reads a range from a reference: brigadier read <id>#<from> --to <to>.",
@@ -83,7 +159,7 @@ pub(super) fn run(
         (_, Some(_), true) => Err(refuse("--raw takes one reference, not a range.")),
         (Some(_), None, false) => call
             .number("--around", 3, LAST_MOST)
-            .map(|n| crate::relay::read(data, id, row, at, n, user)),
+            .map(|n| crate::relay::read(data, id, row, at, n, user, steps, cap)),
         // `--limit`, as `sessions` takes it, reads as `--last`.
         (None, None, false)
             if call.value("--last").is_some() && call.value("--limit").is_some() =>
@@ -100,7 +176,7 @@ pub(super) fn run(
                 10,
                 LAST_MOST,
             )
-            .map(|n| crate::relay::read(data, id, row, at, n, user)),
+            .map(|n| crate::relay::read(data, id, row, at, n, user, steps, cap)),
     };
     // Your own worker's session says where it stands: a report in it may not have reached you [D26].
     // Last, by its last message, so the cap, which cuts from the start, keeps it.
@@ -131,7 +207,15 @@ pub(super) fn run(
 
 /// Every entry from `at` to `to`, steps included (only the user's with `user`), as many as fit a
 /// page; the page ends with the command for the next.
-fn range(data: &Path, id: &str, row: &Value, at: &str, to: &str, user: bool) -> Value {
+fn range(
+    data: &Path,
+    id: &str,
+    row: &Value,
+    (at, to): (&str, &str),
+    call: &Call,
+    cap: usize,
+) -> Value {
+    let (user, steps) = (call.has("--user"), call.has("--steps"));
     // In log order: a fork's inherited lines, then its own frames; either end need not be an entry.
     let key = |r: &str| match r.strip_prefix('i') {
         Some(n) => n.parse().ok().map(|n: u64| (0, n)),
@@ -148,12 +232,18 @@ fn range(data: &Path, id: &str, row: &Value, at: &str, to: &str, user: bool) -> 
     all.extend(core::archive::answers_by(&core::session_dir(data, id)));
     all.sort_by_key(|e| key(&e.at));
     let within = |e: &&Entry| key(&e.at).is_some_and(|k| (a..=b).contains(&k));
-    let flag = if user { " --user" } else { "" };
+    let flag = match (user, steps) {
+        (true, true) => " --user --steps",
+        (true, false) => " --user",
+        (false, true) => " --steps",
+        (false, false) => "",
+    };
     // Room for the heading and the next page's line.
-    let page = CAP - 512;
+    let page = cap.saturating_sub(512).max(1_024);
     let (mut text, mut list, mut next) = (String::new(), vec![], None);
     let picked: Vec<&Entry> = (all.iter().filter(within))
         .filter(|e| !user || e.from == "user")
+        .filter(|e| !(e.from == "agent" && core::fold::no_words(&e.text)))
         .collect();
     let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": words, "files": files(data, id, e)});
     // The JSON's bytes so far: `--json` gives it in place of the text, so it pages the same.
@@ -161,7 +251,10 @@ fn range(data: &Path, id: &str, row: &Value, at: &str, to: &str, user: bool) -> 
     // Whole references only: entries sharing one frame page together, or `next` would point back.
     for group in picked.chunk_by(|x, y| x.at == y.at) {
         let at = &group[0].at;
-        let mut one: String = group.iter().map(|e| shown(data, id, e)).collect();
+        let mut one: String = group
+            .iter()
+            .map(|e| shown_entry(data, id, e, steps))
+            .collect();
         let whole: Vec<Value> = group.iter().map(|e| msg(e, &e.text)).collect();
         let bytes: usize = whole.iter().map(|m| m.to_string().len() + 1).sum();
         if !text.is_empty() && (text.len() + one.len() > page || sent + bytes > page) {
@@ -231,20 +324,14 @@ fn start(s: &str, max: usize) -> &str {
 
 /// The hand-off a renewal would send now, from the same records: every fact it carries, fresh. Over
 /// the cap, its head (where things stand) is printed and the whole goes to the reader's `tmp/`.
-fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
+fn note(data: &Path, me: &str, id: &str, cap: usize) -> Result<Value, Value> {
     let built = core::load(data, id).and_then(|spec| {
         let f = core::fold(&spec.dir, true)?.fold;
-        core::handoff::renewal(
-            &spec,
-            &f,
-            "rebirth",
-            &f.last.clone().unwrap_or_default(),
-            "note",
-        )
+        core::handoff::renewal(&spec, &f, "rebirth", "note")
     });
     let note = built.map_err(|e| refuse(&format!("{id}'s note can't be built: {e}")))?;
     // Room under the cap for the worker line `run` adds.
-    let head = super::CAP - 512;
+    let head = cap.saturating_sub(512).max(1_024);
     if note.len() <= head {
         return Ok(json!({"ok": true, "text": note, "note": note}));
     }
@@ -269,7 +356,8 @@ fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
 
 /// The items under a reference, whole and uncapped, written to the reader's own `tmp/`.
 fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
-    let items = match core::archive::items(&core::session_dir(data, id), at) {
+    let dir = core::session_dir(data, id);
+    let items = match core::archive::items(&dir, at) {
         Ok(items) if !items.is_empty() => items,
         Ok(_) => {
             return refuse(&format!(
@@ -285,7 +373,9 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
             "tool" if !s("command").is_empty() => s("command").to_string(),
             "tool" => s("input").to_string(),
             "tool_done" => s("output").to_string(),
-            "input" => core::archive::answer(item).unwrap_or_else(|| s("text").to_string()),
+            "input" => core::archive::answer(&dir, item).unwrap_or_else(|| {
+                core::message::archived(&dir, s("text"), &item["parts"], Some(usize::MAX))
+            }),
             "text" | "draw_page" => s("text").to_string(),
             "failed" => s("message").to_string(),
             _ if item["event"] == "summary" => s("text").to_string(),

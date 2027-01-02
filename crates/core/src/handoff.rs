@@ -1,7 +1,7 @@
-//! The hand-off a new conversation starts from [D103, D104, D110]: built at once from the records
-//! (`skeleton`), capped however long the session ran, with pointers for everything else. A rebirth,
-//! a limit switch, a picked agent and a fork all start from it; anything else, the agent reads with
-//! `brigadier search` and `brigadier read`, under the references every line here carries.
+//! The hand-off a new conversation starts from [D103, D104, D110]: built directly from the
+//! records using the same `brigadier now` renderer, inlined whole into the starting text (falling
+//! back to asking the agent to run `brigadier now` if rendering fails). A rebirth, a limit switch,
+//! a picked agent, a fork, and a lost conversation all start from it.
 
 use crate::archive::{self, Entry};
 use crate::{Spec, fold::Fold};
@@ -9,34 +9,25 @@ use serde_json::Value;
 use std::io;
 
 mod board;
-pub mod check;
 pub mod estimate;
-pub mod helper;
 mod note;
+mod now;
 pub(crate) mod open;
 mod pointers;
 mod records;
 mod repos;
-mod room;
-pub use open::{Standing, settled, workers};
-pub use room::remember;
+pub use now::now;
+pub use open::{Standing, ended_with_left, settled, workers};
+pub use skeleton::strip_worker_boilerplate;
 pub mod skeleton;
 mod skills;
 mod state;
-mod step;
 mod text;
-use text::{fill, head, tail};
-
-/// Each section's most, in characters (about four to a token), in reading order [w31].
-const WORK: usize = 2_000;
-const FILES: usize = 3_000;
 
 /// An answer's reference, text and giver, and where it stands among the records.
 type Answer = (String, String, String, (u8, u64));
 
-/// What a session's past holds for its hand-off: its entries, its user's answers, where each of
-/// its conversations began, and whether the user stopped a turn since their last message, or
-/// its lead did (`led`) [C76].
+/// What a session's past holds for its starting text and `brigadier now`.
 #[derive(Default)]
 struct Past {
     entries: Vec<Entry>,
@@ -46,28 +37,26 @@ struct Past {
     /// Compactions, in the conversation list only: files touched and renewals count from `starts`.
     compactions: Vec<(String, String)>,
     turns: Vec<records::Turn>,
-    stopped: bool,
-    led: bool,
     /// The paths its steps named, oldest first: where the other repos it worked in are found.
     named: Vec<String>,
     /// The last to-do list's reference and time, from the log: a cached fold may predate both.
     plan: Option<(String, u64)>,
+    /// That list's steps when a fork's source wrote it: the fork's own fold holds none of it.
+    before: Option<Value>,
     /// The newest record's time.
     end: u64,
     /// Each answer's time, by its reference.
     answered: std::collections::HashMap<String, u64>,
     /// Each answer's card, its questions with their options, by the answer's reference.
     asked: std::collections::HashMap<String, String>,
-    /// Each tool entry's outcome and `tool_done` ref by its index in `entries`.
-    outcomes: std::collections::HashMap<usize, (&'static str, String)>,
-    /// Each failed step's entry by its error's, both indexes in `entries`.
-    failed: std::collections::HashMap<usize, usize>,
-    /// The command of the newest step, whose entry may name only the file it changed.
-    ran: String,
+    /// Factual top-level tool steps in chronological order (for `brigadier now`).
+    steps: Vec<now::steps::Step>,
+    step_by_id: std::collections::HashMap<String, usize>,
+    /// Worker titles recorded on worker-start notes, by worker id.
+    worker_titles: std::collections::HashMap<String, String>,
 }
 
-/// `tails`: a step's output also shows its end, not only its size and reference.
-fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
+fn past(spec: &Spec, skip_cid: Option<&str>) -> io::Result<Past> {
     let dir = spec.dir.as_path();
     let mut p = Past::default();
     // Answers as Brigadier gave them, on every agent (Codex logs no answer of its own), kept once
@@ -75,20 +64,28 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
     let mut given = std::collections::HashMap::<String, (String, String, String, bool)>::new();
     // The messages the next turn takes, unfinished inputs carried from a cut/failed turn, and whether one runs.
     let (mut waiting, mut carried, mut running) = (vec![], vec![], false);
+    // Asked to hand over, until the input that carries it on: a turn ended so is no answer.
+    let mut asked = false;
     // The agent's process, by pid and backend.
     let mut agent = (None, String::new());
-    // Inside a stop (Brigadier's own: a rebirth, a picked model or level, the guard; or the
-    // user's): a step it ended may read as refused in its CLI's words; nobody refused it.
+    // Inside a stop (Brigadier's own or the user's/lead's): recorded factually on cut steps/turns.
     let mut cutting = String::new();
-    // A step's entry by its tool id, for its output's pointer once it's done.
+    // A step's entry by its tool id, for merging changed file paths cleanly onto its entry.
     let mut steps = std::collections::HashMap::<String, usize>::new();
     // In a summary turn; a compaction's agent and model, from the newest input with a setup.
     let (mut summary, mut on) = (false, String::new());
     let mut cards = std::collections::HashMap::new();
-    // A fork's inherited copy first, under its `i<line>` references, then its own log.
+    let withdrawn = records::withdrawn(dir)?;
+    // A fork's past first, under its `i<n>` references, then its own log.
     archive::each(dir, |item, at| {
+        let cid = item["cid"].as_str().unwrap_or("");
+        if item["kind"] == "input"
+            && (withdrawn.cids.contains(cid) || skip_cid.is_some_and(|s| s == cid))
+        {
+            return;
+        }
         let fresh = &item["switch"];
-        cards.extend(archive::card(item));
+        cards.extend(archive::card_full(item));
         if item["kind"] == "input" {
             let both =
                 [&item["backend"], &item["setup"]["model"]].map(|v| v.as_str().unwrap_or(""));
@@ -102,20 +99,23 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         if item["kind"] == "compaction" && item["progress"] == "done" {
             (p.compactions).push((at.clone(), format!("after a compaction, on {on}")));
         }
+        if item["kind"] == "note"
+            && item["event"] == "worker"
+            && item["phase"] == "started"
+            && let (Some(wid), Some(title)) = (item["id"].as_str(), item["title"].as_str())
+            && !wid.is_empty()
+            && !title.is_empty()
+        {
+            p.worker_titles.insert(wid.to_string(), title.to_string());
+        }
         let c = &item["control"];
         if item["kind"] == "input" && (c.is_null() || c["kind"] == "interrupt") {
             cutting = c["by"].as_str().unwrap_or("").into();
-            if c.is_null() && item["origin"] == "user" {
-                (p.stopped, p.led) = (false, false);
-            }
         }
         if item["kind"] == "stopped" && matches!(item["by"].as_str(), Some("user" | "lead")) {
             cutting = item["by"].as_str().unwrap_or("").into();
         }
-        p.stopped |= cutting == "user";
-        p.led |= cutting == "lead";
-        // An old log's summary turn, the conversation's own before its renewal, is no record but
-        // its Stop.
+        // An old log's summary turn, the conversation's own before its renewal, is no record.
         if item["kind"] == "input" && c.is_null() {
             summary = item["origin"] == "summary";
         }
@@ -127,16 +127,28 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         let ts = item["ts"].as_u64().unwrap_or(0);
         if item["kind"] == "plan" {
             p.plan = Some((at.clone(), ts));
+            p.before = at.starts_with('i').then(|| item["steps"].clone());
         }
         p.end = p.end.max(ts);
         if summary {
             return;
         }
+        let slim = skeleton::slim_picks(item);
+        let item = slim.as_ref();
         records::carry_input(item, &mut waiting, &mut carried);
+        if item["kind"] == "input" && c.is_null() {
+            let ask = (item["cid"].as_str()).is_some_and(|c| c.starts_with(crate::rebirth::ASK));
+            asked = ask || asked && item["steer"] == true;
+        }
+        // Refused unread: the turn ended on its own.
+        if item["kind"] == "reply" && item["error"].is_string() {
+            let id = item["id"].as_str().unwrap_or("");
+            asked &= !id.starts_with(crate::rebirth::ASK);
+        }
         let cid = |k: &str| item[k].as_str().unwrap_or("").to_string();
         match item["kind"].as_str() {
             Some("input") if c["kind"] == "answer" => {
-                if let Some(text) = archive::answer(item) {
+                if let Some(text) = archive::answer(dir, item) {
                     let by = c["by"].as_str().unwrap_or("").to_string();
                     given.insert(cid("cid"), (at.clone(), text, by, item["ack"] == true));
                     p.answered.insert(at.clone(), ts);
@@ -155,81 +167,62 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             }
             Some("turn_start") => records::begin(&mut p.turns, &mut waiting, &mut running),
             // A CLI that says it once for several messages (Claude's init): a step starts the next.
-            Some("tool") => records::begin(&mut p.turns, &mut waiting, &mut running),
+            Some("tool") => {
+                records::begin(&mut p.turns, &mut waiting, &mut running);
+            }
+            Some("unanswered") => records::on_unanswered(&mut p.turns),
             // A turn a stop cut is the carry-on's to answer; the user's Stop or Pause stopped it.
             Some("turn_end") if running || !waiting.is_empty() => {
                 records::begin(&mut p.turns, &mut waiting, &mut running);
-                let how = match cutting.as_str() {
-                    "user" | "pause" | "lead" => "stopped",
-                    "" if item["ok"] == false => "failed",
-                    "" => "done",
-                    _ => "cut",
+                let (how, by) = match cutting.as_str() {
+                    "user" | "pause" | "lead" => ("stopped", cutting.as_str()),
+                    "" if item["ok"] == false => ("failed", ""),
+                    "" if !asked => ("done", ""),
+                    "" => ("cut", "handoff"),
+                    _ => ("cut", cutting.as_str()),
                 };
-                records::end(&mut p.turns, &mut running, how, &mut carried);
+                records::end(&mut p.turns, &mut running, how, by, &mut carried);
+                asked = false;
             }
-            Some("spawned") => agent = (item["pid"].as_i64(), cid("backend")),
+            Some("spawned") => {
+                agent = (item["pid"].as_i64(), cid("backend"));
+            }
             // One its CLI never ended: what else ends a turn in the fold ends it here.
-            _ if let Some(how) = records::ended(item, &agent).filter(|_| running) => {
-                records::end(&mut p.turns, &mut running, how, &mut carried)
+            _ if let Some((how, by)) = records::ended(item, &agent).filter(|_| running) => {
+                records::end(&mut p.turns, &mut running, how, &by, &mut carried)
             }
-            // A step's output stays in the log: the hand-off gives its size, end and reference,
-            // the step's own reference that `tool_done` frame, which opens the output whole.
             Some("tool_done") => {
-                let idx = (item["id"].as_str()).and_then(|id| steps.get(id).copied());
-                let how = match item["ok"] == false {
-                    true => records::tool_fail(&cutting),
-                    false => "done",
-                };
-                if let Some(i) = idx {
-                    p.outcomes.insert(i, (how, at.clone()));
-                }
-                let o = item["output"].as_str().unwrap_or("").trim_end();
-                let step = (how == "done" && !o.is_empty())
-                    .then_some(idx)
-                    .flatten()
-                    .and_then(|i| p.entries.get_mut(i));
-                if let Some(e) = step.filter(|e| e.from == "tool") {
-                    e.at = at.clone();
-                    e.out = records::tool_out(&spec.id, &at, o, tails);
-                }
+                now::steps::record_done(&mut p.steps, &p.step_by_id, item, &at, &cutting);
             }
             _ => {}
         }
         let before = p.entries.len();
         // Answers come only by the delivered path above [D55].
-        let entry = archive::entry(item, at.clone()).filter(|e| !e.answer);
+        let entry = archive::entry(dir, item, at.clone()).filter(|e| !e.answer);
         match entry.as_ref().map(|e| e.from) {
             Some("user" | "worker" | "peer") => {
                 records::took(&mut p.turns, &mut waiting, running, &at)
             }
-            // The entry itself: texts of one output chunk share a frame.
-            Some("agent") => {
-                records::begin(&mut p.turns, &mut waiting, &mut running);
-                (p.turns.last_mut().into_iter()).for_each(|t| {
-                    t.texts.push(at.clone());
-                    t.answer = Some(p.entries.len());
-                })
-            }
+            // The entry itself: texts of one output chunk share a frame; ignore silent NO_REPLY.
+            Some("agent") => records::on_agent(
+                &mut p.turns,
+                &mut waiting,
+                &mut running,
+                entry.as_ref(),
+                item,
+                before,
+            ),
             _ => {}
         }
         let id = item["id"].as_str().filter(|i| !i.is_empty());
         let merge = id
             .filter(|_| matches!(item["kind"].as_str(), Some("tool" | "tool_done")))
             .and_then(|id| steps.get(id).copied());
+        if item["kind"] == "tool" && item["parent"].is_null() {
+            now::steps::record_step(&mut p.steps, &mut p.step_by_id, before, item, &at);
+        }
         if let (Some(idx), Some(e)) = (merge, entry.as_ref().filter(|e| e.from == "tool")) {
             let prev = &mut p.entries[idx];
-            if item["kind"] == "tool" {
-                // Once done, its reference stays the `tool_done` frame, which opens its output.
-                if prev.out.is_empty() {
-                    prev.at = e.at.clone();
-                }
-                if !e.who.is_empty() {
-                    prev.who = e.who.clone();
-                }
-                if !e.text.is_empty() {
-                    prev.text = e.text.clone();
-                }
-            }
             for f in &e.files {
                 if !prev.files.contains(f) {
                     prev.files.push(f.clone());
@@ -237,18 +230,9 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             }
             return;
         }
-        p.entries.extend(entry.map(|mut e| {
-            if e.from == "error" && item["kind"] == "tool_done" {
-                e.from = records::tool_fail(&cutting);
-            }
-            e
-        }));
-        if let Some(step) = merge.filter(|_| p.entries.len() > before) {
-            p.failed.insert(before, step);
-        }
+        p.entries.extend(entry);
         if let Some(id) = id.filter(|_| item["kind"] == "tool" && p.entries.len() > before) {
             steps.insert(id.to_string(), before);
-            p.ran = item["command"].as_str().unwrap_or("").into();
         }
     })?;
     if let Some(first) = p.entries.first().filter(|e| e.at.starts_with('i')) {
@@ -258,74 +242,77 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
     Ok(p)
 }
 
+/// Target agent, model, and effort that will read a fresh conversation's starting text.
+#[derive(Clone, Copy)]
+pub struct Target<'a> {
+    pub backend: &'a str,
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
+}
+
 /// The hand-off to the same agent's fresh conversation, nothing sent after it.
-pub fn renewal(spec: &Spec, f: &Fold, why: &str, last: &Value, from: &str) -> io::Result<String> {
-    build(
-        spec,
-        f,
-        why,
-        last,
-        from,
-        crate::rebirth::backend(spec, f),
-        None,
-        "",
-        false,
-    )
+pub fn renewal(spec: &Spec, f: &Fold, why: &str, from: &str) -> io::Result<String> {
+    let backend = crate::rebirth::backend(spec, f);
+    let model = f.models.get(backend).map(String::as_str).or_else(|| {
+        (backend == spec.backend)
+            .then_some(spec.model.as_deref())
+            .flatten()
+    });
+    let effort = f.efforts.get(backend).map(String::as_str);
+    let to = Target {
+        backend,
+        model,
+        effort,
+    };
+    Ok(build(spec, f, to, why, from, "", false, None))
 }
 
-/// A renewal's step when a message comes after its note.
-const FOLLOWS: &str = "The new message follows: take it from here.";
-
-/// What a compaction may drop, rebuilt from the records, for its CLI to give back after it
-/// [session-design-research D101].
-pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
-    // Always return recovery from the hook (a subagent may compact before the main chat, sharing
-    // no boundary); `recall_given` caps the noted count so the next turn doesn't repeat it.
-    let r = recovered(spec, f)?;
-    if !r.is_empty() {
-        open::recall_given(spec, f);
-    }
-    Ok(r)
-}
-
-/// `recall`'s words, without noting them given.
-pub(crate) fn recovered(spec: &Spec, f: &Fold) -> io::Result<String> {
-    let p = past(spec, false)?;
-    Ok(skeleton::recovery(spec, f, &p))
-}
-
-/// The hand-off for session `spec` with fold `f`. `why`: rebirth (the next message follows), cut
-/// (its last turn was stopped mid-way for a fresh context, or its window filled), limited,
-/// unresumable, picked, switched (picked mid-turn, which it carries on) or forked; `from` names where it came from; `last` is its last turn.
-/// `to` is the agent the fresh conversation runs on, `model` the one picked there if any, and
-/// `pending` what's sent after the hand-off: together they set its room [§2.6]. `ahead`: pending is
-/// a native command that goes as its own input after this one [D210].
+/// Builds the starting text for a fresh conversation of session `spec` with fold `f`, addressed to
+/// `to` and inlining the whole `brigadier now` page when it fits both `to`'s prompt-byte cap and
+/// renewal line (or as many whole pages from page 1 as fit, with an explicit `--page N` pointer).
+/// If the page cannot be rendered, logs why and falls back to directing the agent to run
+/// `brigadier now` so the user's message is never held back. `skip_cid` excludes an unconfirmed
+/// message being resent so it stands once at the end.
 #[allow(clippy::too_many_arguments)]
 pub fn build(
     spec: &Spec,
     f: &Fold,
+    to: Target<'_>,
     why: &str,
-    last: &Value,
     from: &str,
-    to: &str,
-    model: Option<&str>,
     pending: &str,
     ahead: bool,
-) -> io::Result<String> {
-    let p = past(spec, true)?;
+    skip_cid: Option<&str>,
+) -> String {
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
-    let room = room::room(spec, f, to, model, pending);
-    let ctx = skeleton::Context {
-        why,
-        from,
-        to,
-        model,
-        last,
-        pending,
-        ahead,
-        was: was.as_deref(),
-    };
-    Ok(skeleton::packet(spec, f, &p, &ctx, room))
+    match now::render_whole(spec, f, to, skip_cid) {
+        Ok(page) => skeleton::fit_page(
+            spec,
+            f,
+            to,
+            why,
+            from,
+            pending,
+            ahead,
+            was.as_deref(),
+            &page,
+        ),
+        Err(e) => {
+            eprintln!(
+                "brigadier handoff: couldn't build now page for {}: {e}",
+                spec.id
+            );
+            skeleton::start(
+                spec,
+                why,
+                from,
+                pending,
+                ahead,
+                was.as_deref(),
+                skeleton::Inlined::None,
+            )
+        }
+    }
 }

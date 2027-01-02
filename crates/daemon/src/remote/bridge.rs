@@ -64,6 +64,11 @@ fn marked(req: &Value) -> Option<String> {
     Some(format!("{op} {}", req["id"]))
 }
 
+/// Bridge `n`'s connection number: above the socket's own, which count up from 0.
+pub(super) fn conn_id(n: u64) -> u64 {
+    1 << 63 | n
+}
+
 /// The bridge for stream `id`, signed in as `device`.
 pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
     let host = HOST.get().ok_or_else(|| io::Error::other("no host"))?;
@@ -72,8 +77,7 @@ pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
     ours.write_all(&wire::DAEMON_PROTOCOL.to_be_bytes())?;
     let n = MADE.fetch_add(1, Ordering::SeqCst) + 1;
     let device = Device { id: device.into() };
-    // Above the socket's own connection numbers, which count up from 0.
-    let conn = 1 << 63 | n;
+    let conn = conn_id(n);
     thread::spawn(move || (host.serve)(theirs, conn, device));
     let from = ours.try_clone()?;
     thread::spawn(move || pump(from, id, n));
@@ -249,17 +253,7 @@ pub(super) fn request(
         answer["re"] = req["id"].clone();
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
-    if matches!(
-        op,
-        "site_stop" | "tcp_open" | "tcp" | "tcp_ack" | "tcp_close"
-    ) {
-        let Some(mut answer) = super::site::op(s, id, req) else {
-            return Ok(());
-        };
-        answer["re"] = req["id"].as_u64().into();
-        return link::reply(s, id, &answer).map_err(|e| e.to_string());
-    }
-    // A site preview's grant [D16]: answered here, never sent on (the CLI's own `preview` is another).
+    // The phone's local page: answered here, never sent on (the CLI's own `preview` is another).
     if op == "run" && req["args"][0] == "site" {
         let cx = allow::Ctx {
             device,
@@ -272,7 +266,6 @@ pub(super) fn request(
             .map(|a| a.as_str().map(String::from).ok_or(allow::REFUSED))
             .collect::<Result<_, _>>()
             .unwrap_or_default();
-        // "Open on the computer", answered here too.
         let answer = match args.get(2).map(String::as_str) {
             Some("open") => match (super::site::open(&cx, &args), signed) {
                 (Ok(argv), Some(signed)) => {
@@ -291,17 +284,7 @@ pub(super) fn request(
                 (Ok(_), None) => Err(super::fresh::NEEDS),
                 (Err(why), _) => Err(why),
             },
-            _ => match super::site::port(&cx, &args) {
-                Ok(port) => {
-                    super::powers::log(&data, device, "site", &args);
-                    let stream = s.streams.get_mut(&id).ok_or("gone")?;
-                    super::site::grant(stream, port, signed);
-                    let mut shown = super::site::shown(s, id);
-                    shown["ok"] = true.into();
-                    Ok(shown)
-                }
-                Err(why) => Err(why),
-            },
+            _ => Err(allow::REFUSED),
         };
         let mut answer =
             answer.unwrap_or_else(|why| serde_json::json!({"ok": false, "error": why}));
@@ -407,8 +390,9 @@ fn deliver_checked(
     let stream = s.streams.get_mut(&id).ok_or("gone")?;
     // An `@` menu or `paths` answer awaited under this same id would take its redaction marker;
     // past `MARKS` awaited, the stream asks no more till one is answered.
-    if let Some(key) = marked(checked.value())
-        && (stream.mentions.len() >= MARKS || !stream.mentions.insert(key))
+    let mark = marked(checked.value());
+    if let Some(key) = &mark
+        && (stream.mentions.len() >= MARKS || stream.mentions.contains(key))
     {
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": allow::REFUSED});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());
@@ -420,6 +404,8 @@ fn deliver_checked(
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());
     }
+    // Only now is an answer coming: a failed or cancelled signature takes no mark.
+    stream.mentions.extend(mark);
     if super::screen::ours_req(checked.value()) {
         return super::screen::request(s, id, checked.value());
     }

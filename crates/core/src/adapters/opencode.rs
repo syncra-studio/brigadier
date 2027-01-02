@@ -2,7 +2,6 @@
 //! never the owner's own service [D86, D159]. It uses OpenCode's own store, so a key the user saved there
 //! works in every session, and delete removes the session through OpenCode itself [D35, D89].
 
-mod ask;
 mod commands;
 mod control;
 mod events;
@@ -14,13 +13,14 @@ mod record;
 mod rewind;
 mod server;
 
+use super::setup::set_env;
 use super::{
     Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, ModelInfo, Retune, Rewound,
-    base_env, version,
+    Rule, base_env, version,
 };
 use crate::Run;
 use brigadier_frames::system::{home_path, run as bounded, s, sha1, uuid};
-use control::{answers, before_2, message, model_ref, rules, stopped};
+use control::{answers, before_2, message, model_ref, stopped};
 use events::tool_use;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -31,18 +31,41 @@ pub struct OpenCode;
 /// Providers that run on this Mac: OpenCode finds their servers by itself [D68].
 const LOCAL: [&str; 3] = ["ollama", "lmstudio", "vllm"];
 
+/// Its folder under the variable, as the user's terminal has it, else `default` under HOME.
+fn own_folder(var: &str, default: &str) -> PathBuf {
+    (super::setup::login().vars.get(var).map(PathBuf::from))
+        .unwrap_or_else(|| home_path(default))
+        .join("opencode")
+}
+
+/// The user's own config folder.
+fn config_home() -> PathBuf {
+    (super::setup::login()
+        .vars
+        .get("OPENCODE_CONFIG_DIR")
+        .map(PathBuf::from))
+    .unwrap_or_else(|| own_folder("XDG_CONFIG_HOME", ".config"))
+}
+
+/// The user's own data folder, with its database.
+fn data_home() -> PathBuf {
+    own_folder("XDG_DATA_HOME", ".local/share")
+}
+
 impl OpenCode {
     fn env(&self, spec: &Run) -> Vec<(String, String)> {
-        let mut env = base_env(spec, &self.exe().unwrap_or_default(), &self.keys());
+        let mut env = base_env(spec, &self.exe().unwrap_or_default(), &[]);
         // Keep credentials in its normal database; even output missed during a stream drop is
         // session-owned and removed on delete [D35, D89].
-        let db = home_path(".local/share/opencode/opencode.db");
+        let db = data_home().join("opencode.db");
         let paths = [
             ("XDG_DATA_HOME", spec.dir.join("runtime")),
             ("XDG_STATE_HOME", spec.dir.join("state")),
             ("OPENCODE_DB", db),
         ];
-        env.extend(paths.map(|(key, path)| (key.into(), path.display().to_string())));
+        for (key, path) in paths {
+            set_env(&mut env, key, &path.display().to_string());
+        }
         // The commit style the message writer follows, so the agent's own commits match [D1029], and the `brigadier` line [D2025]:
         // an instructions file in the session's folder, given as inline config, which OpenCode
         // merges with the user's own and loads beside AGENTS.md.
@@ -54,9 +77,11 @@ impl OpenCode {
             rules += SERVERS;
         }
         rules += &crate::library::listed(spec, &[]);
-        if std::fs::write(&style, crate::agent::standing(spec, &rules)).is_ok() {
-            env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
+        // Its guard is in the config, so that goes in even where the rules can't be written.
+        if let Err(e) = std::fs::write(&style, crate::agent::standing(spec, &rules)) {
+            eprintln!("OpenCode wasn't given its rules: {e}");
         }
+        set_env(&mut env, "OPENCODE_CONFIG_CONTENT", &config.to_string());
         env
     }
 
@@ -128,18 +153,15 @@ impl Adapter for OpenCode {
 
     fn onboarding(&self) -> super::links::Onboarding {
         super::links::Onboarding {
-            plain_label: None,
             about: Some("a small free program for many AI models"),
             requirement: Some("Free to start, no account"),
             works_free: true,
-            no_free_plan: None,
-            code_minutes: None,
-            code_only: false,
             connected_note: Some(
                 "Some free models may use your chats to improve them. Keep private things out of them.",
             ),
             docs: Some("https://opencode.ai/docs"),
             changelog: Some("https://github.com/sst/opencode/releases"),
+            ..Default::default()
         }
     }
 
@@ -153,52 +175,6 @@ impl Adapter for OpenCode {
         true
     }
 
-    /// The variables its providers' keys are read from, as its last check found them, and the ones
-    /// people most often use with it; a saved account wins over a variable.
-    fn keys(&self) -> Vec<String> {
-        let kept = std::fs::read_to_string(models::keys_file()).unwrap_or_default();
-        let usual = [
-            "ANTHROPIC_API_KEY",
-            "OPENAI_API_KEY",
-            "GOOGLE_GENERATIVE_AI_API_KEY",
-            "GOOGLE_API_KEY",
-            "GEMINI_API_KEY",
-            "OPENROUTER_API_KEY",
-            "GROQ_API_KEY",
-            "DEEPSEEK_API_KEY",
-            "MISTRAL_API_KEY",
-            "XAI_API_KEY",
-            "OPENCODE_API_KEY",
-        ];
-        (usual.into_iter().chain(kept.lines()))
-            .map(String::from)
-            .collect()
-    }
-
-    fn can_ask_once(&self) -> bool {
-        true
-    }
-    fn ask_once(
-        &self,
-        spec: &Run,
-        cwd: &Path,
-        system: &Path,
-        text: &str,
-        secs: u64,
-        stop: &std::sync::atomic::AtomicBool,
-    ) -> Option<super::AskResult> {
-        Some(ask::ask_once(
-            spec,
-            &self.exe()?,
-            cwd,
-            system,
-            text,
-            secs,
-            &self.keys(),
-            stop,
-        ))
-    }
-
     /// Signed in means a saved account (`auth list`); usable means `models` lists something for
     /// this folder: a saved or variable key, a local server it found, or its free models.
     fn check(&self, _spec: &Run, exe: &Path, cwd: &Path) -> Result<Check, String> {
@@ -210,7 +186,7 @@ impl Adapter for OpenCode {
             ));
         }
         let text = |args: &[&str]| -> Result<String, String> {
-            let out = control::probe(exe, cwd, &self.keys(), args, 30)?;
+            let out = control::probe(exe, cwd, args, 30)?;
             let said = String::from_utf8_lossy(&out.stdout).into_owned();
             match out.status.success() {
                 true => Ok(said),
@@ -218,16 +194,16 @@ impl Adapter for OpenCode {
             }
         };
         let cwd = &models::folder(cwd)?;
-        models::settle(exe, cwd, &self.keys(), &version)?;
+        models::settle(exe, cwd, &version)?;
         // Each takes a second or two: asked side by side.
         let local = |id: &str| LOCAL.iter().any(|p| id.starts_with(&format!("{p}/")));
-        let (bin, at, keys) = (exe.to_path_buf(), cwd.clone(), self.keys());
-        let models = std::thread::spawn(move || models::list(&bin, &at, &keys, &local));
+        let (bin, at) = (exe.to_path_buf(), cwd.clone());
+        let models = std::thread::spawn(move || models::list(&bin, &at, &local));
         let ask = ["auth", "list", "--format", "json", "--standalone"];
         let auth = text(&ask);
         let models = models.join().map_err(|_| "model list panicked")?;
         let auth = auth.or_else(|_| text(&ask))?;
-        let models = models::filled(models, || models::list(exe, cwd, &self.keys(), &local))?;
+        let models = models::filled(models, || models::list(exe, cwd, &local))?;
         let auth: Value =
             serde_json::from_str(&auth[auth.find('[').unwrap_or(0)..]).unwrap_or_default();
         let saved: Vec<&str> = auth
@@ -261,6 +237,9 @@ impl Adapter for OpenCode {
     /// Its own inbox is the strip (research/opencode §2) [D65 Q19].
     fn inbox(&self) -> bool {
         true
+    }
+    fn queue_key(&self, _spec: &Run) -> Option<&'static str> {
+        Some("Ctrl+X Enter")
     }
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
@@ -296,7 +275,7 @@ impl Adapter for OpenCode {
         let mut lines = vec![json!({"open": open, "grants": grants, "writes": w, "must": true})];
         // With none picked, OpenCode's own default.
         lines.extend(model_ref(spec).map(|m| json!({"model": m, "must": true})));
-        lines.push(control::permissions(spec));
+        lines.push(control::permissions(spec, true));
         lines.extend(text.map(|t| message(spec, t)));
         Launch {
             argv,
@@ -323,7 +302,7 @@ impl Adapter for OpenCode {
             lines.extend(model_ref(next).map(|m| json!({"model": m})));
         }
         if last.level != next.level {
-            lines.push(json!({"permissions": rules(next)}));
+            lines.push(control::permissions(next, false));
         }
         if lines.is_empty() {
             return Retune::InMessage;
@@ -379,13 +358,11 @@ impl Adapter for OpenCode {
     fn fixed_commands(&self, cwd: Option<&Path>, _run: Option<&Run>) -> Vec<Value> {
         commands::fixed(cwd)
     }
-
-    fn command(&self, spec: &Run, name: &str) -> Result<Delivery, String> {
-        commands::command(spec, name)
-    }
-
-    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
+    fn mcp_servers(&self, _spec: &Run, folder: &Path) -> Vec<Value> {
         commands::mcp_servers(folder)
+    }
+    fn tool_rule(&self, spec: &Run, servers: &[Value], tool: &str, _: &Value) -> Option<Rule> {
+        grants::tool_rule(&control::permissions(spec, false)["own"], servers, tool)
     }
 
     fn parse(&self, line: &str) -> Vec<Event> {
@@ -421,7 +398,10 @@ impl Adapter for OpenCode {
 
     /// The cheapest its server lists on the session model's own provider, never a free one [D1029].
     fn cheap(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
-        models::cheap(current, models)
+        models::cheap(current, models, None)
+    }
+    fn glance(&self, current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+        models::cheap(current, models, Some(models::maker(current?)?))
     }
 
     /// Its log and its commands' output files, in the session's own data folder: nothing reads
@@ -434,7 +414,8 @@ impl Adapter for OpenCode {
     /// Deletes the session and its child sessions from OpenCode's store; one already gone counts
     /// as deleted. Never touches credentials or other sessions.
     fn forget(&self, spec: &Run, resume: &str) -> Result<(), String> {
-        let _guard = ask::DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        static DELETE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match self.run(spec, &["session", "delete", resume]) {
             Err(e) if !e.contains("Session not found") => Err(format!("OpenCode: {}", e.trim())),
             _ => Ok(()),
@@ -462,14 +443,30 @@ impl Adapter for OpenCode {
         Some("review")
     }
 
-    fn user_rules(&self) -> Vec<PathBuf> {
-        vec![home_path(".config/opencode/AGENTS.md")]
+    fn looks(&self) -> &'static [&'static str] {
+        &[
+            "-v",
+            "models",
+            "auth list",
+            "mcp list",
+            "agent list",
+            "stats",
+        ]
     }
 
+    fn plugins(&self, _spec: &Run) -> Vec<(String, PathBuf, &'static str)> {
+        control::plugins()
+    }
+
+    fn user_rules(&self) -> Vec<PathBuf> {
+        Vec::from_iter(control::global_rules())
+    }
+    fn keeps_memory(&self) -> bool {
+        false
+    }
     fn accepted(&self, _spec: &Run, resume: &str, cid: &str) -> bool {
         record::took(resume, cid)
     }
-
     fn lost(&self, _spec: &Run, resume: &str) -> bool {
         record::lost(resume)
     }

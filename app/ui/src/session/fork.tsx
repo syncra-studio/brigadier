@@ -5,7 +5,7 @@ import type { ModelGroup } from "../components/composer/model-picker";
 import { ForkMenu } from "../components/thread/fork-menu";
 import { type ForkOffer, forkRefused } from "../../../shared/session/fork";
 import { ForkedFrom } from "../components/thread/forked-from";
-import { ask, useRow } from "../daemon";
+import { ask, useHasRows, useIndexing, useRow } from "../daemon";
 import { startFork } from "../home/start";
 import { errorText, run } from "../onboarding/api";
 import type { Item } from "../thread/item";
@@ -90,13 +90,13 @@ function Fork({ at }: { at: string }) {
   );
 }
 
-/** "Forked from ‹source›" where a fork starts: the source's title from its row, which opens it; gone, it reads "another session". */
+/** "Forked from ‹source›" where a fork starts: the source's title from its row, which opens it; deleted, it says so. */
 export function ForkedLine({ item }: { item: Extract<Item, { kind: "forked" }> }) {
   const source = useRow(item.source ?? undefined);
+  const [read, indexing] = [useHasRows(), useIndexing()];
   return (
     <ForkedFrom
-      origin={{ source: source ? { id: source.id, title: source.title } : null, where: item.where, summary: item.summary, leftOut: item.leftOut ?? [] }}
-      chat={item.where === null}
+      origin={{ source: source ? { id: source.id, title: source.title } : null, deleted: !source && read && !indexing, where: item.where, summary: item.summary, leftOut: item.leftOut ?? [] }}
       onOpen={(id) => (window.location.hash = `#thread/${encodeURIComponent(id)}`)}
     />
   );

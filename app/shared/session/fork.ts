@@ -14,7 +14,7 @@ export type ForkOffer = {
   repos?: { name: string; files: "snapshot" | "none" | "gone" | "later" }[];
   /** The one destination rule's place, where a fork with another agent goes (proposed). */
   default: "worktree" | "chat";
-  /** The agent the answer's conversation is on, which forks natively; null from an inherited copy [D1081]. */
+  /** The agent the answer's conversation is on; null where its source is gone [D1081]. */
   agent: string | null;
   fingerprint: string;
 };

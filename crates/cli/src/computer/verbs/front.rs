@@ -12,14 +12,14 @@ use super::act::act;
 use super::act::{CLICK, MODIFIER};
 #[cfg(not(windows))]
 use super::apps::app_of;
-use super::asks::{born, name, new_id, shown};
+use super::asks::{born, name, shown};
 use super::open::{front, own};
 use super::{BUSY, Sess, call, holder, lock, refuse};
+use crate::cards::{Ask, Heard};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::thread;
@@ -28,23 +28,10 @@ pub(super) use watch::{posting, untouched};
 
 mod watch;
 
-/// A card up in `session`'s thread for the chat's `app`, and how many calls wait on it.
-struct Card {
-    data: PathBuf,
-    chat: String,
-    app: PathBuf,
-    session: String,
-    waiting: u32,
-}
+/// Each chat's answer for an app, with the chat's birth, so an id made again inherits nothing.
+type Said = HashMap<(String, PathBuf), (bool, u64)>;
 
-#[derive(Default)]
-struct Front {
-    cards: HashMap<String, Card>,
-    /// Each chat's answer for an app, with the chat's birth, so an id made again inherits nothing.
-    said: HashMap<(String, PathBuf), (bool, u64)>,
-}
-
-static FRONT: LazyLock<Mutex<Front>> = LazyLock::new(Mutex::default);
+static SAID: LazyLock<Mutex<Said>> = LazyLock::new(Mutex::default);
 
 thread_local! {
     /// A step is being sent in front now: a refusal of it goes back as it is.
@@ -325,7 +312,7 @@ fn restore(data: &Path, user: i64, window: Option<&Value>) -> bool {
 }
 
 fn said(data: &Path, chat: &str, app: &Path) -> Option<bool> {
-    let said = lock(&FRONT).said.get(&(chat.into(), app.into())).copied();
+    let said = lock(&SAID).get(&(chat.into(), app.into())).copied();
     said.filter(|s| Some(s.1) == born(data, chat)).map(|s| s.0)
 }
 
@@ -349,70 +336,49 @@ fn ask(
     app: &Path,
     here: &dyn Fn() -> bool,
 ) -> Result<bool, Value> {
-    let question = format!("Bring {} to the front when a step needs it?", name(app));
-    let born = born(data, chat);
-    let up = {
-        let mut f = lock(&FRONT);
-        // Answered since the caller looked: under this lock, so no card goes up after its answer.
-        let said = f.said.get(&(chat.into(), app.into())).copied();
-        if let Some((yes, _)) = said.filter(|s| Some(s.1) == born) {
-            return Ok(yes);
-        }
-        let card = (f.cards.iter_mut()).find(|(_, c)| c.chat == chat && c.app == app);
-        match card {
-            Some((_, c)) => {
-                c.waiting += 1;
-                None
-            }
-            None => {
-                let id = new_id();
-                let card = Card {
-                    data: data.into(),
-                    chat: chat.into(),
-                    app: app.into(),
-                    session: me.into(),
-                    waiting: 1,
-                };
-                f.cards.insert(id.clone(), card);
-                Some(id)
-            }
-        }
+    let (of, path) = (name(app), shown(&app.to_string_lossy()));
+    let ask = Ask {
+        event: "computer",
+        key: json!(["front", chat, app]).to_string(),
+        about: Value::Null,
+        question: &format!("Bring {of} to the front when a step needs it?"),
+        request: json!({"body": format!("A step it needs can't be done with {of} behind your window. Yes brings it to the front for such steps in this chat, only while you aren't typing or moving the mouse, then gives back your app.\n{path}"), "input": path}),
+        then: "on a yes, make this same call again.",
+        within: None,
+        keep: {
+            let (data, chat, app) = (data.to_path_buf(), chat.to_string(), app.to_path_buf());
+            Box::new(move |a, _| {
+                if let Some(born) = born(&data, &chat) {
+                    lock(&SAID).insert((chat.clone(), app.clone()), (a.allow, born));
+                }
+                let who = a.who();
+                match a.allow {
+                    true => format!(
+                        "{who} said yes: {of} may come to the front when a step needs it in this chat. Make the same call again now."
+                    ),
+                    false => format!(
+                        "{who} said no to bringing {of} to the front: a step that needs it isn't sent in this chat. Don't reach it another way."
+                    ),
+                }
+            })
+        },
     };
-    if let Some(id) = &up {
-        let path = shown(&app.to_string_lossy());
-        let request = json!({"reason": question,
-            "body": format!("A step it needs can't be done with {} behind your window. Yes brings it to the front for such steps in this chat, only while you aren't typing or moving the mouse, then gives back your app.\n{path}", name(app)), "input": path});
-        if let Err(e) = crate::cards::raise(data, me, id, request) {
-            lock(&FRONT).cards.remove(id);
-            return Err(refuse(&format!("The user couldn't be asked: {e}")));
-        }
-    }
+    let over = || match said(data, chat, app) {
+        Some(yes) => Some(Ok(yes)),
+        None if !super::super::on(data) => Some(Err(refuse(super::OFF))),
+        None => (!super::asks::level(data, me).0).then_some(Ok(true)),
+    };
     holder::put_down(me);
-    let start = Instant::now();
-    let answer = loop {
-        if let Some(yes) = said(data, chat, app) {
-            break Some(yes);
-        }
-        if !here() || start.elapsed() >= crate::cards::WAIT || !super::super::on(data) {
-            break None;
-        }
-        thread::sleep(Duration::from_millis(500));
+    let yes = match crate::cards::ask(data, me, ask, &over, here).map_err(|e| refuse(&e))? {
+        Heard::Said(a) => a.allow,
+        Heard::Over(yes) => yes?,
+        Heard::Waiting(text) => return Err(text),
+        Heard::Gone => return Err(refuse("Stopped.")),
     };
-    let mut f = lock(&FRONT);
-    if let Some(c) = (f.cards.values_mut()).find(|c| c.chat == chat && c.app == app) {
-        c.waiting -= 1;
-    }
-    drop(f);
     // The turn ended while the card was up: a yes stays the chat's, but this call sends nothing.
     if !here() {
         return Err(refuse("Stopped."));
     }
-    let Some(yes) = answer else {
-        return Err(crate::cards::waiting(
-            &question,
-            "on a yes, make this same call again.",
-        ));
-    };
     holder::pick_up(data, me, &Vec::new, here)?;
     Ok(yes)
 }
@@ -431,57 +397,7 @@ pub(super) fn in_front() -> bool {
     IN_FRONT.get()
 }
 
-pub(super) fn ours(id: &str) -> bool {
-    lock(&FRONT).cards.contains_key(id)
-}
-
-/// The answer on card `request` of session `id`: kept for its chat and app; told as a message when
-/// no call waits on it.
-pub(super) fn answered(data: &Path, id: &str, request: &str, control: &Value) -> io::Result<Value> {
-    let allow = match control["decision"].as_str() {
-        Some("allow") => true,
-        Some("deny") => false,
-        _ => return Ok(crate::control::refused("invalid", "decision".into())),
-    };
-    let gone = || crate::control::refused("not_pending", Value::Null);
-    if !(lock(&FRONT).cards.get(request)).is_some_and(|c| c.session == id) {
-        return Ok(gone());
-    }
-    let decision = if allow { "approved" } else { "denied" };
-    let how = json!({"decision": decision, "by": control["by"]});
-    crate::cards::settle(data, id, request, how)?;
-    let mut f = lock(&FRONT);
-    let Some(card) = f.cards.remove(request) else {
-        return Ok(gone());
-    };
-    if let Some(born) = born(data, &card.chat) {
-        f.said
-            .insert((card.chat.clone(), card.app.clone()), (allow, born));
-    }
-    drop(f);
-    let app = name(&card.app);
-    let text = match allow {
-        true => format!(
-            "[decision] The user said yes: {app} may come to the front when a step needs it in this chat. Make the same call again now."
-        ),
-        false => format!(
-            "[decision] The user said no to bringing {app} to the front: a step that needs it isn't sent in this chat. Don't reach it another way."
-        ),
-    };
-    if card.waiting == 0 {
-        crate::control::tell(data, id, &format!("{request}.{id}"), &text, true);
-    }
-    Ok(json!({"ok": true}))
-}
-
-/// Computer use was turned off: every answer goes, and every card.
+/// Computer use was turned off: every answer goes.
 pub(super) fn forget() {
-    let cards = {
-        let mut f = lock(&FRONT);
-        f.said.clear();
-        std::mem::take(&mut f.cards)
-    };
-    for (id, c) in cards {
-        thread::spawn(move || crate::cards::settle(&c.data, &c.session, &id, json!({})));
-    }
+    lock(&SAID).clear();
 }

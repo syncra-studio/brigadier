@@ -1,21 +1,9 @@
-//! An agent CLI's own reach to MCP servers it holds a sign-in for, which `brigadier mcp` asks of
-//! each in turn [D27, D37]: whether its CLI holds one for a library server on an account, its own
-//! sign-in step, and its call, direct or as a cheap helper's turn. Read through the CLI's own
-//! status commands, never its stored secrets.
+//! An agent CLI's own reach to the connectors its account holds by itself, which `brigadier mcp`
+//! asks of each in turn [D37, D60]: their names, and a call, direct or as a cheap helper's turn.
 
 use crate::Run;
 use serde_json::Value;
 use std::time::Instant;
-
-/// What one account of a CLI holds for a server.
-pub enum Hold {
-    /// Signed in, under this name in its CLI.
-    Signed(String),
-    /// Not signed in, or the CLI has no such server there.
-    Not,
-    /// Its check didn't answer by the deadline, or failed: why.
-    Unknown(String),
-}
 
 /// The connectors an account of a CLI holds by itself.
 #[derive(Clone, Default)]
@@ -27,27 +15,7 @@ pub struct Connectors {
     pub unread: bool,
 }
 
-/// How its CLI signs in to a server [D72].
-pub enum SignIn {
-    /// Its CLI with these arguments, run in a terminal: it opens the browser and waits there.
-    Run(Vec<String>),
-    /// This page, opened in the browser: the user approves there.
-    Open(String),
-}
-
 pub trait Reach: Sync {
-    /// Whether `spec`'s account of its CLI (None: the computer's login) holds a sign-in for
-    /// library `server`, checked by `until` [D25].
-    fn holds(&self, spec: &Run, server: &Value, until: Instant) -> Hold;
-    /// Its CLI's own step to sign in to server `label`, in its words; None: its CLI can't [D38].
-    fn step(&self, _label: &str) -> Option<String> {
-        None
-    }
-    /// Its CLI's own sign-in to library `server` on `spec`'s account, after installing what it
-    /// needs there first, by `until` [D72].
-    fn sign_in(&self, _spec: &Run, _server: &Value, _until: Instant) -> Result<SignIn, String> {
-        Err("Its CLI can't sign in to it.".into())
-    }
     /// The cheap model a helper turn runs on for a call; None: its calls are direct.
     fn helper(&self) -> Option<&'static str> {
         None

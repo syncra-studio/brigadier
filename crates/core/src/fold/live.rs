@@ -252,7 +252,7 @@ fn left_running(
                                 .contains(&wall(p))
                     }) || (after(p) && said_by(fold, wall(p)).next().is_some()))))
             && !kept(p)
-            && !console(p)
+            && !console(p, fold)
     };
     let found: Vec<&procs::Proc> = mine.iter().filter(|p| born(p)).collect();
     let pids: BTreeSet<i32> = found.iter().map(|p| p.pid).collect();
@@ -425,7 +425,7 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
     let running_below = child.map_or(0, |c| {
         procs::descendants(all, c.pid)
             .iter()
-            .filter(|p| !p.stopped && !console(p))
+            .filter(|p| !p.stopped && !console(p, fold))
             .count()
     });
     let members: usize = (fold.groups.iter())
@@ -433,7 +433,7 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
         .map(|&(g, s, _)| {
             procs::group(all, g, s)
                 .iter()
-                .filter(|p| !console(p))
+                .filter(|p| !console(p, fold))
                 .count()
         })
         .sum();

@@ -1,18 +1,10 @@
-//! The hand-off's state now by Brigadier's record [D19, V3s]: what the session left running, its own
-//! workers, its work, and `## Next`, which opens with the user's newest words and their files. Each
-//! fact is said in one of them only.
+//! Live worker rows for `brigadier now`, read from Brigadier's own worker and result records.
 
+use super::Past;
 use super::open::{self, Standing};
-use super::records::{key, when};
-use super::text::{clock, fill, git, head};
-use super::{Past, WORK, pointers};
+use super::text::{clock, head};
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
-
-/// The most background jobs listed one by one; the rest are counted.
-const JOBS: usize = 5;
-/// The most files of the user's newest words listed; the rest are counted.
-const FILES: usize = 20;
 
 /// A result not yet given to the lead, whatever its log holds.
 const UNSENT: [&str; 6] = ["written", "held", "quiet", "sent", "uncertain", "dropped"];
@@ -26,116 +18,22 @@ pub(super) fn short(s: &str, max: usize) -> String {
     }
 }
 
-/// The user's newest words, `#n (clock[, answering your question]): "…"; files: …`, and after an
-/// answer, their newest message too `(at, formatted)`: with its reference first and whether any names a file.
-pub(super) type Newest = (String, u64, String, Option<(String, String)>, bool);
-
-pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
-    let folder = crate::message::sent(&spec.dir);
-    let quote = |at: &str, ts: u64, how: &str, text: &str, sent: &[String]| {
-        let lines = text
-            .lines()
-            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
-        let words = short(
-            &lines
-                .filter(|l| !l.is_empty())
-                .collect::<Vec<_>>()
-                .join(" / "),
-            200,
-        );
-        let mut files: Vec<String> = (sent.iter())
-            .map(|f| folder.join(f).display().to_string())
-            .collect();
-        files.extend(crate::rules::paths(text).into_iter().map(String::from));
-        let named = !files.is_empty();
-        // A message naming hundreds is pointed at, not copied.
-        let more = files.len().saturating_sub(FILES);
-        files.truncate(FILES);
-        let files = match (named, more) {
-            (false, _) => "none".into(),
-            (true, 0) => files.join(", "),
-            (true, n) => format!("{}, and {n} more in #{at}", files.join(", ")),
-        };
-        (
-            format!(
-                "#{at} ({}{how}): \"{words}\"; files: {files}",
-                clock(ts, p.end)
-            ),
-            named,
-        )
-    };
-    let mine = (p.entries.iter()).rfind(|e| e.from == "user" && e.who.is_empty());
-    let message = mine.map(|e| quote(&e.at, e.ts, "", &e.text, &e.sent));
-    let answer = (p.answers.iter())
-        .filter(|a| a.2.is_empty())
-        .max_by_key(|a| a.3);
-    match answer.filter(|a| mine.is_none_or(|e| a.3 > key(&e.at))) {
-        Some(a) => {
-            let ts = p.answered.get(&a.0).copied().unwrap_or(p.end);
-            let (words, named) = quote(&a.0, ts, ", answering your question", &a.1, &[]);
-            let named = named || message.as_ref().is_some_and(|m| m.1);
-            let msg = mine.zip(message).map(|(e, (m, _))| (e.at.clone(), m));
-            Some((a.0.clone(), ts, words, msg, named))
-        }
-        None => {
-            let (words, named) = message?;
-            Some((mine?.at.clone(), mine?.ts, words, None, named))
-        }
-    }
-}
-
-/// The turn that took the user's newest words (`at`) and was done: its last reply's reference.
-pub(super) fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
-    let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.iter().any(|t| t == at));
-    done.and_then(|t| t.texts.last())
-}
-
-/// `## Next` opens with the user's newest words, their files to open first [D19], then the old
-/// to-do list to bring up to date, the workers it names by their own section [D61].
-pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
-    let mut out = newest(spec, p).map_or(String::new(), |(at, _, words, message, named)| {
-        // A turn that took them and was done answered them: no step starts from them again.
-        if let Some(last) = answered(p, &at) {
-            let id = &spec.id;
-            return format!("Your {id}#{last} answered the user's newest words, {words}. Don't answer them again.\n");
-        }
-        let message = message
-            .filter(|(msg_at, _)| answered(p, msg_at).is_none())
-            .map_or(String::new(), |(_, m)| format!("; their newest message is {m}"));
-        let open = if named {
-            " Open each file before you answer."
-        } else {
-            ""
-        };
-        format!("Start from the user's newest words, {words}{message}.{open}\n")
-    });
-    let steps = (f.plan.written.as_ref().and_then(Value::as_array)).map_or(&[][..], |s| s);
-    let open = (steps.iter().filter(|s| s["status"] != "completed")).count();
-    if open == 0 {
-        return out;
-    }
-    out += &format!(
-        "Your to-do list is the old conversation's (written{}; {} of {} open): bring it up to date by the state above before you go on.\n",
-        pointers::written(p),
-        open,
-        steps.len()
-    );
-    out
-}
-
-/// One of the session's own workers as the state says it, its result's first line when one is
-/// in: `running`, its result still to come.
+/// One of the session's own workers as the state says it, its result's first lines when one is
+/// in: `running`, its result still to come; `undelivered`, finished but result not yet delivered;
+/// `open_reason`, non-empty when a delivered finished worker still needs attention (check failed,
+/// not merged, cut off, failed, limit, context full, refused).
 pub(super) struct Row {
     pub wid: String,
     pub title: String,
     pub words: String,
     pub said: String,
     pub running: bool,
+    pub undelivered: bool,
+    pub open_reason: String,
 }
 
 /// What the worker in `dir` does now that its records don't say: none when it only runs its first
 /// turn or has no turn of the session's open.
-/// shortcut: one whose new message still waits in its queue reads as done; read the queue if seen.
 fn now(dir: &std::path::Path, back: bool) -> Option<&'static str> {
     let link = std::fs::read(dir.join("worker.json")).ok()?;
     let link: Value = serde_json::from_slice(&link).ok()?;
@@ -177,7 +75,6 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
         mine.iter()
             .any(|(w, _, s)| w == wid && matches!(s, Standing::Back))
     };
-    // Stopped with no turn of it reporting (a mockup's before Use) and none open since.
     let stopped = |wid: &str| {
         let dir = spec.dir.with_file_name(wid);
         let link = std::fs::read(dir.join("worker.json")).ok();
@@ -187,10 +84,12 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
     };
     let at = |r: Option<&Value>, k: &str| clock(r.and_then(|r| r[k].as_u64()).unwrap_or(0), p.end);
     let (mut rows, mut reviews) = (vec![], 0);
+    let mut active_ids = std::collections::HashSet::new();
     for (wid, title, s) in &mine {
         let (r, file) = (record(wid), open::newest(&results, wid));
         let res = file.map(|(_, x)| x);
-        let mut running = true;
+        let dir = spec.dir.with_file_name(wid);
+        let (mut running, mut undelivered) = (true, false);
         let words = match s {
             Standing::Reviewing(of) => format!("review of {of}: reports to it, not you; running"),
             Standing::Working if stopped(wid) => {
@@ -199,7 +98,7 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
             }
             Standing::Working => format!(
                 "{}; its result comes to you by itself",
-                now(&spec.dir.with_file_name(wid), false).unwrap_or("running")
+                now(&dir, false).unwrap_or("running")
             ),
             Standing::Reviewed(by) if !back(by) => format!(
                 "finished; its result comes after its review {by} (since {})",
@@ -209,17 +108,13 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 "its review {by} sent it findings at {}; no result from it since",
                 at(open::newest(&results, by).map(|(_, x)| x), "at")
             ),
-            // A review of another worker reported to that worker, not to the session.
             Standing::Back if r["review"]["switch"] == true && r["review"]["of"].is_string() => {
                 reviews += 1;
                 continue;
             }
             Standing::Back => {
-                let again = now(&spec.dir.with_file_name(wid), true);
+                let again = now(&dir, true);
                 running = again.is_some();
-                // Delivered only when the session's log holds the result, given and not held back;
-                // or the lead's own `wait` took it, or its carrier message reached the agent: then
-                // its record was rewritten at that moment.
                 let after = res.and_then(|x| x["at"].as_u64()).unwrap_or(0);
                 let state = res.map_or("", |x| x["state"].as_str().unwrap_or(""));
                 let going = res.map_or("", |x| x["going"].as_str().unwrap_or(""));
@@ -240,23 +135,23 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                         .ok()?;
                     Some(at.as_millis() as u64)
                 });
-                // How it ended, not only that it did (issue 3).
-                let how = res.map_or("finished", |x| {
-                    open::ended(&spec.dir.with_file_name(wid), x)
-                });
+                let how = res.map_or("finished", |x| open::ended(&dir, x));
                 let last = match (logged.or(took), res) {
                     (Some(ts), _) => {
                         format!("{how}, result delivered to you at {}", clock(ts, p.end))
                     }
-                    (None, Some(x)) => format!(
-                        "{how} at {}; result {}, not delivered to you (`brigadier read {wid}`)",
-                        at(Some(x), "end"),
-                        if matches!(state, "uncertain" | "dropped") {
-                            state
-                        } else {
-                            "written"
-                        }
-                    ),
+                    (None, Some(x)) => {
+                        undelivered = !running;
+                        format!(
+                            "{how} at {}; result {}, not delivered to you",
+                            at(Some(x), "end"),
+                            if matches!(state, "uncertain" | "dropped") {
+                                state
+                            } else {
+                                "written"
+                            }
+                        )
+                    }
                     (None, None) => {
                         format!("{}, no result", r["state"].as_str().unwrap_or("ended"))
                     }
@@ -269,114 +164,39 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 }
             }
         };
-        // What it found: its last message's first line, past the report's header; never a permission ask on a running worker.
-        let said = res
+        let said_raw = res
             .filter(|x| !running && x["how"] != "asks")
             .and_then(|x| x["text"].as_str())
             .unwrap_or("");
-        let said = said
+        let said_body = said_raw
             .split_once("Its words:\n")
-            .or_else(|| said.split_once("Its last message:\n"))
-            .map_or(said, |(_, m)| m);
-        let said = said.lines().map(str::trim).find(|l| !l.is_empty());
+            .or_else(|| said_raw.split_once("Its last message:\n"))
+            .map_or(said_raw, |(_, m)| m);
+        let said = super::skeleton::strip_worker_boilerplate(said_body)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" ");
+        if running || undelivered || !matches!(s, Standing::Back) {
+            active_ids.insert(wid.clone());
+        }
         rows.push(Row {
             wid: wid.clone(),
             title: title.clone(),
             words,
-            said: said.unwrap_or("").into(),
+            said,
             running,
+            undelivered,
+            open_reason: String::new(),
         });
     }
-    (rows, reviews)
-}
-
-pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
-    let mut out = format!(
-        "\n## State now (from Brigadier's record, {})\n",
-        when(p.end)
-    );
-    out += &running(spec, f, p);
-
-    // A written one is shown whole in its own section.
-    let written = f.plan.written.as_ref().and_then(Value::as_array);
-    if written.is_none_or(|s| s.is_empty()) {
-        out += "- Your to-do list: none\n";
-    }
-    out
-}
-
-/// What it left running: its own background jobs, and the user's `!` commands.
-pub(super) fn running(spec: &Spec, f: &Fold, p: &Past) -> String {
-    let jobs = open::jobs(spec, f);
-    let mut listed: Vec<String> = jobs
-        .iter()
-        .take(JOBS)
-        .map(|j| open::job(j, p.end))
-        .collect();
-    if jobs.len() > JOBS {
-        listed.push(format!("and {} more", jobs.len() - JOBS));
-    }
-    let listed = if listed.is_empty() {
-        "none".into()
-    } else {
-        listed.join("; ")
-    };
-    let mut out = format!("- Your own background jobs still running: {listed}\n");
-    let all = open::commands(spec);
-    let mut commands: Vec<String> = (all.iter().take(JOBS))
-        .map(|(line, t)| format!("`{line}` (`brigadier terminal read {t}`)"))
-        .collect();
-    if all.len() > JOBS {
-        commands.push(format!("and {} more", all.len() - JOBS));
-    }
-    if !commands.is_empty() {
-        out += &format!(
-            "- The user's `!` commands still running, each telling you when it ends: {}\n",
-            commands.join("; ")
-        );
-    }
-    out
-}
-
-/// The work's state: branch and uncommitted files; and the branch, empty outside a git checkout.
-/// The other repos come apart, bounded by their own count, so they never push this one's out.
-pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String, String) {
-    let cwd = spec.cwd.as_str();
-    let mut work = String::new();
-    let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
-    if !branch.is_empty() {
-        work += &format!("Branch: {branch}\n");
-        let dirty = git(cwd, &["status", "--porcelain"]);
-        if !dirty.is_empty() {
-            // How much each tracked file's edits add and take, by its path.
-            let stat = git(
-                cwd,
-                &[
-                    "diff",
-                    "--numstat",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "HEAD",
-                ],
-            );
-            let edits: std::collections::HashMap<&str, String> = (stat.lines())
-                .filter_map(|l| l.split_once('\t'))
-                .filter_map(|(a, rest)| Some((a, rest.split_once('\t')?)))
-                .map(|(add, (cut, path))| (path, format!(" +{add} -{cut}")))
-                .collect();
-            let edit = |l: &str| {
-                let path = l.get(3..).unwrap_or("").trim_matches('"');
-                edits.get(path).cloned().unwrap_or_default()
-            };
-            work += &format!(
-                "Uncommitted:\n{}",
-                fill(
-                    dirty.lines().map(|l| format!("  {l}{}\n", edit(l))),
-                    WORK / 2,
-                    "`git status`"
-                )
-            );
+    let left = open::left_after_end(&spec.dir, &records, &results, &active_ids);
+    for row in &mut rows {
+        if let Some((reason, _)) = left.get(&row.wid) {
+            row.open_reason = reason.clone();
         }
     }
-    (work, super::repos::others(spec, p, was), branch)
+    (rows, reviews)
 }

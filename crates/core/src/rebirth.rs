@@ -9,7 +9,7 @@ mod fit;
 
 use crate::fold::Fold;
 use crate::{Spec, adapters, as_run};
-use brigadier_frames::log::{now_ms, woke_ms};
+use brigadier_frames::log::now_ms;
 pub use fit::{ceiling, line, line_to, net, room_line, threshold, window};
 use fit::{lull_base, window_to};
 use serde_json::{Value, json};
@@ -73,58 +73,25 @@ fn idle_expired(spec: &Spec, f: &Fold) -> bool {
     ms > 0 && used.is_some_and(|u| u >= floor) && last_ts > 0 && idle >= ms
 }
 
-/// Compactions Brigadier asks for before a conversation's rebirth [D11, D31, D132]: none, as its
-/// CLI's own is only a safety net; `BRIGADIER_COMPACTIONS` sets it for tests.
-fn compactions() -> u64 {
-    let set = std::env::var("BRIGADIER_COMPACTIONS").ok();
-    set.and_then(|v| v.parse().ok()).unwrap_or(0)
-}
-
-/// Below this a CLI may refuse to compact (Claude's `too_few_groups`): renewed instead (proposed).
-const FLOOR: u64 = 50_000;
-/// An ask whose compaction never started by then renews instead (proposed) [D31].
-const SLOW_MS: u64 = 120_000;
-
-/// The next step of the cycle for a conversation between turns [D11, D31]: none while a compaction
-/// is asked or runs, or below the line; "rebirth" once one failed, never started, or left over 40%
-/// of the line (proposed), or past the line with its compactions spent, or with one more than
-/// them; else "compact".
-fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
-    let (c, most) = (&f.cycle, compactions());
+/// Whether the conversation is due a fresh one [D11, D31]: past its line, or its CLI compacted, or
+/// tried to and failed; never while a compaction runs, nor for one that began past its line.
+fn spent(spec: &Spec, f: &Fold) -> bool {
     if compacting(f) || began_past(spec, f) || crate::fold::open_card(f) {
-        return None;
+        return false;
     }
-    let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
-    // One past the cycle's, its CLI's own, leaves it spent: below the line or not, the rebirth goes
-    // on [D31]. With none asked for (most == 0) one renews before the next turn: a long turn can
-    // still stack several, but none carries over into another turn.
-    let spent = c.done > most;
-    if c.early.is_some() || c.asked.is_some() || little || spent {
-        return Some("rebirth");
-    }
-    if !full(spec, f) {
-        return None;
-    }
-    let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
-    let compact = c.done < most && used.is_some_and(|u| u >= FLOOR);
-    Some(if compact { "compact" } else { "rebirth" })
+    f.cycle.early.is_some() || f.cycle.done > 0 || full(spec, f)
 }
 
-/// Whether its CLI compacts: one started, or asked for under 2 minutes ago; what's queued waits.
-/// A dead child with no open turn is no longer compacting.
+/// Whether its CLI compacts now: what's queued waits. A dead child with no open turn is no longer
+/// compacting.
 pub fn compacting(f: &Fold) -> bool {
     let dead = f.child.as_ref().is_some_and(|c| c.exited) && f.turn.is_none();
-    let asked = (f.cycle.asked).map(|t| now_ms().saturating_sub(t.max(woke_ms())));
-    !dead && (f.cycle.running || asked.is_some_and(|ms| ms < SLOW_MS))
+    !dead && f.cycle.running
 }
 
 /// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
 /// at a lull past the soft ceiling, or idle past the floor; never while `busy` or its `jobs` run [D10].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
-    let next = step(spec, f);
-    if next == Some("compact") {
-        return false;
-    }
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let lull = || {
         !compacting(f)
@@ -132,7 +99,7 @@ pub fn renews(spec: &Spec, f: &Fold) -> bool {
             && lull_line(spec, f).zip(used).is_some_and(|(l, u)| u >= l)
             && at_lull(spec, f)
     };
-    !busy(f) && (next == Some("rebirth") || idle_expired(spec, f) || lull()) && !jobs(spec, f)
+    !busy(f) && (spent(spec, f) || idle_expired(spec, f) || lull()) && !jobs(spec, f)
 }
 
 /// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,
@@ -162,6 +129,12 @@ pub fn next<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
     }
 }
 
+/// Another login of `backend` picked for that turn, "" the computer's [D226]; none while a turn runs.
+pub fn next_login<'a>(f: &'a Fold, backend: &str) -> Option<&'a str> {
+    let picked = f.picked.as_ref().filter(|_| f.turn.is_none());
+    picked.filter(|p| p.backend == backend)?.account.as_deref()
+}
+
 /// The backend the session runs on now.
 pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
     match f.backend.as_str() {
@@ -172,12 +145,12 @@ pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
 
 /// A context reading, `{used, window, of, start}`: the window of the model `of` it, kept from an
 /// earlier one where its CLI leaves it out, and `start` its conversation's first reading, so one
-/// that began past its threshold isn't reborn again and again. A renewal's conversation also keeps what Brigadier sent
-/// it, whether it's a redo, and its `overhead`: what its CLI added by itself [§2.6].
+/// that began past its threshold isn't reborn again and again. A renewal's conversation also keeps
+/// `sent` so `lull_line` applies its growth floor.
 pub fn reading(was: Option<&Value>, item: &Value, model: &Value) -> Value {
     let was = was.cloned().unwrap_or_default();
     let used = item["used"].as_u64().unwrap_or(0);
-    // Ignore pre-turn zero readings (e.g. an agent's session-open frame) so start & overhead stay accurate.
+    // Ignore pre-turn zero readings (e.g. an agent's session-open frame) so start stays accurate.
     let first = was["start"].is_null() && used > 0;
     let start = if first { &item["used"] } else { &was["start"] };
     // The first window after a model changed in a turn may be the step's before it: not taken.
@@ -187,12 +160,9 @@ pub fn reading(was: Option<&Value>, item: &Value, model: &Value) -> Value {
         None => (was["window"].clone(), was["of"].clone()),
     };
     let mut c = json!({"used": item["used"], "window": window, "of": of, "start": start,
-        "sent": was["sent"], "redo": was["redo"], "overhead": was["overhead"]});
+        "sent": was["sent"]});
     if moved && item["window"].is_null() {
         c["moved"] = true.into();
-    }
-    if let Some(sent) = was["sent"].as_u64().filter(|_| first) {
-        c["overhead"] = (used.saturating_sub(sent)).into();
     }
     c
 }
@@ -205,17 +175,21 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
     c["used"].as_u64().is_some_and(|u| u >= line(spec, f)) && !began_past(spec, f)
 }
 
-/// A redo that began past its line again: starting over can't make it smaller [D88], so it's
-/// neither renewed nor compacted by Brigadier, however its cycle went; its CLI's own compaction
-/// at the ceiling is the net. One that began past it gets one redo, with the overhead it measured [§2.6].
+/// A conversation Brigadier itself started with a hand-off (`sent` recorded) that already began
+/// at or past its line: starting over again can't make it smaller [D88], so it isn't renewed in a
+/// loop; its CLI's own compaction at the ceiling is the net. Native forks, imported chats, and
+/// resumed conversations have no `sent` and still renew once.
 fn began_past(spec: &Spec, f: &Fold) -> bool {
-    let c = f.context.as_ref();
-    c.is_some_and(|c| c["redo"] == true && c["start"].as_u64().is_some_and(|s| s >= line(spec, f)))
+    f.context
+        .as_ref()
+        .filter(|c| c["sent"].is_u64())
+        .and_then(|c| c["start"].as_u64())
+        .is_some_and(|s| s >= line(spec, f))
 }
 
-/// Whether its CLI can still compact after `last`: not at a usage limit, a sign-in or a refused
-/// resume, nor past a window that refused it, the loop guard's stop or the user's Stop or Pause or
-/// a lead's stop [C76].
+/// Whether it can go on after `last`: not at a usage limit, a sign-in or a refused resume, nor past
+/// a window that refused it, the loop guard's stop or the user's Stop or Pause or a lead's stop
+/// [C76].
 fn runs(f: &Fold, last: &Value) -> bool {
     let blocked = f.limit.is_some() || f.sign_in.is_some() || f.refused.is_some();
     let window = last["outcome"] == "failed" && last["why"] == "context";
@@ -225,12 +199,47 @@ fn runs(f: &Fold, last: &Value) -> bool {
     !blocked && !window && !left && last["reason"] != "stall"
 }
 
+/// The id of Brigadier's ask that turn `id` hands over to the agent picked while it ran: in the
+/// log, it says the turn was asked, once and past a restart.
+pub fn ask_id(id: &str) -> String {
+    format!("{ASK}{id}")
+}
+pub(crate) const ASK: &str = "hand-";
+
+/// Whether turn `id` was asked to hand over, or is one its CLI started from that ask.
+fn asked(f: &Fold, id: &Value) -> bool {
+    let id = id.as_str().filter(|id| !id.is_empty());
+    id.is_some_and(|id| id.starts_with(ASK) || f.cids.contains_key(&ask_id(id)))
+}
+
+/// Whether the last turn ended as asked, for the agent picked, and nothing carried it on yet:
+/// never past the user's Stop, nor at a limit. One that never read the ask ended on its own.
+pub fn handed(f: &Fold) -> bool {
+    let last = f.last.as_ref().filter(|_| f.turn.is_none());
+    last.is_some_and(|l| {
+        let ids = [&l["id"], &l["of"]];
+        let carried = |id: &&Value| id.as_str().is_some_and(|id| f.carried.contains_key(id));
+        let unread = |id: &Value| id.as_str().is_some_and(|id| f.unread(&ask_id(id)));
+        l["outcome"] == "done"
+            && l["left"] != true
+            && runs(f, l)
+            && ids.iter().any(|id| asked(f, id) && !unread(id))
+            && !ids.iter().any(carried)
+    })
+}
+
+/// Whether the user may still be picking: several picks close together are one switch.
+pub fn settling(f: &Fold, due: &str) -> bool {
+    let at = f.picked.as_ref().map_or(0, |p| p.at);
+    (due == "hand_over" || handed(f)) && now_ms().abs_diff(at) < 5_000
+}
+
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
-/// "compact" for one ended done past its threshold with compactions left in its cycle [D11, D31];
-/// "switch" for a running turn a stricter level stops, or the turn cut for that [D17]; "late" for
-/// an old summary turn still open; none otherwise: a turn past its threshold finishes, and the
-/// next input renews [D7, D10]; another agent or login picked waits for the next input too
-/// [session-design-research D99]. A stopped or paused session is left as the user left it.
+/// "hand_over" for a running turn to be asked to end for the agent or login picked; "switch" once
+/// it did, for a running turn a stricter level stops, or the turn cut for that [D17]; "back" for
+/// one that handed over to a pick since taken back; "late" for an old summary turn still open;
+/// none otherwise: a turn past its threshold finishes, and the next input renews [D7, D10]. A
+/// stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if let Some(t) = f.turn.as_ref() {
         // One a version before 0.2.0 left open: nothing reads its summary any more, so it's
@@ -244,9 +253,19 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let calm = !t.stopping && t.question.is_none() && t.began;
         let calm = calm && t.asks.is_empty() && f.waiting.iter().all(|w| w.inbox);
         // Only a stricter level, picked, held or a night ended, stops it, not waiting for the
-        // running tool [D17, D166, C39]. A model, an effort or a wider level goes on live [D17];
-        // another agent or login picked waits for the next input [session-design-research D99].
-        return (calm && stricter(spec, f, t)).then_some("switch");
+        // running tool [D17, D166, C39]. A model, an effort or a wider level goes on live [D17].
+        if calm && stricter(spec, f, t) {
+            return Some("switch");
+        }
+        // Another agent or login picked: asked once its subagents are back, as they can't move.
+        let of = [&t.id, &t.of].map(|id| json!(id));
+        let hands = (f.picked.as_ref()).is_some_and(|p| p.at > 0)
+            && !of.iter().any(|id| asked(f, id))
+            && f.agents.is_empty()
+            && t.origin != "compact"
+            && !compacting(f)
+            && adapters::get(&t.backend).is_some_and(|a| a.can().steer);
+        return (calm && hands).then_some("hand_over");
     }
     // The last turn: the window refused it, Brigadier stopped it for this, or this rebirth's own
     // input provably never reached a CLI; one that may have, isn't sent twice [D54]. The user's
@@ -265,15 +284,12 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if stopped && f.switched {
         return Some("switch");
     }
-    // Past its line with compactions left in the cycle, its CLI compacts instead, while the user
-    // reads; its child stays, so what it still runs goes on [D11, D31].
-    if last["outcome"] == "done"
-        && f.picked.is_none()
-        && last["origin"] != "summary"
-        && runs(f, last)
-        && step(spec, f) == Some("compact")
-    {
-        return Some("compact");
+    // It said where it stands: the one picked goes on, once what it left running ended.
+    if handed(f) {
+        return match f.picked.is_some() {
+            true => (!busy(f) && !jobs(spec, f)).then_some("switch"),
+            false => Some("back"),
+        };
     }
     let refused = last["outcome"] == "failed" && last["why"] == "context" && again_last(f, last);
     let lost = last["switch"]["why"] == "cut" && last["never_ran"] == true;
@@ -353,11 +369,8 @@ pub fn goes_on(f: &Fold) -> bool {
 }
 
 /// The switch a rebirth's input carries: the same agent, account, model, effort and speed, in a
-/// fresh conversation [D88]; the estimate of the first message `sent`, and `redo` when the one it
-/// ends began past its line [§2.6].
+/// fresh conversation [D88], and the estimate of the first message `sent`.
 pub fn record(spec: &Spec, f: &Fold, why: &str, sent: &str) -> Value {
-    let c = f.context.clone().unwrap_or_default();
-    let redo = c["start"].as_u64().is_some_and(|s| s >= line(spec, f));
     let b = backend(spec, f);
     let run = as_run(spec, f, b, None);
     // A cut carries the guard's count on; the user's message starts it over. One whose input
@@ -369,10 +382,8 @@ pub fn record(spec: &Spec, f: &Fold, why: &str, sent: &str) -> Value {
         false => empty(f, id, &last["switch"], moved),
     };
     let empty = (why == "cut").then_some(empty);
-    // Routine renewals run invisibly on the next input; only cuts show a divider.
-    let silent = why == "rebirth";
-    json!({"why": why, "fresh": true, "auto": true, "silent": silent, "empty": empty,
-        "sent": crate::handoff::estimate::tokens(sent), "redo": redo,
+    json!({"why": why, "fresh": true, "auto": true, "empty": empty,
+        "sent": crate::handoff::estimate::tokens(sent),
         "to": {"backend": b, "account": f.accounts.get(b).map_or("", String::as_str),
                "model": run.model, "effort": run.effort, "fast": run.fast}})
 }

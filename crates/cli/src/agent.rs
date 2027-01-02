@@ -13,9 +13,12 @@ pub(crate) mod read;
 mod sessions;
 mod spaces;
 pub(crate) mod wait;
+use crate::relay::worded;
+use crate::tabs::terminal;
 use crate::{models, peers, relay::mockup, workers};
 use brigadier_core::{self as core, standing::extensions};
 use call::{Call, parse};
+pub(crate) use call::{cap, cap_for, cap_to};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -41,7 +44,7 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
         "read" => (
             include_str!("agent/read.txt"),
             &["--last", "--limit", "--around", "--to"],
-            &["--user", "--raw", "--note"],
+            &["--user", "--raw", "--note", "--steps"],
         ),
         "send" => (
             include_str!("agent/send.txt"),
@@ -117,8 +120,7 @@ fn unknown(cmd: &str) -> Value {
     ))
 }
 
-/// An extension's command while it isn't on: its help says so, any other call is refused as one there
-/// isn't, in `parse`'s words.
+/// An extension's command while it isn't on: that it's off, and the card that turns it on.
 pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
     let at = |i: usize| args.get(i).map_or("", String::as_str);
     let asks = args.len() == 1
@@ -127,8 +129,8 @@ pub fn off_help(data: &Path, args: &[String]) -> Option<Value> {
         || args.iter().any(|a| a == "--help" || a == "-h");
     let command = if at(0) == "help" { at(1) } else { at(0) };
     extensions::off(data, command).then(|| match asks {
-        true => json!({"ok": true, "text": format!("`brigadier {command}` isn't on here.")}),
-        false => unknown(command),
+        true => json!({"ok": true, "text": extensions::off_note(command)}),
+        false => refuse(&extensions::off_note(command)),
     })
 }
 
@@ -158,17 +160,23 @@ pub fn run(
         Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
             return workers::skill::run(data, me, &args[2..], rows, here);
         }
+        // What follows its name is its arguments, dashes and all.
+        Some("skill") if args.len() > 2 && !args[1].starts_with('-') && !help => {
+            let given: Vec<&str> = (args[2..].iter().map(String::as_str))
+                .filter(|a| *a != "--json")
+                .collect();
+            let given = core::library::skill::joined(&given);
+            return crate::relay::skill(data, me, Some(&args[1]), &given);
+        }
         Some("mcp") => {
             if let Some(no) = device_tool(data, me, args) {
                 return no;
             }
             let args = &crate::routing::asked::without_asked(args);
-            if let Some(reply) = crate::mcp::connectors::run(data, me, args, rows, here) {
-                return reply;
-            }
-            return crate::relay::worded(data, me, args);
+            return crate::mcp::agent(data, me, args, rows, here);
         }
-        Some("terminal" | "notes") => return crate::relay::worded(data, me, args),
+        Some("terminal") => return worded(args, |w| terminal::agent::run(data, me, w)),
+        Some("notes") => return worded(args, |w| crate::relay::notes(data, me, w)),
         Some("suggest") => return crate::suggest::agent(data, me, &args[1..]),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
@@ -178,7 +186,15 @@ pub fn run(
             return json!({"ok": true, "text": crate::browser::HELP});
         }
         Some("offer") if !help => return crate::offer::agent(data, me, args),
-        Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
+        Some("browser") => {
+            return crate::browser::agent(
+                data,
+                me,
+                &crate::routing::asked::without_asked(args),
+                here,
+            );
+        }
+        Some("sim") => return crate::sim::agent(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         Some("preview") if !help => return crate::preview::daemon(data, me, args),
@@ -208,14 +224,15 @@ pub fn run(
         });
         let mine = workers::lead::help(data, me, call.id, call.cmd);
         let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none())
-            .then(|| list::text(data, false));
+            .then(|| list::text(data, me, false));
         let features = (call.id == Some("features")).then(|| crate::offer::features(data, me));
+        let lead = core::standing::styled(core::agent::LEAD);
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),
             Some("commits" | "commit") => &commits,
             Some("reviews") => include_str!("agent/reviews.txt"),
             Some("checks") => crate::check::HELP,
-            Some("lead") => core::agent::LEAD,
+            Some("lead") => &lead,
             Some("repos") => repos.as_deref().unwrap_or(""),
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,
@@ -276,17 +293,17 @@ pub fn run(
         {
             reply["ran"]["label"] = Value::Null;
         }
-        return finish(&call, reply);
+        return finish(data, me, &call, reply);
     }
     if call.cmd == "new" {
         let reply = new::new(data, me, call.id.unwrap_or(""), &value, &|f| call.has(f));
-        return finish(&call, reply);
+        return finish(data, me, &call, reply);
     }
     if call.cmd == "keep" {
-        return finish(&call, keep::run(data, me, call.id, &value));
+        return finish(data, me, &call, keep::run(data, me, call.id, &value));
     }
     if let Some(reply) = crate::relay::run(data, me, call.cmd, call.id, &value, &rows(), here) {
-        return finish(&call, reply);
+        return finish(data, me, &call, reply);
     }
     let takes_id = matches!(call.cmd, "read" | "send" | "wait" | "stop");
     let id = match (takes_id, call.id) {
@@ -304,6 +321,7 @@ pub fn run(
         _ => (id, None),
     };
     if !id.is_empty()
+        && !(call.cmd == "read" && !call.extra.is_empty())
         && (core::check_id(id).is_err() || !wait::listed(data, id, rows))
         && !(call.cmd == "wait" && core::check_id(id).is_ok() && wait::making(data, me, id))
     {
@@ -325,10 +343,7 @@ pub fn run(
         "sessions" => call
             .number("--limit", 20, LIMIT_MOST)
             .map(|n| sessions::sessions(data, me, n, &rows(), call.value("--space"))),
-        "read" => {
-            let row = rows().into_iter().find(|r| r["id"] == id);
-            read::run(data, me, id, at, &call, &row.unwrap_or_default())
-        }
+        "read" => read::run_all(data, me, id, at, &call, &rows()),
         "wait" if id == me => Err(refuse("You can't wait for yourself.")),
         "wait" => workers::waited(data, me, id)
             .and_then(|ids| secs.map(|s| wait::wait(data, me, &ids, s, rows, here))),
@@ -361,32 +376,27 @@ pub fn run(
         }
         _ => Ok(self::models(data, me)),
     };
-    finish(&call, reply.unwrap_or_else(|e| e))
+    finish(data, me, &call, reply.unwrap_or_else(|e| e))
 }
 
-/// A reply as asked: JSON without its text, unless words are all it says, or its text capped.
-fn finish(call: &Call, mut reply: Value) -> Value {
+/// A reply as asked: JSON without its text, unless words are all it says, or its text capped
+/// to the smaller of `CAP` and the caller adapter's `shell_output_bytes()` (`now` paginates itself).
+fn finish(data: &Path, me: &str, call: &Call, mut reply: Value) -> Value {
     let words = (reply.as_object()).is_some_and(|o| o.keys().all(|k| k == "ok" || k == "text"));
     if call.has("--json") {
         if let Some(o) = reply.as_object_mut().filter(|_| !words) {
             o.remove("text");
         }
     } else if reply["ok"] == true {
-        reply = json!({"ok": true, "text": cap(reply["text"].as_str().unwrap_or(""))});
+        let text = reply["text"].as_str().unwrap_or("");
+        let out = if call.cmd == "now" {
+            text.to_string()
+        } else {
+            cap_to(text, cap_for(data, me))
+        };
+        reply = json!({"ok": true, "text": out});
     }
     reply
-}
-
-/// Cuts text to the cap from its start, so the newest lines stay.
-pub(crate) fn cap(text: &str) -> String {
-    if text.len() <= CAP {
-        return text.to_string();
-    }
-    let from = text.ceil_char_boundary(text.len() - CAP);
-    format!(
-        "[cut: the first {from} bytes; ask for less]\n{}",
-        &text[from..]
-    )
 }
 
 /// `ms` as its local time and its age: "21:13 (16h ago)", "29 Nov 19:47 (2d ago)".
@@ -417,7 +427,7 @@ fn models(data: &Path, me: &str) -> Value {
         .filter(|g| g["unavailable"].is_null())
         .map(|g| {
             let models: Vec<Value> = (g["models"].as_array().into_iter().flatten())
-                .map(|m| json!({"id": m["id"], "efforts": m["efforts"], "default_effort": m["default_effort"], "draws": m["draws"]}))
+                .map(|m| json!({"id": m["id"], "efforts": m["efforts"], "default_effort": m["default_effort"], "images": m["images"], "draws": m["draws"]}))
                 .collect();
             json!({"agent": g["provider"], "label": g["label"], "models": models, "levels": g["levels"], "from": g["from"]})
         })
@@ -477,7 +487,7 @@ fn device_tool(data: &Path, me: &str, args: &[String]) -> Option<Value> {
     let ["call", _, tool, ..] = words[..] else {
         return None;
     };
-    let why = brigadier_core::adapters::guard::device::mcp(tool, "add --asked")?;
-    let asked = crate::routing::asked::user_asked(&brigadier_core::session_dir(data, me), args);
-    (crate::mods::simulators_on(data) && !asked).then(|| refuse(&why))
+    let why = core::adapters::guard::device::mcp(tool);
+    let why = why.filter(|_| crate::mods::simulators_on(data))?;
+    crate::routing::asked::unless(data, me, args, &why)
 }

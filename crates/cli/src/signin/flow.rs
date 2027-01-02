@@ -101,7 +101,7 @@ fn client(data: &Path, key: &str, found: &Found) -> Result<(Client, Option<TcpLi
             i["sign_in"] = "cli".into();
         }
         let _ = library::save(data, &items);
-        return Err("This server signs in only each agent itself.".into());
+        return Err(super::ONLY_AGENTS.into());
     };
     if c.redirect.is_empty() && !c.device {
         c.redirect = redirect;
@@ -128,14 +128,12 @@ fn start(data: &Path, key: &str, found: Found, cancel: Arc<AtomicBool>) -> Resul
         revoke: found.meta["revocation_endpoint"].as_str().map(String::from),
         resource: found.resource.clone(),
         rejected: false,
-        signed: 0,
     };
     let grant = move |v: &Value| Grant {
         access: v["access_token"].as_str().unwrap_or("").into(),
         refresh: v["refresh_token"].as_str().map(String::from),
         expires: v["expires_in"].as_u64().map_or(0, |s| now() + s),
         issued: now(),
-        signed: now(),
         ..base.clone()
     };
     let (data, key) = (data.to_path_buf(), key.to_string());

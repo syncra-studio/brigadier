@@ -1,7 +1,9 @@
 //! Antigravity CLI probe: short-lived `agy acp` handshake for models, thinking levels, and plan,
 //! plus `agy usage --json` for account quota buckets.
 
-use super::super::{Check, Limit, ModelInfo, Who, mark_superseded, version};
+use super::super::{
+    Check, Limit, ModelInfo, Who, canonical_effort_rank, mark_superseded, sort_efforts, version,
+};
 use crate::Run;
 use brigadier_frames::system::{iso_ms, newer, run as bounded, s};
 use serde_json::{Value, json};
@@ -16,8 +18,6 @@ use std::time::{Duration, Instant};
 pub const MIN_VERSION: &str = "1.5.1";
 /// First release providing `agy usage --json`.
 const USAGE_MIN_VERSION: &str = "1.5.22";
-
-const EFFORT_ORDER: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
 
 /// Vendor owning `model`, for cross-company review routing (Title Case, matching every adapter;
 /// `None` when unknown so an unidentifiable model is never treated as another company).
@@ -282,16 +282,10 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
             let mut efforts: Vec<String> = available
                 .iter()
                 .filter_map(|full| full.strip_prefix(&prefix))
-                .filter(|lvl| EFFORT_ORDER.contains(lvl))
+                .filter(|lvl| canonical_effort_rank(lvl).is_some())
                 .map(String::from)
                 .collect();
-            efforts.sort_by_key(|e| {
-                EFFORT_ORDER
-                    .iter()
-                    .position(|x| x == e)
-                    .unwrap_or(usize::MAX)
-            });
-            efforts.dedup();
+            sort_efforts(&mut efforts);
             let is_default = id == current_model || current_model.starts_with(&prefix);
             let default_effort = if efforts.is_empty() || !is_default {
                 None
@@ -316,7 +310,7 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
                 .flatten();
             let effort = |m: &str, base: &str| {
                 (m.strip_prefix(base).and_then(|r| r.strip_prefix('-')))
-                    .is_some_and(|e| EFFORT_ORDER.contains(&e))
+                    .is_some_and(|e| canonical_effort_rank(e).is_some())
             };
             let window = (listed.into_iter())
                 .filter(|m| m["contextWindow"].is_u64())

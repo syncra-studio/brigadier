@@ -54,7 +54,7 @@ function SampleCards() {
   return (
     <div className="flex flex-col gap-4 pt-8">
       {(cards("approval-cards") as PendingApproval[]).map((approval) => (
-        <ApprovalCard key={approval.id} approval={approval} onAnswer={() => {}} busy={false} error={null} session="samples" />
+        <ApprovalCard key={approval.id} approval={approval} onAnswer={() => {}} busy={false} error={null} session="samples" project />
       ))}
       {(cards("question-cards") as PendingQuestion[]).map((question) => (
         <QuestionCard key={question.id} question={question} onAnswer={async () => {}} onDismiss={() => {}} session="samples" run={async () => ({ ok: true })} />

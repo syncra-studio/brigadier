@@ -76,10 +76,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     workers::rewound::finish(data, id, due);
     if landed {
         // Evict stale computer-use focus/seen state and browser read-diffs/approval cards.
+        crate::cards::gone(id);
         crate::computer::gone(id);
         crate::browser::rewound(id);
         crate::rename::auto::rewound(&spec.dir, id);
         for w in &cut {
+            crate::cards::gone(w);
             crate::computer::gone(w);
             crate::browser::rewound(w);
         }

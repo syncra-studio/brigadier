@@ -63,9 +63,8 @@ fn keep(data: &Path, me: &str, owner: &str, named: Option<String>) -> Value {
     if let Err(e) = crate::tabs::run(data, &args) {
         return refuse(&e.to_string());
     }
-    // The user's now: no agent's last tab, nor one it may drive.
+    // The user's now: no agent's last tab.
     lock(&HUB.tabs).retain(|_, t| t.split('/').next() != Some(tab.as_str()));
-    lock(&HUB.drivable).retain(|(_, t)| *t != tab);
     json!({"ok": true, "tab": tab, "text": format!("Tab {tab} stays open for the user as theirs after your turn. You may read it now with --tab {tab}, not act in it.")})
 }
 

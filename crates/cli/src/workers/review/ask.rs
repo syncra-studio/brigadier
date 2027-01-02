@@ -49,7 +49,7 @@ pub(super) fn begin(
     // Its author's own ask passes the size floor [D48].
     let need = match asked {
         Some(who) => Need::Review(who.into()),
-        None => task::needs(data, wid, &spans, f, &out),
+        None => task::needs(&spans, f, &out),
     };
     match need {
         Need::Review(why) => {

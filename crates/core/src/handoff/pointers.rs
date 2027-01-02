@@ -27,14 +27,14 @@ pub(super) fn conversations(p: &Past) -> Vec<(String, String)> {
     starts
 }
 
-/// When the last to-do list was written and in which conversation: a stale list reads as stale.
+/// When the last to-do list was written and how long ago, in which conversation.
 pub(super) fn written(p: &Past) -> String {
     p.plan.as_ref().map_or(String::new(), |(at, ts)| {
         let all = conversations(p);
         let n = (all.iter()).filter(|s| key(&s.0) <= key(at)).count();
         let (when, ago) = (clock(*ts, p.end), span(p.end.saturating_sub(*ts)));
         let of = format!("conversation {} of {}", n.max(1), all.len());
-        format!(" at {when}, in {of}, {ago} before the old conversation ended")
+        format!(" at {when}, {ago} ago, in {of}")
     })
 }
 
@@ -94,7 +94,10 @@ pub(super) fn section(id: &str, p: &Past, listed: usize) -> String {
         );
     }
     out += &format!(
-        "- everything from {id}#{first} to {id}#{end}: `brigadier search \"<words>\" --in {id}` finds it\n- any record whole, a step's input or output uncut: `brigadier read {id}#<n> --raw` writes it to a file\n"
+        "- search anything (messages, worker reports, tool steps, tool outputs, errors): `brigadier search \"<1-3 words>\" --in {id}` (add `--from output|user|worker|agent` or `--file <path>` to narrow)\n\
+         - read one or several records in one call: `brigadier read {id}#<n> {id}#<m>` (add `--raw` on one ref for uncut tool output)\n\
+         - list all workers and sessions: `brigadier sessions --limit 100`\n\
+         - full log range: {id}#{first} to {id}#{end}\n"
     );
     out
 }

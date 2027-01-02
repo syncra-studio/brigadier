@@ -1,7 +1,7 @@
-//! What every adapter shares to be found, checked and signed in [D43, D45]: the user's login-shell
-//! PATH and credential variables, and probes that always end.
+//! What every adapter shares to be found, checked and signed in [D43, D45]: the user's login
+//! shell's variables, and probes that always end.
 
-use brigadier_frames::system::{run, system_env};
+use brigadier_frames::system::run;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -9,8 +9,8 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// What the login shell gives: PATH, and the credential variables some adapter names (`keys`).
-/// Kept in memory only, never written or logged.
+/// What the login shell gives: PATH, and every other variable a terminal has, the user's secrets
+/// among them. Kept in memory only, never written or logged.
 #[derive(Clone, Default)]
 pub struct Login {
     pub path: String,
@@ -76,36 +76,53 @@ pub fn shell_argv(line: Option<&str>) -> Vec<String> {
     argv
 }
 
-/// Reads the login shell's environment again (an install may have changed it). A shell that
-/// fails or hangs leaves the system PATH, the toolchain folders and no variables.
+/// Reads the login shell's environment again (an install may have changed it). A shell that fails
+/// or hangs leaves what it last gave, else the system PATH, the toolchain folders and this
+/// process's own variables.
 #[cfg(unix)]
 pub fn refresh() -> Login {
-    let shell = shell();
-    let mut command = Command::new(shell);
+    let mut command = Command::new(shell());
     // Interactive too: many users export PATH and keys only in .zshrc.
     command.args(["-l", "-i", "-c", &format!("printf {MARK}; /usr/bin/env -0")]);
-    // And the user's JAVA_HOME, which Settings › Simulators reads before offering a JDK.
-    let wanted: Vec<String> = (super::all().iter().flat_map(|a| a.keys()))
-        .chain(build::WANTED.iter().map(|s| (*s).into()))
-        .collect();
-    let mut login = Login {
-        path: SYSTEM_PATH.into(),
-        vars: BTreeMap::new(),
-    };
-    if let Ok(out) = run(&mut command, 5) {
-        let text = String::from_utf8_lossy(&out.stdout);
-        let env = text.rsplit_once(MARK).map_or("", |(_, e)| e);
-        for (k, v) in env.split('\0').filter_map(|kv| kv.split_once('=')) {
-            if k == "PATH" && !v.is_empty() {
-                login.path = v.into();
-            } else if wanted.iter().any(|w| w == k) && !v.is_empty() {
-                login.vars.insert(k.into(), v.into());
-            }
-        }
+    // This process's marks aren't the user's; those a profile exports are.
+    let marks = |k: &str| k.starts_with("BRIGADIER_");
+    for (k, _) in std::env::vars_os().filter(|(k, _)| marks(&k.to_string_lossy())) {
+        command.env_remove(k);
     }
+    let out = run(&mut command, 5).map_or(vec![], |out| out.stdout);
+    let text = String::from_utf8_lossy(&out);
+    let env = text.rsplit_once(MARK).map_or("", |(_, e)| e);
+    let vars: BTreeMap<String, String> = (env.split('\0').filter_map(|kv| kv.split_once('=')))
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
+    let mut kept = LOGIN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut login = match (vars.is_empty(), kept.take()) {
+        (true, Some((last, _))) => last,
+        (true, None) => Login {
+            path: SYSTEM_PATH.into(),
+            vars: (std::env::vars_os())
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                .filter(|(k, _)| !marks(k))
+                .collect(),
+        },
+        (false, _) => Login {
+            path: vars.get("PATH").map_or(SYSTEM_PATH, String::as_str).into(),
+            vars,
+        },
+    };
+    login.vars.retain(|k, _| !own(k));
     build::append_toolchains(&mut login.path);
-    *LOGIN.lock().unwrap_or_else(|e| e.into_inner()) = Some((login.clone(), Instant::now()));
+    *kept = Some((login.clone(), Instant::now()));
     login
+}
+
+/// A variable that is one shell's or this process's own, not the user's: never handed on.
+pub(super) fn own(k: &str) -> bool {
+    const OWN: &[&str] = &[
+        "PATH", "PWD", "OLDPWD", "SHLVL", "_", "TERM", "COLUMNS", "LINES",
+    ];
+    OWN.iter().any(|o| o.eq_ignore_ascii_case(k))
 }
 
 /// A binary in its installer's folders under HOME first, then on the login PATH, then on Windows
@@ -162,6 +179,15 @@ pub fn cli_home(spec: &crate::Run, default: &str, rest: &str) -> PathBuf {
     }
 }
 
+/// Where the user's hooks, plugins and CLI settings are for this spec: the main setup, for an
+/// account added in Brigadier too; a linked profile has its own.
+pub fn setup_home(spec: &crate::Run, default: &str) -> PathBuf {
+    match &spec.account {
+        Some((_, home)) if !super::files::added(home) => home.clone(),
+        _ => super::own_home(default),
+    }
+}
+
 /// The first line of its `--version`, cached by exe mtime in memory.
 pub fn version(exe: &Path, cwd: &Path) -> Result<String, String> {
     crate::version::cached(exe, cwd)
@@ -177,14 +203,6 @@ fn is_exe(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     p.metadata()
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-}
-
-/// The git repository a folder is in: its top folder, found by walking up to a `.git`.
-pub fn repo(dir: &Path) -> Option<PathBuf> {
-    dir.is_absolute()
-        .then(|| dir.ancestors().find(|d| d.join(".git").exists()))
-        .flatten()
-        .map(Path::to_path_buf)
 }
 
 /// The `key` field of the first lines of a JSON-lines file: a CLI's record names its folder there.
@@ -230,9 +248,9 @@ pub fn npm_latest(package: &str, tag: &str) -> Option<String> {
 const SEP: char = if cfg!(windows) { ';' } else { ':' };
 
 /// The environment every child starts from, the same for a session, a status check and a sign-in:
-/// the basics, the login shell's PATH after the CLI's own folder, and the variables `keys` names.
-pub fn base_env(spec: &crate::Run, exe: &Path, keys: &[String]) -> Vec<(String, String)> {
-    let var = |k: &str| std::env::var(k).unwrap_or_default();
+/// all the user's terminal has, but the variables `held` names (`Adapter::login_keys`), with the
+/// CLI's own folder first on its PATH.
+pub fn base_env(spec: &crate::Run, exe: &Path, held: &[&str]) -> Vec<(String, String)> {
     let dir = exe
         .parent()
         .map(|p| p.display().to_string())
@@ -242,41 +260,56 @@ pub fn base_env(spec: &crate::Run, exe: &Path, keys: &[String]) -> Vec<(String, 
     let bin = agent
         .as_ref()
         .map_or(String::new(), |(bin, _)| format!("{bin}{SEP}"));
-    let mut env = vec![
-        ("HOME".into(), var("HOME")),
-        ("USER".into(), var("USER")),
-        ("LANG".into(), "en_US.UTF-8".into()),
-        ("TMPDIR".into(), var("TMPDIR")),
-        ("PATH".into(), format!("{bin}{dir}{SEP}{}", login.path)),
-    ];
-    // One that isn't set stays unset: an empty HOME is a home of "" to Node, as an empty TMPDIR is to Codex.
-    env.retain(|(_, v)| !v.is_empty());
-    env.extend(system_env());
-    // And a CLI's own home the user set (CODEX_HOME), as in their terminal; an account's replaces it.
-    let homes = (super::all().into_iter()).filter_map(|a| Some(a.accounts()?.var.to_string()));
-    env.extend((keys.iter().cloned().chain(homes)).filter_map(|k| {
-        let v = login.vars.get(&k)?.clone();
-        Some((k, v))
-    }));
+    let mut env: Vec<_> = login.vars.into_iter().collect();
+    env.retain(|(k, _)| !held.iter().any(|h| h.eq_ignore_ascii_case(k)));
+    // One that isn't set stays as it is: an empty HOME is a home of "" to Node, as an empty TMPDIR is to Codex.
+    for k in ["HOME", "USER", "TMPDIR"] {
+        if let Some(v) = std::env::var(k).ok().filter(|v| !v.is_empty()) {
+            set_env(&mut env, k, &v);
+        }
+    }
+    if !env.iter().any(|(k, _)| k == "LANG") {
+        set_env(&mut env, "LANG", "en_US.UTF-8");
+    }
+    let path = format!("{bin}{dir}{SEP}{}", login.path);
+    set_env(&mut env, "PATH", &path);
+    // An account's home replaces the CLI's own the user set (CODEX_HOME).
     if let Some((var, home)) = &spec.account {
         env.retain(|(k, _)| k != var);
         if !super::files::is_default_home(var, home) {
             env.push((var.clone(), home.display().to_string()));
         }
+        if let Err(e) = super::share(var, home) {
+            eprintln!(
+                "brigadier: {} lacks some of the main setup: {e}",
+                home.display()
+            );
+        }
     }
-    env.extend(agent.into_iter().flat_map(|(_, vars)| vars));
-    env.extend(build::env(&crate::data_dir()));
+    build::add(&mut env, &crate::data_dir());
+    for (k, v) in agent.into_iter().flat_map(|(_, vars)| vars) {
+        set_env(&mut env, &k, &v);
+    }
     if spec.mode == "pty" {
-        env.push(("TERM".into(), "xterm-256color".into()));
+        set_env(&mut env, "TERM", "xterm-256color");
     }
     env
+}
+
+/// Sets one variable in place of any it has: Windows' names differ in case.
+pub fn set_env(env: &mut Vec<(String, String)>, key: &str, val: &str) {
+    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
+        *v = val.into();
+    } else {
+        env.push((key.into(), val.into()));
+    }
 }
 
 /// One bounded status probe of a CLI, in the environment its sessions get.
 pub fn probe(
     exe: &Path,
     cwd: &Path,
-    keys: &[String],
+    held: &[&str],
     args: &[&str],
     secs: u64,
 ) -> Result<std::process::Output, String> {
@@ -284,7 +317,7 @@ pub fn probe(
         &crate::Run::own_login(&crate::Spec::default()),
         exe,
         cwd,
-        keys,
+        held,
         args,
         secs,
     )
@@ -295,7 +328,7 @@ pub fn probe_as(
     spec: &crate::Run,
     exe: &Path,
     cwd: &Path,
-    keys: &[String],
+    held: &[&str],
     args: &[&str],
     secs: u64,
 ) -> Result<std::process::Output, String> {
@@ -303,7 +336,7 @@ pub fn probe_as(
     command
         .args(args)
         .env_clear()
-        .envs(base_env(spec, exe, keys))
+        .envs(base_env(spec, exe, held))
         .current_dir(cwd);
     run(&mut command, secs)
 }

@@ -7,8 +7,9 @@ uncommitted edit or untracked file, the same ignored config such as .env) prints
 output and exit instead of running again, for you or any other session. One started while the same
 one runs waits for it. It runs where `brigadier` runs, outside your CLI's sandbox if that lets
 `brigadier` through, and exits with the command's code. A result is kept only when the snapshot
-didn't change while it ran; a tree with uncommitted edits has no snapshot, so its run is printed
-as not credited and not kept. Another session's result at your snapshot is reused when you run the
-same command in the same folder of your own worktree. Brigadier never resets or cleans a tree.
+didn't change while it ran; a tree with uncommitted edits has no snapshot, so its run is printed as
+not credited and not kept, as is one that goes over ssh to another machine. Another session's
+result at your snapshot is reused when you run the same command in the same folder of your own
+worktree. Brigadier never resets or cleans a tree.
 You get its outcome, the last 60 lines of its output and the path of its log, which holds the
 whole of it. --list prints the checks kept for this folder's commit, each with its exit.

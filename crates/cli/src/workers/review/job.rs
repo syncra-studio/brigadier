@@ -125,7 +125,6 @@ pub(super) fn reserve(
     mut p: Plan,
     mut key: String,
     how: &str,
-    wants: Vec<Value>,
     again: bool,
 ) -> Result<Plan, Value> {
     let to = match how {
@@ -139,19 +138,11 @@ pub(super) fn reserve(
         p.mark["again"] = true.into();
     } else if let Some(mut job) = load(data, &key).filter(|j| live(data, j)) {
         consume(data, &mut job, &to, how);
-        for w in wants.iter().filter_map(Value::as_str) {
-            consume(data, &mut job, w, "agent");
-        }
         return Err(joined(data, &mut job, &to));
     }
     (p.mark["key"], p.mark["authors"]) = (key.into(), p.authors.clone().into());
     p.mark["at"] = p.base.clone().into();
-    let mut consumers = vec![json!({"to": to, "how": how, "sent": false})];
-    consumers.extend(
-        (wants.iter().filter(|w| *w != to.as_str()))
-            .map(|w| json!({"to": w, "how": "agent", "sent": false})),
-    );
-    p.mark["consumers"] = consumers.into();
+    p.mark["consumers"] = json!([{"to": to, "how": how, "sent": false}]);
     Ok(p)
 }
 

@@ -85,14 +85,14 @@ fn fail(why: impl Into<String>) -> Failure {
     }
 }
 
-/// One of Settings › Git's values as saved (the CLI's `settings` owns the keys and defaults); None unset.
+/// One of Settings' values as saved (the CLI's `settings` owns the keys and defaults); None unset.
 pub fn git_setting(key: &str) -> Option<String> {
     let saved = fs::read(crate::data_dir().join("settings.json")).unwrap_or_default();
     let saved: Value = serde_json::from_slice(&saved).unwrap_or_default();
     saved[key].as_str().map(String::from)
 }
 
-/// A Configuration switch: on unless turned off [D26].
+/// A Behavior switch: on unless turned off [D26].
 pub fn switch(key: &str) -> bool {
     git_setting(key).as_deref() != Some("false")
 }
@@ -290,8 +290,8 @@ pub fn write_until(
 ) -> Result<String, Failure> {
     // A linked profile that's gone is refused here too, so the CLI never makes an empty home.
     crate::account::require_available(run).map_err(fail)?;
-    fs::create_dir_all(&run.dir).map_err(|e| fail(e.to_string()))?;
-    let launch = a.launch(run, None, Some(prompt));
+    let own = crate::spec::Apart::new(run).map_err(|e| fail(e.to_string()))?;
+    let launch = a.launch(&own.run, None, Some(prompt));
     let (exe, args) = launch
         .argv
         .split_first()

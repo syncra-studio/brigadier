@@ -2,6 +2,10 @@
 
 use brigadier_frames::commands::{basename, parts, unwrap_shell, words};
 
+/// The shell tools a CLI's calls, permission rules and hooks, and a skill's rules, name: one shape of
+/// input, a `command`. On Windows with no Git Bash, PowerShell is the only one.
+pub const SHELL_TOOLS: [&str; 2] = ["Bash", "PowerShell"];
+
 /// The step a shell command is and what it acts on, by what its programs do [D48, D65, D116]: its
 /// first program that runs something (`cargo build > log`) runs, or that writes a file (`sed -i`,
 /// `tee`, `echo x > f`, `mv`, `rm` …) edits it; with neither, one that reads, searches or lists
@@ -139,7 +143,7 @@ fn step_of(words: &[String], piped: bool) -> Option<(&'static str, Option<String
         "brigadier"
             if matches!(
                 sub,
-                Some("models" | "sessions" | "read" | "notes" | "skill")
+                Some("now" | "models" | "sessions" | "read" | "notes" | "skill")
             ) =>
         {
             ("read", None)

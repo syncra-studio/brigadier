@@ -16,14 +16,15 @@ import { PinMenuItem } from "../sidebar/pin-menu";
 import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
-import { pluginsAt, pluginsRoute } from "./plugins-nav";
-import { AppExtensions, ExtensionsNav } from "./plugins-page";
+import { usePlugins } from "./plugins";
+import { pluginsAt, pluginsRoute, toBrowse } from "./plugins-nav";
+import { PluginsPage } from "./plugins-page";
 
 /*
  * Settings, a page in the main area as a space's settings are (settings-panel/store.ts has its address and the way out):
  * its breadcrumb on top, the page under it, and its nav (a search over every row, then the pages in their groups) in the
- * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Extensions is one
- * the same way, at `#settings/plugins` (plugins-page.tsx).
+ * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Plugins is one
+ * the same way, at `#settings/plugins` (plugins-nav.tsx), with no list: the sidebar keeps the chats.
  */
 
 const PREFIX = "#settings/";
@@ -38,13 +39,13 @@ const over: Record<string, (view: string) => void> = {
   vault: (view) => setVaultModal(view as VaultModal),
 };
 
-// Extensions' old Settings pages, now its own.
+// Plugins' old Settings pages, now rows of its own.
 const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" };
 /** The address `route` is at now. */
-export const settingsAt = (route: string): string => PREFIX + (MODS[route] ? pluginsRoute(MODS[route]) : route);
+export const settingsAt = (route: string): string => PREFIX + (MODS[route] ? pluginsRoute({ detail: MODS[route] }) : route);
 
 /**
- * Settings at `route`, or Extensions for `plugins`, with `view` over it: here, or in the front main window from a device's
+ * Settings at `route`, or Plugins for `plugins`, with `view` over it: here, or in the front main window from a device's
  * window, or with `forward`.
  */
 export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
@@ -53,6 +54,7 @@ export function openSettingsRoute(route: string, row?: string, view?: string, fo
   if (deviceWindow || forward) return toApp("settings", route, row ?? "", view ?? "");
   closeSheets();
   if (view) over[route.split("/")[0]!]?.(view);
+  toBrowse.set(view === "browse");
   window.location.hash = settingsAt(route);
   if (row) reveal(row);
 }
@@ -109,7 +111,7 @@ function reveal(label: string): void {
 const openResult = ({ page, row }: SettingsSearchResult) => openSettings(page.id, row?.label, row?.detail);
 
 /** What scrolls a list, in the sidebar as the sessions do. */
-export const LIST_SCROLLER = "scroll-edge-fade edge-fade-settings-nav hide-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-1 pb-3.5";
+const LIST_SCROLLER = "scroll-edge-fade edge-fade-settings-nav hide-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-1 pb-3.5";
 
 /** Settings' nav: the search, then the pages; typing lists the rows found. */
 function SettingsNav({ current }: { current: string }) {
@@ -217,27 +219,23 @@ function SettingsNav({ current }: { current: string }) {
   );
 }
 
-/** Settings' or Extensions' list, whichever `route` is in. */
-const List = ({ route }: { route: string }) => (pluginsAt(route) === null ? <SettingsNav current={route} /> : <ExtensionsNav route={route} />);
-const nameOf = (route: string) => (pluginsAt(route) === null ? "Settings" : "Extensions");
-
-/** That list in the app's sidebar, in place of the sessions, under the way out. */
+/** Settings' list in the app's sidebar, in place of the sessions, under the way out. */
 export function AppNav({ route }: { route: string }) {
   return (
-    <nav aria-label={nameOf(route)} className="sidebar-column flex min-h-0 flex-1 flex-col">
+    <nav aria-label="Settings" className="sidebar-column flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col gap-2.5">
         <NavRow className="shrink-0" onClick={stepBack}>
           <ArrowLeft aria-hidden className="text-muted-foreground" />
           Back
         </NavRow>
-        <List route={route} />
+        <SettingsNav current={route} />
       </div>
     </nav>
   );
 }
 
 /** A page under its breadcrumb; `list` beside it, or over it in a narrow window, where there's no sidebar to have it. */
-export function SettingsFrame({ title, steps, list, children }: ComponentProps<typeof Crumbs> & { list?: ReactNode; children: ReactNode }) {
+function SettingsFrame({ title, steps, list, children }: ComponentProps<typeof Crumbs> & { list?: ReactNode; children: ReactNode }) {
   return (
     <main aria-label={title} className="@container flex min-h-0 flex-1 flex-col">
       <div className="settings-top shrink-0 px-4.5">
@@ -255,10 +253,17 @@ export function SettingsFrame({ title, steps, list, children }: ComponentProps<t
   );
 }
 
-/** Settings or Extensions at `route`, filling the main area; `listed`: its list beside it. */
+/** Settings or Plugins at `route`, filling the main area; `listed`: Settings' list beside it. */
 export function AppSettings({ route, listed = false }: { route: string; listed?: boolean }) {
-  const list = listed && <List route={route} />;
-  return pluginsAt(route) === null ? <PageAt route={route} list={list} /> : <AppExtensions route={route} list={list} />;
+  return pluginsAt(route) === null ? <PageAt route={route} list={listed && <SettingsNav current={route} />} /> : <AppPlugins route={route} />;
+}
+
+function AppPlugins({ route }: { route: string }) {
+  return (
+    <SettingsFrame title="Plugins" steps={[]}>
+      <PluginsPage route={route} {...usePlugins()} />
+    </SettingsFrame>
+  );
 }
 
 function PageAt({ route, list }: { route: string; list: ReactNode }) {

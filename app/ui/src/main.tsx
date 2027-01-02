@@ -8,7 +8,7 @@ import { SidebarProvider } from "./components/sidebar";
 import { DrawBoundary } from "./components/thread/error-state";
 import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
-import { useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThreadStatus, view } from "./daemon";
+import { openThreads, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThreadStatus, view } from "./daemon";
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
 import { useNotesFromRust } from "./notes/nav";
@@ -30,7 +30,7 @@ import { FolderDrop } from "./shell/folder-drop";
 import { keepInSidebar, useLeaving, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { SettingsPage, SetupSettings } from "./settings-panel/page";
-import { under, underSettings, viewAt } from "./settings-panel/store";
+import { listedAt, under, underSettings, viewAt } from "./settings-panel/store";
 import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
@@ -45,7 +45,6 @@ import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings, useSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { pluginsAt } from "./settings/plugins-nav";
 import { AppNav, listenToSettingsKeys, settingsAt, settingsPageOf } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { peekRow, REST_MS } from "./sidebar/peek-row";
@@ -70,7 +69,6 @@ window.postMessage("daemon-port-ready", window.location.origin);
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
 // Never lazy: they open at once, the first time too.
 const PAGE_VIEWS = { notes: NotesPage, scheduled: ScheduledPage } satisfies Record<Page, unknown>;
-const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
 const onHash = (listener: () => void) => {
@@ -185,8 +183,8 @@ function App() {
     if (daemon) void loadSettings();
   }, [daemon]);
   // A window held clear for the intro (main's intro.ts) shows at once when this version has already been seen.
-  const playsIntro = profile.value && profile.value.intro_version < profile.value.intro_current && hash !== "#states";
-  const knownNot = playsIntro === false || hash === "#states" || Boolean(refused || profile.error);
+  const playsIntro = profile.value && profile.value.intro_version < profile.value.intro_current;
+  const knownNot = playsIntro === false || Boolean(refused || profile.error);
   useEffect(() => {
     if (knownNot) void intro.release()?.catch((error: unknown) => console.error(error));
   }, [knownNot]);
@@ -194,7 +192,7 @@ function App() {
   // the open chat, so the app appears once with the right layout, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
   const threadStatus = useThreadStatus();
   const settingsReady = settings.value !== undefined || settings.error !== undefined;
-  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && settingsReady && (open === null || (threadStatus.startsWith(`${open}\0`) && !threadStatus.endsWith("\0loading"))))));
+  const loaded = profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && settingsReady && (open === null || (threadStatus.startsWith(`${open}\0`) && !threadStatus.endsWith("\0loading")))));
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (loaded) setShown(true);
@@ -217,17 +215,19 @@ function App() {
   useEffect(() => {
     if (loaded) void window.brigadier?.recovered?.().then((yes) => yes && showToast("The window stopped unexpectedly and reloaded. Your chats kept running."));
   }, [loaded]);
-  if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
-  if (!profile.value) return null;
-  if (!profile.value.onboarded || playsIntro) return <><Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>{!playsIntro && <SetupSettings />}</>;
   // What settings were opened over stays under them, unseen, with all that was typed and picked in it.
   const asked = viewAt(hash);
   const at = asked ? under : hash;
   const [chat, page] = [openOf(at), pageAt(at)];
+  const chatting = chat !== null;
+  // Leaving the chats for another page ends their watch; settings over one don't.
+  useLayoutEffect(() => (chatting ? () => openThreads([]) : undefined), [chatting]);
+  if (!profile.value) return null;
+  if (!profile.value.onboarded || playsIntro) return <><Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>{!playsIntro && <SetupSettings />}</>;
   return (
     <Shell hash={hash} active={open}>
       <Activity mode={asked ? "hidden" : "visible"}>
-        {chat !== null ? <SessionArea id={chat} /> : page ? <AppPage key={page} page={page} /> : <Home><HomeDraft /></Home>}
+        {chatting ? <SessionArea id={chat} /> : page ? <AppPage key={page} page={page} /> : <Home><HomeDraft /></Home>}
       </Activity>
       {asked && <SettingsPage />}
     </Shell>
@@ -296,8 +296,8 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
   );
   const shown = viewAt(hash);
   const home = active === null && !pageAt(hash) && !shown;
-  // Settings' and Extensions' list stands in the sidebar.
-  const settings = shown?.kind === "settings" ? shown.id : null;
+  // Settings' list stands in the sidebar.
+  const settings = listedAt(hash);
   const nav = useMemo(() => settings !== null && <AppNav route={settings} />, [settings]);
   // Home's draft, and ⌘K's, is one of the space's projects: another space's (a chat opened there, a project moved or
   // hidden) gives way to the one last picked here; a switch has put its own. Never before the projects come.
@@ -404,7 +404,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
     stableTrail.current = rows;
   }
   const front = useChatInFront();
-  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: pluginsAt(settings.id) === null ? "Settings" : "Extensions" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(split ? chatsOf(split).join(" ") : (front ?? ""), name, page ? PAGES[page].name : settings ? { space: "Space settings", project: "Project settings", settings: listedAt(hash) === null ? "Plugins" : "Settings" }[settings.kind] : active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       {/* A split's each have their own (splits/panes.tsx). */}

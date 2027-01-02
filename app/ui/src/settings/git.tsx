@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ModelPicker, type ModelChoice, type ModelGroup } from "../components/composer/model-picker";
 import { ErrorLine } from "../components/error-line";
@@ -10,7 +10,7 @@ import { Textarea } from "../components/textarea";
 import { useOnline } from "../daemon";
 import { errorText, run, setProfile, useAgents, useProfile } from "../onboarding/api";
 import { asGroups } from "../session/model";
-import { setSetting, useSettings } from "./api";
+import { setSetting, useSettings, useTyped } from "./api";
 import { SwitchRow, useSave } from "./general";
 import { SettingsPage, SettingsSection } from "./parts";
 import { GIT_ROWS, GIT_STYLES, type GitStyle } from "../../../shared/settings";
@@ -25,9 +25,6 @@ export function GitPage() {
     </SettingsPage>
   );
 }
-
-/** Typing in Custom's instructions saves itself once it pauses this long. */
-const AUTOSAVE_MS = 800;
 
 /** Git, the old app's page [D1224, D2004], now Configuration's last sections: Write with, the commit and pull request styles, co-author lines, the branch prefix. */
 function GitSections() {
@@ -88,31 +85,10 @@ function StyleRow({ setting, row, value, what }: { setting: "commit_style" | "pr
 
 /** Custom's instructions, saved by themselves once typing pauses and when the box goes; Rust's copy shows when there's no edit. */
 function InstructionsBox({ setting, label, saved, placeholder }: { setting: "commit_instructions" | "pr_instructions"; label: string; saved: string; placeholder: string }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const latest = useRef({ draft, saved });
-  latest.current = { draft, saved };
-  const save = () => {
-    const { draft, saved } = latest.current;
-    if (draft === null) return;
-    setDraft(null);
-    if (draft === saved) return;
-    setError(null);
-    setSetting(setting, draft).catch((cause) => {
-      setError(errorText(cause));
-      setDraft((now) => now ?? draft);
-    });
-  };
-  useEffect(() => {
-    if (draft === null) return;
-    const timer = setTimeout(save, AUTOSAVE_MS);
-    return () => clearTimeout(timer);
-  }, [draft]);
-  // Leaving the page, or picking another style, saves what was typed.
-  useEffect(() => save, []);
+  const { text, type, error } = useTyped(setting, saved, (text) => setSetting(setting, text), true);
   return (
     <div data-setting={label} className="flex flex-col gap-1 px-4 pb-3">
-      <Textarea aria-label={label} value={draft ?? saved} placeholder={placeholder} rows={4} onChange={(event) => setDraft(event.target.value)} />
+      <Textarea aria-label={label} value={text} placeholder={placeholder} rows={4} onChange={(event) => type(event.target.value)} />
       <ErrorLine error={error} />
     </div>
   );
@@ -120,31 +96,24 @@ function InstructionsBox({ setting, label, saved, placeholder }: { setting: "com
 
 /** The prefix of new branches, as typed; Rust checks it by git's rules on Enter or leaving, and says why it refused. */
 function BranchPrefixRow({ saved }: { saved: string }) {
-  const [typed, setTyped] = useState<string | null>(null);
-  const save = useSave();
-  const commit = () => {
-    if (typed === null) return;
-    if (typed === saved) return setTyped(null);
-    // Typing on while it saves keeps what's typed since.
-    save.run(() => setSetting("branch_prefix", typed).then(() => setTyped((now) => (now === typed ? null : now))));
-  };
+  const { text, typing, type, save, undo, error } = useTyped("branch_prefix", saved, (text) => setSetting("branch_prefix", text));
   return (
-    <SettingsRow label={GIT_ROWS.branchPrefix.label} description={GIT_ROWS.branchPrefix.description} error={save.error}>
+    <SettingsRow label={GIT_ROWS.branchPrefix.label} description={GIT_ROWS.branchPrefix.description} error={error}>
       <Input
         aria-label={GIT_ROWS.branchPrefix.label}
         className="font-mono"
-        value={typed ?? saved}
+        value={text}
         placeholder="No prefix"
         spellCheck={false}
-        aria-invalid={save.error ? true : undefined}
-        onChange={(event) => setTyped(event.target.value)}
-        onBlur={commit}
+        aria-invalid={error ? true : undefined}
+        onChange={(event) => type(event.target.value)}
+        onBlur={save}
         onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
+          if (event.key === "Enter") save();
           // Esc puts the saved prefix back rather than leaving Settings.
-          if (event.key === "Escape" && typed !== null) {
+          if (event.key === "Escape" && typing) {
             event.stopPropagation();
-            setTyped(null);
+            undo();
           }
         }}
       />

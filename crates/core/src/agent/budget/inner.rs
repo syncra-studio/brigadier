@@ -34,11 +34,9 @@ fn cargo_toml_wrapper() -> Option<OsString> {
     let cargo_home = std::env::var_os("CARGO_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")));
-    if let Some(home) = cargo_home
-        && !dirs.iter().any(|d| d == &home)
-    {
-        dirs.push(home);
+        .unwrap_or_else(|| brigadier_frames::system::home_path(".cargo"));
+    if !dirs.contains(&cargo_home) {
+        dirs.push(cargo_home);
     }
     for cfg_dir in dirs {
         // Cargo prefers the extensionless file when both exist.
@@ -71,7 +69,7 @@ fn parse_rustc_wrapper(text: &str) -> Option<String> {
 }
 
 fn resolve_config_program(cfg_dir: &Path, raw: &str) -> OsString {
-    if !raw.contains('/') || Path::new(raw).is_absolute() {
+    if !raw.contains(['/', std::path::MAIN_SEPARATOR]) || Path::new(raw).is_absolute() {
         return OsString::from(raw);
     }
     cfg_dir

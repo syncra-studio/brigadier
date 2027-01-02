@@ -111,7 +111,7 @@ pub fn beside(all: &[procs::Proc], fold: &super::Fold, child: i32) -> usize {
         skip.extend(procs::descendants(all, p.pid).iter().map(|d| d.pid));
     }
     (below.iter())
-        .filter(|p| !p.zombie && !skip.contains(&p.pid) && !console(p) && !spared(p))
+        .filter(|p| !p.zombie && !skip.contains(&p.pid) && !console(p, fold) && !spared(p))
         .count()
 }
 
@@ -119,9 +119,8 @@ pub fn beside(all: &[procs::Proc], fold: &super::Fold, child: i32) -> usize {
 /// nothing else tells them: Windows' console host, which a console program started without one
 /// gets as its child and which ends with that console; and git's own file-system monitor, which a
 /// `git status` starts detached, which stays in the agent's job on Windows, and which git starts
-/// again when it's needed (#927). Claude Code runs that monitor for its whole life under a shell
-/// handed git's command as `$@`, whose forked stopper has the same args.
-pub(super) fn console(p: &procs::Proc) -> bool {
+/// again when it's needed (#927), under a shell of the CLI's own too (`Adapter::owns`).
+pub(super) fn console(p: &procs::Proc, fold: &super::Fold) -> bool {
     let Some(exe) = procs::exe(p.pid) else {
         return false;
     };
@@ -129,12 +128,10 @@ pub(super) fn console(p: &procs::Proc) -> bool {
     let program = procs::program_name(name).to_ascii_lowercase();
     let monitor = || {
         let argv = procs::argv(p.pid).unwrap_or_default();
-        let args = match &argv[..] {
-            _ if program == "git" => &argv[..],
-            [_, c, _, _, run, args @ ..] if c == "-c" && procs::program_name(run) == "git" => args,
-            _ => &[],
-        };
-        args.iter().any(|a| a == "fsmonitor--daemon")
+        match program == "git" {
+            true => argv.iter().any(|a| a == "fsmonitor--daemon"),
+            false => crate::adapters::get(&fold.backend).is_some_and(|a| a.owns(&argv)),
+        }
     };
     (cfg!(windows) && name.eq_ignore_ascii_case("conhost.exe"))
         || ((program == "git" || program.ends_with("sh")) && monitor())

@@ -35,7 +35,7 @@ pub(in crate::workers::review) fn checked(
         .unwrap_or_else(|| core::worktrees::path(data, find));
     let b = said
         .as_deref()
-        .map(|s| findings::batch(key, &f.review, &own, s));
+        .map(|s| findings::batch(key, &f.review, &core::session_dir(data, find), &own, s));
     let range = (f.review["spans"].as_array().into_iter().flatten())
         .filter_map(|s| {
             Some(format!(
@@ -125,7 +125,6 @@ pub(in crate::workers::review) fn checked(
     f.review["line"] = format!("{mine}{}", line::spent(&f.review["spent"])).into();
     let _ = save(data, find, &f);
     let mut goes = vec![];
-    let switch = (job["consumers"].as_array().into_iter().flatten()).any(|c| c["how"] == "switch");
     let consumers = job["consumers"].as_array().cloned().unwrap_or_default();
     for c in consumers.iter().filter(|c| c["sent"] != true) {
         let to = c["to"].as_str().unwrap_or("");
@@ -163,46 +162,18 @@ pub(in crate::workers::review) fn checked(
                     true => text.clone(),
                     false => batch.clone(),
                 });
-                let how = if why.is_some() { "stopped" } else { "finished" };
-                plan::reviewed(data, &f, how, said, kept);
+                plan::reviewed(data, &f, "finished", why.as_deref(), said, kept);
             }
+            // A session's own ask: its reviewer's result carries it.
             _ => {
-                let also = match switch {
-                    true => {
-                        "\nThe worker that made them has them too and fixes them in its own fix turn; its result comes to you after it."
-                    }
-                    false if f.review["of"] == "session" => {
+                let also = match verdict {
+                    "findings" => {
                         "\nThey are about your own work: check each before changing anything, fix the ones that hold, and answer each by id: `Fixed <id>`, `Rejected <id>: <why it's wrong>` or `Accepted <id>: <why it stays>`. One review, one fix pass; never ask for it again."
                     }
-                    false => {
-                        "\nTriage: send each valid one to the worker that made it (`brigadier send <id> \"…\"`), and note each rejected one by its id with its reason. One review, one fix pass; never ask for it again."
-                    }
+                    _ => "",
                 };
-                let body = format!("{batch}{}", if verdict == "findings" { also } else { "" });
-                // The asker's own reviewer: its result carries it; anyone else's, a message.
-                let own_result =
-                    to == f.parent && f.review["switch"] != true && f.review["plan"].is_null();
-                if own_result {
-                    f.review["batch"] = body.into();
-                    let _ = save(data, find, &f);
-                } else {
-                    // Under a message's size; one not taken stays owed, never marked sent. One a
-                    // restart cut short after it was written goes on by itself, never again.
-                    let body = cut(body, 15 << 10);
-                    if !crate::peers::wrote(data, find, to, &body) {
-                        let sent = crate::peers::send(
-                            data,
-                            find,
-                            &json!({"id": to}),
-                            &body,
-                            None,
-                            &|| true,
-                        );
-                        if sent["ok"] != true {
-                            continue;
-                        }
-                    }
-                }
+                f.review["batch"] = format!("{batch}{also}").into();
+                let _ = save(data, find, &f);
             }
         }
         // Stored at once, so a restart mid-loop never sends one again.

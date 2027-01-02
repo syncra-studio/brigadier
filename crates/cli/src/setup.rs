@@ -24,7 +24,7 @@ mod terminal;
 mod test_prompt;
 use kept::{keep_check, last_check};
 pub use state::{run_state, still_running};
-pub use terminal::{close, in_terminal, setup_spec};
+pub use terminal::{close, in_terminal};
 pub(crate) use terminal::{no_other_sign_in, release_ended, start};
 use terminal::{send_code, setup_state};
 
@@ -256,9 +256,15 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
         .update(None)
         .map(|w| format!("{} {}", a.bin().0, w.join(" ")));
     let intro = a.onboarding();
+    let mut notes: serde_json::Map<String, Value> = (a.setting_notes().iter())
+        .map(|(key, note)| (key.to_string(), (*note).into()))
+        .collect();
+    if !a.keeps_memory() {
+        (notes.entry("memory")).or_insert_with(|| format!("{} has none.", a.label()).into());
+    }
     json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "plain_label": intro.plain_label, "about": intro.about, "requirement": intro.requirement, "works_free": intro.works_free, "code_minutes": intro.code_minutes, "connected_note": intro.connected_note, "install": a.install().is_some(),
         "sign_in": a.sign_in().map(|(label, _)| label), "sign_in_prompts": a.sign_in_prompts(), "code_only": intro.code_only, "setup": setup_state(data, a),
-        "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": intro.docs, "changelog": intro.changelog, "enabled": crate::settings::enabled(data, a.name()),
+        "mark": a.mark(), "memory": a.keeps_memory(), "notes": notes, "brand": a.mark().map(|_| a.name()), "docs": intro.docs, "changelog": intro.changelog, "enabled": crate::settings::enabled(data, a.name()),
         "update": update.or(a.install().map(String::from)),
         "models_off": crate::settings::models_off(data, a.name())})
 }

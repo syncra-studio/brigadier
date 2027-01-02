@@ -75,8 +75,7 @@ fn user_next(data: &Path, id: &str, dir: &Path) -> io::Result<bool> {
     let next = (0..q.items.len())
         .find(|at| q.goes(*at, held))
         .map(|at| &q.items[at]);
-    Ok(next
-        .is_some_and(|i| i.own() && i.error.is_none() && i.shell.is_none() && i.command.is_none()))
+    Ok(next.is_some_and(|i| i.own() && i.error.is_none() && i.shell.is_none()))
 }
 
 /// Whether a Stop has a worker's cut-off run to log it on.
@@ -164,10 +163,7 @@ pub fn recover(data: &Path, id: &str, queued: bool) -> io::Result<Value> {
             waiting,
         )
     })?;
-    if matches!(
-        reply["result"].as_str(),
-        Some("delivered" | "logged" | "sent")
-    ) {
+    if core::went(&reply) {
         workers::went_with(data, id, held);
     }
     Ok(reply)

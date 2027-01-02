@@ -75,6 +75,7 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         out_of_sidebar: None,
         // `""|tag:N|emoji:E|image:PATH`: an image is copied in.
         icon: flag(args, "--icon").map(String::from),
+        disallow: flag(args, "--disallow").map(String::from),
     };
     let project = projects::set(data, id, change)?;
     drop(held);

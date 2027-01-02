@@ -7,8 +7,8 @@ import { liveLine, REFRESHING_MEMORY, STILL_STARTING } from "../../../../app/sha
 import { lists } from "../../mac/mac";
 import type { Item, Turn } from "../../../../app/shared/thread";
 import { type Group, type Picture, running, type StepLine } from "../../../../app/shared/lines";
-import type { Used } from "../../../../app/shared/live-work";
-import { useGroupRow, handoffStatusWords, openedSteps, skillGroup, toolFixTarget } from "../../../../app/shared/thread-rows";
+import { LIVE_WORDS, type Used } from "../../../../app/shared/live-work";
+import { useGroupRow, handoffStatusWords, openedSteps, skillGroup, toolFixShown } from "../../../../app/shared/thread-rows";
 import { DialogButton } from "../../Button";
 import { Swap } from "../../lists/motion";
 import { sheet } from "../../sheets/open";
@@ -21,7 +21,7 @@ import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble, WorkingMark } from "./message";
 import { ForkedLine, OvernightRow, PeerRow, Pictures, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
-import { OLD_WIDGET, toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
+import { OLD_WIDGET, UNKNOWN_STEP } from "../../../../app/shared/words";
 import { Globe, Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
 import { Box, Capped, Line, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
 import { OfferRow } from "./offer";
@@ -101,13 +101,13 @@ type Handoff = Extract<Item, { kind: "browser_handoff" }>;
 const TONE = { needs: color.warning, ready: color.success, off: color.quietForeground };
 
 /**
- * An agent's browser tab handed to the user, as the desktop's HandoffRow: the site, why, and its state, with Open tab
+ * An agent's browser tab handed to the user, as the desktop's HandoffRow: why, the site, and its state, with Open tab
  * while it waits; the user's note as they handed it back under it, on the rule under the globe.
  */
 function HandoffRow({ item }: { item: Handoff }) {
   const { id, session } = useThreadSession();
   const { words, tone } = handoffStatusWords(item.status);
-  const label = [item.site, item.reason].filter(Boolean).join(" · ") || "Browser handoff";
+  const label = [item.reason || LIVE_WORDS.usingBrowser(null), item.site].filter(Boolean).join(" · ");
   const open = item.status === "waiting" && id && session?.tabs?.open.some((tab) => tab.id === item.tab);
   return (
     <View>
@@ -120,7 +120,7 @@ function HandoffRow({ item }: { item: Handoff }) {
             <Text style={[s.row, { color: TONE[tone] }]}>{words}</Text>
           </View>
         </View>
-        {open ? <DialogButton title="Open tab →" variant="link-blue" size="inline" onPress={() => sheet.set({ id, kind: "screen", tab: item.tab })} /> : null}
+        {open ? <DialogButton title={LIVE_WORDS.handoffTab} variant="link-blue" size="inline" onPress={() => sheet.set({ id, kind: "screen", tab: item.tab })} /> : null}
       </Line>
       {item.status === "handed_back" && item.note ? <Text style={[s.small, s.note]}>Note: “{item.note}”</Text> : null}
     </View>
@@ -182,9 +182,7 @@ type Tool = Extract<Item, { kind: "tool" }>;
 /** A tool item's row, its skill's own steps under it. */
 export function ToolItem({ item, turn, bare }: { item: Tool; turn: Turn | undefined; bare: boolean }) {
   const command = item.command ?? item.input;
-  const failed = item.progress === "running" ? null : toolFix(command, item.output);
-  // On screen, what the agent gets past by itself stays a quiet line.
-  const fix = failed && item.uses && toolFixTarget(failed) === "retry" ? null : failed;
+  const fix = toolFixShown(item, turn);
   const row = (
     <ToolRow
       keep={item.id}

@@ -2,7 +2,7 @@
 // here: one-time answers straight through, lasting ones signed with no prompt.
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { APPROVAL_WORDS, type ApprovalDecision, type Given, grantTip, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, parseSecureForm, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
+import { APPROVAL_WORDS, type ApprovalDecision, type Given, lastingYes, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, parseSecureForm, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { answered as answerRound, answerOf, approvalPrioritySort, approvalWaiting, askingWorkers, pickedOf, put, shownMarks, shownParts, useShown, workerCards } from "../../../app/shared/cards-state";
 import { plainText } from "../../../app/shared/draft";
 import { ChevronDown, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle } from "../../../app/ui/src/icons";
@@ -196,10 +196,10 @@ function ApprovalCard({ approval, owner, session, error, onDismiss, step, onHide
   const reviewing = approval.revising ? undefined : approval.review;
   // A secure form's secret is typed on the computer: nothing to say instead here.
   const reason = secureForm ? "" : typed.trim();
-  // Computer use lasts for the chat, a permission request or a simulator for the turn: all are signed, as a session grant is.
+  // Computer use lasts for the chat, a permission request or a simulator for the turn: all are signed, as a lasting yes is.
   const answer = (decision: ApprovalDecision, why?: string) => {
     setLocal(null);
-    const lasting = decision === "allowSession" || (decision === "allow" && ["computer", "permission", "simulator"].includes(approval.action));
+    const lasting = decision === "allowSession" || decision === "allowProject" || (decision === "allow" && ["computer", "permission", "simulator"].includes(approval.action));
     void send(owner, { request: approval, decision, reason: why }, { lasting }).then(() => {
       // Answered: its words go; refused, they stay for the next try.
       if (answerOf(owner, approval.id)?.error === undefined) reasons.delete(reasonKey);
@@ -212,7 +212,8 @@ function ApprovalCard({ approval, owner, session, error, onDismiss, step, onHide
   const icon = ICONS[approval.action] ?? Key;
   const activeError = local ?? error;
   const hasBody = Boolean(shown.body || secureForm);
-  const grant = approval.grant ? grantTip(approval.grant) : null;
+  const project = useSyncExternalStore(lists.subscribe, () => Boolean(lists.get().rows.find((row) => row.id === session)?.project));
+  const yes = lastingYes(approval, project);
   return (
     <View style={st.card} accessibilityLabel="Approval">
       <CardHeader
@@ -261,10 +262,10 @@ function ApprovalCard({ approval, owner, session, error, onDismiss, step, onHide
               <DialogButton title={shown.deny ?? APPROVAL_WORDS.deny} variant="secondary" size="card" onPress={deny} />
             ) : (
               <View style={st.buttonStack}>
-                {grant ? (
+                {yes ? (
                   <View style={st.grant}>
-                    <DialogButton title={APPROVAL_WORDS.allowSession} variant="secondary" size="card" onPress={() => answer("allowSession")} />
-                    <Text style={st.grantTip}>{grant}</Text>
+                    <DialogButton title={yes.label} variant="secondary" size="card" onPress={() => answer(yes.decision)} />
+                    <Text style={st.grantTip}>{yes.tip}</Text>
                   </View>
                 ) : null}
                 <View style={[st.row, stack && st.stackReverse]}>

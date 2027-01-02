@@ -3,42 +3,17 @@
 //! never ask. A device touches only a simulator, never the user's accounts. Kept in memory only.
 
 use super::lock;
-use crate::cards::{level, raise, settle};
-use brigadier_core::adapters;
-use brigadier_frames::system;
+use crate::agent::refuse;
+use crate::cards::{Ask, Heard, level, withdraw};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{LazyLock, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
 
-const TICK: Duration = Duration::from_millis(500);
+/// By session, turn and device: a yes, or a no with its words.
+type Said = HashMap<(String, String, String), Result<(), String>>;
 
-struct Card {
-    data: PathBuf,
-    session: String,
-    turn: String,
-    udid: String,
-    name: String,
-    /// A call waits on it now, so its session needs no message when it's answered.
-    waited: bool,
-    answering: bool,
-}
-
-#[derive(Default)]
-struct Asks {
-    cards: HashMap<String, Card>,
-    /// By session, turn and device: a yes, or a no with its words.
-    said: HashMap<(String, String, String), Result<(), String>>,
-}
-
-static ASKS: LazyLock<Mutex<Asks>> = LazyLock::new(Mutex::default);
-
-fn question(name: &str) -> String {
-    format!("Use the {name} simulator?")
-}
+static SAID: LazyLock<Mutex<Said>> = LazyLock::new(Mutex::default);
 
 /// Waits for the user's yes to act on `udid` in this turn, where it still needs one.
 pub(super) fn ask(
@@ -48,7 +23,6 @@ pub(super) fn ask(
     name: &str,
     here: &dyn Fn() -> bool,
 ) -> Result<(), Value> {
-    let refuse = crate::agent::refuse;
     let (asks, turn) = level(data, me);
     if !asks {
         return Ok(());
@@ -59,68 +33,46 @@ pub(super) fn ask(
         ));
     };
     let key = (me.to_string(), turn.clone(), udid.to_string());
-    let said = || lock(&ASKS).said.get(&key).cloned();
-    match said() {
-        Some(Ok(())) => return Ok(()),
-        Some(Err(why)) => return Err(refuse(&why)),
-        None => {}
+    let said = || {
+        let said = lock(&SAID).get(&key).cloned();
+        said.map(|said| said.map_err(|why| refuse(&why)))
+    };
+    if let Some(said) = said() {
+        return said;
     }
-    let up = |a: &Asks| {
-        (a.cards.iter())
-            .find(|(_, c)| (&c.session, &c.turn, &c.udid) == (&key.0, &key.1, &key.2))
-            .map(|(id, _)| id.clone())
+    let ask = Ask {
+        event: "simulator",
+        key: json!(["use", me, turn, udid]).to_string(),
+        about: json!({"turn": turn}),
+        question: &format!("Use the {name} simulator?"),
+        request: json!({"body": "Taps, types, installs and launches on this simulator for the rest of this turn."}),
+        then: "on a yes, make this same call again.",
+        within: None,
+        keep: {
+            let (key, name) = (key.clone(), name.to_string());
+            Box::new(move |a, _| {
+                let why = format!(
+                    "{}. Nothing was done on the {name} simulator; don't reach it another way.",
+                    a.denied()
+                );
+                let said = if a.allow { Ok(()) } else { Err(why.clone()) };
+                lock(&SAID).insert(key.clone(), said);
+                let who = a.who();
+                match a.allow {
+                    true => format!(
+                        "{who} said yes: you may use the {name} simulator for the rest of this turn. Make the same call again now."
+                    ),
+                    false => why,
+                }
+            })
+        },
     };
-    let id = match up(&lock(&ASKS)) {
-        Some(_) => return Err(crate::cards::still(&question(name))),
-        None => format!("simulator-{}", &system::uuid()[..8]),
-    };
-    let card = Card {
-        data: data.into(),
-        session: me.into(),
-        turn: turn.clone(),
-        udid: udid.into(),
-        name: name.into(),
-        waited: true,
-        answering: false,
-    };
-    lock(&ASKS).cards.insert(id.clone(), card);
-    let request = json!({"reason": question(name),
-        "body": "Taps, types, installs and launches on this simulator for the rest of this turn."});
-    if let Err(e) = raise(data, me, &id, request) {
-        lock(&ASKS).cards.remove(&id);
-        return Err(refuse(&format!("The user couldn't be asked: {e}")));
+    let over = || said().or_else(|| (!level(data, me).0).then_some(Ok(())));
+    match crate::cards::ask(data, me, ask, &over, here).map_err(|e| refuse(&e))? {
+        Heard::Over(said) => said,
+        Heard::Waiting(text) => Err(text),
+        Heard::Said(_) | Heard::Gone => said().unwrap_or_else(|| Err(refuse("Stopped."))),
     }
-    let start = Instant::now();
-    let out = loop {
-        match said() {
-            Some(Ok(())) => break Ok(()),
-            Some(Err(why)) => break Err(refuse(&why)),
-            None => {}
-        }
-        let (asks, now) = level(data, me);
-        if !asks {
-            break Ok(());
-        }
-        if now.as_ref() != Some(&turn) {
-            break Err(refuse("Stopped."));
-        }
-        if !here() || start.elapsed() >= crate::cards::WAIT {
-            break Err(crate::cards::waiting(
-                &question(name),
-                "on a yes, make this same call again.",
-            ));
-        }
-        thread::sleep(TICK);
-    };
-    if let Some(c) = lock(&ASKS).cards.get_mut(&id) {
-        c.waited = false;
-    }
-    out
-}
-
-/// Whether card `id`, a device's or a fill's, is this daemon's.
-pub fn live(id: &str) -> bool {
-    lock(&ASKS).cards.contains_key(id) || super::act::secrets::live(id)
 }
 
 /// Whether `me` is at Ask now.
@@ -136,73 +88,9 @@ pub(super) fn turn(data: &Path, me: &str) -> Option<String> {
 /// A turn of `session`'s ended: its yes and no go, and its cards, which asked for that turn only;
 /// those of `keep`, a turn begun since, stay.
 pub(super) fn ended(session: &str, keep: Option<&str>) {
-    let gone: Vec<(String, Card)> = {
-        let mut a = lock(&ASKS);
-        a.said
-            .retain(|k, _| k.0 != session || Some(k.1.as_str()) == keep);
-        let ids: Vec<String> = (a.cards.iter())
-            .filter(|(_, c)| c.session == session && Some(c.turn.as_str()) != keep)
-            .map(|(id, _)| id.clone())
-            .collect();
-        ids.into_iter()
-            .filter_map(|id| a.cards.remove(&id).map(|c| (id, c)))
-            .collect()
-    };
-    for (id, c) in gone {
-        // Its host is asked, so not on the daemon's own pass.
-        thread::spawn(move || settle(&c.data, &c.session, &id, json!({})));
-    }
-}
-
-/// The answer on card `request` of session `id`: a yes holds for its turn on that device, a no
-/// for its turn too; with no call waiting, its session hears it as a message.
-pub fn answered(data: &Path, id: &str, request: &str, control: &Value) -> io::Result<Value> {
-    if super::act::secrets::ours(request) {
-        return super::act::secrets::answered(data, id, request, control);
-    }
-    let allow = match control["decision"].as_str() {
-        Some("allow") => true,
-        Some("deny") => false,
-        _ => return Ok(crate::control::refused("invalid", "decision".into())),
-    };
-    let first = (lock(&ASKS).cards.get_mut(request))
-        .filter(|c| c.session == id)
-        .map(|c| !std::mem::replace(&mut c.answering, true));
-    let decision = match (first, allow) {
-        (Some(true), true) => json!("approved"),
-        (Some(true), false) => json!("denied"),
-        (Some(false), _) => return Ok(crate::control::refused("not_pending", Value::Null)),
-        // Left up by a daemon before this one, or its turn over: nothing is allowed.
-        (None, _) => Value::Null,
-    };
-    let how = json!({"decision": decision, "by": control["by"]});
-    if let Err(e) = settle(data, id, request, how) {
-        if let Some(c) = lock(&ASKS).cards.get_mut(request) {
-            c.answering = false;
-        }
-        return Err(e);
-    }
-    let Some(card) = first.and_then(|_| lock(&ASKS).cards.remove(request)) else {
-        return Ok(crate::control::refused("not_pending", Value::Null));
-    };
-    let name = &card.name;
-    let said = match allow {
-        true => Ok(()),
-        false => Err(format!(
-            "{}. Nothing was done on the {name} simulator; don't reach it another way.",
-            adapters::denied(control).trim_end_matches('.')
-        )),
-    };
-    let key = (card.session.clone(), card.turn.clone(), card.udid.clone());
-    lock(&ASKS).said.insert(key, said.clone());
-    if !card.waited {
-        let text = match said {
-            Ok(()) => format!(
-                "[decision] The user said yes: you may use the {name} simulator for the rest of this turn. Make the same call again now."
-            ),
-            Err(why) => format!("[decision] {why}"),
-        };
-        crate::control::tell(data, &card.session, &format!("{request}.{id}"), &text, true);
-    }
-    Ok(json!({"ok": true}))
+    lock(&SAID).retain(|k, _| k.0 != session || Some(k.1.as_str()) == keep);
+    withdraw("simulator", &|of, about| {
+        let turn = about["turn"].as_str();
+        of == session && turn.is_some() && turn != keep
+    });
 }

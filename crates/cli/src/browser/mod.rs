@@ -22,7 +22,7 @@ use std::{fs, io};
 use store::Store;
 
 pub use hub::kept_pdf;
-pub(crate) use hub::{HELP, answered, check, context::on_screen, drivable, handoff, ours, who};
+pub(crate) use hub::{HELP, check, context::on_screen, handoff, who};
 pub use hub::{
     agent, gone, leave, page, paused, rewound, row_seen, screen, turn_ended, unless_acting,
 };
@@ -44,8 +44,11 @@ pub(crate) fn hold_profile(data: &Path, id: &str) -> io::Result<fs::File> {
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    // The agents' side: the page's answer to a call, and the user's takeover and Continue (hub.rs).
-    if args.get(1).is_some_and(|a| a == "answer") || args.get(2).is_some_and(|a| a == "paused") {
+    // The agents' side: the page's answer to a call, the user's takeover and Continue, and a
+    // sign-in that may stop the agent (hub.rs).
+    if args.get(1).is_some_and(|a| a == "answer")
+        || (args.get(2)).is_some_and(|a| a == "paused" || a == "sign-in")
+    {
         return hub::run(data, args);
     }
     for flag in ["--profile", "--tab", "--hue"] {

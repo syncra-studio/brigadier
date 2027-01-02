@@ -35,10 +35,12 @@ pub struct Change {
     /// `""`, `emoji:<it>` or `image:<path>`, whose file is copied in (icon.rs); `tag:<n>` sets the
     /// colour, keeping the icon.
     pub icon: Option<String>,
+    /// The id of an `allowed` entry to take back.
+    pub disallow: Option<String>,
 }
 
-/// Changes a project's settings [D171]. A new folder resets its trust, so it's asked again, and its
-/// GitHub account, found again, and is
+/// Changes a project's settings [D171]. A new folder resets its trust, so it's asked again, its
+/// GitHub account, found again, and what was allowed in the old one, and is
 /// refused while the project has sessions (proposed), so trust never moves under them [D166].
 /// Every trust change goes through here; its caller then syncs the CLIs' own entries (1i).
 pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
@@ -113,6 +115,7 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             p.default_account = None;
             (p.default_model, p.default_effort) = (None, None);
             (p.work_in, p.work_in_worktree) = (None, None);
+            p.allowed.clear();
         }
         let p = find(list, id)?;
         if let Some(prefix) = new.branch_prefix {
@@ -168,6 +171,9 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         }
         if let Some(out) = new.out_of_sidebar {
             p.out_of_sidebar = out;
+        }
+        if let Some(id) = new.disallow {
+            p.allowed.retain(|g| g.id != id);
         }
         if colour.is_some() {
             p.colour = colour;

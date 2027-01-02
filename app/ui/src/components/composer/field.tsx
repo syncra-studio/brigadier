@@ -17,7 +17,7 @@ import {
 import { type Ref, type RefObject, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { Terminal } from "../../icons/thread";
-import { matches } from "../../shortcuts";
+import { matches, pressOf, strokeOf } from "../../shortcuts";
 import { cx } from "../cx";
 import { type AttachFn, copyChips, NAMESPACE, pasteAttachments, pasteChips } from "./clipboard";
 import { type Attachment, AttachmentsContext, ChipNumbers } from "./attachments";
@@ -52,6 +52,11 @@ const SIZES = {
   composer: { box: "max-h-composer-max text-base", pad: "min-h-composer px-2 py-2.5" },
   card: { box: "max-h-32 text-code", pad: "min-h-5" },
   line: { box: "h-5 text-code", pad: "min-h-5" },
+};
+
+const $atCaret = () => {
+  const selection = $getSelection();
+  return $isRangeSelection(selection) && selection.isCollapsed();
 };
 
 /** ⏎ sends, ⌘⏎ (and ⌥⏎) send the other way, ⌥⌘⏎ starts it as a new session [D183]; ⇧⏎ is the field's new line. */
@@ -185,6 +190,9 @@ type FieldProps = {
   onChange?: (parts: Parts) => void;
   /** Enter: `other` when ⌥ (or ⌘) asked for the other way. Without it Enter is a new line. */
   onSubmit?: (other: boolean) => void;
+  /** The agent's own key that queues a message ("Tab", or two presses, "Ctrl+X Enter"), while there's one to queue. */
+  queueKey?: string | null;
+  onQueue?: () => void;
   /** ⌥⌘⏎: start the message as a new session; without it ⌥⌘⏎ does nothing. */
   onSubmitNew?: () => void;
   /** Esc in the field; without it Esc is left to the page (the send button's stop). */
@@ -328,6 +336,8 @@ function Keys({
   autoFocus,
   onChange,
   onSubmit,
+  queueKey,
+  onQueue,
   onSubmitNew,
   onEscape,
   onPullQueued,
@@ -339,6 +349,8 @@ function Keys({
   const [editor] = useLexicalComposerContext();
   const caret = useRef<RangeSelection | null>(null); // the field's last caret, for a pick from the +, which takes the focus
   const sent = useRef(0);
+  // The first press of the agent's own two-press queue key was the last one.
+  const leading = useRef(false);
   // What's typed, a command's with its `!`.
   const read = () => (!shell ? $read() : mode.current ? asShell($read()) : asWords($read()));
   const changed = useEffectEvent(() => onChange?.(editor.getEditorState().read(read)));
@@ -377,6 +389,19 @@ function Keys({
     if (event.repeat) return true;
     if (action === "new") onSubmitNew?.();
     else onSubmit(action === "other");
+    return true;
+  });
+  const queue = useEffectEvent((event: KeyboardEvent) => {
+    const press = strokeOf(event);
+    if (press === null || event.isComposing) return false;
+    const presses = queueKey?.split(" ").map(pressOf) ?? [];
+    const last = presses.length < 2 || leading.current;
+    leading.current = presses.length > 1 && press === presses[0] && $atCaret();
+    // An open menu takes its own keys, and on a chip's ✕ Tab moves on; in a list the queue key goes before Tab's nesting.
+    const taken = document.querySelector("[data-slot=composer-menu]") || event.target instanceof HTMLButtonElement;
+    if (!leading.current && (!last || press !== presses.at(-1) || taken)) return false;
+    event.preventDefault();
+    if (!leading.current && !event.repeat) onQueue?.();
     return true;
   });
   const escape = useEffectEvent((event: KeyboardEvent) => {
@@ -463,6 +488,7 @@ function Keys({
       editor.registerNodeTransform(TextNode, (node) => enter(node)),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, leave, COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_DOWN_COMMAND, (event) => event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "u" && leave(event), COMMAND_PRIORITY_NORMAL),
+      editor.registerCommand(KEY_DOWN_COMMAND, queue, COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_ENTER_COMMAND, submit, COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_ESCAPE_COMMAND, escape, COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_ARROW_UP_COMMAND, pull, COMMAND_PRIORITY_NORMAL),

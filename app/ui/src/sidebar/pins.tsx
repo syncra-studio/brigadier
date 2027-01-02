@@ -24,7 +24,7 @@ import { StickyNote } from "../icons/tab";
 import { deletedNotes, openNote, openNotes } from "../notes/route";
 import { useKnownNoteTitle, useNoteEmoji, useNoteProject } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, ownerAt, pageAt, selectTab, type TabKind, tabsRead, useStrip } from "../shell/tab-store";
-import { modStyle, pluginsAt } from "../settings/plugins-nav";
+import { modStyle, pluginsAt, pluginsRoute } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { openScheduled } from "../scheduled/route";
 import { useWaitingRuns } from "../scheduled/store";
@@ -148,7 +148,7 @@ function PinTile({
     fullLabel = pin.label;
     // An extension's page wears the extension's own picture and colour, as its row in the list does.
     const extension = pluginsAt(pin.route);
-    const { icon: Icon, tone } = extension === null ? settingsPage(pin.route) : modStyle(extension.replace(/^mod:/, ""));
+    const { icon: Icon, tone } = extension === null ? settingsPage(pin.route) : modStyle((extension.detail ?? "").replace(/^mod:/, ""));
     icon = <Icon className={SETTINGS_INKS[tone]} />;
   } else if (pin.kind === "device") {
     fullLabel = liveDevice || pin.label;
@@ -210,7 +210,8 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   const browserPages = useBrowserPages();
   const homeProject = useHomeDraft().project ?? "";
   const settings = settingsPageOf(hash);
-  const extension = pluginsAt(settings);
+  const plugins = pluginsAt(settings);
+  const extension = plugins?.detail ?? null;
 
   const page = pageAt(hash);
   const inTabsView = page !== null || hash === "" || hash.startsWith("#thread/");
@@ -225,7 +226,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   const activeNoteTitle = useKnownNoteTitle(activeNote?.note ?? "");
   const activeNoteEmoji = useNoteEmoji(activeNote?.note ?? "");
 
-  const currentAppPage: AppPagePinId | null = extension !== null
+  const currentAppPage: AppPagePinId | null = plugins
     ? "extensions"
     : frontTab
       ? null
@@ -238,7 +239,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     if (pin.kind === "note") return activeNote !== null && activeNote.project === pin.project && activeNote.note === pin.note;
     if (pin.kind === "session") return inTabsView && active === pin.session && !frontTab;
     if (pin.kind === "tab") return frontTab !== undefined && !page && pin.owner === owner && pin.project === (active ? "" : homeProject) && (frontTab.id === pin.tab || (frontTab.kind === pin.tabKind && frontTab.target !== undefined && frontTab.target === pin.target));
-    if (pin.kind === "settings") return extension !== null && settings === pin.route;
+    if (pin.kind === "settings") return extension !== null && pluginsAt(pin.route)?.detail === extension;
     return false;
   };
 
@@ -301,10 +302,9 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     const label = tabName(frontTab);
     offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label));
   }
-  // An item's key, not one of the lists.
-  if (settings !== null && extension?.includes(":")) {
+  if (extension !== null) {
     const label = extension.replace(/^[^:]*:/, "").replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
-    offers.push(offerOf({ kind: "settings", route: settings, label }, label));
+    offers.push(offerOf({ kind: "settings", route: pluginsRoute({ detail: extension }), label }, label));
   }
   if (inTabsView && devices.views.active && deviceName) offers.push(offerOf({ kind: "device", device: devices.views.active, label: deviceName }, deviceName));
   const frontRow = active ? rows?.find((row) => row.id === active) : undefined;

@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
-import { DRAW_WORDS as D, drawAnswerArgs, drawFailedArgs, type Drawing, drawSkipArgs, type DrawValue, type FromPage } from "../../../shared/draw";
-import { useAnswering } from "../../../shared/draw-answer";
+import { DRAW_WORDS as D, type Drawing, type FromPage } from "../../../shared/draw";
+import { useDrawingRow } from "../../../shared/draw-answer";
 import { liveLine } from "../../../shared/session/turn";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
@@ -59,16 +59,7 @@ export function DrawingRow({ item }: Row) {
   // Where it can be answered from: not a fork's copy, nor with no connection.
   const able = at && !at.offline && !item.inherited ? at.id : undefined;
   const key = JSON.stringify([session, drawing]);
-  const { answer, send, retry, edit } = useAnswering({ draftKey: key, answer: item.answer, run: able ? run : undefined });
-  const [broken, setBroken] = useState(0);
-  const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
-  const [missing, setMissing] = useState(false);
-  // One seen while it's written is drawn in the frame it began in, also once done; any other loads its revision.
-  const [live, setLive] = useState<"writing" | "done" | null>(rev === 0 ? "writing" : null);
-  if (live === "writing" && rev > 0) setLive(rev === 1 && item.page !== undefined ? "done" : null);
-  // An answer takes the page away: opened again once its row let the source go, it loads its revision.
-  else if (live === "done" && (rev !== 1 || (answer && item.page === undefined))) setLive(null);
-  const [begun, setBegun] = useState(false);
+  const { answer, retry, edit, rows, failed, live, begun, ready, missing, fail, onSaid: heard, submit, skip } = useDrawingRow({ item, draftKey: key, able, run });
   const src = `mockup://${session}/${drawing}/${live ? "live" : rev}`;
   const [large, setLarge] = useState(false);
   if (answer && large) setLarge(false);
@@ -84,46 +75,21 @@ export function DrawingRow({ item }: Row) {
     was.current = state;
   }, [state]);
 
-  if (answer) {
-    const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || D.blank }));
-    return <AnsweredCard ref={box} title={title} rows={rows} answer={answer} onRetry={retry} onEdit={edit} />;
-  }
-  if (item.failed || (rev > 0 && broken === rev)) return off && rev === 0 ? null : <Failed item={item} session={able} />;
+  if (answer) return <AnsweredCard ref={box} title={title} rows={rows} answer={answer} onRetry={retry} onEdit={edit} />;
+  if (failed) return off && rev === 0 ? null : <Failed item={item} session={able} />;
   // Turned off while one was being drawn: nothing new shows.
   if ((rev === 0 || !session) && off) return null;
 
-  const fail = (error: string) => {
-    setBroken(rev);
-    if (able) void run(drawFailedArgs(able, drawing, rev, error));
-  };
   const onSaid = (said: FromPage) => {
-    if (said.type === "error") fail(said.message);
-    else if (said.type === "height") setBegun(true);
-    else if (said.type === "values") {
-      setFilled({ rev, values: said.values, valid: said.valid });
-      if (said.valid) setMissing(false);
-    } else if (said.type === "ask" && able) void pressedIn(frame.current).then((pressed) => pressed && void sendMessage(daemonRun, able, said.text));
+    heard(said);
+    if (said.type === "ask" && able) void pressedIn(frame.current).then((pressed) => pressed && void sendMessage(daemonRun, able, said.text));
     else if (said.type === "picture") void pressedIn(frame.current).then((pressed) => pressed && viewImage(said.images, said.at));
-  };
-  const now = filled?.rev === rev ? filled : undefined;
-  const submit = () => {
-    if (!able || !now) return;
-    if (!now.valid) {
-      setMissing(true);
-      return tell(frame.current, { type: "check" });
-    }
-    const id = crypto.randomUUID();
-    send?.({ id, kind: "answered", values: now.values, args: drawAnswerArgs(able, drawing, now.values, id) });
-  };
-  const skip = () => {
-    const id = crypto.randomUUID();
-    if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
   };
   let foot: ReactNode = null;
   if (ask && able) {
     foot = (
       <div className="flex min-w-0 items-center gap-1">
-        <Button className="max-w-full" disabled={!now} onClick={submit}>{ask}</Button>
+        <Button className="max-w-full" disabled={!ready} onClick={() => submit(() => tell(frame.current, { type: "check" }))}>{ask}</Button>
         <Button variant="ghost" className="text-muted-foreground" onClick={skip}>{D.skip}</Button>
       </div>
     );

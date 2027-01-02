@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { accountId, type Agent, effectiveAccount, type SwitchAgent } from "../../../app/shared/accounts";
+import { accountId, type Agent, nowOn, type SwitchAgent } from "../../../app/shared/accounts";
 import { projectAgentChoices } from "../../../app/shared/projects";
 import type { Project } from "../../../app/shared/rows";
 import type { PermissionLevel } from "../../../app/shared/session/composer";
@@ -38,7 +38,6 @@ export function useProjectAgents(run: Runner, connected: boolean) {
 
 export function useStartAgent(run: Runner, connected: boolean, project: Project | undefined, last: ModelRow | undefined) {
   const { choices, accounts, switchAccounts, switchAgents } = useProjectAgents(run, connected);
-  const allowAccountSwitch = switchAccounts || switchAgents;
   const now = Date.now();
   const agentOptions = choices.filter((each) => !each.disabled);
   const [override, setOverride] = useState<Override | null>(null);
@@ -93,7 +92,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const model = choice ? found(choice) : undefined;
   const healthyFor = (provider: string) => {
     const sw = accounts.find((each) => each.name === provider);
-    const routed = effectiveAccount(sw, provider === choice?.provider ? choice.model : undefined, now, allowAccountSwitch);
+    const routed = nowOn(sw, provider === choice?.provider ? choice.model : undefined);
     return routed !== undefined ? accountId(sw, routed) : undefined;
   };
   const actual = agent?.provider === override?.provider ? override?.account

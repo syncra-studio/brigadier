@@ -2,6 +2,8 @@
 //! show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]`: Settings › Plugins [D2043, D2046]. Each prints the library's
 //! items, what the agents have on this machine among them [D721], and the projects; `signin` its URL, `browse` what it found.
 
+mod brought;
+pub(crate) use brought::off;
 mod browse;
 pub(crate) mod catalog;
 pub(crate) use catalog::{label, mark};
@@ -17,7 +19,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
-use std::time::{Duration, UNIX_EPOCH};
 
 /// One change of the library at a time.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -41,27 +42,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     match arg(1) {
         "show" => return view::show(data, arg(2)),
-        // Who reaches one Brigadier can't sign in to: its agents' checks take seconds [D38].
-        "through" => {
-            let items = library::items(data);
-            let item = items.iter().find(|i| i["key"] == arg(2));
-            let item = item.ok_or_else(|| refuse("That item is no longer in the library."))?;
-            // `--sign-in <agent>`: that agent's own sign-in to it, from the page [D72].
-            if let Some(agent) =
-                (args.iter().position(|a| a == "--sign-in")).and_then(|i| args.get(i + 1))
-            {
-                return crate::mcp::through::sign_in(data, item, agent);
-            }
-            // `--cancel <agent>`: stops that sign-in's CLI, from the page's Cancel.
-            if let Some(agent) =
-                (args.iter().position(|a| a == "--cancel")).and_then(|i| args.get(i + 1))
-            {
-                return crate::mcp::through::cancel(data, agent);
-            }
-            let mut page = crate::mcp::through::page(data, item);
-            page["ok"] = true.into();
-            return Ok(page);
-        }
         "reveal" => return view::reveal(data, arg(2)),
         // After `sync`, outside the lock: the page waits on this, not the changes behind it [D721].
         "ask" => {
@@ -92,7 +72,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "remove" => remove(data, arg(2))?,
         _ => {
             return Err(io::Error::other(
-                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal|through <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
+                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
             ));
         }
     }
@@ -159,9 +139,9 @@ fn list(data: &Path) -> Value {
             own.extend(skills.filter(|k| k["kind"] == "skill"));
         }
     }
-    let connections = profiles::settings(data, &all, &items);
-    let unreached = view::unreached(data);
-    let shown: Vec<Value> = (items.iter())
+    // A plugin's server shows inside it alone: nowhere while the user's plugins are off.
+    let hooks = brigadier_core::adapters::user_hooks();
+    let shown: Vec<Value> = (items.iter().filter(|i| hooks || !i["plugin"].is_string()))
         .map(|i| {
             let detail = match i["kind"] == "skill" {
                 true => json!(library::skill_dir(data, i)),
@@ -179,20 +159,9 @@ fn list(data: &Path) -> Value {
             own_folders.dedup();
             let key = str(&i["key"]);
             let ours = i["sign_in"] == "brigadier";
-            // One the last session it was on in couldn't connect to shows Can't reach, whoever
-            // signs it in; the thread stays quiet about a connect [D761]. Not a connect before
-            // Brigadier's sign-in: that one wanted the sign-in, and the next message dials again.
-            let name = library::named(str(&i["name"]));
-            let last = (unreached.iter().filter(|u| library::on(i, u.0.as_deref()))).max_by_key(|u| u.1);
-            let down = i["kind"] == "server" && last.is_some_and(|u| u.2.contains(&name));
-            let since = |at: u64| last.is_some_and(|u| u.1 >= UNIX_EPOCH + Duration::from_secs(at));
             let status = match ours {
                 true if i["on"] != true => json!("off"),
-                true => match crate::signin::status(data, key) {
-                    "signed_in" if down && since(crate::signin::signed_at(data, key)) => "cant_reach".into(),
-                    status => status.into(),
-                },
-                false if down && i["on"] == true => "cant_reach".into(),
+                true => crate::signin::status(data, key).into(),
                 false => Value::Null,
             };
             let signed_in = ours.then(|| crate::signin::signed_in(data, key));
@@ -200,10 +169,10 @@ fn list(data: &Path) -> Value {
             json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": str(&i["description"]),
                 "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
                 "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "connections": connections.get(key), "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+                "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "plugin": i["plugin"].as_str().map(|key| format!("plugin:{key}")), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
         })
         .collect();
-    json!({"ok": true, "items": shown, "projects": projects, "catalog": catalog::page(&items)})
+    json!({"ok": true, "items": shown, "projects": projects, "plugins": brought::page(data), "catalog": catalog::page(&items)})
 }
 
 fn refuse(why: &str) -> io::Error {
@@ -221,7 +190,26 @@ fn plain(name: &str) -> io::Result<()> {
     }
 }
 
-/// `{kind: "skill", folder}`; `{kind: "skill", source, skill}` from Browse, its folder fetched from GitHub first;
+/// Every skill a repo holds, kept together as one that came `with` it; those the library has by
+/// name stay as they are. Answers the first one's key.
+fn add_all(data: &Path, source: &str, v: &Value) -> io::Result<String> {
+    let mut first = None;
+    let held = library::saved_items(data)?;
+    for folder in browse::fetch(data, source, &[], v)? {
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        if !held
+            .iter()
+            .any(|i| i["kind"] == "skill" && i["name"] == *name)
+        {
+            let one = json!({"kind": "skill", "folder": folder, "with": source, "on": v["on"], "scope": v["scope"]});
+            let key = add(data, one)?;
+            first.get_or_insert(key);
+        }
+    }
+    first.ok_or_else(|| refuse("The library already has every skill in that repo."))
+}
+
+/// `{kind: "skill", folder}`, or with only `source` every skill there; `{kind: "skill", source, skill}` from Browse, its folder fetched from GitHub first;
 /// `{kind: "server", name, url, client_id?}`; `{kind: "server", name, command, args, env}`, its
 /// command shown in the install dialog first. An install is on where picked, `scope` [D571 D727],
 /// all projects without one; `on: false` keeps it off. Answers the new item's key.
@@ -232,8 +220,20 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         .filter(|k| browse::icon_data(data, k).is_some())
         .map(String::from);
     if let Some(source) = v["source"].as_str() {
-        let folder = browse::fetch(data, source, &[str(&v["skill"])])?.remove(0);
+        let Some(skill) = v["skill"].as_str() else {
+            return add_all(data, source, &v);
+        };
+        let folder = browse::fetch(data, source, &[skill], &v)?.remove(0);
         v = json!({"kind": "skill", "folder": folder});
+    }
+    // A path as typed: `~/` is home, and a program there is a server to run.
+    if let Some(rest) = v["folder"].as_str().and_then(|f| f.strip_prefix("~/")) {
+        v["folder"] = json!(brigadier_frames::system::home_path(rest));
+    }
+    let at = str(&v["folder"]).to_string();
+    if !at.is_empty() && Path::new(&at).is_file() {
+        let name = Path::new(&at).file_stem().unwrap_or_default();
+        v = json!({"kind": "server", "name": library::key_name(&name.to_string_lossy()), "command": at});
     }
     let mut items = library::saved_items(data)?;
     let gone = library::saved_removed(data)?;
@@ -277,12 +277,14 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
         std::fs::create_dir_all(&to)?;
         // An earlier add's leftover, never listed.
         let _ = std::fs::remove_dir_all(to.join(&name));
-        let copied = Command::new("/bin/cp")
-            .arg("-R")
-            .arg(&from)
-            .arg(to.join(&name))
-            .status()?;
-        if !copied.success() {
+        let to = to.join(&name);
+        let copied = match cfg!(windows) {
+            true => brigadier_core::os::copy_dir(&from, &to).is_ok(),
+            false => (Command::new("/bin/cp").arg("-R").args([&from, &to]))
+                .status()?
+                .success(),
+        };
+        if !copied {
             return Err(refuse(&format!("Couldn't copy {}.", from.display())));
         }
     } else if let Some(url) = v["url"].as_str() {
@@ -367,8 +369,11 @@ fn scope_of(s: &Value) -> io::Result<Value> {
 }
 
 /// `{on?, scope?: {all: true} | {projects: [<id>]}}`; `skillset:<id>` is every skill that came with
-/// the catalog's `id` [D580].
+/// the catalog's `id` [D580]; `plugin:<key>` an agent's plugin, whole.
 fn set(data: &Path, key: &str, v: Value) -> io::Result<()> {
+    if let Some(key) = key.strip_prefix("plugin:") {
+        return brought::set(data, key, &v);
+    }
     let mut items = library::saved_items(data)?;
     let these: Vec<&mut Value> = items.iter_mut().filter(|i| is(i, key)).collect();
     if these.is_empty() {

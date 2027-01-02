@@ -1,25 +1,20 @@
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 
-import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
-import { copyWithToast, CopyButton } from "../components/copy-button";
+import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
-import { ProgressLine } from "../components/progress-line";
-import { SettingsCard } from "../components/settings-card";
-import { Switch } from "../components/switch";
-import { Copy, DotsHorizontal, Download, Folder, Pin, PinFilled, Spinner, Trash } from "../icons";
 import { TooltipIconButton } from "../components/icon-button";
-import { togglePin, usePins } from "../sidebar/pin-store";
-import { findPin, PIN_WORDS, type Place } from "../../../shared/pins";
+import { ProgressLine } from "../components/progress-line";
+import { Switch } from "../components/switch";
+import { ChevronDown, Pin, PinFilled, Spinner, Trash } from "../icons";
 import { errorText, run } from "../onboarding/api";
+import { togglePin, usePins } from "../sidebar/pin-store";
 import { type ModItem, type ModsPageData, modSizeText } from "../../../shared/mods";
+import { findPin, PIN_WORDS, type Place } from "../../../shared/pins";
 import { ComputerUsePage } from "./computer-use";
 import { ConnectionsPage } from "./connections";
-import { SettingsPage } from "./parts";
-import { Information } from "./plugins-details";
 import { modStyle } from "./plugins-nav";
 import { SimulatorsPage } from "./simulators";
 
@@ -31,40 +26,18 @@ export type ModActions = {
 };
 
 export function ModMark({ mod, large = false }: { mod: Pick<ModItem, "id">; large?: boolean }) {
-  const size = large ? "size-14 rounded-settings" : "size-9 rounded-control";
-  const glyph = large ? "size-7" : "size-4.5";
   const style = modStyle(mod.id);
   const Icon = style.icon;
   return (
-    <span data-slot="plugin-mark" className={cx("flex shrink-0 items-center justify-center text-chat-title", style.tone, size)}>
-      <Icon aria-hidden className={glyph} />
+    <span data-slot="plugin-mark" className={cx("flex shrink-0 items-center justify-center text-chat-title", style.tone, large ? "size-14 rounded-settings" : "size-9 rounded-control")}>
+      <Icon aria-hidden className={large ? "size-7" : "size-4.5"} />
     </span>
   );
 }
 
-function statusBadge(mod: ModItem): ReactNode {
-  if (!mod.installed) return null;
-  if (mod.status === "downloading") {
-    const pct = mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0;
-    return (
-      <Badge variant="secondary" className="-my-px">
-        Downloading {pct}%
-      </Badge>
-    );
-  }
-  if (mod.status === "failed") {
-    return (
-      <Badge variant="destructive" className="-my-px">
-        Failed
-      </Badge>
-    );
-  }
-  return null;
-}
-
 function removeCopy(mod: ModItem): string {
   if (mod.id === "mockups") return "Turns Mockups off: boards stop showing and agents stop drawing them. You can turn it on again any time.";
-  if (mod.id === "voice") return "Removes the Voice extension and its 549 MB speech model from this computer. You can install it again any time.";
+  if (mod.id === "voice") return "Removes Voice and its 549 MB speech model from this computer. You can install it again any time.";
   if (mod.id === "computer-use") return "Turns Computer Use off and removes Brigadier's Computer Use helper from this computer. You can install it again any time.";
   if (mod.id === "simulators")
     return window.brigadier?.platform === "darwin"
@@ -74,158 +47,108 @@ function removeCopy(mod: ModItem): string {
   return `Removes ${mod.name} from this computer. You can install it again any time.`;
 }
 
-/** Detail page for one integration (`mod:<id>`): status, download progress, native setup sections, remove. */
-export function IntegrationDetailsPage({
-  mod,
-  actions,
-  onBack,
-  onChange,
-}: {
-  mod: ModItem;
-  actions: ModActions;
-  onBack: () => void;
-  onChange: (next: ModsPageData) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const runOp = (work: () => Promise<ModsPageData>, closeAfter = false) => {
-    setBusy(true);
-    setError(null);
-    work()
-      .then((next) => {
-        onChange(next);
-        if (closeAfter) onBack();
+const percent = (mod: ModItem) => (mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0);
+
+/** What comes with Brigadier, in one line of its own: each with its switch, and its settings opened under it. */
+export function ModRows({ mods, open, actions, onOpen, onChange }: { mods: ModItem[]; open: string | null; actions: ModActions; onOpen: (id: string) => void; onChange: (next: ModsPageData) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ModItem | null>(null);
+  const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
+  const work = (mod: ModItem, send: () => Promise<ModsPageData>) => {
+    setBusy(mod.id);
+    setFailed(null);
+    return send()
+      .then(onChange, (cause: unknown) => {
+        setFailed({ id: mod.id, text: errorText(cause) });
+        if (open !== `mod:${mod.id}`) onOpen(`mod:${mod.id}`);
       })
-      .catch((cause: unknown) => setError(errorText(cause)))
-      .finally(() => setBusy(false));
+      .finally(() => setBusy(null));
   };
-  const pinPlace = { kind: "settings", route: `plugins/${encodeURIComponent(`mod:${mod.id}`)}`, label: mod.name } as const;
-  const info: [string, ReactNode][] = [
-    ["Developer", mod.maker || "Brigadier"],
-    ["Version", mod.version],
-  ];
-  const disk = modSizeText(mod.disk_bytes || (mod.id === "voice" ? mod.size : 0));
-  // Simulators shows its own helper progress, error and retry below.
-  const failed = mod.id !== "simulators" && mod.status === "failed";
-  if (disk) info.push([mod.installed ? "Disk usage" : "Download size", disk]);
-  if (mod.verb) info.push(["Command", <span className="font-mono text-xs">brigadier {mod.verb}</span>]);
-  if (mod.path) {
-    info.push([
-      "Folder",
-      <span className="flex min-w-0 items-center gap-2 font-mono text-xs">
-        <span className="break-all">{mod.path}</span>
-        <CopyButton text={mod.path} size="icon-xs" className="text-muted-foreground" />
-      </span>,
-    ]);
-  }
-  const pct = mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0;
+  const end = (mod: ModItem) => {
+    if (mod.status === "downloading") return <span className="shrink-0 text-xs text-faint-foreground">{percent(mod)}%</span>;
+    if (!mod.installed || mod.status === "failed")
+      return (
+        <Button variant="soft" size="xs" aria-label={`${mod.installed ? "Try again" : "Get"}: ${mod.name}`} disabled={busy === mod.id} onClick={() => void work(mod, () => actions.install(mod.id))}>
+          {busy === mod.id && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
+          {mod.installed ? "Try again" : "Get"}
+        </Button>
+      );
+    return <Switch aria-label={mod.name} checked={mod.on} disabled={busy === mod.id} onCheckedChange={(on) => void work(mod, () => actions.set(mod.id, { on }))} />;
+  };
   return (
-    <>
-      <SettingsPage
-        title={mod.name}
-        hero
-        description={
-          <span className="flex flex-col gap-1.5">
-            {`By ${mod.maker || "Brigadier"} · ${mod.line}`}
-            <span className="flex items-center gap-2 font-medium text-foreground">
-              <span className={cx("size-1.5 rounded-full", mod.installed && mod.on ? "bg-success" : "bg-quiet-foreground")} />
-              {!mod.installed ? "Not installed" : mod.on ? "On" : "Off"}
-            </span>
-          </span>
-        }
-        mark={<ModMark mod={mod} large />}
-        actions={
-          !mod.installed ? (
-            <span className="flex items-center gap-3">
-              <PinButton place={pinPlace} />
-              <Button size="sm" disabled={busy} onClick={() => runOp(() => actions.install(mod.id))}>
-                {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Download aria-hidden />}
-                {busy ? "Installing…" : mod.size ? `Install · ${modSizeText(mod.size)}` : "Install"}
-              </Button>
-            </span>
-          ) : (
-            <span className="flex items-center gap-3">
-              {statusBadge(mod)}
-              <PinButton place={pinPlace} />
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button variant="ghost" size="icon-md" aria-label="More" />}>
-                  <DotsHorizontal aria-hidden />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {mod.path && (
-                    <DropdownMenuItem onClick={() => void actions.reveal(mod.id).catch((cause: unknown) => setError(errorText(cause)))}>
-                      <Folder aria-hidden />
-                      Reveal folder
-                    </DropdownMenuItem>
-                  )}
-                  {mod.path && (
-                    <DropdownMenuItem onClick={() => copyWithToast(mod.path!, "folder path")}>
-                      <Copy aria-hidden />
-                      Copy folder path
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem variant="destructive" disabled={mod.status === "downloading"} onClick={() => setRemoving(true)}>
-                    <Trash aria-hidden />
-                    Remove
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Switch aria-label={mod.name} checked={mod.on} disabled={busy} onCheckedChange={(on) => runOp(() => actions.set(mod.id, { on }))} />
-            </span>
-          )
-        }
-      >
-        {mod.about && <p className="text-label">{mod.about}</p>}
-        {mod.id !== "computer-use" && mod.id !== "simulators" && mod.status === "downloading" && mod.size && (
-          <SettingsCard>
-            <div className="px-4 py-3">
-              <ProgressLine title={`Downloading ${mod.name}`} done={mod.done ?? 0} total={mod.size} meta={`${pct}% · ${modSizeText(mod.done)} of ${modSizeText(mod.size)}`} />
+    <div className="grid grid-flow-row-dense grid-cols-1 @card-one-row:grid-cols-2 @reading:mods-grid">
+      {mods.map((mod) => {
+        const { icon: Icon, tone } = modStyle(mod.id);
+        const at = `mod:${mod.id}`;
+        return (
+          <Fragment key={mod.id}>
+            <div data-row={at} className={cx("flex min-w-0 scroll-mt-24 items-center gap-2.5 rounded-control px-3 py-2", open === at ? "bg-fill" : "hover:bg-fill-subtle")}>
+              <button type="button" aria-expanded={open === at} onClick={() => onOpen(at)} className={cx("flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control text-start focus-visible:focus-ring", !(mod.installed && mod.on) && "opacity-disabled")}>
+                <span className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", tone)}>
+                  <Icon aria-hidden className="size-3.5" />
+                </span>
+                <span className="truncate text-label font-medium">{mod.name}</span>
+                <ChevronDown aria-hidden className={cx("size-icon-xs shrink-0 text-faint-foreground transition-all", open === at && "rotate-180")} />
+              </button>
+              {end(mod)}
             </div>
-          </SettingsCard>
-        )}
-        {(failed || error) && (
-          <div className="flex items-center gap-3">
-            <ErrorLine error={error ?? mod.error ?? "Install failed."} className="min-w-0 flex-1" />
-            {failed && (
-              <Button variant="soft" size="sm" disabled={busy} onClick={() => runOp(() => actions.install(mod.id))}>
-                {busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
-                {busy ? "Retrying…" : "Retry"}
-              </Button>
+            {open === at && <ModTray mod={mod} error={failed?.id === mod.id ? failed.text : null} onDownload={() => void work(mod, () => run(["mods"]) as Promise<ModsPageData>)} onReveal={() => void actions.reveal(mod.id).catch((cause: unknown) => setFailed({ id: mod.id, text: errorText(cause) }))} onRemove={() => setRemoving(mod)} />}
+          </Fragment>
+        );
+      })}
+      {removing && (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => !next && setRemoving(null)}
+          title={`Remove ${removing.name}?`}
+          description={removeCopy(removing)}
+          confirm="Remove"
+          destructive
+          busy={busy === removing.id}
+          onConfirm={() => void work(removing, () => actions.remove(removing.id)).then(() => setRemoving(null))}
+        />
+      )}
+    </div>
+  );
+}
+
+function ModTray({ mod, error, onDownload, onReveal, onRemove }: { mod: ModItem; error: string | null; onDownload: () => void; onReveal: () => void; onRemove: () => void }) {
+  const disk = modSizeText(mod.disk_bytes || (mod.id === "voice" ? mod.size : 0));
+  const settings: ReactNode =
+    mod.id === "simulators" ? <SimulatorsPage embedded before={!mod.installed} onDownload={onDownload} /> : !mod.installed ? null : mod.id === "computer-use" ? <ComputerUsePage embedded on={mod.on} /> : mod.id === "connections" ? <ConnectionsPage embedded enabled={mod.on} /> : null;
+  return (
+    <div className="tray-in col-span-full my-1.5 flex min-w-0 flex-col gap-5 rounded-settings bg-background p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-prose text-label">{mod.about}</p>
+        <span className="flex items-center gap-2 text-xs text-faint-foreground">
+          {[`Version ${mod.version}`, disk && (mod.installed ? disk : `${disk} to download`)].filter(Boolean).join(" · ")}
+          <PinButton place={{ kind: "settings", route: `plugins/${encodeURIComponent(`mod:${mod.id}`)}`, label: mod.name }} />
+        </span>
+      </div>
+      {mod.id !== "computer-use" && mod.id !== "simulators" && mod.status === "downloading" && mod.size && <ProgressLine title={`Downloading ${mod.name}`} done={mod.done ?? 0} total={mod.size} meta={`${percent(mod)}% · ${modSizeText(mod.done)} of ${modSizeText(mod.size)}`} />}
+      <ErrorLine error={error ?? (mod.id !== "simulators" && mod.status === "failed" ? (mod.error ?? "It couldn't be installed.") : null)} />
+      {settings && <div className="flex flex-col gap-6">{settings}</div>}
+      {mod.installed && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="-ms-2 flex flex-wrap items-center">
+            {mod.path && (
+              <>
+                <Button variant="ghost" size="xs" className="text-quiet-foreground" onClick={onReveal}>
+                  Show its folder
+                </Button>
+                <Button variant="ghost" size="xs" className="text-quiet-foreground" onClick={() => copyWithToast(mod.path!, "folder path")}>
+                  Copy folder path
+                </Button>
+              </>
             )}
-          </div>
-        )}
-        {mod.installed && mod.id === "computer-use" && <ComputerUsePage embedded on={mod.on} />}
-        {mod.id === "simulators" && <SimulatorsPage embedded before={!mod.installed} onDownload={() => runOp(() => run(["mods"]) as Promise<ModsPageData>)} />}
-        {mod.installed && mod.id === "connections" && <ConnectionsPage embedded enabled={mod.on} />}
-        <Information rows={info} title={window.brigadier?.platform === "darwin" ? "On this Mac" : "On this computer"} card />
-      </SettingsPage>
-      <ConfirmDialog
-        open={removing}
-        onOpenChange={setRemoving}
-        title={`Remove ${mod.name}?`}
-        description={removeCopy(mod)}
-        confirm="Remove"
-        destructive
-        busy={busy}
-        onConfirm={() => {
-          setBusy(true);
-          setError(null);
-          actions
-            .remove(mod.id)
-            .then((next) => {
-              setRemoving(false);
-              onChange(next);
-              onBack();
-            })
-            .catch((cause: unknown) => {
-              setRemoving(false);
-              setError(errorText(cause));
-            })
-            .finally(() => setBusy(false));
-        }}
-      />
-    </>
+          </span>
+          <Button variant="soft-destructive" size="sm" disabled={mod.status === "downloading"} onClick={onRemove}>
+            <Trash aria-hidden />
+            Remove
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

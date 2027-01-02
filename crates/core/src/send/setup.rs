@@ -137,7 +137,7 @@ pub fn relevel(spec: &Ready, f: &Fold, child: Running, call: Call, cid: &str) ->
     let held = crate::projects::held(&crate::data_of(spec), spec);
     // A refused level counts as Ask, as `rebirth::stricter` reads it: it stops the step.
     let want = level(spec, a, held).unwrap_or(Some("ask"));
-    let rank = |l: Option<&str>| ["ask", "auto", "full"].iter().position(|x| Some(*x) == l);
+    let rank = |l: Option<&str>| l.and_then(crate::agent::rank);
     // But Ask on a turn its auto check gave no verdict on, which `due` leaves be [D455].
     let unchecked = f.turn.as_ref().is_some_and(|t| t.unchecked);
     let (w, was) = (rank(want), rank(g["level"].as_str()));
@@ -204,7 +204,7 @@ pub fn relevel(spec: &Ready, f: &Fold, child: Running, call: Call, cid: &str) ->
     let leveled = now["level"] != g["level"];
     // A summary's or a compaction's requests stay on the model they began on: a pick waits. One of
     // another agent or login replaced any this agent never took.
-    let summing = (f.turn.as_ref()).is_some_and(|t| matches!(&*t.origin, "summary" | "compact"));
+    let summing = (f.turn.as_ref()).is_some_and(|t| t.origin == "summary");
     if run.model.is_none() || f.picked.is_some() || summing || crate::rebirth::compacting(f) {
         return Ok(());
     }

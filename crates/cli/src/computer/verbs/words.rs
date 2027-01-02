@@ -14,14 +14,21 @@ pub(super) struct Words<'a> {
 }
 
 pub(super) fn words(args: &[String]) -> Result<Words<'_>, Value> {
+    // `--asked "<words>"` may come before the verb.
+    let at = if args.get(1).is_some_and(|a| a == "--asked") {
+        3
+    } else {
+        1
+    };
     let mut w = Words {
-        verb: args.get(1).map_or("", String::as_str),
+        verb: args.get(at).map_or("", String::as_str),
         rest: vec![],
         values: HashMap::new(),
         flags: HashSet::new(),
     };
     let wrong = |why: &str| refuse(&taught(why, super::HELP, args));
-    let mut it = args.iter().skip(2).map(String::as_str);
+    let before = args.iter().take(at).skip(1);
+    let mut it = before.chain(args.iter().skip(at + 1)).map(String::as_str);
     while let Some(a) = it.next() {
         match a {
             "--window" | "--query" | "--pages" | "--stdin" | "--at" | "--region" | "--asked" => {
@@ -55,7 +62,7 @@ pub(in crate::computer) fn asks_help(args: &[String]) -> bool {
     words(args).is_ok_and(|w| w.help())
 }
 
-/// Refusal when Computer use is off in Extensions, with its row's `[Install]` or `[Turn on]` fix.
+/// Refusal when Computer use is off in Plugins, with its row's `[Install]` or `[Turn on]` fix.
 pub(in crate::computer) fn off_refusal(data: &std::path::Path) -> Value {
     let fix = if data.join("computer").exists() {
         "Turn on"
@@ -65,19 +72,13 @@ pub(in crate::computer) fn off_refusal(data: &std::path::Path) -> Value {
     refuse(&format!("{} [{fix}]", super::OFF))
 }
 
-/// Platform and off-switch check before delegating to a worker: returns `Ok(help)` or a refusal.
-pub(in crate::computer) fn precheck(
-    data: &std::path::Path,
-    args: &[String],
-) -> Result<bool, Value> {
+/// The refusal where the platform hasn't computer use, or it's off; help stays open.
+pub(in crate::computer) fn precheck(data: &std::path::Path, args: &[String]) -> Option<Value> {
     let help = asks_help(&crate::routing::asked::without_asked(args));
     if cfg!(target_os = "linux") && !help {
-        return Err(refuse(
+        return Some(refuse(
             "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
         ));
     }
-    if !help && !super::super::on(data) {
-        return Err(off_refusal(data));
-    }
-    Ok(help)
+    (!help && !super::super::on(data)).then(|| off_refusal(data))
 }

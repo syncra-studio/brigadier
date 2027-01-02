@@ -251,7 +251,7 @@ export const countedWords = (kind: StepKind, count: number, server?: string | nu
 const ENDED: Record<FoldKind, string> = { work: "Worked for", continued: "Continued for", stopped: "Stopped after", failed: "Failed after" };
 
 /** What a settled turn's header says when Rust named no fold kind: by how it ended. */
-export const foldKind = (turn: Turn, work?: Work): FoldKind => work?.kind ?? (turn.status === "failed" ? "failed" : turn.status === "cancelled" ? "stopped" : "work");
+export const foldKind = (turn: Turn, work?: Work): FoldKind => work?.kind ?? (turn.status === "failed" && !turn.limited ? "failed" : turn.status === "cancelled" ? "stopped" : "work");
 
 /** "Working for 12s" while the turn runs (from `now`), then its fold's: "Worked for 3m 4s", "Stopped after 45s". */
 function workWords(turn: Turn, work: Work | undefined, now: number, fold?: WorkFold): string {
@@ -409,7 +409,7 @@ function switchParts(change: Switch, state: Switch["state"], from: string, carri
   const back = carry ? ` · ${carry}` : change.reason !== "usage-limit" ? "" : change.resets && change.resets > Date.now() ? ` · try again at ${hhmm(change.resets)}` : " · try again later";
   switch (state) {
     case "limit": return { status: hit + back };
-    case "next": return { words: to ? `Next turn: ${to}` : "Next turn" };
+    case "next": return { words: to ? `Next: ${to}` : "Next" };
     case "switching":
       return { words: refused ? `Starting a new conversation on ${to}…` : to ? `Switching to ${to}…` : "Switching…" };
     case "switched":
@@ -443,9 +443,9 @@ export const startError = (item: { error?: string | null; left?: string[] | null
 /** "Couldn’t start the session · Add a retry · Refused". */
 export const startFailed = (title: string, error: string) => `Couldn’t start the chat · ${title ? `${title} · ` : ""}${error}`;
 
-/** Where a fork came from [D48]: "Forked from", the source by its title or, gone, "another session". */
+/** Where a fork came from [D48]: "Forked from", the source by its title or, once it was deleted, words that say so. */
 export const FORKED_FROM = "Forked from";
-export const forkedSource = (chat: boolean) => "another chat";
+export const forkedSource = (deleted: boolean) => (deleted ? "a chat that was deleted" : "another chat");
 export const forkedAfter = (where: "worktree" | null, summary: boolean) => `${where === "worktree" ? " · works in a new worktree" : ""}${summary ? " · started from a summary" : ""}`;
 /** Big files and nested repositories its snapshot doesn't hold [D1068] (proposed). */
 export const tooBigToCopy = (leftOut: readonly string[]) => `Too big to copy: ${leftOut.join(", ")}`;

@@ -49,7 +49,7 @@ export function SetupSettings() {
   const view = useSettingsView();
   if (view?.kind !== "settings") return null;
   return (
-    <Sheet open onClose={stepBack} title={pluginsAt(view.id) === null ? "Settings" : "Extensions"}>
+    <Sheet open onClose={stepBack} title={pluginsAt(view.id) === null ? "Settings" : "Plugins"}>
       <AppSettings route={view.id} listed />
     </Sheet>
   );
