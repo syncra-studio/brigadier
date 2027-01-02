@@ -276,6 +276,11 @@ impl Addon {
         // A set of skills says nothing of itself.
         let set = servers == 0 && self.plugins.is_empty() && all.len() > 1;
         let line = match all.first() {
+            // A few by name: its page lists them all below.
+            Some(_) if set && skills().len() > 12 => {
+                let names = skills();
+                format!("{} and {} more", names[..8].join(", "), names.len() - 8)
+            }
             Some(_) if set => skills().join(", "),
             Some(p) if !p.line.is_empty() => p.line.clone(),
             _ => (first.and_then(|i| library::host(i["url"].as_str()?)))
