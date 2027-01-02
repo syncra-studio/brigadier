@@ -24,10 +24,10 @@ export function viewAt(hash: string): View | null {
   const [, kind, id] = /^#(space|project|settings)\/(.+)$/.exec(hash) ?? [];
   return kind ? { kind: kind as View["kind"], id: kind === "settings" ? id! : decodeURIComponent(id!) } : null;
 }
-/** The app's Settings' route at `hash`, whose list stands in the sidebar; null for any other page. */
+/** The app's Settings' route at `hash`, whose list stands in the sidebar; null for any other page, Add-ons too, which has the chats beside it. */
 export function listedAt(hash: string): string | null {
   const page = viewAt(hash);
-  return page?.kind === "settings" ? page.id : null;
+  return page?.kind === "settings" && page.id.split("/")[0] !== "plugins" ? page.id : null;
 }
 /** Whether `hash` is the settings of a space or project that's no longer there. */
 export function isGone(hash: string): boolean {

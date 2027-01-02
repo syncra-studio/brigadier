@@ -22,8 +22,8 @@ import { pluginsAt, pluginsRoute, toBrowse } from "./plugins-nav";
 /*
  * Settings, a page in the main area as a space's settings are (settings-panel/store.ts has its address and the way out):
  * its breadcrumb on top, the page under it, and its nav (a search over every row, then the pages in their groups) in the
- * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Add-ons'
- * filters and rows have theirs under `#settings/plugins` (plugins-nav.tsx).
+ * app's sidebar. A page's address is `#settings/<page>`, `#settings/providers/<agent>` for an agent's. Add-ons stands
+ * alone, with the chats in the sidebar; its filters and rows have theirs under `#settings/plugins` (plugins-nav.tsx).
  */
 
 const PREFIX = "#settings/";
@@ -196,7 +196,7 @@ function SettingsNav({ current }: { current: string }) {
           SETTINGS_GROUPS.map((group) => (
             <NavSection key={group} title={group === "top" ? undefined : group}>
               <NavList>
-                {SETTINGS_PAGES.filter((page) => page.group === group).map((page) => (
+                {SETTINGS_PAGES.filter((page) => page.group === group && page.id !== "plugins").map((page) => (
                     <ContextMenu key={page.id}>
                       <ContextMenuTrigger render={<li />}>
                         <NavRow aria-current={page.id === settingsPage(current).id ? "page" : undefined} onClick={() => openSettings(page.id)}>
@@ -205,7 +205,7 @@ function SettingsNav({ current }: { current: string }) {
                         </NavRow>
                       </ContextMenuTrigger>
                       <ContextMenuContent>
-                        <PinMenuItem place={page.id === "plugins" ? { kind: "page", page: "extensions" } : { kind: "settings", route: page.id, label: page.label }} />
+                        <PinMenuItem place={{ kind: "settings", route: page.id, label: page.label }} />
                       </ContextMenuContent>
                     </ContextMenu>
                 ))}
