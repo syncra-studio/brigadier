@@ -25,6 +25,9 @@ pub fn install(config: &Value) -> io::Result<()> {
     let home = brigadier_frames::canonical(home).unwrap_or(home.into());
     let dir = home.join("rules");
     fs::create_dir_all(&dir)?;
+    // The link may be `rules` itself, and go with its session.
+    let real = brigadier_frames::canonical(&dir).ok();
+    let dir = real.filter(|d| d.ends_with("rules")).unwrap_or(dir);
     let path = dir.join(format!("{}.rules", name(&crate::data_dir())));
     // Record the exact external path before writing, so uninstall also finds custom homes.
     let paths = crate::data_dir().join("codex-rules");
@@ -38,6 +41,72 @@ pub fn install(config: &Value) -> io::Result<()> {
     }
     // Codex only loads the .rules extension, so never the temporary file.
     crate::write_atomic(&path, rule.as_bytes())
+}
+
+/// What an account's copies of the main login's rule files start with.
+const MAIN: &str = "brigadier-main.";
+
+/// An account added in Brigadier keeps the main login's rules too, beside its own: made afresh at each
+/// start, so one the user takes out goes. Copies, as Codex skips a rule file that is a link (codex-rs
+/// exec_policy.rs `collect_policy_files`), and its "always allow" writes into the account's own.
+pub(super) fn share(spec: &crate::Run, main: &Path) -> io::Result<()> {
+    use crate::adapters::files::added;
+    let Some((_, home)) = spec.account.as_ref().filter(|(_, home)| added(home)) else {
+        return Ok(());
+    };
+    let dir = home.join("rules");
+    let same = |a: &Path, b: &Path| {
+        a.canonicalize()
+            .is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
+    };
+    if same(main, &dir) {
+        return Ok(());
+    }
+    fs::create_dir_all(&dir)?;
+    // `brigadier` or `brigadier-<sha1>`: what `install` writes for each Brigadier here.
+    let ours = |n: &str| {
+        (n.strip_prefix("brigadier"))
+            .and_then(|n| n.strip_suffix(".rules"))
+            .is_some_and(|n| n.is_empty() || n.len() == 41 && n.starts_with('-'))
+    };
+    let entries = match fs::read_dir(main) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
+        read => read?.collect::<io::Result<Vec<_>>>()?,
+    };
+    let mut kept = vec![];
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".rules") || ours(&name) || !e.file_type()?.is_file() {
+            continue;
+        }
+        let (rules, to) = (fs::read(e.path())?, dir.join(format!("{MAIN}{name}")));
+        if !fs::read(&to).is_ok_and(|old| old == rules) {
+            crate::write_atomic(&to, &rules)?;
+        }
+        kept.push(to);
+    }
+    for e in fs::read_dir(&dir)?.flatten() {
+        if e.file_name().to_string_lossy().starts_with(MAIN) && !kept.contains(&e.path()) {
+            fs::remove_file(e.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// A rule file of an account that has the main login's copies, named as the user knows it: a copy by
+/// the file it is of in `main`, which is the one to mend.
+pub(super) fn shared(file: &Path, main: &Path) -> Option<String> {
+    let copy = |p: &Path| Some(p.file_name()?.to_str()?.strip_prefix(MAIN)?.to_string());
+    let beside = || {
+        fs::read_dir(file.parent()?)
+            .ok()?
+            .flatten()
+            .find_map(|e| copy(&e.path()))
+    };
+    match copy(file) {
+        Some(name) => Some(main.join(name).display().to_string()),
+        None => beside().map(|_| file.display().to_string()),
+    }
 }
 
 /// Uninstall leaves Codex's other rules and logins alone; account removal takes its own home.

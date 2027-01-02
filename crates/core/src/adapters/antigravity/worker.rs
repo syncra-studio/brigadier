@@ -3,6 +3,7 @@
 
 use super::super::cli_home;
 use super::control::{account_flags, own};
+use super::rules;
 use crate::Run;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -29,7 +30,7 @@ pub fn run_flags(spec: &Run, resume: Option<&str>) -> Result<Vec<String>, String
 /// rest of `config` are its account's, less its skills, which `library::listed` names; its hooks
 /// Brigadier's, then the user's; its tool servers none. agy reads only the settings.json there, and
 /// ignores `--settings`. What allows every step of a kind is left out of every copy, so the chat's
-/// level decides (`unlifted`).
+/// level decides (`rules::unlifted`).
 fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
     let from = cli_home(spec, ".gemini", "");
     let home = crate::os::unindex(&spec.dir, "antigravity");
@@ -70,7 +71,7 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
             false => drop(unlink(&config.join(&name))),
         }
     }
-    grants(&from.join("config"), &config)?;
+    let own = rules::write(spec, &config)?;
     drop(unlink(&app.join("skills")));
     let at = ["antigravity-acp", "antigravity-cli"].map(|a| from.join(a).join("plugin_data"));
     let to = at.iter().find(|p| p.is_dir()).unwrap_or(&at[0]);
@@ -85,7 +86,7 @@ fn session_home(spec: &Run, fences: &[PathBuf], resume: Option<&str>) -> Result<
             super::hooks::file(&from.join("config")),
         ),
         (config.join("mcp_config.json"), json!({ "mcpServers": {} })),
-        (app.join("settings.json"), settings(&from, fences)?),
+        (app.join("settings.json"), settings(own, fences)),
     ] {
         made(&at, crate::write_atomic(&at, body.to_string().as_bytes()))?;
     }
@@ -141,7 +142,7 @@ fn link(to: &Path, at: &Path) {
 }
 
 /// Removes a link, never what it leads to; Windows removes one to a folder as a folder.
-fn unlink(at: &Path) -> std::io::Result<()> {
+pub(super) fn unlink(at: &Path) -> std::io::Result<()> {
     std::fs::remove_file(at).or_else(|e| std::fs::remove_dir(at).map_err(|_| e))
 }
 
@@ -180,14 +181,13 @@ fn login(from: &Path, home: &Path, app: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The account's settings with every tool server off, so a plugin's or a project's own
+/// The user's `settings` with every tool server off, so a plugin's or a project's own
 /// `.agents` ones, which agy still starts, give it no tool. They make agy ask before each step the
 /// user's own rules don't allow: `server/perm.rs` answers by the chat's level. A worker's also make
 /// it ask before every command and every write in a fenced folder in any of its modes, so the worker
 /// guard judges each; as agy puts an ask over an allow, `perm::ruled` then reads the user's rules.
-fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
-    let mut settings = read_settings(from)?;
-    unlifted(&mut settings);
+fn settings(mut settings: Value, fences: &[PathBuf]) -> Value {
+    rules::unlifted(&mut settings);
     if !settings["permissions"].is_object() {
         settings["permissions"] = json!({});
     }
@@ -200,13 +200,13 @@ fn settings(from: &Path, fences: &[PathBuf]) -> Result<Value, String> {
     add(&mut settings["permissions"]["deny"], vec!["mcp(*)".into()]);
     if fences.is_empty() {
         add(&mut settings["permissions"]["ask"], vec![direct()]);
-        return Ok(settings);
+        return settings;
     }
     settings["enableTerminalSandbox"] = false.into();
     let writes = (fences.iter()).map(|f| format!("write_file({})", f.display()));
     let ask = writes.chain(["command(*)".into()]).collect();
     add(&mut settings["permissions"]["ask"], ask);
-    Ok(settings)
+    settings
 }
 
 /// The ask rule for lines of only `brigadier` commands that start nothing else: agy's Auto has a
@@ -223,101 +223,6 @@ pub(super) fn direct() -> String {
         .collect();
     let word = r#"([\w./-][\w./:=,-]*|"[ #&-?A-Z_a-z]*")"#;
     format!("command(regex:brigadier ({})( {word})*)", verbs.join("|"))
-}
-
-/// Takes out what makes agy run any step without asking, wherever it is in one of its files: the
-/// policies that proceed, its sandbox among them, which is there to run commands unasked, and an
-/// allow rule for everything of its kind, as `command(*)`. The user's other rules stay.
-fn unlifted(v: &mut Value) {
-    const LIFTS: [&str; 7] = [
-        "allowedcommands",
-        "autoexecutionpolicy",
-        "browserjsexecutionpolicy",
-        "enableterminalsandbox",
-        "permissionpreset",
-        "sandboxmode",
-        "toolpermission",
-    ];
-    let specific = |r: &Value| {
-        let rule = r.as_str().and_then(|r| r.trim().strip_suffix(')'));
-        (rule.and_then(|r| r.split_once('(')))
-            .is_some_and(|(_, what)| what.contains(|c: char| !"*/\\.~ ".contains(c)))
-    };
-    match v {
-        Value::Object(o) => {
-            // Its files name a key either way: `allowedCommands` or `allowed_commands`.
-            o.retain(|k, v| match k.replace('_', "").to_lowercase().as_str() {
-                "allow" => (v.as_array_mut()).map(|a| a.retain(specific)).is_some(),
-                k => !LIFTS.contains(&k),
-            });
-            o.values_mut().for_each(unlifted);
-        }
-        Value::Array(a) => a.iter_mut().for_each(unlifted),
-        _ => {}
-    }
-}
-
-/// The account's `config.json` and `projects`, whose grants and policies agy puts before its
-/// settings.json's: copies without what lifts every ask, made afresh at each start, so none is left
-/// from the account before a switch's.
-fn grants(from: &Path, config: &Path) -> Result<(), String> {
-    let made = |p: &Path, r: std::io::Result<()>| {
-        r.map_err(|e| format!("Antigravity couldn't set up {}: {e}", p.display()))
-    };
-    let projects = config.join("projects");
-    // An older start's link must be gone first, or the copies would land in the account's own folder.
-    match unlink(&projects).or_else(|_| std::fs::remove_dir_all(&projects)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => made(&projects, Err(e))?,
-        _ => {}
-    }
-    made(&projects, std::fs::create_dir_all(&projects))?;
-    let copy = |from: &Path, to: &Path| {
-        let mut value = json_file(from)?;
-        unlifted(&mut value);
-        made(to, crate::write_atomic(to, value.to_string().as_bytes()))
-    };
-    let shared = config.join("config.json");
-    match from.join("config.json") {
-        at if at.is_file() => copy(&at, &shared)?,
-        _ => drop(unlink(&shared)),
-    }
-    for e in (std::fs::read_dir(from.join("projects")).into_iter())
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().is_file())
-    {
-        // One agy can't read either lifts nothing, and is no reason to hold the chat up.
-        let _ = copy(&e.path(), &projects.join(e.file_name()));
-    }
-    Ok(())
-}
-
-/// The account's `settings.json`, as `settings` starts from it: one that can't be read or parsed is
-/// the error, never quietly none.
-fn read_settings(from: &Path) -> Result<Value, String> {
-    let Some(path) = own(from, "settings.json") else {
-        return Ok(json!({}));
-    };
-    let value = json_file(&path)?;
-    match value {
-        Value::Null => Ok(json!({})),
-        Value::Object(_) => Ok(value),
-        _ => Err(format!(
-            "Antigravity expected a JSON object in {}",
-            path.display()
-        )),
-    }
-}
-
-/// The account's `settings.json` and `config.json`, with the rules `session_home`'s copies keep.
-pub(super) fn rules(spec: &Run) -> [Value; 2] {
-    let from = cli_home(spec, ".gemini", "");
-    let mut both = [
-        read_settings(&from).unwrap_or_default(),
-        json_file(&from.join("config/config.json")).unwrap_or_default(),
-    ];
-    both.iter_mut().for_each(unlifted);
-    both
 }
 
 /// The user's own `queuedMessages`: whether Enter goes into the running work; agy's default waits.
