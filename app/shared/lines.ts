@@ -215,10 +215,8 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
   // The turn's pictures, in one row right above its reply, wherever they were made [f5].
   let pictures: Picture[] = [];
   let gathered = false;
-  // The mockup cards put up since the user last spoke, under all the agent says of them, so its words before and after a draw stay apart: none till it has said it all,
-  // which it has too once it works on after words of its own (`said`).
+  // The mockup cards put up since the user last spoke, under all the agent says of them, so its words before and after a draw stay apart: none till it has said it all, or goes on working.
   let boards: Item[] = [];
-  let said = false;
   const end = () => {
     const last = out.at(-1);
     // Straight under its reply it's part of that row, so hovering the reply shows the time [D297].
@@ -334,7 +332,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       next = 0;
       headed = false;
       input = -1;
-      [pictures, boards, gathered, said] = [[], [], false, false];
+      [pictures, boards, gathered] = [[], [], false];
       woke = opens(item) ? null : item.turnId;
     } else if (item.kind === "message" && item.role === "user" && !unsaid(item) && (boards.length || opens(item))) under();
     // With no opening message drawn (a Resume's), the header goes over its first row even when that's a steer, so the steer sits in the block [D189].
@@ -372,9 +370,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       continue;
     }
 
-    if (item.kind === "board") said = false;
-    else if (item.kind === "message" && item.role === "assistant") said = true;
-    else if (live && said && boards.length && works(item)) cards();
+    if (live && boards.length && item.kind !== "message" && works(item) && (item.kind === "group" ? stepsOf(items, at, item.span, false) : [item]).some(isStep)) cards();
 
     // Shut, it still shows a group the user opened as it ran, and what the reader has on screen till they click its header.
     let stays = false;
