@@ -18,14 +18,14 @@ const LINES: usize = 30;
 /// `wait` takes them), nor while a question card is open: that answer comes first (proposed).
 pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     let dir = core::session_dir(data, pid);
-    // Nor into one starting, stopping, a quiet one or a summary.
+    // Nor into one starting, stopping, a summary, or a quiet one that may still be a short answer.
     let open = |f: &core::fold::Fold| {
         (f.turn.as_ref()).is_some_and(|t| {
             t.began
                 && t.question.is_none()
                 && t.asks.is_empty()
                 && !t.stopping
-                && !t.quiet
+                && (!t.quiet || f.lasts(brigadier_frames::log::now_ms()))
                 && t.origin != "summary"
         }) && !crate::workers::holding(data, pid)
     };

@@ -245,6 +245,7 @@ impl Thread {
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
         self.reborn_shown(item, kind);
         self.switch_shown(kind);
+        self.lasting(ts);
         // Streamed text never changes a turn's shape, so it never projects it again.
         let streamed = kind.ends_with("_delta");
         self.dirty_proj.mark(!streamed);

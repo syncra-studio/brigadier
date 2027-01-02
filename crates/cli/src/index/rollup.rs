@@ -112,6 +112,7 @@ fn child_live(f: &Fold, owner: Owner) -> Live {
 
 /// Ends in `thread`, a copy of session `id`'s, what its log may never say ended: a turn cut off
 /// [D60], and a block held for a wake or a carry-on that isn't coming. `stuck`: its rebirth failed.
+/// A worker's ask's turn that runs long shows here too, as its log may say nothing meanwhile.
 pub fn end_lost(data: &Path, id: &str, thread: &mut Thread, stuck: bool) {
     if !thread.running() {
         return;
@@ -123,7 +124,7 @@ pub fn end_lost(data: &Path, id: &str, thread: &mut Thread, stuck: bool) {
         return thread.interrupt(live.now);
     }
     if f.turn.is_some() {
-        return;
+        return thread.lasting(live.now);
     }
     let due = core::load(data, id).map(|s| core::rebirth::due(&s, f));
     let cuts = stuck || !matches!(due, Ok(Some("cut" | "switch" | "back")));

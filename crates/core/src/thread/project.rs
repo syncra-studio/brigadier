@@ -158,10 +158,17 @@ impl Thread {
 
     /// Whether the open and held blocks are quiet, item by item: a quiet one once shown stays so.
     pub(super) fn quieten_live(&mut self) {
+        // Real work, or its length, showed the turn in the fold: its block shows with it.
+        let shows = (self.fold.turn.as_ref()).is_some_and(|t| !t.held && !t.quiet)
+            && self.open.as_ref().is_some_and(|o| o.quiet && !o.internal);
+        self.dirty_proj.mark(shows);
         if !std::mem::take(&mut self.dirty_proj.quiet) {
             return;
         }
         if let Some(mut o) = self.open.take() {
+            if shows {
+                self.show_quiet(&mut o);
+            }
             self.quieten(&mut o);
             self.open = Some(o);
         }

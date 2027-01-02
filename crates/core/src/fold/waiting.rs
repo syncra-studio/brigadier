@@ -3,6 +3,7 @@
 //! `session.execution.*`; which messages it took in, the CLI's receipt for each (Claude's
 //! `user_message_uuids`, Codex's `turn/steer` reply, OpenCode's `session.inbox.delivered`).
 use super::{Fold, Turn};
+use crate::adapters::shell_works;
 use serde_json::Value;
 
 /// A lead's whole last message when a wake leaves the user nothing to read: no reply, never shown.
@@ -16,7 +17,36 @@ pub fn no_words(text: &str) -> bool {
     text.split_whitespace().all(|w| w == NO_REPLY)
 }
 
+/// How long a worker's ask may keep its turn hidden, and a finished result out of it.
+const SHORT_MS: u64 = 60_000;
+
+/// Whether a step is real work, not a look or a word to a worker: it edits, runs something,
+/// starts a subagent, or calls a tool that may act.
+fn works(item: &Value) -> bool {
+    match item["step"].as_str() {
+        Some("edit" | "agent" | "other") => true,
+        Some("run") => {
+            let command = item["command"].as_str().or(item["input"].as_str());
+            shell_works(command.unwrap_or_default())
+        }
+        _ => false,
+    }
+}
+
 impl Turn {
+    /// Real work began in it: a quiet turn is the user's to see from here on, never a summary's
+    /// or a compaction's [D119].
+    pub(super) fn shows(&mut self) {
+        self.quiet &= matches!(self.origin.as_str(), "summary" | "compact");
+    }
+
+    /// As `shows`, if this step is real work.
+    pub(super) fn steps(&mut self, item: &Value) {
+        if self.quiet && works(item) {
+            self.shows();
+        }
+    }
+
     /// Its last message is only the marker, on a turn that isn't the user's: no news of its own.
     pub fn silent(&self) -> bool {
         !self.users && !self.reply.trim().is_empty() && no_words(&self.reply)
@@ -34,6 +64,25 @@ impl Turn {
 }
 
 impl Fold {
+    /// Whether the open turn is a worker's ask's, still quiet, and has run too long for a short
+    /// answer: from when its agent got it, or the turn before it ended.
+    pub fn lasts(&self, now: u64) -> bool {
+        let ended = self.last.as_ref().and_then(|l| l["ts"].as_u64());
+        let since = |t: &Turn| t.delivered.map(|at| at.max(ended.unwrap_or(0)));
+        (self.turn.as_ref().filter(|t| t.quiet && t.of_ask()))
+            .and_then(since)
+            .is_some_and(|at| now > at.saturating_add(SHORT_MS))
+    }
+
+    /// Shows such a turn. Whether it did.
+    pub(crate) fn lasting(&mut self, now: u64) -> bool {
+        let lasts = self.lasts(now);
+        if let Some(t) = self.turn.as_mut().filter(|_| lasts) {
+            t.shows();
+        }
+        lasts
+    }
+
     /// A Stop between turns ends the wait to resume the one the network cut [D339], and a switch
     /// under way, unless it's that switch's own stop of the agent it replaces.
     pub(super) fn halt(&mut self, by: &Value) {

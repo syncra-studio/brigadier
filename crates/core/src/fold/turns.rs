@@ -237,6 +237,7 @@ impl Turn {
         self.tools
             .insert(item["id"].as_str().unwrap_or_default().into());
         self.edit_started(item);
+        self.steps(item);
     }
 
     /// An edit step began: its paths, from its changes or else its input, wait for its end.
@@ -289,6 +290,7 @@ impl Fold {
         match item["phase"].as_str() {
             Some("started") if !self.turn.is_none() => {
                 self.workers.extend(item["id"].as_str().map(String::from));
+                self.turn.iter_mut().for_each(super::Turn::shows);
             }
             Some("ended" | "still" | "held") => ids.filter_map(Value::as_str).for_each(|w| {
                 self.workers.remove(w);
@@ -327,6 +329,8 @@ impl Fold {
         (self.closed_now, self.joined_now) = Default::default();
         let ts = item["ts"].as_u64().unwrap_or(0);
         let before = (self.turn.as_ref()).map(|t| (t.id.clone(), t.asks.is_empty()));
+        // Before it's taken, as it may end the turn.
+        self.lasting(ts);
         self.take(item);
         if let Some(t) = self.turn.as_mut() {
             let was = before.filter(|b| b.0 == t.id).is_none_or(|b| b.1);

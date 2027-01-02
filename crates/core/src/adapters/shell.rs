@@ -61,6 +61,55 @@ pub fn shell_step(command: &str) -> (&'static str, String) {
     }
 }
 
+/// Whether a command does more than look or talk to a session: any of its programs runs or edits
+/// something, but for git's own look-ups and the `brigadier` commands that only talk or note.
+pub fn shell_works(command: &str) -> bool {
+    let looks = |words: &[String]| {
+        let mut rest = words.iter().skip(1).map(String::as_str);
+        let sub = loop {
+            match rest.next() {
+                Some("-C" | "-c") => _ = rest.next(),
+                Some(w) if w.starts_with('-') => {}
+                sub => break sub.unwrap_or(""),
+            }
+        };
+        match words.first().map(|w| basename(w)) {
+            Some("git") => matches!(
+                sub,
+                "status"
+                    | "diff"
+                    | "log"
+                    | "show"
+                    | "blame"
+                    | "rev-parse"
+                    | "rev-list"
+                    | "merge-base"
+            ),
+            // A worker it starts shows the turn by itself.
+            Some("brigadier") => matches!(
+                sub,
+                "start"
+                    | "wait"
+                    | "queue"
+                    | "send"
+                    | "stop"
+                    | "instructions"
+                    | "context"
+                    | "keep"
+                    | "suggest"
+            ),
+            _ => false,
+        }
+    };
+    crate::fold::runs::tests_or_builds(command)
+        || parts(command).iter().any(|part| {
+            let words = words(&part.text);
+            let words = program_words(&words);
+            let acts = matches!(step_of(words, part.piped), Some(("run" | "edit", _)));
+            !part.writes.is_empty() || acts && !looks(words)
+        })
+}
+
 /// A program's words without what only wraps it: `FOO=1`, `sudo`, `env`, `time`, `nohup`, `timeout 30`.
 fn program_words(words: &[String]) -> &[String] {
     let mut at = 0;
