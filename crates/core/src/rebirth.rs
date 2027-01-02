@@ -235,6 +235,10 @@ pub fn handed(f: &Fold) -> bool {
     })
 }
 
+/// How long the agent picked waits for commands the one before it left running: most builds and
+/// tests end in it, a server never does.
+const LEFT_MS: u64 = 5 * 60_000;
+
 /// Whether the user may still be picking: several picks close together are one switch.
 pub fn settling(f: &Fold, due: &str) -> bool {
     let at = f.picked.as_ref().map_or(0, |p| p.at);
@@ -291,10 +295,13 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if stopped && f.switched {
         return Some("switch");
     }
-    // It said where it stands: the one picked goes on, once what it left running ended.
+    // It said where it stands: the one picked goes on, once what it left running ended. Commands
+    // still running past `LEFT_MS` are stopped by the switch; subagents are always waited for.
     if handed(f) {
+        let ended = last["ts"].as_u64().unwrap_or(0);
+        let waited = f.agents.is_empty() && now_ms().saturating_sub(ended) >= LEFT_MS;
         return match f.picked.is_some() {
-            true => (!busy(f) && !jobs(spec, f)).then_some("switch"),
+            true => (waited || !busy(f) && !jobs(spec, f)).then_some("switch"),
             false => Some("back"),
         };
     }
