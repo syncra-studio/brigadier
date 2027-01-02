@@ -83,6 +83,21 @@ pub fn attribution(command: &str) -> Option<String> {
                 (p, to.find(|w| !w.is_empty()).map(base))
             })
             .collect();
+        // A printed file is the message's only from a `$(…)` on the line, or piped in by the command
+        // just before; a heredoc is its own input.
+        let piped = paths
+            .iter()
+            .any(|p| matches!(p.as_str(), "-" | "/dev/stdin"))
+            && !words.iter().any(|w| w.starts_with(super::BODY));
+        let before = (seen.iter().rev().nth(1)).filter(|p| piped && base(&p[0]) == "cat");
+        let supplies = |path: &String| {
+            before.is_some_and(|p| p[1..].contains(path))
+                || [("$(", ')'), ("`", '`')].iter().any(|(open, end)| {
+                    let mut inside = said.split(open).skip(1);
+                    inside.any(|t| t.split(*end).next().is_some_and(|t| t.contains(&**path)))
+                })
+        };
+        let named_files = paths.len();
         // `--body "$(cat body.md)"` reads a file as `--body-file` does.
         let read = prints.iter().filter(|(_, to)| fed && to.is_none());
         paths.extend(read.flat_map(|(p, _)| &p[1..]));
@@ -97,9 +112,10 @@ pub fn attribution(command: &str) -> Option<String> {
                     .filter(|p| !super::SHELLS.contains(&&*base(&p[0])))
                     .any(|p| p.iter().any(|w| w.contains(file.as_str())))
         };
-        let on_disk: Vec<String> = (paths.iter().zip(&files))
-            .filter(|(_, file)| !file.is_empty() && !changed(file))
-            .filter_map(|(path, _)| small_file(path))
+        let on_disk: Vec<String> = (paths.iter().zip(&files).enumerate())
+            .filter(|(at, (path, _))| *at < named_files || supplies(path))
+            .filter(|(_, (_, file))| !file.is_empty() && !changed(file))
+            .filter_map(|(_, (path, _))| small_file(path))
             .collect();
         let given = (prints.iter())
             .filter(|(_, to)| to.as_ref().map_or(fed, |to| files.contains(to)))

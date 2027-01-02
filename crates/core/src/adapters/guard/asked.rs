@@ -13,7 +13,7 @@ pub const SHELL: &str = "end the command with `# --asked`";
 pub const FLAG: &str = "add `--asked`";
 pub const TOOL: &str = "do it in the shell instead, ending the command with `# --asked`";
 /// The start of a refusal whose `--asked` quoted something else.
-pub const NOT_QUOTED: &str = "What `--asked` quotes isn't three or more words the user wrote in this chat, or in the chat you're a worker of, nor all of a two-word message, sentence or line of theirs that names something. ";
+pub const NOT_QUOTED: &str = "What `--asked` quotes isn't three or more words the user wrote in this chat, or in the chat you're a worker of, nor all of a two-word message, sentence or line of theirs that names something. For a sentence after a full stop, quote the word before it too. ";
 
 /// The way through a refusal of `what`: `--asked`, which goes in as `add` says.
 pub fn way(what: &str, add: &str) -> String {
@@ -61,16 +61,18 @@ pub fn user_asked(dir: &Path, quote: &str) -> bool {
         .any(|d| quoted(&[said(&d, false), confirmed_questions(&d)].concat(), quote))
 }
 
-/// Words that name nothing, so a two-word quote with one of them ("do it", "yes please") is no ask.
-const BARE: &str = "yes yeah yep yup no not dont sure ok okay please go ahead on do did it its this that \
+/// Words that name nothing, so a two-word quote with one of them ("do it", "yes sure") is no ask.
+const BARE: &str = "yes yeah yep yup no not dont sure ok okay go ahead on do did it its this that \
     thats them these those one all sounds looks good great nice fine perfect cool right correct thanks \
     thank you continue proceed confirm confirmed approve approved agree agreed now again next keep going \
-    carry and so then just try";
+    carry and so then just";
+/// Words that ask but name nothing: the other word must ("try playwright", never "please try").
+const ASKING: [&str; 2] = ["try", "please"];
 
 /// Whether `quote` is three or more words in a row of one of `said`, case, punctuation and
 /// apostrophes aside: "drive it yourself" in "Drive it, yourself!"; or the two words that are all of
-/// one, or of a line or sentence of it, and both name something: "kill chrome" in "Kill Chrome.",
-/// never in "don't kill chrome".
+/// one, or of a line or sentence of it, and name something: "kill chrome" in "Kill Chrome.", never in
+/// "don't kill chrome", nor after a full stop on its line, which may be an abbreviation's ("e.g.").
 /// shortcut: `BARE` is English; upgrade if another language's "yes, sure" is ever quoted as an ask.
 pub fn quoted(said: &[String], quote: &str) -> bool {
     let words = |t: &str| -> Vec<String> {
@@ -83,14 +85,15 @@ pub fn quoted(said: &[String], quote: &str) -> bool {
     let q = words(quote);
     match q.len() {
         0 | 1 => false,
-        2 if q.iter().any(|w| BARE.split(' ').any(|b| b == w)) => false,
+        2 if q.iter().any(|w| BARE.split(' ').any(|b| b == w))
+            || q.iter().all(|w| ASKING.contains(&w.as_str())) =>
+        {
+            false
+        }
         2 => (said.iter().flat_map(|t| t.lines())).any(|line| {
             // A sentence ends at its mark and a space: the dot in `app.rs` ends none.
-            let ends = [". ", "! ", "? "];
-            let parts = ends.iter().fold(vec![line], |all, end| {
-                all.into_iter().flat_map(|p| p.split(end)).collect()
-            });
-            parts.into_iter().any(|p| words(p) == q)
+            (line.split("! ").flat_map(|p| p.split("? ")))
+                .any(|p| p.split(". ").next().is_some_and(|first| words(first) == q))
         }),
         n => said.iter().any(|t| words(t).windows(n).any(|w| w == q)),
     }
