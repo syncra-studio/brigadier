@@ -141,10 +141,6 @@ impl Adapter for Antigravity {
         leftovers::start(data.into(), stop);
     }
 
-    fn warms(&self) -> bool {
-        true
-    }
-
     fn queue_key(&self, spec: &Run) -> Option<&'static str> {
         worker::sends_at_once(spec).then_some("Alt+M")
     }
