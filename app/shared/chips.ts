@@ -1,4 +1,4 @@
-// The chips a message takes from the side panel (a diff comment, a Fix or Resolve with agent) or a Browser tab (a
+// The chips a message takes from the Review tab (a diff comment, a Fix or Resolve with agent) or a Browser tab (a
 // pick), for both apps [D58].
 
 import type { Chip as DraftChip } from "./draft";

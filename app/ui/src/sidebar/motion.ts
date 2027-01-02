@@ -287,14 +287,14 @@ const sweep = () => curve(280, "cubic-bezier(0.3, 0, 0.4, 1)");
 
 /** A folder just made (Arc's live folder): its name shows left to right as a burst of sparkles trails off its end; `going`, it's wiped right to left as they drift off. */
 function sparkle(head: HTMLElement, going = false) {
-  const text = head.querySelector<HTMLElement>("input, .truncate");
+  const text = head.querySelector<HTMLElement>(".truncate");
   const motion = sweep();
   if (!text || !motion.duration) return;
   const look = getComputedStyle(text);
   ruler.font = look.font;
   const box = text.getBoundingClientRect();
   const start = box.left + parseFloat(look.paddingLeft);
-  const w = Math.min(ruler.measureText(text instanceof HTMLInputElement ? text.value : (text.textContent ?? "")).width, box.right - start);
+  const w = Math.min(ruler.measureText(text.textContent ?? "").width, box.right - start);
   // A soft edge 8px wide crosses the name, left to right.
   const pad = start - box.left;
   const mask = { maskImage: "linear-gradient(to right, var(--color-foreground) calc(100% - 8px), transparent)", maskRepeat: "no-repeat" };

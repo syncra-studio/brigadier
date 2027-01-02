@@ -1,14 +1,11 @@
-import { view } from "../daemon";
-import { homeProject } from "../home/start";
 import { setNoteEmoji, setNoteTitle } from "../note/meta";
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
 import { openPage } from "../shell/page-place";
-import { CHAT, currentOwner, isHome, openTab, pageOf, pageOwner, selectTab } from "../shell/tab-store";
+import { closeSheets } from "../shell/close-sheets";
 
 /*
- * The Notes page at `#notes`, and each note opened from it in its own tab (`note`) beside it. `#notes/<project>/<note>`
- * opens that note there.
+ * The Notes page: its list at `#notes`, a note open in it at `#notes/<project>/<note>`.
  */
 
 const PREFIX = "#notes";
@@ -17,7 +14,7 @@ const NONE_SEGMENT = "-";
 
 export type OpenNote = { project: string; note: string };
 
-/** null off the old hash; "" for the Notes list; else the named note (`project === ""` for projectless notes). */
+/** null off Notes; "" for its list; else the named note (`project === ""` for projectless notes). */
 export function notesPageOf(hash: string): OpenNote | "" | null {
   if (hash === PREFIX) return "";
   if (!hash.startsWith(`${PREFIX}/`)) return null;
@@ -38,33 +35,26 @@ const startsIn = new Map<string, string>();
 export const setStartProject = (note: string, project: string): void => void startsIn.set(note, project);
 export const peekStartProject = (note: string): string | undefined => startsIn.get(note);
 
-/** Opens the Notes page itself. */
-export function openNotes(): void {
-  selectTab(pageOwner("notes"), CHAT);
-  openPage("notes");
-}
+/** Opens the Notes list. */
+export const openNotes = (): void => openPage("notes");
 
-/** Opens `note` of `project` in its tab beside the Notes page. */
+/** Opens `note` of `project` in the Notes page. */
 export function openNote({ project, note }: OpenNote): void {
   startsIn.set(note, project);
-  openTab(pageOwner("notes"), "note", note);
-  openPage("notes");
+  closeSheets();
+  window.location.hash = `${PREFIX}/${encodeURIComponent(project || NONE_SEGMENT)}/${encodeURIComponent(note)}`;
 }
 
-/** An edit not kept yet, by note, and the revision it was made on (null for none): its tab, opened again, goes on from it. */
+/** An edit not kept yet, by note, and the revision it was made on (null for none): the note, opened again, goes on from it. */
 export const unkept = new Map<string, { content: { emoji: string | null; title: string; body: string }; base: string | null }>();
+
+/** Each note's last write, so one opened again at once reads what it left. */
+export const writing = new Map<string, Promise<void>>();
 
 /** The project whose notes the page shows ("" for none's), or null for every one's. */
 export const shownProject = store<string | null>(null);
 
-/** The project a new note starts in: the one Notes shows, the open chat's, else Home's picked one, else none. */
-function newNoteProject(): string {
-  const owner = currentOwner();
-  if (pageOf(owner) === "notes") return shownProject.get() ?? "";
-  return (isHome(owner) ? homeProject() : view.rows?.find((row) => row.id === owner)?.project) ?? "";
-}
-
-/** A new note in its tab beside the Notes page, its cursor ready, from anywhere; `title` and `body` are kept as it opens. */
+/** A new note in the Notes page, in the project its list shows, its cursor ready; `title` and `body` are kept as it opens. */
 export function newNote(title = "", body = "", emoji: string | null = null): void {
   const note = newId();
   if (title || body) {
@@ -72,5 +62,5 @@ export function newNote(title = "", body = "", emoji: string | null = null): voi
     setNoteTitle(note, title);
     setNoteEmoji(note, emoji);
   }
-  openNote({ project: newNoteProject(), note });
+  openNote({ project: shownProject.get() ?? "", note });
 }

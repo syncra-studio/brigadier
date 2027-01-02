@@ -2,6 +2,7 @@
 // Brigadier's Keychain-sealed store without the value ever entering the chat or model context.
 import { useState } from "react";
 
+import { useResting } from "../../daemon";
 import { Button } from "../button";
 import { ErrorLine } from "../error-line";
 import { Input } from "../input";
@@ -35,6 +36,7 @@ export function SecureFormCard({
   onEsc?: CardEsc;
 }) {
   const kind = meta.kind ?? "login";
+  const resting = useResting();
   const [label, setLabel] = useState(meta.label ?? "");
   const [username, setUsername] = useState("");
   const [secret, setSecret] = useState("");
@@ -149,7 +151,7 @@ export function SecureFormCard({
                 placeholder={kind === "login" ? "Password" : kind === "card" ? "Card number" : "Secret value"}
                 aria-label="Secret value"
                 autoComplete="new-password"
-                autoFocus
+                autoFocus={!resting}
                 disabled={disabled}
                 className="flex-1"
               />

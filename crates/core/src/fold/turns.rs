@@ -1,4 +1,4 @@
-//! How a turn ends, and the files its edit steps changed, what opens the panel the first time
+//! How a turn ends, and the files its edit steps changed, what the summary shows
 //! [D1023]: an edit counts once it ended well, or when the backend's own record lists it.
 
 use super::Fold;

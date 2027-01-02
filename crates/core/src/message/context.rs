@@ -203,13 +203,6 @@ pub fn lines(f: &Value) -> Vec<String> {
     if f["device"].is_string() {
         out.push(format!("- Device view: {}", s(&f["device"])));
     }
-    if f["panel"]["open"] == true {
-        out.push(
-            format!("- Right panel open: {}", s(&f["panel"]["card"]))
-                .trim_end()
-                .into(),
-        );
-    }
     out
 }
 

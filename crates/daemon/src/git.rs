@@ -1,4 +1,4 @@
-//! The checkouts the app's panel shows, each watched once however many ask [D48, D71].
+//! The checkouts the app's tabs show, each watched once however many ask [D48, D71].
 //!
 //! `{"id", "op": "git", "session" | "project"}` answers `{"re", "ok", "n", "git": {"head", "files"}}`,
 //! the checkout's status at N, then pushes `{"git": <that id>, "watch": <re>, "n": N+1, "head",

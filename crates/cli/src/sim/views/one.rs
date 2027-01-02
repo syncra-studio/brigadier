@@ -1,6 +1,7 @@
-//! One live view per device, whichever windows and chats show it: a chat in sight over one that
-//! isn't, then the chat that last placed it or brought it back. Every other chat's view of it is
-//! told where it is (`away`) and shows that with Bring back, taking no frames or input.
+//! One live view per device, whichever windows and chats show it: a view in sight over a chat on
+//! screen without it, that over one that isn't, then the chat that last placed it or brought it
+//! back. Every other chat's view of it is told where it is (`away`) and shows that with Bring back,
+//! taking no frames or input.
 
 use super::place::place_of;
 use super::{All, PAGES, Views, broadcast, live_owner, read};
@@ -20,9 +21,9 @@ pub(super) struct Away {
 
 type Owners = BTreeMap<String, Away>;
 
-/// Each device more than one live chat shows, and where its live view is: of those in sight (a main window
-/// shows the chat, or it's in a window of its own, which is always open) else of all, the chat that
-/// last placed it, else the first.
+/// Each device more than one live chat shows, and where its live view is: of those whose view of it is
+/// in sight, else of those on a main window's screen, else of all, the chat that last placed it, else
+/// the first.
 pub(super) fn owners(data: &Path, all: &All) -> Owners {
     owners_with(data, all, "")
 }
@@ -30,13 +31,19 @@ pub(super) fn owners(data: &Path, all: &All) -> Owners {
 /// `owners`, `also` counted live though it's just been deleted or archived.
 fn owners_with(data: &Path, all: &All, also: &str) -> Owners {
     let pages = lock(&PAGES);
+    // A window of its own is always open.
     let seen = |id: &str, d: &str| {
-        pages.iter().any(|p| p.home && p.session == id)
-            || all
-                .sessions
-                .get(id)
-                .is_some_and(|v| v.windows.iter().any(|w| w.device == d))
+        let Some(views) = all.sessions.get(id) else {
+            return false;
+        };
+        let mut home = pages.iter().filter(|p| p.home);
+        match place_of(views, d) {
+            Some("window") => true,
+            Some("pip") => home.any(|p| p.session == id),
+            _ => views.active.as_deref() == Some(d) && home.any(|p| p.sees.iter().any(|s| s == id)),
+        }
     };
+    let on = |id: &str| pages.iter().any(|p| p.home && p.on(id));
     let mut showing: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for (id, views) in all
         .sessions
@@ -55,7 +62,10 @@ fn owners_with(data: &Path, all: &All, also: &str) -> Owners {
                 last.cloned().or_else(|| ids.first().map(|s| s.to_string()))
             };
             let in_sight: Vec<&str> = ids.iter().filter(|id| seen(id, &d)).copied().collect();
-            let chat = pick(&in_sight).or_else(|| pick(&ids))?;
+            let on_screen: Vec<&str> = ids.iter().filter(|id| on(id)).copied().collect();
+            let chat = pick(&in_sight)
+                .or_else(|| pick(&on_screen))
+                .or_else(|| pick(&ids))?;
             let place = place_of(all.sessions.get(&chat)?, &d)?;
             Some((d, Away { chat, place }))
         })

@@ -401,7 +401,7 @@ fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
             drop(st);
             return super::commands::list(server, &dir);
         }
-        // A subagent's own steps, for its side panel.
+        // A subagent's own steps, for its tab.
         k if k.starts_with("session.tool.")
             && (d["sessionID"].as_str()).is_some_and(|c| st.children.contains_key(c)) =>
         {

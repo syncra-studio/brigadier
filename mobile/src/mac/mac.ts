@@ -63,7 +63,7 @@ export function seed(macs: readonly { pk: string; name: string }[]) {
     if (computers.get()[pk]) return;
     const saved = await restore<Lists>(pk, "lists");
     if (!saved || computers.get()[pk]) return;
-    put(pk, { ...saved, spaces: saved.spaces ?? [], folders: saved.folders ?? [], name, ready: false }, false);
+    put(pk, { ...saved, spaces: saved.spaces ?? [], folders: (saved.folders ?? []).filter((each) => each.live), name, ready: false }, false);
   }));
 }
 

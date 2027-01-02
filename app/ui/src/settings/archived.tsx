@@ -10,7 +10,6 @@ import { ARCHIVING, RESTORE_WAITS } from "../../../shared/session/actions";
 import { ArchivedDelete, type ArchivedGroup, type ArchivedRow, ArchivedRowMenu, titleOf, useArchived } from "../sessions/use-archived";
 import { KindMenu, MoreMenu, ProjectMenu, SearchField } from "./archived-toolbar";
 import { SettingsPage } from "./parts";
-import { closeSettings } from "./shell";
 
 /** The Archived page's rows, for Settings search. */
 export const ARCHIVED_ROWS = {
@@ -136,7 +135,7 @@ function ArchivedRowItem({ list, row }: { list: ReturnType<typeof useArchived>; 
             <button
               type="button"
               className="max-w-full cursor-pointer truncate rounded-control text-start text-label font-medium text-link hover:underline focus-visible:focus-ring"
-              onClick={(event) => list.onTitle(row.id, event, list.shown, closeSettings)}
+              onClick={(event) => list.onTitle(row.id, event, list.shown)}
             >
               {titleOf(row)}
             </button>

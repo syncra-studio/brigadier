@@ -13,7 +13,7 @@ import { ModelPill } from "../components/composer/model-pill";
 import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { SwitchDivider } from "../components/thread/cards";
 import { ChangeLine } from "../components/thread/line";
-import { threadSource, useOnline } from "../daemon";
+import { threadOf, useOnline, useResting } from "../daemon";
 import { useStart } from "../home/start";
 import { errorText, run } from "../onboarding/api";
 import { readRouting } from "../settings/routing";
@@ -67,7 +67,7 @@ export function ModelLine({ row, className }: { row: object; className?: string 
   );
 }
 
-const modelPicks = pickState(() => threadSource);
+const modelPicks = pickState(threadOf);
 const { picks } = modelPicks;
 
 export { modelSetSettled };
@@ -77,7 +77,7 @@ export const useModelPick = (id: string) => useSyncExternalStore(picks.subscribe
 /** The divider a model pick leaves, drawn at once where the user is until Rust's row with its op takes its place [D76, D124]. */
 export function PendingModelLine({ id }: { id: string }) {
   const line = useSyncExternalStore(picks.subscribe, picks.get).get(id);
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
+  const session = useSyncExternalStore(threadOf(id).subscribe, threadOf(id).get);
   const item = pickRow(line, id, session);
   if (!item) return null;
   return (
@@ -111,11 +111,13 @@ export const useRetiring = (id: string): Retiring | undefined =>
 /** `locked`: shown, never changed, as a worker's in its own tab [D293]. */
 export function useSessionModel(id: string, row: ModelRow | undefined, offline: boolean, locked = false): ReactNode {
   const [chooseAsked, setChooseAsked] = useState(0);
+  const resting = useResting();
   useEffect(() => {
+    if (resting) return;
     const ask = () => setChooseAsked((n) => n + 1);
     askModel.addEventListener("ask", ask);
     return () => askModel.removeEventListener("ask", ask);
-  }, []);
+  }, [resting]);
   const starting = useStart(id)?.asking === true;
   const [listError, setListError] = useState<string | null>(null);
   // Another login whose connections differ, asked about first [D225].

@@ -16,8 +16,8 @@ import { NoteOfEditor, noteDrop } from "../note/image";
 import { EmojiButton, NoteTopBar } from "../note/top-bar";
 import { headOf, NOTE_WORDS, splitHead } from "../../../shared/notes";
 import "../note/page.css";
-import { removeNote } from "../notes/nav";
-import { openNotes, peekStartProject, setStartProject, unkept } from "../notes/route";
+import { holdEdit, removeNote } from "../notes/nav";
+import { openNote, openNotes, peekStartProject, setStartProject, unkept, writing } from "../notes/route";
 import { Path } from "./path-bar";
 import { CHAT, HOME, isHome, openTab, pageOf, selectTab } from "./tab-store";
 import { quoted } from "../../../shared/chips";
@@ -37,7 +37,7 @@ type Read = Content & { revision: string; chat: string | null; project: string }
 const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null, project: reply.project ?? "" });
 
 /**
- * A project's note as a full-page tab: its emoji over its body, named by its first line until renamed [D913],
+ * A project's note as a full page, in Notes or a tab beside a chat: its emoji over its body, named by its first line until renamed [D913],
  * rich text kept by Rust as Markdown once typing rests, and a floating minichat at the bottom centre that can read
  * and write it [D244, D281]. External edits show at once when clean, or via the conflict banner when unsaved edits exist.
  */
@@ -138,7 +138,9 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
     const gen = writeGen.current;
     const first = !opened.has(note);
     opened.add(note);
-    void run(["read", note, ...(first ? ["--first"] : [])]).then((reply) => {
+    const ask = () => run(["read", note, ...(first ? ["--first"] : [])]);
+    const before = base.current === null ? writing.get(note) : undefined;
+    void (before ? before.then(ask) : ask()).then((reply) => {
       if (!live) return;
       if (!reply.ok) return setRead((was) => (was && "revision" in was ? was : { error: failure(reply) }));
       const next = readOf(reply);
@@ -185,7 +187,7 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
       // Not kept: it goes with the next edit, unless a newer one went meanwhile, or as the note opens again.
       const missed = () => {
         if (latest.current === next) pending.current ??= next;
-        unkept.set(note, { content: latest.current, base: base.current });
+        holdEdit(note, { content: latest.current, base: base.current });
       };
       return run(["write", note, headOf(next), next.body, ...(base.current === null ? [] : ["--base", base.current])])
         .then((reply) => {
@@ -216,6 +218,7 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
           setError(String(err));
         });
     });
+    writing.set(note, writes.current);
   }, [flushBody, note, run]);
   // Leaving the tab, closing it, or closing the window keeps any unsaved edit at once.
   useEffect(() => {
@@ -288,8 +291,10 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
         show(now);
         aim(now);
       });
+    writing.set(note, writes.current);
   };
 
+  const paged = pageOf(owner) !== null;
   if (read === null) return <div aria-busy className="flex-1" />;
   if ("error" in read) {
     return (
@@ -305,6 +310,8 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
     const baseContent = flushBody();
     const now = { ...baseContent, ...next };
     if ("emoji" in next) setNoteEmoji(note, now.emoji);
+    // Its breadcrumb follows each letter.
+    if (paged && "title" in next) setNoteTitle(note, now.title);
     setContent(now);
     latest.current = pending.current = now;
     writeGen.current += 1;
@@ -351,7 +358,8 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
     setError(null);
     useTheirs();
     setStartProject(copy, read.project);
-    openTab(owner, "note", copy);
+    if (paged) openNote({ project: read.project, note: copy });
+    else openTab(owner, "note", copy);
   };
   const startInlineRename = () => {
     setEditingTitle(true);
@@ -360,7 +368,6 @@ export function NoteTab({ owner, note, active }: { owner: string; note: string; 
       titleInput.current?.select();
     });
   };
-  const paged = pageOf(owner) !== null;
   return (
     <NoteWithChat owner={owner} at={movedTo} note={note} active={active} chat={read && "revision" in read ? read.chat : null} offline={offline} onChat={(chat) => setRead((was) => (was && "revision" in was ? { ...was, chat } : was))}>
       {(ask) => (

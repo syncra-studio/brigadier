@@ -6,24 +6,22 @@ import { browserPage, useBrowserPages } from "../browser/pages";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
-import { Clock, Folder, FolderOpen, Globe, Mcp, PullRequestOpen, StickyNote, ToolsSkills } from "../icons";
+import { Globe, Mcp, PullRequestOpen, ToolsSkills } from "../icons";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
 import type { Project } from "../projects/projects";
 import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
-import { runTabTitle } from "../scheduled/tab";
-import { openProject, openSpace } from "../settings-panel/store";
+import { closePanel, listedAt, openProject, openSpace } from "../settings-panel/store";
 import { SETTINGS_PAGES } from "../settings/pages";
 import { isModOn, PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
-import { modStyle, openExtensions, openExtensionsSheet } from "../settings/plugins-nav";
-import { openSettings, openSettingsRoute } from "../settings/shell";
+import { modStyle, openExtensions } from "../settings/plugins-nav";
+import { openSettings } from "../settings/shell";
 import { closeSheets } from "../shell/close-sheets";
 import { TabIcon, tabName } from "../shell/other-tab";
 export { closeSheets };
-import { openPage } from "../shell/page-place";
-import { allTabs, HOME, isHome, pageOf, PAGES, selectTab, type Tab, tabsRead } from "../shell/tab-store";
+import { allTabs, HOME, isHome, PAGES, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { goSpace, setSpaceHere } from "../sidebar/here";
 import { activeSpace } from "../sidebar/active";
@@ -32,7 +30,7 @@ import { openPrInPeek } from "../sidebar/live-pulls-filter";
 import { openAppPage, PageChip } from "../sidebar/pins";
 import { ProjectBadge } from "../sidebar/row";
 import { SpaceMark } from "../sidebar/space-mark";
-import { openFolder as unfold, useSpaces } from "../sidebar/spaces";
+import { foldLive, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { APP_PAGES } from "../../../shared/pins";
@@ -77,31 +75,32 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   const here = activeSpace();
 
   const openFolder = (folder: (typeof spaces.folders)[number]) => {
-    // Its space, with it and the folders it's in open, as its tile opens it.
-    setSpaceHere(folder.space);
-    for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) unfold(at, true);
-    showSidebar();
+    // Its space, with it open, as its tile opens it.
+    // Settings have their list in the sessions' place: left for that space's last chat.
+    const covered = listedAt(window.location.hash) !== null;
+    (covered ? goSpace : setSpaceHere)(folder.space);
+    foldLive(folder.id, true);
+    if (!covered) return showSidebar();
+    addEventListener("hashchange", () => requestAnimationFrame(showSidebar), { once: true });
+    closePanel();
   };
 
   // Home's tabs are kept by its project, a chat's by the chat; a pull request's review draft has no place to open.
   const tabs = allTabs().flatMap(({ owner, tab }): Place[] => {
-    const page = pageOf(owner);
     const home = isHome(owner);
     const project = home ? projectOf.get(owner.slice(HOME.length + 1)) : undefined;
     const row = rowOf.get(owner);
-    if (tab.kind === "new" || ((tab.kind === "mockups" || tab.kind === "mockup") && !mockupsOn) || (home ? !page && owner !== HOME && !project : !row)) return [];
+    if (tab.kind === "new" || ((tab.kind === "mockups" || tab.kind === "mockup") && !mockupsOn) || (home ? owner !== HOME && !project : !row)) return [];
     const run = () => {
       if (!home) return selectTab(owner, tab.id), openChat(owner);
-      if (page) return selectTab(owner, tab.id), openPage(page);
       openHome(project?.id ?? null);
       void tabsRead(HOME).then(() => selectTab(HOME, tab.id));
     };
-    return [{ id: `tab:${owner}:${tab.id}`, title: titleOf(tab), also: "tab", icon: <TabIcon owner={owner} tab={tab} />, place: page ? PAGES[page].name : (row?.title ?? project?.name ?? "New chat"), typed: true, run }];
+    return [{ id: `tab:${owner}:${tab.id}`, title: titleOf(tab), also: "tab", icon: <TabIcon owner={owner} tab={tab} />, place: row?.title ?? project?.name ?? "New chat", typed: true, run }];
   });
   function titleOf(tab: Tab): string {
     if (tab.kind === "browser") return browserPage(tab.id)?.title || tabName(tab);
     if (tab.kind === "note") return notes.find((each) => each.id === tab.target)?.title || UNTITLED_NOTE;
-    if (tab.kind === "run") return runTabTitle(schedules, tab.target ?? "") || tabName(tab);
     return tabName(tab);
   }
 
@@ -115,7 +114,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     return { id: `pr:${url}`, title: title ? `${title} ${number}` : name, also: `${name} pull request pr`, icon: <PullRequestOpen />, place: "Pull request", typed: true, run: () => openPrInPeek(url) };
   };
 
-  const extension = (id: string, title: string, icon: ReactNode, also: string): Place => ({ id: `extension:${id}`, title, also, icon, place: "Plugins", typed: true, run: () => openSettingsRoute(`plugins/${encodeURIComponent(id)}`) });
+  const extension = (id: string, title: string, icon: ReactNode, also: string): Place => ({ id: `extension:${id}`, title, also, icon, place: "Plugins", typed: true, run: () => openExtensions({ detail: id }) });
   const skill = <NavBadge icon={ToolsSkills} tone="bg-group-orange" />;
   const server = <NavBadge icon={Mcp} tone="bg-group-purple" />;
 
@@ -132,7 +131,8 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         { id: `project:${project.id}`, title: `${project.name} settings`, also: "project settings space folder remove", icon: badge(project), place: "Project", typed: project !== front, run: () => openProject(project.id) },
         ...PROJECT_SETTINGS.map(([field, title, also]) => ({ id: `project:${project.id}:${field}`, title, also: `project settings ${also}`, icon: badge(project), place: project.name, typed: true, run: () => openProject(project.id, field) })),
       ]),
-    ...SETTINGS_PAGES.map(({ id, label, formerly, icon, tone }) => ({
+    // Plugins is listed with the app's pages, its filters with its plugins.
+    ...SETTINGS_PAGES.filter(({ id }) => id !== "plugins").map(({ id, label, formerly, icon, tone }) => ({
       id: `settings:${id}`,
       title: id === "general" ? "Settings" : label,
       also: ["settings", id === "general" ? label : "", ...(formerly ?? [])].join(" "),
@@ -142,7 +142,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
       run: () => openSettings(id),
     })),
     // A shortcut's row has its command's own name, which is listed to run.
-    ...SETTINGS_PAGES.filter(({ id }) => id !== "shortcuts").flatMap(({ id, label, icon, tone, rows: settings }) =>
+    ...SETTINGS_PAGES.filter(({ id }) => id !== "shortcuts" && id !== "plugins").flatMap(({ id, label, icon, tone, rows: settings }) =>
       settings.map((row, at) => ({
         id: `setting:${id}:${at}`,
         title: row.label,
@@ -158,7 +158,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
       id: `folder:${folder.id}`,
       title: folder.name,
       also: "folder",
-      icon: folder.live ? <LiveIcon live={folder.live} /> : folder.open ? <FolderOpen /> : <Folder />,
+      icon: <LiveIcon live={folder.live} />,
       place: (folder.project && projectOf.get(folder.project)?.name) || (spaces.list.find((each) => each.id === folder.space)?.name ?? "Folder"),
       typed: true,
       run: () => openFolder(folder),
@@ -169,16 +169,16 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         id: `note:${note.project}:${note.id}`,
         title: note.title || UNTITLED_NOTE,
         also: "note",
-        icon: emoji ? <span aria-hidden className="text-center leading-none">{emoji}</span> : <StickyNote />,
+        icon: emoji ? <span aria-hidden className="text-center leading-none">{emoji}</span> : <PAGES.notes.icon className={PAGES.notes.ink} />,
         place: projectOf.get(note.project)?.name ?? "Notes",
         typed: true,
         run: () => openNote({ project: note.project, note: note.id }),
       };
     }),
-    ...(schedules ?? []).filter((each) => !each.archived).map((each) => ({ id: `schedule:${each.id}`, title: each.name, also: "schedule", icon: <Clock />, place: "Scheduled", typed: true, run: () => openScheduled(each.id) })),
-    { id: "extensions:skills", title: PLUGINS_ROWS.skill.label, also: "plugins extensions", icon: skill, place: "Plugins", typed: true, run: () => openExtensionsSheet("plugins", undefined, "skill") },
-    { id: "extensions:servers", title: PLUGINS_ROWS.server.label, also: "plugins extensions", icon: server, place: "Plugins", typed: true, run: () => openExtensionsSheet("plugins", undefined, "server") },
-    { id: "extensions:browse", title: "Browse plugins", also: "add install catalog extensions", icon: <NavBadge icon={Globe} tone="bg-group-teal" />, place: "Plugins", typed: true, run: () => openExtensions("catalog") },
+    ...(schedules ?? []).filter((each) => !each.archived).map((each) => ({ id: `schedule:${each.id}`, title: each.name, also: "schedule", icon: <PAGES.scheduled.icon className={PAGES.scheduled.ink} />, place: "Scheduled", typed: true, run: () => openScheduled(each.id) })),
+    { id: "extensions:skills", title: PLUGINS_ROWS.skill.label, also: "plugins extensions", icon: skill, place: "Plugins", typed: true, run: () => openExtensions({ show: "skill" }) },
+    { id: "extensions:servers", title: PLUGINS_ROWS.server.label, also: "plugins extensions", icon: server, place: "Plugins", typed: true, run: () => openExtensions({ show: "server" }) },
+    { id: "extensions:browse", title: "Browse plugins", also: "add install catalog extensions", icon: <NavBadge icon={Globe} tone="bg-group-teal" />, place: "Plugins", typed: true, run: () => openExtensions("browse") },
     ...mods.map((mod) => extension(`mod:${mod.id}`, mod.name, <NavBadge {...modStyle(mod.id)} />, "extension")),
     ...items.map((item) => extension(item.key, item.name, item.kind === "skill" ? skill : server, item.kind === "skill" ? "skill" : "server mcp")),
     ...tabs,

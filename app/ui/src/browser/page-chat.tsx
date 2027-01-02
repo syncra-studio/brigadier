@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
+import { useResting } from "../daemon";
 import { X } from "../icons";
 import { Cursor } from "../icons/settings";
 import { keepFocus } from "../mockup/over";
@@ -14,6 +15,7 @@ import { raiseMinichat, sizeMinichat } from "../session/minichat-place";
 import { ChatHost } from "../shell/tab-views";
 import { HOME } from "../shell/tab-store";
 import { keysOf, matches } from "../shortcuts";
+import { filled } from "../splits/layout";
 import { useBrowserDev } from "./dev";
 import { followLayout } from "./follow";
 import { closePageChat, keepPageChat, openPageChat, pageChatFocus, pageChats } from "./give";
@@ -24,6 +26,8 @@ type Props = { id: string; owner: string; area: RefObject<HTMLDivElement | null>
 
 export function PageChat({ ready, ...props }: Props & { ready: boolean }) {
   const { id, owner, active } = props;
+  // None in its own pane of a split: the page has its chat beside it.
+  const chat = useContext(ChatHost);
   const open = useSyncExternalStore(pageChats.subscribe, () => pageChats.get().has(owner));
   const picking = useBrowserDev(id).picking && !owner.startsWith(HOME);
   const picks = useChips(owner).filter((chip) => chip.kind === "pick" && chip.pick.tab === id).length;
@@ -35,26 +39,27 @@ export function PageChat({ ready, ...props }: Props & { ready: boolean }) {
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || !matches(event, "ask-page")) return;
     event.preventDefault();
-    if (open) close();
-    else openPageChat(owner);
+    if (open && chat) close();
+    else openPageChat(owner, id);
   });
+  const resting = useResting();
   useEffect(() => {
-    if (!active || !ready) return;
+    if (!active || resting || !ready) return;
     const key = (event: KeyboardEvent) => onKey(event);
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [active, ready]);
+  }, [active, resting, ready]);
   // Pick brings only its line up, out of the page's way.
   useLayoutEffect(() => void (picking && !open && sizeMinichat("page", "line")), [picking]);
   // A pick waits in the message box: it's brought up to be sent, and stays once Pick is over.
   const waited = useRef(picks);
   useEffect(() => {
-    if (picking && picks > waited.current) (raiseMinichat("page"), keepPageChat(owner));
+    if (picking && picks > waited.current) chat ? (raiseMinichat("page"), keepPageChat(owner)) : filled.set(null);
     waited.current = picks;
   }, [picks, picking, owner]);
   // In the agents' layer, which lies over the pages and takes clicks: the app itself is clipped away there (hole.ts).
   const layer = document.getElementById("brigadier-agent-layer");
-  return (open || picking) && ready && layer ? createPortal(<Floating {...props} picking={picking} onClose={close} />, layer) : null;
+  return (open || picking) && chat && ready && layer ? createPortal(<Floating {...props} picking={picking} onClose={close} />, layer) : null;
 }
 
 /** Apart from the portal's owner, so its claim on the chat ends, and the chat goes home, before its place leaves the page. */
@@ -91,6 +96,8 @@ function Floating({ id, owner, area, active, picking, onClose }: Props & { picki
   return (
     <div
       data-slot="browser-chat"
+      data-owner={owner}
+      data-rest={useResting() || undefined}
       inert={!shows}
       data-left={bounds?.x}
       data-top={bounds?.y}

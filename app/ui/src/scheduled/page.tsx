@@ -1,4 +1,4 @@
-import { Fragment, memo, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Activity, Fragment, memo, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
@@ -10,16 +10,17 @@ import { Skeleton } from "../components/skeleton";
 import { Switch } from "../components/switch";
 import { useOnline } from "../daemon";
 import { ChevronRight, ChevronRightAlt, MagnifyingGlassSearch } from "../icons";
-import { Clock } from "../icons/source";
 import { SidebarError } from "../icons/sidebar";
 import { useProjects } from "../projects/projects";
 import { RowsHere } from "../session/thread";
 import { useArchiveSplit } from "../sessions/archive";
 import { DeleteForm } from "../sessions/archived";
+import { PAGES } from "../shell/tab-kinds";
 import { useShown } from "../sidebar/actions";
 import { openChat } from "../sidebar/live-parts";
 import type { SessionRow } from "../sidebar/words";
 import { briefHeading, briefOf, lastDay, nextWords, runTitle, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, scheduleName, takes, textOf, withText } from "../../../shared/scheduled";
+import type { Schedule } from "../../../shared/schedules";
 import { Asked, Story } from "./cards";
 import { ComingUp, Details, Failed, NewButton } from "./coming";
 import { Editor } from "./editor";
@@ -27,6 +28,7 @@ import { MenuArea, MenuButton, ScheduleItems } from "./menus";
 import { litSchedule, newSchedule, openRun, scheduleDraft, schedulePlace } from "./route";
 import { Badge, type Brief, Spin, useBriefs, useFirstRun } from "./state";
 import { archiveSchedule, dismissFailed, rereadScheduled, setScheduleOn, useScheduled } from "./store";
+import { useChats } from "./tree";
 
 type Show = "all" | "new" | "paused";
 /** The cards drawn at first, so a week away stays a page and not a hundred. */
@@ -37,21 +39,31 @@ const NAME = "w-48 shrink-0 cursor-pointer truncate rounded-control text-start f
 const FOLD = "flex cursor-pointer items-center rounded-control text-label hover:text-foreground focus-visible:focus-ring";
 
 const onNew = () => newSchedule();
+/** A row's start: its arrow, or as much room, so names line up under their project's. */
+const START = "-my-0.75 -ms-0.75 -me-1.75";
+const NO_ARROW = <span className="-me-1 w-4 shrink-0" />;
 /** The newest run whose chat is still there. */
 const lastOf = (brief: Brief) => brief.ran.find((each) => each.row);
 const titleOf = (row: SessionRow) => row.title || "New chat";
 
-/** Scheduled: what ran, what waits for you and every schedule, with what comes next beside it; a schedule is written in its place. */
-export function ScheduledPage({ active = true }: { active?: boolean }) {
-  const online = useOnline();
+/** The schedule being written in Scheduled's place, if one is; `fresh`: a new one, not saved yet. */
+export function useWriting(): { writing: Schedule | undefined; fresh: boolean } {
+  const { item } = schedulePlace.use();
+  const draft = scheduleDraft.use();
   const { schedules } = useScheduled();
+  const fresh = item === draft.id;
+  return { writing: fresh ? draft : item === undefined ? undefined : schedules?.find((each) => each.id === item), fresh };
+}
+
+/** Scheduled: what ran, what waits for you and every schedule, with what comes next beside it; a schedule is written in its place. */
+export function ScheduledPage() {
+  const online = useOnline();
   useEffect(() => {
-    if (online && active) rereadScheduled();
-  }, [online, active]);
+    if (online) rereadScheduled();
+  }, [online]);
   const now = useNow();
   const briefs = useBriefs();
-  const place = schedulePlace.use();
-  const draft = scheduleDraft.use();
+  const { writing, fresh } = useWriting();
   const lit = litSchedule.use();
   useEffect(() => {
     if (!lit) return;
@@ -59,19 +71,26 @@ export function ScheduledPage({ active = true }: { active?: boolean }) {
     return () => clearTimeout(timer);
   }, [lit]);
   const [details, setDetails] = useState<string | null>(null);
-  const fresh = place.item === draft.id;
-  const writing = fresh ? draft : place.item === undefined ? undefined : schedules?.find((each) => each.id === place.item);
-  const first = useFirstRun(fresh && takes.when(draft.when) ? JSON.stringify(draft.when) : null);
+  const first = useFirstRun(fresh && takes.when(writing!.when) ? JSON.stringify(writing!.when) : null);
   const opened = writing ? undefined : briefs?.find((each) => each.each.id === details);
   // The brief comes back where it was left.
   const page = useRef<HTMLDivElement>(null);
   const top = useRef(0);
-  useLayoutEffect(() => void (page.current!.scrollTop = writing ? 0 : top.current), [writing?.id]);
+  const was = useRef(writing?.id);
+  useLayoutEffect(() => {
+    // Only as one opens or closes, not as the page itself comes back.
+    if (was.current === writing?.id) return;
+    was.current = writing?.id;
+    page.current!.scrollTop = writing ? 0 : top.current;
+  }, [writing?.id]);
   const live = briefs?.filter(({ each }) => !each.archived) ?? [];
   return (
     <div ref={page} onScroll={() => !writing && (top.current = page.current!.scrollTop)} className="@container/brief min-h-0 flex-1 scroll-gutter overflow-y-auto">
-      <div key={writing?.id} className={cx("flex min-h-full gap-16 px-16 pt-14 motion-safe:animate-fade-in @max-settings/brief:flex-col @max-settings/brief:gap-10 @max-card-one-row/brief:px-6", fresh ? "pb-3" : "pb-16")}>
-        {writing ? <Editor key={writing.id} saved={writing} fresh={fresh} next={fresh ? first : writing.next} brief={briefs?.find((each) => each.each.id === writing.id)} /> : <List briefs={briefs} now={now} lit={lit} onDetails={setDetails} />}
+      <div className={cx("flex min-h-full gap-16 px-16 pt-14 @max-settings/brief:flex-col @max-settings/brief:gap-10 @max-card-one-row/brief:px-6", fresh ? "pb-3" : "pb-16")}>
+        <Activity mode={writing ? "hidden" : "visible"}>
+          <List briefs={briefs} now={now} lit={lit} onDetails={setDetails} />
+        </Activity>
+        {writing && <Editor key={writing.id} saved={writing} fresh={fresh} next={fresh ? first : writing.next} brief={briefs?.find((each) => each.each.id === writing.id)} />}
         {(live.length > 0 || writing) && (
           <aside className={cx("sticky top-14 w-72 shrink-0 self-start @max-settings/brief:static @max-settings/brief:w-full", opened && "@max-settings/brief:order-first", fresh && "@max-settings/brief:hidden")}>
             {opened ? <Details key={opened.each.id} brief={opened} now={now} onClose={() => setDetails(null)} /> : <ComingUp briefs={live} writing={writing ? { each: writing, at: fresh ? first : writing.on && !writing.archived ? writing.next : null } : null} lit={lit} now={now} onNew={onNew} onOpen={(id) => (schedulePlace.set({}), setDetails(id))} />}
@@ -220,7 +239,7 @@ function Starters() {
         {SCHEDULE_STARTERS.map((each) => (
           <li key={each.name}>
             <button type="button" onClick={() => start(each)} className={cx(ROW, "w-full text-start hover:bg-fill-faint focus-visible:focus-ring")}>
-              <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+              <PAGES.scheduled.icon aria-hidden className={cx("size-icon-md shrink-0", PAGES.scheduled.ink)} />
               <span className="shrink-0 font-medium">{each.name}</span>
               <span className="min-w-0 truncate text-label text-muted-foreground">{each.line}</span>
             </button>
@@ -300,58 +319,69 @@ function Last({ brief, now }: { brief: Brief; now: number }) {
 const QuietRow = memo(function QuietRow({ brief, lit, now, onDetails }: { brief: Brief; /** Just made or changed. */ lit: boolean; now: number; onDetails: (id: string) => void }) {
   const { each, name } = brief;
   const last = lastOf(brief);
+  const chats = useChats(brief, now);
   return (
-    <MenuArea
-      items={<ScheduleItems brief={brief} />}
-      render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(each.id))} className={cx(ROW, "hover:bg-fill-faint has-aria-expanded:bg-fill-faint", lit && "bg-fill")} />}
-    >
-      <button type="button" title={name} className={cx(NAME, !each.on && "text-muted-foreground")}>
-        {name}
-      </button>
-      <span className="flex min-w-0 flex-1 items-center gap-2 text-label text-muted-foreground tabular-nums">
-        <Last brief={brief} now={now} />
-      </span>
-      {each.on ? (
-        <span className="shrink-0 text-label text-muted-foreground tabular-nums @max-card-one-row/brief:hidden">{each.next ? nextWords(each.next, now) : W.noNext}</span>
-      ) : (
-        <span onClick={(event) => event.stopPropagation()} className="flex">
-          <Switch aria-label={`${name} on`} checked={false} onCheckedChange={() => setScheduleOn(each.id, true)} />
+    <>
+      <MenuArea
+        items={<ScheduleItems brief={brief} />}
+        render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(each.id))} className={cx(ROW, "hover:bg-fill-faint has-data-popup-open:bg-fill-faint", lit && "bg-fill")} />}
+      >
+        {chats?.arrow(START) ?? NO_ARROW}
+        <button type="button" title={name} className={cx(NAME, !each.on && "text-muted-foreground")}>
+          {name}
+        </button>
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-label text-muted-foreground tabular-nums">
+          <Last brief={brief} now={now} />
         </span>
-      )}
-      <span className="flex shrink-0 items-center gap-1 text-faint-foreground">
-        <MenuButton name={name}>
-          <ScheduleItems brief={brief} />
-        </MenuButton>
-        <ChevronRight className="size-icon-md" />
-      </span>
-    </MenuArea>
+        {each.on ? (
+          <span className="shrink-0 text-label text-muted-foreground tabular-nums @max-card-one-row/brief:hidden">{each.next ? nextWords(each.next, now) : W.noNext}</span>
+        ) : (
+          <span onClick={(event) => event.stopPropagation()} className="flex">
+            <Switch aria-label={`${name} on`} checked={false} onCheckedChange={() => setScheduleOn(each.id, true)} />
+          </span>
+        )}
+        <span className="flex shrink-0 items-center gap-1 text-faint-foreground">
+          <MenuButton name={name}>
+            <ScheduleItems brief={brief} />
+          </MenuButton>
+          <ChevronRight className="size-icon-md" />
+        </span>
+      </MenuArea>
+      {chats?.tree && <li>{chats.tree}</li>}
+    </>
   );
 });
 
 /** One put away: it never runs, and comes back as it was. */
 function ArchivedRow({ brief, now, onDetails }: { brief: Brief; now: number; onDetails: (id: string) => void }) {
   const last = lastOf(brief);
+  const chats = useChats(brief, now);
   return (
-    <MenuArea items={<ScheduleItems brief={brief} />} render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(brief.each.id))} className={cx(ROW, "text-muted-foreground hover:bg-fill-faint has-aria-expanded:bg-fill-faint")} />}>
-      <button type="button" title={brief.name} className={NAME}>
-        {brief.name}
-      </button>
-      <span className="flex min-w-0 flex-1 items-center gap-2 text-label tabular-nums">
-        <Last brief={brief} now={now} />
-      </span>
-      <Button size="xs" variant="ghost" onClick={(event) => (event.stopPropagation(), archiveSchedule(brief.each.id, false))}>
-        Restore
-      </Button>
-      <MenuButton name={brief.name}>
-        <ScheduleItems brief={brief} />
-      </MenuButton>
-    </MenuArea>
+    <>
+      <MenuArea items={<ScheduleItems brief={brief} />} render={<li onClick={() => (last ? openRun(last.row!.id) : onDetails(brief.each.id))} className={cx(ROW, "text-muted-foreground hover:bg-fill-faint has-data-popup-open:bg-fill-faint")} />}>
+        {chats?.arrow(START) ?? NO_ARROW}
+        <button type="button" title={brief.name} className={NAME}>
+          {brief.name}
+        </button>
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-label tabular-nums">
+          <Last brief={brief} now={now} />
+        </span>
+        <Button size="xs" variant="ghost" onClick={(event) => (event.stopPropagation(), archiveSchedule(brief.each.id, false))}>
+          Restore
+        </Button>
+        <MenuButton name={brief.name}>
+          <ScheduleItems brief={brief} />
+        </MenuButton>
+      </MenuArea>
+      {chats?.tree && <li>{chats.tree}</li>}
+    </>
   );
 }
 
 /** One not saved yet: written here, or by the chat that sets it up. */
 const SetupRow = ({ name, line, onOpen, onDelete }: { name: string; line: string; onOpen: () => void; onDelete?: () => void }) => (
   <li onClick={onOpen} className={cx(ROW, "hover:bg-fill-faint")}>
+    {NO_ARROW}
     <button type="button" title={name} className={NAME}>
       {name}
     </button>

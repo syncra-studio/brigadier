@@ -14,15 +14,15 @@ import type { Project } from "../projects/projects";
 import { pinProject } from "../projects/projects";
 import { type DropZone, heldProject, PROJECT_DRAG } from "./drop";
 import { ProjectMenuItems } from "./project-row";
-import { Level, type LevelProps, Rolled } from "./folders";
-import { HIDE_ON_HOVER, PinAction, ProjectBadge, stepIn } from "./row";
+import { type LevelProps, Rolled } from "./folders";
+import { HIDE_ON_HOVER, PinAction, ProjectBadge, Rows, stepIn } from "./row";
 import { editSpace, foldProject } from "./spaces";
 import type { SessionRow } from "./words";
 import { type Laid as SharedLaid, layGroup } from "../../../shared/sidebar";
 
 /*
- * A space's New chat and, in its Projects view, its chats under its folders: Chats (the
- * loose chats) and each project as a group of its chats in no folder (badge, name, count, + and a project's menu; N more
+ * A space's New chat and, in its Projects view, its chats: Chats (the
+ * loose chats) and each project as a group of its chats in no live folder (badge, name, count, + and a project's menu; N more
  * where some are left out; closed, only the open chat and what's hidden rolled into one mark), every group's rows a step in.
  */
 
@@ -113,19 +113,22 @@ export function Group({ laid, space, active, under, className, children }: { lai
 }
 
 /** A group with its chats, a step in. */
-export function LaidGroup({ laid, under, className, ...level }: Omit<LevelProps, "project" | "zone"> & { laid: Laid; under?: ReactNode; className?: string }) {
+export function LaidGroup({ laid, under, className, ...level }: LevelProps & { laid: Laid; under?: ReactNode; className?: string }) {
+  const project = laid.project?.id ?? null;
   return (
     <Group laid={laid} space={level.space} active={level.active} under={under} className={className}>
-      <Level entries={laid.shown.map((row) => ({ row }))} parent={null} depth={1} project={laid.project?.id ?? null} zone={laid.project ? `g:${laid.project.id}` : "loose"} {...level} />
+      <ul {...level.drop(project ? `g:${project}` : "loose", laid.shown, false, (row) => laid.shown.includes(row) || (row.project === project && !row.within))} data-indent="" className="sidebar-drop flex flex-col gap-px">
+        <Rows>{laid.shown.map((row) => level.row(row, false, 1))}</Rows>
+      </ul>
     </Group>
   );
 }
 
-/** What's under a space's folders: `children` (the Inbox view's sections), its groups, Chats first, each with what's `under` a project's header (a new one's add), and the room below, to right-click for the space's menu.
- * Anything pinned let go here is unpinned; a chat or folder in a folder comes out of it. */
-export function Groups({ groups, under, children, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode; drop: DropZone; children?: ReactNode }) {
+/** What's under a space's pinned: `children` (the Inbox view's sections), its groups, Chats first, each with what's `under` a project's header (a new one's add), and the room below, to right-click for the space's menu.
+ * Anything pinned let go here is unpinned. */
+export function Groups({ groups, under, children, ...level }: LevelProps & { groups: Laid[]; under: (project: Project) => ReactNode; drop: DropZone; children?: ReactNode }) {
   return (
-    <div {...level.drop("groups", [], false, (row) => Boolean(row.pinned || row.within))} className={cx("sidebar-drop flex flex-1 flex-col gap-2 pb-10", groups.length > 0 && "pt-1.5")}>
+    <div {...level.drop("groups", [], false, (row) => Boolean(row.pinned))} className={cx("sidebar-drop flex flex-1 flex-col gap-2 pb-10", groups.length > 0 && "pt-1.5")}>
       <div className="empty:hidden">{children}</div>
       {groups.map((laid) => (
         <LaidGroup key={laid.key} laid={laid} under={laid.project && under(laid.project)} {...level} />

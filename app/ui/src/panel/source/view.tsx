@@ -22,7 +22,7 @@ export function branchOps(target: Target, branch: string, moved?: () => void): B
  * `owner`'s checkout as the summary card shows it, and Rust's moves on it [D1145].
  */
 export function useSource(owner: string): { data: SourceData; ops: SourceOps } {
-  const git = useGit();
+  const git = useGit(owner);
   const daemon = useOnline();
   const offline = !daemon;
   const row = useRow(isHome(owner) ? undefined : owner);

@@ -5,13 +5,16 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } 
 import { cx } from "../components/cx";
 import { Input } from "../components/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
-import { StateDot } from "../components/state-dot";
 import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { useRow } from "../daemon";
-import { ArrowUpRight, Globe, Plus, Unpin } from "../icons";
+import { useSteadyRow } from "../daemon";
+import { Dock, Folder, Globe, Phone, Plus, Unpin } from "../icons";
+import { TeamGlyph } from "../icons/worker-glyphs";
 import { errorText, run } from "../onboarding/api";
-import { isHome, type Tab } from "../shell/tab-store";
+import { openSettings } from "../settings/shell";
+import { openDevices } from "../device/views";
+import { useOpens } from "../shell/project-tabs";
+import { isHome, replaceTab, type Tab } from "../shell/tab-store";
 import { webAddress } from "./address";
 import { readFavicon } from "./favicon";
 import { known, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
@@ -179,43 +182,30 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
   return { data, pinSite, unpinSite };
 }
 
-/**
- * The local servers the session's background jobs and terminals printed, while they answer (Rust's `jobs <id> servers`),
- * read again as its jobs change [D315].
- */
-export function LocalServers({ owner, active, onOpen }: { owner: string; active: boolean; onOpen: (url: string) => void }) {
-  const row = useRow(owner);
-  const jobs = (row?.background ?? []).map((job) => `${job.pid}.${job.start_us}`).join(" ");
-  const [servers, setServers] = useState<string[]>([]);
-  useEffect(() => {
-    if (!active || isHome(owner)) return setServers([]);
-    let live = true;
-    run(["jobs", owner, "servers"]).then(
-      (reply) => live && setServers(Array.isArray(reply.servers) ? (reply.servers as string[]) : []),
-      () => live && setServers([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [owner, active, jobs]);
-  if (servers.length === 0) return null;
+/** What else opens here, for what the session can use: each in the New tab's place,
+ *  or Simulators' settings while it's off or not installed. */
+export function OpenTiles({ owner, tab }: { owner: string; tab: Tab }) {
+  const opens = useOpens(owner);
+  const archived = useSteadyRow(owner)?.archived;
+  const tiles = [
+    { name: "Terminal", Icon: Dock, on: !archived, open: () => replaceTab(owner, tab.id, "terminal") },
+    { name: "Agents", Icon: TeamGlyph, on: !isHome(owner), open: () => replaceTab(owner, tab.id, "workers") },
+    { name: "Files", Icon: Folder, on: opens.files, open: () => replaceTab(owner, tab.id, "files") },
+    { name: "Simulators", Icon: Phone, on: opens.files, open: () => (opens.device ? openDevices(owner, tab.id) : openSettings("simulators")) },
+  ].filter((tile) => tile.on);
   return (
-    <section aria-label="Local servers" className="flex flex-col gap-2">
-      <h2 className="text-xs font-medium text-muted-foreground">Running locally</h2>
-      <div className="grid grid-cols-1 gap-2 @new-tab:grid-cols-2">
-        {servers.map((url) => (
-          <button
-            key={url}
-            type="button"
-            onClick={() => onOpen(url)}
-            className="group flex min-w-0 cursor-pointer items-center gap-2.5 rounded-sm bg-fill-faint px-3 py-2 text-start transition-colors hover:bg-fill focus-visible:focus-ring"
-          >
-            <StateDot tone="ready" />
-            <span className="min-w-0 flex-1 truncate font-medium text-foreground">{url.replace(/^https?:\/\//, "")}</span>
-            <ArrowUpRight aria-hidden className="size-icon-sm shrink-0 text-quiet-foreground transition-colors group-hover:text-foreground" />
-          </button>
-        ))}
-      </div>
+    <section aria-label="Open here" className="grid grid-cols-2 gap-2">
+      {tiles.map(({ name, Icon, open }) => (
+        <button
+          key={name}
+          type="button"
+          onClick={open}
+          className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-sm bg-fill-faint px-3 py-2 text-start transition-colors hover:bg-fill focus-visible:focus-ring"
+        >
+          <Icon aria-hidden className="size-icon-md shrink-0" />
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{name}</span>
+        </button>
+      ))}
     </section>
   );
 }

@@ -59,13 +59,13 @@ pub enum Pin {
         target: Option<String>,
         label: String,
     },
-    /// A live folder of a space; a plain one is never a favorite.
+    /// A live folder of a space.
     Folder {
         id: String,
         folder: String,
         label: String,
     },
-    /// A Settings route, `plugins/<detail>` for an extension's page in the Plugins sheet.
+    /// A Settings route, `plugins/<detail>` for an extension's page.
     Settings {
         id: String,
         route: String,
@@ -187,7 +187,7 @@ fn read(data: &Path) -> io::Result<Loaded> {
                     pending: Vec::new(),
                 });
             };
-            let live = live_folders(data);
+            let live = folders(data);
             let mut pins: Vec<Pin> = Vec::new();
             let mut pending = Vec::new();
             for raw in kept.pins {
@@ -265,16 +265,11 @@ fn pull_to_page(data: &Path, pin: Value) -> PinMigration {
     }))
 }
 
-/// The live folders' ids: only those are favorites, a plain folder staying in its list.
-fn live_folders(data: &Path) -> Vec<String> {
+/// The live folders' ids.
+fn folders(data: &Path) -> Vec<String> {
     core::spaces::read(data).map_or_else(
         |_| Vec::new(),
-        |saved| {
-            (saved.folders.into_iter())
-                .filter(|f| f.live.is_some())
-                .map(|f| f.id)
-                .collect()
-        },
+        |saved| saved.folders.into_iter().map(|f| f.id).collect(),
     )
 }
 
@@ -381,9 +376,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .map_err(|e| io::Error::other(format!("bad pin: {e}")))?;
             let pin = validate(raw)?;
             if let Pin::Folder { folder, .. } = &pin
-                && !live_folders(data).contains(folder)
+                && !folders(data).contains(folder)
             {
-                return Err(io::Error::other("Only a live folder can be a favorite."));
+                return Err(io::Error::other(format!("no folder {folder}")));
             }
             if let Some(existing) = saved
                 .pins

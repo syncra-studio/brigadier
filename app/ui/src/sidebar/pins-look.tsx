@@ -3,23 +3,21 @@ import type { ComponentType, ReactNode } from "react";
 import type { AppPagePinId } from "../../../shared/pins";
 import { NavBadge } from "../components/nav";
 import { FileIcon } from "../icons/file-types";
-import { Clock, type IconProps, Plugin } from "../icons";
-import { ClockFilled, PluginFilled, StickyNoteFilled } from "../icons/pins";
-import { StickyNote } from "../icons/tab";
-import { type TabKind, TAB_KINDS } from "../shell/tab-store";
+import { type IconProps, Plugin } from "../icons";
+import { PluginFilled } from "../icons/pins";
+import { PAGES, type TabKind, TAB_KINDS } from "../shell/tab-kinds";
 
 // How each kind of pin looks: its outline picture, in a theme group's colour on its tile.
 
 export function pageIcon(page: AppPagePinId, className?: string): ReactNode {
-  if (page === "notes") return <StickyNote className={className} />;
-  if (page === "scheduled") return <Clock className={className} />;
-  return <Plugin className={className} />;
+  const Icon = page === "extensions" ? Plugin : PAGES[page].icon;
+  return <Icon className={className} />;
 }
 
-// An app page's colour: its tile's picture's (`ink`), and its chip's under a filled white one.
+// An app page's colour: its tile's picture's (`ink`), and its chip's under a white one.
 export const PAGE_LOOKS: Record<AppPagePinId, { ink: string; icon: ComponentType<IconProps>; tone: string }> = {
-  notes: { ink: "text-group-yellow", icon: StickyNoteFilled, tone: "bg-group-yellow" },
-  scheduled: { ink: "text-group-teal", icon: ClockFilled, tone: "bg-group-teal" },
+  notes: PAGES.notes,
+  scheduled: PAGES.scheduled,
   extensions: { ink: "text-group-purple", icon: PluginFilled, tone: "bg-group-purple" },
 };
 
@@ -28,10 +26,10 @@ export const SETTINGS_INKS: Record<string, string> = Object.fromEntries(
   ["text-group-blue", "text-group-brown", "text-group-cyan", "text-group-green", "text-group-grey", "text-group-indigo", "text-group-orange", "text-group-pink", "text-group-purple", "text-group-red", "text-group-teal"].map((each) => [each.replace("text-", "bg-"), each]),
 );
 
-/** An app page's chip, as ⌘K shows it. */
-export const PageChip = ({ page }: { page: AppPagePinId }) => <NavBadge icon={PAGE_LOOKS[page].icon} tone={PAGE_LOOKS[page].tone} />;
+/** An app page in ⌘K: Notes and Scheduled in their one outlined icon, Extensions its chip. */
+export const PageChip = ({ page }: { page: AppPagePinId }) => (page === "extensions" ? <NavBadge {...PAGE_LOOKS[page]} /> : pageIcon(page, PAGE_LOOKS[page].ink));
 
-// A tab kind's colour: Notes' and a bare web page's own where it is one of those, else the nearest
+// A tab kind's colour: Notes', Scheduled's and a bare web page's own where it is one of those, else the nearest
 // Settings or project page's (a terminal is project Setup's orange, a review Git's pink, Agents Providers' purple).
 // Some pictures (a file's, the Agents glyph) bring their own colour: this wins.
 const TAB_INKS: Record<TabKind, string> = {
@@ -41,14 +39,15 @@ const TAB_INKS: Record<TabKind, string> = {
   review: "text-group-pink!",
   attachment: "text-group-cyan!",
   background: "text-group-brown!",
-  note: "text-group-yellow!",
+  note: PAGES.notes.ink,
   actions: "text-group-red!",
   browser: "text-group-grey!",
   mockup: "text-group-teal!",
   mockups: "text-group-teal!",
   workers: "text-group-purple!",
   subagents: "text-group-purple!",
-  run: "text-group-red!",
+  files: "text-group-blue!",
+  device: "text-group-indigo!",
 };
 
 /** A pinned tab's picture in its colour; a file's is its type's glyph. */

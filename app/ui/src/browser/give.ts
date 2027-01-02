@@ -3,11 +3,14 @@ import { showToast } from "../components/toast";
 import { pageQuoteChip } from "../../../shared/chips";
 import { store } from "../../../shared/store";
 import { HOME_DRAFT } from "../session/draft";
+import { focusComposer } from "../session/files";
 import { raiseMinichat } from "../session/minichat-place";
 import { putBack, putChip } from "../session/side";
-import { CHAT, driveTab, HOME, isHome, selectTab, tabsOf, ungroupTabs, userTab } from "../shell/tab-store";
+import { CHAT, driveTab, HOME, isHome, isMoved, selectTab, tabsOf, ungroupTabs, userTab } from "../shell/tab-store";
 import { pressShortcut } from "../shortcuts";
+import { filled, goTo } from "../splits/layout";
 import { agentShown } from "./hands";
+import { focusPage } from "./layer";
 import { browserPage } from "./pages";
 import { handBack, isPaused } from "./pause";
 import { peek } from "./peek";
@@ -54,12 +57,20 @@ function tabChip(id: string, url: string): Chip {
 export const pageChats = store<ReadonlySet<string>>(new Set());
 export const pageChatFocus = store<string | null>(null);
 
-/** Home has no chat over its pages: its own comes forward, with the cursor in it. */
-export function openPageChat(session: string): void {
+/** Home has no chat over its pages: its own comes forward, with the cursor in it. So does the one beside page `tab` in its own pane of a split. */
+export function openPageChat(session: string, tab: string): void {
   if (session.startsWith(HOME)) {
     selectTab(HOME, CHAT);
     // Once drawn. Home's field is the page's first, before any in its tabs.
     return void requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-slot=tabbed-main] [data-slot=composer-field] [contenteditable]")?.focus());
+  }
+  if (isMoved(session, tab)) {
+    filled.set(null);
+    selectTab(session, CHAT);
+    goTo(session);
+    // The page lets go of the keyboard first, or it keeps the keys.
+    focusPage(null);
+    return void requestAnimationFrame(() => focusComposer(session));
   }
   raiseMinichat("page");
   pageChatFocus.set(session);
@@ -86,7 +97,7 @@ export async function askPage(id: string, text: string): Promise<void> {
     selectTab(HOME, CHAT);
     return;
   }
-  openPageChat(session);
+  openPageChat(session, id);
   putChip(session, chip);
 }
 

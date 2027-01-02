@@ -1,6 +1,5 @@
 import { ago } from "../../../shared/workers";
 import { run, store } from "../onboarding/api";
-import { closeSettings } from "../settings/shell";
 import { openTab } from "../shell/tab-store";
 import { allProfiles, type BrowserProfile, createProfile, deleteProfile, loadProfiles, nextHue, switchProfile } from "./profiles";
 import { searchEnginesImported } from "./search-engines";
@@ -392,7 +391,6 @@ export const latestSession = (rows: readonly { id: string; updated: number; arch
   (rows ?? []).filter((row) => !row.archived).toSorted((a, b) => b.updated - a.updated)[0]?.id ?? null;
 
 export function openProfile(session: string, profile: string): void {
-  closeSettings();
   openTab(session, "new");
   void switchProfile(session, profile);
   window.location.hash = `#thread/${encodeURIComponent(session)}`;

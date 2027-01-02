@@ -16,6 +16,7 @@ import { runTime, SCHEDULE_WORDS as W, storyOf, timeWords, tookLong } from "../.
 import { MenuArea, MenuButton, ScheduleItems } from "./menus";
 import { openRun } from "./route";
 import { Badge, type Brief, type Ran, useHeld } from "./state";
+import { useChats } from "./tree";
 
 /* The brief's cards: a schedule while it has news. */
 
@@ -35,14 +36,15 @@ const By = ({ brief: { name, project }, ran: { run, at }, now }: Props) => (
   </p>
 );
 
-/** One run's block. All of it opens its chat. */
-function Block({ brief, ran, now, title, rest, foot }: Props & { title: string; rest: string; foot?: ReactNode }) {
+/** One run's block. All of it opens its chat; its arrow, in the page's edge, unfolds the others. */
+function Block({ brief, ran, now, title, rest, foot, arrow }: Props & { title: string; rest: string; foot?: ReactNode; arrow: ReactNode }) {
   return (
     <MenuArea
       items={<ScheduleItems brief={brief} />}
-      render={<article onClick={() => ran.row && openRun(ran.row.id)} className="relative -mx-6 flex cursor-pointer flex-col gap-2 rounded-composer px-6 py-6 hover:bg-fill-faint has-aria-expanded:bg-fill-faint" />}
+      render={<article onClick={() => ran.row && openRun(ran.row.id)} className="relative -mx-6 flex cursor-pointer flex-col gap-2 rounded-composer px-6 py-6 hover:bg-fill-faint has-data-popup-open:bg-fill-faint" />}
     >
       <div className="flex h-5 items-center gap-2">
+        {arrow}
         <By brief={brief} ran={ran} now={now} />
         <span className="ms-auto flex shrink-0 items-center gap-1 text-faint-foreground">
           <MenuButton name={brief.name}>
@@ -62,11 +64,21 @@ function Block({ brief, ran, now, title, rest, foot }: Props & { title: string; 
   );
 }
 
+/** A card's other chats, its line under the arrow. */
+const Under = ({ tree }: { tree: ReactNode }) => tree && <div className="-ms-8 mb-4">{tree}</div>;
+const IN_BLOCK = "-ms-6 -me-1.5";
+
 /** What a run that ended says, and what it left to merge. */
 export function Story(props: Props) {
   const { run, said } = props.ran;
   const { title, rest } = run.said ? storyOf(run.said) : { title: said, rest: "" };
-  return <Block {...props} title={title || props.brief.name} rest={rest} foot={<Foot brief={props.brief} row={props.ran.row} />} />;
+  const chats = useChats(props.brief, props.now);
+  return (
+    <>
+      <Block {...props} title={title || props.brief.name} rest={rest} foot={<Foot brief={props.brief} row={props.ran.row} />} arrow={chats?.arrow(IN_BLOCK)} />
+      <Under tree={chats?.tree} />
+    </>
+  );
 }
 
 /** Its pull request, or the work no pull request has yet. */
@@ -125,6 +137,8 @@ export function Asked(props: Props) {
   const read = useSyncExternalStore(source.subscribe, source.get) !== null;
   const waiting = useDecisions(row.id, source);
   const open = useRef(null);
+  const chats = useChats(brief, props.now);
+  const under = <Under tree={chats?.tree} />;
   const since = `${brief.name}, waiting since ${timeWords(row.updated ?? ran.at)}`;
   const chat = (
     <Button size="xs" variant="ghost" className="-mt-0.5 shrink-0 text-muted-foreground" onClick={() => openRun(row.id)}>
@@ -134,21 +148,35 @@ export function Asked(props: Props) {
   if (!read) return <Skeleton aria-label={since} className="mb-4 h-40 w-full rounded-composer" />;
   if (waiting.approvals.length)
     return (
-      <div className="mb-4 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3 text-label text-muted-foreground">
-          <span className="truncate">{since}</span>
-          {chat}
+      <>
+        <div className="relative mb-4 flex flex-col gap-2">
+          {chats?.arrow("absolute top-0 -start-6")}
+          <div className="flex items-center justify-between gap-3 text-label text-muted-foreground">
+            <span className="truncate">{since}</span>
+            {chat}
+          </div>
+          <SessionApprovals id={row.id} run={daemonRun} waiting={waiting} onEsc={() => false} />
         </div>
-        <SessionApprovals id={row.id} run={daemonRun} waiting={waiting} onEsc={() => false} />
-      </div>
+        {under}
+      </>
     );
   if (waiting.questions.length)
     return (
-      <div className="-mx-rail-inset mb-4">
-        <ComposerRail>
-          <SessionQuestions id={row.id} run={daemonRun} waiting={waiting} open={open} images={false} title={since} actions={chat} />
-        </ComposerRail>
-      </div>
+      <>
+        <div className="relative -mx-rail-inset mb-4">
+          {chats?.arrow("absolute top-4 -start-2.75")}
+          <ComposerRail>
+            <SessionQuestions id={row.id} run={daemonRun} waiting={waiting} open={open} images={false} title={since} actions={chat} />
+          </ComposerRail>
+        </div>
+        {under}
+      </>
     );
-  return hasAnsweredCards(row.id) ? <Block {...props} title="Working with your answer" rest="" /> : <Block {...props} title={ran.said} rest={`Waiting since ${timeWords(row.updated ?? ran.at)}.`} />;
+  const answered = hasAnsweredCards(row.id);
+  return (
+    <>
+      <Block {...props} title={answered ? "Working with your answer" : ran.said} rest={answered ? "" : `Waiting since ${timeWords(row.updated ?? ran.at)}.`} arrow={chats?.arrow(IN_BLOCK)} />
+      {under}
+    </>
+  );
 }

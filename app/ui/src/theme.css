@@ -9,9 +9,9 @@
 
   /* The page, in hex as main reads this line for the window [D1]. */
   --color-background: #181818;
-  /* The window around the sidebar and panels, as the card. */
+  /* The window around the sidebar and the content card, as a card. */
   --color-chrome: var(--color-card);
-  /* The right panel's fill, as the chrome: opaque. */
+  /* A card's fill, as the chrome: opaque. */
   --color-card: #262626;
   /* The window's ground under the sidebar and the content card with no space's colour (frame-ground). */
   --color-ground: #131314;
@@ -467,25 +467,22 @@
   --spacing-nav-search: 2.25rem;
   /* The room a Settings row keeps for its control. */
   --spacing-settings-control: min(10rem, 40cqw);
-  /* The right panels: their default width and range, 320 the least [D41]; the content's least room beside them and the sidebar. */
-  --spacing-sidebar: 24rem;
-  --spacing-sidebar-min: 20rem;
-  --spacing-sidebar-max: 29.25rem;
+  /* The content's least room beside the sidebar. */
   --spacing-sidebar-thread-min: 20rem;
-  /* The left sidebar starts at its minimum of 252, grows to 520 and folds below 102. */
-  --spacing-left-sidebar: 15.75rem;
+  /* The left sidebar starts at its minimum of 280, grows to 520 and folds below 102. */
+  --spacing-left-sidebar: 17.5rem;
   --spacing-left-sidebar-max: 32.5rem;
   --spacing-left-sidebar-fold: 6.375rem;
   --spacing-left-sidebar-snap: 0.875rem;
   /* The strip, the folded sidebar: a 52 rail of 36 buttons 8 in [D11 D226]. */
-  /* The panel's grab area, over the gap and its card's edge. */
+  /* The note chat's grab area. */
   --spacing-resize-handle: 1rem;
   /* A window narrower than this folds the sidebar by itself. */
   --spacing-narrow-window: 60rem;
   /* The page surface's gap to the window's sides. */
   --spacing-surface-inset: 0.25rem;
   /* The window's inset [D55]: the sidebar card's gap to the window's start (the surface's 4px and the panel's own 4px),
-     kept by the right panel and the summary card at the window's end, and by every card and the composer at its bottom. */
+     kept by the summary card at the window's end, and by every card and the composer at its bottom. */
   --spacing-window-inset: calc(var(--spacing-surface-inset) + var(--spacing));
   /* A scroll view's faded bottom edge. */
   --spacing-fade-bottom: 2rem;
@@ -551,7 +548,7 @@
   /* A menu's corners, 16 [D73]. */
   --radius-menu: 1rem;
   --radius-overlay: 1.25rem;
-  /* The floating sidebar, strip and right panel cards (the new design's 18). */
+  /* A design's card beside its picture (the new design's 18). */
   --radius-panel: 1.125rem;
   /* A menu row's highlight follows the menu's corners: the menu's radius less its padding. */
   --radius-menu-item: calc(var(--radius-menu) - var(--spacing));
@@ -611,7 +608,7 @@
 
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
   --ease-popup: ease;
-  /* The sidebar and the right panels opening and closing, and what moves with them (the thread's column, the summary
+  /* The sidebar opening and closing, and what moves with them (the thread's column, the summary
      card): one smooth ease out, the old spring without its bounce [D49]. */
   --ease-sidebar: linear(0, 0.07, 0.218, 0.383, 0.537, 0.666, 0.768, 0.844, 0.899, 0.937, 0.962, 0.979, 0.989, 0.995, 0.999, 1 75%, 1);
   --default-transition-duration: 150ms;
@@ -632,9 +629,8 @@
   /* Clear's count opening: the quick spring (0.18/0.8) made linear() by sidebar/motion.ts's `spring`, where the
      sidebar's other springs are tuned [lead's Arc numbers]. */
   --ease-sidebar-quick: linear(0, 0.051, 0.169, 0.315, 0.461, 0.596, 0.71, 0.802, 0.873, 0.926, 0.962, 0.987, 1.002, 1.01, 1.014, 1.015, 1.014, 1.012, 1.01, 1.008, 1.006, 1.004, 1.003, 1.002, 1);
-  /* A hover, a section header; Clear's count; a foot icon's press (to 95%) and its fill; a drop line. */
+  /* A hover, a section header; a foot icon's press (to 95%) and its fill; a drop line. */
   --duration-sidebar-hover: 100ms;
-  --duration-sidebar-clear: 175ms;
   --duration-sidebar-press: 130ms;
   --duration-sidebar-strip: 160ms;
   --duration-sidebar-drop: 200ms;
@@ -1240,7 +1236,7 @@
 [data-dnd-dragging] * {
   pointer-events: none !important;
 }
-/* A closed Devices panel stays mounted (D97); a spinner in it would redraw the page every frame unseen (D127). */
+/* A Simulators tab behind another stays mounted (D97); a spinner in it would redraw the page every frame unseen (D127). */
 [data-slot="devices-panel"][data-resting] * {
   animation: none !important;
 }
@@ -1807,8 +1803,8 @@
 @utility shelf-line {
   grid-row: attr(data-line type(<integer>));
 }
-/* A sheet's page: its own margin at both sides, the scroll bar's width counted in the end one. */
-@utility sheet-inset {
+/* Plugins' page: its own margin at both sides, the scroll bar's width counted in the end one. */
+@utility plugins-inset {
   padding-inline: --spacing(4) calc(--spacing(4) - var(--spacing-scrollbar));
   @container (min-width: 46rem) {
     padding-inline: --spacing(11) calc(--spacing(11) - var(--spacing-scrollbar));
@@ -1833,38 +1829,19 @@
   }
 }
 
-/* A sheet (dialog.tsx's SHEET_FRAME): Settings' pages on its glass, a group the rows' fill, not a card; no drag strip
-   over the page, nothing for a scroll fade to fade into. Pull Requests' and Notes' cards are its rail and page, as
-   the Plugins page's (plugins-sheet). Always 80% of the window. */
+/* A sheet (dialog.tsx's SHEET_FRAME): its pages on its glass, a group the rows' fill, not a card; nothing for a scroll
+   fade to fade into. Always 80% of the window. */
 @utility sheet-ground {
   && {
     width: 80vw;
     max-width: none;
     height: 80vh;
   }
-  & .page-card {
-    border-radius: 0;
-    background-color: transparent;
-  }
-  & nav.page-card {
-    width: --spacing(62);
-    /* A list beside a page takes some of a big window's extra room, so its names read whole. */
-    &:is([aria-label="Scheduled"], [aria-label="Notes"]) {
-      width: clamp(15.5rem, 14.4vw, 20rem);
-    }
-    padding: --spacing(4) --spacing(2.5) --spacing(2.5);
-    border-inline-end: 1px solid var(--color-divider);
-  }
-  /* Scheduled's page keeps Settings' width, in the middle, as every other page does. */
-  & nav[aria-label="Scheduled"] ~ main section > * {
-    padding-inline: max(1rem, (100% - var(--container-settings)) / 2);
-  }
   /* The close X, centred in the strip the sheet keeps for it (SHEET_FRAME's end padding). */
   & > [data-slot="dialog-close"] {
     inset-inline-end: --spacing(3.5);
   }
-  & [data-slot="scroll-fade"],
-  & [data-slot="settings-page"] > .app-drag {
+  & [data-slot="scroll-fade"] {
     display: none;
   }
 }
@@ -1964,42 +1941,6 @@
 /* A live folder's icon: the corner its small mark sits in cut out of the folder, so the mark reads on any ground. */
 @utility live-cut {
   mask-image: radial-gradient(circle at right calc(var(--spacing) * 0.75) bottom calc(var(--spacing) * 0.75), transparent calc(var(--spacing) * 1.625), black calc(var(--spacing) * 1.75));
-}
-
-/* A folder's icon, its closed and open shapes one over the other (FolderShape). Opening, the open one's flap swings up
-   from its hinge and pops past its size as the closed one tips away; closing, the flap falls forward and the closed one
-   springs back. */
-@utility folder-flap {
-  display: grid;
-  & > svg {
-    grid-area: 1 / 1;
-    transform-origin: 50% 85%;
-    transition:
-      opacity var(--duration-sidebar-drop) var(--ease-sidebar-quick),
-      scale var(--duration-fold) var(--ease-rail),
-      rotate var(--duration-fold) var(--ease-rail),
-      transform var(--duration-fold) var(--ease-rail);
-  }
-  & > svg:last-child {
-    opacity: 0;
-    scale: 0.8 0.6;
-    transform: perspective(24px) rotateX(50deg);
-  }
-  &[data-open] > svg:first-child {
-    opacity: 0;
-    scale: 0.85;
-    rotate: -10deg;
-  }
-  &[data-open] > svg:last-child {
-    opacity: 1;
-    scale: 1;
-    transform: perspective(24px) rotateX(0deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    & > svg {
-      transition: none;
-    }
-  }
 }
 
 /* Space held for the scrollbar whether or not it's needed, so nothing moves when a view starts to scroll. */
@@ -2155,16 +2096,6 @@
   inherits: false;
   initial-value: 0;
 }
-/* The curve and time of the spring moving the fold (components/sidebar.tsx), for the side easing beside it: like it, reaching
-   only the parts that read them. */
-@property --glide-easing {
-  syntax: "*";
-  inherits: false;
-}
-@property --glide-duration {
-  syntax: "*";
-  inherits: false;
-}
 /* The ground's colours, start to end (frame-ground), eased as a space opens. */
 @property --g1 {
   syntax: "<color>";
@@ -2192,15 +2123,14 @@
   --sidebar-fold: 1;
   & > *,
   & > * > :is(.sidebar-room, main, .titlebar-search),
-  & .sidebar-room > *,
-  & main > .right-panel-width-source {
+  & .sidebar-room > * {
     --sidebar-fold: inherit;
-    --glide-easing: inherit;
-    --glide-duration: inherit;
   }
   /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
      Search too, growing in with the fold (titlebar-search). */
   --toggle-room: calc(var(--spacing) * 27);
+  /* Where the cards under the titlebar row start: 4 below its tabs, which end 8 above its foot. */
+  --card-top: calc(var(--spacing-tab-bar) - var(--spacing));
   &[data-state="expanded"] {
     --sidebar-fold: 0;
   }
@@ -2307,15 +2237,12 @@
   opacity: var(--sidebar-fold);
   overflow: clip;
 }
-/* The fold and either pane's drag move the tabs and nav. Only check the two pane edges here, and only set a value on
+/* The fold and the sidebar's drag move the tabs and nav. Only check its edge here, and only set a value on
    the wrapper: a descendant :has(), or a child after it, restyles the window on changes deep inside a chat. */
 [data-paging] :is(.sidebar-room, .titlebar-clear, .titlebar-nav) {
   transition: none;
 }
-[data-slot="sidebar-wrapper"]:has(
-  > [data-slot="sidebar-panel"] > [data-resizing],
-  > .content-card > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing]
-) {
+[data-slot="sidebar-wrapper"]:has(> [data-slot="sidebar-panel"] > [data-resizing]) {
   --edge-held: 1;
 }
 @container style(--edge-held: 1) {
@@ -2445,8 +2372,6 @@
    list's; folded, as tall as any row. Its copy in a layer over the list (sidebar/motion.ts float) lies where the card did. */
 .live-card {
   margin-block: var(--spacing);
-  /* In another folder, its steps in (sidebar-drop). */
-  margin-inline-start: calc(var(--drop-from, var(--spacing) * 2) - var(--spacing) * 2);
   padding-inline: calc(var(--spacing) * 1.25);
   border-radius: var(--radius-surface);
   background-color: var(--color-fill);
@@ -2463,6 +2388,12 @@
   & span:has(> .live-cut) {
     color: var(--color-foreground);
   }
+}
+/* A split's chats in its card (sidebar/split-item.tsx), a step in, hung on a line that drops from its map. */
+.split-hung {
+  margin: calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 1.25) calc(var(--spacing) * 4);
+  padding-inline-start: calc(var(--spacing) * 2);
+  border-inline-start: 1px solid var(--color-sidebar-row-hover);
 }
 [data-sidebar="sidebar"] .live-card :is([data-nav-row]:hover, .group\/row:is(:hover, :has([data-popup-open])) [data-nav-row]) {
   background-color: var(--color-fill);
@@ -2482,7 +2413,7 @@
 [data-sidebar="sidebar"] [data-row-id] > div > button {
   transition-property: color, background-color;
 }
-/* A sidebar row stepped into its group or folder (sidebar/row.tsx stepIn), six steps a level, its fill still the list's width. */
+/* A sidebar row stepped into its group or live folder (sidebar/row.tsx stepIn), its fill still the list's width. */
 [data-step-in] {
   padding-inline-start: calc(var(--spacing) * (2 + attr(data-step-in type(<number>), 1) * 6));
 }
@@ -2491,12 +2422,12 @@
   padding-inline-start: calc(var(--spacing) * 2);
 }
 /* Where a dragged row drops (Arc's): a ring and a line from it at --drop-y in its list, there and gone at once. In a
-   group or a folder it starts its steps in (data-indent, folders.tsx's Level), at its chats' titles. */
+   group it starts its steps in (data-indent, groups.tsx), at its chats' titles. */
 @utility sidebar-drop {
   --drop-from: calc(var(--spacing) * 2);
   position: relative;
   &[data-indent] {
-    --drop-from: calc(var(--spacing) * (2 + attr(data-indent type(<number>), 1) * 6));
+    --drop-from: calc(var(--spacing) * 8);
   }
   &[data-drop]::before,
   &[data-drop]::after {
@@ -2529,7 +2460,8 @@
 }
 /* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as data-x/y. */
 @utility sidebar-held {
-  left: calc(attr(data-x type(<length>)) + var(--spacing) * 3);
+  /* Clear of the window's edge at its widest (max-w-64), so its words aren't cut. */
+  left: min(attr(data-x type(<length>)) + var(--spacing) * 3, 100vw - var(--spacing) * 66);
   top: calc(attr(data-y type(<length>)) - var(--spacing) * 8);
 }
 /* What a drag holds (sidebar/held.tsx): its layer at the pointer, data-translate, and none while that's out of the window. */
@@ -2563,7 +2495,7 @@
     background-color: attr(data-fill type(<color>), var(--color-sidebar-row-hover)) !important;
   }
 }
-/* The foot's status and + icon buttons (oRRjI, aE7YA): their size and hover; pressed, they give a little. */
+/* The foot's Settings and usage bulb buttons (oRRjI, aE7YA): their size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
   display: flex;
   flex-shrink: 0;
@@ -2579,8 +2511,8 @@
     color var(--duration-sidebar-strip),
     scale var(--duration-sidebar-press);
   & svg {
-    width: var(--spacing-icon-md);
-    height: var(--spacing-icon-md);
+    width: calc(var(--spacing) * 4.5);
+    height: calc(var(--spacing) * 4.5);
   }
   &[data-lit] {
     color: var(--color-foreground);
@@ -2602,20 +2534,6 @@
   position: absolute;
   inset-inline: calc(var(--spacing) * 2);
   bottom: 0;
-  /* Keep awake and Usage's ringed bulb (26px) and its animated usage arc. */
-  & .sidebar-status-icon {
-    width: calc(var(--spacing) * 6.5);
-    height: calc(var(--spacing) * 6.5);
-  }
-  & .sidebar-status-arc {
-    transition:
-      stroke-dasharray var(--duration-fold) var(--ease-sidebar),
-      stroke var(--duration-sidebar-strip),
-      color var(--duration-sidebar-strip);
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
-  }
 }
 /* The spaces' icons in the foot row (foot-spaces.tsx), scrolling with more than fit. */
 @utility sidebar-spaces {
@@ -3027,19 +2945,6 @@
     filter: blur(4px);
   }
 }
-/* The footer + button: fades and shrinks out while the New project page is open. */
-@utility sidebar-plus-btn {
-  transition:
-    background-color var(--duration-sidebar-strip),
-    color var(--duration-sidebar-strip),
-    opacity var(--duration-sidebar-drop),
-    scale var(--duration-sidebar-clear) var(--ease-sidebar-quick);
-  &[data-hidden] {
-    opacity: 0;
-    scale: 0.6;
-    pointer-events: none;
-  }
-}
 /* Soft edge shadow/glow that builds as you pull past the last space (sidebar/swipe.ts), at the right. */
 @utility sidebar-new-edge {
   position: absolute;
@@ -3102,53 +3007,22 @@
 @utility usage-ring-track {
   stroke: var(--color-fill-active);
 }
-/* The side's width: where it was dragged (data-width on it) or the default, kept in its range and leaving the main
-   card its least room beside the left sidebar, as the old workspace-pane-width. */
-@utility right-panel-width-source {
-  --right-panel-width: attr(data-width px, var(--spacing-sidebar));
-  /* The sidebar's room where its fold is going, not where it is, so the side's slide has one end to ease to. */
-  --sidebar-to: 0px;
-  [data-slot="sidebar-wrapper"][data-state="expanded"] & {
-    --sidebar-to: var(--sidebar-open-width);
-  }
-  --right-panel-shown: clamp(
-    var(--spacing-sidebar-min),
-    var(--right-panel-width, var(--spacing-sidebar)),
-    max(
-      var(--spacing-sidebar-min),
-      min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-to))
-    )
-  );
-}
-@utility right-panel-width {
-  width: var(--right-panel-shown);
-}
-/* The side beside the main card: cut past its gap, so the gap and the side's round corners are there from the slide's
-   first frame, not only once it has opened. */
-@utility side-gap-clip {
-  clip-path: inset(0 0 0 calc(var(--spacing) * 2.5) round var(--radius-content-card));
-}
-/* The side making or giving room as the sidebar folds moves on the fold's own spring (components/sidebar.tsx). */
-[data-paging] .right-panel-width-source > .sidebar-motion:not([data-resizing]) {
-  --glide-easing: inherit;
-  --glide-duration: inherit;
-  transition-timing-function: var(--glide-easing);
-  transition-duration: var(--glide-duration);
-}
 /* The content card [oRRjI]: below the titlebar row, beside the sidebar, 10 in from the window's end and foot, rounded.
-   Holding a session's tabs, it's their room only: the main card and the side's cards are each their own. */
+   Holding a session's tabs, it's their room only: the main card is its own. */
 @utility content-card {
   position: relative;
-  margin: var(--spacing-tab-bar) calc(var(--spacing) * 2.5) calc(var(--spacing) * 2.5) 0;
+  margin: var(--card-top) calc(var(--spacing) * 2.5) calc(var(--spacing) * 2.5) 0;
   border-radius: var(--radius-content-card);
   background-color: var(--color-background);
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
-  &:has(> [data-slot="tabbed-main"]) {
+  &:has(> :is([data-slot="tabbed-main"], [data-slot="session-slot"])) {
     background-color: transparent;
   }
 }
-/* Settings' page: the whole main area, to the window's edges, square once the sidebar is folded. */
+/* Settings' page: the whole main area, to the window's edges, square once the sidebar is folded. Its own ground, over a
+   page kept under it. */
 .content-card[data-full] {
+  background-color: var(--color-background);
   --full-radius: calc(var(--radius-content-card) * (1 - var(--sidebar-fold)));
   margin: 0;
   border-radius: var(--full-radius) 0 0 var(--full-radius);
@@ -3157,6 +3031,7 @@
 /* Its breadcrumb: past the window's lights and titlebar-nav while the sidebar is folded, where the tabs start. */
 .settings-columns,
 .settings-columns > div,
+.settings-top,
 .settings-lead {
   --sidebar-fold: inherit;
 }
@@ -3187,6 +3062,17 @@
   @container (width >= 66rem) {
     > aside {
       width: 26rem;
+    }
+  }
+}
+/* The app's settings in the first launch's sheet: their nav beside the page, or over it in a narrow window. */
+.settings-split {
+  @container (width >= 40rem) {
+    flex-direction: row;
+    > nav {
+      width: calc(var(--spacing) * 62);
+      max-height: none;
+      border-inline-end-width: 1px;
     }
   }
 }
@@ -3349,7 +3235,11 @@
     border-color: #ffffff;
     background-color: #ffffff;
   }
-  & .settings-sheet {
+  & .settings-split [data-slot="settings-card"] {
+    border-color: transparent;
+  }
+  & .settings-sheet,
+  & .settings-split [data-slot="settings-card"] {
     background-color: #ffffff;
     box-shadow: var(--shadow-raised);
   }
@@ -3398,6 +3288,224 @@
   .look-pin,
   .look-pin-head {
     transition: none;
+  }
+}
+
+/* Chats side by side (splits/panes.tsx): each its own tabs over its own card, or its parts' cards, the content card and the titlebar row over it
+   the room they share. Nothing cuts that room, as those at the top reach over the row. */
+.content-card:not([data-full]):has(> .split-main) {
+  overflow: visible;
+  clip-path: none;
+}
+.split-main {
+  --split-gap: calc(var(--spacing) * 2.5);
+  /* Past the titlebar's own buttons, from where the panes start: as the lone chat's tabs (sidebar-width-source). */
+  --pane-clear: calc(
+    max(0px, var(--spacing-toggle-start) + var(--toggle-room) - var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
+      max(0px, var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 8) * var(--sidebar-fold)
+  );
+}
+/* From the window's top, over the row. */
+.split-panes {
+  margin-top: calc(var(--card-top) * -1);
+}
+/* Its part of the room (data-x, -y, -w, -h: 0 to 1), a gap between two side by side. */
+.split-place {
+  --at: attr(data-x type(<number>), 0);
+  --part: attr(data-w type(<number>), 1);
+  position: absolute;
+  top: calc(100% * attr(data-y type(<number>), 0));
+  height: calc(100% * attr(data-h type(<number>), 1));
+  inset-inline-start: calc((100% + var(--split-gap)) * var(--at));
+  width: calc((100% + var(--split-gap)) * var(--part) - var(--split-gap));
+  transition-property: top, height, inset-inline-start, width, opacity;
+  transition-duration: 340ms, 340ms, 340ms, 340ms, 200ms;
+  transition-timing-function: cubic-bezier(0.32, 0.9, 0.3, 1);
+  .split-panes[data-sizing] & {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+/* One session's parts under its bar: a gap between two stacked too, as no bar is there. */
+.split-parts > :is(.split-place, .split-divider) {
+  --low: attr(data-y type(<number>), 0);
+  --tall: attr(data-h type(<number>), 1);
+  top: calc((100% + var(--split-gap)) * var(--low));
+  height: calc((100% + var(--split-gap)) * var(--tall) - var(--split-gap));
+}
+.split-block {
+  --tabs-start: 0px;
+  /* Those at the window's top leave its own buttons what of them reaches over each. */
+  --all: calc((100% + var(--split-gap)) / var(--part));
+  &[data-top] {
+    --tabs-start: max(0px, var(--pane-clear) - var(--all) * var(--at));
+  }
+  & > [data-slot="session-tabs"] {
+    margin-bottom: calc(var(--spacing) * -1);
+    container: split-bar / inline-size;
+  }
+  &[data-top] > [data-slot="session-tabs"] {
+    @variant win {
+      padding-inline-end: max(0px, var(--spacing-caption) - var(--all) * (1 - var(--at) - var(--part)));
+    }
+  }
+  /* The tab in front stands clear of the fades at the strip's ends (tab-bar.tsx's reveal). */
+  & .tab-scroll {
+    scroll-padding-inline: var(--spacing-session-tab-fade);
+  }
+}
+:is(.split-block, .split-pane) {
+  &[data-gone] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  &[data-new] {
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+/* Room for the outline of the part in use: around what it shows, as a live web page lies beneath the app and would hide it. */
+.split-pane {
+  padding: calc(var(--spacing) * 0.5);
+}
+.split-panes:has(.split-pane[data-rest]:not([data-gone])) .split-pane:not([data-rest], [data-gone])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: calc(var(--spacing) * 0.5) solid var(--color-faint-foreground);
+  border-radius: calc(var(--radius-content-card) + var(--spacing) * 0.5);
+  pointer-events: none;
+}
+/* At a part's top edge while the pointer is near it: dragged, it moves that part, or its session (splits/move.ts). */
+.split-grip {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  inset-inline: calc(50% - var(--spacing) * 5.5);
+  height: calc(var(--spacing) * 2.5);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 120ms;
+  .split-pane[data-near] > & {
+    opacity: 1;
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 3px 0;
+    border-radius: 9px;
+    background: var(--color-faint-foreground);
+  }
+}
+.split-tools {
+  transition: opacity 120ms;
+  /* In a narrow one the tabs take their room: the tabs' and the sidebar's menus have both. */
+  @container split-bar (width < 24rem) {
+    display: none;
+  }
+  .split-block[data-rest]:not(:hover, :has(.split-tools :focus-visible)) & {
+    opacity: 0;
+  }
+}
+/* The gap between two side by side takes hold of itself, as does the room over a chat under another. */
+.split-divider {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% * attr(data-y type(<number>), 0) + var(--card-top));
+  height: calc(100% * attr(data-h type(<number>), 1) - var(--card-top));
+  inset-inline-start: calc((100% + var(--split-gap)) * attr(data-x type(<number>), 0) - var(--split-gap));
+  width: var(--split-gap);
+  cursor: col-resize;
+  touch-action: none;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: calc(50% - var(--spacing) * 5.5) 3px;
+    border-radius: 9px;
+    background: transparent;
+    transition: background 120ms;
+  }
+  &:is(:hover, [data-sizing])::after {
+    background: var(--color-faint-foreground);
+  }
+}
+.split-divider-low {
+  top: calc(100% * attr(data-y type(<number>), 0));
+  inset-inline-start: calc((100% + var(--split-gap)) * attr(data-x type(<number>), 0));
+  width: calc((100% + var(--split-gap)) * attr(data-w type(<number>), 1) - var(--split-gap));
+  height: var(--split-gap);
+  translate: 0 -50%;
+  cursor: row-resize;
+  &::after {
+    inset: 3px calc(50% - var(--spacing) * 5.5);
+  }
+}
+.split-parts > .split-divider-low {
+  top: calc((100% + var(--split-gap)) * var(--low) - var(--split-gap));
+  height: var(--split-gap);
+  translate: none;
+}
+/* Where a chat dragged from the sidebar lands (splits/drop.tsx): the page it will be, still empty. */
+.split-drop {
+  --split-gap: calc(var(--spacing) * 2.5);
+  left: attr(data-left px, 0px);
+  top: attr(data-top px, 0px);
+  width: attr(data-width px, 0px);
+  height: attr(data-height px, 0px);
+}
+.split-slot[data-whole] {
+  padding-top: calc(var(--spacing-tab-bar) - var(--spacing));
+}
+.split-slot > span {
+  background: var(--color-fill);
+  box-shadow: inset 0 0 0 1.5px var(--color-faint-foreground);
+}
+/* A lone chat gives it the room it takes, half unless it's several parts, at the side it's held over; the side's cards stay past it. */
+[data-gives] {
+  --room: attr(data-gives-room type(<number>), 0.5);
+}
+[data-slot="tabbed-main"]:is([data-gives="left"], [data-gives="right"])::before {
+  content: "";
+  flex: calc(var(--room) / (1 - var(--room)));
+  margin-inline-end: calc(var(--spacing) * 2.5);
+  transition: flex-grow 340ms cubic-bezier(0.32, 0.9, 0.3, 1);
+  @starting-style {
+    flex-grow: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+[data-slot="tabbed-main"]:is([data-gives="top"], [data-gives="bottom"]) > [data-slot="page-surface"] {
+  /* As one of two stacked: the rest of the room from the window's top, less its strip. */
+  height: calc((100% + var(--card-top)) * (1 - var(--room)) - var(--card-top));
+  [data-gives-part] > & {
+    height: calc(50% - var(--spacing) * 1.25);
+  }
+  animation: split-give 340ms cubic-bezier(0.32, 0.9, 0.3, 1);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+[data-slot="tabbed-main"][data-gives="top"] > [data-slot="page-surface"] {
+  align-self: end;
+}
+[data-slot="tabbed-main"][data-gives="bottom"] > [data-slot="page-surface"] {
+  align-self: start;
+}
+@keyframes split-give {
+  from {
+    height: 100%;
+  }
+}
+[data-slot="tabbed-main"][data-gives="right"] {
+  &::before {
+    order: 1;
+    margin-inline: calc(var(--spacing) * 2.5) 0;
   }
 }
 
@@ -3557,7 +3665,11 @@
    with "+" right after it [D196]. */
 @utility session-tab-list {
   position: relative;
-  --chat-least: var(--spacing-session-tab-min);
+  /* The tabs joined with Chat in a split, which stay put with it. */
+  --joined: attr(data-joined type(<number>), 0);
+  --chat-least: calc((1 + var(--joined)) * var(--spacing-session-tab-min));
+  /* Kept beside the front tab in a narrow split: Chat's icon, those joined with it and both fades. */
+  --front-rest: calc((1 + var(--joined)) * var(--spacing-session-tab-min) + 2 * var(--spacing-session-tab-fade));
   --all: attr(data-count type(<number>), 1);
   --groups: attr(data-groups type(<number>), 1);
   --chips: attr(data-chips type(<number>), 0);
@@ -3574,7 +3686,7 @@
     padding: 1.5px;
   }
   &:has(> .session-tab[data-active]) {
-    --chat-least: var(--spacing-session-tab-front);
+    --chat-least: calc(var(--joined) * var(--spacing-session-tab-min) + max(var(--spacing-session-tab-min), min(var(--spacing-session-tab-front), 100% - var(--front-rest))));
   }
   /* Chat's rule sits beside the strip's first tab, which isn't its sibling [D437]. */
   &:has(> * > .session-tab:first-child:hover) > .session-tab::before {
@@ -3667,11 +3779,11 @@
   /* The front one wider only once the even share would leave the tabs their icons alone (under 100, as below): until
      then every tab keeps its share and place, and only the highlight moves. */
   &[data-active] {
-    min-width: max(var(--spacing-session-tab-min), clamp(0px, (100px - 100cqi / var(--all) + var(--chip-share, 0px)) * 1000, var(--spacing-session-tab-front)));
+    min-width: max(var(--spacing-session-tab-min), clamp(0px, (100px - 100cqi / var(--all) + var(--chip-share, 0px)) * 1000, min(var(--spacing-session-tab-front), 100cqi - var(--front-rest))));
   }
   /* A strip tab's share is less its part of the group chips' room (data-chips, tab-bar.tsx), which Chat's keeps. */
   .tab-scroll > & {
-    --chip-share: calc(var(--chips) * 1px / max(var(--all) - 1, 1));
+    --chip-share: calc(var(--chips) * 1px / max(var(--all) - 1 - var(--joined), 1));
   }
   /* Its icon and title centred between two springs, the end one 28 at least with the 6 gap for its × (Chat's "…"),
      the start one 11. */
@@ -3734,7 +3846,7 @@
     opacity: 1;
   }
   &[data-active]::after {
-    @apply space-tint;
+    background-color: var(--front-tab, var(--color-background));
   }
   &[data-fresh] {
     @starting-style {
@@ -3798,6 +3910,31 @@
     }
   }
 }
+/* Chat and the tabs joined with it in a split: one tab of parts, a rule between two, in front with any of them. */
+.session-tab-list[data-joined] > .session-tab {
+  &::after {
+    opacity: 1;
+    border-radius: 0;
+  }
+  &:first-child::after {
+    border-start-start-radius: var(--radius-capsule);
+    border-end-start-radius: var(--radius-capsule);
+  }
+  &:has(+ .tab-scroll)::after {
+    border-start-end-radius: var(--radius-capsule);
+    border-end-end-radius: var(--radius-capsule);
+  }
+  &:not(:has(+ .tab-scroll))::before {
+    opacity: 1;
+  }
+}
+.session-tab-list[data-joined]:has(> .session-tab[data-active]) > .session-tab::after {
+  background-color: var(--front-tab, var(--color-background));
+}
+/* On the page's own ground (a schedule's chat), where the page's colour can't show the tab in front. */
+[data-tabs-on-page] > .session-tab-bar {
+  --front-tab: var(--color-fill-active);
+}
 /* Too narrow for its title: its icon alone, centred, and no ×, so a click there only ever picks the tab. The front
    one stays wide and keeps its ×. */
 @container session-tab (width < 100px) {
@@ -3833,11 +3970,6 @@
     margin-inline: auto;
   }
 }
-/* "+", 28 square, a little past the last tab [D44], beside the session's name with only the chat (uB9LC). */
-.session-tab-new {
-  margin-inline-start: calc(var(--spacing) * -1);
-}
-
 /* An agent's tab group, a browser's [mockup-rebuild D12]: a pill chip in its colour left of its tabs, its name in the
    ink that stands out most on it, the chip and its tabs on one pill washed in its colour (uB9LC). Folded, its tabs
    shrink to nothing over the tabs' 200ms, then hide; only the chip stays. */
@@ -4195,7 +4327,7 @@
   }
 }
 
-/* A side column easing between its widths; still while it is dragged. */
+/* The sidebar's column easing between its widths; still while it is dragged. */
 @utility sidebar-motion {
   transition-property: width;
   transition-duration: var(--duration-fold);
@@ -5193,18 +5325,6 @@
     height: 1px;
     border: 0;
   }
-}
-
-/* The Notes page's cards on the window's ground: their list beside what's open, each rounded as
-   the main card (rUiiI, EeR6H). */
-@utility page-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: var(--radius-content-card);
-  background-color: var(--color-background);
 }
 
 /* The Pull Requests page's floating review chat [D237]: 10 in from the main area's end and foot,

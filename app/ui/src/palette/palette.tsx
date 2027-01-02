@@ -25,7 +25,7 @@ import { ProjectBadge, RowMark } from "../sidebar/row";
 import { type SessionRow, statusWords } from "../sidebar/words";
 import { openPrInPeek } from "../sidebar/live-pulls-filter";
 import { keyNow } from "../shell/history";
-import { CHAT, HOME, selectTab, tabsSettled } from "../shell/tab-store";
+import { CHAT, HOME, selectTab, tabsSettled, useChatInFront } from "../shell/tab-store";
 import { ADD_WORDS } from "../../../shared/projects";
 import { pastedPrUrl } from "../../../shared/prs";
 import type { Hit } from "../../../shared/rows";
@@ -349,7 +349,7 @@ export function GlobalSearch() {
   const projects = useDaemonProjects();
   const open = opened.use();
   const { hash } = window.location;
-  const thread = useRow(hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : undefined);
+  const thread = useRow(useChatInFront() ?? undefined);
   const only = open === "commands";
   const [kept, keep] = useStored<Mode>("commander.mode", "search");
   const mode = only ? "search" : kept;
@@ -388,7 +388,7 @@ export function GlobalSearch() {
   // Looked at again as the user moves on or opens it.
   const last = useMemo(() => visits().slice(0, AHEAD), [hash, open]);
   if (!onboarded) return null;
-  const inFront = hash.startsWith("#thread/") ? thread?.project : hash === "" ? home : null;
+  const inFront = thread ? thread.project : hash === "" ? home : null;
   return (
     <>
       {online && projects && last.some(({ key }) => key.startsWith("note:")) && <NotesAhead projects={projects} />}

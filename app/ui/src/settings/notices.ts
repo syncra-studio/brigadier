@@ -64,11 +64,11 @@ export async function sendNotice(notice: { title: string; body: string; session?
   if (now && settings?.notices !== now) await setSetting("notices", now);
 }
 
-function deliver(row: Row, notice: Notice, open: string | null): void {
+function deliver(row: Row, notice: Notice, open: string): void {
   const settings = getSettings();
   if (!settings || row.archived) return;
   const focused = document.hasFocus();
-  if (focused && row.id === open) return;
+  if (focused && open.split(" ").includes(row.id)) return;
   const needs = notice.kind !== "done" && notice.kind !== "failed";
   const wanted = needs ? settings.notify_needs_you : settings.notify_finished === "always" || (settings.notify_finished === "background" && !focused);
   if (wanted) void sendNotice({ ...words(row, notice), session: row.id }).catch((error: unknown) => console.error(error));
@@ -99,9 +99,10 @@ const runningWord = (all: readonly Row[] | undefined) =>
 
 /**
  * Delivers Rust's notices, keeps the Dock's badge at the count of sessions that need you and the menu bar's Running
- * list. Each follows only the words it sends, so a worker's tick that changes none of them does nothing.
+ * list. Each follows only the words it sends, so a worker's tick that changes none of them does nothing. `open`: the
+ * sessions on screen, a space between.
  */
-export function useNotices(open: string | null): void {
+export function useNotices(open: string): void {
   const warned = useLiveLid()?.warned;
   const settings = useSettings().value;
   const told = useLiveRowsWord(noticesWord);

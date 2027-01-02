@@ -16,7 +16,7 @@ export type Open =
   | { kind: "sources"; reply?: readonly PageSource[]; fromTabs?: boolean }
   | { kind: "tabs" | "servers" }
   | { kind: "screen"; tab: string }
-  | { kind: "device"; device?: string; tab?: string; fromTabs?: boolean }
+  | { kind: "device"; fromTabs?: boolean }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "terminal"; tab: string; name: string; start?: string[]; fromTabs?: boolean }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost; fromTabs?: boolean }

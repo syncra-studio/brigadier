@@ -7,7 +7,7 @@ import { NavRow } from "../components/nav";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { spacingPx } from "../components/tooltip";
-import { DotsHorizontal, Folder as FolderIcon, FolderOpen, HandRaised, PullRequestOpen } from "../icons";
+import { DotsHorizontal, Folder as FolderIcon, HandRaised, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
 import { countIn, fit, fold, glideSoon, place, settle } from "./motion";
 import { HIDE_ON_HOVER, stepIn } from "./row";
@@ -19,7 +19,7 @@ import type { Live } from "../../../shared/spaces";
 /* What every live folder is drawn with: its drawer, count and icon, its quiet lines, and the folder that shows by itself. */
 
 /**
- * What's in a folder, folding out from under it and back, or a whole folder coming and going: closed, only `rest` shows
+ * What's in a folder, folding out from under it and back: closed, only `rest` shows
  * (the open chat, `id`). `under`: a hair below the folder's row, as a list's rows are.
  */
 export function Drawer({ open, rest, under = false, children }: { open: boolean; rest?: { id: string; list: ReactNode }; under?: boolean; children: ReactNode }) {
@@ -43,8 +43,7 @@ export function Drawer({ open, rest, under = false, children }: { open: boolean;
     const look = () => {
       const open = !el.inert && !el.hasAttribute("data-shut");
       if (open && tall !== null) fit(el, tall);
-      // One with folders in it leaves their rows to them.
-      tall = open && !el.querySelector("[data-drawer]") ? list.offsetHeight : null;
+      tall = open ? list.offsetHeight : null;
       if (tall !== null) place(el);
       glideSoon();
     };
@@ -71,14 +70,6 @@ export function Count({ children }: { children: number | string }) {
     </span>
   );
 }
-
-/** A folder's icon, its closed and open shapes one over the other: opening, its flap tips open and pops; closing, it tucks back. */
-export const FolderShape = ({ open }: { open: boolean }) => (
-  <span data-open={open || undefined} className="folder-flap shrink-0 text-muted-foreground">
-    <FolderIcon />
-    <FolderOpen />
-  </span>
-);
 
 /** Whether a live folder's rows are drawn in its card, not in a peek. */
 export const InCard = createContext(false);
@@ -198,7 +189,7 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
   }, [shown, key]);
   return (
     shown && (
-      <section aria-label={title} data-live={onDragStart ? "" : undefined} className="live-card flex flex-col">
+      <section aria-label={title} className="live-card flex flex-col">
         <Popover open={peek} onOpenChange={onOpenChange}>
           <ContextMenu>
             <ContextMenuTrigger

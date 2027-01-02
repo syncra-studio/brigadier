@@ -11,11 +11,21 @@ use brigadier::index;
 use brigadier_core::check_id;
 use brigadier_frames::wire;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::{process, thread};
+
+/// Which of a connection's threads a request is about: "" the open one, else the name of one beside it.
+fn beside(req: &Value) -> String {
+    match &req["side"] {
+        Value::Bool(true) => "side".into(),
+        Value::String(name) => name.clone(),
+        _ => String::new(),
+    }
+}
 
 pub(super) fn serve(
     mut stream: wire::Stream,
@@ -58,19 +68,15 @@ pub(super) fn serve(
         }
         let _ = writer.shutdown(std::net::Shutdown::Both);
     });
-    // Bumped to end this connection's thread watch: a new request, or the connection closing.
-    let watching = Arc::new(AtomicU64::new(0));
     // The same for each terminal this connection streams, by its id, and the bytes of it the app has
     // drawn: every open terminal tab streams at once [D315].
     let terms: term::Streams = Arc::default();
     let window: Arc<super::pace::Window> = Arc::default();
     // The same for the checkout this connection watches.
     let gitting = Arc::new(AtomicU64::new(0));
-    // The thread this connection watches, by session, for its older pages.
-    let shown: Shown = Arc::default();
-    // A second thread followed beside it (`"side": true`): a note's chat, while its page keeps the session's open.
-    let side = Arc::new(AtomicU64::new(0));
-    let side_shown: Shown = Arc::default();
+    // The threads this connection watches, each by its `side`: the count bumped to end its watch (a new
+    // request, or the connection closing), and the thread itself, by session, for its older pages.
+    let mut threads: HashMap<String, (Arc<AtomicU64>, Shown)> = HashMap::new();
     let hello = json!({"status": "running", "pid": process::id(), "version": env!("CARGO_PKG_VERSION"), "build": wire::build()});
     let _ = out.send(hello.to_string());
     while let Ok(text) = wire::read_frame(&mut stream) {
@@ -86,21 +92,16 @@ pub(super) fn serve(
             }
             "pace" => window.changed(re, &req, &out),
             "thread_unwatch" => {
-                let (watching, shown) = match req["side"] == true {
-                    true => (&side, &side_shown),
-                    false => (&watching, &shown),
-                };
-                watching.fetch_add(1, Ordering::SeqCst);
-                *lock(shown) = None;
+                if let Some((watching, shown)) = threads.remove(&beside(&req)) {
+                    watching.fetch_add(1, Ordering::SeqCst);
+                    *lock(&shown) = None;
+                }
                 let _ = out.send(json!({"re": re, "ok": true}).to_string());
             }
             // A peek is the same snapshot with nothing followed after it, so the open thread stays watched.
             op @ ("thread" | "peek") => {
                 let follow = op == "thread";
-                let (watching, shown) = match req["side"] == true {
-                    true => (&side, &side_shown),
-                    false => (&watching, &shown),
-                };
+                let (watching, shown) = threads.entry(beside(&req)).or_default().clone();
                 let id = req["session"].as_str().unwrap_or("").to_string();
                 let title = lock(state)
                     .rows
@@ -112,7 +113,7 @@ pub(super) fn serve(
                     0
                 };
                 let (out, data) = (out.clone(), PathBuf::from(data));
-                let (watching, shown, store) = (watching.clone(), shown.clone(), store.clone());
+                let store = store.clone();
                 let window = window.clone();
                 thread::spawn(move || {
                     watch::watch(
@@ -135,14 +136,12 @@ pub(super) fn serve(
             // client ask for a fresh thread.
             op @ ("thread_older" | "thread_around" | "thread_find") => {
                 let id = req["session"].as_str().unwrap_or("");
-                // The open thread's, or the side chat's followed beside it.
-                let held = |shown: &Shown| {
+                let thread = threads.values().find_map(|(_, shown)| {
                     let held = lock(shown);
                     held.as_ref()
                         .filter(|(s, _, _)| s == id)
                         .map(|(_, t, page)| (t.clone(), page.clone()))
-                };
-                let thread = held(&shown).or_else(|| held(&side_shown));
+                });
                 // Off the connection's reads: a find reads the whole thread. Answered under the lock.
                 let (op, id, data) = (op.to_string(), id.to_string(), PathBuf::from(data));
                 run_op(re, &out, move |re, out| {
@@ -278,7 +277,9 @@ pub(super) fn serve(
             }
             // This connection's page runs the agents' browser calls, pushed as `{"browser": …}` [D516].
             "browser" => {
-                brigadier::browser::page(conn, out.clone(), req["chat"].as_str().unwrap_or(""));
+                let chats = req["chats"].as_array().into_iter().flatten();
+                let chats = chats.filter_map(|c| Some(c.as_str()?.to_string()));
+                brigadier::browser::page(conn, out.clone(), chats.collect());
                 let _ = out.send(json!({"re": re, "ok": true}).to_string());
             }
             // Brigadier Computer Use, connected out: the driver's calls go to it, its answers come back [D913].
@@ -397,8 +398,9 @@ pub(super) fn serve(
         }
     }
     here.store(false, Ordering::SeqCst);
-    watching.fetch_add(1, Ordering::SeqCst);
-    side.fetch_add(1, Ordering::SeqCst);
+    for (watching, _) in threads.values() {
+        watching.fetch_add(1, Ordering::SeqCst);
+    }
     for entry in lock(&terms).values() {
         entry.0.fetch_add(1, Ordering::SeqCst);
     }

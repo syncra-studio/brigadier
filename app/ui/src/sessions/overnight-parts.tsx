@@ -17,9 +17,9 @@ export function OvernightPill({ on, tip, onChange }: { on: boolean; tip?: string
     <>
       <PillDivider />
       <Tooltip>
-        <TooltipTrigger render={<ComposerPill aria-pressed={on} data-slot="overnight-pill" className={cx("aria-pressed:bg-picked-row", on && "moonlit")} onClick={() => onChange(!on)} />}>
+        <TooltipTrigger render={<ComposerPill aria-label={N.pill} aria-pressed={on} data-slot="overnight-pill" className={cx("aria-pressed:bg-picked-row", on && "moonlit")} onClick={() => onChange(!on)} />}>
           <Moon />
-          <span>{N.pill}</span>
+          <span className="@max-card-narrow/composer:hidden">{N.pill}</span>
         </TooltipTrigger>
         <TooltipContent side="bottom">{tip ?? (on ? N.off : N.on)}</TooltipContent>
       </Tooltip>

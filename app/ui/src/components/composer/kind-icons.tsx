@@ -1,7 +1,8 @@
-import { Chat, CodeSquareSlash, File, FileDocument, FileImage, FilePresentation, FileSpreadsheet, Folder, Globe, Mcp, StickyNote, ToolsSkills } from "../../icons";
+import { Chat, CodeSquareSlash, File, FileDocument, FileImage, FilePresentation, FileSpreadsheet, Folder, Globe, Mcp, ToolsSkills } from "../../icons";
 import { cx } from "../cx";
 import { Plugin } from "../../icons/settings";
 import { WorkerGlyph } from "../../icons/worker-glyphs";
+import { PAGES } from "../../shell/tab-kinds";
 import { ProviderMark } from "./model-picker";
 
 const extensionOf = (name: string) => (name.includes(".") ? (name.split(".").pop()?.toLowerCase() ?? "") : "");
@@ -49,14 +50,14 @@ export function noteName(label: string): { emoji: string | null; name: string } 
 }
 
 /** A note's colour, for its icon and its chip's name, as a skill's is magenta [D921]. */
-export const NOTE_TONE = "text-warning";
+export const NOTE_TONE = PAGES.notes.ink;
 
 /** A mention's icon, in a menu row or its chip: a file's badge, a folder, a chat, a worker's glyph, a note's emoji or page. `className` sizes it (a menu row's own size otherwise). */
 export function MentionKindIcon({ type, id, label, className }: { type: "file" | "folder" | "chat" | "worker" | "direct" | "tab" | "note" | "plugin"; id?: string; label: string; className?: string }) {
   if (type === "note") {
     const { emoji } = noteName(label);
     if (emoji) return <span aria-hidden className={cx("inline-flex items-center justify-center leading-none", className ?? "size-icon-md")}>{emoji}</span>;
-    return <StickyNote aria-hidden className={cx(NOTE_TONE, className)} />;
+    return <PAGES.notes.icon aria-hidden className={cx(NOTE_TONE, className)} />;
   }
   if (type === "tab") return <Globe aria-hidden className={cx("text-muted-foreground", className)} />;
   if (type === "plugin") return <Plugin aria-hidden className={cx("text-muted-foreground", className)} />;

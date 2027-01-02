@@ -1,4 +1,4 @@
-import { type ComponentProps, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { matches } from "../shortcuts";
 import { spring, type Spring, SPRINGS } from "../sidebar/motion";
@@ -45,6 +45,7 @@ const useNarrowWindow = () => useSyncExternalStore(subscribeResize, isNarrow);
 export function SidebarProvider({
   open: wideOpen,
   onOpenChange,
+  held = false,
   width = null,
   onWidthChange = () => {},
   className,
@@ -54,6 +55,8 @@ export function SidebarProvider({
   /** Shown while the window has room: the app's remembered choice. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Shown whatever was chosen, until it's toggled: a page's list is in it. */
+  held?: boolean;
   /** Where it was dragged to, or null for the default. */
   width?: number | null;
   onWidthChange?: (width: number | null) => void;
@@ -66,7 +69,13 @@ export function SidebarProvider({
     setSeenNarrow(narrow);
     setNarrowOpen(false);
   }
-  const open = narrow ? narrowOpen : wideOpen;
+  const [holding, setHolding] = useState(held);
+  const [seenHeld, setSeenHeld] = useState(held);
+  if (seenHeld !== held) {
+    setSeenHeld(held);
+    setHolding(held);
+  }
+  const open = holding || (narrow ? narrowOpen : wideOpen);
   // The fold's spring, drawn on the wrapper; while it runs, widths don't ease (data-paging).
   const ground = useRef<HTMLDivElement>(null);
   const folding = useRef<Animation | null>(null);
@@ -76,11 +85,9 @@ export function SidebarProvider({
     // Even with nothing left to move, hold the value: the state it rests on may not have landed yet.
     const from = Number(getComputedStyle(el).getPropertyValue("--sidebar-fold"));
     const motion = spring(how);
-    // What eases beside it meanwhile (the side, right-panel.tsx) takes its curve and time.
-    const along = { "--glide-easing": motion.easing, "--glide-duration": `${motion.duration}ms` };
     folding.current?.cancel();
     el.setAttribute("data-paging", "");
-    const run = el.animate([{ "--sidebar-fold": from, ...along }, { "--sidebar-fold": to, ...along }], { ...motion, fill: "forwards" });
+    const run = el.animate([{ "--sidebar-fold": from }, { "--sidebar-fold": to }], { ...motion, fill: "forwards" });
     folding.current = run;
     run.finished.then(() => {
       if (folding.current !== run) return;
@@ -89,11 +96,21 @@ export function SidebarProvider({
       el.removeAttribute("data-paging");
     }, () => {});
   };
+  // A page coming or going shows or hides it at once: no fold, no easing.
+  useLayoutEffect(() => {
+    const el = ground.current!;
+    folding.current?.cancel();
+    folding.current = null;
+    el.setAttribute("data-paging", "");
+    void el.offsetWidth;
+    el.removeAttribute("data-paging");
+  }, [held]);
   const setOpen = useCallback(
     // No tap here: a click gets none, a drag taps itself as it folds, fingers still down.
     (next: boolean, { how = SPRINGS.fold }: Motion = {}) => {
       glide(next ? 0 : 1, how);
       if (next === open) return;
+      setHolding(false);
       if (narrow) setNarrowOpen(next);
       else onOpenChange(next);
     },
@@ -152,7 +169,6 @@ export function SidebarPanel({ className, children, ...props }: ComponentProps<"
       </div>
       {(open || resizing) && (
         <ResizeHandle
-          end
           label="Resize sidebar"
           min="--spacing-left-sidebar"
           max="--spacing-left-sidebar-max"

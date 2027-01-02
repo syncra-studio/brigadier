@@ -13,13 +13,12 @@ import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { useDaemonStatus } from "../daemon";
 import { ChevronDown, DotsHorizontal, Plus } from "../icons";
-import { StickyNote } from "../icons/tab";
 import { setNoteEmoji, setNoteTitle } from "../note/meta";
 import { runNote } from "../note/run";
 import { copyNote, downloadNote, NO_PROJECT, NoteFileItems, ProjectItems } from "../note/top-bar";
 import { useProjects } from "../projects/projects";
 import { failure } from "../session/composer";
-import { HOME } from "../shell/tab-store";
+import { HOME, PAGES } from "../shell/tab-store";
 import { ProjectBadge } from "../sidebar/row";
 import { NOTE_WORDS, noteGroups, noteTime, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { type NoteRow, readNotes, removeNote, useNotes } from "./nav";
@@ -36,7 +35,7 @@ const LINE = "-mx-3 rounded-surface hover:bg-fill-faint";
 const Label = ({ children, className }: { children: ReactNode; className?: string }) => <h2 className={cx("flex h-8 items-center text-label text-muted-foreground", className)}>{children}</h2>;
 
 function open(row: NoteRow): void {
-  // Its tab is named at once, before it's read.
+  // It is named at once, before it's read.
   setNoteTitle(row.id, row.title);
   setNoteEmoji(row.id, splitHead(row.head).emoji);
   openNote({ project: row.project, note: row.id });
@@ -63,8 +62,11 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
   const { emoji } = splitHead(row.head);
   const name = row.title || UNTITLED_NOTE;
   const at = useRef<HTMLElement>(null);
+  // Only as it's picked, not as the list shows again with it picked.
+  const was = useRef(false);
   useEffect(() => {
-    if (picked) at.current?.scrollIntoView({ block: "nearest" });
+    if (picked && !was.current) at.current?.scrollIntoView({ block: "nearest" });
+    was.current = picked;
   }, [picked]);
   return (
     <ContextMenu>
@@ -75,7 +77,7 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
           className={cx("flex w-full cursor-pointer gap-8 text-start text-base focus-visible:focus-ring @max-settings/notes:gap-x-5", big ? "items-start rounded-composer px-6 py-5 @max-reading/notes:flex-wrap @max-reading/notes:gap-y-1" : "h-10 items-center rounded-surface px-3")}
         >
           <span className={cx("flex w-84 shrink-0 gap-3 @max-settings/notes:w-60 @max-reading/notes:w-0 @max-reading/notes:flex-1", big ? "text-xl font-semibold tracking-tight text-balance" : "items-center font-medium")}>
-            <span aria-hidden className={cx("-ms-0.5 flex size-5 shrink-0 items-center justify-center", emoji ? "text-base leading-none" : "text-faint-foreground", big && "mt-1 tracking-normal")}>{emoji ?? <StickyNote className="size-icon-md" />}</span>
+            <span aria-hidden className={cx("-ms-0.5 flex size-5 shrink-0 items-center justify-center", emoji ? "text-base leading-none" : PAGES.notes.ink, big && "mt-1 tracking-normal")}>{emoji ?? <PAGES.notes.icon className="size-icon-md" />}</span>
             <span className={cx("min-w-0", big ? "line-clamp-3 wrap-anywhere" : "truncate")}>{name}</span>
           </span>
           <span className={cx("min-w-0 flex-1 text-muted-foreground", big ? "mt-1 line-clamp-3 wrap-anywhere @max-reading/notes:order-last @max-reading/notes:basis-full @max-reading/notes:ps-7.5 @max-reading/notes:pe-8" : "truncate @max-reading/notes:hidden")}>{row.match ?? row.preview}</span>
@@ -107,8 +109,8 @@ const Entry = memo(function Entry({ row, project, time, big = false, picked = fa
 
 const notesOf = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
 
-/** Notes, the page its tabs start from: its headline finds a note or starts one, over every project's notes. */
-export function NotesPage({ active = true }: { active?: boolean }) {
+/** The list of notes: its headline finds a note or starts one, over every project's notes. */
+export function NotesPage() {
   const { daemon } = useDaemonStatus();
   const projects = useProjects();
   const filter = shownProject.use();
@@ -124,12 +126,11 @@ export function NotesPage({ active = true }: { active?: boolean }) {
   // Enter came before the answer did: it opens what's found then.
   const [enters, setEnters] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (active) field.current?.focus({ preventScroll: true });
-  }, [active]);
+  // Each time it shows: back from a note too.
+  useEffect(() => field.current?.focus({ preventScroll: true }), []);
   const asked = words.trim();
-  const { rows, error } = useNotes(ids, "", active);
-  const answer = useNotes(ids, asked, active);
+  const { rows, error } = useNotes(ids, "", true);
+  const answer = useNotes(ids, asked, true);
   const searching = Boolean(asked) && Boolean(daemon) && answer.rows === null && !answer.error;
   // What's shown here matches at once; Rust looks through the whole of every note.
   const found = useMemo(() => (!asked ? [] : (answer.rows ?? rows?.filter((row) => `${row.title} ${row.preview}`.toLowerCase().includes(asked.toLowerCase())) ?? [])), [asked, answer.rows, rows]);
@@ -197,7 +198,7 @@ export function NotesPage({ active = true }: { active?: boolean }) {
   );
   return (
     <div className="@container/notes min-h-0 min-w-0 flex-1 scroll-gutter overflow-y-auto">
-      <div className="flex min-h-full flex-col px-16 pt-14 pb-16 motion-safe:animate-fade-in @max-settings/notes:px-10 @max-card-one-row/notes:px-8 @max-card-one-row/notes:pt-8">
+      <div className="flex min-h-full flex-col px-16 pt-14 pb-16 @max-settings/notes:px-10 @max-card-one-row/notes:px-8 @max-card-one-row/notes:pt-8">
         <div className="flex items-start gap-16 @max-settings/notes:gap-6">
           <div className="min-w-0 flex-1">
             <p className="text-base text-muted-foreground">{new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}</p>

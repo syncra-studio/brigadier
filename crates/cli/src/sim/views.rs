@@ -1,6 +1,5 @@
-//! Where device views live, per session: the Devices panel's tabs and the one in front, whether
-//! it's expanded, each picture in picture's corner and width, and each detached window's bounds,
-//! in `sim-views.json` by session id (`@home` / `@home:<key>` for Home drafts), so a relaunch puts
+//! Where device views live, per session: the Simulators tab's devices and the one in
+//! front, each picture in picture's corner and width, and each detached window's bounds, in `sim-views.json` by session id (`@home` / `@home:<key>` for Home drafts), so a relaunch puts
 //! them back. Every window's page hears each change, so one window's move shows in the others.
 //! The main window keeps every active session's detached device windows open, whichever chat shows.
 
@@ -34,12 +33,17 @@ struct Views {
     rev: u64,
     tabs: Vec<String>,
     active: Option<String>,
-    expanded: bool,
     pips: Vec<Pip>,
     windows: Vec<Window>,
     /// Its devices whose live view is in another chat, told to its pages, never kept.
     #[serde(skip)]
     away: BTreeMap<String, one::Away>,
+}
+
+impl Page {
+    fn on(&self, id: &str) -> bool {
+        self.session == id || self.shows.iter().any(|s| s == id)
+    }
 }
 
 impl Views {
@@ -93,15 +97,16 @@ struct Window {
     h: u32,
 }
 
-/// A page that asked, told every change: the session it shows, whether it's the main window's, and
-/// the chat that one shows, so an agent's `sim show` can say whether its view is in sight.
+/// A page that asked, told every change: the session it asked for last, and every one it has on
+/// screen, so an agent's `sim show` can say whether its view is in sight.
 struct Page {
     conn: u64,
     out: Sender<String>,
-    /// The session whose layout it shows.
     session: String,
-    main: bool,
-    shows: String,
+    /// The chats on the main window's screen, more than one in a split.
+    shows: Vec<String>,
+    /// Those of them whose Simulators tab is in sight.
+    sees: Vec<String>,
     /// The main window, whatever page it shows, and whether it's in sight (not minimized or hidden).
     home: bool,
     visible: bool,
@@ -146,15 +151,19 @@ fn state(views: &Views, session: &str) -> Value {
 /// Who works on `device` changed: each page hears the chat its session only looks on, if any.
 pub(super) fn tell_looking(device: &str) {
     lock(&PAGES).retain(|page| {
-        let looking = super::holder::looking(Some(&page.session), device);
-        let push = json!({"sim": "looking", "device": device, "session": page.session, "looking": looking});
-        page.out.send(push.to_string()).is_ok()
+        let others = page.shows.iter().filter(|s| **s != page.session);
+        others.chain([&page.session]).all(|session| {
+            let looking = super::holder::looking(Some(session), device);
+            let push =
+                json!({"sim": "looking", "device": device, "session": session, "looking": looking});
+            page.out.send(push.to_string()).is_ok()
+        })
     });
 }
 
-/// `{"op": "sim_views", "session", "main"?, "shows"?}` answers the session's layout and tells this
+/// `{"op": "sim_views", "session", "shows"?, "sees"?}` answers the session's layout and tells this
 /// page every later change; `set` replaces it if `base` matches `rev`; `window` updates bounds or
-/// returns a closed window to that session's panel if it shows none; `theirs` names a device whose
+/// returns a closed window to that session's tab if it shows none; `theirs` names a device whose
 /// view the user opened or moved.
 pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) {
     let _one = lock(&FILE);
@@ -192,7 +201,7 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
             }
             (w.x, w.y, w.w, w.h) = (n("x") as i32, n("y") as i32, n("w") as u32, n("h") as u32);
         } else {
-            // Closed, it comes back to an empty panel; else it stays running, in the picker.
+            // Closed, it comes back to an empty tab; else it stays running, in the picker.
             views.windows.remove(at);
             if views.tabs.is_empty() {
                 views.tabs.push(device.into());
@@ -204,14 +213,19 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     }
     let Some(set) = req.get("set") else {
         let before = one::owners(data, &read(data));
+        let list = |key: &str| {
+            (req[key].as_array().into_iter().flatten())
+                .filter_map(|s| s.as_str().map(String::from))
+                .collect()
+        };
         let mut pages = lock(&PAGES);
         pages.retain(|p| p.conn != conn);
         pages.push(Page {
             conn,
             out: out.clone(),
             session: session.into(),
-            main: req["main"] == true,
-            shows: req["shows"].as_str().unwrap_or("").into(),
+            shows: list("shows"),
+            sees: list("sees"),
             home: req["home"] == true,
             visible: req["visible"] != false,
         });
@@ -387,7 +401,7 @@ pub fn remove_project_home(data: &Path, project: &str) {
     super::settle(data, devices);
 }
 
-/// `device` shut down with its work done: its view closes wherever it is, and each Devices panel an
+/// `device` shut down with its work done: its view closes wherever it is, and each Simulators tab an
 /// agent opened closes once empty.
 pub(super) fn close(data: &Path, device: &str) {
     for session in remove_device(data, device) {
@@ -395,14 +409,14 @@ pub(super) fn close(data: &Path, device: &str) {
     }
 }
 
-/// `session`'s Devices panel closes if it's empty and an agent opened it, and its pages hear so.
+/// `session`'s Simulators tab closes if it's empty and an agent opened it, and its pages hear so.
 fn close_empty(data: &Path, session: &str) {
     let empty = || {
         let views = read(data).sessions.remove(session).unwrap_or_default();
         views.tabs.is_empty().then_some(views)
     };
-    // Never holding `FILE`: the panel's write takes the session's lock.
-    if empty().is_none() || !crate::panel::close_agents(data, session) {
+    // Never holding `FILE`: the tab's close takes the session's lock.
+    if empty().is_none() || !crate::tabs::close_agents(data, session) {
         return;
     }
     let _one = lock(&FILE);

@@ -187,7 +187,7 @@ function SideBySide({ session, feature, active }: Props) {
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as Element;
     const page = root.current?.closest("[role=tabpanel]");
-    if (!page || page.closest("[inert]") || event.defaultPrevented || event.altKey) return;
+    if (!page || page.closest("[inert], [data-rest]") || event.defaultPrevented || event.altKey) return;
     const cmd = event.metaKey || event.ctrlKey;
     const arrow = !cmd && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight");
     if (playing && !arrow && (cmd || event.key.toLowerCase() !== "c")) return;

@@ -132,6 +132,7 @@ pub(crate) fn publish(
     let spaces_moved = saved.spaces != s.spaces.spaces;
     let folders_moved = saved.folders != s.spaces.folders;
     let pulls_moved = saved.pull_prefs != s.spaces.pull_prefs;
+    let splits_moved = saved.splits != s.spaces.splits;
     // A turn's start or end reads its session's checkout again [D48]: `running` is whether the fold
     // has a turn open, and `finished` moves at each end, so a turn begun and ended within one pass
     // still counts.
@@ -177,6 +178,7 @@ pub(crate) fn publish(
         || spaces_moved
         || folders_moved
         || pulls_moved
+        || splits_moved
         || picks_moved
         || lid.as_ref().is_some_and(|lid| s.lid != *lid)
         || usage != s.usage
@@ -211,13 +213,16 @@ pub(crate) fn publish(
         if pulls_moved {
             update["pull_prefs"] = json!(saved.pull_prefs);
         }
+        if splits_moved {
+            update["splits"] = json!(saved.splits);
+        }
         if picks_moved {
             update["picks"] = json!(picks);
         }
         let s = &mut *s;
         s.history.rows.note(s.n, &rows, &gone, &s.rows);
         (s.history.projects).note(s.n, &projects, &projects_gone, &s.projects);
-        if spaces_moved || folders_moved || pulls_moved || picks_moved {
+        if spaces_moved || folders_moved || pulls_moved || splits_moved || picks_moved {
             s.history.layout = s.n;
         }
         update.to_string()
@@ -359,6 +364,7 @@ fn snapshot(re: &Value, s: &State, since: Option<&str>) -> String {
     reply["spaces"] = json!(s.spaces.spaces);
     reply["folders"] = json!(s.spaces.folders);
     reply["pull_prefs"] = json!(s.spaces.pull_prefs);
+    reply["splits"] = json!(s.spaces.splits);
     reply["picks"] = json!(s.picks);
     reply.to_string()
 }

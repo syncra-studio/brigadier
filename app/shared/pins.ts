@@ -13,7 +13,7 @@ export type SessionPin = { id: string; kind: "session"; session: string; label: 
 export type TabPin = { id: string; kind: "tab"; owner: string; project: string; tab: string; tabKind: string; target?: string; label: string };
 /** A live folder; a plain one is never a favorite. */
 export type FolderPin = { id: string; kind: "folder"; folder: string; label: string };
-/** A Settings route; `plugins/<detail>` is an extension's page in the Plugins sheet. */
+/** A Settings route; `plugins/<detail>` is an extension's page. */
 export type SettingsPin = { id: string; kind: "settings"; route: string; label: string };
 export type DevicePin = { id: string; kind: "device"; device: string; label: string };
 export type Pin = PagePin | WebPin | NotePin | SessionPin | TabPin | FolderPin | SettingsPin | DevicePin;

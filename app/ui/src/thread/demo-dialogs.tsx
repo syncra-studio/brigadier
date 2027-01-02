@@ -261,7 +261,7 @@ export const confirms: Group = {
     { name: "Remove a plugin", when: "On the Plugins page, when you press Remove.", states: [["server", "A server"], ["skill", "A skill"]], Show: RemovePlugin },
     { name: "Switch on a project’s own server", when: "On the Plugins page, when the server comes from the project’s files, not from you.", Show: StartPlugin },
     { name: "Remove a phone", when: "In Settings, Connections, when you press Revoke beside a phone.", states: [["now", "Connected"], ["away", "Away"], FAILS], Show: Revoke },
-    { name: "Change agent at a limit", when: "In the menu at the foot of the sidebar, when you set At limit to change agent.", Show: () => <StatusButton /> },
+    { name: "Change agent at a limit", when: "In the bulb’s menu at the foot of the sidebar, when you set At limit to change agent.", Show: () => <StatusButton /> },
     { name: "Remove an account", when: "On an agent’s page in Settings, Providers, when you remove one of its accounts.", wide: true, Show: () => <ProvidersPage detail="agent-a" /> },
     { name: "Passwords and passkeys", when: "In Settings, when you open the vault. Delete asks first.", Show: Vault },
     { name: "What agents may fill in", when: "In Settings, from the vault’s section.", Show: Grants },

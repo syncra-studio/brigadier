@@ -118,11 +118,9 @@ fn start(
 }
 
 /// Where an owner's terminals open: its session's folder, with its ports; Home's draft's project,
-/// or the home folder for a chat in none and an app page's [D320].
+/// or the home folder for a chat in none [D320].
 fn cwd(data: &Path, owner: &str) -> io::Result<(PathBuf, Option<(String, String)>)> {
-    if let Some(project) = owner.strip_prefix("@home:")
-        && !super::is_page(project)
-    {
+    if let Some(project) = owner.strip_prefix("@home:") {
         return Ok((projects::get(data, project)?.folder.into(), None));
     }
     if super::home::is_home(owner) {
@@ -168,7 +166,7 @@ fn homes(data: &Path) -> Vec<String> {
         if let Some(project) = name
             .strip_prefix("home-tabs-")
             .and_then(|n| n.strip_suffix(".json"))
-            && (super::is_page(project) || projects::get(data, project).is_ok())
+            && projects::get(data, project).is_ok()
         {
             owners.push(format!("@home:{project}"));
         }
@@ -210,17 +208,6 @@ fn held(data: &Path) -> (HashSet<String>, HashSet<String>) {
     }
     held.extend(owners.iter().flat_map(|o| terminals(data, o)));
     (held, retired)
-}
-
-/// What each of `owner`'s terminals printed lately, while its shell runs: for Local servers [repo D508].
-pub(crate) fn printed(data: &Path, owner: &str) -> Vec<String> {
-    // Its `!` commands too: a dev server run with `!` [D316].
-    let mut ids = terminals(data, owner);
-    ids.extend(agent::commands(data, owner));
-    let ids = ids.into_iter().map(|t| format!("{TERM}{t}"));
-    ids.filter(|id| live(data, id))
-        .map(|id| String::from_utf8_lossy(&tail(&core::session_dir(data, &id), 256 << 10)).into())
-        .collect()
 }
 
 /// Whether a shell of `owner`'s may run now: a terminal tab's, or a `!` command's. A host that

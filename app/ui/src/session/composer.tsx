@@ -11,13 +11,13 @@ import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { type CardEsc, SendButton } from "../components/composer/send-button";
-import { ask, showStop, useDaemonStatus, useSteadyRow, view } from "../daemon";
+import { ask, showStop, useDaemonStatus, useResting, useSteadyRow, view } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, dropChips, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
-import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useDecisions } from "./decisions";
+import { answerWith, answeringOf, SessionApprovals, SessionQuestions, useDecisions } from "./decisions";
 import { SessionLevel } from "./level";
 import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
@@ -55,7 +55,7 @@ export const daemonRun: Runner = (args) => new Promise((resolve) => ask({ op: "r
 /** Nothing to send: a command with no words too. */
 const blank = (parts: Draft["parts"]) => isEmpty({ parts: isShell(parts) ? [plainText(parts).slice(1)] : parts, attachmentIds: [] });
 
-/** The composer being left had the keyboard: the session opened in its place takes it. */
+/** The composer being left had the keyboard: the session opened in its place takes it, in a split only the part in use. */
 let hadKeyboard = false;
 
 /**
@@ -64,7 +64,7 @@ let hadKeyboard = false;
  * queued message. Rust keeps the queue and sends it in order; Stop (■, Esc Esc) pauses it until Resume [D159]. `!`
  * first makes it a command, which waits its turn in the queue and runs at once between turns [D316].
  */
-export function SessionComposer({ id, row, offline, blocked, onSent, run = daemonRun, source = answeringSource, placeholder = COMPOSER_WORDS.placeholder, worker = false, isolated = false }: { id: string; row: ComposerRow | undefined; offline: boolean; /** Why sending waits (a start Rust hasn't made yet); the field stays usable. */ blocked?: string; onSent?: (id: string) => void; run?: Runner; source?: Source; placeholder?: string; /** A worker's own tab: its model shown but fixed, no permission picker, no Stop or Resume, no new session [D293]. */ worker?: boolean; /** Thread composer on an opaque ground: isolates its glass strips from the thread tail above. */ isolated?: boolean }) {
+export function SessionComposer({ id, row, offline, blocked, onSent, run = daemonRun, source = answeringOf(id), placeholder = COMPOSER_WORDS.placeholder, worker = false, isolated = false }: { id: string; row: ComposerRow | undefined; offline: boolean; /** Why sending waits (a start Rust hasn't made yet); the field stays usable. */ blocked?: string; onSent?: (id: string) => void; run?: Runner; source?: Source; placeholder?: string; /** A worker's own tab: its model shown but fixed, no permission picker, no Stop or Resume, no new session [D293]. */ worker?: boolean; /** Thread composer on an opaque ground: isolates its glass strips from the thread tail above. */ isolated?: boolean }) {
   const field = useRef<ComposerFieldHandle>(null);
   const model = useSessionModel(id, row, offline, worker);
   // An approval takes the composer's place [D199, D317].
@@ -101,7 +101,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // The board works for the session: its Stop stops the board too, on the Chat tab and in the minichat alike.
   const boardBusy = useFeaturesOf(id, (all) => !worker && boardsAtWork(all));
   useLayoutEffect(() => () => void (hadKeyboard = document.activeElement?.closest("[data-slot=composer-field]") != null), []);
+  const resting = useResting();
   useEffect(() => {
+    if (resting) return;
     if (hadKeyboard) field.current?.focus();
     hadKeyboard = false;
   }, []);
@@ -112,7 +114,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // After a restart the draft is Rust's alone: it comes back unless something was typed first. One given back while
   // the session was closed brings its tiles.
   useEffect(() => {
-    if (initial?.attachmentIds.some((tile) => !files.tileIds.includes(tile))) files.restore(initial.attachmentIds);
+    // As kept now, not as first opened: shown again after settings, one taken out since stays out.
+    const tiles = draftOf(id)?.attachmentIds;
+    if (tiles?.some((tile) => !files.tileIds.includes(tile))) files.restore(tiles);
     void loadDraft(run, id)
       .then((saved) => {
         const now = field.current;

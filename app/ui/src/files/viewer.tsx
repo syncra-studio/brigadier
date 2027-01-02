@@ -11,7 +11,7 @@ import { showToast } from "../components/toast";
 import { ChatCompose, FolderOpen, Globe } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { matches as isShortcut } from "../shortcuts";
-import { ask } from "../daemon";
+import { ask, useResting } from "../daemon";
 import { readFrom, sourceArgs, type Target, useGit } from "../panel/git";
 import { askAbout } from "../session/files";
 import { CHAT, openFile, openTab, selectTab } from "../shell/tab-store";
@@ -111,7 +111,7 @@ export function FileViewer({
     if (line !== null || !seen.startsWith(`${path}:`)) setView(line === null ? "formatted" : "source");
   }
   const formatted = views !== null && view === "formatted";
-  const { target: watched, version } = useGit();
+  const { target: watched, version } = useGit(owner);
   const target = readFrom(watched, owner);
   const from = target && JSON.stringify(target);
   // New on each watch read that changed something, so an image made or changed since is read again.
@@ -119,13 +119,14 @@ export function FileViewer({
     () => (owner === undefined ? null : { open: (href: string) => openFile(owner, within(path, href), { preview: true }), image: (src: string) => imageUrl(target, within(path, src)) }),
     [owner, path, from, version],
   );
+  const resting = useResting();
   useEffect(() => {
-    if (!active || !formatted) return;
+    if (!active || resting || !formatted) return;
     // Left for CodeLines, mounted hidden, to open its find or go-to-line box.
     const onKeyDown = (event: KeyboardEvent) => (isShortcut(event, "find") || isShortcut(event, "go-to-line")) && setView("source");
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, formatted]);
+  }, [active, resting, formatted]);
   const updated = useUpdated(path, file?.stamp);
   const askAboutIt = () => {
     if (!askAbout(chat, { kind: "mention", type: "file", id: mention!, label: mention! })) return void showToast("This chat has no message box to ask in.");
@@ -212,7 +213,7 @@ export function FileViewer({
             </div>
           )}
           <div className={cx("flex min-h-0 flex-1 flex-col", formatted && "hidden")}>
-            <CodeLines text={text} path={path} line={line} reveal={reveal} active={active} />
+            <CodeLines text={text} path={path} line={line} reveal={reveal} active={active && !resting} />
           </div>
         </>
       )}

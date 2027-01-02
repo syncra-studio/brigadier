@@ -2,6 +2,7 @@ import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEff
 
 import { cx } from "../components/cx";
 import { showToast } from "../components/toast";
+import { useResting } from "../daemon";
 import { run } from "../onboarding/api";
 import { canTabBack, canTabForward, stepTabHistory, useHistory } from "../shell/history";
 import { PathBar } from "../shell/path-bar";
@@ -317,12 +318,13 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   const peekKeys = peek?.keys;
   // The tab's keys while it is in front (see `browserKey`): ⌘L the address, ⌘←/⌘→, ⌘R and ⇧⌘R
   // the page, ⌘P print, ⌥⌘I its DevTools, ⌘F/⌘G/⇧⌘G finding, ⌘=/⌘-/⌘0 zoom. A field's own ⌘← and ⌘→ stay its own.
+  const resting = useResting();
   useEffect(() => {
     if (peekKeys) {
       peekKeys.current = (key) => void onBrowserKey(key);
       return () => void (peekKeys.current = null);
     }
-    if (!active) return;
+    if (!active || resting) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const key = browserKey(event, MAC);
@@ -346,9 +348,9 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onShelfKey, true);
     };
-  }, [active, peekKeys]);
+  }, [active, resting, peekKeys]);
 
-  useNewTabKeyboard(active && !peek && Boolean(onNavigate), field);
+  useNewTabKeyboard(active && !resting && !peek && Boolean(onNavigate), field);
 
   // A page loaded while the find bar is open: its matches are looked for again.
   const wasLoading = useRef(loading);
@@ -403,12 +405,15 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
               {canBookmark && <BookmarkStar {...shelfProps("bookmark", shelfProfile)} url={url} title={title ?? ""} active={active} />}
               {shelfProfile !== null && <DownloadsButton {...shelfProps("downloads", shelfProfile)} />}
               {!peek && tab.driver && <ToChatButton owner={owner} />}
-              {!peek ? (
-                <ProfileButton owner={owner} tab={tab} />
-              ) : (
-                tab.profile && <PeekProfileButton profileId={tab.profile} site={peek.site} onPick={peek.onSwitchProfile} onBeforeSettings={peek.onLeave} />
-              )}
-              <BrowserShotButton id={id} ready={ready} />
+              {/* In a narrow pane of a split their room goes to the address. */}
+              <span className="contents @max-new-tab/browser-toolbar:hidden">
+                {!peek ? (
+                  <ProfileButton owner={owner} tab={tab} />
+                ) : (
+                  tab.profile && <PeekProfileButton profileId={tab.profile} site={peek.site} onPick={peek.onSwitchProfile} onBeforeSettings={peek.onLeave} />
+                )}
+                <BrowserShotButton id={id} ready={ready} />
+              </span>
               <BrowserPickButton id={id} ready={ready} />
               <span ref={optionsButton} className="flex shrink-0">
                 <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={() => showFind()} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} onShelf={shelfProfile === null ? undefined : setShelf} />

@@ -45,11 +45,12 @@ const PAUSE_WAIT: Duration = Duration::from_secs(50);
 
 /// A call the app hasn't answered yet: the connection it went to, and who waits.
 type Waiting = (u64, Sender<Value>);
+/// A connection of the app's that runs calls, with the chats its window shows.
+type Page = (u64, Sender<String>, Vec<String>);
 
 #[derive(Default)]
 pub(super) struct Hub {
-    /// The app's connections that run calls, with the chat each one's window shows.
-    pub(super) pages: Mutex<Vec<(u64, Sender<String>, String)>>,
+    pub(super) pages: Mutex<Vec<Page>>,
     calls: Mutex<HashMap<String, Waiting>>,
     /// The tabs the user took over, with the agents whose calls wait on each for Continue.
     paused: Mutex<HashMap<String, Vec<String>>>,
@@ -75,17 +76,17 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Connection `conn` runs the agents' calls from now on, first those of `chat`, its window's.
-pub fn page(conn: u64, out: Sender<String>, chat: &str) {
+/// Connection `conn` runs the agents' calls from now on, first those of `chats`, its window's.
+pub fn page(conn: u64, out: Sender<String>, chats: Vec<String>) {
     let mut pages = lock(&HUB.pages);
     pages.retain(|(c, _, _)| *c != conn);
-    pages.push((conn, out, chat.to_string()));
+    pages.push((conn, out, chats));
 }
 
 /// The page that runs `owner`'s calls: its chat's window, else the newest.
 pub(super) fn page_for(owner: &str) -> Option<(u64, Sender<String>)> {
     let pages = lock(&HUB.pages);
-    let page = pages.iter().rfind(|p| !owner.is_empty() && p.2 == owner);
+    let page = pages.iter().rfind(|p| p.2.iter().any(|chat| chat == owner));
     page.or(pages.last()).map(|(c, out, _)| (*c, out.clone()))
 }
 

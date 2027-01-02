@@ -121,7 +121,7 @@ export const LIVE_WORDS = {
   openTab: "Open the browser tab",
   handoffTab: "Open tab",
   inPip: "Shown in the pip",
-  inPanel: "Open in the Devices panel",
+  inPanel: "Open in Simulators",
   inWindow: "Open in its own window",
   showPip: "Show the pip",
   useApp: (app: string) => `Use ${app}?`,

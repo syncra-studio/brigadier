@@ -20,12 +20,12 @@ pub(super) fn report(st: &State, v: &Value) -> Option<Value> {
     )
 }
 
-/// A tool event of a subagent's session (`child`), named by the call that runs it, for its side
-/// panel [D115]; false when there's nothing to pass on yet.
+/// A tool event of a subagent's session (`child`), named by the call that runs it, for its tab
+/// [D115]; false when there's nothing to pass on yet.
 pub(super) fn step(st: &mut State, child: &str, k: &str, v: &mut Value) -> bool {
     let d = &v["data"];
     let call = st.children[child].clone();
-    // A subagent's own: its steps and asks go to the same side panel.
+    // A subagent's own: its steps and asks go to the same tab.
     if let Some(inner) = d["metadata"]["sessionID"].as_str() {
         st.children.insert(inner.into(), call.clone());
     }

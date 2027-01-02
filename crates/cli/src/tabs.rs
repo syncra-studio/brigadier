@@ -4,6 +4,7 @@
 //! `reopen`, and answers the whole state with a `rev` that only grows, so the app can tell Rust's
 //! newer word from an older one after a lost reply [D30, D71].
 
+mod device;
 mod group;
 mod home;
 mod list;
@@ -12,8 +13,8 @@ mod read;
 pub(crate) mod target;
 pub(crate) mod terminal;
 
+pub(crate) use device::{close_agents, open_agents};
 use home::is_home;
-pub(crate) use home::is_page;
 pub use home::{back, carry};
 pub use read::phone;
 use read::read;
@@ -34,7 +35,7 @@ const CHAT: &str = "chat";
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
 /// its address [D2002]; the session's Mockups board; the one Agents tab, `workers` on a worker or
-/// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one; a schedule's run, by its chat's id.
+/// none, `subagents` on a subagent [D80]; the checkout's files; the chat's simulators; a schedule, by its id, or a new one.
 const KINDS: [&str; 14] = [
     "new",
     "terminal",
@@ -47,9 +48,9 @@ const KINDS: [&str; 14] = [
     "mockups",
     "workers",
     "subagents",
+    "files",
     "device",
     "schedule",
-    "run",
 ];
 const TERMINAL: &str = "terminal";
 const NEW: &str = "new";
@@ -88,6 +89,9 @@ struct Tab {
     /// An agent works it as the user gave it: leaving or closing its page asks (agent.ts) [C41].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     given: bool,
+    /// An agent opened this Simulators tab: it closes with its last device.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    agent: bool,
     /// When a terminal was opened, in ms: the newest is the one a "go to terminal" means.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     made: Option<u64>,
@@ -152,12 +156,16 @@ fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
 }
 
 fn state(tabs: &Tabs) -> Value {
-    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "reveal": tabs.reveal})
+    // When the tab `reopen` brings back closed: a page and the chat shown in it have one ⇧⌘T.
+    let closed = (tabs.closed.iter().rev())
+        .find(|c| !tabs.exists(&c.tab.id))
+        .map(|c| c.at);
+    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "reveal": tabs.reveal, "closed": closed})
 }
 
 /// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> [<title>] | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> |
 /// keep <tab> | scope <tab> <scope> | select <tab> | close <tab> | close-others <tab> | close-right <tab> | move <tab> <to> |
-/// reopen | take <@home…> <tab>…] [--behind]`, for a session or Home; `--behind` keeps the tab in front, as a worker's `show` [D519].
+/// reopen | take <@home…> <tab>…] [--behind [--agent]]`, for a session or Home; `--behind` keeps the tab in front, as a worker's `show` [D519]; `--agent` marks one an agent opened.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if matches!(args[0].as_str(), "terminal" | "shell") {
         return terminal::run(data, args);
@@ -212,6 +220,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     // One preview at a time: a closed one comes back kept if another is open.
                     tab.preview &= !now.tabs.iter().any(|t| t.preview);
                     tab.made = (tab.kind == TERMINAL).then(brigadier_frames::log::now_ms);
+                    tab.agent = false;
                     now.active = tab.id.clone();
                     let index = index.min(now.tabs.len());
                     now.tabs.insert(index, tab);
@@ -249,6 +258,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                             opener,
                             target,
                             made,
+                            agent: crate::has(args, "--agent"),
                             ..Tab::default()
                         },
                     );
@@ -329,7 +339,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 FILE => FILE.into(),
                 _ => kind()?,
             };
-            // A New tab becomes what was picked on it, or typed in it; a note's, another note [D913]; a new schedule's, its own; a run's, another of its runs.
+            // A New tab becomes what was picked on it, or typed in it; a note's, another note [D913]; a new schedule's, its own.
             // Back returns a page to its New tab, on its profile still, and a file tab to the file before.
             let target = args.get(5).cloned();
             check_target(&kind, target.as_deref())?;
@@ -341,8 +351,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 && (now.tabs[at].kind == NEW
                     || (now.tabs[at].kind == "browser" && kind == NEW)
                     || (now.tabs[at].kind == kind
-                        && matches!(kind.as_str(), "note" | "schedule" | "run" | FILE)))
+                        && matches!(kind.as_str(), "note" | "schedule" | FILE)))
             {
+                now.tabs[at].made = (kind == TERMINAL).then(brigadier_frames::log::now_ms);
                 now.tabs[at].kind = kind;
                 now.tabs[at].target = target;
                 now.tabs[at].title = None;
@@ -453,6 +464,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         now.rev = was.rev + 1;
         write(&path, &now)?;
         terminal::closed(data, &was, &now);
+        if was.tabs.iter().any(|t| !now.exists(&t.id)) {
+            let _ = core::spaces::tabs_closed(data, id);
+        }
     }
     Ok(state(&now))
 }

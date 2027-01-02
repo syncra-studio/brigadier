@@ -4,7 +4,7 @@ import { DEVICE_WORDS as W, type LogLine } from "../../../shared/device";
 
 /**
  * The device's log list, the one every view shows from its Logs toggle: beside the screen where the view is wide, under
- * it where it's narrow (a panel card, a window), and over the phone's lower part in a picture in picture, whose size
+ * it where it's narrow (a split, a window), and over the phone's lower part in a picture in picture, whose size
  * (theme.css's width cap, the Pips' clip) has no room for a pane more.
  */
 export function DeviceLogs({ logs, pip = false }: { logs: LogLine[]; pip?: boolean }) {

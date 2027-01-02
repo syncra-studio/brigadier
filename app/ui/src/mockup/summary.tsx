@@ -8,7 +8,7 @@ import type { Session } from "../../../shared/thread";
 import { useNow } from "../accounts/api";
 import { cx } from "../components/cx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { threadSource } from "../daemon";
+import { threadOf } from "../daemon";
 import { Grid, SidebarSpinner } from "../icons";
 import { CardSection } from "../panel/card";
 import { Line, Rows } from "../panel/source/rows";
@@ -78,10 +78,7 @@ function Peek({ place, ago, children }: { place: Place; ago: string; children: R
 /** Folded, its title's line has a picture for each of the newest rounds; opened, the same with names. None while there's no round. */
 export function MockupsCard({ owner }: { owner: string }) {
   const board = useWholeBoard(owner);
-  const rows = useSyncExternalStore(threadSource.subscribe, () => {
-    const session = threadSource.get();
-    return session?.id === owner ? session.places : undefined;
-  });
+  const rows = useSyncExternalStore(threadOf(owner).subscribe, () => threadOf(owner).get()?.places);
   const places = useMemo(() => placesOf(board, rows), [board, rows]);
   const now = useNow();
   if (!places.length) return null;

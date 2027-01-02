@@ -5,6 +5,7 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { ProfileDisc } from "../browser/profile-mark";
 import { useOnline } from "../daemon";
+import { SettingsCog } from "../icons";
 import { Undo } from "../icons/thread";
 import { Avatar } from "../landing/pr-parts";
 import { daemonSource, type FolderCheck } from "../projects/store";
@@ -25,28 +26,50 @@ export const Columns = ({ aside, label, children }: { aside: ReactNode; label: s
   </div>
 );
 
-/** Where you are, a step before it a press away. */
-export const Crumbs = ({ title = "Space settings", steps }: { title?: string; steps: { name: string; onOpen?: () => void }[] }) => (
-  <nav aria-label="Breadcrumb" className="settings-lead app-drag flex h-14 shrink-0 items-center gap-1.5 text-sm">
-    <span className="shrink-0 font-medium">{title}</span>
-    {steps.map(({ name, onOpen }, i) => (
-      <span key={i} className="flex min-w-0 items-center gap-1.5">
-        <span aria-hidden className="text-faint-foreground">
-          /
-        </span>
-        {onOpen ? (
-          <button type="button" onClick={onOpen} className="app-no-drag min-w-0 cursor-pointer truncate rounded-sm font-medium hover:underline focus-visible:focus-ring">
+/**
+ * Where you are: the page's icon and name, then a step at a time, one before the last a press away, the name too with
+ * `onTitle`. `end`: what the page does, at the row's end, each on its own so a line there can give way before the steps.
+ */
+export function Crumbs({ title = "Space settings", icon = <SettingsCog className="text-muted-foreground" />, onTitle, steps, end }: { title?: string; icon?: ReactNode; onTitle?: () => void; steps: { name: string; onOpen?: () => void }[]; end?: ReactNode }) {
+  const name = (
+    <>
+      <span aria-hidden className="flex size-icon-md shrink-0 *:size-full">
+        {icon}
+      </span>
+      {title}
+    </>
+  );
+  return (
+    <div className={cx("settings-lead app-drag flex h-14 shrink-0 items-center gap-2 text-sm", Boolean(end) && "win:pe-caption")}>
+      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+        {onTitle ? (
+          <button type="button" onClick={onTitle} className="app-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm font-medium hover:underline focus-visible:focus-ring">
             {name}
           </button>
         ) : (
-          <span aria-current="page" className="min-w-0 truncate text-muted-foreground">
-            {name}
-          </span>
+          <span className="flex shrink-0 items-center gap-1.5 font-medium">{name}</span>
         )}
-      </span>
-    ))}
-  </nav>
-);
+        {steps.map(({ name, onOpen }, i) => (
+          <span key={i} className="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden className="text-faint-foreground">
+              /
+            </span>
+            {onOpen ? (
+              <button type="button" onClick={onOpen} className="app-no-drag min-w-0 cursor-pointer truncate rounded-sm font-medium hover:underline focus-visible:focus-ring">
+                {name}
+              </button>
+            ) : (
+              <span aria-current="page" className="min-w-0 truncate text-muted-foreground">
+                {name}
+              </span>
+            )}
+          </span>
+        ))}
+      </nav>
+      {end}
+    </div>
+  );
+}
 
 /** What deletes or removes, at a page's foot. */
 export const Remove = (props: Pick<ComponentProps<typeof Button>, "disabled" | "title" | "onClick" | "children">) => (

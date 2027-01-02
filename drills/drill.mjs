@@ -1123,7 +1123,7 @@ async function scale() {
     }
     const ms = now() - t, steady = []
     let reads = 0
-    for (let i = 0; read && i < 2; i++) for (const g of gs) reads += (await daemonCall({ op: 'run', args: ['jobs', g, 'servers'] }, 30000))?.ok === true ? 1 : 0
+    for (let i = 0; read && i < 2; i++) for (const g of gs) reads += (await daemonCall({ op: 'run', args: ['jobs', g, 'history'] }, 30000))?.ok === true ? 1 : 0
     for (let i = 0; i < 30; i++, await sleep(1000)) steady.push(rss(pid))
     stopDaemon()
     // Gone, its lock with it, or the next one finds it held and leaves.

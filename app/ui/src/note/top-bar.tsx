@@ -2,16 +2,17 @@ import type { LexicalEditor } from "lexical";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
+import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { ChevronDown, Copy, Folder } from "../icons";
 import { SimpleSmile, SquarePlus } from "../icons/note";
 import { Download } from "../icons/sidebar";
-import { StickyNote } from "../icons/tab";
 import { EditPencil, Trash } from "../icons/thread";
 import { useProjects } from "../projects/projects";
 import { PathBar } from "../shell/path-bar";
+import { PAGES } from "../shell/tab-kinds";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { ProjectBadge } from "../sidebar/row";
 import { EMOJI, headOf, NOTE_WORDS } from "../../../shared/notes";
@@ -181,7 +182,7 @@ export function NoteTopBar({ path, saved, getContent, editor, place, active, onM
       {said && <span role="status" className="min-w-0 truncate px-1.5 text-xs text-muted-foreground">{said}</span>}
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" aria-label="File menu" className="note-capsule note-file-button" />}>
-          <StickyNote aria-hidden className="size-icon-sm" />
+          <PAGES.notes.icon aria-hidden className={cx("size-icon-sm", PAGES.notes.ink)} />
           <ChevronDown aria-hidden className="size-icon-sm" />
         </DropdownMenuTrigger>
         {/* Rename moves into the title once the menu has let go of the focus. */}

@@ -21,9 +21,9 @@ export function SearchBar({ page, query, onQuery, show, onShow, onEnter }: { pag
   }, []);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
-      // A dialog over the sheet has the keys.
+      // A dialog over the page has the keys.
       const front = [...document.querySelectorAll('[data-slot="dialog-content"]')].pop();
-      if (!front?.contains(field.current)) return;
+      if (front && !front.contains(field.current)) return;
       const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea");
       if (!(event.key.toLowerCase() === "f" && (event.metaKey || event.ctrlKey)) && !(event.key === "/" && !typing)) return;
       event.preventDefault();
@@ -35,7 +35,7 @@ export function SearchBar({ page, query, onQuery, show, onShow, onEnter }: { pag
     return () => removeEventListener("keydown", keys, true);
   }, []);
   return (
-    <div ref={bar} data-search className={cx("sticky top-0 z-10 border-b sheet-inset pt-5 pb-3", stuck ? "border-divider bg-card pe-11" : "border-transparent")}>
+    <div ref={bar} data-search className={cx("sticky top-0 z-10 border-b plugins-inset pt-5 pb-3", stuck ? "border-divider bg-background" : "border-transparent")}>
       <div className="flex min-h-control-lg flex-wrap items-center gap-x-2 rounded-overlay border border-fill-active bg-fill ps-3.5 pe-1.5 has-typing:focus-ring">
         <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
         <input

@@ -2,7 +2,7 @@
 // cleanup of agent-opened tabs. Kept separate from agent.ts to stay concise.
 import { connected, rows, view } from "../daemon-hooks";
 import { run } from "../onboarding/api";
-import { allTabs, closeTab, subscribe as subscribeTabs, type Tab, tabsOf } from "../shell/tab-store";
+import { allTabs, closeTab, isMoved, shownOf, subscribe as subscribeTabs, type Tab, tabsOf } from "../shell/tab-store";
 import { finished, onHand } from "../../../shared/workers";
 import { errorOf, failed, type Result } from "./agent-answer";
 import { loaded, settled, wait } from "./agent-load";
@@ -49,7 +49,7 @@ function cleanableTab(tab: Tab, driver: string): boolean {
 
 /** Never one the user is looking at, dragged out, gave, paused or was asked to help on. */
 function untouched(owner: string, tab: Tab, driver: string): boolean {
-  return cleanableTab(tab, driver) && tabsOf(owner).active !== tab.id;
+  return cleanableTab(tab, driver) && shownOf(owner).active !== tab.id && !isMoved(owner, tab.id);
 }
 
 function closeIfUntouched(owner: string, tabId: string, driver: string, deferFront = false): void {
@@ -58,7 +58,7 @@ function closeIfUntouched(owner: string, tabId: string, driver: string, deferFro
     dueToClose.delete(tabId);
     return;
   }
-  if (tabsOf(owner).active === tab.id) {
+  if (!untouched(owner, tab, driver)) {
     if (deferFront) dueToClose.set(tabId, { owner, driver });
     return;
   }

@@ -64,6 +64,7 @@ export function PermissionPicker({
             render={
               <ComposerPill
                 aria-label={`Permission level: ${label}`}
+                title={`Permission level: ${label}`}
                 data-slot="permission-picker"
                 className="max-w-xs"
               />
@@ -71,7 +72,7 @@ export function PermissionPicker({
           >
             {/* Orange on the parts: the pill's base sets its own text colour. */}
             <Icon className={cx(value === "full" && "text-full-access")} />
-            <span className={cx("truncate", value === "full" && "text-full-access")}>{label}</span>
+            <span className={cx("truncate @max-card-narrow/composer:hidden", value === "full" && "text-full-access")}>{label}</span>
           </DropdownMenuTrigger>
         )}
         <DropdownMenuContent side="bottom" align="start" data-slot="permission-menu" className="max-w-full p-1.5">

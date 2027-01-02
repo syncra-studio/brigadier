@@ -1,6 +1,6 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 
-import { threadSource, useThreadId } from "../daemon";
+import { threadOf, useThreadId } from "../daemon";
 import type { Item, Turn } from "../thread/item";
 import type { Worker } from "./chip";
 import { subagentItems, subagentOf } from "../../../shared/workers";
@@ -19,11 +19,11 @@ type Agent = Extract<Item, { kind: "childAgent" }>;
 /** A subagent's row as a worker: its row's id (its glyph never changes as its own id comes in), its task as its name. */
 export const asSubagent: (item: Agent) => Worker = subagentOf;
 
-/** The open thread's shown subagent rows (not a moved one's old row), when it's `owner`'s: all of them, held rows or not. */
+/** `owner`'s shown subagent rows (not a moved one's old row), while its thread is open: all of them, held rows or not. */
 export function useAgents(owner: string): Agent[] {
-  const items = useSyncExternalStore(threadSource.subscribe, () => {
-    const session = threadSource.get();
-    return session?.id === owner ? (session.subagents ?? session.items) : undefined;
+  const items = useSyncExternalStore(threadOf(owner).subscribe, () => {
+    const session = threadOf(owner).get();
+    return session?.subagents ?? session?.items;
   });
   return useMemo(() => subagentItems(items), [items]);
 }

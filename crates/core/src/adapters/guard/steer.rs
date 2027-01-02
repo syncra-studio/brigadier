@@ -239,7 +239,7 @@ fn root_search(command: &str) -> Option<String> {
 
 const PREVIEW: &str = "Brigadier: a dev server or test app runs as `brigadier preview <name> -- '<cmd>'`: one per worktree, reused, its URL and log shown, ended with `--stop`.";
 const CHECK: &str = "Brigadier: run final tests and builds as `brigadier check \"<cmd>\"`, so the result is recorded and reused, not run again.";
-const SIM: &str = "Brigadier: devices are `brigadier sim`'s, shown in Brigadier's Devices panel: never Apple's Simulator, Device Hub or the emulator's own window unless the user asked for it; `brigadier help sim` says how.";
+const SIM: &str = "Brigadier: devices are `brigadier sim`'s, shown in Brigadier's Simulators tab: never Apple's Simulator, Device Hub or the emulator's own window unless the user asked for it; `brigadier help sim` says how.";
 const SIM_RUN: &str = "Brigadier: give it the device `brigadier sim boot` gave you (its UDID; on Android its `adb devices` serial), so the app lands there; `brigadier help sim` says how for each tool.";
 const READ: &str = "Brigadier: a session's words, results and state come from `brigadier read <id>` and `brigadier sessions`, not from its files.";
 const WAIT: &str = "Brigadier: `brigadier wait <id>` says if a session stopped working, or messages you when it does, with no sleep loop.";

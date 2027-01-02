@@ -11,7 +11,7 @@ import { ScrollFade } from "../components/scroll-fade";
 
 /**
  * A Settings page: its title, then its sections. A page that scrolls its own list passes `scrollable={false}`. `mark`
- * sits before the title (an agent's). No breadcrumb: the nav's highlighted row and the title say where you are [D255].
+ * sits before the title (an agent's).
  */
 export function SettingsPage({
   title,
@@ -41,8 +41,6 @@ export function SettingsPage({
   }, []);
   return (
     <div data-slot="settings-page" className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      {/* The titlebar's row above the card drags the window, as on Notes. */}
-      <div className="app-drag -mt-tab-bar h-tab-bar shrink-0" />
       {/* In the content card, scrolling under its top edge [D292]. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div className={cx("min-h-0 flex-1", scrollable ? "overflow-y-auto scroll-gutter" : "flex flex-col overflow-hidden")}>

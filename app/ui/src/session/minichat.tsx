@@ -9,7 +9,7 @@ import { Minus, SidebarSpinner } from "../icons";
 import { ChevronUp } from "../icons/thread";
 import { keepFocus } from "../mockup/over";
 import type { Source } from "../thread/thread";
-import { answeringSource } from "./decisions";
+import { answeringOf } from "./decisions";
 import { type Over, type Size, SIZES, sizeMinichat, slideMinichat, useMinichatPlace } from "./minichat-place";
 import { useMinichatWords } from "./minichat-words";
 
@@ -57,7 +57,7 @@ type Props = {
   children?: ReactNode;
 };
 
-export function MiniChat({ over, session, source = answeringSource, active, bodyRef, tools, end, keep: kept = 0, news, empty = "Do anything", ignoreOutsideField = true, onEscape, children }: Props) {
+export function MiniChat({ over, session, source = answeringOf(session ?? ""), active, bodyRef, tools, end, keep: kept = 0, news, empty = "Do anything", ignoreOutsideField = true, onEscape, children }: Props) {
   const { at, sizes, back } = useMinichatPlace();
   const size = sizes[over];
   const down = !!back[over];
@@ -194,7 +194,7 @@ export function MiniChat({ over, session, source = answeringSource, active, body
     const key = (event: globalThis.KeyboardEvent) => {
       const page = tab.current?.closest("[role=tabpanel], [data-slot=browser-chat]");
       const target = event.target as Element;
-      if (event.key !== "Escape" || event.defaultPrevented || !page || page.closest("[inert]") || document.querySelector(MINI_OVERLAYS)) return;
+      if (event.key !== "Escape" || event.defaultPrevented || !page || page.closest("[inert], [data-rest]") || document.querySelector(MINI_OVERLAYS)) return;
       if ((target !== document.body && !page.contains(target)) || target.closest("[data-slot=action-card]")) return;
       const now = latest.current;
       if (now.ignoreOutsideField && !target.closest("[data-minichat]") && inField(target)) return;

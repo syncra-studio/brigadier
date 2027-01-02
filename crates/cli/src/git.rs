@@ -1,5 +1,5 @@
-//! `brigadier git`: a checkout's status as the panel gets it, and with `--watch` what changes after,
-//! one line each, from the same watch the daemon runs [D71]. `brigadier source`: what the panel and
+//! `brigadier git`: a checkout's status as the app gets it, and with `--watch` what changes after,
+//! one line each, from the same watch the daemon runs [D71]. `brigadier source`: what the app and
 //! the Review tab ask of it, its diffs, its moves and its files [D1035, D1036, D1043, D1103].
 
 use super::{arg, flag, has, heard};

@@ -1,59 +1,8 @@
-//! The New tab's Local servers [D508]: the local addresses the session's steps printed, as the old
-//! app's devServers read a terminal's output, kept while something still answers there; its
-//! terminals' too, while their shell runs [D315].
+//! The local server addresses a program printed, as the old app's devServers read them, and whether
+//! something still answers there.
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
-use std::path::Path;
 use std::time::Duration;
-
-/// Each server address its steps (when `steps`) and `terminals` printed that answers now, newest
-/// first, one per origin.
-pub fn of(dir: &Path, steps: bool, terminals: Vec<String>) -> Vec<String> {
-    let mut printed = vec![];
-    let _ = steps.then(|| {
-        brigadier_core::rewind::read_active(dir, |item| {
-            if item["kind"] == "tool_done"
-                && let Some(output) = item["output"].as_str()
-                && output.contains("://")
-            {
-                printed.extend(addresses(&plain(output)));
-            }
-        })
-    });
-    printed.extend(terminals.iter().flat_map(|t| addresses(&plain(t))));
-    let mut origins = vec![];
-    let mut found = vec![];
-    for url in printed.into_iter().rev() {
-        let origin = origin(&url).to_string();
-        if !origins.contains(&origin) && answers(&origin) {
-            found.push(url);
-        }
-        origins.push(origin);
-    }
-    found
-}
-
-/// `text` without its colours (`ESC [ … letter`).
-fn plain(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find("\x1b[") {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + 2..];
-        let params = after
-            .find(|c: char| !(c.is_ascii_digit() || c == ';'))
-            .unwrap_or(after.len());
-        rest = match after[params..].chars().next() {
-            Some(c) if c.is_ascii_alphabetic() => &after[params + 1..],
-            _ => {
-                out.push_str("\x1b[");
-                after
-            }
-        };
-    }
-    out.push_str(rest);
-    out
-}
 
 /// A local server's host: `localhost`, `<name>.localhost`, `127.0.0.1`, `0.0.0.0` or `[::1]`.
 fn local(host: &str) -> bool {
